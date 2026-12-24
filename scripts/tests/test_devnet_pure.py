@@ -2345,7 +2345,7 @@ class CacheDirTest(unittest.TestCase):
 
     def test_a_cache_this_user_cannot_write_is_refused(self):
         proper = self.main / ".cache" / "scarab"
-        written = [proper / name for name in ("boot", "coursier", "ivy")]
+        written = [proper / name for name in ("boot", "coursier", "global", "ivy")]
         for directory in written:
             directory.mkdir(parents=True)
         for blocked in (self.main / ".cache", proper, *written):
@@ -2378,9 +2378,23 @@ class CacheDirTest(unittest.TestCase):
                 util.runtime_cache(repo, {}, common)
             self.assertIn("SCARAB_CACHE_DIR", str(refused.exception))
 
+    def test_a_run_refuses_an_empty_cache_that_is_given_too(self):
+        given = self.tmp / "given"
+        env = {"SCARAB_CACHE_DIR": str(given)}
+        for present in (False, True):
+            if present:
+                given.mkdir()
+            with self.subTest(present=present), self.assertRaises(util.CacheRefused):
+                util.runtime_cache(self.main, env, ".git")
+        (given / "jar").write_text("")
+        given.chmod(0o555)
+        self.addCleanup(given.chmod, 0o755)
+        self.assertEqual(util.runtime_cache(self.main, env, ".git"), given.resolve())
+
     def test_the_devnet_mounts_the_cache_it_runs_from(self):
         import argparse
-        with patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c")):
+        with patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c")), \
+                patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"):
             command = cluster.scala_container(argparse.Namespace(name="n"), pathlib.Path("/r"), "cp", "M", [])
         self.assertIn("/c:/work/.cache:ro", command)
 
@@ -2608,9 +2622,10 @@ class SchedulingSummaryTest(unittest.TestCase):
         import argparse
         args = argparse.Namespace(name="n", scala_cpus=1.0)
         root = pathlib.Path("/r")
-        cache = patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c"))  # a fresh checkout has none
-        cache.start()
-        self.addCleanup(cache.stop)
+        for name, value in (("runtime_cache", pathlib.Path("/c")), ("jdk_image", "scarab-jdk:test")):
+            stub = patch.object(cluster, name, return_value=value)  # a fresh checkout has no cache, nor CI's job Docker
+            stub.start()
+            self.addCleanup(stub.stop)
         self.assertIn("--cpus=1.0", cluster.scala_container(args, root, "cp", "M", []))
         self.assertIn("--cpus=2", cluster.scala_container(argparse.Namespace(name="n"), root, "cp", "M", []))
         self.assertIn("--cpus=3", cluster.scala_container(args, root, "cp", "M", [], cpus=3))

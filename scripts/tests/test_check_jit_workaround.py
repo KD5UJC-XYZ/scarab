@@ -36,7 +36,8 @@ class OptionsTest(unittest.TestCase):
 
 class LauncherBehaviourTest(unittest.TestCase):
     def test_every_devnet_jvm_gets_the_options(self):
-        with mock.patch.object(cluster, "jdk_image", return_value="scarab-jdk:local"):
+        with mock.patch.object(cluster, "jdk_image", return_value="scarab-jdk:local"), \
+                mock.patch.object(cluster, "runtime_cache", return_value=Path("/c")):  # a fresh checkout has none
             command = cluster.scala_container(argparse.Namespace(name="n"), Path("/r"), "cp", "M", [])
         options = command[command.index("scarab-jdk:local") + 1:command.index("-cp")]
         self.assertTrue(check.contiguous(options), options)

@@ -156,8 +156,8 @@ def main_checkout(repo, common_dir=None):
 
 
 # the directories of a dependency cache a build writes in: the cache itself, the cache proper with sbt's launcher, boot
-# directory, Ivy home and Coursier store (`scripts/sbtw`), and the container's `HOME`
-CACHE_WRITTEN = (".", "scarab", "scarab/boot", "scarab/coursier", "scarab/ivy", "home")
+# directory, global base, Ivy home and Coursier store (`scripts/sbtw`), and the container's `HOME`
+CACHE_WRITTEN = (".", "scarab", "scarab/boot", "scarab/coursier", "scarab/global", "scarab/ivy", "home")
 CACHE_FIX = "set SCARAB_CACHE_DIR to a cache this user can write"
 
 
@@ -239,9 +239,10 @@ def cache_dir(repo=REPO, env=None, common_dir=None, access=os.access,
 
 def runtime_cache(repo=REPO, env=None, common_dir=None):
     """The dependency cache for running what was built, mounted read-only: chosen as `cache_dir` chooses it and refused
-    when it is empty, as the classpath's jars are not there; that this user cannot write it does not matter."""
+    when it is empty, one that `SCARAB_CACHE_DIR` names too, as the classpath's jars are not there; that this user
+    cannot write it does not matter."""
     cache = dependency_cache(repo, env, common_dir)
-    if not cache.given and not cache.populated:
+    if not cache.populated:
         raise CacheRefused(f"no dependency cache to run from: {cache.path} is empty or absent; build first "
                            "(CONTRIBUTING.md), or set SCARAB_CACHE_DIR to a populated one")
     return cache.path

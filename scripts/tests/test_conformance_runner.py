@@ -2,6 +2,7 @@
 """The node-diversity-conformance runner (`scripts/conformance`): the schema checker, the pins and fetching, the
 report names against the site's own selection rule, the scenario checks and the finishing of a report. Offline:
 no network, no Docker."""
+import dataclasses
 import gzip
 import io
 import json
@@ -518,14 +519,15 @@ class RunTest(unittest.TestCase):
 
     def test_the_cache_is_created_before_docker_mounts_it(self):
         with tempfile.TemporaryDirectory() as tmp:
+            facts = checkout(tmp)
             cache = Path(tmp, "fresh", "cache")
-            run.prepare_cache(cache)
+            run.prepare_cache(dataclasses.replace(facts, cache=cache))
             self.assertTrue(cache.is_dir())
             if os.geteuid() != 0:
                 locked = Path(tmp, "locked")
                 locked.mkdir(mode=0o500)
                 with self.assertRaises(run.RunError):
-                    run.prepare_cache(locked)
+                    run.prepare_cache(dataclasses.replace(facts, cache=locked))
                 locked.chmod(0o700)
 
     def test_a_plan_is_printed_whatever_the_cache(self):

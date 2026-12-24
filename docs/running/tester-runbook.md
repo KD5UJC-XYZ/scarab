@@ -49,8 +49,8 @@ from devnet.util import cache_dir; print(cache_dir())')" &&
   mkdir -p "$CACHE" &&
   docker run --rm -v "$PWD":/work -v "$CACHE":/work/.cache -v "$GITDIR:$GITDIR:ro" -w /work \
   --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home \
-  scarab-jdk:local bash scripts/sbtw node/compile node/runtimeClasspathFile
-test -s node/target/runtime-classpath.txt && echo classpath written
+  scarab-jdk:local bash scripts/sbtw node/compile node/runtimeClasspathFile &&
+  test -s node/target/runtime-classpath.txt && echo classpath written
 ```
 
 Then build the Haskell reference image from the checksum-pinned official release

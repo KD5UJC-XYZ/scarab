@@ -590,7 +590,7 @@ def classpath_of(args: argparse.Namespace, checkout: runner.Checkout) -> list[st
     """The tools runtime classpath: the one `--classpath-file` holds, or one the build exports."""
     if args.classpath_file is not None:
         return runner.parse_classpath(args.classpath_file.read_text(encoding="utf-8"))
-    runner.prepare_cache(checkout.cache)
+    runner.prepare_cache(checkout)
     print(f"building tools at {checkout.commit} in {args.image}", file=sys.stderr)
     done = subprocess.run(runner.build_command(checkout, args.image, args.owner), text=True,
                           capture_output=True)

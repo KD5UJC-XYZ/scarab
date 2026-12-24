@@ -114,22 +114,19 @@ def labels(kind: str, owner: str) -> list[str]:
     return ["--label", f"{LABEL}.kind={kind}", "--label", f"{LABEL}.owner={owner}"]
 
 
-def require_build_cache(root: Path) -> None:
-    """The refusal of a dependency cache that a build cannot use (`devnet.util.cache_dir`), as a failure of the run."""
+def prepare_cache(checkout: Checkout) -> None:
+    """Every build of the tools goes through here before it mounts the dependency cache. One that a build cannot use
+    (`devnet.util.cache_dir`) is a failure of the run; else it is created, as a bind mount of a missing directory is
+    created by the daemon, as root under a rootful daemon, and the build, which runs as the caller, could not write."""
     from devnet.util import CacheRefused, cache_dir
 
     try:
-        cache_dir(root)
+        cache_dir(checkout.root)
     except CacheRefused as refused:
         raise RunError(str(refused)) from refused
-
-
-def prepare_cache(cache: Path) -> None:
-    """Create the dependency cache before Docker mounts it: a bind mount of a missing directory is created by the
-    daemon, as root under a rootful daemon, and the build, which runs as the caller, could not write in it."""
-    cache.mkdir(parents=True, exist_ok=True)
-    if not os.access(cache, os.W_OK | os.X_OK):
-        raise RunError(f"the dependency cache {cache} is not writable: set SCARAB_CACHE_DIR to one that is")
+    checkout.cache.mkdir(parents=True, exist_ok=True)
+    if not os.access(checkout.cache, os.W_OK | os.X_OK):
+        raise RunError(f"the dependency cache {checkout.cache} is not writable: set SCARAB_CACHE_DIR to one that is")
 
 
 def build_command(checkout: Checkout, image: str, owner: str) -> list[str]:
@@ -450,8 +447,7 @@ def run_scenarios(args: argparse.Namespace, checkout: Checkout, selected: list[S
     if not runnable:
         return outcomes
     try:
-        require_build_cache(checkout.root)
-        prepare_cache(checkout.cache)
+        prepare_cache(checkout)
         print(f"building tools at {checkout.commit} in {args.image}", file=sys.stderr)
         done = subprocess.run(build_command(checkout, args.image, args.owner), text=True, capture_output=True)
         (args.out / "work").mkdir(parents=True, exist_ok=True)
