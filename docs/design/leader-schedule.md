@@ -554,8 +554,9 @@ The cost is normally none. The slot driver settles slot t - 1 within millisecond
 onset less the 50 ms margin. That holds while the slot driver's handling of a slot, the wait for a led slot's result
 included, stays under the slot length less the margin: 50 ms on the trial devnet, 950 ms on mainnet. When it does not,
 on a slow host or after a led slot whose adoption is slow, the early forge of t starts later, when the mark arrives,
-which is still correct. If t's slot passes before then, t is passed over with no line and no count, as the reference
-skips a slot that passes during its forging action (C1).
+which is still correct. If t's slot passes before then, t is passed over with no line of the loop and none of the
+reference's counts, as the reference skips a slot that passes during its forging action (C1); Scarab says it in a line
+of its own, `ledSlotPassed`, and counts it (`scarab_forge_led_slots_passed_total`).
 
 For each slot it handles, while forging is enabled, the slot driver:
 

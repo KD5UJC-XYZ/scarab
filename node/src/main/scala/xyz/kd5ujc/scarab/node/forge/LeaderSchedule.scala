@@ -325,6 +325,12 @@ object LeaderSchedule:
     def nextLed(after: BigInt): Option[BigInt] =
       byEpoch.values.flatMap(_.led.keysIteratorFrom(after + 1).nextOption()).minOption
 
+    /** The slots after `after` up to `through` that a schedule leads, whatever its inputs, in
+      * order.
+      */
+    def ledIn(after: BigInt, through: BigInt): Vector[BigInt] =
+      byEpoch.values.flatMap(_.led.range(after + 1, through + 1).keys).toVector.sorted
+
     /** A schedule for each of `inputs`: kept if it was computed from them, else started again; the
       * schedules of the epochs `inputs` does not name are dropped, so that forging switched off
       * leaves none.

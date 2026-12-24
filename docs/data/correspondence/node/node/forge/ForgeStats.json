@@ -22,5 +22,13 @@
   "object node.forge.ForgeEpochStats": null,
   "object node.forge.ForgeStats": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.ForgeStats#passed"
+   ],
+   "reason": "Scala plumbing: the count of led slots the slot driver passed over with no attempt, Scarab's own (ledSlotPassed); the reference has no such count (pq-prototype branch only)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ForgeStats.scala"
 }

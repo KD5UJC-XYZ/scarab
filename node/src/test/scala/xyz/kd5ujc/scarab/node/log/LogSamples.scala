@@ -622,7 +622,8 @@ object LogSamples:
     ForgeEvent.Discarded(BigInt(4209), DiscardReason.Credentials, Some(hash)),
     ForgeEvent.Discarded(BigInt(4210), DiscardReason.Refused, None),
     ForgeEvent.Discarded(BigInt(4211), DiscardReason.NotLed, None),
-    ForgeEvent.Discarded(BigInt(4212), DiscardReason.Certificate, Some(hash))
+    ForgeEvent.Discarded(BigInt(4212), DiscardReason.Certificate, Some(hash)),
+    ForgeEvent.LedSlotPassed(BigInt(4213))
   ) ++ leiosForge.map(ForgeEvent.Leios(_))
 
   /** The forge loop's Leios lines, one of each. */

@@ -116,8 +116,8 @@ object ReferenceName:
         EventKind.KesFileAbsent | EventKind.KesWrittenByRename | EventKind.KesKeyAhead |
         EventKind.KeyFileGroupAccess | EventKind.ForgeFailed | EventKind.ForgeDefect |
         EventKind.ForgeEpoch | EventKind.LeaderSchedule | EventKind.ForgeDiscarded |
-        EventKind.FormatMigrated | EventKind.ImmutableOpened | EventKind.VolatileOpened |
-        EventKind.ReceivedOpened | EventKind.ReceivedTruncated |
+        EventKind.LedSlotPassed | EventKind.FormatMigrated | EventKind.ImmutableOpened |
+        EventKind.VolatileOpened | EventKind.ReceivedOpened | EventKind.ReceivedTruncated |
         EventKind.ReceivedInvalidFileNames | EventKind.ReceivedBlockAlreadyHere |
         EventKind.ScheduledGC | EventKind.PerformedGC | EventKind.ImmutableIncomplete |
         EventKind.ChainSelStarvationEvent | EventKind.ReceivedBlockDiscarded |

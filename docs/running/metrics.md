@@ -314,6 +314,7 @@ section and the catalogue differ.
 | `scarab_forge_replaced_total` | counter |  | Forged blocks adopted and later replaced on our chain by another block at their height. | none |
 | `scarab_forge_failed_total` | counter |  | Slots given up for a reason of Scarab's own, which the reference does not have (forgeFailed). | none |
 | `scarab_forge_defects_total` | counter |  | Blocks built that failed a check only a bug of ours can fail; the slot ended without a block (forgeDefect). | none |
+| `scarab_forge_led_slots_passed_total` | counter |  | Slots the leader schedule leads that the slot driver passed over with no attempt, still busy with an earlier slot when the slot after began (ledSlotPassed). | none: the reference counts such a slot only among `slotsMissed` |
 | `scarab_forge_adoption_seconds` | histogram |  | Time from the start of the slot to the adoption of the block forged in it. | none |
 | `scarab_forge_block_seconds` | histogram |  | Time from the start of a slot's leadership check to the block of the slot being built and signed: the check, the mempool snapshot, the body, the KES evolution if one is due and the header's signature. | none |
 | `scarab_forge_scheduled_leader_slots` | gauge | `epoch` | The epoch's potential leader slots in the leader schedule, as far as it is computed (`epoch`: `current`, the epoch the clock is in, or `next`); a slot battle can still lose one, and a fork can change the schedule. Absent while the epoch has no schedule. | none: the reference does not publish its schedule |

@@ -1217,6 +1217,58 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     })
   }
 
+  // a slot driver held from before the look-ahead of a led slot until the slot after it has begun
+  // passes the slot over, as W50's loop passes over a slot it has not looked at (`lookAhead`,
+  // `NodeKernel/Forge.hs` 160-164); Scarab says so and counts it
+  test("a led slot the driver passed over without looking at it is said and counted, not forged") {
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val target = BigInt(5003)
+    val held = target - 2
+    val p =
+      pool(kesStart = 50, seed = seedLeading(Vector(target), Vector(held, target - 1, target + 1)))
+    val epoch = geometry.epochOf(target)
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        self <- Deferred[IO, Harness]
+        // the slot two before it held, once the schedule leads the slot, until the clock has
+        // published the slot after it
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          pause = Some {
+            case Forger.Point.Updating(`held`) =>
+              self.get.flatMap(h =>
+                h.forger.schedule.schedules.discrete
+                  .find(_.epoch(epoch).exists(_.led.contains(target)))
+                  .compile
+                  .drain *> h.clocked(target + 1)
+              )
+            case _ => IO.unit
+          }
+        )
+        _ <- self.complete(h)
+        fiber <- h.forger.run.start
+        _ <- h.settled(target + 1).guarantee(fiber.cancel)
+        seen <- h.events.get
+        total <- h.forger.stats.total
+      yield
+        assertEquals(seen.collect { case ForgeEvent.LedSlotPassed(s) => s }, Vector(target))
+        assertEquals(total.ledSlotsPassed, 1L)
+        assertEquals(
+          traced[ForgeTrace.ForgedBlock](seen).map(_.slot).filter(_ >= held),
+          Vector.empty[BigInt]
+        )
+        assertEquals(
+          endedIn(seen).filter(s => s >= held && s <= target + 1),
+          Vector(held, target + 1),
+          "the slot held, then the clock's slot"
+        )
+    })
+  }
+
   test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {
     val p = pool(kesStart = 50, seed = 9)
     cats.effect.testkit.TestControl.executeEmbed(

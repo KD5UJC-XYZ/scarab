@@ -237,6 +237,12 @@
   },
   {
    "definitions": [
+    "val node.metrics.Catalogue.forgeLedSlotsPassed"
+   ],
+   "reason": "Scarab's own counter of led slots the slot driver passed over with no attempt (ledSlotPassed); the reference counts them only among slotsMissed (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
     "def node.metrics.HeaderWorkLabel.of",
     "def node.metrics.OpenerLabel.counted",
     "def node.metrics.OpenerLabel.of",

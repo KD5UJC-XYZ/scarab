@@ -217,6 +217,14 @@ enum ForgeEvent:
     */
   case Discarded(slot: BigInt, reason: DiscardReason, hash: Option[Bytes])
 
+  /** The slot driver passed over `slot`, which the leader schedule leads, with no attempt at it:
+    * the driver was still busy with an earlier slot when the slot after it began, so the slot has
+    * no line of the loop and no block. The reference passes over such a slot with no trace (its
+    * `slotsMissed` counts it among the others); this line is Scarab's own, so that a led slot lost
+    * that way is seen.
+    */
+  case LedSlotPassed(slot: BigInt)
+
 /** Why an attempt at a slot was discarded ([[ForgeEvent.Discarded]]). */
 enum DiscardReason:
   /** The block context at the slot's onset is not the one the block was built on. */
@@ -966,8 +974,9 @@ final class Forger[F[_]: Async, S](
 
   /** The slot driver: each slot the clock fiber publishes, as `knownSlotWatcher` takes them (C1): a
     * slot to its end, then the latest slot the clock has reached, the slots the forging fiber has
-    * claimed in between first, in order. Any other slot that passes meanwhile gets no line and no
-    * count, as the reference passes over a slot that passes during its forging action.
+    * claimed in between first, in order. Any other slot that passes meanwhile gets no line of the
+    * loop and no count, as the reference passes over a slot that passes during its forging action;
+    * one the schedule leads is said ([[ForgeEvent.LedSlotPassed]]).
     */
   private def driving(
       last: Option[BigInt]
@@ -982,17 +991,41 @@ final class Forger[F[_]: Async, S](
 
   /** The slots up to `latest`, the slot the clock fiber had published when the driver took it,
     * which admits every one of them (§5.5) and which the claims keep from the take on: a forge of
-    * one of them begins then, and is admitted.
+    * one of them begins then, and is admitted. The slots passed over on the way are said where the
+    * schedule leads them ([[passed]]) while forging is enabled; none is before the driver's first
+    * slot.
     */
   private def upTo(last: Option[BigInt], latest: Admitted)(using
       Handle[F, NodeError],
       Raise[F, Fatal]
   ): F[BigInt] =
-    shared.claims.modify(_.take(latest)).flatMap {
-      case Next.Claimed(slot, claim) =>
-        settle(last, slot, Some(claim), latest) *> upTo(Some(slot), latest)
-      case Next.Latest(claim) => settle(last, latest.through, claim, latest).as(latest.through)
+    schedule.schedules.get.flatMap { schedules =>
+      shared.claims
+        .modify { claims =>
+          val (next, step) = claims.take(latest)
+          (next, (claims.mark, next.mark, step))
+        }
+        .flatMap { (before, through, step) =>
+          (hot.enabled.flatMap(passed(schedules, before, through).whenA)).whenA(last.nonEmpty) *>
+            (step match
+              case Next.Claimed(slot, claim) =>
+                settle(last, slot, Some(claim), latest) *> upTo(Some(slot), latest)
+              case Next.Latest(claim) =>
+                settle(last, latest.through, claim, latest).as(latest.through))
+        }
     }
+
+  /** The slots after `after` up to `through`, which the driver passed over with no outcome: each
+    * that a schedule leads is said and counted, a line of Scarab's own
+    * ([[ForgeEvent.LedSlotPassed]]).
+    */
+  private def passed(schedules: LeaderSchedule.Schedules, after: BigInt, through: BigInt): F[Unit] =
+    schedules
+      .ledIn(after, through)
+      .traverse_(slot =>
+        liveGeometry.flatMap(g => stats.passed(g.epochOf(slot))) *>
+          events.emit(ForgeEvent.LedSlotPassed(slot))
+      )
 
   /** One slot, to its end: the summary of the epoch that ended before it, the slot's outcome, its
     * settlement (the mark moves to it) and the forged blocks replaced since. `admitted` admits it.

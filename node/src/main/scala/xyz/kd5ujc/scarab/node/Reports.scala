@@ -26,6 +26,7 @@ object Reports:
       "replaced" -> s.replaced.asJson,
       "failed" -> s.failed.asJson,
       "defects" -> s.defects.asJson,
+      "ledSlotsPassed" -> s.ledSlotsPassed.asJson,
       "skipped" -> s.skippedTotal.asJson,
       "skippedByReason" -> s.skipped.toList
         .map((reason, count) => reason.key -> count)

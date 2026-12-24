@@ -360,6 +360,12 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case ForgeDiscarded extends EventKind(Area.Forge, Severity.Debug)
 
+  /** A slot the leader schedule leads that the slot driver passed over with no attempt, busy with
+    * an earlier slot until the slot after it began; the reference passes over such a slot without a
+    * trace.
+    */
+  case LedSlotPassed extends EventKind(Area.Forge, Severity.Warning)
+
   // the chain database
   case FormatMigrated extends EventKind(Area.Storage, Severity.Notice)
   case ImmutableOpened extends EventKind(Area.Storage, Severity.Info)

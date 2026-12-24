@@ -51,6 +51,12 @@
     "enum node.forge.LeaderSchedule.Walk"
    ],
    "reason": "Scala plumbing: how many chunks of Scarab's own leader schedule are decided at once and which of them count, the decisions being those of the chunk-by-chunk walk (pq-prototype branch only)"
+  },
+  {
+   "definitions": [
+    "def node.forge.LeaderSchedule.Schedules#ledIn"
+   ],
+   "reason": "Scala plumbing: the led slots of Scarab's own leader schedule in a range, for the ledSlotPassed line; the reference publishes no schedule (pq-prototype branch only)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/LeaderSchedule.scala"

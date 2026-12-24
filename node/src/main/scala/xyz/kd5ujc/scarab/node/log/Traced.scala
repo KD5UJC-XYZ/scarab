@@ -715,6 +715,7 @@ object Traced:
         "reason" -> why.asJson,
         "hash" -> hash.map(_.hex).asJson
       )
+    case ForgeEvent.LedSlotPassed(slot) => EventKind.LedSlotPassed.line("slot" -> slot.asJson)
     case ForgeEvent.Lost(slot, hash, reason) =>
       EventKind.Lost.line(
         "slot" -> slot.asJson,

@@ -496,6 +496,10 @@ object Catalogue:
     MetricName("scarab_forge_defects_total"),
     "Blocks built that failed a check only a bug of ours can fail; the slot ended without a block (forgeDefect)."
   )
+  val forgeLedSlotsPassed = CounterDef(
+    MetricName("scarab_forge_led_slots_passed_total"),
+    "Slots the leader schedule leads that the slot driver passed over with no attempt, still busy with an earlier slot when the slot after began (ledSlotPassed)."
+  )
   val forgeScheduledLeaderSlots = GaugeDef(
     MetricName("scarab_forge_scheduled_leader_slots"),
     "The epoch's potential leader slots in the leader schedule, as far as it is computed; a slot battle can still lose one, and a fork can change the schedule.",
@@ -1568,6 +1572,7 @@ object Catalogue:
     forgeReplaced,
     forgeFailed,
     forgeDefects,
+    forgeLedSlotsPassed,
     forgeAdoptionSeconds,
     forgeScheduledLeaderSlots,
     forgeExpectedLeaderSlots,
