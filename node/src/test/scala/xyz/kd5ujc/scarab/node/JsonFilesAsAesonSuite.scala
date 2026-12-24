@@ -48,6 +48,9 @@ class JsonFilesAsAesonSuite extends FunSuite:
 
   private val refusedUtf8 = NativeJson.DecodeError.Syntax(NativeJson.Error.InvalidUtf8Stream)
 
+  private def checkpointsOf(name: String, bytes: Array[Byte]) =
+    CheckpointsFile.parse(name, Bytes.fromArray(bytes))
+
   /** The devnet's start with `name` replaced by `bytes`. */
   private def devnetStart(name: String, bytes: Array[Byte]): Either[ConfigError, NodeSetup] =
     NodeSetup.fromFiles(ReferenceBuild.Default)(n =>
@@ -173,14 +176,14 @@ class JsonFilesAsAesonSuite extends FunSuite:
       assert(isTyped(whole))
       assert(shown(whole).exists(_.length < 200), s"${shown(whole)}")
       assert(
-        CheckpointsFile.parse("checkpoints.json", last(checkpoints, s""""note": $deep""")).isRight
+        checkpointsOf("checkpoints.json", last(checkpoints, s""""note": $deep""")).isRight
       )
       val list =
-        CheckpointsFile.parse("checkpoints.json", first(checkpoints, s""""checkpoints": $deep"""))
+        checkpointsOf("checkpoints.json", first(checkpoints, s""""checkpoints": $deep"""))
       assert(isTyped(list))
       assert(shown(list).exists(_.length < 200), s"${shown(list)}")
       // a checkpoint's hash of the wrong type: circe's failure, its value shown by its start
-      val hash = CheckpointsFile.parse(
+      val hash = checkpointsOf(
         "checkpoints.json",
         s"""{"checkpoints": [{"blockNo": 1, "hash": $deep}]}""".getBytes(UTF_8)
       )
@@ -301,15 +304,15 @@ class JsonFilesAsAesonSuite extends FunSuite:
   test("the checkpoints file: a repeated key's first value, invalid UTF-8 and trailing input") {
     val name = "checkpoints.json"
     val original = bytesOf(Path.of("fixtures/mainnet/genesis"), name)
-    val base = CheckpointsFile.parse(name, original).fold(e => fail(e.message), identity)
-    assertEquals(CheckpointsFile.parse(name, last(original, """"checkpoints": 5""")), Right(base))
-    assert(CheckpointsFile.parse(name, first(original, """"checkpoints": 5""")).isLeft)
+    val base = checkpointsOf(name, original).fold(e => fail(e.message), identity)
+    assertEquals(checkpointsOf(name, last(original, """"checkpoints": 5""")), Right(base))
+    assert(checkpointsOf(name, first(original, """"checkpoints": 5""")).isLeft)
     assertEquals(
-      CheckpointsFile.parse(name, last(original, invalidUtf8)).left.map(_.problem),
+      checkpointsOf(name, last(original, invalidUtf8)).left.map(_.problem),
       Left(ConfigProblem.AesonSyntax(name, refusedUtf8))
     )
     assertEquals(
-      CheckpointsFile.parse(name, trailing(original)).left.map(_.problem),
+      checkpointsOf(name, trailing(original)).left.map(_.problem),
       Left(ConfigProblem.AesonSyntax(name, NativeJson.DecodeError.TrailingGarbage))
     )
   }

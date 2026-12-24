@@ -1,0 +1,60 @@
+{
+ "entries": {
+  "def node.StartFile.byron": {
+   "class": "Mirror",
+   "digest": "280c97c3f8d3625a",
+   "note": "the genesis read whole, then its hash compared",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Byron.hs",
+     "lines": [
+      84,
+      112
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "readGenesis"
+    }
+   ]
+  },
+  "def node.StartFile.read": {
+   "class": "Mirror",
+   "digest": "a889bf6723c40414",
+   "note": "the content read once and its hash checked, before it is decoded; the hash kept",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+     "lines": [
+      118,
+      150
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "checkExpectedGenesisHash"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.StartFile",
+    "class node.StartFile.Byron",
+    "object node.StartFile",
+    "type node.StartFile.Source"
+   ],
+   "reason": "a start file read once and found to have its configured hash, as a type a reader takes, where the reference passes the content itself; and the function that gives a name's bytes"
+  },
+  {
+   "definitions": [
+    "class node.StartFiles",
+    "def node.StartFiles.read",
+    "object node.StartFiles"
+   ],
+   "reason": "the start files read together, each once, before any is decoded"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StartFile.scala"
+}
