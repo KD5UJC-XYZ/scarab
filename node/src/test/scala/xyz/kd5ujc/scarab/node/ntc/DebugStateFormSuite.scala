@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   SlotNo,
   SnapShots
 }
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, LedgerFileEra}
 
@@ -110,7 +111,7 @@ class DebugStateFormSuite extends FunSuite:
       (name, held) =>
         val older = DebugStateForm.newEpochState11_1(era, held)
         val bytes = codec.write(older).fold(e => fail(s"$name: $e"), identity)
-        assertEquals(
+        assertSame(
           codec.decodeBytes(bytes).fold(e => fail(s"$name: ${e.render}"), identity),
           older,
           name
@@ -133,8 +134,10 @@ class DebugStateFormSuite extends FunSuite:
             assertEquals(pulser.free.minimums, RewardFreeVars.Minimums.Node11_1, name)
             assert(pulser.free.pools.values.forall(_.snapshot.blsKey == PoolBlsKey.Node11_1), name)
             assertEquals(pulser.free.pools.keySet, p0.free.pools.keySet, name)
-            assertEquals((s, pulser.answer, pulser.remaining), (s0, p0.answer, p0.remaining), name)
-          case (ru, ru0) => assertEquals(ru, ru0, name)
+            assertSame(s, s0, name)
+            assertSame(pulser.answer, p0.answer, name)
+            assertEquals(pulser.remaining, p0.remaining, name)
+          case (ru, ru0) => assertSame(ru, ru0, name)
         assertEquals(older.layout, NewEpochState.Layout.Node11_1(held.pd), name)
         // what the layouts share is untouched
         assertEquals(
