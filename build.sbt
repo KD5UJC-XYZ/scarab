@@ -770,10 +770,11 @@ lazy val tools = scarab("tools")
   )
 
 // Scarab's transaction rules for programs that run no node (docs/design/ledger-engine.md): a surface over
-// `ledger` that adds no rule. No class of `network`, `consensus`, `storage`, `node` or `tools` may reach its
-// compile or runtime class path (`checkLedgerEngineClasspath`); its tests take `tools` for the readers of the
-// recorded fixtures. The compile class path is checked before the module compiles. The runtime one holds the
-// module's own classes, so it is checked after, before the tests compile.
+// `ledger` that adds no rule. The only Scarab classes on its compile and runtime class paths are the class
+// directories of the modules under it and its own (`checkLedgerEngineClasspath`): not those of `network`,
+// `consensus`, `storage`, `node` or `tools`, and none in a jar, whatever its name or place. Its tests take `tools`
+// for the readers of the recorded fixtures. The compile class path is checked before the module compiles. The
+// runtime one holds the module's own classes, so it is checked after, before the tests compile.
 lazy val checkLedgerEngineClasspath =
   taskKey[Unit]("Fail if a module of the node reaches the ledger engine's class path")
 
@@ -787,17 +788,28 @@ lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
     libraryDependencies += Libraries.cats,
     Seq(Compile, Runtime).map(config =>
       config / checkLedgerEngineClasspath := {
-        val refused = Seq(
-          (network / baseDirectory).value,
-          (consensus / baseDirectory).value,
-          (storage / baseDirectory).value,
-          (node / baseDirectory).value,
-          (tools / baseDirectory).value
+        val allowed = Set(
+          (codec / Compile / classDirectory).value,
+          (crypto / Compile / classDirectory).value,
+          (protocol / Compile / classDirectory).value,
+          (uplc / Compile / classDirectory).value,
+          (plutus / Compile / classDirectory).value,
+          (ledger / Compile / classDirectory).value,
+          (Compile / classDirectory).value
         )
+        val classes = "xyz/kd5ujc/scarab/"
+        def holdsScarab(entry: File): Boolean =
+          if (entry.isDirectory) (entry / classes).exists
+          else
+            entry.isFile && {
+              val jar = new java.util.jar.JarFile(entry)
+              def names = scala.collection.JavaConverters.enumerationAsScalaIterator(jar.entries).map(_.getName)
+              try names.exists(_.contains(classes))
+              finally jar.close()
+            }
         val found = (config / dependencyClasspath).value
-          .flatMap(entry => refused.find(IO.relativize(_, entry.data).isDefined))
-          .map(_.getName)
-          .distinct
+          .map(_.data)
+          .filter(entry => !allowed.contains(entry) && holdsScarab(entry))
         if (found.nonEmpty)
           sys.error(s"ledger-engine: ${found.mkString(", ")} on the ${config.name} class path")
       }
@@ -861,7 +873,10 @@ lazy val scalusLedgerEval = scarab("scalusLedgerEval", "scalus-ledger-eval")
 // The modules whose main sources the design rules' own warts check, and for each the warts its compiler refuses
 // and the count of its StringControlFlow allowlist options, which DisallowedWartsSuite compares with the lists.
 lazy val ruleWartModules: ScopeFilter = ScopeFilter(
-  inProjects(codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models)
+  inProjects(
+    codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models,
+    LocalProject("ledgerEngine") // by name: its tests depend on `tools`, whose settings read this scope
+  )
 )
 lazy val ruleWartsInstalled: Def.Initialize[Task[Seq[String]]] = Def.task {
   def quoted(names: Seq[String]): String = names.map(name => "\"" + name + "\"").mkString("List(", ", ", ")")
