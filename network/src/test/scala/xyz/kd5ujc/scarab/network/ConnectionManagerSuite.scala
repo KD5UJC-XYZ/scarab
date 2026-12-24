@@ -1193,37 +1193,40 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
   }
 
   // mirrored behaviour (ouroboros-network c45735a5, `ConnectionManager/Core.hs`): only an admission
-  // (796-802) and the promotions that prune (1914-1921, 2127-2136, 2166-2175) look at the hard limit.
+  // (802-808) and the promotions that prune (1914-1921, 2127-2136, 2166-2175) look at the hard limit.
   // An outbound idle connection has no inbound place (`isInboundConn`, 259-269), so another accept
   // may take the last one; the accepting side's handshake then ends and makes the self-connection
-  // inbound idle (936-945) without looking, one over the limit for each such connection
+  // inbound idle (936-945) without looking, one over the limit for each such connection. This is what
+  // the two managers do when asked, not a case shown to be reachable over TCP: the reference notes that
+  // on Linux a dial from an address to itself connects and its accept never returns (1513-1521), and
+  // the dial that shares the accept's addresses is this node's own, which no remote peer can make
   test("each self-connection whose inbound handshake ends late adds one over a full hard limit") {
     Settled(settle =>
       managed(ConnectionManager.Limits(hard(1)), runtimeMoves) { m =>
         val inbound = m.cm.snapshot.map(_.counters.inbound)
-        // our side's handshake ended and it let go; the accepting side's has not ended
-        def released(n: Int): IO[Connection[IO]] =
+        // our side's handshake ended and it lets go; the accepting side's has not ended
+        def released(n: Int): Resource[IO, Connection[IO]] =
           for
-            (ours, theirs) <- selfConnection(m.cm, n)
-            hOut <- handle(DataFlow.Unidirectional)
-            _ <- ours.negotiated(hOut)
-            _ <- ours.releaseOutbound.start
-            _ <- settle
+            (ours, theirs) <- Resource.eval(selfConnection(m.cm, n))
+            hOut <- Resource.eval(handle(DataFlow.Unidirectional))
+            _ <- Resource.eval(ours.negotiated(hOut))
+            _ <- ours.releaseOutbound.background
+            _ <- Resource.eval(settle)
           yield theirs
-        for
-          first <- released(1)
-          second <- released(2)
-          idle <- (first.state, second.state).tupled
-          _ <- accepted(m.cm, 3, DataFlow.Duplex)
-          full <- inbound
-          refused <- attempt(m.cm.include(peer(4), None).allocated.void)
-          hFirst <- handle(DataFlow.Unidirectional)
-          _ <- first.negotiated(hFirst)
-          one <- inbound
-          hSecond <- handle(DataFlow.Unidirectional)
-          _ <- second.negotiated(hSecond)
-          two <- inbound
-        yield (idle, full, refused, one, two)
+        (released(1), released(2)).tupled.use { (first, second) =>
+          for
+            idle <- (first.state, second.state).tupled
+            _ <- accepted(m.cm, 3, DataFlow.Duplex)
+            full <- inbound
+            refused <- attempt(m.cm.include(peer(4), None).allocated.void)
+            hFirst <- handle(DataFlow.Unidirectional)
+            _ <- first.negotiated(hFirst)
+            one <- inbound
+            hSecond <- handle(DataFlow.Unidirectional)
+            _ <- second.negotiated(hSecond)
+            two <- inbound
+          yield (idle, full, refused, one, two)
+        }
       }
     ).map { r =>
       val (idle, full, refused, one, two) = result(r)
@@ -1319,10 +1322,18 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
     * change, a refusal or a step's counters are not what the model allows, and tells whether
     * nothing is left once every owner has let go.
     */
-  private def holds(script: List[Op]): Boolean =
+  private def holds(script: List[Op]): Boolean = ran(script).nothingLeft
+
+  /** What a script that the model allows did: whether nothing is left once every owner has let go,
+    * and the inbound count before and after each late end of a self-connection's handshake.
+    */
+  private final case class Ran(nothingLeft: Boolean, late: Vector[(Int, Int)])
+
+  private def ran(script: List[Op]): Ran =
     val most = 3
+    val places = 3
     val limits = ConnectionManager.Limits(
-      hard(3),
+      hard(places),
       outbound = OutboundLimit.AtMost(OutboundLimit.Connections.from(most).toOption.get),
       timeWait = 2.seconds,
       outboundIdle = 1.second
@@ -1333,36 +1344,62 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
           // the owners of transports, the outbound uses (and whether each is a dial's), the model
           // of the dials in outbound use, from the reservation until its use is released or its
           // owner lets go, whichever is first, the handlers whose handshake was run, and the
-          // self-connections whose accepting side ended its handshake late
+          // inbound count before and after each late end of a self-connection's handshake
           (
             Ref.of[IO, Map[Int, Vector[Owner]]](Map.empty),
             Ref.of[IO, Map[Int, (Connection[IO], Boolean)]](Map.empty),
             Ref.of[IO, Set[Long]](Set.empty),
             Ref.of[IO, Set[(Long, Provenance)]](Set.empty),
-            Ref.of[IO, Vector[Connection[IO]]](Vector.empty)
+            Ref.of[IO, Vector[(Int, Int)]](Vector.empty)
           ).tupled.flatMap { (owners, uses, dials, handshakes, late) =>
             def owned(n: Int): IO[Vector[Owner]] = owners.get.map(_.getOrElse(n, Vector.empty))
             def own(n: Int, owner: Owner): IO[Unit] =
               owners.update(m => m.updated(n, m.getOrElse(n, Vector.empty) :+ owner))
-            // a handler reads the result of its handshake once (`Core.hs` 895-945, 1584-1652)
+            val inbound: IO[Int] = m.cm.snapshot.map(_.counters.inbound)
+            // the inbound count does not grow past the hard limit, except that the late end of a
+            // self-connection's handshake, which `run` tells, adds its one whatever the limit
+            // (`Core.hs` 936-945)
+            def bounded(run: IO[Boolean]): IO[Unit] =
+              for
+                _ <- settle
+                before <- inbound
+                ranLate <- run
+                _ <- settle
+                after <- inbound
+                _ <- IO.raiseUnless(
+                  if ranLate then after == before + 1 else after <= before.max(places)
+                )(
+                  new IllegalStateException(
+                    s"$before inbound became $after under the hard limit $places, late: $ranLate"
+                  )
+                )
+                _ <- late.update(_ :+ (before, after)).whenA(ranLate)
+              yield ()
+            // a handler reads the result of its handshake once (`Core.hs` 895-945, 1584-1652). It is
+            // late when it is the accepting one of a connection this side also dialled, and takes it
+            // from outbound idle to inbound idle
             def handshake(owner: Owner, duplex: Boolean): IO[Unit] =
               val c = owner.connection
-              def ended(using Handle[IO, ConnectionError]): IO[Unit] = for
+              def ended(using Handle[IO, ConnectionError]): IO[Boolean] = for
                 before <- c.state
                 _ <- c.connected(None).whenA(before == ConnectionState.ReservedOutbound)
                 h <- handle(if duplex then DataFlow.Duplex else DataFlow.Unidirectional)
                 _ <- c.negotiated(h)
+                after <- c.state
                 shared <- owners.get.map(
                   _.values.flatten.exists(_.handler == (c.id, Provenance.Outbound))
                 )
-                idle = before match
-                  case ConnectionState.OutboundIdle(_) => true
-                  case _                               => false
-                _ <- late.update(_ :+ c).whenA(owner.side == Provenance.Inbound && shared && idle)
-              yield ()
+              yield owner.side == Provenance.Inbound && shared && ((before, after) match
+                case (ConnectionState.OutboundIdle(_), ConnectionState.InboundIdle(_)) => true
+                case _                                                                 => false)
               handshakes
                 .modify(run => (run + owner.handler, !run(owner.handler)))
-                .ifM(quietly(ended), IO.unit)
+                .ifM(
+                  bounded(
+                    Handle.allow[ConnectionError](ended).rescue(_ => IO.pure(false))
+                  ),
+                  IO.unit
+                )
             def quietly(program: Handle[IO, ConnectionError] ?=> IO[Unit]): IO[Unit] =
               Handle.allow[ConnectionError](program).rescue(_ => IO.unit)
             // a counted dial is refused at the limit only when the model's dials reached it, and
@@ -1385,11 +1422,14 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
               }
             def step(op: Op): IO[Unit] = op match
               case Op.Accept(n, l) =>
-                quietly(
-                  m.cm
-                    .include(peer(n), Some(local(l)))
-                    .allocated
-                    .flatMap((c, release) => own(n, Owner(c, release, Provenance.Inbound, false)))
+                inbound.flatMap(before =>
+                  quietly(
+                    m.cm.include(peer(n), Some(local(l))).allocated.flatMap { (c, release) =>
+                      IO.raiseUnless(before < places)(
+                        new IllegalStateException(s"admitted with $before inbound of $places")
+                      ) *> own(n, Owner(c, release, Provenance.Inbound, false))
+                    }
+                  )
                 )
               case Op.Acquire(n, inbound, kind) =>
                 val counted = kind == OutboundLimit.Dial.Counted
@@ -1451,12 +1491,20 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
             // gives its dial's place back in its first step) has done all it can
             for
               _ <- script.traverse_(op =>
-                step(op) *> settle *> check(m.cm, 3, late) *> dialsAre(m.cm, dials)
+                (op match
+                  // each of its handshakes is bounded by itself
+                  case Op.Negotiate(_, _) | Op.NegotiateDial(_, _) => step(op)
+                  case _                                           => bounded(step(op).as(false))
+                ) *> settle *> check(m.cm) *> dialsAre(m.cm, dials)
               )
               _ <- owners.get.flatMap(_.values.flatten.toList.traverse_(_.release))
               _ <- IO.sleep(5.seconds)
               last <- m.cm.snapshot
-            yield last.connections.isEmpty && last.counters == Counters.zero && last.dials == 0
+              lateEnds <- late.get
+            yield Ran(
+              last.connections.isEmpty && last.counters == Counters.zero && last.dials == 0,
+              lateEnds
+            )
           }
         }
       )
@@ -1464,7 +1512,7 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
       .unsafeRunSync()
 
   property(
-    "every change is one the reference accepts or its runtime makes, the counters follow the table within the hard limit but for the late self-connections, the outbound limit counts the dials in outbound use, and nothing leaks"
+    "every change is one the reference accepts or its runtime makes, the counters follow the table and pass the hard limit only by a late self-connection, the outbound limit counts the dials in outbound use, and nothing leaks"
   ) {
     forAll(ops)(holds)
   }
@@ -1507,27 +1555,16 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
       Op.Negotiate(2, true),
       Op.AwakeRemote(2)
     )
-    val nothingLeft = holds(script)
-    assert(nothingLeft, "a connection, a place or a counter is left")
+    val outcome = ran(script)
+    assertEquals(outcome, Ran(nothingLeft = true, late = Vector(3 -> 4)))
   }
 
-  /** After every step: the counters are those of the table, and within the hard limit but for one
-    * for each of `late` that still counts as inbound, as in the reference (`Core.hs` 936-945).
-    */
-  private def check(
-      cm: ConnectionManager[IO],
-      hardLimit: Int,
-      late: Ref[IO, Vector[Connection[IO]]]
-  ): IO[Unit] =
-    (cm.snapshot, late.get.flatMap(_.traverse(_.state))).flatMapN { (s, lately) =>
+  /** After every step: the counters are those of the table, read from one look at it. */
+  private def check(cm: ConnectionManager[IO]): IO[Unit] =
+    cm.snapshot.flatMap { s =>
       val c = Counters.of(s.connections.map(_._2))
-      val allowed = hardLimit + Counters.of(lately).inbound
       IO.raiseUnless(c == s.counters)(
         new IllegalStateException(s"the table counts $c, the snapshot says ${s.counters}")
-      ) *> IO.raiseUnless(c.inbound <= allowed)(
-        new IllegalStateException(
-          s"${c.inbound} inbound over the hard limit $hardLimit, $allowed with late self-connections: $c"
-        )
       )
     }
 
