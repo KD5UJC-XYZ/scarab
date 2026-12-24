@@ -117,7 +117,7 @@
       "id": "external-candidate-inputs",
       "classification": "external-input",
       "status": "covered",
-      "scope": "Twelve external-data tests; five optional benchmarks are a separate performance contract.",
+      "scope": "Twelve external-data tests.",
       "assertion": "Candidate acceptance must provision pinned input identities and reject missing, skipped or unreported required cases.",
       "rationale": "Normal unit-test success does not establish acceptance for absent private or large offline inputs.",
       "owner": "Scarab maintainers",

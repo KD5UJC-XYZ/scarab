@@ -145,7 +145,7 @@ Question of #143: is the reference's MemPack `TxOut` a better stored UTxO value 
 the UTxO checkpoint of build ce8c438 (preprod, slot 80,177,772, 1,797,769 outputs). The two sorted streams are joined by key:
 1,731,810 outputs are in both. `MemPackJoin join <tables> <checkpoint> bench` (storage tests, run in the sbt JVM, JDK 21, one
 thread): the first 400,000 joined outputs in memory, three warm-up runs and the median of seven timed runs, the median of three
-rounds, as `FormatBenchSuite`. The stored value is `UtxoStore.Coding`'s: a tag byte and the output's own CBOR.
+rounds, as `FormatBench`. The stored value is `UtxoStore.Coding`'s: a tag byte and the output's own CBOR.
 
 **Equality.** All 4,526,058 values of the table decode and pack back to the same bytes; for all 1,731,810 joined outputs the
 stored CBOR and the table's MemPack are the same output and packing the first gives the second's bytes (0 differences).

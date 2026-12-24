@@ -48,7 +48,7 @@ retained alongside the successful receipt. No production ledger or codec logic c
 The normal project check can pass while external-data tests are skipped. The manual
 [`candidate-acceptance.yml`](../../.github/workflows/candidate-acceptance.yml) job provisions a reviewed
 immutable offline archive and requires **all twelve** identities in [`cases.json`](cases.json) to
-pass. Five `FormatBenchSuite` benchmarks have a separate performance contract and are not selected.
+pass.
 The selected eleven complete suites also contain 66 explicitly named ordinary controls; all of
 those must pass too. A missing, duplicated, unexpected, failed, errored or skipped case fails the
 job. Unknown report files/cases cannot contribute successes.

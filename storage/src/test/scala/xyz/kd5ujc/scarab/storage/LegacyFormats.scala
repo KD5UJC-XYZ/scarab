@@ -6,8 +6,9 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.storage.haskell.*
 
 /** The `ByteBuffer` parsers the Haskell ImmutableDB indices had before they moved to scodec, kept
-  * verbatim as the oracle of [[HaskellFormatsDiffSuite]] and the baseline of [[FormatBenchSuite]]:
-  * the scodec codecs must accept and reject exactly the same bytes and produce the same values.
+  * verbatim as the oracle of [[HaskellFormatsDiffSuite]] and the baseline of `FormatBench`
+  * (`tools`): the scodec codecs must accept and reject exactly the same bytes and produce the same
+  * values.
   */
 object LegacyFormats:
 
