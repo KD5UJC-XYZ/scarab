@@ -446,19 +446,25 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
       )
       (total, matched, budgetMatches, evalTotal, diffVec)
 
-    // `case` on a `Data` constant, which Scalus allows from PV 12 only: the reference's runner has no
-    // ledger gate, so these two differ in a machine of PV 11.
+    // `case` on a `Data` constant, which Scalus allows from PV 12 only, as the ledger does. The
+    // reference's runner allows it in these two, so a machine of PV 11 refuses them, for this reason.
     val caseOnData =
-      Set("term/constant-case/data/data-01", "term/constant-case/data/data-02")
+      Vector("term/constant-case/data/data-01", "term/constant-case/data/data-02")
+        .map(_ -> "expected result, Scalus failed: CaseDataNotSupportedError")
     val (e, g) = (
       (SemanticsVariant.E, MajorProtocolVersion.vanRossemPV, caseOnData),
-      (SemanticsVariant.G, MajorProtocolVersion.dijkstraPV, Set.empty[String])
+      (SemanticsVariant.G, MajorProtocolVersion.dijkstraPV, Vector.empty)
     )
 
     // Each entry pins the size of the corpus, its cases with a result, and the only cases that may
     // differ; a release with a difference is reported as incomplete under CNF-2.
     val releases: Vector[
-      (DefaultCostModelsOf, (SemanticsVariant, MajorProtocolVersion, Set[String]), Int, Int)
+      (
+          DefaultCostModelsOf,
+          (SemanticsVariant, MajorProtocolVersion, Vector[(String, String)]),
+          Int,
+          Int
+      )
     ] =
       if ScalusSupport.supportsPlutus1_73 then
         Vector(
@@ -483,7 +489,7 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
             s"first 10: " + diffs.take(10).map((name, why) => s"$name: $why").mkString("; ")
         )
       assertEquals((total, evalTotal), (cases, withResult), tag)
-      assertEquals(diffs.filterNot((name, _) => mayDiffer(name)), Vector.empty, tag)
+      assertEquals(diffs.diff(mayDiffer), Vector.empty, tag)
   }
 
   // ---------------------------------------------------------------------------
@@ -677,6 +683,9 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
         .getOrElse(fail(s"language of $id"))
       val pv = field[Int](model, "protocol")
       val validated = scalus.validate(lang, pv, code)
+      validated match
+        case Left(ScriptDecodeFailure.Unavailable(why)) => fail(s"$id: no admission verdict: $why")
+        case _                                          => ()
       val admitted = validated.isRight
       if admitted != field[Boolean](row, "admitted") then
         val _ = admissionDiffs += s"$id: $validated"
