@@ -7,8 +7,9 @@ The size bound is computed from the templates, not sampled: they are read as Go 
 if/with/range blocks, and what dot is in each branch), every action that writes something needs a known worst case (a
 `trunc` or `substr` of a field the payload always has, or a field of fixed form), a `range .alerts` counts max_alerts
 times and an if or with its longest branch. A field written whole, such as the source URL with the rule's whole
-expression that ntfy's predefined template wrote, has no bound and fails, and so does a label that may be missing
-outside a `with` (a function given a missing key stops the whole render).
+expression that ntfy's predefined template wrote, has no bound and fails, and so does an output of a label that may be
+missing outside a `with` (a function given a missing key stops the whole render). Conditions and declarations write
+nothing and are not read: those of the shipped templates take only fields every payload or alert has.
 ntfy's limits are those of its server (v2.39.0): a rendered message or title over message-size-limit (4096 bytes by
 default) is refused with 40041 (server/server_template.go), a title parameter over 1024 bytes with 40057
 (server/server.go) and a template over 32 KiB with 40056.
@@ -226,7 +227,10 @@ class NtfyWebhookTest(unittest.TestCase):
                      ["https://ntfy.example.invalid/alerts#x", "urgent"],
                      ["https://ntfy.example.invalid/alerts", "loud"],
                      ["https://:8080/alerts", "urgent"], ["https://ntfy.example.invalid:port/alerts", "urgent"],
-                     ["https://ntfy.example.invalid/al%20erts?auth=secret-token", "urgent"]):
+                     ["https://ntfy.example.invalid/al%20erts?auth=secret-token", "urgent"],
+                     ["https://[ntfy.example.invalid]/alerts", "urgent"],
+                     ["https://ntfy example.invalid/alerts", "urgent"],
+                     ["https://user:secret-token@ntfy.\u2100example.invalid/alerts", "urgent"]):
             done = subprocess.run([sys.executable, "-I", script, *argv], capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stdout), (2, ""), argv)
             self.assertNotIn("secret-token", done.stderr, "the refusal repeats the URL and its access token")

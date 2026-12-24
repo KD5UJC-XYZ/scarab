@@ -52,12 +52,13 @@ def webhook(topic_url: str, priority: str) -> str:
 
 
 def is_topic_url(text: str) -> bool:
-    parts = urllib.parse.urlsplit(text)
     try:
+        parts = urllib.parse.urlsplit(text)
         parts.port
     except ValueError:
         return False
     return (parts.scheme in ("http", "https") and bool(parts.hostname) and not parts.fragment
+            and not any(c.isspace() for c in parts.netloc)
             and TOPIC.fullmatch(parts.path.rsplit("/", 1)[-1]) is not None)
 
 
