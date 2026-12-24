@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.node.mempool.{
   MempoolState,
   Rejection
 }
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{UtxoPinnedReadView, UtxoStore}
 
 /** The transactions a block takes before Conway. The hard-fork mempool translates its tickets into
@@ -34,6 +34,22 @@ final class EarlierSnapshots[F[_]: Sync](
     environment: F[MempoolEnv],
     events: Option[MempoolEvents[F]] = None
 ):
+  /** The transactions of a block of `slot` that was not prepared: under the Leios build those of
+    * [[within]] in the short time such a block has ([[SnapshotFor.UnpreparedTimeLimit]]), and the
+    * whole pool's where that gives none; under the releases the whole pool's ([[forSlot]]).
+    */
+  def unprepared(
+      build: ReferenceBuild,
+      ledger: EarlierPoolLedger[?],
+      tip: Option[Bytes],
+      slot: BigInt,
+      clock: PosixClock
+  )(using Raise[F, StorageError]): F[EarlierSnapshots.Selection] = build match
+    case ReferenceBuild.Leios =>
+      within(ledger, tip, slot, clock, SnapshotFor.UnpreparedTimeLimit)
+        .flatMap(_.fold(forSlot(ledger, slot, clock))(Sync[F].pure))
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => forSlot(ledger, slot, clock)
+
   /** The whole pool reapplied, however long it takes: the releases' snapshot, and the Leios build's
     * where [[within]] gives none.
     */

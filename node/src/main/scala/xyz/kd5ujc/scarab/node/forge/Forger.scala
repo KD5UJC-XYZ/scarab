@@ -1840,7 +1840,15 @@ final class Forger[F[_]: Async, S](
             // `NodeKernel/Forge.hs:786-801` at 2416493b)
             case Forger.Ticked.InEarlier(ledger) =>
               for
-                chosen <- perform(selectEarlier(context.base, slot, ledger))
+                chosen <- perform(
+                  earlierSnapshots.unprepared(
+                    globals.referenceBuild,
+                    ledger,
+                    context.base.tipRef.map(_.hash),
+                    slot,
+                    clock.at(context.base.state, ledger.era, slot)
+                  )
+                )
                 body = BlockBuilder.body(chosen.transactions.map(BlockBuilder.piece))
                 assembly <- perform(earlierAssembly(ledger, body, inputs, slot)).flatMap(
                   _.fold(disabled)(proceed)
@@ -2192,30 +2200,6 @@ final class Forger[F[_]: Async, S](
         BlockBuilder.take(snapshot, BlockBuilder.Limits.of(ticked.params).capacity) ->
           snapshot.withheld
       )
-
-  /** The transactions of an unprepared block of an era before Conway in `slot` on `base`: the Leios
-    * build's within its short time ([[EarlierSnapshots.within]]), the whole pool's on a release,
-    * and where the Leios build's snapshot gives none.
-    */
-  private def selectEarlier(
-      base: VolatileChain[S],
-      slot: BigInt,
-      ledger: EarlierPoolLedger[?]
-  )(using Handle[F, NodeError]): F[EarlierSnapshots.Selection] =
-    val txClock = clock.at(base.state, ledger.era, slot)
-    val whole = earlierSnapshots.forSlot(ledger, slot, txClock)
-    globals.referenceBuild match
-      case ReferenceBuild.Leios =>
-        earlierSnapshots
-          .within(
-            ledger,
-            base.tipRef.map(_.hash),
-            slot,
-            txClock,
-            SnapshotFor.UnpreparedTimeLimit
-          )
-          .flatMap(_.fold(whole)(F.pure))
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => whole
 
   /** The capacity of the endorser block forged in a slot: `ebCapacityTxMeasure` of the state ticked
     * to the slot, `nes` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:954-956`,

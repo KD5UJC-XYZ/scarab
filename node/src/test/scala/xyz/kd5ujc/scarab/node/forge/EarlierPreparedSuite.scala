@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.storage.MemoryUtxoStore
 
 class EarlierPreparedSuite extends FailsOnUncaught:
   import TxKit.{ada, alice, bob}
@@ -129,6 +130,65 @@ class EarlierPreparedSuite extends FailsOnUncaught:
           (past, 1002, 0, TimeBoundedLoop.Done.TimeoutReached)
         )
       )
+  }
+
+  // `unpreparedTimeLimit`, ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:752-753`; the
+  // releases reapply the whole pool (82ecba32 `Mempool/Query.hs:14-55`)
+  targets.foreach { target =>
+    test(s"${target.era}: an unprepared block has 0.1 s under the Leios build, no limit in 11.x") {
+      ReferenceBuild.values.toList.traverse_ { build =>
+        val profile = env.copy(globals = env.globals.copy(referenceBuild = build))
+        for
+          lines <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
+          pool <- Mempool.create[IO](Right(shelley), 1000, profile, None, MempoolEvents.none)
+          _ <- offer(pool, parent) *> offer(pool, child)
+          snapshots = new EarlierSnapshots(
+            pool,
+            None,
+            IO.pure(profile),
+            Some(e => lines.update(_ :+ e))
+          )
+          whole <- snapshots.forSlot(target, 1002, clock)
+          silent <- lines.get
+          block <- snapshots.unprepared(build, target, None, 1002, clock)
+          limits <- lines.get.map(_.collect { case e: MempoolEvent.GetSnapshotFor => e.limit })
+        yield
+          assertEquals(silent, Vector.empty)
+          assertEquals(whole.transactions.map(_.id), Vector(parent.id, child.id))
+          build match
+            case ReferenceBuild.Leios => assertEquals(limits, Vector(100.millis))
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+              assertEquals(limits, Vector.empty)
+              assertEquals(block, whole)
+      }
+    }
+  }
+
+  test(
+    "a store past the predecessor gives no snapshot, and the unprepared block the whole pool's"
+  ) {
+    val out = TestLedger.out(alice.address(), 100 * ada)
+    for
+      lines <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
+      backing <- MemoryUtxoStore[IO]
+      _ <- backing.write(Vector(input -> Some(out)), shelley.utxo.stamp + 1)
+      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
+      _ <- offer(pool, parent)
+      snapshots = new EarlierSnapshots(
+        pool,
+        Some(backing),
+        IO.pure(env),
+        Some(e => lines.update(_ :+ e))
+      )
+      none <- snapshots.within(shelley, None, 1002, clock, 1.hour)
+      block <- snapshots.unprepared(ReferenceBuild.Leios, shelley, None, 1002, clock)
+      whole <- snapshots.forSlot(shelley, 1002, clock)
+      said <- lines.get
+    yield
+      assertEquals(none, None)
+      assertEquals(block, whole)
+      assertEquals(block.transactions.map(_.id), Vector(parent.id))
+      assertEquals(said, Vector.empty)
   }
 
   test(

@@ -30,6 +30,28 @@
     }
    ]
   },
+  "def node.forge.EarlierSnapshots#unprepared": {
+   "class": "Mirror",
+   "digest": "c8be16ace27a55a3",
+   "evidence": [
+    "EarlierPreparedSuite",
+    "PreparedTablesSuite"
+   ],
+   "note": "The time limit of a block without a prepared one. Where within gives no snapshot, the ordinary selection: after the approved Deviation of 2026-12-09, or with a store more than k blocks past the predecessor, which the reference's forker excludes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      333,
+      343
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "unpreparedTimeLimit"
+    }
+   ]
+  },
   "def node.forge.EarlierSnapshots#within": {
    "class": "Deviation",
    "digest": "afba62dbe03ad960",

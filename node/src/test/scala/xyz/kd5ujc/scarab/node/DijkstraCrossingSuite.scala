@@ -108,6 +108,8 @@ class DijkstraCrossingSuite extends CatsEffectSuite:
     def entries(using Raise[IO, StorageError]): Stream[IO, (TxIn, TxOut)] = underlying.entries
     def size(using Raise[IO, StorageError]) = underlying.size
     def checkpoint(dir: FsPath)(using Raise[IO, StorageError]) = underlying.checkpoint(dir)
+    def verifyCheckpoint(dir: FsPath)(using Raise[IO, StorageError]) =
+      underlying.verifyCheckpoint(dir)
     def restore(dir: FsPath)(using Raise[IO, StorageError]) = underlying.restore(dir)
     def reset(using Raise[IO, StorageError]) = underlying.reset
     def memory(using Raise[IO, StorageError]) = underlying.memory

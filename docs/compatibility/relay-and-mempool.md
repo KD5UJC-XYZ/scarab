@@ -108,6 +108,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   A Shelley through Babbage snapshot reads its inputs from the store at every tip. Where it would hold an
   output of a later era than the slot's, the block takes the release builds' selection instead, an approved
   Deviation in the [decisions register](../decisions/reference-fidelity.md).
+  It takes that selection too if the store has moved past the block's predecessor, which needs the chain to gain more
+  than `k` blocks between choosing the predecessor and reading the store. The reference cannot meet this: its forker
+  holds the predecessor's state from the start (`NodeKernel/Forge.hs:303-310`).
   The release builds apply every held transaction again with no time limit, as their consensus does.
   `SnapshotForSuite` runs the five cases of the reference's `Test/Consensus/Mempool/Query.hs` and its
   `unit_preparingFillsBlockThenEb`, and the edges of the capacities and the limit; `MempoolStoreSuite` checks the

@@ -155,6 +155,8 @@ final class ReadAheadStore[F[_]: Async] private (
   def entries(using Raise[F, StorageError]): Stream[F, (TxIn, TxOut)] = store.entries
   def size(using Raise[F, StorageError]): F[Long] = store.size
   def checkpoint(dir: Path)(using Raise[F, StorageError]): F[Unit] = store.checkpoint(dir)
+  def verifyCheckpoint(dir: Path)(using Raise[F, StorageError]): F[Either[StorageError, Unit]] =
+    store.verifyCheckpoint(dir)
   def restore(dir: Path)(using Raise[F, StorageError]): F[Boolean] =
     invalidate *> store.restore(dir).guarantee(invalidate)
   def reset(using Raise[F, StorageError]): F[Unit] =

@@ -215,6 +215,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
       entries,
       size,
       checkpoint,
+      verifyCheckpoint,
       restore,
       reset,
       memory
@@ -383,8 +384,10 @@ class PreparedTablesSuite extends FailsOnUncaught:
       requests <- reads.get
       live <- pool.snapshot
       ordinary <- snapshots.forSlot(target, 1002, clock)
+      unprepared <- snapshots.unprepared(ReferenceBuild.Leios, target, None, 1002, clock)
     yield
       val ticket = Mempool.Ticket.of(admitted.entries.head)
+      assertEquals(unprepared, ordinary)
       assertEquals(offered, Right(child.id))
       assertEquals(admitted.entries.map(_.era), Vector(Era.Babbage))
       assert(!admitted.entries.head.held.canProjectTablesTo(Era.Alonzo))
