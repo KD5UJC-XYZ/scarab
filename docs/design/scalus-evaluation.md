@@ -67,7 +67,7 @@ Key takeaways:
 - **Flat conformance runs under each release's own default cost model.** An earlier revision built the
   Scalus machine from Scalus's defaults and reported 31 budget differences on `1.71` and `1.72`
   and 104 on `1.73`; they were the harness's, not Scalus's
-  ([scalus#565](https://github.com/scalus3/scalus/issues/565)). The snapshot has none.
+  ([scalus#565](https://github.com/scalus3/scalus/issues/565)). The snapshot has none on `1.71` to `1.73`.
 - **Exact mainnet budget parity:** all 3,997 mainnet `uplc-turbo` programs produced identical CPU
   and memory execution units across Scarab, Scalus `1.5.0`, and Scalus snapshot (`0` budget diffs).
 - **Elapsed-time shape:** on 3,996 of the 3,997 mainnet programs, Scalus snapshot takes 29.4% less
