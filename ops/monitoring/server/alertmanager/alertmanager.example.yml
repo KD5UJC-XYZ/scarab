@@ -27,9 +27,11 @@
 # The templates of ntfy/ go in the URL, percent-encoded, because ntfy refuses a templated message or title over its
 # message-size-limit (4096 bytes by default), and its predefined `alertmanager` template writes every alert of a
 # group in full, with the rule's whole expression in each source URL: a group of a few alerts with long expressions
-# is refused, and none of its notifications arrives. ntfy/message.tpl writes one alert in full and a group one line
-# per alert, every field truncated, and `max_alerts: 10` lists at most ten (the rest are counted), so a notification
-# stays under the limit; scripts/tests/test_monitoring_alerts.py computes the bound.
+# is refused, and none of its notifications arrives. ntfy/message.tpl writes one alert in full and, for a group, an
+# entry per alert (a line, and its summary below it), every field truncated; `max_alerts: 10` lists at most ten and
+# counts the rest, so a rendered notification stays under the limit (scripts/tests/test_monitoring_alerts.py computes
+# the bound). A group cut at ten whose listed alerts are resolved is titled "Alerts", not "Resolved", since one not
+# listed may still fire.
 #
 # Check the file with `amtool check-config alertmanager.yml` (in the prom/alertmanager image).
 route:

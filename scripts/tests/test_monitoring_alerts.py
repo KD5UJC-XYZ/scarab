@@ -4,9 +4,11 @@ alerts to the stack's Alertmanager, as Prometheus does, and each ntfy webhook th
 the compact templates and an alert cap, under which no notification can pass ntfy's limits.
 
 The size bound is computed from the templates, not sampled: they are read as Go text/template (actions, trim markers,
-if/with/range blocks), every action that writes something needs a known worst case (a `trunc`, a `substr` or a field
-of fixed form), a `range .alerts` counts max_alerts times and an if or with its longest branch. A field written whole,
-such as the source URL with the rule's whole expression that ntfy's predefined template wrote, has no bound and fails.
+if/with/range blocks, and what dot is in each branch), every action that writes something needs a known worst case (a
+`trunc` or `substr` of a field the payload always has, or a field of fixed form), a `range .alerts` counts max_alerts
+times and an if or with its longest branch. A field written whole, such as the source URL with the rule's whole
+expression that ntfy's predefined template wrote, has no bound and fails, and so does a label that may be missing
+outside a `with` (a function given a missing key stops the whole render).
 ntfy's limits are those of its server (v2.39.0): a rendered message or title over message-size-limit (4096 bytes by
 default) is refused with 40041 (server/server_template.go), a title parameter over 1024 bytes with 40057
 (server/server.go) and a template over 32 KiB with 40056.
@@ -34,17 +36,30 @@ TITLE_PARAMETER_LIMIT = 1024
 TEMPLATE_LIMIT = 32 * 1024
 TOPIC = "http://<ntfy host>:<port>/<topic>"
 
-# The worst case of each field the templates write whole: Alertmanager's times are RFC 3339 with nanoseconds and an
-# offset; ntfy reads the payload as untyped JSON, so a count prints as Go's fmt prints a float64 (sprig's `sub` gives
-# an int64, shorter); the receiver is the operator's name for it, up to 64 bytes here.
-FIELD_BOUNDS = {
-    ".status | title": len("Resolved"),
-    ".startsAt": len("2006-01-02T15:04:05.999999999-07:00"),
-    ".endsAt": len("2006-01-02T15:04:05.999999999-07:00"),
-    ".receiver": 64,
-    "sub $n 1": len("-1.2345678901234567e+308"),
+# What dot is: the webhook payload, one of its alerts, a label or annotation a `with` found set, or the count of
+# alerts left out.
+PAYLOAD, ALERT, VALUE, OMITTED = "payload", "alert", "value", "omitted"
+# The fields the payload and each alert always have (Alertmanager v0.28.1, template.Data and template.Alert; every
+# Prometheus and Loki rule sets alertname), which a function may take without a `with`.
+PRESENT = {
+    PAYLOAD: {".receiver", ".status", ".externalURL", ".groupKey", "(index .alerts 0).labels.alertname"},
+    ALERT: {".status", ".startsAt", ".endsAt", ".generatorURL", ".fingerprint", ".labels.alertname"},
+    VALUE: {"."},
+    OMITTED: set(),
 }
+OPTIONAL = re.compile(r"\.(?:labels|annotations)\.[A-Za-z_][A-Za-z0-9_]*")
+# The worst case of each output of fixed form: Alertmanager's times are RFC 3339 with nanoseconds and an offset; ntfy
+# reads the payload as untyped JSON, so a count prints as Go's fmt prints a float64 (sprig's `sub` gives an int64,
+# shorter).
+TIME = len("2006-01-02T15:04:05.999999999-07:00")
 COUNT = len("-1.2345678901234567e+308")
+FIXED = {
+    (PAYLOAD, ".status | title"): len("Resolved"),
+    (PAYLOAD, "sub $n 1"): COUNT,
+    (ALERT, ".startsAt"): TIME,
+    (ALERT, ".endsAt"): TIME,
+    (OMITTED, "."): COUNT,
+}
 ACTION = re.compile(r"\{\{(-[ \t\r\n])?(.*?)([ \t\r\n]-)?\}\}", re.S)
 SPACE = " \t\r\n"
 
@@ -84,33 +99,50 @@ def tree(text: str) -> list:
     return root
 
 
-def output_bound(action: str, withs: tuple[str, ...]) -> int:
-    if action.startswith("/*") or re.fullmatch(r"\$\w+ := .+", action):
+def output_bound(action: str, dot: str) -> int:
+    if (action.startswith("/*") and action.endswith("*/")) or re.fullmatch(r"\$\w+ := .+", action):
         return 0
-    if limit := re.fullmatch(r"trunc (\d+) .+", action) or re.fullmatch(r"substr 0 (\d+) .+", action):
-        return int(limit.group(1))
-    if action == "." and withs[-1:] == ("with .truncatedAlerts",):
-        return COUNT
-    if action in FIELD_BOUNDS:
-        return FIELD_BOUNDS[action]
-    raise Unbounded(f"{{{{ {action} }}}} has no bound")
+    if cut := re.fullmatch(r"(?:trunc|substr 0) (\d+) (.+)", action):
+        if cut.group(2) not in PRESENT[dot]:
+            raise Unbounded(f"{{{{ {action} }}}}: {cut.group(2)} is not a field every {dot} has")
+        return int(cut.group(1))
+    if (dot, action) in FIXED:
+        return FIXED[(dot, action)]
+    raise Unbounded(f"{{{{ {action} }}}} has no bound where dot is the {dot}")
 
 
-def bound(nodes: list, max_alerts: int, withs: tuple[str, ...] = ()) -> int:
-    """The most bytes the nodes can write when an alert list holds at most max_alerts alerts."""
+def with_dot(head: str, dot: str) -> str:
+    """What dot is in the first branch of a `with`; its else branch keeps the outer dot."""
+    field = head.removeprefix("with ")
+    if dot == PAYLOAD and field == "index .alerts 0":
+        return ALERT
+    if dot == PAYLOAD and field == ".truncatedAlerts":
+        return OMITTED
+    if dot == ALERT and OPTIONAL.fullmatch(field):
+        return VALUE
+    raise Unbounded(f"{{{{ {head} }}}} where dot is the {dot}")
+
+
+def bound(nodes: list, max_alerts: int, dot: str = PAYLOAD) -> int:
+    """The most bytes the nodes can write when an alert list holds at most max_alerts alerts (Alertmanager's
+    max_alerts: 0 sends them all)."""
+    if max_alerts < 1:
+        raise Unbounded("max_alerts 0 is no cap")
     total = 0
     for node in nodes:
         if node[0] == "text":
             total += node[1]
         elif node[0] == "output":
-            total += output_bound(node[1], withs)
+            total += output_bound(node[1], dot)
         elif node[1].startswith("range "):
-            if node[1] != "range .alerts" or len(node[2]) != 1:
+            if node[1] != "range .alerts" or dot != PAYLOAD or len(node[2]) != 1:
                 raise Unbounded(f"{{{{ {node[1]} }}}} ranges over something without a cap")
-            total += max_alerts * bound(node[2][0], max_alerts, withs)
+            total += max_alerts * bound(node[2][0], max_alerts, ALERT)
+        elif node[1].startswith("with "):
+            total += max([bound(node[2][0], max_alerts, with_dot(node[1], dot))]
+                         + [bound(branch, max_alerts, dot) for branch in node[2][1:]])
         else:
-            inner = withs + (node[1],) if node[1].startswith("with ") else withs
-            total += max(bound(branch, max_alerts, inner) for branch in node[2])
+            total += max(bound(branch, max_alerts, dot) for branch in node[2])
     return total
 
 
@@ -172,13 +204,13 @@ class NtfyWebhookTest(unittest.TestCase):
                     self.assertEqual(read_yaml(ntfy_webhook.webhook(TOPIC, shown.group(1))), [dict(hook, url=url)])
 
     def test_the_webhook_carries_the_templates_without_their_licence_line(self):
-        url = ntfy_webhook.webhook_url("https://ntfy.example.invalid/alerts?auth=token&tpl=alertmanager&p=5&title=x",
-                                       "high")
+        url = ntfy_webhook.webhook_url("https://ntfy.example.invalid/alerts?auth=token&tpl=alertmanager&p=5&title=x"
+                                       "&x-template=alertmanager&x-title=x&x-message=x&X-Priority=1&up=1", "high")
         parts = urllib.parse.urlsplit(url)
         self.assertEqual((parts.scheme, parts.netloc, parts.path, parts.fragment),
                          ("https", "ntfy.example.invalid", "/alerts", ""))
         query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-        self.assertEqual([key for key, _ in query], ["auth", "priority", "template", "t", "m"],
+        self.assertEqual([key for key, _ in query], ["auth", "up", "priority", "template", "t", "m"],
                          "a parameter set here is kept from the topic URL, or the topic's own is dropped")
         values = dict(query)
         self.assertEqual((values["auth"], values["priority"], values["template"]), ("token", "high", "yes"))
@@ -191,9 +223,13 @@ class NtfyWebhookTest(unittest.TestCase):
     def test_the_script_refuses_what_is_not_an_ntfy_topic(self):
         script = str(ALERTMANAGER / "ntfy_webhook.py")
         for argv in (["ftp://ntfy.example.invalid/alerts", "urgent"], ["https://ntfy.example.invalid/", "urgent"],
-                     ["https://ntfy.example.invalid/alerts#x", "urgent"], ["https://ntfy.example.invalid/alerts", "loud"]):
+                     ["https://ntfy.example.invalid/alerts#x", "urgent"],
+                     ["https://ntfy.example.invalid/alerts", "loud"],
+                     ["https://:8080/alerts", "urgent"], ["https://ntfy.example.invalid:port/alerts", "urgent"],
+                     ["https://ntfy.example.invalid/al%20erts?auth=secret-token", "urgent"]):
             done = subprocess.run([sys.executable, "-I", script, *argv], capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stdout), (2, ""), argv)
+            self.assertNotIn("secret-token", done.stderr, "the refusal repeats the URL and its access token")
         done = subprocess.run([sys.executable, "-I", script, "https://ntfy.example.invalid/alerts", "urgent"],
                               capture_output=True, text=True, timeout=60, check=True)
         self.assertEqual(read_yaml(done.stdout)[0]["max_alerts"], ntfy_webhook.MAX_ALERTS)
@@ -217,20 +253,33 @@ class NotificationSizeTest(unittest.TestCase):
     def test_the_bound_reads_go_templates(self):
         """The reader the bound rests on, on templates whose bound is known."""
         cases = {
-            "{{ range .alerts }}{{ trunc 5 .x }}, {{ end }}": 3 * 7,
+            "{{ range .alerts }}{{ trunc 5 .labels.alertname }}, {{ end }}": 3 * 7,
             "{{ if .a }}abc{{ else }}abcdef{{ end }}": 6,
-            "a \n {{- trunc 2 .x -}} \n b": 4,
+            "a \n {{- trunc 2 .receiver -}} \n b": 4,
             "{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}\nok": 2,
             "{{ with .truncatedAlerts }}{{ . }} more{{ end }}": COUNT + 5,
-            "{{ $n := len .alerts }}é{{ substr 0 16 .startsAt }}": 2 + 16,
+            "{{ $n := len .alerts }}é{{ range .alerts }}{{ substr 0 16 .startsAt }}{{ end }}": 2 + 3 * 16,
+            "{{ range .alerts }}{{ with .labels.host }}{{ trunc 4 . }}{{ else }}{{ .startsAt }}{{ end }}{{ end }}":
+                3 * TIME,
         }
         for text, expected in cases.items():
             with self.subTest(text):
                 self.assertEqual(bound(tree(text), 3), expected)
-        for text in ("{{ .generatorURL }}", "{{ range .alerts }}{{ trunc 3 .x }}{{ end }}{{ . }}",
-                     "{{ range .labels }}{{ trunc 3 . }}{{ end }}", "{{ if .a }}x"):
+        refused = (
+            "{{ .generatorURL }}",                                                 # written whole
+            "{{ range .alerts }}{{ trunc 3 .labels.severity }}{{ end }}",          # a label that may be missing
+            "{{ range .labels }}{{ trunc 3 . }}{{ end }}",                         # a range without a cap
+            "{{ if .a }}x",                                                        # unclosed
+            '{{ trunc 1 .receiver | printf "%s%s" .receiver }}',                   # a pipe writes more
+            "{{ with .truncatedAlerts }}x{{ else }}{{ . }}{{ end }}",              # dot is the payload there
+            "{{ range .alerts }}{{ with .labels.host }}{{ .startsAt }}{{ end }}{{ end }}",  # dot is the label there
+            "{{ .startsAt }}",                                                     # dot is the payload
+        )
+        for text in refused:
             with self.subTest(text), self.assertRaises(Unbounded):
                 bound(tree(text), 3)
+        with self.assertRaises(Unbounded):
+            bound(tree("{{ range .alerts }}x{{ end }}"), 0)
 
 
 if __name__ == "__main__":
