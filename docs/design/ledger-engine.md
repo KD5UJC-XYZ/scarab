@@ -13,119 +13,123 @@ transaction without running a node. The rules are already pure functions in `led
 surface that takes a transaction's bytes and a state and returns a typed verdict. The module `ledger-engine` is that
 surface. It adds no rule and changes no verdict.
 
-Not in scope: ticking and epoch boundaries, Byron, Dijkstra, Scala.js, publishing, a service, and adapters for other
-libraries. The node does not use the module.
+Not in this stage: fetching outputs lazily, reports of script runs, the reference's report names, ticking and epoch
+boundaries, Byron, Dijkstra, Scala.js, publishing, and adapters for other libraries. The node does not use the module;
+the reader they share is in `ledger` (section 3).
 
 ## 2. Surface
 
-A sketch; names may change in review, the distinctions may not.
+A sketch; names may change, the distinctions may not.
 
 ```scala
-/** Opaque: an era-typed ledger state, its parameters in force and the context the rules read. */
+/** Opaque: a whole ledger state at one slot, with everything the rules read there. */
 final class Session private[engine] (...):
   def era: Era
+  def slot: SlotNo
 
 object Session:
-  def conway(state: LedgerState[Conway], context: LedgerContext): Either[SessionError, Session]
-  def earlier[E <: EraTag](era: LedgerMempoolEra[E], state: LedgerState[E], context: LedgerContext)
+  /** `state` is whole and already ticked to `slot`. */
+  def at[E <: EraTag](era: EngineEra[E], state: NewEpochState[E], slot: SlotNo, context: LedgerContext)
       : Either[SessionError, Session]
 
-/** Whose question it is: a client's submission (MEMPOOL) or a block's transaction (LEDGER). */
-enum Judging { case Mempool, Block }
-
-/** Keys missing from a `Right` are absent from the set. A `Left` never means absent. */
-trait UtxoSource[F[_], +Err]:
-  def fetch(inputs: NonEmptySet[TxIn]): F[Either[Err, Map[TxIn, TxOut]]]
-
 object LedgerEngine:
-  def applyTx[F[_]: Monad, Err](source: UtxoSource[F, Err])(
-      session: Session, tx: Bytes, env: SlotEnv, judging: Judging
-  ): F[Either[NoVerdict[Err], TxVerdict]]
+  /** A client's submission: the era's local mempool judgment, with its own epoch and index. */
+  def submit(session: Session, tx: Bytes): Either[NoVerdict, TxVerdict]
+
+  /** A block's transaction at `index`: LEDGER, as LEDGERS runs it. */
+  def inBlock(session: Session, tx: Bytes, index: TxIx): Either[NoVerdict, TxVerdict]
 
 enum TxVerdict:
-  case Accepted(next: Session, phase2Valid: IsPhase2Valid, scripts: Vector[ScriptRun])
-  case Refused(failures: Failures, names: NonEmptyVector[ReferenceName])
-  case Malformed(problem: TransactionDecodeProblem)
+  case Accepted(next: Session, phase2Valid: IsPhase2Valid)
+  case Refused(failures: Failures)                    // typed, never empty, in the rule's order
+  case Malformed(problem: TransactionDecodeProblem)   // the reference's decoder refuses the bytes too
 
-enum NoVerdict[+Err]:
-  case Source(cause: Err)
+enum NoVerdict:
+  case Unreadable(cause: ReaderLimit)                 // a limit of this build's reader, not of the format
   case Projection(id: Option[Bytes], cause: EraTxError)
-  case ConwayDefect(cause: ConwayRuleDefect)
-  case EarlierDefect(cause: LedgerMempoolDefect)
+  case Incomplete(cause: IncompleteContext)           // the era history or clock lacks what a rule asked
+  case Defect(cause: RuleDefect)
   case Thrown(cause: Throwable)
 ```
 
-- **Three verdicts.** `Refused` is a rule's failure, typed and in the reference's order; `Malformed` is bytes the
-  reference's decoder refuses too. `NoVerdict` is this build's own inability to judge and is never a refusal.
-- **`Accepted` says whether phase 2 was valid**: a transaction with `isValid = false` whose script fails is accepted
-  and pays its collateral.
-- **Input** is the transaction's own CBOR, whose original bytes are hashed ([BYT-1](../design-rules.md#byt-1)), not the
-  node-to-client wrapper.
-- **A function, not a trait**, for the engine: there is one implementation.
-- `SlotEnv` holds the slot, with the epoch and the transaction index optional: the node's mempool gives LEDGER no epoch
-  and the index 0, while the recorded cases state both.
+**A session is one point.** It is made from a whole `NewEpochState`, so the parameters, pots, accounts and outputs
+cannot come from different points. `at` refuses a slot whose epoch is not the state's, and an era history that does not
+cover the slot. The epoch is the session's: a caller cannot pass another. A verdict at a later slot needs a state ticked
+to it, which this stage does not do.
+
+**What `at` cannot check** is that the outputs are the whole set, or that no account was left out: an omitted account
+looks like an unregistered one. This is the caller's obligation, stated on the constructor. The type is
+`NewEpochState` and not `LedgerState` because the first is what a snapshot gives.
+
+**Two entry points, not a flag**, since they need different input. A block's transaction needs its index, which a
+Shelley registration stores in its pointer; a submission has none, and uses the reference's (no epoch, index 0). For
+Conway, `submit` is MEMPOOL and `inBlock` is LEDGER. From Shelley to Babbage both run LEDGER, on those different
+environments. `submit` is the ledger's judgment only: the node also measures a transaction first, and for a peer's
+transaction may correct the validity flag.
+
+**`Refused` means the reference refuses.** The rules' failure channel does not promise that by itself, so outcomes are
+mapped by typed cause, in one total match: a missing era history or clock sample that Alonzo's UTXOS records inside
+`CollectErrors` is `Incomplete`; a decoder that ran out of stack is `Unreadable`, not `Malformed`; an evaluator that is
+unavailable is `Defect`; and `LedgerFailure.Undecodable`, which arrives as a defect but is the transaction's fault, is
+placed by whose bytes did not decode.
+
+`Accepted` with an invalid phase 2 is a transaction flagged `isValid = false` whose script fails: it pays its
+collateral. Input is the transaction's own CBOR, not the node-to-client wrapper; its body's original bytes are hashed
+([BYT-1](../design-rules.md#byt-1)).
 
 ## 3. Reading a transaction: one reader
 
 `MempoolState.read` in `node` composes parts that already live in `ledger`: `DetachedRecords.mayHold`,
 `DetachedRecords.read` and the era's `fromEnvelopeNode`. A second composition could accept different bytes, so that
-composition alone moves into a new file of `ledger`, in a commit of its own that changes no behaviour. The mapping to
-the node's rejections, the catch of exceptions and the Byron, Dijkstra and wrong-era branches stay in `node`.
+composition alone moves into a new file of `ledger`, in a commit of its own that changes no behaviour. It keeps
+`StateLayout.of(build)`, the era's lowest decoder version, `Cbor.Limits.Unbounded`, the era's shape, the era reader
+inside `DetachedRecords.read`'s retry, and the body's bytes and id when a projection fails. The mapping to the node's
+rejections, the catch of exceptions and the Byron, Dijkstra and wrong-era branches stay in `node`.
 
 The file calls definitions `scripts/check_storage_format.py` pins (`StateLayout.of`, `Cbor`, `enum Era`) and moves or
-edits none. `RelayedTransactions`, which reads through the same era readers on its own, is not changed.
+edits none. `RelayedTransactions` uses the same era readers with a fallback of its own, and is not changed.
 
-## 4. The unspent outputs a session does not hold
+`LedgerRulesEra.ledger`, a small judgment in `tools` over `ledger`'s LEDGER, moves into `ledger` with its instances, and
+`tools` calls it there.
 
-1. Decode. Malformed bytes never reach the source.
-2. Take the body's spending, collateral and reference inputs, and `utxo.missing` of them. If none is missing, the
-   source is not called.
-3. Fetch once, keep only the keys asked for, and add them with `utxo.withResident`.
-4. Run the pure rules.
+## 4. Deferred, with what each needs first
 
-A failed fetch is `NoVerdict.Source` and leaves the session as it was. A spent input is a deletion in the session's
-changes, so it is not missing and a double spend is refused without a second read.
+- **Fetching outputs lazily.** The source must be fixed to the session's point and carried to its successors: a source
+  at another point turns a spent output into a wrong verdict. The state after must be compared once merged over the
+  same base, because a partial session's totals and stake are not the whole set's.
+- **Script reports.** To be recorded where the evaluator is called, in order. Finding the scripts afterwards
+  (`EraPhase2.locate`) matches requests and cannot prove which one ran.
+- **The reference's names.** Derived from the typed failure when wanted; they stay in `tools`.
 
-A lazy session's totals (`coin`, `count`, `stake`, `ptrStake`) are not those of the whole set, which is why no epoch
-boundary is offered. Accounts, pools, DReps, committee, proposals and pots must be complete in the session.
-
-## 5. Script units
-
-The verdict lists each script run with its redeemer, its declared units and its result. The scripts are found by
-`EraPhase2.locate`, and the rules are given an evaluator that answers from lazy results kept once, so a script runs at
-most once and only when the rules reach it. A refusal lists none in this stage: reporting them would run scripts the
-rules had not reached.
-
-## 6. Decisions
+## 5. Decisions
 
 | Decision | Chosen | Rejected, and why |
 |---|---|---|
-| Rule applied | Both, by `Judging` | MEMPOOL only: the recorded LEDGER cases could not be held to their results, and a layer 2 asks the block's question |
-| Source failures | `Either` with the caller's type | `Raise`: a failure could bypass `NoVerdict` |
+| Effects | Pure functions | An abstract `F`: nothing here has an effect once fetching is deferred |
 | Fixture readers | Test dependency on `tools` | Copies, which drift |
-| `LedgerRulesRun` | Stays | Moving it now would make `tools` and this module depend on each other |
+| `LedgerRulesRun` | Stays in `tools` | Moving it now would make `tools` and this module depend on each other |
 
-`Judging.Block` for Conway is `LedgerRulesEra.ledger`, a small judgment in `tools` over `ledger`'s own LEDGER rule. That
-function and its instances move into `ledger`, and `tools` calls them there; CERTS alone stays in `tools`. For Shelley to
-Babbage the mempool applies LEDGER itself, so both cases judge alike.
-
-## 7. Acceptance
+## 6. Acceptance
 
 | Check | Expected |
 |---|---|
-| Dugite Conway LEDGER vectors, `Judging.Block` | What the existing suite expects: 932 cases, 930 decoded, 839 accepted with the recorded state after, 91 refused |
-| Amaru ledger-rules corpus, 368 cases | Case by case the outcome of `LedgerRulesRun`, which judges by MEMPOOL and, where only the mempool refuses, by LEDGER |
-| The node's transaction decoding suites | Unchanged by the shared reader |
-| Lazy source | The same verdict and state after as with the whole set; a failed source gives no verdict; a double spend is refused without a read |
-| Class path | No `node`, `storage`, `consensus` or `network` class on the module's compile and runtime class paths, by a check shown to fail on a planted dependency |
+| Dugite Conway LEDGER vectors through `inBlock`, from the original transaction bytes | What the existing suite expects: 932 cases, 930 decoded, 839 accepted with the recorded state after, 91 refused |
+| Amaru ledger-rules corpus, all 368 cases, both entry points | `submit` gives `LedgerRulesRun`'s MEMPOOL outcome; where it re-judges by LEDGER, `inBlock` gives that outcome, an acceptance as `Accepted` |
+| Reader, through the node's and the engine's entry | The same result on detached records, trailing bytes, a projection failure and the three-field envelope |
+| A Shelley registration at an index above 0 | The pointer holds that index |
+| `isValid = false`, accepted | Spending and reference inputs remain, collateral is spent, Babbage's collateral return exists |
+| A slot in another epoch, a short era history, an unavailable evaluator, exhausted stack | No session or no verdict, never a refusal |
+| Class path | No `node`, `storage`, `consensus` or `network` class on the compile and runtime class paths, by a check shown to fail on a planted dependency |
 
-The Amaru corpus is not tracked, so its test names a path and reports itself skipped without one. That is a gap to
-record when the module lands.
+- **What these do not show.** Every Dugite environment has index 0, and its refusals record no failure names. The Amaru
+  comparison is between two callers of the same rules, so it is a regression check, not evidence against the reference.
+- The Amaru corpus is not tracked. The acceptance run must have all 368; a run without the corpus reports the test as
+  skipped, and that CI does not run it is a gap to record.
 
-## 8. What an outside user still lacks
+## 7. What an outside user still lacks
 
-- **A way to build a session.** The snapshot reader is in `storage` and the fixture builder in `tools`. This is the
-  largest gap, and the next stage's first question.
+- **A way to get a state.** The snapshot reader is in `storage` and the fixture builder in `tools`. This is the largest
+  gap, and the next stage's first question.
 - **Published artifacts**, for this module and the six under it.
 - **A stable API**: failures and session inputs are `ledger`'s own types.
 - **Two JVM flags** until [#1521](https://github.com/KD5UJC-XYZ/scarab/issues/1521) is resolved.
