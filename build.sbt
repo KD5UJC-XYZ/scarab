@@ -769,6 +769,43 @@ lazy val tools = scarab("tools")
     }.taskValue
   )
 
+// Scarab's transaction rules for programs that run no node (docs/design/ledger-engine.md): a surface over
+// `ledger` that adds no rule. No class of `network`, `consensus`, `storage`, `node` or `tools` may reach its
+// compile or runtime class path (`checkLedgerEngineClasspath`); its tests take `tools` for the readers of the
+// recorded fixtures. The compile class path is checked before the module compiles. The runtime one holds the
+// module's own classes, so it is checked after, before the tests compile.
+lazy val checkLedgerEngineClasspath =
+  taskKey[Unit]("Fail if a module of the node reaches the ledger engine's class path")
+
+lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
+  .dependsOn(
+    ledger % "compile->compile;test->test",
+    tools % "test->compile;test->test"
+  )
+  .settings(
+    name := "scarab-ledger-engine",
+    libraryDependencies += Libraries.cats,
+    Seq(Compile, Runtime).map(config =>
+      config / checkLedgerEngineClasspath := {
+        val refused = Seq(
+          (network / baseDirectory).value,
+          (consensus / baseDirectory).value,
+          (storage / baseDirectory).value,
+          (node / baseDirectory).value,
+          (tools / baseDirectory).value
+        )
+        val found = (config / dependencyClasspath).value
+          .flatMap(entry => refused.find(IO.relativize(_, entry.data).isDefined))
+          .map(_.getName)
+          .distinct
+        if (found.nonEmpty)
+          sys.error(s"ledger-engine: ${found.mkString(", ")} on the ${config.name} class path")
+      }
+    ),
+    Compile / compile := (Compile / compile).dependsOn(Compile / checkLedgerEngineClasspath).value,
+    Test / compile := (Test / compile).dependsOn(Runtime / checkLedgerEngineClasspath).value
+  )
+
 // Downstream evaluation-only cross-checks against `org.scalus:scalus-cardano-ledger_3` (Conway PV
 // 11 ledger rules, 1,465 Dugite LEDGER/NEWEPOCH transitions, and recorded Conway script contexts;
 // ADR 0027, amendment of 2026-12-14). Never shipped and never on `node`'s runtime classpath or
@@ -871,6 +908,7 @@ lazy val root = project
     models,
     fuzz,
     tools,
+    ledgerEngine,
     scalusLedgerEval
   )
   .settings(
@@ -977,6 +1015,7 @@ val modules = Seq(
   "models",
   "fuzz",
   "tools",
+  "ledgerEngine",
   "scalusLedgerEval"
 )
 

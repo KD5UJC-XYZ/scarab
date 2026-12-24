@@ -29,8 +29,9 @@ GITLINK = b'160000 '
 # The tracked top-level directories. `flake` and `perSystem` hold the Nix flake's modules (PR #1428, docs/nix.md).
 DIRECTORIES = frozenset({
     # the sbt modules of build.sbt, and the build's own definition
-    'codec', 'consensus', 'crypto', 'fuzz', 'ledger', 'models', 'models-gen', 'network', 'node', 'plutus',
-    'plutus-scalus', 'protocol', 'scalus-ledger-eval', 'storage', 'tools', 'uplc', 'warts', 'project',
+    'codec', 'consensus', 'crypto', 'fuzz', 'ledger', 'ledger-engine', 'models', 'models-gen', 'network',
+    'node', 'plutus', 'plutus-scalus', 'protocol', 'scalus-ledger-eval', 'storage', 'tools', 'uplc',
+    'warts', 'project',
     # workflows, images, scripts, release policy and operations
     '.github', '.semgrep', 'antithesis', 'docker', 'ops', 'release', 'scripts',
     # documents, changelog fragments, fixtures and licence texts

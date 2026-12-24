@@ -23,6 +23,7 @@ body:
         - area:plutus-scalus
         - area:scalus-ledger-eval
         - area:ledger
+        - area:ledger-engine
         - area:consensus
         - area:storage
         - area:models-gen

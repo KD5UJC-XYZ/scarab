@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger.engine
+
+import cats.syntax.all.*
+import xyz.kd5ujc.scarab.codec.WordedError
+import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Horizon, ProtocolParams, Verdicts}
+import xyz.kd5ujc.scarab.ledger.era.{PParams, PParamsError, ShelleyGovStateRecord, SubmittedEra}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
+import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  EpochNo,
+  EraTag,
+  LedgerState,
+  Mary,
+  NewEpochState,
+  Shelley,
+  SlotNo,
+  Word64
+}
+import xyz.kd5ujc.scarab.plutus.PlutusBackend
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+
+/** The eras whose transactions the engine judges, a witness each. */
+type EngineEra[E <: EraTag] = SubmittedEra[E]
+
+object EngineEra:
+  val InShelley: EngineEra[Shelley] = SubmittedEra.Earlier(LedgerMempoolEra.SShelley)
+  val InAllegra: EngineEra[Allegra] = SubmittedEra.Earlier(LedgerMempoolEra.SAllegra)
+  val InMary: EngineEra[Mary] = SubmittedEra.Earlier(LedgerMempoolEra.SMary)
+  val InAlonzo: EngineEra[Alonzo] = SubmittedEra.Earlier(LedgerMempoolEra.SAlonzo)
+  val InBabbage: EngineEra[Babbage] = SubmittedEra.Earlier(LedgerMempoolEra.SBabbage)
+  val InConway: EngineEra[Conway] = SubmittedEra.InConway
+
+/** What the rules read besides the state and the slot.
+  *
+  * @param globals
+  *   the reference's `Globals`: the network, the system start, the epoch geometry and the constants
+  *   of the genesis files, and the reference build the rules follow
+  * @param history
+  *   the era history as the reference forecasts it at the session's point: the times of the slots a
+  *   script transaction's validity interval names, and where they stop being known. A history cut
+  *   short refuses transactions the reference accepts, and [[Session.at]] cannot tell
+  * @param backend
+  *   the evaluator and the decoder of Plutus scripts
+  * @param verdicts
+  *   the signature verifiers
+  */
+final case class LedgerContext(
+    globals: Globals,
+    history: Horizon,
+    backend: PlutusBackend,
+    verdicts: Verdicts = Verdicts.Direct
+)
+
+/** Why a state, a slot and a context are not one point a transaction can be judged at. */
+enum SessionError extends WordedError:
+  /** The slot's epoch, by the geometry the rules count epochs with, is not the state's: the state
+    * is not ticked to the slot, or the geometry is another chain's.
+    */
+  case OtherEpoch(slot: SlotNo, state: EpochNo, ofSlot: BigInt)
+
+  /** The era history places the slot in another epoch than the state's. */
+  case HistoryDisagrees(slot: SlotNo, state: EpochNo, inHistory: BigInt)
+
+  /** No era of the history covers the slot. */
+  case OutsideHistory(slot: SlotNo)
+
+  /** Twice the stability window does not fit in 64 bits. The reference wraps there and Scarab
+    * computes exactly ([[EpochGeometry.slotOfNoReturn]]), so an update proposal could be refused
+    * that the reference accepts.
+    */
+  case StabilityWindow(slots: BigInt)
+
+  /** An epoch of no slots, in the geometry or in the history's era of the slot. */
+  case EmptyEpochs
+
+  /** The state and the era history are not both in the layout of the build the rules follow. */
+  case OtherLayout(build: StateLayout, state: StateLayout, history: StateLayout)
+
+  /** The parameters in force do not read into the era's. */
+  case Parameters(cause: PParamsError)
+
+  def message: String = this match
+    case OtherEpoch(slot, state, ofSlot) =>
+      s"slot ${slot.toBigInt} is in epoch $ofSlot and the state in epoch ${state.toBigInt}"
+    case HistoryDisagrees(slot, state, inHistory) =>
+      s"the era history has slot ${slot.toBigInt} in epoch $inHistory and the state is in epoch " +
+        s"${state.toBigInt}"
+    case OutsideHistory(slot) => s"the era history does not cover slot ${slot.toBigInt}"
+    case StabilityWindow(slots) =>
+      s"twice the stability window of $slots slots does not fit in 64 bits"
+    case EmptyEpochs => "an epoch has no slots"
+    case OtherLayout(build, state, history) =>
+      s"the rules follow $build, the state is $state's and the era history $history's"
+    case Parameters(cause) => s"the parameters in force: $cause"
+
+/** What a session holds, in the types of its era. */
+private[engine] final case class Point[E <: EraTag](
+    era: EngineEra[E],
+    state: NewEpochState[E],
+    slot: SlotNo,
+    params: PParams[E],
+    context: LedgerContext
+):
+  /** The point after a transaction that left `ledger`: the same slot, with nothing else changed. */
+  def after(ledger: LedgerState[E]): Point[E] =
+    copy(state = state.copy[E](es = state.es.copy[E](ls = ledger)))
+
+/** A whole ledger state at one slot, with everything the rules read there. Made by [[Session.at]],
+  * or by a transaction that was accepted ([[TxVerdict.Accepted]]).
+  */
+final class Session private[engine] (private[engine] val point: Point[? <: EraTag]):
+  def era: Era = point.era.protocolEra
+  def slot: SlotNo = point.slot
+
+  /** The state, if `of` is the session's era. */
+  def state[E <: EraTag](of: EngineEra[E]): Option[NewEpochState[E]] = Session.stateIn(point, of)
+
+object Session:
+  /** A session at `slot` of the state `state`.
+    *
+    * Refused are a slot in another epoch than the state's, an era history that does not cover the
+    * slot, and an epoch geometry the reference computes otherwise than Scarab ([[SessionError]]).
+    * Three things cannot be told from the arguments and are the caller's to hold:
+    *
+    *   - `state` is whole: every unspent output, account, pool and representative is in it. One
+    *     left out reads as one that does not exist, and its transactions are refused;
+    *   - `state` is already ticked to `slot` (the reference's `applyChainTick`), not only of its
+    *     epoch;
+    *   - `context.history` is the reference's own forecast at that point
+    *     ([[LedgerContext.history]]).
+    */
+  def at[E <: EraTag](
+      era: EngineEra[E],
+      state: NewEpochState[E],
+      slot: SlotNo,
+      context: LedgerContext
+  ): Either[SessionError, Session] =
+    val geometry = context.globals.geometry
+    for
+      _ <- layouts(state, context)
+      _ <- window(geometry)
+      _ <- epoch(geometry, state.epoch, slot)
+      _ <- covered(context.history, state.epoch, slot)
+      params <- paramsOf(era, state.es.ls).leftMap(SessionError.Parameters(_))
+    yield Session(Point(era, state, slot, params, context))
+
+  private def layouts(
+      state: NewEpochState[?],
+      context: LedgerContext
+  ): Either[SessionError, Unit] =
+    val build = StateLayout.of(context.globals.ledger.referenceBuild)
+    val held = state.layout.stateLayout
+    val told = context.history.layout
+    Either.cond(held === build && told === build, (), SessionError.OtherLayout(build, held, told))
+
+  private def window(geometry: EpochGeometry): Either[SessionError, Unit] =
+    val slots = geometry.stabilityWindow.toBigInt
+    Either.cond(slots * 2 <= Word64.max.toBigInt, (), SessionError.StabilityWindow(slots))
+
+  private def epoch(
+      geometry: EpochGeometry,
+      state: EpochNo,
+      slot: SlotNo
+  ): Either[SessionError, Unit] =
+    val divides =
+      if geometry.isByronSlot(slot.toBigInt) then geometry.byron.epochSlots else geometry.epochSize
+    for
+      _ <- Either.cond(divides > 0, (), SessionError.EmptyEpochs)
+      ofSlot = geometry.epochOf(slot.toBigInt)
+      _ <- Either.cond(
+        ofSlot == state.toBigInt,
+        (),
+        SessionError.OtherEpoch(slot, state, ofSlot)
+      )
+    yield ()
+
+  private def covered(
+      history: Horizon,
+      state: EpochNo,
+      slot: SlotNo
+  ): Either[SessionError, Unit] =
+    for
+      era <- history.eras.toVector
+        .find(_.covers(slot.toBigInt))
+        .toRight(SessionError.OutsideHistory(slot))
+      _ <- Either.cond(era.params.epochSize > 0, (), SessionError.EmptyEpochs)
+      inHistory = era.start.epoch + (slot.toBigInt - era.start.slot) / era.params.epochSize
+      _ <- Either.cond(
+        inHistory == state.toBigInt,
+        (),
+        SessionError.HistoryDisagrees(slot, state, inHistory)
+      )
+    yield ()
+
+  /** The parameters in force, read into the era's. */
+  private def paramsOf[E <: EraTag](
+      era: EngineEra[E],
+      ls: LedgerState[E]
+  ): Either[PParamsError, PParams[E]] =
+    def earlier[A <: EraTag](p: ProtocolParams)(using
+        r: ShelleyGovStateRecord[A]
+    ): Either[PParamsError, PParams[A]] = r.pparams(p)
+    era match
+      case SubmittedEra.Earlier(LedgerMempoolEra.SShelley) =>
+        earlier[Shelley](ls.utxo.gov.curPParams)
+      case SubmittedEra.Earlier(LedgerMempoolEra.SAllegra) =>
+        earlier[Allegra](ls.utxo.gov.curPParams)
+      case SubmittedEra.Earlier(LedgerMempoolEra.SMary) => earlier[Mary](ls.utxo.gov.curPParams)
+      case SubmittedEra.Earlier(LedgerMempoolEra.SAlonzo) =>
+        earlier[Alonzo](ls.utxo.gov.curPParams)
+      case SubmittedEra.Earlier(LedgerMempoolEra.SBabbage) =>
+        earlier[Babbage](ls.utxo.gov.curPParams)
+      case SubmittedEra.InConway =>
+        ConwayPParams.fromStored(ls.utxo.gov.curPParams).map(PParams[Conway](_))
+
+  private def stateIn[A <: EraTag, E <: EraTag](
+      point: Point[A],
+      of: EngineEra[E]
+  ): Option[NewEpochState[E]] =
+    point.era match
+      case SubmittedEra.Earlier(held) =>
+        of match
+          case SubmittedEra.Earlier(asked) =>
+            held.same(asked).map(same => same[NewEpochState](point.state))
+          case SubmittedEra.InConway => None
+      case SubmittedEra.InConway =>
+        of match
+          case SubmittedEra.InConway   => Some(point.state)
+          case SubmittedEra.Earlier(_) => None

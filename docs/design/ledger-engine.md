@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Ledger engine: Scarab's transaction rules outside the node
 
-**Status**: Proposal 2026-12-24; not implemented. Revised after two rounds of independent review. **No persisted format
-changes** ([FMT-1](../design-rules.md#fmt-1)).
+**Status**: Built 2026-12-24 as the module `ledger-engine`, after two rounds of independent review of the design; what
+the build changed is in [section 8](#8-as-built). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: cardano-ledger f649f975 and ouroboros-consensus 82ecba32, as the code it wraps cites them.
 
@@ -140,3 +140,18 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 - **Published artifacts**, for this module and the six under it.
 - **A stable API**: failures and session inputs are `ledger`'s own types.
 - **Two JVM flags** until [#1521](https://github.com/KD5UJC-XYZ/scarab/issues/1521) is resolved.
+
+## 8. As built
+
+- `Session.at` refuses three things more: a history that places the slot in another epoch than the geometry does, an
+  epoch of no slots, and a history of another reference build's state layout.
+- `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the
+  defect a rule found in the transaction's own bytes. A Dijkstra form no reader has yet is `Unreadable`.
+- **Two Amaru cases differ from `LedgerRulesRun` in the failure they name.** Every input of theirs is missing, so MEMPOOL
+  ends at `AllInputsSpent` before LEDGER; `inBlock` runs LEDGER alone, which names the missing inputs. Both refuse.
+- **`inBlock` lists a refusal's failures in the reverse of `submit`'s order**, as the reference does: `small-steps`
+  inverts the list at each depth, and MEMPOOL is one rule above LEDGER.
+- No transaction was found whose bytes reach `Projection`, `Incomplete` or a reader's stack limit, so those three are
+  tested on the outcome mapping itself. The reader has one implementation for both entries, so a projection failure has no
+  comparison of its own through the node's.
+- The class path check also refuses `tools`, which the module's tests use.
