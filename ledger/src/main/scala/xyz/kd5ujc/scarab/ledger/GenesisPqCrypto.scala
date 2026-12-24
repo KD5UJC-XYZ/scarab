@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, VrfParamsSeed}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The `pqCrypto` object of a Shelley genesis as Dingo's post-quantum prototype reads it
   * (`parsePQCryptoGenesis` and `parsePQLeiosVotes`, dingo 615343434b
@@ -93,6 +94,14 @@ object GenesisPqCrypto:
         )
       )
     )
+
+  /** The gate of the network whose Shelley genesis is `shelley`, as the build reads it: the Leios
+    * build reads the `pqCrypto` object ([[read]]); the other builds' genesis carries none, and they
+    * ignore the key.
+    */
+  def of(shelley: Json)(using build: ReferenceBuild): Either[ConfigError, PqCrypto] = build match
+    case ReferenceBuild.Leios                                    => read(shelley)
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(PqCrypto.Disabled)
 
   /** The gate of the network whose Shelley genesis is `shelley`. */
   def read(shelley: Json): Either[ConfigError, PqCrypto] =

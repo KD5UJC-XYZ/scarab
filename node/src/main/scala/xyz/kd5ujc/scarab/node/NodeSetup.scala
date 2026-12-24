@@ -386,9 +386,7 @@ object NodeSetup:
       shelleyRead <- json(names.shelley, shelleyBytes)
       shelleyBase <- Genesis.shelley(shelleyRead.json)
       // the post-quantum setting of Dingo's prototype, which no other build's genesis carries
-      pqCrypto <- build match
-        case ReferenceBuild.Leios => GenesisPqCrypto.read(shelleyRead.json)
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(PqCrypto.Disabled)
+      pqCrypto <- GenesisPqCrypto.of(shelleyRead.json)
       firstShelley = config.firstShelleyEpoch
       byronBytes <- required("Byron", names.byron)
       // The reference reads the whole Byron genesis whichever era the chain starts in
