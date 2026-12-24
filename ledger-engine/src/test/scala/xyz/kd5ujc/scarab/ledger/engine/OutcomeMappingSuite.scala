@@ -125,10 +125,12 @@ class OutcomeMappingSuite extends FunSuite:
   }
 
   test("MEMPOOL's own two failures are refusals, and the pool's are not") {
-    def mempool(p: MempoolProblem) =
-      Refusal.conway(NonEmptyChain.one(ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](p)))
+    def recorded(p: MempoolProblem) =
+      NonEmptyChain.one(ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](p))
+    def mempool(p: MempoolProblem) = Refusal.conway(recorded(p))
     Vector(MempoolProblem.AllInputsSpent, MempoolProblem.UnelectedCommittee(Vector.empty)).foreach {
-      p => assert(mempool(p).isRight, s"$p")
+      p =>
+        assertEquals(mempool(p), Right(TxVerdict.Refused(Failures.InConway(recorded(p)))))
     }
     val malformed =
       MempoolProblem.Malformed(TransactionDecodeProblem.Syntax(Cbor.Error.UnexpectedEnd))
