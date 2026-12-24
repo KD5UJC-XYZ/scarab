@@ -1,0 +1,23 @@
+828c828,831
+<       \v533 v534 v535 -> {
+---
+>       \v990002 v534 v535 -> {
+>         let v990003 = sndPair(unConstrData(v990002))
+>         let v533 = headList(v990003)
+>         let v990001 = headList(tailList(v990003))
+980d982
+<                             let v617 = v112(v512, v96(544, v110(appendByteString(sliceByteString(v517, v517, v536), v527))))
+982c984
+<                               let v629 = appendByteString(v101(32, v537), v103(34, unBData(v534)))
+---
+>                               let v629 = appendByteString(unBData(v990001), v103(2, unBData(v534)))
+985c987
+<                             let v619 = v336(appendByteString(v89(v466(appendByteString(v512, appendByteString(v527, v516(v616))))), appendByteString(v89(v96(v85, v110(v464(v618)))), v89(v466(v464(v617))))))
+---
+>                             let v619 = v336(appendByteString(v89(v466(appendByteString(v512, appendByteString(v527, v516(v616))))), appendByteString(v89(v96(v85, v110(v464(v618)))), v89(v96(v85, v110(v101(32, v537)))))))
+1003,1004c1005,1006
+<                               v621(v621, v618, v335(v109(v620, v506(v109(v620, v335(v109(v458(v619), v530(v94(v617), v467, v109(v101(v85, v563))))))))))
+<                             }), v340), v340), v619)), v346), v506(v620))
+---
+>                               v621(v621, v618, v335(v620))
+>                             }), v340), v340), v619)), v346), v506(v458(v619)))

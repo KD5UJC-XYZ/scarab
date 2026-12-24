@@ -1,0 +1,22 @@
+ML-DSA-44 guard for quantum-dingo (2026-12-24), derived from improve.blue (github.com/Ryun1/improve.blue, commit
+04340edc0ddbc052a72b2e71e4f81b03e0a544b9, 2026-12-22), challenge plutus-ml-dsa-44. Apache License 2.0: LICENSE here is the
+repository's. Upstream NOTICE: "improve.blue / Copyright 2026 the improve.blue contributors / Licensed under the Apache
+License, Version 2.0." Submissions to the challenge are contributed under Apache-2.0 (its RULES.md).
+
+Borrowed unchanged:
+- record/colll78-v8-20261218.verifier.flat.hex: the challenge's record verifier, colll78-v8-20261218 (PR #175, by colll78,
+  building on maxalexweber1-try15-20261215): the challenge's baseline/ with submissions/colll78-v8-20261218.patch applied.
+  11,015 B flat; sha256 of the file (hex digits, no newline)
+  486802f069b4997fb59f54a355c519c37b44ca5fa61808d3559cec0b0a638322.
+- record/wrapper.flat.hex, record/wrapper.uplc: the challenge's example vault, judge/wrapper/.
+- tools/try15/unflat.py, reflat.py, show.py, tk.py: maxalexweber1-try15-20261215's src/ (the challenge's
+  submissions/maxalexweber1-try15-20261215.patch).
+
+CHANGED (our change, 2026-12-24):
+- verifier.flat.hex is the record verifier with tr = SHAKE256(pk, 64) read from the vault's datum Constr 0 [B pk, B tr]
+  instead of computed. src/cut_tr.py makes the change from the record; v8-to-a1.diff shows all of it, as text with the
+  record's binder numbers (try15's show.py).
+- vault.flat.hex and vault.cbor.hex are the challenge's wrapper, unchanged, applied to the changed verifier
+  (src/vault.py). Script hash b4cd5e738914ceb70d9c524777df9fb9fdc85c933c36356321ab77c1.
+
+New here: src/cut_tr.py, src/vault.py, src/datum.py (the off-chain datum helper).
