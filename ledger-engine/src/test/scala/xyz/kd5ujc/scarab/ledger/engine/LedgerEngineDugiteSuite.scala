@@ -2,25 +2,16 @@
 package xyz.kd5ujc.scarab.ledger.engine
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.ledger.{
-  DecodeField,
-  LedgerDecodeError,
-  TransactionDecodeProblem,
-  TxIn,
-  TxOut,
-  Utxo
-}
+import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError, TransactionDecodeProblem}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.state.{
   Build,
   ChainAccountState,
   Coin,
   Conway,
-  LedgerState,
   NewEpochState,
   SlotNo,
-  TxIx,
-  UtxoTables
+  TxIx
 }
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 
@@ -52,13 +43,15 @@ class LedgerEngineDugiteSuite extends FunSuite:
   test("each transaction has the reference's verdict, and an accepted one its state after") {
     assertEquals(vectors.size, 932)
     val outcomes = vectors.map { v =>
-      (v.after, LedgerEngine.inBlock(session(v), v.transaction, TxIx.minBound)) match
+      val before = session(v)
+      (v.after, LedgerEngine.inBlock(before, v.transaction, TxIx.minBound)) match
         case (Some(expected), Right(TxVerdict.Accepted(next, _))) =>
           assertEquals(
-            next.state(EngineEra.InConway).map(s => Compared.of(s.es.ls)),
-            Some(Compared.of(expected)),
+            Successor.differences(stateOf(before), expected, stateOf(next)),
+            Vector.empty,
             v.name
           )
+          assertEquals(next.slot, before.slot, v.name)
           Outcome.Accepted
         case (None, Right(TxVerdict.Refused(_))) => Outcome.Refused
         // the reference's tests built the transaction as a value and never read it: a hard fork to
@@ -82,6 +75,20 @@ class LedgerEngineDugiteSuite extends FunSuite:
     )
   }
 
+  test("the comparison finds each part of the state after that is wrong") {
+    val v = vectors.find(_.after.isDefined).getOrElse(fail("an accepted transition"))
+    val expected = v.after.getOrElse(fail(v.name))
+    val before = session(v)
+    LedgerEngine.inBlock(before, v.transaction, TxIx.minBound) match
+      case Right(TxVerdict.Accepted(next, _)) =>
+        Successor
+          .corrupted(stateOf(next))
+          .foreach((part, wrong) =>
+            assertEquals(Successor.differences(stateOf(before), expected, wrong), Vector(part))
+          )
+      case other => fail(s"${v.name}: $other")
+  }
+
 object LedgerEngineDugiteSuite:
   private enum Outcome derives CanEqual:
     case Accepted, Refused
@@ -93,10 +100,12 @@ object LedgerEngineDugiteSuite:
   private def session(v: DugiteVectors.Transition): Session =
     val epoch = v.env.slot / DugiteVectors.globals.ledger.epochLength
     val empty = Build.nes[Conway](epoch.toLong, v.env.params)
-    val state: NewEpochState[Conway] = empty.copy(es =
-      empty.es.copy(
-        chainAccount = ChainAccountState(Coin(v.env.treasury), Coin(v.env.reserves)),
-        ls = v.state
+    val state: NewEpochState[Conway] = Successor.marked(
+      empty.copy(es =
+        empty.es.copy(
+          chainAccount = ChainAccountState(Coin(v.env.treasury), Coin(v.env.reserves)),
+          ls = v.state
+        )
       )
     )
     ok(
@@ -112,11 +121,5 @@ object LedgerEngineDugiteSuite:
       )
     )
 
-  /** A ledger state with its outputs as a map: how the set is held is not part of it. */
-  private final case class Compared(outputs: Map[TxIn, TxOut], rest: LedgerState[Conway])
-
-  private object Compared:
-    private val none = UtxoTables(Utxo.fromMap(Map.empty))
-
-    def of(ls: LedgerState[Conway]): Compared =
-      Compared(ls.utxo.utxo.utxo.toMap, ls.copy(utxo = ls.utxo.copy(utxo = none)))
+  private def stateOf(s: Session): NewEpochState[Conway] =
+    ok(s.state(EngineEra.InConway).toRight(s.era))

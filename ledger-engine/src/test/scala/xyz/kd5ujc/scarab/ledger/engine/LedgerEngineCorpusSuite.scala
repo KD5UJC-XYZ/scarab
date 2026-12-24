@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.engine
 
+import cats.data.NonEmptySet
 import cats.effect.IO
 import cats.syntax.all.*
 import java.nio.file.Path
@@ -17,7 +18,7 @@ import xyz.kd5ujc.scarab.ledger.{
   MempoolProblem,
   Selection
 }
-import xyz.kd5ujc.scarab.ledger.era.SubmittedTx
+import xyz.kd5ujc.scarab.ledger.era.{EraTx, EraTxBody, SubmittedTx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayApplyTxError,
@@ -25,7 +26,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayMempoolRun,
   ConwayUtxoPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.state.{Build, Conway}
+import xyz.kd5ujc.scarab.ledger.state.{Build, Conway, LedgerState, NewEpochState}
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, EvalResult, PlutusBackend, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
@@ -48,9 +49,49 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
     val c = EngineKit.ok(LedgerRulesState.build(fixture, backend))
     val s = session(c, backend)
     val report = LedgerRulesRun.judge(file, text, document, backend)
-    val block = ofBlock(file, report, LedgerEngine.inBlock(s, fixture.transaction, c.index))
-    ofSubmission(file, c, fixture, LedgerEngine.submit(s, fixture.transaction))
-    block
+    val submitted = ofSubmission(file, c, fixture, s)
+    val inBlock = LedgerEngine.inBlock(s, fixture.transaction, c.index)
+    inBlock match
+      case Right(TxVerdict.Accepted(next, _)) =>
+        // MEMPOOL's state is LEDGER's; where MEMPOOL alone refuses there is none to compare with,
+        // and the totals are still held to the outputs and the rest to the state before
+        checkAfter(file, s, submitted.getOrElse(stateOf(next).es.ls), next)
+      case _ => ()
+    ofBlock(file, report, inBlock, inputFailure(c, fixture))
+
+  private def checkAfter(
+      file: String,
+      before: Session,
+      expected: LedgerState[Conway],
+      next: Session
+  ): Unit =
+    assertEquals(
+      Successor.differences(stateOf(before), expected, stateOf(next)),
+      Vector.empty,
+      file
+    )
+    assertEquals(next.slot, before.slot, file)
+
+  private def read(fixture: LedgerRulesFixture) =
+    SubmittedTx.read(EngineEra.InConway, fixture.transaction, StateLayout.Node11_1)
+
+  /** UTXO's failure for the inputs of the fixture's transaction, by the transaction and the outputs
+    * alone: it has none, or these are not there.
+    */
+  private def inputFailure(
+      c: LedgerRulesContext,
+      fixture: LedgerRulesFixture
+  ): Option[ConwayUtxoPredFailure[Conway]] =
+    read(fixture).toOption.flatMap { (_, tx) =>
+      val inputs = EraTxBody.conway.inputs[TxLevel.Top](
+        EraTx.conway.body[TxLevel.Top](tx)(using EraTx.conway.bodyOf.top)
+      )(using EraTxBody.conway.top)
+      if inputs.isEmpty then Some(ConwayUtxoPredFailure.InputSetEmptyUTxO[Conway]())
+      else
+        NonEmptySet
+          .fromSet(inputs.filterNot(c.ledger.utxo.utxo.utxo.contains))
+          .map(ConwayUtxoPredFailure.BadInputsUTxO[Conway](_))
+    }
 
   private def refused(verdict: Either[NoVerdict, TxVerdict]): Option[Vector[Failure]] =
     verdict match
@@ -65,7 +106,8 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
   private def ofBlock(
       file: String,
       report: LedgerRulesVerdict,
-      engine: Either[NoVerdict, TxVerdict]
+      engine: Either[NoVerdict, TxVerdict],
+      ofInputs: => Option[ConwayUtxoPredFailure[Conway]]
   ): Compared =
     def accepted(): Unit = engine match
       case Right(TxVerdict.Accepted(_, _)) => ()
@@ -96,17 +138,21 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
         val found =
           refused(engine).getOrElse(fail(s"$file: the report refuses, the engine $engine"))
         assert(!found.contains(spent), file)
-        assert(
-          found.exists {
+        val expected = ofInputs.getOrElse(fail(s"$file: its inputs are in the outputs"))
+        assertEquals(
+          found.collect {
             case ConwayTestKit.Fails.Utxo(
-                  ConwayUtxoPredFailure.BadInputsUTxO(_) | ConwayUtxoPredFailure.InputSetEmptyUTxO()
+                  f @ (ConwayUtxoPredFailure.BadInputsUTxO(_) |
+                  ConwayUtxoPredFailure.InputSetEmptyUTxO())
                 ) =>
-              true
-            case _ => false
+              f
           },
-          s"$file: $found"
+          Vector(expected),
+          file
         )
-        Compared.InputsSpent
+        expected match
+          case ConwayUtxoPredFailure.InputSetEmptyUTxO() => Compared.NoInput
+          case _                                         => Compared.InputMissing
       case LedgerRulesVerdict.Refused(failures, Vector(), _) =>
         assertEquals(refused(engine), Some(failures.reverse), file)
         Compared.Refused
@@ -116,26 +162,31 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
       case LedgerRulesVerdict.Unjudged(cause) => fail(s"$file: the report has no verdict: $cause")
 
   /** A submission's judgment is `applyTx` 's in `mkMempoolEnv`, with every failure, MEMPOOL's own
-    * among them, or the same state after.
+    * among them, or the state after, which is returned.
     */
   private def ofSubmission(
       file: String,
       c: LedgerRulesContext,
       fixture: LedgerRulesFixture,
-      engine: Either[NoVerdict, TxVerdict]
-  ): Unit =
-    SubmittedTx.read(EngineEra.InConway, fixture.transaction, StateLayout.Node11_1) match
-      case Left(unread) => assertEquals(engine, Reading.unread(unread), file)
+      s: Session
+  ): Option[LedgerState[Conway]] =
+    val engine = LedgerEngine.submit(s, fixture.transaction)
+    read(fixture) match
+      case Left(unread) =>
+        assertEquals(engine, Reading.unread(unread), file)
+        None
       case Right((_, tx)) =>
         val env = ConwayMempoolRun.mkMempoolEnv(c.slot, c.pp, c.account)
         ConwayMempoolRun.applyTx(c.judging, env, c.ledger, tx) match
           case Right(Right((after, _))) =>
             engine match
               case Right(TxVerdict.Accepted(next, _)) =>
-                assertEquals(next.state(EngineEra.InConway).map(_.es.ls), Some(after), file)
+                checkAfter(file, s, after, next)
+                Some(after)
               case other => fail(s"$file: MEMPOOL accepts, the engine $other")
           case Right(Left(ConwayApplyTxError(failures))) =>
             assertEquals(refused(engine), Some(failures.toChain.toVector), file)
+            None
           case Left(defect) => fail(s"$file: MEMPOOL has no verdict: $defect")
 
   test("three fixtures of the corpus: accepted, refused by MEMPOOL alone, refused in both") {
@@ -151,6 +202,31 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
       cases.map((file, json) => compare(file, json.noSpaces, LedgerRulesSuite.Documents.get)),
       Vector(Compared.Accepted, Compared.MempoolAlone, Compared.RefusedWithout)
     )
+  }
+
+  test("the comparison finds each part of the state after that is wrong") {
+    val fixture = EngineKit.ok(
+      LedgerRulesFixture.read(
+        "00036-pass-simple-transfer.json",
+        LedgerRulesSuite.SimpleTransfer.noSpaces,
+        LedgerRulesSuite.Documents.get
+      )
+    )
+    val c = EngineKit.ok(LedgerRulesState.build(fixture, PlutusBackend.default))
+    val before = session(c, PlutusBackend.default)
+    Vector(
+      LedgerEngine.submit(before, fixture.transaction),
+      LedgerEngine.inBlock(before, fixture.transaction, c.index)
+    ).foreach {
+      case Right(TxVerdict.Accepted(next, _)) =>
+        val expected = stateOf(next).es.ls
+        Successor
+          .corrupted(stateOf(next))
+          .foreach((part, wrong) =>
+            assertEquals(Successor.differences(stateOf(before), expected, wrong), Vector(part))
+          )
+      case other => fail(s"$other")
+    }
   }
 
   test("the 368 fixtures of the ledger-rules corpus") {
@@ -175,7 +251,8 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
         Map(
           Compared.Accepted -> 123,
           Compared.Refused -> 230,
-          Compared.InputsSpent -> 2,
+          Compared.InputMissing -> 1,
+          Compared.NoInput -> 1,
           Compared.Malformed -> 5,
           Compared.MempoolAlone -> 3,
           Compared.RefusedWithout -> 5
@@ -202,15 +279,20 @@ object LedgerEngineCorpusSuite:
   private enum Compared derives CanEqual:
     case Accepted, Refused, Malformed
 
-    /** MEMPOOL refuses it because no input is unspent, and LEDGER for its missing or empty inputs.
-      */
-    case InputsSpent
+    /** MEMPOOL refuses it because no input of its is unspent, and LEDGER for the ones missing. */
+    case InputMissing
+
+    /** MEMPOOL refuses it because no input of its is unspent, and LEDGER because it has none. */
+    case NoInput
 
     /** MEMPOOL refuses it for a failure of its own, and LEDGER accepts it. */
     case MempoolAlone
 
     /** MEMPOOL refuses it for a failure of its own, and LEDGER for others. */
     case RefusedWithout
+
+  private def stateOf(s: Session): NewEpochState[Conway] =
+    EngineKit.ok(s.state(EngineEra.InConway).toRight(s.era))
 
   /** Scarab's backend, which answers a request it has answered with the same value: a machine error
     * carries its term unread and equals itself only. Two judgments of one transaction then have
@@ -228,7 +310,7 @@ object LedgerEngineCorpusSuite:
     EngineKit.ok(
       Session.at(
         EngineEra.InConway,
-        empty.copy(es = empty.es.copy(chainAccount = c.account, ls = c.ledger)),
+        Successor.marked(empty.copy(es = empty.es.copy(chainAccount = c.account, ls = c.ledger))),
         EngineKit.slotNo(c.slot),
         LedgerContext(c.judging.globals, c.judging.epochInfo, backend)
       )
