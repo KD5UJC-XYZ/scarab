@@ -12,3 +12,6 @@
   transactions.
 - A connection's ChainSync, LeiosNotify and LeiosFetch clients end together with the first of them, and the connection is
   reported lost for what ended that one.
+- The announcement in a header that a peer's ChainSync brings is accepted before the endorser block the header
+  certifies is recorded as offered, as rc-2026w51 does it, so it is kept also when that certification costs the peer
+  its connection.

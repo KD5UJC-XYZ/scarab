@@ -93,6 +93,14 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     ElId(Word64.clamped(announcing.slot), Blake2b.hash224.hash(announcing.issuerVkey))
   private val point = EbPoint(Word64.clamped(announcing.slot), announcement.hash)
 
+  /** The certifying header's own election, and the endorser block it announces. */
+  private val ownElection =
+    ElId(Word64.clamped(certifying.slot), Blake2b.hash224.hash(certifying.issuerVkey))
+  private val ownPoint = EbPoint(
+    Word64.clamped(certifying.slot),
+    certifying.leios.announcement.getOrElse(fail("the certifying header announces nothing")).hash
+  )
+
   private final case class Fixture(
       shared: FetchShared[IO, Int],
       id: LeiosPeerLifetimeId[Int],
@@ -202,6 +210,50 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
           )
         )
         assertEquals(offers.size, 0)
+    }
+  }
+
+  // the callback's order (`Ouroboros/Consensus/Network/NodeToNode.hs:481-494` at
+  // ouroboros-consensus ee9649b0): `enqueueLeiosAnnouncement`, then `recordLeiosCertOffer`
+  test("a refused certification claim leaves the header's own announcement accepted") {
+    fixture.use { f =>
+      val rival = EbHash.fromBytes(Bytes(Vector.fill(32)(9.toByte)))
+      for
+        _ <- claimed(f, rival)
+        result <- peer(f.handling.rolledForward(certifying.dijkstraView, after(announcing)))
+        _ <- LeiosFetchRig.drained(f.shared)
+        outstanding <- f.shared.outstanding.read
+        counted <- f.central.get
+      yield
+        assertEquals(
+          result,
+          Left(
+            PeerError.LeiosTwoCertificationClaims(
+              election.slot,
+              election.pool,
+              rival,
+              announcement.hash
+            )
+          )
+        )
+        assertEquals(outstanding.ebState.keySet.toSet, Set(ownPoint))
+        assertEquals(counted.selfPeer.live.keySet, Set(ownElection))
+    }
+  }
+
+  test("a header whose announcement the fetch no longer takes offers nothing") {
+    fixture.use { f =>
+      for
+        _ <- LeiosFetchRig.drained(f.shared)
+        result <- peer(f.handling.rolledForward(certifying.dijkstraView, after(announcing)))
+        held <- f.held
+      yield
+        assertEquals(
+          result,
+          Left(PeerError.LeiosAnnouncementUnadmitted(certifying.dijkstraView.point))
+        )
+        assertEquals(held.offerings.size, 0)
+        assertEquals(held.certificationClaims.size, 0)
     }
   }
 

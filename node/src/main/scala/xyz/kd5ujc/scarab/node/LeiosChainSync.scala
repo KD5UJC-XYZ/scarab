@@ -25,11 +25,14 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
   * the roll-forward of a validated header and the headers of an accepted jump.
   */
 trait LeiosChainSync[F[_]](using F: cats.Monad[F]):
-  /** `leiosMsgRollForwardCallback` (`Ouroboros/Consensus/Network/NodeToNode.hs` 484-510 at
-    * ouroboros-consensus 2416493b), with the validated `header` and the header state as of its
-    * predecessor, `predecessor`, which carries the Leios ledger view of the predecessor's slot. A
-    * peer whose roll-forward claims a second endorser block certified for an election raises
-    * [[PeerError.LeiosTwoCertificationClaims]].
+  /** `leiosMsgRollForwardCallback` (`Ouroboros/Consensus/Network/NodeToNode.hs:481-494` at
+    * ouroboros-consensus ee9649b0), with the validated `header` and the header state as of its
+    * predecessor, `predecessor`, which carries the Leios ledger view of the predecessor's slot: the
+    * header's own announcement is accepted first, once it has its place with the fetch, then what
+    * the header certifies is recorded as offered. A peer whose roll-forward claims a second
+    * endorser block certified for an election raises [[PeerError.LeiosTwoCertificationClaims]],
+    * with the announcement accepted; an announcement the fetch no longer takes raises
+    * [[PeerError.LeiosAnnouncementUnadmitted]], with nothing offered.
     */
   def rolledForward(header: Header, predecessor: NodeHeaderState)(using
       Raise[F, PeerError]
@@ -74,7 +77,7 @@ object LeiosChainSync:
     def rolledForwardLeios(header: LeiosHeader, predecessor: NodeHeaderState)(using
         Raise[F, PeerError]
     ): F[Unit] =
-      offers(header, predecessor) *> AnnouncingHeader.of(header).traverse_(announced(header, _))
+      AnnouncingHeader.of(header).traverse_(announced(header, _)) *> offers(header, predecessor)
 
     def jumped(anchor: ChainSync.Point, headers: Vector[(Header, Option[NodeHeaderState])])(using
         Raise[F, PeerError]
