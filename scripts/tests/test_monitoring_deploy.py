@@ -46,6 +46,8 @@ OPERATOR_FILES = {
     "prometheus/tests/private-parity.test.yml": "rule_files: [../rules/private-parity.yml]\ntests: []\n",
     "grafana/dashboards/private-side-by-side.json": '{"uid": "private-side-by-side"}\n',
     "data/prometheus/wal-marker": "kept\n",
+    # a log alert rule of the operator's, which Loki's ruler loads (README.md, "The operator's own files")
+    "data/loki/rules/fake/private-logs.yml": "groups: []\n",
 }
 # what the checkout deploy.sh runs from holds beside the repository's files, none of which may reach the server
 LOCAL_FILES = {
@@ -133,9 +135,11 @@ class DeployServerTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.remote / "prometheus" / "scrape.d").iterdir()), ["private.yml"])
         self.assertFalse((self.remote / "data" / "prometheus" / "local-marker").exists())
         self.assertFalse((self.remote / "grafana" / "dashboards" / "imported" / "local.json").exists())
-        # and the repository's own files did arrive
-        self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_bytes(),
-                         (SERVER / "prometheus" / "prometheus.yml").read_bytes())
+        # and the repository's own files did arrive: among them Loki's ruler settings and the ntfy templates, which a
+        # deploy of a checkout without them would undo
+        for name in ("prometheus/prometheus.yml", "loki/loki.yaml", "alertmanager/ntfy_webhook.py",
+                     "alertmanager/ntfy/title.tpl", "alertmanager/ntfy/message.tpl"):
+            self.assertEqual((self.remote / name).read_bytes(), (SERVER / name).read_bytes(), f"{name} was not shipped")
 
     def test_a_first_deploy_creates_the_scrape_directory_empty(self):
         self.deploy(container_config="")

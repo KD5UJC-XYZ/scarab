@@ -84,12 +84,15 @@ them in the file (`promtool test rules` covers them: `ops/monitoring/server/prom
 | `PoolNodeMetricsMissing` | a node with a `role` reported in 7 d and has no `up` series now, 5 m | critical | Its series vanished (container gone, labels lost, scrape stopped), which `PoolNodeDown` cannot see. |
 | `HostMetricsMissing` | a host's agent reported in 7 d and pushes nothing now, 5 m | critical | The host is down or off the network; its node alerts are blind. |
 
-Notifications: the stack's Prometheus sends alerts to its Alertmanager, which groups them by `host`, routes on `severity`
-(`critical` and `warning` to their receivers, `info` to the dashboard only), sends resolved notices, and holds back a
-node's other alerts while `PoolNodeDown`, `PoolNodeMetricsMissing` or `HostMetricsMissing` explains them. The receivers
-are the operator's: the server's own `alertmanager.yml`, which `deploy.sh` starts from the committed
-`ops/monitoring/server/alertmanager/alertmanager.example.yml` (it sends nothing and shows ntfy webhooks), so no
-address or credential is in the repository. `amtool check-config` in the `prom/alertmanager` image checks it.
+Notifications: the stack's Prometheus sends alerts to its Alertmanager, as Loki's ruler does for log rules of the
+operator's, and the Alertmanager groups them by `host`, routes on `severity` (`critical` and `warning` to their
+receivers, `info` to the dashboard only), sends resolved notices, and holds back a node's other alerts while
+`PoolNodeDown`, `PoolNodeMetricsMissing` or `HostMetricsMissing` explains them. The receivers are the operator's: the
+server's own `alertmanager.yml`, which `deploy.sh` starts from the committed
+`ops/monitoring/server/alertmanager/alertmanager.example.yml` (it sends nothing and shows ntfy webhooks), so no address
+or credential is in the repository. Through ntfy, a notification lists at most 10 alerts, and the example's templates
+keep its rendered title and message under ntfy's default limit of 4096 bytes (the example says how and why).
+`amtool check-config` in the `prom/alertmanager` image checks it.
 Checks: `promtool check rules` and `promtool test rules` in the `prom/prometheus` image, and
 `python3 -m unittest scripts/tests/test_dashboards.py` (the generated JSON is the committed JSON, and every metric a
 panel or a rule reads exists in the catalogue or is written by the driver).
