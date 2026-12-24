@@ -20,39 +20,39 @@ import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.{*, given}
 class EpochStateSuite extends DisciplineSuite:
   import EpochStateSuite.Canonical
 
-  given Cogen[SnapShot] = cogenShow
-  given Cogen[SnapShots] = cogenShow
-  given Cogen[PoolDistr] = cogenShow
-  // A value that holds a likelihood is shown with its likelihoods normalised, as `Eq` compares
+  given Cogen[SnapShot] = cogenHash
+  given Cogen[SnapShots] = cogenHash
+  given Cogen[PoolDistr] = cogenHash
+  // A value that holds a likelihood is hashed with its likelihoods normalised, as `Eq` compares
   // them: a cogen of the raw weights would let the functions `EqTests` generates tell apart two
   // values whose likelihoods differ by a constant, which `Eq` counts as equal, and `antiSymmetryEq`
   // would then fail on them.
-  given Cogen[NonMyopic] = cogenShow[NonMyopic].contramap(Canonical.nonMyopic)
-  given Cogen[RewardUpdate] = cogenShow[RewardUpdate].contramap(Canonical.rewardUpdate)
-  given Cogen[PulsingRewUpdate] = cogenShow[PulsingRewUpdate].contramap(Canonical.pulsing)
+  given Cogen[NonMyopic] = cogenHash[NonMyopic].contramap(Canonical.nonMyopic)
+  given Cogen[RewardUpdate] = cogenHash[RewardUpdate].contramap(Canonical.rewardUpdate)
+  given Cogen[PulsingRewUpdate] = cogenHash[PulsingRewUpdate].contramap(Canonical.pulsing)
   given Cogen[Option[PulsingRewUpdate]] =
-    cogenShow[Option[PulsingRewUpdate]].contramap(_.map(Canonical.pulsing))
-  given Cogen[BlocksMade] = cogenShow
-  given Cogen[ChainAccountState] = cogenShow
-  given Cogen[EpochNo] = cogenShow
-  given Cogen[(Coin, Coin)] = cogenShow
-  given blocksCogen: Cogen[SortedMap[KeyHash[StakePool], Word64]] = cogenShow
+    cogenHash[Option[PulsingRewUpdate]].contramap(_.map(Canonical.pulsing))
+  given Cogen[BlocksMade] = cogenHash
+  given Cogen[ChainAccountState] = cogenHash
+  given Cogen[EpochNo] = cogenHash
+  given Cogen[(Coin, Coin)] = cogenHash
+  given blocksCogen: Cogen[SortedMap[KeyHash[StakePool], Word64]] = cogenHash
   given conwayEsCogen: Cogen[EpochState[Conway]] =
-    cogenShow[EpochState[Conway]].contramap(Canonical.epochState)
+    cogenHash[EpochState[Conway]].contramap(Canonical.epochState)
   given conwayNesCogen: Cogen[NewEpochState[Conway]] =
-    cogenShow[NewEpochState[Conway]].contramap(Canonical.newEpochState)
+    cogenHash[NewEpochState[Conway]].contramap(Canonical.newEpochState)
   given babbageNesCogen: Cogen[NewEpochState[Babbage]] =
-    cogenShow[NewEpochState[Babbage]].contramap(Canonical.newEpochState)
-  given conwayLsCogen: Cogen[LedgerState[Conway]] = cogenShow
-  given babbageLsCogen: Cogen[LedgerState[Babbage]] = cogenShow
+    cogenHash[NewEpochState[Babbage]].contramap(Canonical.newEpochState)
+  given conwayLsCogen: Cogen[LedgerState[Conway]] = cogenHash
+  given babbageLsCogen: Cogen[LedgerState[Babbage]] = cogenHash
   given babbageEsCogen: Cogen[EpochState[Babbage]] =
-    cogenShow[EpochState[Babbage]].contramap(Canonical.epochState)
-  given Cogen[ConwayGovState] = cogenShow
-  given Cogen[ConwayAccounts] = cogenShow
-  given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenShow
-  given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenShow
-  given Cogen[Coin] = cogenShow
-  given nonZeroCoinCogen: Cogen[NonZero[Coin]] = cogenShow
+    cogenHash[EpochState[Babbage]].contramap(Canonical.epochState)
+  given Cogen[ConwayGovState] = cogenHash
+  given Cogen[ConwayAccounts] = cogenHash
+  given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenHash
+  given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenHash
+  given Cogen[Coin] = cogenHash
+  given nonZeroCoinCogen: Cogen[NonZero[Coin]] = cogenHash
   given Arbitrary[xyz.kd5ujc.scarab.ledger.Proposals] = Arbitrary(
     org.scalacheck.Gen.const(xyz.kd5ujc.scarab.ledger.Proposals.empty)
   )

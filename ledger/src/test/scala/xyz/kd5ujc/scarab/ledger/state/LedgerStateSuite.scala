@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import monocle.law.discipline.LensTests
 import munit.DisciplineSuite
 import org.scalacheck.{Arbitrary, Cogen, Gen}
+import org.scalacheck.rng.Seed
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as flat
@@ -18,21 +19,21 @@ import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.{*, given}
 
 /** The ledger tree: instances, the order of its maps, and the lenses (Monocle laws). */
 class LedgerStateSuite extends DisciplineSuite:
-  given Cogen[PState] = cogenShow
-  given conwayLedgerCogen: Cogen[LedgerState[Conway]] = cogenShow
-  given babbageLedgerCogen: Cogen[LedgerState[Babbage]] = cogenShow
-  given Cogen[UTxOState[Conway]] = cogenShow
-  given Cogen[VState] = cogenShow
-  given Cogen[ConwayAccounts] = cogenShow
-  given Cogen[ConwayGovState] = cogenShow
-  given Cogen[FuturePParams] = cogenShow
-  given Cogen[StakePoolState] = cogenShow
-  given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenShow
-  given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenShow
-  given Cogen[ConwayCertState] = cogenShow
-  given Cogen[Proposals[Conway]] = cogenShow
-  given Cogen[Coin] = cogenShow
-  given Cogen[CompactCoin] = cogenShow
+  given Cogen[PState] = cogenHash
+  given conwayLedgerCogen: Cogen[LedgerState[Conway]] = cogenHash
+  given babbageLedgerCogen: Cogen[LedgerState[Babbage]] = cogenHash
+  given Cogen[UTxOState[Conway]] = cogenHash
+  given Cogen[VState] = cogenHash
+  given Cogen[ConwayAccounts] = cogenHash
+  given Cogen[ConwayGovState] = cogenHash
+  given Cogen[FuturePParams] = cogenHash
+  given Cogen[StakePoolState] = cogenHash
+  given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenHash
+  given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenHash
+  given Cogen[ConwayCertState] = cogenHash
+  given Cogen[Proposals[Conway]] = cogenHash
+  given Cogen[Coin] = cogenHash
+  given Cogen[CompactCoin] = cogenHash
   given Arbitrary[Proposals[Conway]] =
     Arbitrary(
       Gen.oneOf(ConwayProposals.empty, withdrawing(Vector(1, 2)), withdrawing(Vector(2, 1)))
@@ -62,6 +63,22 @@ class LedgerStateSuite extends DisciplineSuite:
         )
       )
     )
+
+  test("the cogen of a state does not see in what order its cost models were put in their map") {
+    val models = Vector(0 -> Vector(BigInt(1)), 1 -> Vector(BigInt(2)))
+    def governed(costModels: Map[Int, Vector[BigInt]]): ConwayGovState =
+      conwayGov.copy(curPParams = params.copy(costModels = costModels))
+    val (built, reversed) = (governed(models.toMap), governed(models.reverse.toMap))
+    def seen(cogen: Cogen[ConwayGovState]): (Seed, Seed) =
+      (cogen.perturb(Seed(1L), built), cogen.perturb(Seed(1L), reversed))
+    assert(built === reversed, "equal states")
+    val (one, other) = seen(cogenHash)
+    assertEquals(one, other)
+    // the control: the rendering tells the two apart, which `antiSymmetryEq` does not allow
+    val (shown, shownOther) = seen(cogenShow)
+    assertNotEquals(shown, shownOther)
+    assertNotEquals(cogenHash.perturb(Seed(1L), governed(Map(models.head))), one)
+  }
 
   // instances of the era-generic composites, by the witness
   checkAll("Eq[LedgerState[Conway]]", EqTests[LedgerState[Conway]].eqv)

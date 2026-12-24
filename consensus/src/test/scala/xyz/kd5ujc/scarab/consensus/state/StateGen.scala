@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.state
 
-import cats.Show
 import cats.syntax.all.*
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import xyz.kd5ujc.scarab.consensus.{ByronState, Praos2}
@@ -244,7 +243,7 @@ object StateGen:
   given eqOriginShelleyTip: cats.Eq[WithOrigin[ShelleyTip]] =
     cats.Eq.instance(StateEq.withOrigin(_, _))
 
-  private def cogen[A: Show]: Cogen[A] = cogenShow
+  private def cogen[A]: Cogen[A] = cogenHash
   given cogen1: Cogen[Bound] = cogen
   given cogen2: Cogen[Nonce] = cogen
   given cogen3: Cogen[NewEpochState[Conway]] = cogen
