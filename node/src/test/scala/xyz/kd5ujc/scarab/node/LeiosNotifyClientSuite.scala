@@ -5,6 +5,7 @@ import xyz.kd5ujc.scarab.node.leiosfetch.FetchFacts
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.needed
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchRequest, RuntimeError}
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
+import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
@@ -1031,7 +1032,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     def await = IO.never[ChainSyncServer.Update[Bytes]]
 
   dirs.test(
-    "a hot activation's LeiosNotify client receives the server's announcement and vote, then quits"
+    "a hot activation's LeiosNotify client takes the votes sent before it came in one message, and one after, then quits"
   ) { dir =>
     (node(dir / "a"), node(dir / "b")).tupled.use { case ((server, served), (client, _)) =>
       for
@@ -1042,14 +1043,40 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         )
         clientVotes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
         events <- SignallingRef.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-        requests <- SignallingRef.of[IO, Int](0)
+        sent <- Ref.of[IO, Vector[Reply]](Vector.empty)
         notifier = server.notifier
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:
-              def requested = r.requested <* requests.update(_ + 1)
-              def next = r.next
-              def poll = r.poll
+              def requested = r.requested
+              def next = r.next.flatTap(reply => sent.update(_ :+ reply))
+              def poll = r.poll.flatTap(_.traverse_(reply => sent.update(_ :+ reply)))
           )
+        relay = (v: Vote) =>
+          Handle
+            .allow[LeiosVotesDefect](
+              serverVotes
+                .accepted(
+                  AcceptedVote(
+                    v,
+                    first.fields.election.slot,
+                    committee,
+                    VoteWindow(BigInt(0), BigInt(10).pow(30))
+                  ),
+                  LeiosVotes.Verified.unread(v),
+                  BigInt(0),
+                  IO.pure(true)
+                )
+                .void
+            )
+            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+        acquired = (n: Int) =>
+          events.waitUntil(_.count {
+            case LeiosNotifyEvent.VoteAcquired(_, _, _) => true
+            case _                                      => false
+          } >= n)
+        // the server's node relayed these before the client's connection
+        _ <- LeiosFetchRig.announced(server.central, ShouldRelay.DoRelay, first)
+        _ <- Vector(1, 2, 3).traverse_(i => relay(vote(i)))
         handlers = ServerHandlers[IO, Bytes](
           ChainSyncFixtures.rawItem,
           Resource.pure(chainSource),
@@ -1098,27 +1125,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         leiosNotify = Some(client.notifyInitiator(upstream, context))
                       )
                       .use(connection =>
-                        // the client's requests are held before the announcement and the vote
-                        requests.waitUntil(_ >= 2) *>
-                          LeiosFetchRig.announced(server.central, ShouldRelay.DoRelay, first) *>
-                          Handle
-                            .allow[LeiosVotesDefect](
-                              serverVotes
-                                .accepted(
-                                  AcceptedVote(
-                                    vote(0),
-                                    first.fields.election.slot,
-                                    committee,
-                                    VoteWindow(BigInt(0), BigInt(10).pow(30))
-                                  ),
-                                  LeiosVotes.Verified.unread(vote(0)),
-                                  BigInt(0),
-                                  IO.pure(true)
-                                )
-                                .void
-                            )
-                            .rescue(e => IO.raiseError(new AssertionError(e.toString))) *>
-                          events.waitUntil(_.size >= 2) *>
+                        acquired(3) *> relay(vote(0)) *> acquired(4) *>
                           // the clean end: the client quits, drains and has the server's MsgDone
                           connection.finishGracefully(false)
                       ) *> warm.applications.terminateHot *>
@@ -1128,6 +1135,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             )
         )
         told <- events.get
+        replies <- sent.get
         counted <- clientVotes.voters(voted)
         left <- client.shared.facts.peers.map(_.registered)
       yield
@@ -1149,7 +1157,15 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           },
           Vector(first.fields.point)
         )
-        assertEquals(counted.keySet.map(_.index), Set(0))
+        assertEquals(
+          replies,
+          Vector(
+            relayed(first),
+            Reply.Votes(NonEmptyVector.of(vote(1), vote(2), vote(3))),
+            Reply.Votes(NonEmptyVector.one(vote(0)))
+          )
+        )
+        assertEquals(counted.keySet.map(_.index), Set(0, 1, 2, 3))
         assert(left.isEmpty)
     }
   }

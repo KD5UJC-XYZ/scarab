@@ -66,10 +66,10 @@
    "class": "Mirror",
    "digest": "4e37413fb505d98f",
    "evidence": [
-    "LeiosNotifyLogSuite"
+    "LeiosNotifyRelaySuite"
    ],
    "note": "none where the reference retries; the server waits",
-   "structure": "same",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
@@ -87,11 +87,10 @@
    "class": "Mirror",
    "digest": "49e393f4805550a2",
    "evidence": [
-    "LeiosNotifyLogSuite",
     "LeiosNotifyRelaySuite"
    ],
    "note": "one turn of the relay; the loop is LeiosNotifyRelay.offerRelay",
-   "structure": "same",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",

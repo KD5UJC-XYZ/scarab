@@ -7,8 +7,8 @@
     "LeiosNotifyRelaySuite",
     "LeiosVotesSuite"
    ],
-   "note": "the count and the append are one change of one state, as they are one transaction there",
-   "structure": "same",
+   "note": "The count and the append are one change of one state, as they are one transaction there; the certificate, which addVote assembles after it, is assembled in the same change.",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",

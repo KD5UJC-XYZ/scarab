@@ -128,10 +128,9 @@ node against a simulated peer, are not ported.
   vote after its announcement. A server keeps of its peer only a count of requests, at most 1,000, and its place in the
   log. Votes that follow one another go in one message, at most sixteen (`leiosNotifyServer`, `ee9649b0`
   `Network/NodeToNode/LeiosNotify.hs:189-225`, `Leios/NotifyLog.hs`). A vote is judged by its deadline, counted and put
-  in the log as one step (`recordVote`, `Leios/VoteState.hs:351-402`). An endorser block the node held before it
-  restarted is not offered again, as in the reference. `LeiosNotifyLogSuite`, `LeiosNotifyRelaySuite` and
-  `LeiosRelaySuite` have the reference's cases and properties.
-- What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
+  in the log as one step (`recordVote`, `Leios/VoteState.hs:351-402`). `LeiosNotifyLogSuite`, `LeiosNotifyRelaySuite`
+  and `LeiosRelaySuite` have the reference's cases and properties.
+- What is acquired is reported once its write has landed, to chain selection, the voter, the relay of offers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
   `MiniProtocol/LeiosFetch/Client/Replies.hs:725-803, 1118-1195`). A point that was promoted past without its endorser
   block is reported to nobody and fetched no further, a job is done only when each of its transactions is confirmed,
