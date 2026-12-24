@@ -28,6 +28,9 @@ evaluation-only module `scalus-ledger-eval` to cross-check Scarab's Conway rules
   against the dumped Haskell `st_out` on bridged cases) and all 533 `NEWEPOCH` cases (comparing
   Scarab's native Conway epoch transition against the dumped Haskell `st_out`), asserting
   non-regression floors.
+- `ledger-engine/src/test/scala/xyz/kd5ujc/scarab/ledger/engine/LedgerEngineDugiteSuite.scala`: puts
+  the original bytes of all 932 `LEDGER` transactions to `LedgerEngine.inBlock` and compares the
+  verdict, and the whole state after an accepted one, with the dump.
 
 ## Limitations
 
