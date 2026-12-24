@@ -229,6 +229,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
       entries,
       size,
       checkpoint,
+      verifyCheckpoint,
       restore,
       reset,
       memory

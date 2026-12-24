@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Proposals,
   RewardAccount,
   StorageError,
+  StorageStructureError,
   StoredProposals,
   UtxoKeyLayout
 }
@@ -330,6 +331,9 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
   ) {
     Vector(
       CheckpointProblem.DigestMismatch(Bytes.empty, Bytes.wrap(Array(1.toByte))),
+      CheckpointProblem.ChecksumFailed(
+        StorageStructureError.RocksFailure(new RuntimeException("block checksum mismatch"))
+      ),
       CheckpointProblem.MixedKeyLayouts
     ).traverse_ { problem =>
       val error = StorageError.UtxoCheckpoint(newer, problem)
@@ -488,6 +492,12 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
       ),
       StorageError.UnknownReferenceBuild("snapshot", "x", ReferenceBuild.Release11_1),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.DigestMismatch(Bytes.empty, Bytes.empty)),
+      StorageError.UtxoCheckpoint(
+        "c",
+        CheckpointProblem.ChecksumFailed(
+          StorageStructureError.RocksFailure(new RuntimeException("block checksum mismatch"))
+        )
+      ),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.MixedKeyLayouts),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.IndexTooLarge(70000L)),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.UnknownKeyLength(5))

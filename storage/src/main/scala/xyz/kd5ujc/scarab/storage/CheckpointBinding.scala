@@ -52,12 +52,14 @@ object CheckpointBinding:
   * the directory, in name order, of its name, its size and, except for table files, its content.
   *
   * A RocksDB checkpoint is the `CURRENT` file, the `MANIFEST` it names (every live table file by
-  * number, with its size and key range), the `OPTIONS` file, the write-ahead log and the table
-  * files (`*.sst`, `*.blob`), which RocksDB never rewrites under the same name; their content is
-  * covered by the manifest, so the digest reads only the small files and stays cheap for a set of
-  * any size. The memory store's checkpoint is one file, read whole. `LOG`, `LOG.old.*` and `LOCK`
-  * are left out: they are diagnostics and a lock that opening the checkpoint read-only may create
-  * ([[RocksUtxoStore.hasCurrentKeys]]), not data.
+  * number, with its size and key range — not a content checksum), the `OPTIONS` file, the
+  * write-ahead log and the table files (`*.sst`, `*.blob`), which RocksDB never rewrites under the
+  * same name. The digest reads only the small files and stays cheap for a set of any size; SST
+  * table file content integrity is verified at admission through RocksDB's block checksums
+  * ([[RocksUtxoStore.verifyCheckpoint]]), and Scarab's RocksDB writer leaves BlobDB disabled so
+  * checkpoints hold no `.blob` files. The memory store's checkpoint is one file, read whole. `LOG`,
+  * `LOG.old.*` and `LOCK` are left out: they are diagnostics and a lock that opening the checkpoint
+  * read-only may create ([[RocksUtxoStore.hasCurrentKeys]]), not data.
   */
 object CheckpointDigest:
   private def diagnostic(name: String): Boolean =

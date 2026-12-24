@@ -61,6 +61,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.WarmUtxoStore#verifyCheckpoint"
+   ],
+   "reason": "Delegates UtxoStore#verifyCheckpoint through the warm cache wrapper to the underlying store (#1155); WarmUtxoStore is Scarab's own in-memory cache layer with no counterpart in the reference."
+  },
+  {
+   "definitions": [
     "def node.WarmUtxoStore#backend"
    ],
    "reason": "Forwards the wrapped `UtxoStore`'s backend tag so `UtxoBacking` recognizes RocksDB vs memory checkpoints through the warm tier (#1154)."

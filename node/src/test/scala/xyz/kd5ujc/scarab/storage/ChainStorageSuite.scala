@@ -2564,6 +2564,214 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  /** Replace the first `.sst` file of `checkpointDir` with a copy of the exact same name and size
+    * that has one byte flipped in the middle, breaking any hard link shared with `utxo/live` or
+    * older checkpoints so only `checkpointDir` is damaged.
+    */
+  private def flipOneSstByte(checkpointDir: java.nio.file.Path): IO[Unit] =
+    IO.blocking {
+      val listing = JFiles.list(checkpointDir)
+      val sst =
+        try
+          listing.iterator.asScala
+            .filter(_.getFileName.toString.endsWith(".sst"))
+            .toVector
+            .sortBy(_.getFileName.toString)
+            .headOption
+            .getOrElse(fail(s"expected an SST file in $checkpointDir"))
+        finally listing.close()
+      val bytes = JFiles.readAllBytes(sst)
+      assert(bytes.nonEmpty, s"empty SST file $sst")
+      val offset = bytes.length / 2
+      bytes(offset) = (bytes(offset) ^ 1).toByte
+      JFiles.delete(sst)
+      JFiles.write(sst, bytes)
+      ()
+    }
+
+  test(
+    "a snapshot whose checkpoint SST has a flipped byte is deleted at admission and falls back to an older snapshot (#1155)"
+  ) {
+    tempDir.use { dir =>
+      for
+        left <- checkpointDatabase(dir, CheckpointLayout.Current, 600, 60, 4, 1)
+        _ <- IO(assert(left.size >= 2, s"snapshots left: ${left.size}"))
+        newest = FileLedgerSnapshots.nameOf(left.head)
+        _ <- flipOneSstByte(checkpointOf(dir, newest).toNioPath)
+        log <- events(dir)
+        _ <- runWith(dir, 731, 120, log, Some("rocksdb"), 4, migrate = true)
+        seen <- log.get
+        snapshotLeft <- IO.blocking(JFiles.exists((dir / "snapshots" / newest).toNioPath))
+        checkpointLeft <- IO.blocking(JFiles.exists(checkpointOf(dir, newest).toNioPath))
+      yield
+        assertEquals(
+          seen.collect { case StorageEvent.SnapshotDeleted(name) => name }.toList,
+          List(newest)
+        )
+        assert(!snapshotLeft, s"damaged snapshot $newest is still on disk")
+        assert(!checkpointLeft, s"damaged checkpoint of $newest is still on disk")
+        val skipped = seen.collect { case StorageEvent.SnapshotSkipped(name, e) => name -> e }
+        assertEquals(skipped.map(_._1).toList, List(newest))
+        skipped.headOption.map(_._2) match
+          case Some(StorageError.UtxoCheckpoint(_, CheckpointProblem.ChecksumFailed(_))) => ()
+          case other => fail(s"expected ChecksumFailed, got $other")
+        assertEquals(
+          seen.collect { case StorageEvent.SnapshotRestored(_, a) => a }.toList,
+          List(left.lift(1))
+        )
+    }
+  }
+
+  test(
+    "when every snapshot's checkpoint SST has a flipped byte, startup deletes them and replays from genesis (#1155)"
+  ) {
+    tempDir.use { dir =>
+      for
+        left <- checkpointDatabase(dir, CheckpointLayout.Current, 600, 60, 4, 1)
+        _ <- IO(assert(left.nonEmpty, "expected at least one snapshot"))
+        names = left.map(FileLedgerSnapshots.nameOf)
+        _ <- names.traverse_(n => flipOneSstByte(checkpointOf(dir, n).toNioPath))
+        log <- events(dir)
+        _ <- runWith(dir, 731, 120, log, Some("rocksdb"), 4, migrate = true)
+        seen <- log.get
+        snapshotsLeft <- names.traverse(n =>
+          IO.blocking(JFiles.exists((dir / "snapshots" / n).toNioPath))
+        )
+        checkpointsLeft <- names.traverse(n =>
+          IO.blocking(JFiles.exists(checkpointOf(dir, n).toNioPath))
+        )
+      yield
+        assertEquals(
+          seen.collect { case StorageEvent.SnapshotDeleted(name) => name }.toList,
+          names.toList
+        )
+        assertEquals(
+          seen.collect { case StorageEvent.SnapshotRestored(_, a) => a }.toList,
+          Nil
+        )
+        assert(snapshotsLeft.forall(!_), s"damaged snapshots left: $snapshotsLeft")
+        assert(checkpointsLeft.forall(!_), s"damaged checkpoints left: $checkpointsLeft")
+        val skipped = seen.collect { case StorageEvent.SnapshotSkipped(name, e) => name -> e }
+        assertEquals(skipped.map(_._1).toList, names.toList)
+        skipped.foreach { case (name, err) =>
+          err match
+            case StorageError.UtxoCheckpoint(_, CheckpointProblem.ChecksumFailed(_)) => ()
+            case other => fail(s"$name: expected ChecksumFailed, got $other")
+        }
+    }
+  }
+
+  test(
+    "WarmUtxoStore and ReadAheadStore delegate verifyCheckpoint to RocksUtxoStore (#1155)"
+  ) {
+    tempDir.use { dir =>
+      for
+        left <- checkpointDatabase(dir, CheckpointLayout.Current, 600, 60, 4, 1)
+        _ <- IO(assert(left.nonEmpty, "expected at least one snapshot"))
+        anchor = left.head
+        newest = FileLedgerSnapshots.nameOf(anchor)
+        cpDir = checkpointOf(dir, newest)
+        binding <- IO.blocking(
+          CheckpointBinding.Bound(
+            xyz.kd5ujc.scarab.ledger.UtxoKeyLayout.current,
+            CheckpointDigest.of(cpDir.toNioPath)
+          )
+        )
+        _ <- ok {
+          RocksUtxoStore.resource[IO](dir / "utxo" / "live", 8L * 1024 * 1024).use { rocks =>
+            for
+              warm <- xyz.kd5ujc.scarab.node
+                .WarmUtxoStore[IO](rocks, xyz.kd5ujc.scarab.node.WarmUtxoStore.Budget.mib(1))
+              result <- xyz.kd5ujc.scarab.node.ReadAheadStore.resource[IO](warm).use { reads =>
+                val backing =
+                  new UtxoBacking[IO, MirrorState](reads, dir / "utxo" / "checkpoints")
+                for
+                  healthy <- backing.admit(Some(anchor), binding)
+                  _ <- flipOneSstByte(cpDir.toNioPath)
+                  damaged <- backing.admit(Some(anchor), binding)
+                yield (healthy, damaged)
+              }
+            yield
+              assertEquals(result._1, Right(()))
+              assert(
+                result._2.left.exists {
+                  case StorageError.UtxoCheckpoint(_, CheckpointProblem.ChecksumFailed(_)) => true
+                  case _                                                                   => false
+                },
+                s"expected ChecksumFailed through ReadAheadStore/WarmUtxoStore, got ${result._2}"
+              )
+          }
+        }
+      yield ()
+    }
+  }
+
+  test(
+    "an open-time checkpoint failure stops startup with StorageError.Io and preserves snapshot and checkpoint (#1155)"
+  ) {
+    tempDir.use { dir =>
+      for
+        left <- checkpointDatabase(dir, CheckpointLayout.Current, 600, 60, 4, 1, previous = true)
+        _ <- IO(assert(left.size >= 2, s"snapshots left: ${left.size}"))
+        newest = FileLedgerSnapshots.nameOf(left.head)
+        cpDir = checkpointOf(dir, newest).toNioPath
+        // Removing an SST from a Legacy checkpoint must fail with StorageError.Io (not
+        // ChecksumFailed), so startup stops and keeps both the snapshot and checkpoint untouched.
+        _ <- IO.blocking {
+          val listing = JFiles.list(cpDir)
+          val ssts =
+            try
+              listing.iterator.asScala
+                .filter(_.getFileName.toString.endsWith(".sst"))
+                .toVector
+            finally listing.close()
+          assert(ssts.nonEmpty, s"expected at least one SST file in $cpDir")
+          JFiles.delete(ssts.head)
+        }
+        log <- events(dir)
+        opened <- Handle
+          .allow[NodeError] {
+            RocksUtxoStore
+              .resource[IO](dir / "utxo" / "live", 8L * 1024 * 1024)
+              .use { store =>
+                ChainStorage
+                  .open[IO, MirrorState](
+                    dir,
+                    config(120, 4),
+                    MirrorRules[IO](
+                      setup.praos,
+                      setup.globals,
+                      setup.byronRules,
+                      setup.handOver,
+                      setup.byronHistory,
+                      xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
+                      utxoStore = Some(store)
+                    ),
+                    setup.mirrorStart,
+                    storageEvents(log),
+                    new UtxoBacking[IO, MirrorState](store, dir / "utxo" / "checkpoints"),
+                    _ => IO.unit,
+                    snapshotMigration = Some(SnapshotMigration.toCurrent[IO])
+                  )(ReceivedBlockRecovery.startUp(geometry.byron.epochSlots))
+                  .use_
+              }
+              .map(_.asRight[NodeError])
+          }
+          .rescue(e => IO.pure(e.asLeft))
+        seen <- log.get
+        snapshotLeft <- IO.blocking(JFiles.exists((dir / "snapshots" / newest).toNioPath))
+        checkpointLeft <- IO.blocking(JFiles.exists(cpDir))
+      yield
+        assert(
+          opened.left.exists(_.isInstanceOf[StorageError.Io]),
+          s"expected StorageError.Io on open-time failure, got $opened"
+        )
+        assertEquals(seen.collect { case StorageEvent.SnapshotDeleted(name) => name }, Vector.empty)
+        assert(snapshotLeft, s"snapshot $newest should be preserved on open-time Io failure")
+        assert(checkpointLeft, s"checkpoint of $newest should be preserved on open-time Io failure")
+    }
+  }
+
   test(
     "a current snapshot database with many blocks, many checkpoints and a rollback restores and replays"
   ) {

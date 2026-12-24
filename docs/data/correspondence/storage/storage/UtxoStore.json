@@ -72,6 +72,13 @@
   },
   {
    "definitions": [
+    "def storage.MemoryUtxoStore#verifyCheckpoint",
+    "def storage.UtxoStore#verifyCheckpoint"
+   ],
+   "reason": "Scarab's per-backend checkpoint integrity hook at admission (#1155): RocksDB checkpoints verify SST table block checksums because CheckpointDigest skips table file contents (BlobDB is disabled), while MemoryUtxoStore's single utxo.bin file is already hashed whole by CheckpointDigest; the reference verifies its ledger tables inside each backend's loadSnapshot (ouroboros-consensus 82ecba32 Storage/LedgerDB/V2/InMemory.hs:269-273)."
+  },
+  {
+   "definitions": [
     "def storage.UtxoStore#readFor"
    ],
    "reason": "The block path's read of its read set, which a store may answer in part from entries it read ahead while earlier blocks were applied (the node's ReadAheadStore, #1484); the answer is always the store's read of the same keys. The reference reads a block's tables when it applies the block (forkerReadTables of getBlockKeySets in withValues, Storage/LedgerDB/Forker.hs at ouroboros-consensus 82ecba32), with nothing read ahead."
