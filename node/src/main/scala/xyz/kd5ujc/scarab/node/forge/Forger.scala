@@ -3612,6 +3612,9 @@ object Forger:
     *   What a Dijkstra block's certification reads of the node
     *   ([[xyz.kd5ujc.scarab.node.LeiosCertifier]] in the node); none: it never certifies,
     *   [[LeiosCertifying.none]].
+    * @param evaluated
+    *   Each evaluation of the VRF key in force, by the leader checks and the leader schedule alike,
+    *   wrapped: what a test observes of them ([[HotKeys.create]]); none: the key's own.
     */
   def create[F[_]: Async, S](
       config: PraosConfig,
@@ -3641,7 +3644,8 @@ object Forger:
       certifying: Option[LeiosCertifying[F, S]] = None,
       earlierSnapshots: Option[EarlierSnapshots[F]] = None,
       handOver: Option[FromByron] = None,
-      poolEnvironment: Option[F[MempoolEnv]] = None
+      poolEnvironment: Option[F[MempoolEnv]] = None,
+      evaluated: Option[Leadership.Evaluator => Leadership.Evaluator] = None
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3658,7 +3662,7 @@ object Forger:
     // what is public of the credentials, taken before the hot keys own them
     (
       Async[F].delay(Pool.of(credentials)),
-      HotKeys.create[F](credentials, source, config, events, enabled)
+      HotKeys.create[F](credentials, source, config, events, enabled, evaluated.getOrElse(identity))
     ).flatMapN((pool, hot) =>
       (
         Ref.of[F, Option[Crossed]](None),
