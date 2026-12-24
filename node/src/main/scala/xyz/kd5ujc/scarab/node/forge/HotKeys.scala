@@ -305,7 +305,9 @@ object HotKeySource:
   *   forging moves on, and their VRF verification key. It is set under the lock, with
   *   `generations`.
   * @param evaluated
-  *   Each evaluation of the VRF key that [[keys]] lends, wrapped: what a test observes of them.
+  *   Each evaluation of the VRF key that [[keys]] lends, wrapped: what a test observes of them. The
+  *   wrapper runs under the evaluation's lease, as the evaluation itself does, and keeps nothing of
+  *   it beyond the lease.
   */
 final class HotKeys[F[_]: Async] private (
     failure: Ref[F, Option[Fatal]],
@@ -842,8 +844,8 @@ object HotKeys:
     *   reads and checks the credentials at start-up but does not forge until a reload finds them
     *   (cardano-node 11.1.3 `Run.hs` 395-398). The keys read at start-up are then erased at once.
     * @param evaluated
-    *   Each evaluation of the VRF key in force, wrapped: what a test observes of them; the key's
-    *   own evaluations by default.
+    *   Each evaluation of the VRF key in force, wrapped: what a test observes of them, under the
+    *   evaluation's lease and nothing of it kept beyond; the key's own evaluations by default.
     */
   def create[F[_]: Async](
       credentials: PoolCredentials,

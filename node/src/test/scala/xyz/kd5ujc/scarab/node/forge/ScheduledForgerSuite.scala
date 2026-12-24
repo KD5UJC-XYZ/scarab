@@ -906,7 +906,9 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
 
   // The look-ahead's leader check is the forging fiber's (decision 5 of #1101): a slot the schedule
   // leads takes the schedule's certificate, its output evaluated again, so the slot driver does not
-  // prove it again before the preparation, where a slow proof delays the preparation past the onset
+  // prove it again before the preparation, where a slow proof delays the preparation past the onset.
+  // The first slot waits until the schedule has proved both led slots, so that what the key
+  // evaluates of the target from then to the target's preparation is the look-ahead's
   test(
     "a slot the schedule leads is prepared with the schedule's proof: each led slot proved once"
   ) {
@@ -918,36 +920,47 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       schedules.epoch(epoch).exists(e => e.led.contains(first) && e.led.contains(target))
     cats.effect.testkit.TestControl.executeEmbed(withHandle {
       for
-        proved <- IO(new java.util.concurrent.atomic.AtomicReference(Vector.empty[Bytes]))
+        outputs <- IO(new java.util.concurrent.atomic.AtomicReference(Vector.empty[Bytes]))
+        proofs <- IO(new java.util.concurrent.atomic.AtomicReference(Vector.empty[Bytes]))
+        made = IO((outputs.get, proofs.get))
+        coverage <- Deferred[IO, (Vector[Bytes], Vector[Bytes])]
+        preparing <- Deferred[IO, (Vector[Bytes], Vector[Bytes])]
         self <- Deferred[IO, Harness]
+        recording = (k: Leadership.Evaluator) =>
+          new Leadership.Evaluator:
+            def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] =
+              k.output(alpha).map { out =>
+                outputs.updateAndGet(_ :+ out)
+                out
+              }
+            def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+              k.prove(alpha).map { proved =>
+                proofs.updateAndGet(_ :+ proved.output)
+                proved
+              }
         h <- harness(
           p,
           alone(p),
           live = true,
           unbounded = true,
           build = ReferenceBuild.Leios,
-          // the first slot waits until the schedule has proved both led slots
           pause = Some {
             case Forger.Point.Updating(`first`) =>
-              self.get.flatMap(_.forger.schedule.schedules.discrete.find(covered).compile.drain)
-            case _ => IO.unit
+              self.get.flatMap(_.forger.schedule.schedules.discrete.find(covered).compile.drain) *>
+                made.flatMap(coverage.complete).void
+            case Forger.Point.Preparing(`target`, _) => made.flatMap(preparing.complete).void
+            case _                                   => IO.unit
           },
-          evaluated = Some(k =>
-            new Leadership.Evaluator:
-              def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = k.output(alpha)
-              def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
-                k.prove(alpha).map { made =>
-                  proved.updateAndGet(_ :+ made.output)
-                  made
-                }
-          )
+          evaluated = Some(recording)
         )
         _ <- self.complete(h)
         fiber <- h.forger.run.start
         _ <- h.settled(target).guarantee(fiber.cancel)
         seen <- h.events.get
         schedules <- h.forger.schedule.schedules.get
-        outputs <- IO(proved.get)
+        before <- coverage.tryGet
+        after <- preparing.tryGet
+        (_, proved) <- made
       yield
         val certs = schedules.epoch(epoch).map(_.led).getOrElse(Map.empty)
         assertEquals(certs.keySet.intersect(Set(first, target)), Set(first, target))
@@ -958,8 +971,17 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           Vector(first, target),
           "both led slots forged"
         )
+        def ofTarget(evaluations: Vector[Bytes]) = evaluations.count(_ == certs(target).output)
+        val looked = (before, after).mapN((at, later) =>
+          (ofTarget(later._1) - ofTarget(at._1), ofTarget(later._2) - ofTarget(at._2))
+        )
         assertEquals(
-          Vector(first, target).map(slot => outputs.count(_ == certs(slot).output)),
+          looked,
+          Some((1, 0)),
+          "the look-ahead's evaluations of the target's output: evaluated again, not proved"
+        )
+        assertEquals(
+          Vector(first, target).map(slot => proved.count(_ == certs(slot).output)),
           Vector(1, 1),
           "the proofs of each led slot's output: the schedule's alone"
         )
