@@ -1198,32 +1198,34 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
   // may take the last one; the accepting side's handshake then ends and makes the self-connection
   // inbound idle (936-945) without looking, one over the limit for each such connection
   test("each self-connection whose inbound handshake ends late adds one over a full hard limit") {
-    managed(ConnectionManager.Limits(hard(1), outboundIdle = 1.hour), runtimeMoves) { m =>
-      val inbound = m.cm.snapshot.map(_.counters.inbound)
-      // our side's handshake ended and it let go; the accepting side's has not ended
-      def released(n: Int): IO[Connection[IO]] =
+    Settled(settle =>
+      managed(ConnectionManager.Limits(hard(1)), runtimeMoves) { m =>
+        val inbound = m.cm.snapshot.map(_.counters.inbound)
+        // our side's handshake ended and it let go; the accepting side's has not ended
+        def released(n: Int): IO[Connection[IO]] =
+          for
+            (ours, theirs) <- selfConnection(m.cm, n)
+            hOut <- handle(DataFlow.Unidirectional)
+            _ <- ours.negotiated(hOut)
+            _ <- ours.releaseOutbound.start
+            _ <- settle
+          yield theirs
         for
-          (ours, theirs) <- selfConnection(m.cm, n)
-          hOut <- handle(DataFlow.Unidirectional)
-          _ <- ours.negotiated(hOut)
-          _ <- ours.releaseOutbound.start
-          _ <- IO.sleep(1.second)
-        yield theirs
-      for
-        first <- released(1)
-        second <- released(2)
-        idle <- (first.state, second.state).tupled
-        _ <- accepted(m.cm, 3, DataFlow.Duplex)
-        full <- inbound
-        refused <- attempt(m.cm.include(peer(4), None).allocated.void)
-        hFirst <- handle(DataFlow.Unidirectional)
-        _ <- first.negotiated(hFirst)
-        one <- inbound
-        hSecond <- handle(DataFlow.Unidirectional)
-        _ <- second.negotiated(hSecond)
-        two <- inbound
-      yield (idle, full, refused, one, two)
-    }.map { r =>
+          first <- released(1)
+          second <- released(2)
+          idle <- (first.state, second.state).tupled
+          _ <- accepted(m.cm, 3, DataFlow.Duplex)
+          full <- inbound
+          refused <- attempt(m.cm.include(peer(4), None).allocated.void)
+          hFirst <- handle(DataFlow.Unidirectional)
+          _ <- first.negotiated(hFirst)
+          one <- inbound
+          hSecond <- handle(DataFlow.Unidirectional)
+          _ <- second.negotiated(hSecond)
+          two <- inbound
+        yield (idle, full, refused, one, two)
+      }
+    ).map { r =>
       val (idle, full, refused, one, two) = result(r)
       val outboundIdle = ConnectionState.OutboundIdle(DataFlow.Unidirectional)
       assertEquals(idle, (outboundIdle, outboundIdle))
