@@ -528,15 +528,18 @@ final class Forger[F[_]: Async, S](
         Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
       )
 
-    // led, the slot is the driver's to settle whatever its preparation comes to
+    // the leader check of the forging fiber ([[scheduled]], decision 5): a slot the schedule leads
+    // takes the schedule's certificate, its output evaluated again, so that the preparation does not
+    // wait for a proof made once already; led, the slot is the driver's to settle whatever its
+    // preparation comes to
     def look: F[Option[PreparedForging.LookedAhead]] =
-      chain.get.flatMap { current =>
+      (chain.get, schedule.schedules.get).flatMapN { (current, schedules) =>
         if forecast(current, slot).isLeft then F.pure(None)
         else
           hot.keys
             .lent { (vrf, evaluations) =>
               inputsAt(current, slot, vrf)
-                .map(inputs => (inputs, Leadership.check(slot, inputs, evaluations)))
+                .map(inputs => (inputs, scheduled(slot, inputs, evaluations, schedules)))
             }
             .flatMap {
               case Some((generation, Right((inputs, Right(proof))))) =>
@@ -1470,9 +1473,10 @@ final class Forger[F[_]: Async, S](
         }
     }
 
-  /** The leader check of a slot the forging fiber forges (decision 5), with the evaluations `key`
-    * of the key `inputs` name: under inputs equal to those of the schedules `schedules`, the slot's
-    * output evaluated again and the schedule's certificate; otherwise [[Leadership.check]] afresh.
+  /** The leader check of a slot the forging fiber forges, or the slot driver looks ahead to
+    * (decision 5), with the evaluations `key` of the key `inputs` name: under inputs equal to those
+    * of the schedules `schedules`, the slot's output evaluated again and the schedule's
+    * certificate; otherwise [[Leadership.check]] afresh.
     */
   private def scheduled(
       slot: BigInt,

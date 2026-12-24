@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 import xyz.kd5ujc.scarab.ledger.{NodeError, Nonce}
 import xyz.kd5ujc.scarab.node.mempool.{Source, TxKit}
 
@@ -901,6 +902,68 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           )
       })
     }
+  }
+
+  // The look-ahead's leader check is the forging fiber's (decision 5 of #1101): a slot the schedule
+  // leads takes the schedule's certificate, its output evaluated again, so the slot driver does not
+  // prove it again before the preparation, where a slow proof delays the preparation past the onset
+  test(
+    "a slot the schedule leads is prepared with the schedule's proof: each led slot proved once"
+  ) {
+    val first = BigInt(5000)
+    val target = first + 1
+    val p = pool(kesStart = 50, seed = seedLeading(Vector(first, target)))
+    val epoch = geometry.epochOf(target)
+    def covered(schedules: LeaderSchedule.Schedules) =
+      schedules.epoch(epoch).exists(e => e.led.contains(first) && e.led.contains(target))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        proved <- IO(new java.util.concurrent.atomic.AtomicReference(Vector.empty[Bytes]))
+        self <- Deferred[IO, Harness]
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          // the first slot waits until the schedule has proved both led slots
+          pause = Some {
+            case Forger.Point.Updating(`first`) =>
+              self.get.flatMap(_.forger.schedule.schedules.discrete.find(covered).compile.drain)
+            case _ => IO.unit
+          },
+          evaluated = Some(k =>
+            new Leadership.Evaluator:
+              def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = k.output(alpha)
+              def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+                k.prove(alpha).map { made =>
+                  proved.updateAndGet(_ :+ made.output)
+                  made
+                }
+          )
+        )
+        _ <- self.complete(h)
+        fiber <- h.forger.run.start
+        _ <- h.settled(target).guarantee(fiber.cancel)
+        seen <- h.events.get
+        schedules <- h.forger.schedule.schedules.get
+        outputs <- IO(proved.get)
+      yield
+        val certs = schedules.epoch(epoch).map(_.led).getOrElse(Map.empty)
+        assertEquals(certs.keySet.intersect(Set(first, target)), Set(first, target))
+        assertEquals(traced[ForgeTrace.ForgeUnprepared](seen).map(_.slot), Vector(first))
+        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector(target))
+        assertEquals(
+          seen.collect { case f: ForgeEvent.Forged => f.slot },
+          Vector(first, target),
+          "both led slots forged"
+        )
+        assertEquals(
+          Vector(first, target).map(slot => outputs.count(_ == certs(slot).output)),
+          Vector(1, 1),
+          "the proofs of each led slot's output: the schedule's alone"
+        )
+    })
   }
 
   test(
