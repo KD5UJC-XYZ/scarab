@@ -220,6 +220,13 @@
   },
   {
    "definitions": [
+    "def node.forge.Forger.nonceFixing",
+    "enum node.forge.Forger.NonceFixing"
+   ],
+   "reason": "Scala plumbing: what fixes an epoch's nonce for the settled of its leaderSchedule line, the chain's first epoch or a freeze slot; Scarab's own report, the reference publishes no schedule (#1101, decision 7)"
+  },
+  {
+   "definitions": [
     "enum node.forge.Forger.Saying"
    ],
    "reason": "Scala plumbing: what the scheduling stream folds to say each epoch's leaderSchedule line, a computed schedule or a change of chain or clock; the reference publishes no schedule (#1101)"

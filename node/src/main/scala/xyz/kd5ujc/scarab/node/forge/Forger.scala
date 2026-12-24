@@ -39,7 +39,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   NewEpochState,
   ShelleyBasedEra,
-  SlotNo
+  SlotNo,
+  WithOrigin
 }
 import xyz.kd5ujc.scarab.node.read.{ChainRead, ConwayView, InEra, TxClock}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
@@ -204,8 +205,9 @@ enum ForgeEvent:
     * and its nonce, not settled when the line was said, is (#1101, decision 7): the slots the pool
     * leads in it (`slots`), the number a pool of its stake leads on average (`expected`, for
     * comparison, computed in floating point and never used for a decision), and whether the epoch's
-    * nonce is settled, a block at or after its freeze slot being immutable. The reference does not
-    * publish its schedule.
+    * nonce is settled: the chain's first epoch, whose nonce is the initial one, or a block at or
+    * after its freeze slot immutable ([[Forger.NonceFixing]]). The reference does not publish its
+    * schedule.
     */
   case Scheduled(epoch: BigInt, slots: Vector[BigInt], expected: Double, settled: Boolean)
 
@@ -846,14 +848,15 @@ final class Forger[F[_]: Async, S](
         events.emit(again).as(said.updated(line.epoch, again))
       }
 
-  /** Whether the nonce of `epoch` is settled on `c`: a block at or after its freeze slot is
-    * immutable.
+  /** Whether the nonce of `epoch` is settled on `c` ([[Forger.NonceFixing]]): always for the
+    * chain's first epoch, whose nonce is the initial one; for a later epoch, once a block at or
+    * after its freeze slot is immutable.
     */
   private def settledOn(c: VolatileChain[S], geometry: EpochGeometry, epoch: BigInt): Boolean =
-    clock
-      .eraAt(c.state, geometry.firstSlot(epoch) - 1)
-      .flatMap(era => Forger.freeze(geometry, epoch, era))
-      .exists(cutoff => c.anchor.block.exists(_.slot >= cutoff))
+    Forger.nonceFixing(geometry, epoch)(clock.eraAt(c.state, _)).exists {
+      case Forger.NonceFixing.Initial          => true
+      case Forger.NonceFixing.AtFreeze(cutoff) => c.anchor.block.exists(_.slot >= cutoff)
+    }
 
   // ---- the clock fiber
 
@@ -3473,6 +3476,43 @@ object Forger:
     EraConsensusConfig
       .windowForEra(era, geometry)
       .map(window => geometry.firstSlot(epoch) - EpochGeometry.windowSlots(window))
+
+  /** What fixes the nonce of an epoch, for the `settled` of its `leaderSchedule` line: Scarab's own
+    * report (#1101, decision 7), not a line of the reference, which publishes no schedule.
+    */
+  private[forge] enum NonceFixing derives CanEqual:
+    /** The chain's first epoch, which no slot precedes: its nonce is the initial nonce, in the
+      * chain-dependent state at the origin (ouroboros-consensus 82ecba32, `Shelley/Node/TPraos.hs`
+      * 307-310, and cardano-ledger f649f975
+      * `libs/cardano-protocol-tpraos/src/Cardano/Protocol/TPraos/API.hs` 442-458; on a chain that
+      * enters Shelley at the origin from a Byron era of no slots, the translation sets the same,
+      * `Cardano/CanHardFork.hs` 392-417). A tick from the origin takes the old epoch to be epoch 0
+      * (`Protocol/Ledger/Util.hs` 29-32), so no tick into the epoch is a new epoch and no block
+      * changes its nonce (`Protocol/Praos.hs` 446-463; `Protocol/TPraos.hs` 378-387, through the
+      * ledger's TICKN, `TPraos/Rules/Tickn.hs` 71-81): it is settled from the start.
+      */
+    case Initial
+
+    /** An epoch after another: its nonce takes the candidate nonce frozen at `slot`
+      * ([[Forger.freeze]]), and is settled once a block at or after `slot` is immutable.
+      */
+    case AtFreeze(slot: BigInt)
+
+  /** What fixes the nonce of `epoch`, from the slot before its first: none, the origin, for the
+    * chain's first epoch ([[NonceFixing.Initial]]); otherwise the freeze slot of the era `eraAt`
+    * places that slot in, if it places it and the era has a candidate nonce.
+    */
+  private[forge] def nonceFixing(geometry: EpochGeometry, epoch: BigInt)(
+      eraAt: BigInt => Option[Era]
+  ): Option[NonceFixing] =
+    slotBefore(geometry.firstSlot(epoch)) match
+      case WithOrigin.Origin => Some(NonceFixing.Initial)
+      case WithOrigin.At(last) =>
+        eraAt(last).flatMap(freeze(geometry, epoch, _)).map(NonceFixing.AtFreeze(_))
+
+  /** The slot before `slot`: the origin before the chain's first slot. */
+  private def slotBefore(slot: BigInt): WithOrigin[BigInt] =
+    if slot > 0 then WithOrigin.At(slot - 1) else WithOrigin.Origin
 
   private def unsupported(why: ConwayView.Unavailable): NodeError =
     ForgeError.UnsupportedProtocol(why match

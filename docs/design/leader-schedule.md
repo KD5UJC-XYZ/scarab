@@ -136,6 +136,9 @@ What follows is derived, not a line of the reference:
   and cannot roll back past its anchor, so the first block at or after `F` becomes immutable when k blocks follow it:
   once k + 1 blocks at or after `F` are on the chain. The k-block bound mirrors the reference's chain database; that
   bound was not read again for this document.
+- **The chain's first epoch.** No slot precedes it, so no candidate freezes for it: its nonce is the initial nonce of
+  the chain-dependent state at the origin, and a tick from the origin is not a new epoch, so no block changes it (C22).
+  It is settled from the start.
 
 ### 2.4 The stake distribution of the next epoch
 
@@ -236,6 +239,7 @@ until the forging area moves with #1002.
 | C19 | `setBlockForging` hands a list of credentials to `blockForgingController`, which cancels the forging threads and forks one per entry: with none, no forging thread runs and no slot is traced. | 82ecba32 `NodeKernel.hs` 416, 428-439 | 808e4005 `NodeKernel.hs` 399, 411-422 | yes |
 | C20 | With a key file (`KESKeyFilePath`), the node reads the KES signing key from it, checked against the certificate (`readLeaderCredentialsSingleton`, `opCertKesKeyCheck`); the reader writes nothing back. | 11.1.3 `Protocol/Shelley.hs` 191-195, 220-231 | 11.2.1 `Protocol/Shelley.hs` 187-191, 216-227 | yes for the reader; that nothing else in the node rewrites the file is from [ADR 0015](../adr/0015-kes-key-written-back-and-checked-reload.md), not re-read |
 | C21 | The machine rendering of `TraceForgedInvalidBlock` carries the reference's `ExtValidationError`; that of `TraceAdoptedBlock` adds `txIds` at `DDetailed` only. | 11.1.3 `Tracing/Tracers/Consensus.hs` 1374-1399 | 808e4005 `Tracing/Consensus.hs` 1519-1546 | yes |
+| C22 | The chain-dependent state at the origin holds the initial nonce as the epoch nonce (on a chain that enters Shelley at the origin from a Byron era of no slots, the translation sets the same); `isNewEpoch` takes the old epoch of a tick from the origin to be epoch 0, so no tick into the first epoch is a new epoch and its nonce does not change. | 82ecba32 `Shelley/Node/TPraos.hs` 307-310, `Cardano/CanHardFork.hs` 392-417, `Protocol/Ledger/Util.hs` 29-32, `Protocol/Praos.hs` 446-463, `Protocol/TPraos.hs` 378-387; f649f975 `TPraos/API.hs` 442-458, `TPraos/Rules/Tickn.hs` 71-81 | 808e4005 `Shelley/Node/TPraos.hs` 304-307, `Cardano/CanHardFork.hs` 396-421, `Protocol/Ledger/Util.hs` 29-32, `Protocol/Praos.hs` 452-469, `Protocol/TPraos.hs` 382-391; 29a7d656 `TPraos/API.hs` 451-468, `TPraos/Rules/Tickn.hs` the same lines | yes |
 
 ## 3. Prior art: Amaru
 

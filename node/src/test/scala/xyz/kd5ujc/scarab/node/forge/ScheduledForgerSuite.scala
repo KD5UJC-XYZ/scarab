@@ -163,6 +163,33 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
+  test("the chain's first epoch is said settled, once: its nonce is the initial one") {
+    // a fresh chain, the clock at 900 in epoch 0: no slot precedes the epoch to freeze a candidate
+    // nonce in, and no block is immutable; the epoch's nonce is the one at the origin, which no
+    // block changes. The schedule of the epoch's last 100 slots is complete before 1000
+    val p = pool(kesStart = 0, seed = 3)
+    cats.effect.testkit.TestControl
+      .executeEmbed(
+        withHandle {
+          for
+            h <- harness(
+              p,
+              ledgerIn(0, Vector(p -> BigInt(250000), stranger -> BigInt(750000))),
+              live = true,
+              unbounded = true,
+              clock = Some(
+                IO.realTimeInstant.map(t => geometry.slotStart(900).plusMillis(t.toEpochMilli))
+              )
+            )
+            fiber <- h.forger.run.start
+            _ <- h.settled(1000).timeout(220.seconds).guarantee(fiber.cancel)
+            events <- h.seen
+          yield events.collect { case s: ForgeEvent.Scheduled if s.epoch == 0 => s }
+        }
+      )
+      .map(lines => assertEquals(lines.map(_.settled), Vector(true), lines.toString))
+  }
+
   test("a fork that replaces the blocks past the next epoch's freeze, its schedule under way") {
     // the next epoch's inputs are known once the tip is at or past 5960 (4k/f = 40 slots before
     // 6000); the fork takes the chain back before 5958, and the slots after it forge anew
