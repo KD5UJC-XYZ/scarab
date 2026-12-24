@@ -264,6 +264,30 @@ class SnapshotForSuite extends FailsOnUncaught:
       }
   }
 
+  test("a Conway snapshot ends once its block is full: there is no endorser block to fill") {
+    import TxKit.withParams
+    val full = ledgerOf(150)
+    val payments = Vector.range(1, 151).map(TxKit.pay(_, value = 1000000 * ada))
+    for
+      lines <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
+      pool <- poolOf(full, payments, None)
+      sizes <- pool.snapshot.map(_.entries.map(_.measure.bytes))
+      // room for all but the last of a step
+      small = full.withParams(
+        _.copy(maxBlockBodySize =
+          Capacity.FixedBlockBodyOverhead + sizes.take(SnapshotFor.TxsPerStep - 1).sum
+        )
+      )
+      taken <- ConwaySnapshots
+        .ofPool[IO](pool, None, IO.pure(env), Some(e => lines.update(_ :+ e)))
+        .forSlot(small, pointOf(newTipHash), 1001, clock, 1.hour)
+      ended <- lines.get
+    yield
+      assertEquals(taken.held.size, SnapshotFor.TxsPerStep)
+      assertEquals(taken.partial, false)
+      assertEquals(outcomes(ended), Vector(1 -> Done.EndReached))
+  }
+
   test("getSnapshotFor stops at the time limit, snapshotting a prefix") {
     val full = ledgerOf(250)
     val payments = Vector.range(1, 251).map(TxKit.pay(_, value = 1000000 * ada))
