@@ -2345,7 +2345,7 @@ class CacheDirTest(unittest.TestCase):
 
     def test_a_cache_this_user_cannot_write_is_refused(self):
         proper = self.main / ".cache" / "scarab"
-        written = [proper / name for name in ("boot", "coursier", "global", "ivy")]
+        written = [proper / name for name in ("boot", "coursier", "ivy")]
         for directory in written:
             directory.mkdir(parents=True)
         for blocked in (self.main / ".cache", proper, *written):

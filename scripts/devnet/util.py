@@ -156,8 +156,8 @@ def main_checkout(repo, common_dir=None):
 
 
 # the directories of a dependency cache a build writes in: the cache itself, the cache proper with sbt's launcher, boot
-# directory, global base, Ivy home and Coursier store (`scripts/sbtw`), and the container's `HOME`
-CACHE_WRITTEN = (".", "scarab", "scarab/boot", "scarab/coursier", "scarab/global", "scarab/ivy", "home")
+# directory, Ivy home and Coursier store (`scripts/sbtw`), and the container's `HOME`
+CACHE_WRITTEN = (".", "scarab", "scarab/boot", "scarab/coursier", "scarab/ivy", "home")
 CACHE_FIX = "set SCARAB_CACHE_DIR to a cache this user can write"
 
 
