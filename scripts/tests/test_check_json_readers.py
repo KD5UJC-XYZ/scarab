@@ -62,10 +62,26 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser.parse as base\nbase(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.{parse as base, decode as alias}\nbase(t)\nalias(u)\n'), 2)
         self.assertEqual(readers.count('import io.circe.parser.{parse => base}\nbase(t)\n'), 1)
+        # an import that `;` ends, with its use on the next line or on its own
+        self.assertEqual(readers.count('import io.circe.parser.parse as base;\nbase(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.parse as base; base(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser; import foo.Bar; parser.parse(t)\n'), 2)
+        self.assertEqual(readers.count('import io.circe.parser.{parse as base, decode}; base(t); decode[A](u)\n'), 2)
         # through the root package's name, in a call and in an import
         self.assertEqual(readers.count('val j = _root_.io.circe.parser.parse(t)\n'), 1)
         self.assertEqual(readers.count('import _root_.io.circe.parser.parse\nparse(t)\n'), 1)
         self.assertEqual(readers.count('import _root_.io.circe.parser\nparser.parse(t)\n'), 2)
+
+    def test_a_backticked_name_is_the_name_it_holds(self):
+        self.assertEqual(readers.count('import io.circe.parser.parse as `base`\nbase(t)\n`base`(u)\n'), 2)
+        self.assertEqual(readers.count('import io.circe.parser.{parse => `base`}\n`base`(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.`parse`\nparse(t)\n'), 1)
+        self.assertEqual(readers.count('import io.`circe`.`parser`\n`parser`.parse(t)\n'), 2)
+        self.assertEqual(readers.count('val j = `io`.circe.`parser`.parse(t)\n'), 1)
+        # names that exist only between backticks
+        self.assertEqual(readers.count('import io.circe.parser.parse as `my; parser`\n`my; parser`(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.parse as `import`\n`import`(t)\n'), 1)
+        self.assertEqual(readers.count('import foo.`parser`\n`parser`.parse(t)\n'), 0)
 
     def test_a_wildcard_import_counts_every_reader_and_fails_closed(self):
         # circe-jawn 0.14.16's character-sequence and path readers, by a wildcard import of either module

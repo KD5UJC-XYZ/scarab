@@ -23,7 +23,8 @@ comments and the text of string literals removed first (`check_imperative.code`)
   `Channel` forms of each (`JawnParser.scala` and the JVM's `JawnParserPlatform.scala` at circe v0.14.16), and
   `io.circe.parser`'s are `parse`, `decode`, `decodeAccumulating` and `parser`.
 
-A use matched by more than one of these counts once. The guard reads imports, not scopes: a local name that shadows
+An import ends at a line break or a `;`, and a backticked identifier is the name it holds. A use matched by more than
+one of these counts once. The guard reads imports, not scopes: a local name that shadows
 an imported `parser`, or a name of a wildcard import's prefixes, still counts. That errs towards a failure, which the
 change resolves by renaming the local name.
 
@@ -60,8 +61,21 @@ MODULES = ('parser', 'jawn')
 # the names a wildcard import of `io.circe.parser` or `io.circe.jawn` brings in that read text: every reader's name
 # starts with one of these prefixes, or is one of these names
 WILDCARD = r'(?:parse|decode|finishDecode)[A-Za-z0-9_]*|parser|JawnParser|CirceSupportParser'
-IMPORT = re.compile(r'\bimport\s+((?:[^\n{]|\{[^}]*\})+)')
+# an import ends at a line break or a `;` outside braces
+IMPORT = re.compile(r'\bimport\s+((?:[^\n;{]|\{[^}]*\})+)')
 RENAME = re.compile(rf'^({IDENT})=>({IDENT})$')
+BACKTICKED = re.compile(r'`([^`\n]+)`')
+# words the patterns of this guard read as syntax, which between backticks are names
+SYNTAX = ('import', 'as', 'def', 'val', 'var', '_')
+
+
+def bare(source: str) -> str:
+    """`source` with each backticked identifier as the bare one that names the same thing (`` `base` `` is `base`). One
+    that has no bare form (`` `my parser` ``, `` `import` ``) becomes a made-up name, the same at each of its uses."""
+    def name(match: re.Match[str]) -> str:
+        text = match.group(1)
+        return text if re.fullmatch(IDENT, text) and text not in SYNTAX else f'backticked_{text.encode().hex()}'
+    return BACKTICKED.sub(name, source)
 
 
 def dotted(path: str) -> str:
@@ -104,7 +118,7 @@ def clauses(source: str) -> list[tuple[str, list[tuple[str, str]]]]:
 def count(text: str) -> int:
     """The uses of circe's text parsers in a Scala source."""
     # `_root_.io.circe` names the package `io.circe` names, in an import and in a qualified call alike
-    source = re.sub(r'(?<![\w.])_root_\s*\.\s*', '', code(text))
+    source = re.sub(r'(?<![\w.])_root_\s*\.\s*', '', bare(code(text)))
     imports = clauses(source)
     # the names `io.circe` goes by: written out, or as imported (`import io.circe as c`, `import io.{circe as c}`)
     circe = {'io.circe'} | {bound for path, sel in imports if path == 'io' for name, bound in sel
