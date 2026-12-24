@@ -221,7 +221,7 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
                       source,
                       codec,
                       rules(row.maxUnacked),
-                      Some(finished.get),
+                      Some(TxSubmissionClient.Stop.on(finished)),
                       _ => ProtocolError.UnknownTxSubmission2TagStateArity,
                       TxSubmissionPolicy.OutboundVersion.V1,
                       TxSubmissionPolicy.BodiesRule.Advertisement

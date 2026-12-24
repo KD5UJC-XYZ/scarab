@@ -49,7 +49,20 @@ object TxSubmissionClient:
   )(requests: Vector[(Bytes, Long)]): F[Vector[EraTx]] =
     requests.flatTraverse((id, _) => lookup(id).map(_.toVector))
 
-  /** `run` ends when the peer closes the protocol or, with `finish`, once that completes and the
+  /** The request to end the protocol (`ControlMessageSTM`, whose `Terminate` this is): `asked`
+    * reads it, and `awaited` completes once it is made.
+    */
+  final case class Stop[F[_]](asked: F[Boolean], awaited: F[Unit]):
+    /** Asked once either is. */
+    def or(other: Stop[F])(using F: Temporal[F]): Stop[F] =
+      Stop(asked.ifM(F.pure(true), other.asked), F.race(awaited, other.awaited).void)
+
+  object Stop:
+    /** Asked once `signal` is completed. */
+    def on[F[_]: cats.Functor](signal: cats.effect.kernel.DeferredSource[F, Unit]): Stop[F] =
+      Stop(signal.tryGet.map(_.isDefined), signal.get)
+
+  /** `run` ends when the peer closes the protocol or, with `finish`, once that is asked and the
     * peer next asks for transactions and waits: a blocking request is the only moment this side may
     * end the protocol, with `MsgDone`. A new conversation may then start with a fresh `MsgInit`.
     * @param served
@@ -64,7 +77,7 @@ object TxSubmissionClient:
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
       source: Source[F],
-      finish: Option[F[Unit]] = None,
+      finish: Option[Stop[F]] = None,
       served: Option[Long => F[Unit]] = None,
       outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1,
       bodiesRule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
@@ -123,7 +136,7 @@ object TxSubmissionClient:
       source: Source[F],
       role: Option[Mux.Role] = None,
       completed: Option[Either[NetworkError, Unit] => F[Unit]] = None,
-      termination: Option[F[Unit]] = None,
+      termination: Option[Stop[F]] = None,
       served: Option[Long => F[Unit]] = None,
       outbound: TxSubmissionPolicy.OutboundVersion = TxSubmissionPolicy.OutboundVersion.V1,
       bodiesRule: TxSubmissionPolicy.BodiesRule = TxSubmissionPolicy.BodiesRule.Advertisement
@@ -143,7 +156,9 @@ object TxSubmissionClient:
                 run(
                   _,
                   source,
-                  Some(termination.fold(asked.get)(external => F.race(asked.get, external).void)),
+                  Some(
+                    termination.foldLeft(Stop.on(asked))(_.or(_))
+                  ),
                   served,
                   outbound,
                   bodiesRule
