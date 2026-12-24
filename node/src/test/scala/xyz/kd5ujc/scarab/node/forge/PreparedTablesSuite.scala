@@ -3,7 +3,11 @@ package xyz.kd5ujc.scarab.node.forge
 
 import cats.Id
 import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.std.Queue
+import cats.effect.testkit.TestControl
+import cats.effect.unsafe.IORuntimeConfig
 import cats.mtl.{Handle, Raise}
+import cats.syntax.all.*
 import io.circe.Decoder
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -241,6 +245,50 @@ class PreparedTablesSuite extends FailsOnUncaught:
   )
   private val target = source.withUtxo(source.utxo.settled(0, force = true))
 
+  // `revalidateUntilTimeout` reads the clock after each step, ouroboros-consensus ee9649b0
+  // `Mempool/Query.hs:133-186`
+  test("an unprepared block takes what the 0.1 s allowed, not the whole pool") {
+    val inputs = Vector.range(1, SnapshotFor.TxsPerStep + 2).map(TestLedger.txIn)
+    val funded = EarlierPools.ledger(
+      LedgerMempoolEra.SShelley,
+      xyz.kd5ujc.scarab.ledger.rules.NativeRules
+        .stateIn[Shelley](2, inputs.map(_ -> funding))
+    )
+    val bare = funded.withUtxo(funded.utxo.settled(0, force = true))
+    val taken = for
+      slow <- Queue.unbounded[IO, Unit]
+      control <- TestControl.execute(
+        for
+          backing <- MemoryUtxoStore[IO]
+          _ <- backing.write(inputs.map(_ -> Some(funding)), 0)
+          reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
+          released <- Ref.of[IO, Int](0)
+          pool <- Mempool.create[IO](Right(funded), 1000, env, None, MempoolEvents.none)
+          _ <- inputs.traverse_(in => pool.add(payment(100000, in), Source.Local))
+          held <- pool.snapshot
+          block <- new EarlierSnapshots(
+            pool,
+            Some(trackReads(backing, reads, released, after = slow.take)),
+            IO.pure(env)
+          ).unprepared(ReferenceBuild.Leios, bare, None, 1002, clock)
+        yield held.entries.map(_.id) -> block,
+        IORuntimeConfig(),
+        None
+      )
+      // the first step's read takes longer than the block has
+      _ <- control.tick *> control.advance(120.millis) *> slow.offer(())
+      _ <- control.tick
+      result <- control.results
+    yield result
+    taken.map {
+      case Some(cats.effect.Outcome.Succeeded((held, block))) =>
+        assertEquals(held.size, inputs.size)
+        assertEquals(block.transactions.map(_.id), held.take(SnapshotFor.TxsPerStep))
+        assert(block.partial)
+      case other => fail(s"no block: $other")
+    }
+  }
+
   private def payment(expiry: BigInt, from: TxIn = spendKey): Bytes =
     val (raw, _) = TxKit.tx(
       Vector(from),
@@ -322,7 +370,6 @@ class PreparedTablesSuite extends FailsOnUncaught:
   test(
     "release profiles select ordinary snapshots while W49 records admission tables in its own pool"
   ) {
-    import cats.syntax.all.*
     val ordinary = TxKit.env
     val release11_1 =
       env.copy(globals = env.globals.copy(referenceBuild = ReferenceBuild.Release11_1))

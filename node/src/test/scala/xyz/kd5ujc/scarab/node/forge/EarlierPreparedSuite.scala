@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.codec.Cbor
 import xyz.kd5ujc.scarab.ledger.{Block, PosixClock, StorageError, TestLedger, TxEnvelope, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.ledger.rules.NativeRules
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{EraTag, Shelley, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.*
@@ -162,6 +162,43 @@ class EarlierPreparedSuite extends FailsOnUncaught:
               assertEquals(block, whole)
       }
     }
+  }
+
+  test(
+    "a snapshot takes what fits the block and ends once it is full: there is no endorser block"
+  ) {
+    val inputs = Vector.range(1, 4).map(TestLedger.txIn)
+    val payments = inputs.map(spend(_))
+    val roomy = ledger(LedgerMempoolEra.SShelley, 2, inputs)
+    for
+      lines <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
+      pool <- Mempool.create[IO](Right(roomy), 1000, env, None, MempoolEvents.none)
+      _ <- payments.traverse_(offer(pool, _))
+      one <- pool.snapshot.map(_.entries.head.measure.bytes)
+      full = EarlierPools.ledger(
+        LedgerMempoolEra.SShelley,
+        NativeRules.stateUnder[Shelley](
+          TestLedger.params(2).copy(maxBlockBodySize = Capacity.FixedBlockBodyOverhead + one),
+          inputs.map(_ -> TestLedger.out(alice.address(), 100 * ada))
+        )
+      )
+      snapshots = new EarlierSnapshots(
+        pool,
+        None,
+        IO.pure(env),
+        Some(e => lines.update(_ :+ e))
+      )
+      each <- within(snapshots, full, 1002, perStep = 1)
+      together <- within(snapshots, full, 1002)
+      whole <- snapshots.forSlot(full, 1002, clock)
+      steps <- lines.get.map(_.collect { case e: MempoolEvent.GetSnapshotFor => e.steps })
+    yield
+      assertEquals(each.transactions.map(_.id), payments.take(1).map(_.id))
+      assertEquals(each.partial, false)
+      assertEquals(together, each)
+      assertEquals(whole, each)
+      // the second does not fit, and nothing takes it, so the third is not reapplied
+      assertEquals(steps, Vector(2, 1))
   }
 
   test(
