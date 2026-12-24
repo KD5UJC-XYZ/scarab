@@ -234,14 +234,14 @@ class PeerSharingSuite extends munit.ScalaCheckSuite:
     )
   }
 
-  // ouroboros-network f4bf3dd0, which cardano-node 11.2.4 links, keeps room in the four segments for
-  // the mux header (`maxTransmissionUnit = 4 * 1440 - 8`, PeerSharing/Codec.hs 123-130); c45735a5
-  // (11.1.3) and rc-2026w49 (the Leios build) do not.
+  // ouroboros-network f4bf3dd0, which cardano-node 11.2.4 links, and b658ab88 (rc-2026w51, the Leios
+  // build) keep room in the four segments for the mux header (`maxTransmissionUnit = 4 * 1440 - 8`,
+  // PeerSharing/Codec.hs 123-130); c45735a5 (11.1.3) does not.
   test(
-    "under 11.2 a message is refused past 5752 bytes, the four segments less a mux header (#1002)"
+    "under 11.2 and the Leios build a message is refused past 5752 bytes, the four segments less a mux header (#1002)"
   ) {
     assertEquals(Limits.of(ReferenceBuild.Release11_1), Limits(5760))
-    assertEquals(Limits.of(ReferenceBuild.Leios), Limits(5760))
+    assertEquals(Limits.of(ReferenceBuild.Leios), Limits(5752))
     assertEquals(Limits.of(ReferenceBuild.Release11_2), Limits(5752))
     val reply = Message.SharePeers(Vector.fill(575)(loopback))
     val wire = encode(State.Busy, Role.Server, reply).fold(e => fail(e.message), identity)
