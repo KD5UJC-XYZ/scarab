@@ -35,7 +35,7 @@ class LeiosNotifyPipelinedSuite extends FailsOnUncaught:
   private val point = EbPoint(Word64.fromUnsigned(40L), EbHash.fromBytes(Bytes(Vector.fill(32)(3))))
 
   /** Replies taken from `queued`, the requests counted into `counted` and held as credits up to
-    * `depth`, a reply taking one, as `hLeiosNotifyServer` 's `incr` and pump keep them.
+    * `depth`, a reply taking one, as `leiosNotifyServer` 's `increment` and `next` keep them.
     */
   private def scripted(
       queued: Queue[IO, Reply],
@@ -54,7 +54,6 @@ class LeiosNotifyPipelinedSuite extends FailsOnUncaught:
           def next: IO[Reply] = queued.take <* credits.update(_ - 1)
           def poll: IO[Option[Reply]] =
             queued.tryTake.flatTap(_.traverse_(_ => credits.update(_ - 1)))
-          def pump: IO[Unit] = IO.unit
       )
 
   /** The client over one end, the server over `replies` on the other; how each ended. */
@@ -938,7 +937,6 @@ class LeiosNotifyPipelinedSuite extends FailsOnUncaught:
           def requested = gate.get.flatMap(g => seen.update(_ :+ g)) *> credits.requested
           def next = credits.next
           def poll = credits.poll
-          def pump = credits.pump
         stop <- Deferred[IO, Unit]
         outcome <- (
           conversing(

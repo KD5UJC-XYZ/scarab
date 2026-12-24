@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Deferred, IO, IOApp, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue, Semaphore}
+import cats.effect.{Deferred, IO, IOApp, Ref}
+import cats.effect.std.Semaphore
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import java.lang.management.ManagementFactory
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, LeiosAcquisition, TipCommittee}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, LeiosNotice, TipCommittee}
 import xyz.kd5ujc.scarab.crypto.bls.{
   Committee,
   RbHash,
@@ -38,16 +38,14 @@ import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify}
 /** The cost of a vote through the LeiosNotify plumbing (#1349): `votes` signed votes from the
   * node's relay server ([[LeiosNotifyRelay.server]] under [[LeiosNotifyServer.run]]) to its
   * pipelined client ([[LeiosNotifyPipelined.run]]), over an in-memory bearer, the client's handler
-  * counting each vote and doing nothing else. The producer offers a vote only for a request the
-  * server has counted, so the relay, which drops a vote when the peer holds no credit as the
-  * reference's pump does, never drops one; and it keeps at most `window` votes ahead of the
-  * handler, so that the client waits for its replies as a client whose handler checks each vote's
-  * signature does. Not part of `check`: run it from the tools classpath, with
-  * `-Dcats.effect.tracing.mode=none` or without; it prints the median wall and process CPU
-  * microseconds per vote, and one signature check's, for scale. It then takes fresh votes into a
-  * vote state of their committee, each added in its turn ([[LeiosVotes.add]]) or checked ahead and
-  * committed in its turn ([[LeiosVotes.verify]], [[LeiosVotes.commit]]), and prints the wall
-  * microseconds per vote of each.
+  * counting each vote and doing nothing else. The producer appends each vote to the log the server
+  * reads and keeps at most `window` votes ahead of the handler, so that the client waits for its
+  * replies as a client whose handler checks each vote's signature does. Not part of `check`: run it
+  * from the tools classpath, with `-Dcats.effect.tracing.mode=none` or without; it prints the
+  * median wall and process CPU microseconds per vote, and one signature check's, for scale. It then
+  * takes fresh votes into a vote state of their committee, each added in its turn
+  * ([[LeiosVotes.add]]) or checked ahead and committed in its turn ([[LeiosVotes.verify]],
+  * [[LeiosVotes.commit]]), and prints the wall microseconds per vote of each.
   */
 object LeiosNotifyVoteBench extends IOApp.Simple:
   private given LeiosNotify.AnnouncementReader = _ => Right(())
@@ -58,13 +56,8 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
 
   private def cpuNanos: IO[Long] = IO.delay(os.fold(0L)(_.getProcessCpuTime))
 
-  /** Every slot begins now, so nothing the bench relays is too old to relay. */
-  private val justBegun: BigInt => IO[BigInt] = _ =>
-    IO.realTimeInstant.map(LeiosNotifyHandling.picos)
-
-  /** No vote is due before the year 10,000. */
-  private val neverDue: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 => IO[Option[BigInt]] =
-    _ => IO.pure(Some(BigInt(10).pow(30)))
+  /** Until when all the bench relays is relayed: past the year 10,000. */
+  private val never: BigInt = BigInt(10).pow(30)
 
   /** The public Leios testnet's announcing header 64849
     * (`fixtures/leios/testnet/headers-notable.tsv`, read from the repository's root), whose copies
@@ -91,8 +84,8 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
           case other => Left(new IllegalStateException(s"unexpected header: $other"))
       )
 
-  /** An announcement of the block `rb`, the `n` th, in an election of its own: the server relays a
-    * vote only for a block it announced to the peer ([[LeiosNotifyOutgoing.voting]]).
+  /** An announcement of the block `rb`, the `n` th, in an election of its own: a vote is relayed
+    * after the announcement of its block.
     */
   private def announcement(header: LeiosHeader, rb: RbHash, n: Int): Option[AnnouncingHeader] =
     AnnouncingHeader.of(header.copy(hash = rb.bytes, slot = header.slot + n))
@@ -139,19 +132,18 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
     yield (votes, TipCommittee(committee, Weight(Rational(3, 4)))))
       .leftMap(e => new IllegalStateException(e.toString))
 
-  /** Votes `from` to `votes` of `pool` in turn, each once the server has counted a request for it
-    * and the window has room for it.
+  /** Votes `from` to `votes` of `pool` appended in turn, each once the window has room for it.
     */
   private def produced(
-      counted: Semaphore[IO],
       ahead: Semaphore[IO],
-      acquired: Queue[IO, Vote],
+      relayed: LeiosRelayed.Cell[IO],
       pool: Vector[Vote],
       from: Int,
       votes: Int
   ): IO[Unit] =
-    (counted.acquire *> ahead.acquire *> acquired.offer(pool(from % pool.size)) >>
-      produced(counted, ahead, acquired, pool, from + 1, votes)).whenA(from < votes)
+    (ahead.acquire *> LeiosNotifyRelay.appended(relayed)(
+      _.append(LeiosNotice.Voted(pool(from % pool.size)), never)
+    ) >> produced(ahead, relayed, pool, from + 1, votes)).whenA(from < votes)
 
   /** One round: microseconds of wall and of process CPU per vote. */
   private def round(
@@ -171,28 +163,19 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
             for
               ours <- clientMux.channel(Protocols.LeiosNotify)
               theirs <- serverMux.channel(Protocols.LeiosNotify)
-              central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-              acquired <- Queue.unbounded[IO, Vote]
+              central <- LeiosCentral.create[IO]
               ahead <- Semaphore[IO](window.toLong)
-              counted <- Semaphore[IO](0L)
               delivered <- Ref.of[IO, Int](0)
               stop <- Deferred[IO, Unit]
               gate <- SignallingRef.of[IO, Boolean](true)
-              replies = LeiosNotifyRelay.server[IO](
-                central,
-                Resource.eval(Queue.unbounded[IO, LeiosAcquisition]),
-                Resource.pure(acquired),
-                IO.pure(None),
-                justBegun,
-                neverDue,
-                LeiosAnnouncementAgeLimits.Default
-              )
               server <- Fibers
                 .scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(
-                  replies.use(r => LeiosNotifyServer.run(theirs, countingRequests(r, counted)))
+                  LeiosNotifyRelay.server(central.relayed).flatMap(LeiosNotifyServer.run(theirs, _))
                 )
                 .start
+              counting <- LeiosRelayed.create[IO]
               state <- LeiosVotes.create[IO](
+                counting,
                 IO.pure(Right(tip)),
                 IO.pure(_ => true),
                 math.max(1, VerificationCache.defaultParallelism / 2)
@@ -234,8 +217,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                       vs => undefective(vs.traverse_(v => state.commit(v))) *> taken(vs.size)
                     )
                   )
-              // the votes' blocks announced first, each on a request the server counted, so that
-              // the server relays their votes; the client takes the announcements and counts none
+              // the votes' blocks announced first; the client takes the announcements and counts none
               header <- IO.fromEither(announcingHeader)
               _ <- pool
                 .map(_.announcingRbHash)
@@ -243,9 +225,9 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 .zipWithIndex
                 .traverse_((rb, n) =>
                   announcement(header, rb, n).traverse_(anc =>
-                    counted.acquire *> LeiosCentral.announced(
+                    LeiosCentral.announced(
                       central,
-                      Some(BigInt(10).pow(30)),
+                      Some(never),
                       anc,
                       _ => IO.pure(Admission.Admitted()),
                       IO.unit
@@ -253,7 +235,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                   )
                 )
               (began, cpu) <- (IO.monotonic, cpuNanos).tupled
-              producer <- produced(counted, ahead, acquired, pool, 0, votes).start
+              producer <- produced(ahead, central.relayed, pool, 0, votes).start
               _ <- stop.get.timeout(120.seconds)
               (ended, cpuEnd) <- (IO.monotonic, cpuNanos).tupled
               _ <- producer.joinWithNever
@@ -267,21 +249,6 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
         }
       }
       .rescue(e => IO.raiseError(NetworkError.InternalFailure(e)))
-
-  /** The server's replies, each request it counts released to the producer as a credit. */
-  private def countingRequests(
-      replies: LeiosNotifyServer.Replies[IO],
-      counted: Semaphore[IO]
-  ): LeiosNotifyServer.Replies[IO] =
-    new LeiosNotifyServer.Replies[IO]:
-      def requested: IO[LeiosNotifyServer.Requested] =
-        replies.requested.flatTap {
-          case LeiosNotifyServer.Requested.NotExcessive => counted.release
-          case LeiosNotifyServer.Requested.Excessive(_) => IO.unit
-        }
-      def next: IO[LeiosNotifyServer.Reply] = replies.next
-      def poll: IO[Option[LeiosNotifyServer.Reply]] = replies.poll
-      def pump: IO[Unit] = replies.pump
 
   /** A defect of the vote state ends the bench. */
   private def undefective[A](body: Raise[IO, LeiosVotesDefect] ?=> IO[A]): IO[A] =

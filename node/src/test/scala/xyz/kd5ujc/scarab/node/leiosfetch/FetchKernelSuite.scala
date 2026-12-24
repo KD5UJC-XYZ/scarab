@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref}
-import cats.effect.std.AtomicCell
 import cats.mtl.Handle
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets.US_ASCII
@@ -761,13 +760,13 @@ object FetchKernelSuite:
       writer <- MemoryLeiosWriter
         .create(landing = landing, confirming = confirming, passed = passed)
       ctx <- contextOf[Int](writer, Vector.empty, identity, capacities)
-      central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+      central <- LeiosCentral.create[IO]
     yield Rig(ctx, ctx.kernel(central.update(identity)), central, writer)
 
   final case class Rig(
       ctx: Context,
       kernel: FetchKernel[IO, Int, Fault],
-      central: AtomicCell[IO, LeiosCentral[IO]],
+      central: LeiosCentral.Cell[IO],
       writer: MemoryLeiosWriter
   ):
     /** An announcement from a peer accepted (`accept`, `Ownership.hs:310-320` at ee9649b0). */

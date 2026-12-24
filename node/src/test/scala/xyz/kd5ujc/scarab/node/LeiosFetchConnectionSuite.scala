@@ -101,7 +101,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           asked.update(_ :+ point).as(body)
         def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
           IO.raiseError(new AssertionError("no transactions are asked for"))),
-      leiosNotify = notifying.map(Resource.pure)
+      leiosNotify = notifying.map(IO.pure)
     )
 
   /** The node's outbound side over `peers`, under the Leios build, with the fetch `leios` , the
@@ -270,7 +270,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
       for
         writer <- MemoryLeiosWriter.create()
         node <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(writer, _))
-        votes <- LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true))
+        votes <- LeiosVotesSuite.over(IO.pure(Right(None)), IO.pure(_ => true))
         context = LeiosNotifyContext[IO](
           votes,
           LeiosAdmissionSuite.AtOrigin,
@@ -286,7 +286,6 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           def requested = IO.pure(LeiosNotifyServer.Requested.NotExcessive)
           def next = said
           def poll = ending.tryGet.map(_ *> fault.offered)
-          def pump = IO.unit
         peers <- InMemoryPeers.create(magic, NodeToNodeServer.Settings(bundle = HotBundle.Leios))
         _ <- peers.serve(address, handlers(asked, fault.body, Some(notifying)))
         _ <- (

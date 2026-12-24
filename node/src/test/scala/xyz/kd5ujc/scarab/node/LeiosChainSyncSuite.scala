@@ -6,7 +6,6 @@ import xyz.kd5ujc.scarab.consensus.leios.TwoCertificationClaims
 import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{IO, Resource}
-import cats.effect.std.AtomicCell
 import cats.mtl.Handle
 import cats.syntax.all.*
 import java.nio.file.Path
@@ -114,7 +113,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     for
       shared <- Resource.eval(LeiosFetchRig.shared)
       id <- LeiosFetchRig.registered(shared, 1)
-      central <- Resource.eval(AtomicCell[IO].of(LeiosCentral.empty[IO]))
+      central <- Resource.eval(LeiosCentral.create[IO])
       handling = LeiosChainSync(
         shared,
         id,

@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.leios.LeiosView
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{Async, Clock}
-import cats.effect.std.AtomicCell
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -55,10 +54,10 @@ trait LeiosChainSync[F[_]](using F: cats.Monad[F]):
   ): F[Unit]
 
 object LeiosChainSync:
-  /** The central state of the announcements the node has counted and relays, shared by every
-    * connection (`getLeiosCentralState`, `LeiosDemoLogic/Announcements.hs` 238-268 at 2416493b).
+  /** The announcements the node accepted and the log it relays them from, shared by every
+    * connection (`getLeiosAnnounceState`, ouroboros-consensus ee9649b0 `NodeKernel.hs:581-587`).
     */
-  type Central[F[_]] = AtomicCell[F, LeiosCentral[F]]
+  type Central[F[_]] = LeiosCentral.Cell[F]
 
   /** The handling of the connection whose peer is registered as `id`, over the node's `shared`
     * fetch, the node's `central` announcements; `onset` places a slot on the wall clock since the
@@ -126,10 +125,9 @@ object LeiosChainSync:
 
     /** `processAnnouncementCentrally` for an announcement received over ChainSync
       * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b): counted once per election, at most twice, and
-      * relayed to the peers the node's LeiosNotify servers run for (`onAnnouncementCentral`,
-      * `Announcements.hs` 338-414; [[LeiosCentral.announced]]) where it is at most
-      * `maxAnnouncementAgeSend` old once the header is validated, as rc-2026w49 accepts the
-      * announcement of a header ChainSync validated as one from a LeiosNotify peer
+      * appended to the log the node's LeiosNotify servers read ([[LeiosCentral.announced]]) where
+      * it is at most `maxAnnouncementAgeSend` old once the header is validated, as rc-2026w49
+      * accepts the announcement of a header ChainSync validated as one from a LeiosNotify peer
       * (`leiosMsgRollForwardCallback`'s `validHeaderAnnouncement` and `onValidAnnouncement`,
       * ouroboros-consensus a65b396b
       * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-490`;
@@ -157,7 +155,7 @@ object LeiosChainSync:
   /** An announcement a peer relayed, over ChainSync or LeiosNotify, once validated
     * (`onValidAnnouncement`, `Ouroboros/Consensus/Leios/AnnounceState.hs` of ouroboros-consensus
     * d6856cd1): counted once per election, at most twice, unless it is pruned already, and relayed
-    * until `relayUntil`, if it is at all, to the peers the node's LeiosNotify servers run for
+    * until `relayUntil`, if it is at all, from the log every LeiosNotify server reads
     * ([[LeiosCentral.announced]]). A new one is accepted and, if it is its election's first, queued
     * for the fetch logic's focuser with the onset `at` of its slot (`enqueueLeiosAnnouncement`,
     * `MiniProtocol/LeiosFetch/Kernel.hs:553-567` of ouroboros-consensus ee9649b0), all in the step

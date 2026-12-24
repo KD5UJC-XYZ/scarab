@@ -193,55 +193,55 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         _ <- LeiosFetchRig.tracked(node, AnnouncementFields(ElId(p.slot, issuer), p.hash, size))
         (a, b) <- Bearer.inMemory[IO](64)
         // another peer's LeiosNotify server holds three requests and is told of the endorser
-        // block, whose body and closure the fetch then brings: it is offered both (the relay,
-        // `hLeiosNotifyServer`'s pump at ouroboros-consensus 2416493b). The fetched-from peer's own
-        // offers are recorded once its client is registered, under its registration
+        // block, whose body and closure the fetch then brings: it is offered both
+        // (`leiosOfferRelay`, `Leios/NotifyLog.hs:229-246` at ouroboros-consensus ee9649b0). The
+        // fetched-from peer's own offers are recorded once its client is registered, under its
+        // registration
         announcement = AnnouncingHeader(
           announcingHeader,
           AnnouncementFields(ElId(p.slot, issuer), p.hash, size)
         )
-        fetched <- node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
-          downstream =>
-            downstream.requested.replicateA_(3) *>
-              LeiosFetchRig.announced(node.central, ShouldRelay.DoRelay, announcement) *>
-              typed(
-                Served
-                  .accept(
-                    b,
-                    magic,
-                    handlers(Some(LeiosFetchStoreHandler(theirs))),
-                    LeiosFetchRig.accepting
-                  )
-                  .background
-                  .surround(
-                    activated(a, node.initiator(connection, _))(
-                      LeiosFetchRig
-                        .running(node, Some(p.slot))
-                        .surround(
-                          LeiosFetchRig.offering(node, connection)(
-                            Vector(
-                              p -> PeerOffer(
-                                Some(
-                                  EbBounds(
-                                    size,
-                                    closure,
-                                    xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L)
-                                  )
-                                ),
-                                OfferedHalves.BodyAndClosure(size)
-                              )
+        fetched <- node.notifier.flatMap { downstream =>
+          downstream.requested.replicateA_(3) *>
+            LeiosFetchRig.announced(node.central, ShouldRelay.DoRelay, announcement) *>
+            typed(
+              Served
+                .accept(
+                  b,
+                  magic,
+                  handlers(Some(LeiosFetchStoreHandler(theirs))),
+                  LeiosFetchRig.accepting
+                )
+                .background
+                .surround(
+                  activated(a, node.initiator(connection, _))(
+                    LeiosFetchRig
+                      .running(node, Some(p.slot))
+                      .surround(
+                        LeiosFetchRig.offering(node, connection)(
+                          Vector(
+                            p -> PeerOffer(
+                              Some(
+                                EbBounds(
+                                  size,
+                                  closure,
+                                  xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(-1L)
+                                )
+                              ),
+                              OfferedHalves.BodyAndClosure(size)
                             )
-                          )(acquired.next)
-                        )
-                        .timeout(30.seconds)
-                    )
+                          )
+                        )(acquired.next.product(downstream.next.replicateA(3)))
+                      )
+                      .timeout(30.seconds)
                   )
-              ).product(downstream.next.replicateA(3))
+                )
+            )
         }
-        (completed, relayed) = fetched
+        (completed, relayed) = fetched.fold(e => fail(e.message), identity)
         whole <- ok(ours.lookupEbClosure(p))
       yield
-        assertEquals(completed, Right(p))
+        assertEquals(completed, p)
         assertEquals(whole.map(_.map(_._2)), Some(txs))
         assertEquals(
           relayed,
@@ -607,7 +607,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
       for
         writer <- MemoryLeiosWriter.create()
         node <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(writer, _))
-        votes <- LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true))
+        votes <- LeiosVotesSuite.over(IO.pure(Right(None)), IO.pure(_ => true))
         context = LeiosNotifyContext[IO](
           votes,
           LeiosAdmissionSuite.AtOrigin,

@@ -72,7 +72,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
     for
       acquisitions <- LeiosAcquisitions.create[IO]
       fetchNode <- LeiosFetchRig.node(emptyLeiosStore, acquisitions)
-      votes <- LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true))
+      votes <- LeiosVotesSuite.over(IO.pure(Right(None)), IO.pure(_ => true))
       slotClock = new SlotClock[IO]:
         def now = IO.pure(Instant.parse("2026-11-21T12:00:00Z"))
         def geometry = IO.raiseError(new AssertionError("clock geometry unused"))
