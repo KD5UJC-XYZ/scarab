@@ -147,8 +147,8 @@ object DijkstraSnapshots:
       mempool: Mempool[F],
       utxoStore: Option[UtxoReadView[F]],
       environment: F[MempoolEnv],
-      snapshotLimit: FiniteDuration = ForgingSnapshot.snapshotTimeLimitDefault,
-      events: Option[MempoolEvents[F]] = None
+      events: Option[MempoolEvents[F]] = None,
+      snapshotLimit: FiniteDuration = ForgingSnapshot.unpreparedTimeLimit
   ): F[DijkstraSnapshots[F]] = Ref.of[F, Option[CertifyingView]](None).map { views =>
     new DijkstraSnapshots[F]:
       /** `state` with the stored outputs the Dijkstra transactions of `entries` read. */
