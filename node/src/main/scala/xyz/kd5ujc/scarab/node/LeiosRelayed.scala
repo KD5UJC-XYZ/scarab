@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosNotifyLog,
   LeiosVoteState,
   TipCommittee,
-  VoteAggregationDefect
+  VoteQuorum
 }
 import xyz.kd5ujc.scarab.crypto.bls.{Vote, Weight}
 import xyz.kd5ujc.scarab.node.leiosfetch.{Readiness, Shared}
@@ -32,7 +32,7 @@ final case class LeiosRelayed(log: LeiosNotifyLog, votes: LeiosVoteState):
     * `election` and appended to the log until its deadline `validUntil`, as one step, or neither:
     * where the votes were pruned past that deadline, or it is counted already. As the votes are
     * pruned before the log ([[LeiosNotifyRelay.deadlinePruner]]), the log takes every vote counted
-    * so.
+    * so. The votes of a quorum are given, for the certificate to be assembled outside this step.
     */
   def recorded(
       vote: Vote,
@@ -40,15 +40,15 @@ final case class LeiosRelayed(log: LeiosNotifyLog, votes: LeiosVoteState):
       tip: TipCommittee,
       election: Word64,
       validUntil: BigInt
-  ): (LeiosRelayed, AddVoteResult, Option[VoteAggregationDefect]) =
-    val (next, result, failed) =
-      votes.add(vote, weight, tip.committee, tip.threshold, Some(election), Some(validUntil))
+  ): (LeiosRelayed, AddVoteResult, Option[VoteQuorum]) =
+    val (next, result, quorum) =
+      votes.record(vote, weight, tip.committee, tip.threshold, Some(election), Some(validUntil))
     result match
       case AddVoteResult.Added(_, _) =>
-        (LeiosRelayed(log.append(LeiosNotice.Voted(vote), validUntil), next), result, failed)
+        (LeiosRelayed(log.append(LeiosNotice.Voted(vote), validUntil), next), result, quorum)
       case AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) | AddVoteResult.AlreadyKnown |
           AddVoteResult.NotVotable | AddVoteResult.ArrivedTooLate | AddVoteResult.NotAnnounced =>
-        (this, result, failed)
+        (this, result, quorum)
 
 object LeiosRelayed:
   val empty: LeiosRelayed = LeiosRelayed(LeiosNotifyLog.empty, LeiosVoteState.empty)

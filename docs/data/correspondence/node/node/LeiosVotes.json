@@ -25,7 +25,7 @@
    "evidence": [
     "LeiosVotesSuite"
    ],
-   "note": "The checks and their order are addVote's; the wait for the vote's window and the reading of the clock before it are the client's (LeiosNotifyHandling), and the count, the append to the log and the certificate are one step (LeiosRelayed.recorded).",
+   "note": "The checks and their order are addVote's; the wait for the vote's window and the reading of the clock before it are the client's (LeiosNotifyHandling), and the count and the append to the log are one step (LeiosRelayed.recorded), the certificate assembled and recorded after it.",
    "structure": "differs",
    "upstream": [
     {

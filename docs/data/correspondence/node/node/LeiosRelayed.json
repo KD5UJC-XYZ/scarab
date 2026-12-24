@@ -2,12 +2,12 @@
  "entries": {
   "def node.LeiosRelayed#recorded": {
    "class": "Mirror",
-   "digest": "318aca7e6e8a8911",
+   "digest": "e7484fdb351066dd",
    "evidence": [
     "LeiosNotifyRelaySuite",
     "LeiosVotesSuite"
    ],
-   "note": "The count and the append are one change of one state, as they are one transaction there; the certificate, which addVote assembles after it, is assembled in the same change.",
+   "note": "The count and the append are one change of one state, as they are one transaction there; the votes of a quorum are given for the certificate, which is assembled after it, as addVote does.",
    "structure": "differs",
    "upstream": [
     {

@@ -11,7 +11,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVoteState,
   TipCommittee,
   VoteAggregationDefect,
-  VoteInvalid
+  VoteInvalid,
+  VoteQuorum
 }
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, Certificate, Committee, RbHash, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
@@ -83,9 +84,9 @@ final class LeiosVotes[F[_]] private (
               case Left(reason) => F.pure(AddVoteResult.Invalid(reason))
               case Right(weight) =>
                 counted { held =>
-                  val (next, result, failed) =
-                    held.votes.add(vote, weight, tip.committee, tip.threshold, election)
-                  (held.copy(votes = next), result, failed)
+                  val (next, result, quorum) =
+                    held.votes.record(vote, weight, tip.committee, tip.threshold, election)
+                  (held.copy(votes = next), result, quorum)
                 }
             }
         }
@@ -137,21 +138,37 @@ final class LeiosVotes[F[_]] private (
       case Right(verdict) => F.pure(verdict)
 
   /** A validated vote counted by `count`, in one update that wakes the servers where it was
-    * appended to the log; a certificate that could not be assembled is told, the vote counted all
-    * the same (`TraceLeiosAggregationFailed`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Leios/VoteState.hs:269-278`).
+    * appended to the log; then, where it is of a quorum with no certificate yet, the certificate
+    * assembled from the votes it was counted with, outside any update, as that is costly, and
+    * recorded unless another vote's was meanwhile (`addVote`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Leios/VoteState.hs:257-295`). One that could not be assembled is told,
+    * the vote counted all the same (`TraceLeiosAggregationFailed`).
     */
   private def counted(
-      count: LeiosRelayed => (LeiosRelayed, AddVoteResult, Option[VoteAggregationDefect])
+      count: LeiosRelayed => (LeiosRelayed, AddVoteResult, Option[VoteQuorum])
   ): F[AddVoteResult] =
     F.uncancelable(_ =>
       relayed
         .commit { held =>
-          val (next, result, failed) = count(held)
-          (next, (result, failed), Readiness.Notice.Quiet)
+          val (next, result, quorum) = count(held)
+          (next, (result, quorum), Readiness.Notice.Quiet)
         }
-        .flatMap((result, failed) => failed.traverse_(aggregationFailed).as(result))
+        .flatMap((result, quorum) =>
+          quorum.fold(F.pure(result))(q =>
+            q.certificate match
+              case Left(failed) => aggregationFailed(failed).as(result)
+              case Right(cert) =>
+                certified(q, cert).map(if _ then result.certifiedBy(cert) else result)
+          )
+        )
     )
+
+  /** The certificate of `quorum` recorded, and whether it was; no server is woken for it. */
+  private def certified(quorum: VoteQuorum, certificate: Certificate): F[Boolean] =
+    relayed.write { held =>
+      val (next, fresh) = held.votes.certified(quorum, certificate)
+      (held.copy(votes = next), fresh)
+    }
 
   /** `vote` 's signature checked ahead of its turn against the committee in force now, at most as
     * many at once as the node allows, the committee read included, as its first read in an epoch
