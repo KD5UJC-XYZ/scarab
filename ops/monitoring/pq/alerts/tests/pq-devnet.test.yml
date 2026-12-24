@@ -1,0 +1,298 @@
+# SPDX-License-Identifier: Apache-2.0
+# Unit tests of rules/pq-devnet.yml:  promtool test rules tests/pq-devnet.test.yml  (from the directory holding rules/
+# and tests/: ops/monitoring/pq/alerts, or the server's prometheus/). A rule that tells a new series from an old one
+# looks 75 minutes back, so the series present from the start are asserted on only after 16 minutes.
+rule_files:
+  - ../rules/pq-devnet.yml
+
+evaluation_interval: 30s
+
+tests:
+  # 1. a refusal: a counter that appears, a counter that grows, a counter that stays
+  - interval: 30s
+    input_series:
+      - series: 'scarab_validation_errors_total{job="pq-prototype", node="scarab-native", rule="ledger"}'
+        values: '_x40 1x60'
+      - series: 'scarab_validation_errors_total{job="pq-prototype", node="scarab-pool", rule="ledger"}'
+        values: '1x40 2x60'
+      - series: 'scarab_validation_errors_total{job="pq-prototype", node="scarab-witness2", rule="ledger"}'
+        values: '1x100'
+      - series: 'scarab_forge_failed_total{job="pq-prototype", node="scarab-pool"}'
+        values: '0x40 1x60'
+      - series: 'scarab_forge_failed_total{job="pq-prototype", node="scarab-native"}'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: PqBlockRefused
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-native, rule: ledger, host: scarab-native}
+            exp_annotations: {summary: "scarab-native: the ledger rules refused a block (quantum-dingo)"}
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, rule: ledger, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: the ledger rules refused a block (quantum-dingo)"}
+      - eval_time: 40m
+        alertname: PqBlockRefused
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: PqForgeFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: the forger gave up a slot or refused its own block (quantum-dingo)"}
+      - eval_time: 40m
+        alertname: PqForgeFailed
+        exp_alerts: []
+
+  # 1. a slot led without a block; forging switched off
+  - interval: 30s
+    input_series:
+      - series: 'cardano_node_metrics_Forge_node_is_leader_counter{job="pq-prototype", node="scarab-pool"}'
+        values: '0x20 1x80'
+      - series: 'cardano_node_metrics_Forge_forged_counter{job="pq-prototype", node="scarab-pool"}'
+        values: '0x100'
+      - series: 'cardano_node_metrics_Forge_node_is_leader_counter{job="pq-prototype", node="scarab-native"}'
+        values: '0x20 1x80'
+      - series: 'cardano_node_metrics_Forge_forged_counter{job="pq-prototype", node="scarab-native"}'
+        values: '0x20 1x80'
+      - series: 'cardano_node_metrics_forging_enabled_int{job="pq-prototype", node="scarab-pool"}'
+        values: '1x20 0x80'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PqLeaderSlotNotForged
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: PqLeaderSlotNotForged
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: 1 led slots without a forged block since its start (quantum-dingo)"}
+      - eval_time: 15m
+        alertname: PqProducerForgingDisabled
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PqProducerForgingDisabled
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: forging is disabled (quantum-dingo)"}
+
+  # 2. the shadow stops at block 140 at 20 minutes while the producer goes on, a block and 30 slots every 30 s
+  - interval: 30s
+    input_series:
+      - series: 'cardano_node_metrics_blockNum_int{job="pq-prototype", node="scarab-pool"}'
+        values: '100+1x100'
+      - series: 'cardano_node_metrics_slotNum_int{job="pq-prototype", node="scarab-pool"}'
+        values: '1000+30x100'
+      - series: 'cardano_node_metrics_blockNum_int{job="pq-prototype", node="dingo-shadow"}'
+        values: '100+1x40 140x60'
+      - series: 'cardano_node_metrics_slotNum_int{job="pq-prototype", node="dingo-shadow"}'
+        values: '1000+30x40 2200x60'
+    alert_rule_test:
+      - eval_time: 23m
+        alertname: PqProducerShadowBlocksApart
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: PqProducerShadowBlocksApart
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, host: quantum-dingo}
+            exp_annotations: {summary: "scarab-pool and dingo-shadow tips 12 blocks apart for 3 minutes (quantum-dingo)"}
+      - eval_time: 25m
+        alertname: PqProducerShadowSlotsApart
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: PqProducerShadowSlotsApart
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, host: quantum-dingo}
+            exp_annotations: {summary: "scarab-pool and dingo-shadow tips 360 slots apart for 3 minutes (quantum-dingo)"}
+      - eval_time: 29m
+        alertname: PqTipStalled
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: PqTipStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: dingo-shadow, host: dingo-shadow}
+            exp_annotations: {summary: "dingo-shadow: tip unchanged for 10 minutes while another node's moved (quantum-dingo)"}
+
+  # 2. every tip still: no node is stalled "while another's moved"; a node that answers and has no tip
+  - interval: 30s
+    input_series:
+      - series: 'cardano_node_metrics_blockNum_int{job="pq-prototype", node="scarab-pool"}'
+        values: '100x100'
+      - series: 'up{job="pq-prototype", node="scarab-pool"}'
+        values: '1x100'
+      - series: 'up{job="pq-prototype", node="scarab-native"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PqTipStalled
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: PqTipMissing
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PqTipMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: scarab-native, host: scarab-native}
+            exp_annotations: {summary: "scarab-native: answers but has published no tip for 10 minutes (quantum-dingo)"}
+
+  # 3. a block neither adopted nor lost; a block lost at forging; one replaced later
+  - interval: 30s
+    input_series:
+      - series: 'cardano_node_metrics_Forge_forged_counter{job="pq-prototype", node="scarab-pool"}'
+        values: '0x20 1x80'
+      - series: 'cardano_node_metrics_Forge_adopted_counter{job="pq-prototype", node="scarab-pool"}'
+        values: '0x100'
+      - series: 'cardano_node_metrics_Forge_didnt_adopt_counter{job="pq-prototype", node="scarab-pool"}'
+        values: '0x20 1x80'
+      - series: 'cardano_node_metrics_Forge_forged_counter{job="pq-prototype", node="scarab-native"}'
+        values: '0x20 1x80'
+      - series: 'cardano_node_metrics_Forge_adopted_counter{job="pq-prototype", node="scarab-native"}'
+        values: '0x100'
+      - series: 'cardano_node_metrics_Forge_didnt_adopt_counter{job="pq-prototype", node="scarab-native"}'
+        values: '0x100'
+      - series: 'scarab_forge_replaced_total{job="pq-prototype", node="scarab-witness2"}'
+        values: '0x20 1x80'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PqForgedBlockNotAdopted
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: PqForgedBlockNotAdopted
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-native, host: scarab-native}
+            exp_annotations: {summary: "scarab-native: a forged block is neither adopted nor lost after 2 minutes (quantum-dingo)"}
+      - eval_time: 13m
+        alertname: PqForgedBlockLost
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: a block it forged lost to another block (quantum-dingo)"}
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: scarab-witness2, host: scarab-witness2}
+            exp_annotations: {summary: "scarab-witness2: a block it forged lost to another block (quantum-dingo)"}
+      - eval_time: 30m
+        alertname: PqForgedBlockLost
+        exp_alerts: []
+
+  # 4. the producer down 10 minutes, a follower down for good, a follower missing one scrape
+  - interval: 30s
+    input_series:
+      - series: 'up{job="pq-prototype", node="scarab-pool"}'
+        values: '1x20 0x20 1x60'
+      - series: 'up{job="pq-prototype", node="scarab-native"}'
+        values: '1x20 0x80'
+      - series: 'up{job="pq-prototype", node="scarab-witness2"}'
+        values: '1x20 0 1x79'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: PqProducerDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PqProducerDown
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: /metrics has not answered the collector for 3 minutes (quantum-dingo)"}
+      - eval_time: 25m
+        alertname: PqProducerDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PqNodeDown
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PqNodeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: scarab-native, host: scarab-native}
+            exp_annotations: {summary: "scarab-native: /metrics has not answered the collector for 5 minutes (quantum-dingo)"}
+
+  # 4. the producer's series gone for 10 minutes while the collector pushes another node's
+  - interval: 30s
+    input_series:
+      - series: 'up{job="pq-prototype", node="scarab-pool"}'
+        values: '1x20 _x20 1x60'
+      - series: 'up{job="pq-prototype", node="scarab-native"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 12m30s
+        alertname: PqProducerMetricsMissing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PqProducerMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: no series for 3 minutes while the collector pushes others (quantum-dingo)"}
+      - eval_time: 15m
+        alertname: PqCollectorSilent
+        exp_alerts: []
+
+  # 4. the collector silent for 10 minutes: one alert, not one per node as well
+  - interval: 30s
+    input_series:
+      - series: 'up{job="pq-prototype", node="scarab-pool"}'
+        values: '1x20 _x20 1x60'
+      - series: 'up{job="pq-prototype", node="scarab-native"}'
+        values: '1x20 _x20 1x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PqCollectorSilent
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, host: quantum-dingo}
+            exp_annotations: {summary: "the PQ collector has pushed nothing for 3 minutes (quantum-dingo)"}
+      - eval_time: 15m
+        alertname: PqProducerMetricsMissing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: PqCollectorSilent
+        exp_alerts: []
+
+  # 5. KES periods running out; a failed update appearing; a key not written back
+  - interval: 30s
+    input_series:
+      - series: 'cardano_node_metrics_remainingKESPeriods_int{job="pq-prototype", node="scarab-pool"}'
+        values: '10x20 4x80'
+      - series: 'cardano_node_metrics_Forge_StateUpdateError_int{job="pq-prototype", node="scarab-pool"}'
+        values: '_x20 5000x80'
+      - series: 'scarab_kes_persist_failures_total{job="pq-prototype", node="scarab-native"}'
+        values: '0x20 1x80'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PqKesPeriodsLow
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: PqKesPeriodsLow
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: 4 KES periods left (quantum-dingo)"}
+      - eval_time: 12m
+        alertname: PqKesUpdateFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: a KES evolution failed or was not written back (quantum-dingo)"}
+          - exp_labels: {severity: critical, environment: quantum-dingo, job: pq-prototype, node: scarab-native, host: scarab-native}
+            exp_annotations: {summary: "scarab-native: a KES evolution failed or was not written back (quantum-dingo)"}
+      - eval_time: 30m
+        alertname: PqKesUpdateFailed
+        exp_alerts: []
+
+  # 6. a rollback of 4 or more blocks on a Scarab node and on Dingo, one of 1 block on another Scarab node
+  - interval: 30s
+    input_series:
+      - series: 'scarab_rollback_depth_blocks_bucket{job="pq-prototype", node="scarab-pool", le="3.0"}'
+        values: '0x100'
+      - series: 'scarab_rollback_depth_blocks_bucket{job="pq-prototype", node="scarab-pool", le="+Inf"}'
+        values: '0x20 1x80'
+      - series: 'scarab_rollback_depth_blocks_bucket{job="pq-prototype", node="scarab-native", le="3.0"}'
+        values: '0x20 1x80'
+      - series: 'scarab_rollback_depth_blocks_bucket{job="pq-prototype", node="scarab-native", le="+Inf"}'
+        values: '0x20 1x80'
+      - series: 'dingo_chainsync_peer_rollback_depth_blocks_bucket{job="pq-prototype", node="dingo-shadow", le="3.0"}'
+        values: '0x100'
+      - series: 'dingo_chainsync_peer_rollback_depth_blocks_bucket{job="pq-prototype", node="dingo-shadow", le="+Inf"}'
+        values: '0x20 1x80'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PqDeepRollback
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PqDeepRollback
+        exp_alerts:
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: scarab-pool, host: scarab-pool}
+            exp_annotations: {summary: "scarab-pool: a rollback deeper than 3 blocks (quantum-dingo)"}
+          - exp_labels: {severity: warning, environment: quantum-dingo, job: pq-prototype, node: dingo-shadow, host: dingo-shadow}
+            exp_annotations: {summary: "dingo-shadow: a rollback deeper than 3 blocks (quantum-dingo)"}
+      - eval_time: 30m
+        alertname: PqDeepRollback
+        exp_alerts: []

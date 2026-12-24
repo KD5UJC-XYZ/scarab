@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: Apache-2.0
+# Alerts for our nodes on the post-quantum devnet (quantum-dingo), from the series the PQ collector pushes
+# (../../collector.alloy): job="pq-prototype", one `node` per target. The producer is node="scarab-pool", the Dingo
+# shadow node="dingo-shadow"; a target renamed in targets.json must be renamed here too.
+#
+# Kept apart from the stack's own rules: one group of its own, every selector names job="pq-prototype", every alert
+# name starts with "Pq" (the stack's inhibitions and the pool dashboard's ALERTS panels select "Pool.*"), and the
+# recorded names start with "pq_devnet:", which no other rule or dashboard reads. Nothing here names a receiver: the
+# stack's Alertmanager routes on `severity` (critical, warning) to the operator's receivers.
+#
+# The Alertmanager groups notifications by `host`, which the collector's series do not carry: each alert sets it to
+# the node's name, or to "quantum-dingo" where an alert is about the network, so a node's alerts arrive together and
+# apart from every machine's (no machine is named after a node, so the stack's per-host inhibitions never match).
+#
+# The receivers render every alert of a notification group into one message with a size limit, and an alert's
+# source link carries its expression; so the longer expressions are recorded first and the alerts read the recorded
+# series, and the annotations are one line. The reasons are in the comments.
+#
+# Apply on the monitoring server, in the stack's directory:
+#   cp pq-devnet.yml prometheus/rules/  &&  cp ../tests/pq-devnet.test.yml prometheus/tests/
+#   promtool check rules / promtool test rules (prom/prometheus image), then: docker compose exec -T prometheus kill -HUP 1
+# Remove: rm prometheus/rules/pq-devnet.yml prometheus/tests/pq-devnet.test.yml, and the same reload.
+groups:
+  - name: pq-quantum-dingo
+    rules:
+      # ---- 1. a block refused, a forge failure -----------------------------------------------------------------
+      # scarab_validation_errors_total{rule} is created at a node's first refusal, so a counter that appears is a
+      # refusal as well as one that grows. A node refuses a block once per process: later offers of the same block
+      # end the peer's session from the known-invalid set without the rules (log only: ../loki/pq-devnet.yml).
+      - record: pq_devnet:block_refused:15m
+        expr: >-
+          increase(scarab_validation_errors_total{job="pq-prototype"}[15m]) > 0
+          or (scarab_validation_errors_total{job="pq-prototype"}
+              unless last_over_time(scarab_validation_errors_total{job="pq-prototype"}[1h] offset 15m))
+      - alert: PqBlockRefused
+        expr: pq_devnet:block_refused:15m > 0
+        for: 0m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: the {{ $labels.rule }} rules refused a block (quantum-dingo)"
+      # Scarab's own forge faults, the reference's could-not-forge and forged-invalid, and ForgingStats' cannot-forge.
+      - record: pq_devnet:forge_failed:15m
+        expr: >-
+          (increase(scarab_forge_failed_total{job="pq-prototype"}[15m]) > 0)
+          or (increase(scarab_forge_defects_total{job="pq-prototype"}[15m]) > 0)
+          or (increase(cardano_node_metrics_Forge_could_not_forge_counter{job="pq-prototype"}[15m]) > 0)
+          or (increase(cardano_node_metrics_Forge_forged_invalid_counter{job="pq-prototype"}[15m]) > 0)
+          or (delta(cardano_node_metrics_nodeCannotForge_int{job="pq-prototype"}[15m]) > 0)
+      - alert: PqForgeFailed
+        expr: pq_devnet:forge_failed:15m > 0
+        for: 0m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: the forger gave up a slot or refused its own block (quantum-dingo)"
+      # Totals since the process started (the counters start together at zero): a slot led without a block, for
+      # whatever reason, stays counted until the node restarts.
+      - record: pq_devnet:leader_slots_not_forged
+        expr: >-
+          cardano_node_metrics_Forge_node_is_leader_counter{job="pq-prototype"}
+          - cardano_node_metrics_Forge_forged_counter{job="pq-prototype"}
+      - alert: PqLeaderSlotNotForged
+        expr: pq_devnet:leader_slots_not_forged > 0
+        for: 2m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: {{ $value }} led slots without a forged block since its start (quantum-dingo)"
+      - alert: PqProducerForgingDisabled
+        expr: cardano_node_metrics_forging_enabled_int{job="pq-prototype", node="scarab-pool"} == 0
+        for: 5m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: forging is disabled (quantum-dingo)"
+
+      # ---- 2. the producer and the Dingo shadow apart; a tip that does not move ---------------------------------
+      # In ordinary running the two differ by at most 3 blocks and 60 slots for a minute at a time.
+      - record: pq_devnet:producer_shadow_blocks_apart
+        expr: >-
+          abs(max(cardano_node_metrics_blockNum_int{job="pq-prototype", node="scarab-pool"})
+              - max(cardano_node_metrics_blockNum_int{job="pq-prototype", node="dingo-shadow"}))
+      - record: pq_devnet:producer_shadow_slots_apart
+        expr: >-
+          abs(max(cardano_node_metrics_slotNum_int{job="pq-prototype", node="scarab-pool"})
+              - max(cardano_node_metrics_slotNum_int{job="pq-prototype", node="dingo-shadow"}))
+      - alert: PqProducerShadowBlocksApart
+        expr: pq_devnet:producer_shadow_blocks_apart > 2
+        for: 3m
+        labels: {severity: critical, environment: quantum-dingo, host: quantum-dingo}
+        annotations:
+          summary: "scarab-pool and dingo-shadow tips {{ $value }} blocks apart for 3 minutes (quantum-dingo)"
+      - alert: PqProducerShadowSlotsApart
+        expr: pq_devnet:producer_shadow_slots_apart > 120
+        for: 3m
+        labels: {severity: critical, environment: quantum-dingo, host: quantum-dingo}
+        annotations:
+          summary: "scarab-pool and dingo-shadow tips {{ $value }} slots apart for 3 minutes (quantum-dingo)"
+      - record: pq_devnet:tip_changes:10m
+        expr: changes(cardano_node_metrics_blockNum_int{job="pq-prototype"}[10m])
+      - alert: PqTipStalled
+        expr: pq_devnet:tip_changes:10m == 0 and on () count(pq_devnet:tip_changes:10m > 0) > 0
+        for: 1m
+        labels: {severity: warning, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: tip unchanged for 10 minutes while another node's moved (quantum-dingo)"
+      # A Scarab node publishes no tip while it restores or replays.
+      - alert: PqTipMissing
+        expr: up{job="pq-prototype"} == 1 unless on (node) cardano_node_metrics_blockNum_int{job="pq-prototype"}
+        for: 10m
+        labels: {severity: warning, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: answers but has published no tip for 10 minutes (quantum-dingo)"
+
+      # ---- 3. a forged block not adopted ------------------------------------------------------------------------
+      # As PoolForgedBlockNotAdopted: totals, not increase(), whose per-counter extrapolation leaves a remainder.
+      - record: pq_devnet:forged_unaccounted
+        expr: >-
+          last_over_time(cardano_node_metrics_Forge_forged_counter{job="pq-prototype"}[30m])
+          - last_over_time(cardano_node_metrics_Forge_adopted_counter{job="pq-prototype"}[30m])
+          - last_over_time(cardano_node_metrics_Forge_didnt_adopt_counter{job="pq-prototype"}[30m])
+      - alert: PqForgedBlockNotAdopted
+        expr: pq_devnet:forged_unaccounted > 0
+        for: 2m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: a forged block is neither adopted nor lost after 2 minutes (quantum-dingo)"
+      # didnt_adopt: not adopted at forging (another block won, a slot battle among them: the metric does not say
+      # which); replaced: adopted, then replaced on our chain by another block at its height.
+      - record: pq_devnet:forged_lost:15m
+        expr: >-
+          (increase(cardano_node_metrics_Forge_didnt_adopt_counter{job="pq-prototype"}[15m]) > 0)
+          or (increase(scarab_forge_replaced_total{job="pq-prototype"}[15m]) > 0)
+      - alert: PqForgedBlockLost
+        expr: pq_devnet:forged_lost:15m > 0
+        for: 0m
+        labels: {severity: warning, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: a block it forged lost to another block (quantum-dingo)"
+
+      # ---- 4. the producer down or silent, the collector silent -------------------------------------------------
+      - alert: PqProducerDown
+        expr: up{job="pq-prototype", node="scarab-pool"} == 0
+        for: 3m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "scarab-pool: /metrics has not answered the collector for 3 minutes (quantum-dingo)"
+      - alert: PqProducerMetricsMissing
+        expr: >-
+          absent_over_time(up{job="pq-prototype", node="scarab-pool"}[3m])
+          unless on () absent_over_time(up{job="pq-prototype"}[3m])
+        for: 0m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "scarab-pool: no series for 3 minutes while the collector pushes others (quantum-dingo)"
+      - alert: PqCollectorSilent
+        expr: absent_over_time(up{job="pq-prototype"}[3m])
+        for: 0m
+        labels: {severity: critical, environment: quantum-dingo, host: quantum-dingo}
+        annotations:
+          summary: "the PQ collector has pushed nothing for 3 minutes (quantum-dingo)"
+      - alert: PqNodeDown
+        expr: up{job="pq-prototype", node!="scarab-pool"} == 0
+        for: 5m
+        labels: {severity: warning, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: /metrics has not answered the collector for 5 minutes (quantum-dingo)"
+
+      # ---- 5. KES ----------------------------------------------------------------------------------------------
+      # A failed update of the forge state writes zero remaining periods, so PqKesPeriodsLow fires with it.
+      - alert: PqKesPeriodsLow
+        expr: cardano_node_metrics_remainingKESPeriods_int{job="pq-prototype"} < 5
+        for: 5m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: {{ $value }} KES periods left (quantum-dingo)"
+      # Forge_StateUpdateError_int (the slot of the last failed KES update) exists only once one failed; a persist
+      # failure is an evolved key not written back to its file.
+      - record: pq_devnet:kes_update_failed:15m
+        expr: >-
+          (changes(cardano_node_metrics_Forge_StateUpdateError_int{job="pq-prototype"}[15m]) > 0)
+          or (cardano_node_metrics_Forge_StateUpdateError_int{job="pq-prototype"}
+              unless last_over_time(cardano_node_metrics_Forge_StateUpdateError_int{job="pq-prototype"}[1h] offset 15m))
+          or (increase(scarab_kes_persist_failures_total{job="pq-prototype"}[15m]) > 0)
+      - alert: PqKesUpdateFailed
+        expr: pq_devnet:kes_update_failed:15m > 0
+        for: 0m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: a KES evolution failed or was not written back (quantum-dingo)"
+
+      # ---- 6. a rollback deeper than 3 blocks ---------------------------------------------------------------------
+      # Scarab: every rollback of its chain. Dingo: the rollbacks a peer's MsgRollBackward applied (its histogram
+      # has no other); its chain selection's switches are counted without a depth (cardano_node_metrics_forks_int).
+      - record: pq_devnet:rollbacks_deeper_than_3:15m
+        expr: >-
+          (sum without (le) (increase(scarab_rollback_depth_blocks_bucket{job="pq-prototype", le="+Inf"}[15m]))
+           - sum without (le) (increase(scarab_rollback_depth_blocks_bucket{job="pq-prototype", le=~"3|3\\.0"}[15m])))
+          or (sum without (le) (increase(dingo_chainsync_peer_rollback_depth_blocks_bucket{job="pq-prototype", le="+Inf"}[15m]))
+           - sum without (le) (increase(dingo_chainsync_peer_rollback_depth_blocks_bucket{job="pq-prototype", le=~"3|3\\.0"}[15m])))
+      - alert: PqDeepRollback
+        expr: pq_devnet:rollbacks_deeper_than_3:15m > 0.5
+        for: 0m
+        labels: {severity: warning, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: a rollback deeper than 3 blocks (quantum-dingo)"

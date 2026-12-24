@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# Loki ruler alerts for our nodes on the post-quantum devnet (quantum-dingo), for what only the logs show. A Scarab
+# node runs its rules on a block once: scarab_validation_errors_total (../rules/pq-devnet.yml) counts that refusal,
+# and every later offer of the same block, or a header the header rules refuse, ends the peer's session with a
+# reason "invalid block ..." or "invalid header ..." in the `reconnecting` and `peerSelectionDemote` events, which
+# no metric counts.
+#
+# They reach the stack's Alertmanager, which routes on `severity`, where loki.yaml has
+# `ruler: {alertmanager_url: http://alertmanager:9093}` (read at Loki's start); without it Loki evaluates them and
+# sends them nowhere, and they show only in Loki's /prometheus/api/v1/alerts and Grafana's alert list. `host` is the
+# node's name, as in ../rules/pq-devnet.yml (the container less its "qd-" prefix), so a node's alerts from both
+# rulers arrive in one notification group.
+#
+# Apply on the monitoring server: copy to data/loki/rules/fake/pq-devnet.yml (Loki's local rule storage, tenant
+# "fake" without authentication), owned by 10001; the ruler reads it within a minute. Remove: delete the file.
+groups:
+  - name: pq-quantum-dingo-logs
+    interval: 1m
+    rules:
+      - alert: PqPeerSentInvalidBlockOrHeader
+        expr: >-
+          sum by (container) (count_over_time({job="pq-prototype", container=~"qd-scarab-.*"}
+            |~ `"reason":"invalid (header|block) ` [10m])) > 0
+        for: 0m
+        labels: {severity: critical, environment: quantum-dingo, host: '{{ reReplaceAll "^qd-" "" $labels.container }}'}
+        annotations:
+          summary: "{{ $labels.container }}: {{ $value }} peer sessions ended on an invalid block or header in 10 minutes (quantum-dingo)"
