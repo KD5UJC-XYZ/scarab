@@ -41,11 +41,11 @@ import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild}
 
-/** A transaction already on the chain is never forged again, in the shape of the slot battle that
-  * split the post-quantum devnet on 2026-12-22: a transaction `t` in our pool; a block `first` of
-  * the contested slot holding `t`, adopted; a competing block `second` of the same slot, also
-  * holding `t`, which chain selection prefers, so the node rolls `first` back and applies `second`
-  * in one switch; then our pool leads the next slot and forges on `second`.
+/** A transaction already on the chain is never forged again after a slot battle in which both
+  * blocks hold it: a transaction `t` in our pool; a block `first` of the contested slot holding
+  * `t`, adopted; a competing block `second` of the same slot, also holding `t`, which chain
+  * selection prefers, so the node rolls `first` back and applies `second` in one switch; then our
+  * pool leads the next slot and forges on `second`.
   *
   * Every block is made by a pool's own forger on its own chain, and judged by the real block rules;
   * our node is a whole forger, follower and pool ([[ForgeFixture.harness]]). The pool is
@@ -165,11 +165,11 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
       header <- headerOf(raw, build)
     yield (header, raw)
 
-  /** The chain of the split, up to the adoption of `first` by our node: the pools, the slots, our
-    * harness, `t` with what our pool held of it, the two blocks of the contested slot and our chain
-    * before them, at the parent.
+  /** The chain of the slot battle, up to the adoption of `first` by our node: the pools, the slots,
+    * our harness, `t` with what our pool held of it, the two blocks of the contested slot and our
+    * chain before them, at the parent.
     */
-  private final case class Split(
+  private final case class Contest(
       battle: Battle,
       ours: Harness,
       t: Bytes,
@@ -181,7 +181,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
       extra: Ref[IO, Vector[ConwayHeld]]
   )
 
-  private def split(build: ReferenceBuild)(using Handle[IO, NodeError]): IO[Split] =
+  private def contest(build: ReferenceBuild)(using Handle[IO, NodeError]): IO[Contest] =
     val ps = pools
     val ledger = ledgerOf(ps)
     val (t, tId) = TxKit.pay(1)
@@ -224,7 +224,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
       }
       assertNotEquals(first._1.hash, second._1.hash)
       assert(adoptedFirst.isInstanceOf[Follower.Adoption.Adopted], adoptedFirst.toString)
-      Split(battle, ours, t, tId, held, atParent, first, second, extra)
+      Contest(battle, ours, t, tId, held, atParent, first, second, extra)
 
   /** The failures of a Conway refusal of the pool. */
   private def refusalOfPool(r: Either[Rejection, Bytes]): Vector[ConwayLedgerPredFailure[Conway]] =
@@ -258,7 +258,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
     * does not hold `t`, and was adopted; the pool holds `t` no more once it has caught up; a peer
     * that offers `t` again is refused as one whose inputs are all spent.
     */
-  private def forgedWithout(s: Split, build: ReferenceBuild)(using
+  private def forgedWithout(s: Contest, build: ReferenceBuild)(using
       Handle[IO, NodeError]
   ): IO[Unit] =
     for
@@ -291,7 +291,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
     test(s"$build: the pool revalidated at each chain change holds t no more after the switch") {
       withHandle {
         for
-          s <- split(build)
+          s <- contest(build)
           atFirst <- s.ours.chain
           leftAtFirst <- syncedTo(s.ours, atFirst, build, Set(s.tId))
           poolAtFirst <- s.ours.mempool.snapshot
@@ -320,7 +320,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
     ) {
       withHandle {
         for
-          s <- split(build)
+          s <- contest(build)
           switched <- s.ours.follower.adoptForged(s.second._1, s.second._2)
           // the watcher has run for neither block: the pool is at the parent and holds `t`
           lagging <- s.ours.mempool.snapshot
@@ -335,7 +335,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
     test(s"$build: a pool at first when the switch comes refuses t again, and forges none of it") {
       withHandle {
         for
-          s <- split(build)
+          s <- contest(build)
           atFirst <- s.ours.chain
           _ <- syncedTo(s.ours, atFirst, build, Set(s.tId))
           switched <- s.ours.follower.adoptForged(s.second._1, s.second._2)
@@ -355,7 +355,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
     ) {
       withHandle {
         for
-          s <- split(build)
+          s <- contest(build)
           atFirst <- s.ours.chain
           _ <- syncedTo(s.ours, atFirst, build, Set(s.tId))
           // the pool back at the parent, as a watcher that saw the rollback before the block
@@ -380,7 +380,7 @@ class ReinclusionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Fo
       val (u, uId) = TxKit.pay(2)
       withHandle {
         for
-          s <- split(build)
+          s <- contest(build)
           switched <- s.ours.follower.adoptForged(s.second._1, s.second._2)
           atSecond <- s.ours.chain
           _ <- syncedTo(s.ours, atSecond, build, Set(s.tId))
