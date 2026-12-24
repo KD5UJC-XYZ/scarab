@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.network
 import xyz.kd5ujc.scarab.protocol.TxSubmission2Fixtures
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
-import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ChainSyncFixtures, NtnVersion}
 
@@ -14,7 +13,7 @@ import Peers.*
   * and the server can be configured with (`NodeToNode.Settings.maxVersion`,
   * `NodeToNodeServer.Settings.maxVersion`): the lower of the two, and the Peras flag never set.
   */
-class NodeToNodeVersionSuite extends CatsEffectSuite:
+class NodeToNodeVersionSuite extends FailsOnUncaught:
   private val magic = 42L
 
   private val handlers = ServerHandlers[IO, Bytes](

@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.storage
 
 import xyz.kd5ujc.scarab.ledger.testByteStrings
 import cats.effect.{Deferred, IO}
-import cats.effect.unsafe.implicits.global
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.Path
@@ -11,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.ledger.*
 import munit.ScalaCheckSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.*
 import scala.jdk.CollectionConverters.*
@@ -19,7 +19,7 @@ import scala.jdk.CollectionConverters.*
   * model under random sequences of blocks, rollbacks and flushes, with the incrementally kept
   * stake, total and count against a recomputation.
   */
-class UtxoStoreSuite extends ScalaCheckSuite:
+class UtxoStoreSuite extends FailsOnUncaught with ScalaCheckSuite:
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(40)
 

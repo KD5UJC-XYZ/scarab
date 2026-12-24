@@ -9,7 +9,6 @@ import xyz.kd5ujc.scarab.ledger.TestGeometry
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import java.time.Instant
-import munit.CatsEffectSuite
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.*
@@ -28,7 +27,7 @@ import Peers.typed
   * each path, against the ledger of the epoch it was valid in, built around the one output it
   * spends.
   */
-class DeepNestingSubmissionSuite extends CatsEffectSuite:
+class DeepNestingSubmissionSuite extends FailsOnUncaught:
   private given Assertions[IO] = Assertions.noop[IO]
   private given TxSubmission2.TransactionReader = RelayedTransactions
   private val magic = 42L

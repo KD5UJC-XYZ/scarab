@@ -23,7 +23,7 @@ import xyz.kd5ujc.scarab.storage.{
   RocksLeiosStore
 }
 import xyz.kd5ujc.scarab.storage.StorageTestKit.{ok, tempDir}
-import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
@@ -35,7 +35,7 @@ import HaskellDbKit.*
   * Byron-to-Conway database built from `fixtures/eras` by the upstream encoding rules
   * (epoch-boundary blocks have no real Haskell database to test against here).
   */
-class HaskellImportSuite extends CatsEffectSuite:
+class HaskellImportSuite extends FailsOnUncaught:
   override def munitIOTimeout: Duration = 3.minutes
   private val dbLocksFixture = ResourceSuiteLocalFixture(
     "db-locks",

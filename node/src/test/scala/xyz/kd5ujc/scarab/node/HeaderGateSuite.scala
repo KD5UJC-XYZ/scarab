@@ -15,7 +15,8 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.consensus.{HeaderChain, HeaderRules}
 import xyz.kd5ujc.scarab.ledger.HeaderError
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
-import munit.{CatsEffectSuite, ScalaCheckSuite}
+import munit.ScalaCheckSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
 import scala.concurrent.duration.*
@@ -24,7 +25,7 @@ import scala.concurrent.duration.*
   * the header state counts the headers validated, so what the gate does with ordering, rollbacks,
   * waiting and refusals shows in plain numbers.
   */
-class HeaderGateSuite extends CatsEffectSuite with ScalaCheckSuite:
+class HeaderGateSuite extends FailsOnUncaught with ScalaCheckSuite:
   private val tip = ChainSync.Tip.Origin
 
   /** A provider defect met while verifying a `defective` header. */

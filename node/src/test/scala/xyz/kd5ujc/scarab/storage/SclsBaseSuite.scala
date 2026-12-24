@@ -11,7 +11,7 @@ import fs2.io.file.Path
 import java.nio.file.{Files, Path as JPath}
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
-import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.storage.scls.{
   SclsValidation
 }
 
-class SclsBaseSuite extends CatsEffectSuite:
+class SclsBaseSuite extends FailsOnUncaught:
   import StorageTestKit.{ok, tempDir}
   private val dbLocksFixture =
     ResourceSuiteLocalFixture("db-locks", DatabaseOwnership.Locks.resource[IO])

@@ -3,12 +3,12 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Ref}
 import cats.effect.testkit.TestControl
-import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import scala.concurrent.duration.*
 
 import StallWatchdog.Change
 
-class StallWatchdogSuite extends CatsEffectSuite:
+class StallWatchdogSuite extends FailsOnUncaught:
   private val threshold = 10.minutes
 
   /** A watchdog whose reports are collected. */
