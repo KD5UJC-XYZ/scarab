@@ -64,6 +64,25 @@ groups:
         labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
         annotations:
           summary: "{{ $labels.node }}: {{ $value }} led slots without a forged block since its start (quantum-dingo)"
+      # A led slot the slot driver never checked counts in neither counter above. The schedule's next led slot,
+      # computed from the clock at each scrape, moves on once that slot has passed, checked or not: a value it
+      # showed in the last 30 minutes that the node's tip has passed is a slot due. forgedSlotLast says whether a
+      # block was forged at it or later; over an hour, so that a restart after the block keeps its value.
+      - record: pq_devnet:scheduled_slot_passed:30m
+        expr: >-
+          min_over_time(scarab_forge_next_leader_slot{job="pq-prototype"}[30m])
+          < on (node) group_left () max by (node) (cardano_node_metrics_slotNum_int{job="pq-prototype"})
+      - record: pq_devnet:scheduled_slot_not_forged
+        expr: >-
+          pq_devnet:scheduled_slot_passed:30m
+          unless on (node) (max_over_time(cardano_node_metrics_forgedSlotLast_int{job="pq-prototype"}[1h])
+                            >= on (node) pq_devnet:scheduled_slot_passed:30m)
+      - alert: PqScheduledSlotNotForged
+        expr: pq_devnet:scheduled_slot_not_forged > 0
+        for: 2m
+        labels: {severity: critical, environment: quantum-dingo, host: "{{ $labels.node }}"}
+        annotations:
+          summary: "{{ $labels.node }}: led slot {{ $value }} of the schedule passed without a forged block (quantum-dingo)"
       - alert: PqProducerForgingDisabled
         expr: cardano_node_metrics_forging_enabled_int{job="pq-prototype", node="scarab-pool"} == 0
         for: 5m
