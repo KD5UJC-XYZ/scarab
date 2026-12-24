@@ -7,10 +7,13 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
   Committee,
+  EnactState,
   GovActionId,
   PoolParams,
   Proposal,
   Proposals,
+  PulsingSnapshot,
+  RatifyState,
   RewardAccount,
   StoredProposals,
   TestLedger,
@@ -78,7 +81,8 @@ object ObligationFixture extends Assertions:
     )
 
   /** The state in epoch 5 with `pp` in force, `funds` as its UTxO and what else is given, the
-    * deposits the obligation and the reserves what makes the total [[TestLedger.Supply]].
+    * deposits the obligation and the reserves what makes the total [[TestLedger.Supply]]. Nothing
+    * is ratified in it: its first boundary enacts nothing, and leaves the committee as given.
     */
   def state(
       funds: Vector[(node.TxIn, node.TxOut)],
@@ -106,8 +110,24 @@ object ObligationFixture extends Assertions:
           dState = cert.dState.copy(accounts = ConwayAccounts(Sorted.map(accounts)))
         )
       )(ls)
-      ConwayLedgerState.gov.modify(
-        _.copy(proposals = StoredProposals.typed(proposals), committee = committee)
+      ConwayLedgerState.gov.modify(gov =>
+        val enact = EnactState(
+          committee,
+          gov.constitution,
+          pp,
+          pp,
+          treasury = 0,
+          Map.empty,
+          proposals.roots
+        )
+        gov.copy(
+          proposals = StoredProposals.typed(proposals),
+          committee = committee,
+          drepPulsing = DRComplete(
+            PulsingSnapshot.empty,
+            RatifyState(enact, Vector.empty, Set.empty, delayed = false)
+          )
+        )
       )(certified)
     )(pooled)
     val held = NativeRules.obligation(built)
