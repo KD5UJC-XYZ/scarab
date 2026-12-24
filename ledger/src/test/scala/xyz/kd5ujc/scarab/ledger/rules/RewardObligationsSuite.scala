@@ -51,15 +51,23 @@ class RewardObligationsSuite extends FunSuite:
     val sigma = Rational(Supply / 10, Supply - Reserves)
     val full = (Rational(pot) / Rational(13, 10) * sigma).floor
     assertEquals(rewardsAt(Rational(4, 5)), Map(cred(1) -> full, cred(10) -> full))
-    assertEquals(rewardsAt(Rational.one), Map(cred(1) -> full, cred(10) -> full))
+    assertEquals(rewardsAt(Rational(9, 10)), Map(cred(1) -> full, cred(10) -> full))
   }
 
   test("under d = 0.8 the blocks count, and a pool with none earns nothing either") {
-    val under = rewardsAt(Rational(79, 100))
-    assertEquals(under.keySet, Set(cred(1), cred(10)))
-    // 1/11 and 10/11 of the blocks for the same stake
-    val ratio = Rational(under(cred(10)), under(cred(1)))
-    assert(ratio > Rational(99, 10) && ratio < Rational(101, 10), s"$under")
+    // 105 blocks are expected, (1 - d) f of 1000 slots, and 11 are made: 11/105 of 3/1000 of the
+    // reserves (`Shelley/LedgerState/PulsingReward.hs:120-141`, cardano-ledger f649f975)
+    val drawn = Reserves * 3 * 11 / (1000 * 105)
+    val pot = drawn - drawn / 5
+    val sigma = Rational(Supply / 10, Supply - Reserves)
+    val full = (Rational(pot) / Rational(13, 10) * sigma).floor
+    // 1/11 and 10/11 of the blocks for a third of the active stake (`mkApparentPerformance`)
+    def earned(blocks: Int) = (Rational(blocks * 3, 11) * Rational(full)).floor
+    assertEquals((earned(1), earned(10)), (BigInt(52758976), BigInt(527589769)))
+    assertEquals(
+      rewardsAt(Rational(79, 100)),
+      Map(cred(1) -> earned(1), cred(10) -> earned(10))
+    )
   }
 
   /** The boundary of a state whose complete reward update adds 5 to the treasury, takes 7 from the

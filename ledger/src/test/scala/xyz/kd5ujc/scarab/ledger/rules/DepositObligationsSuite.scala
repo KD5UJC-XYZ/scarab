@@ -157,7 +157,9 @@ class DepositObligationsSuite extends FunSuite:
   ): Unit =
     test(s"a credential registered and unregistered in one transaction is refunded in it ($name)") {
       val staker = key()
-      val s = NativeRules.stateUnder[E](pparams(major), funds(alice, 1))
+      // no cost models: the eras' decoders ask for whole ones
+      val s =
+        NativeRules.stateUnder[E](pparams(major).copy(costModels = Map.empty), funds(alice, 1))
       def leave(net: BigInt) =
         PreConwayPool.ledger[E](
           s,
@@ -169,7 +171,8 @@ class DepositObligationsSuite extends FunSuite:
             certificates = certificates(staker, registeredBefore = false),
             ttl = Some(2000)
           ),
-          Vector(alice, staker)
+          Vector(alice, staker),
+          ctx = envAt(s.epoch)
         )
       val next = leave(0).fold(f => fail(s"expected the transaction to be accepted: $f"), identity)
       assertEquals(next.es.ls.utxo.deposited.value, BigInt(0))

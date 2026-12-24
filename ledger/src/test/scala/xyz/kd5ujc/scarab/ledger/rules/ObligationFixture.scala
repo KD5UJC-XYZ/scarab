@@ -66,19 +66,40 @@ object ObligationFixture extends Assertions:
   def drepState(expiry: BigInt): DRepState =
     DRepState(epochNo(expiry), None, compact(500 * Ada), Sorted.emptySet)
 
-  /** A pool of `operator`, its rewards and its refund paid to the operator's own account. */
-  def poolParams(operator: Key): PoolParams =
+  /** A pool of `operator`, its rewards and its refund paid to `account`'s. */
+  def poolParams(operator: Key, account: Key): PoolParams =
     PoolParams(
       operator.hash,
       Blake2b.hash256.hash(operator.hash),
       pledge = 0,
       cost = 0,
       margin = Rational(1, 100),
-      rewardAccount = RewardAccount(0, operator.credential),
+      rewardAccount = RewardAccount(0, account.credential),
       owners = Set(operator.hash),
       relays = xyz.kd5ujc.scarab.codec.Bytes.empty,
       metadata = None
     )
+
+  /** A pool of `operator`, its rewards and its refund paid to the operator's own account. */
+  def poolParams(operator: Key): PoolParams = poolParams(operator, operator)
+
+  /** `nes` with the pool registered. The keys of the pools' VRFs are counted from protocol version
+    * 11 only (`hardforkConwayDisallowDuplicatedVRFKeys`, `Shelley/Era.hs:259-262`, in POOL,
+    * `Shelley/Rules/Pool.hs:264-276`, cardano-ledger f649f975), which [[Build.pool]] does at every
+    * version.
+    */
+  private def registered(
+      nes: NewEpochState[Conway],
+      p: PoolParams,
+      deposit: BigInt,
+      pp: node.ProtocolParams
+  ): NewEpochState[Conway] =
+    val pooled = Build.pool(nes, p, deposit)
+    if pp.protocolMajor > 10 then pooled
+    else
+      ConwayNewEpochState.ls
+        .andThen(ConwayLedgerState.pState)
+        .modify(_.copy(vrfKeyHashes = Sorted.empty))(pooled)
 
   /** The state in epoch 5 with `pp` in force, `funds` as its UTxO and what else is given, the
     * deposits the obligation and the reserves what makes the total [[TestLedger.Supply]]. Nothing
@@ -98,7 +119,9 @@ object ObligationFixture extends Assertions:
       Build.nes[Conway](5, pp),
       funds.map((in, o) => in -> ConwayTestKit.stored(o)).toMap
     )
-    val pooled = pools.foldLeft(funded) { case (nes, (p, deposit)) => Build.pool(nes, p, deposit) }
+    val pooled = pools.foldLeft(funded) { case (nes, (p, deposit)) =>
+      registered(nes, p, deposit, pp)
+    }
     val built = ConwayNewEpochState.ls.modify(ls =>
       val cert = ConwayLedgerState.cert.get(ls)
       val certified = ConwayLedgerState.cert.replace(
@@ -131,7 +154,8 @@ object ObligationFixture extends Assertions:
       )(certified)
     )(pooled)
     val held = NativeRules.obligation(built)
-    val reserves = Coin(TestLedger.Supply - built.es.ls.utxo.utxo.utxo.coin - held)
+    val balances = accounts.map(_._2.balance.toBigInt).sum
+    val reserves = Coin(TestLedger.Supply - built.es.ls.utxo.utxo.utxo.coin - held - balances)
     ConwayNewEpochState.reserves.replace(reserves)(
       ConwayNewEpochState.ls
         .andThen(LedgerState.utxo[Conway])
@@ -172,12 +196,23 @@ object ObligationFixture extends Assertions:
       (k +: signers).distinct
     )
 
-  /** Conway's LEDGER on `t` in the epoch of `s`, every failure kept. */
+  /** The environment of a transaction in the first slot of `epoch`, of [[TestLedger.geometry]]. */
+  def envAt(epoch: EpochNo): node.TxEnv =
+    val geometry = TestLedger.geometry
+    val e = epoch.toBigInt
+    TestLedger.env.copy(
+      slot = geometry.firstSlot(e),
+      epoch = e,
+      firstSlotNextEpoch = geometry.firstSlot(e + 1),
+      stabilityWindow = geometry.stabilityWindow.toBigInt
+    )
+
+  /** Conway's LEDGER on `t` in the first slot of the epoch of `s`, every failure kept. */
   def judge(
       s: NewEpochState[Conway],
       t: ConwayTestKit.Built
   ): Either[Vector[LedgerPredFailure[Conway]], NewEpochState[Conway]] =
-    ConwayTestKit.ledger(s, t, TestLedger.env.copy(epoch = s.epoch.toBigInt))
+    ConwayTestKit.ledger(s, t, envAt(s.epoch))
 
   /** The state after `t`, whose deposits are the obligation. */
   def accepted(s: NewEpochState[Conway], t: ConwayTestKit.Built)(using

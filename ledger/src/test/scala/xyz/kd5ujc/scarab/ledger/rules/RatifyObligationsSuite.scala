@@ -57,28 +57,30 @@ class RatifyObligationsSuite extends FunSuite:
       committee: Option[(Vector[Member], Rational)] = Some((Vector.empty, Rational.zero)),
       expires: Int = 100
   ): Verdict =
-    val operators = pools.map(_ -> key())
-    val voters = dreps.map(_ -> key())
+    // a pool's reward account is not its operator's credential
+    val operators = pools.map((_, key(), key()))
+    // a DRep and the account that delegates to it
+    val voters = dreps.map((_, key(), key()))
     val members = committee.fold(Vector.empty)(_._1).map((_, key(), key()))
     def drep(k: Key) = cred[DRepRole](k) match
       case Credential.KeyHashObj(h)    => DRep.DRepKeyHash(h)
       case Credential.ScriptHashObj(h) => DRep.DRepScriptHash(h)
-    val poolStake = operators.flatMap((p, op) =>
+    val poolStake = operators.flatMap((p, op, rewards) =>
       Vector(
-        cred[Staking](op) -> account(drep = p.default),
+        cred[Staking](rewards) -> account(drep = p.default),
         cred[Staking](key()) -> account(balance = p.stake * Ada).copy(pool = Some(poolId(op)))
       )
     )
-    val drepStake = voters.map((v, k) =>
-      cred[Staking](key()) -> account(balance = v.stake * Ada, drep = Some(drep(k)))
+    val drepStake = voters.map((v, k, staker) =>
+      cred[Staking](staker) -> account(balance = v.stake * Ada, drep = Some(drep(k)))
     )
     def votes[A](cast: Vector[(Option[Vote], A)]): Map[A, Vote] =
       cast.collect { case (Some(v), who) => who -> v }.toMap
     val held = GovActionState(
       action,
       votes(members.map((m, _, hot) => m.vote -> hot.credential)),
-      votes(voters.map((v, k) => v.vote -> k.credential)),
-      votes(operators.map((p, op) => p.vote -> op.hash)),
+      votes(voters.map((v, k, _) => v.vote -> k.credential)),
+      votes(operators.map((p, op, _) => p.vote -> op.hash)),
       Proposal(1000 * Ada, RewardAccount(0, alice.credential), proposal),
       1,
       expires
@@ -86,8 +88,11 @@ class RatifyObligationsSuite extends FunSuite:
     val start = state(
       funds(alice, 1),
       accounts = poolStake ++ drepStake,
-      pools = operators.map((_, op) => poolParams(op) -> 500 * Ada),
-      dreps = voters.map((v, k) => cred[DRepRole](k) -> drepState(v.expiry)),
+      pools = operators.map((_, op, rewards) => poolParams(op, rewards) -> 500 * Ada),
+      dreps = voters.map((v, k, staker) =>
+        cred[DRepRole](k) ->
+          drepState(v.expiry).copy(delegators = Sorted.set(Vector(cred[Staking](staker))))
+      ),
       proposals = Proposals(Vector(held), node.PrevIds()),
       committee = committee.map((_, quorum) =>
         Committee(members.map((m, cold, _) => cold.credential -> BigInt(m.term)).toMap, quorum)

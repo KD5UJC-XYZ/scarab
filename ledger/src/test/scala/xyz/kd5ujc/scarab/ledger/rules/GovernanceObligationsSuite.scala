@@ -233,17 +233,22 @@ class GovernanceObligationsSuite extends FunSuite:
         _.copy(futurePParams = FuturePParams.DefinitePParamsUpdate(pparams(major)))
       )(start)
     )
-    def delegations(s: NewEpochState[Conway]) =
-      Vector(listed, unlisted, dangling, abstaining).map(k => accountOf(s, k).flatMap(_.drep))
+    def accounts(s: NewEpochState[Conway]) =
+      Vector(listed, unlisted, dangling, abstaining).map(accountOf(s, _))
+    assertEquals(
+      accounts(start).map(_.map(_.drep)),
+      Vector(to(drep), to(drep), to(gone), Some(DRep.DRepAlwaysAbstain)).map(Some(_))
+    )
     def delegators(s: NewEpochState[Conway]) =
       Vector(drep, stale).map(k =>
         ConwayNewEpochState.dreps.get(s).get(cred[DRepRole](k)).map(_.delegators.toSet)
       )
     val ten = entering(10)
     assertEquals(ten.es.ls.utxo.gov.curPParams.protocolMajor, BigInt(10))
+    // the dangling account stays as it was but for its delegation
     assertEquals(
-      delegations(ten),
-      Vector(to(drep), to(drep), None, Some(DRep.DRepAlwaysAbstain))
+      accounts(ten),
+      accounts(start).updated(2, accountOf(start, dangling).map(_.copy(drep = None)))
     )
     assertEquals(
       delegators(ten),
@@ -251,7 +256,7 @@ class GovernanceObligationsSuite extends FunSuite:
     )
     // the boundary that stays in version 9 changes none of it
     val nine = entering(9)
-    assertEquals(delegations(nine), delegations(start))
+    assertEquals(accounts(nine), accounts(start))
     assertEquals(delegators(nine), delegators(start))
   }
 

@@ -24,10 +24,19 @@ class ByronBoundaryBlockSizeSuite extends FunSuite:
   private val config = ByronLedger.Config(genesis, requiresNetworkMagic = true)
   private val tip = ByronTip(Bytes(Vector.fill(32)(0x44.toByte)), 4, 4 * config.epochSlots, true)
 
-  /** The bytes of a boundary block, as the chain holds them, whose body is one byte string of
-    * `padding` bytes.
+  /** The mark of a boundary block, the word 0, as the chain has it. */
+  private val shortest: Bytes = uint(0)
+
+  /** The same word in two bytes, which the reference's `decodeWord` reads as well (`decCBOR @Word`,
+    * `Chain/Block/Block.hs:416-418`, and `Cardano/Ledger/Binary/Decoding/DecCBOR.hs:145-147`,
+    * cardano-ledger f649f975).
     */
-  private def boundary(padding: Int): Bytes =
+  private val wider: Bytes = ByronCbor.of(0x18, 0x00)
+
+  /** The bytes of a boundary block, as the chain holds them, whose body is one byte string of
+    * `padding` bytes, marked as one by `mark`.
+    */
+  private def boundary(padding: Int, mark: Bytes = shortest): Bytes =
     val header = arr(
       uint(Magic),
       bytes(tip.hash),
@@ -36,7 +45,7 @@ class ByronBoundaryBlockSizeSuite extends FunSuite:
       arr(map())
     )
     val body = indef(bytes(Bytes.fromArray(new Array[Byte](padding))))
-    arr(uint(0), arr(header, body, arr(map())))
+    arr(mark, arr(header, body, arr(map())))
 
   private def decoded(raw: Bytes): Block.Byron =
     Block.decode(raw, config.epochSlots).fold(e => fail(e.toString), identity) match
@@ -48,11 +57,11 @@ class ByronBoundaryBlockSizeSuite extends FunSuite:
     */
   private val around = boundary(100000).size - 2 - 100000
 
-  private def applied(size: Int, maxBlockSize: BigInt) =
-    val raw = boundary(size - around)
+  private def applied(size: Int, maxBlockSize: BigInt, mark: Bytes = shortest) =
+    val raw = boundary(size - around, mark)
     val block = decoded(raw)
-    // the two bytes that mark the block are not of its size
-    assertEquals((block.size, raw.size), (size, size + 2))
+    // the list's head and the mark are not of its size
+    assertEquals((block.size, raw.size), (size, size + 1 + mark.size))
     val initial = ByronLedger.initial(config).fold(e => fail(e.toString), identity)
     val adopted = initial.copy(update =
       initial.update.copy(adoptedParams =
@@ -75,4 +84,6 @@ class ByronBoundaryBlockSizeSuite extends FunSuite:
         applied(2000001, adopted),
         Left(ByronChainError.Ledger(ByronError.BlockTooLarge(2000000, 2000001)))
       )
+    // the size is the block's own, however long its mark is
+    assertEquals(applied(2000000, 1000, wider), Right(Some(6 * config.epochSlots)))
   }
