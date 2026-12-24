@@ -23,9 +23,9 @@ comments and the text of string literals removed first (`check_imperative.code`)
   `Channel` forms of each (`JawnParser.scala` and the JVM's `JawnParserPlatform.scala` at circe v0.14.16), and
   `io.circe.parser`'s are `parse`, `decode`, `decodeAccumulating` and `parser`.
 
-An import ends at a line break or a `;`, and a backticked identifier is the name it holds. A use matched by more than
-one of these counts once. The guard reads imports, not scopes: a local name that shadows
-an imported `parser`, or a name of a wildcard import's prefixes, still counts. That errs towards a failure, which the
+An import ends at a line break or a `;` outside selector braces, and a backticked identifier is the name it holds. A
+use matched by more than one of these counts once. The guard reads imports, not scopes: a local name that shadows an
+imported `parser`, or a name of a wildcard import's prefixes, still counts. That errs towards a failure, which the
 change resolves by renaming the local name.
 
 The counts are compared with the allowlist `docs/data/json-readers.json`, where each file that may use circe's parser
@@ -61,20 +61,24 @@ MODULES = ('parser', 'jawn')
 # the names a wildcard import of `io.circe.parser` or `io.circe.jawn` brings in that read text: every reader's name
 # starts with one of these prefixes, or is one of these names
 WILDCARD = r'(?:parse|decode|finishDecode)[A-Za-z0-9_]*|parser|JawnParser|CirceSupportParser'
-# an import ends at a line break or a `;` outside braces
+# an import ends at a line break or a `;` outside selector braces
 IMPORT = re.compile(r'\bimport\s+((?:[^\n;{]|\{[^}]*\})+)')
 RENAME = re.compile(rf'^({IDENT})=>({IDENT})$')
 BACKTICKED = re.compile(r'`([^`\n]+)`')
+WORD = re.compile(r'\w')
 # words the patterns of this guard read as syntax, which between backticks are names
 SYNTAX = ('import', 'as', 'def', 'val', 'var', '_')
 
 
 def bare(source: str) -> str:
     """`source` with each backticked identifier as the bare one that names the same thing (`` `base` `` is `base`). One
-    that has no bare form (`` `my parser` ``, `` `import` ``) becomes a made-up name, the same at each of its uses."""
+    that has no bare form (`` `my parser` ``, `` `import` ``) becomes a made-up name, the same at each of its uses. A
+    backtick ends the word it touches (``then`base` ``), so a space takes its place there."""
     def name(match: re.Match[str]) -> str:
         text = match.group(1)
-        return text if re.fullmatch(IDENT, text) and text not in SYNTAX else f'backticked_{text.encode().hex()}'
+        held = text if re.fullmatch(IDENT, text) and text not in SYNTAX else f'backticked_{text.encode().hex()}'
+        before, after = source[match.start() - 1:match.start()], source[match.end():match.end() + 1]
+        return (' ' if WORD.fullmatch(before) else '') + held + (' ' if WORD.fullmatch(after) else '')
     return BACKTICKED.sub(name, source)
 
 

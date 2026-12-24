@@ -78,6 +78,10 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser.`parse`\nparse(t)\n'), 1)
         self.assertEqual(readers.count('import io.`circe`.`parser`\n`parser`.parse(t)\n'), 2)
         self.assertEqual(readers.count('val j = `io`.circe.`parser`.parse(t)\n'), 1)
+        # a backtick ends the word before it and the word after it
+        self.assertEqual(readers.count('import io.circe.parser.parse as base\nif ok then`base`(t) else x\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.parse as`base`\nbase(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.`parse`as base\nbase(t)\n'), 1)
         # names that exist only between backticks
         self.assertEqual(readers.count('import io.circe.parser.parse as `my; parser`\n`my; parser`(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.parse as `import`\n`import`(t)\n'), 1)
