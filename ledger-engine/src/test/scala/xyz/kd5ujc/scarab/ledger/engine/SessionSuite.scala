@@ -4,9 +4,9 @@ package xyz.kd5ujc.scarab.ledger.engine
 import cats.data.NonEmptyVector
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.{Horizon, TestGeometry}
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, Conway, NewEpochState, Word64}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.ledger.{Horizon, TestGeometry, TestLedger}
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Build, Conway, NewEpochState, Shelley, Word64}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** What [[Session.at]] refuses: a state, a slot and a context that are not one point. */
 class SessionSuite extends FunSuite:
@@ -62,6 +62,63 @@ class SessionSuite extends FunSuite:
     val half = BigInt(2).pow(63)
     assertEquals(at(1000, window(half)), Left(SessionError.StabilityWindow(half)))
     assertEquals(at(1000, window(half - 1)), Right(Era.Conway -> BigInt(1000)))
+  }
+
+  /** `slot` in `epoch` of a chain of one era, whose epochs have `epochLength` slots and whose
+    * stability window is 3.
+    */
+  private def atEpochsOf(
+      epochLength: BigInt,
+      epoch: Long,
+      slot: BigInt
+  ): Either[SessionError, (Era, BigInt)] =
+    val long = context.globals.geometry.copy(
+      epochLength = Word64.fromUnsigned(epochLength.toLong),
+      securityParam = TestGeometry.k(1),
+      activeSlotsCoeff = TestGeometry.f(Rational(1))
+    )
+    assertEquals(long.stabilityWindow.toBigInt, BigInt(3))
+    Session
+      .at(
+        EngineEra.InShelley,
+        Build.nes[Shelley](epoch, TestLedger.params(2)),
+        slotNo(slot),
+        context.copy(
+          globals = context.globals.copy(geometry = long),
+          history = oneEra(e => e.copy(params = e.params.copy(epochSize = epochLength))).history
+        )
+      )
+      .map(s => s.era -> s.slot.toBigInt)
+
+  test("a next epoch whose first slot is past 64 bits") {
+    val half = BigInt(2).pow(63)
+    assertEquals(atEpochsOf(half, 1, half), Left(SessionError.NextEpoch(half * 2)))
+    assertEquals(atEpochsOf(half, 0, half - 1), Right(Era.Shelley -> (half - 1)))
+    // the last slot there is, as a first one
+    assertEquals(atEpochsOf(half * 2 - 1, 0, 1000), Right(Era.Shelley -> BigInt(1000)))
+    assertEquals(
+      atEpochsOf(half * 2 - 1, 1, half * 2 - 1),
+      Left(SessionError.NextEpoch((half * 2 - 1) * 2))
+    )
+  }
+
+  test("a state in the Leios layout that was last ticked to another slot") {
+    val leios = context.copy(
+      globals = context.globals
+        .copy(ledger = context.globals.ledger.copy(referenceBuild = ReferenceBuild.Leios)),
+      history = history.copy(layout = StateLayout.Leios)
+    )
+    def tickedTo(slot: BigInt) = Session
+      .at(
+        EngineEra.InConway,
+        conway.copy(layout = NewEpochState.Layout.Leios(slotNo(slot))),
+        slotNo(1000),
+        leios
+      )
+      .map(s => s.era -> s.slot.toBigInt)
+    assertEquals(tickedTo(1000), Right(Era.Conway -> BigInt(1000)))
+    assertEquals(tickedTo(999), Left(SessionError.OtherTick(slotNo(1000), slotNo(999))))
+    assertEquals(tickedTo(1001), Left(SessionError.OtherTick(slotNo(1000), slotNo(1001))))
   }
 
   test("an epoch of no slots, in the geometry or in the history") {

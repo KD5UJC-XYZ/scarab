@@ -76,6 +76,18 @@ enum SessionError extends WordedError:
     */
   case StabilityWindow(slots: BigInt)
 
+  /** The first slot of the state's next epoch does not fit in 64 bits. The reference's wraps to a
+    * low slot (`fixedEpochInfoFirst`, cardano-base c1e1ed8d
+    * `cardano-slotting/src/Cardano/Slotting/EpochInfo/Impl.hs:37-39`) and Scarab's PPUP computes it
+    * exactly, so the two would take an update proposal for different epochs.
+    */
+  case NextEpoch(firstSlot: BigInt)
+
+  /** The state records that it was last ticked to `ticked` (`nesLastTickSlotNo`), which is not the
+    * session's slot. Only the Leios layout has the field.
+    */
+  case OtherTick(slot: SlotNo, ticked: SlotNo)
+
   /** An epoch of no slots, in the geometry or in the history's era of the slot. */
   case EmptyEpochs
 
@@ -94,6 +106,10 @@ enum SessionError extends WordedError:
     case OutsideHistory(slot) => s"the era history does not cover slot ${slot.toBigInt}"
     case StabilityWindow(slots) =>
       s"twice the stability window of $slots slots does not fit in 64 bits"
+    case NextEpoch(firstSlot) =>
+      s"the first slot of the next epoch, $firstSlot, does not fit in 64 bits"
+    case OtherTick(slot, ticked) =>
+      s"the state was last ticked to slot ${ticked.toBigInt}, not to slot ${slot.toBigInt}"
     case EmptyEpochs => "an epoch has no slots"
     case OtherLayout(build, state, history) =>
       s"the rules follow $build, the state is $state's and the era history $history's"
@@ -131,7 +147,7 @@ object Session:
     *   - `state` is whole: every unspent output, account, pool and representative is in it. One
     *     left out reads as one that does not exist, and its transactions are refused;
     *   - `state` is already ticked to `slot` (the reference's `applyChainTick`), not only of its
-    *     epoch;
+    *     epoch. Only a state in the Leios layout records its last tick, which is checked;
     *   - `context.history` is the reference's own forecast at that point
     *     ([[LedgerContext.history]]).
     */
@@ -146,6 +162,8 @@ object Session:
       _ <- layouts(state, context)
       _ <- window(geometry)
       _ <- epoch(geometry, state.epoch, slot)
+      _ <- nextEpoch(geometry, state.epoch)
+      _ <- ticked(state.layout, slot)
       _ <- covered(context.history, state.epoch, slot)
       params <- paramsOf(era, state.es.ls).leftMap(SessionError.Parameters(_))
     yield Session(Point(era, state, slot, params, context))
@@ -179,6 +197,16 @@ object Session:
         SessionError.OtherEpoch(slot, state, ofSlot)
       )
     yield ()
+
+  private def nextEpoch(geometry: EpochGeometry, state: EpochNo): Either[SessionError, Unit] =
+    val firstSlot = geometry.firstSlot(state.toBigInt + 1)
+    Either.cond(firstSlot <= Word64.max.toBigInt, (), SessionError.NextEpoch(firstSlot))
+
+  private def ticked(layout: NewEpochState.Layout, slot: SlotNo): Either[SessionError, Unit] =
+    layout match
+      case NewEpochState.Layout.Leios(last) =>
+        Either.cond(last === slot, (), SessionError.OtherTick(slot, last))
+      case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) => Right(())
 
   private def covered(
       history: Horizon,
