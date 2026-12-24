@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayCertPredFailure,
   ConwayCertsPredFailure,
   ConwayDelegPredFailure,
+  ConwayLedgerRun,
   ConwayMempoolRun,
   ConwayRuleDefect,
   CertsEnv
@@ -231,7 +232,7 @@ object LedgerRulesCase:
   * which a block admits, before it runs LEDGER, so LEDGER then runs with a failure recorded and
   * skips what runs only when nothing has failed (the scripts, `whenFailureFree`,
   * `Conway/Rules/Mempool.hs` and `Alonzo/Rules/Utxos.hs`, cardano-ledger f649f975). Such a
-  * transaction is judged again by Conway's LEDGER alone ([[LedgerRulesEra.ledger]]), with every
+  * transaction is judged again by Conway's LEDGER alone ([[ConwayLedgerRun.ledger]]), with every
   * failure recorded, as LEDGERS judges it in a block.
   */
 object LedgerRulesRun:
@@ -293,7 +294,7 @@ object LedgerRulesRun:
       .utxoOf(c.ledger, tx)
       .leftMap(ConwayRuleDefect.UtxoState(_))
       .flatMap(utxo =>
-        LedgerRulesEra.ledger(
+        ConwayLedgerRun.ledger(
           judging.globals,
           c.env,
           judging.annotation(judging.slotToPOSIXTime, c.pp, utxo, tx),

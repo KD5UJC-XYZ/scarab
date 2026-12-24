@@ -1,0 +1,12 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.ConwayLedgerRun.ledger",
+    "object ledger.era.rules.ConwayLedgerRun"
+   ],
+   "reason": "runs the mapped rule ConwayLedger.conwayLedgerTransition in this build's judgment monad at the root, with its capabilities; the reference runs LEDGER through applySTSOptsEither under LEDGERS and names no such runner"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ConwayLedgerRun.scala"
+}
