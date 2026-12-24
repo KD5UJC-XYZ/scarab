@@ -92,17 +92,20 @@ class StallWatchdogSuite extends FailsOnUncaught:
   test("run checks on its period") {
     TestControl.executeEmbed(
       for
-        pair <- watching()
+        pair <- watching(exitAfter = Some(30.minutes))
         (dog, seen) = pair
         _ <- dog.announced(BigInt(5000))
         fiber <- dog.run(30.seconds).start
-        _ <- IO.sleep(threshold + 1.minute)
+        _ <- IO.sleep(31.minutes)
         _ <- fiber.cancel
         ended <- fiber.join
         reports <- seen
       yield
         assert(ended.isCanceled, s"the watchdog ended by itself: $ended")
-        assertEquals(reports.size, 1)
+        // two reports, from two checks: the stall's beginning at the threshold, its exit later
+        reports match
+          case Vector(Change.Began(_, _, _), Change.ExitDue(_, _, _)) => ()
+          case other                                                  => fail(s"unexpected $other")
     )
   }
 
