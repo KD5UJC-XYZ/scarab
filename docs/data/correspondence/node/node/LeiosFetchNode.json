@@ -131,9 +131,10 @@
  "glue": [
   {
    "definitions": [
-    "def node.LeiosFetchNode#deadlinePruner"
+    "def node.LeiosFetchNode#deadlinePruner",
+    "def node.LeiosFetchNode#relayed"
    ],
-   "reason": "LeiosNotifyRelay.deadlinePruner over the node's own announcement state."
+   "reason": "LeiosNotifyRelay.deadlinePruner over the node's own log, and that log as the announcement state holds it."
   },
   {
    "definitions": [

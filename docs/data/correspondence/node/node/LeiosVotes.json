@@ -6,8 +6,6 @@
   "def node.LeiosVotes#certificate": null,
   "def node.LeiosVotes#commit": null,
   "def node.LeiosVotes#received": null,
-  "def node.LeiosVotes#subscribe": null,
-  "def node.LeiosVotes#subscribeWith": null,
   "def node.LeiosVotes#verify": null,
   "def node.LeiosVotes#voters": null,
   "def node.LeiosVotes.Verified#verdict": null,
@@ -23,8 +21,8 @@
  "entries": {
   "def node.LeiosVotes#accepted": {
    "class": "Mirror",
-   "digest": "0193e8722d442612",
-   "note": "The accepted vote is counted and relayed only once it passes membership, deadline and duplicate checks.",
+   "digest": "4528fbbd946319f0",
+   "note": "The accepted vote is counted and appended to the log, as one step, only once it passes membership, deadline and duplicate checks.",
    "structure": "same",
    "upstream": [
     {
@@ -41,7 +39,7 @@
   },
   "def node.LeiosVotes#pruneCertificates": {
    "class": "Mirror",
-   "digest": "2c950d9eeafa553e",
+   "digest": "b072e64bfb98e369",
    "note": "Discard certificates whose election slot precedes the immutable tip.",
    "structure": "same",
    "upstream": [
@@ -59,7 +57,7 @@
   },
   "def node.LeiosVotes#pruneVotes": {
    "class": "Mirror",
-   "digest": "ddc7b999426a6ac2",
+   "digest": "a3b707a15174d99c",
    "note": "Discard expired election vote records at the current relay time.",
    "structure": "same",
    "upstream": [

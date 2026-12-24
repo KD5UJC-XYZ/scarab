@@ -281,11 +281,12 @@ class LeiosRelaySuite extends FailsOnUncaught:
       .map(ran => assertEquals(ran.downs.map(votes), Vector(Vector(voteOf(some, 0)), Vector.empty)))
   }
 
-  /** `prop_relay` (`Relay.hs:483-575`), with its generator and its coverage. The reference's node
-    * takes `verifying` to verify a vote before it counts it. Scarab checks a signature within one
-    * step of the simulated clock, so its client is busy for as long once it counted the vote
-    * instead: a vote is late by when its turn comes, not by when its check ends. A vote whose check
-    * ends once the votes were pruned past its deadline is [[LeiosNotifyRelaySuite]]'s.
+  /** `prop_relay` (`Relay.hs:483-575` at ee9649b0), with its generator and its coverage. The
+    * reference's node takes `verifying` to verify a vote before it counts it. Scarab checks a
+    * signature within one step of the simulated clock, so its client is busy for as long once it
+    * counted the vote instead: a vote is late by when its turn comes, not by when its check ends. A
+    * vote whose check ends once the votes were pruned past its deadline is
+    * [[LeiosNotifyRelaySuite]]'s.
     */
   test(
     "the node relays the first valid vote of each seat it has by its deadline, no later than the log is pruned past it, only what a peer accepts, and certifies what reaches quorum"
@@ -378,7 +379,7 @@ class LeiosRelaySuite extends FailsOnUncaught:
 
   // --- a listener that connects late (`Test/Consensus/Leios/LeiosFetch/Node.hs`) ---
 
-  // `nodeAnnouncesToLateListener` (`LeiosFetch/Node.hs:928-953`)
+  // `nodeAnnouncesToLateListener` (`LeiosFetch/Node.hs:928-953` at ee9649b0)
   test(
     "the node relays an announcement to a peer that connects after it, before offering that peer the endorser block"
   ) {
@@ -390,7 +391,7 @@ class LeiosRelaySuite extends FailsOnUncaught:
     ).map(ran => assertEquals(ran.downs.map(_.received.map(_._2)), Vector(relayedWhole(some))))
   }
 
-  // `prop_listenerReach` (`LeiosFetch/Node.hs:1425-1480`)
+  // `prop_listenerReach` (`LeiosFetch/Node.hs:1425-1480` at ee9649b0)
   test(
     "the node relays an announcement, and offers at its point, to a listener that connects before the node stops relaying it, and nothing to one that connects after, whatever the listener's immutable tip and clock"
   ) {

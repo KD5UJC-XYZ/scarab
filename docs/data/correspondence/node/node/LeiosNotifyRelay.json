@@ -1,35 +1,29 @@
 {
  "baseline": {
-  "class node.LeiosCentral": null,
-  "class node.LeiosNotifyOutgoing": null,
-  "class node.LeiosNotifyOutgoing.Cell": null,
-  "def node.LeiosCentral#deleted": null,
-  "def node.LeiosCentral#inserted": null,
   "def node.LeiosCentral#prunedToImmTip": null,
-  "def node.LeiosCentral.announced": null,
-  "def node.LeiosCentral.empty": null,
-  "def node.LeiosNotifyOutgoing#announcing": null,
-  "def node.LeiosNotifyOutgoing#next": null,
-  "def node.LeiosNotifyOutgoing#offering": null,
-  "def node.LeiosNotifyOutgoing#prunedTo": null,
-  "def node.LeiosNotifyOutgoing#requested": null,
-  "def node.LeiosNotifyOutgoing#voting": null,
-  "def node.LeiosNotifyOutgoing.Cell#get": null,
-  "def node.LeiosNotifyOutgoing.Cell#modify": null,
-  "def node.LeiosNotifyOutgoing.Cell#next": null,
-  "def node.LeiosNotifyOutgoing.Cell#poll": null,
-  "def node.LeiosNotifyOutgoing.Cell#update": null,
-  "def node.LeiosNotifyOutgoing.Cell.of": null,
-  "def node.LeiosNotifyOutgoing.offer": null,
-  "def node.LeiosNotifyRelay.server": null,
   "enum node.ShouldRelay": null,
   "object node.LeiosCentral": null,
-  "object node.LeiosNotifyOutgoing": null,
-  "object node.LeiosNotifyOutgoing.Cell": null,
-  "object node.LeiosNotifyRelay": null,
-  "val node.LeiosNotifyOutgoing.empty": null
+  "object node.LeiosNotifyRelay": null
  },
  "entries": {
+  "class node.LeiosCentral": {
+   "class": "Mirror",
+   "digest": "5fcdc7e76c9e6824",
+   "note": "the accepted announcements and prunedTo; the log is LeiosCentral.Cell's, and the age limits are given where an announcement is judged",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      72,
+      79
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "AnnounceState"
+    }
+   ]
+  },
   "def node.LeiosCentral#counting": {
    "class": "Mirror",
    "digest": "727227aedd18ac6c",
@@ -48,13 +42,105 @@
     }
    ]
   },
-  "def node.LeiosCentral#relayPruned": {
+  "def node.LeiosCentral.announced": {
    "class": "Mirror",
-   "digest": "c9598cdbfc3a7921",
+   "digest": "ee7df3681cbb8ecc",
+   "evidence": [
+    "LeiosAdmissionSuite",
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "the reference's one transaction as a section over the announcement state: admitted, appended to the log, then published as accepted, so that a vote for it is appended after it; a full queue releases the state and is tried again, as STM retries",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      612,
+      636
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onForgedLeiosEb"
+    }
+   ]
+  },
+  "def node.LeiosCentral.create": {
+   "class": "Mirror",
+   "digest": "8e38946fec59d3a4",
+   "note": "it makes the log too",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      81,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newAnnounceState"
+    }
+   ]
+  },
+  "def node.LeiosNotifyRelay.deadlinePruner": {
+   "class": "Mirror",
+   "digest": "e7b5ef3eabb9425e",
    "evidence": [
     "LeiosNotifyRelaySuite"
    ],
-   "note": "The time of the last pruning. There is no log to take entries from: a peer's queue holds only replies to requests it has made.",
+   "note": "Votes first, then the log, at one time read. The votes each client remembers of its peer are not pruned here (#1812).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      1075,
+      1091
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosDeadlinePruner"
+    }
+   ]
+  },
+  "def node.LeiosNotifyRelay.offerRelay": {
+   "class": "Mirror",
+   "digest": "ed5787ebe8329588",
+   "evidence": [
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "each turn is LeiosNotifyLog.offer",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      229,
+      246
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosOfferRelay"
+    }
+   ]
+  },
+  "def node.LeiosNotifyRelay.pruned": {
+   "class": "Mirror",
+   "digest": "52a115841d825683",
+   "evidence": [
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "LeiosNotifyLog.pruned on the node's cell; it wakes no reader",
    "structure": "same",
    "upstream": [
     {
@@ -69,46 +155,24 @@
     }
    ]
   },
-  "def node.LeiosCentral#relaying": {
+  "def node.LeiosNotifyRelay.server": {
    "class": "Mirror",
-   "digest": "a1f318c90c36cd46",
-   "evidence": [
-    "LeiosAdmissionSuite",
-    "LeiosNotifyRelaySuite"
-   ],
-   "note": "The log's refusal of what it was pruned past. The queues of the peers are LeiosNotifyOutgoing's.",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
-     "lines": [
-      129,
-      147
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "appendNotifyLog"
-    }
-   ]
-  },
-  "def node.LeiosNotifyRelay.deadlinePruner": {
-   "class": "Mirror",
-   "digest": "e6f905bb7b690581",
+   "digest": "6aff1f27a2ff0023",
    "evidence": [
     "LeiosNotifyRelaySuite"
    ],
-   "note": "The votes each client remembers of its peer are not pruned here.",
+   "note": "the request count and the cursor in one Ref; a wait for the log's next entry where the reference retries",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
      "lines": [
-      1075,
-      1091
+      189,
+      224
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "leiosDeadlinePruner"
+     "symbol": "leiosNotifyServer"
     }
    ]
   },
@@ -178,6 +242,18 @@
     "object node.ShouldRelay"
    ],
    "reason": "Scala namespace for the result of the announcement age check."
+  },
+  {
+   "definitions": [
+    "class node.LeiosCentral.Cell",
+    "def node.LeiosCentral.Cell#get",
+    "def node.LeiosCentral.Cell#update",
+    "def node.LeiosNotifyRelay.appended",
+    "val node.LeiosCentral.Cell#relayed",
+    "val node.LeiosCentral.Cell#state",
+    "val node.LeiosCentral.empty"
+   ],
+   "reason": "the cell that holds the announcement state beside the log it appends to, and the commit that wakes the log's readers: STM variables and retry in the reference"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyRelay.scala"

@@ -1,0 +1,40 @@
+{
+ "entries": {
+  "def node.LeiosRelayed#recorded": {
+   "class": "Mirror",
+   "digest": "318aca7e6e8a8911",
+   "evidence": [
+    "LeiosNotifyRelaySuite",
+    "LeiosVotesSuite"
+   ],
+   "note": "the count and the append are one change of one state, as they are one transaction there",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      351,
+      402
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordVote"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.LeiosRelayed",
+    "def node.LeiosRelayed#logging",
+    "def node.LeiosRelayed.create",
+    "object node.LeiosRelayed",
+    "type node.LeiosRelayed.Cell",
+    "val node.LeiosRelayed.empty"
+   ],
+   "reason": "the notify log and the vote state held in one cell, which the reference holds as variables that one transaction changes together"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosRelayed.scala"
+}

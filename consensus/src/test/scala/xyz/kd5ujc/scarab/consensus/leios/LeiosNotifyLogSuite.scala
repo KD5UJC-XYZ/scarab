@@ -25,7 +25,9 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 class LeiosNotifyLogSuite extends ScalaCheckSuite:
   import LeiosNotifyLogSuite.*
 
-  /** `notifyLogAt` (`Relay.hs:1004-1016`): each entry a vote of the seat its name stands for. */
+  /** `notifyLogAt` (`Relay.hs:1004-1016` at ee9649b0): each entry a vote of the seat its name
+    * stands for.
+    */
   private def named(log: LeiosNotifyLog, entries: (Int, Char)*): LeiosNotifyLog =
     entries.foldLeft(log) { case (held, (expires, name)) =>
       held.append(LeiosNotice.Voted(voteOf(name)), seconds(expires))
@@ -70,8 +72,8 @@ class LeiosNotifyLogSuite extends ScalaCheckSuite:
     assertEquals(offers(log.offer(body).offer(closure)), bothOffers)
   }
 
-  /** `offersAfterExpiry` (`Relay.hs:1068-1093`): the offers of what is acquired once the log was
-    * pruned at 6, then those left once it is pruned at 11.
+  /** `offersAfterExpiry` (`Relay.hs:1068-1093` at ee9649b0): the offers of what is acquired once
+    * the log was pruned at 6, then those left once it is pruned at 11.
     */
   private def offersAfterExpiry(
       later: Option[AnnouncingHeader],
@@ -292,6 +294,6 @@ object LeiosNotifyLogSuite:
     val taken = all.take(limit)
     (taken.map(_._1), taken.lastOption.fold(cursor)(_._2))
 
-  /** Every notification in the log (`notifyLogNotifications`, `Relay.hs:1107-1112`). */
+  /** Every notification in the log (`notifyLogNotifications`, `Relay.hs:1107-1112` at ee9649b0). */
   private def held(log: LeiosNotifyLog): Vector[LeiosNotice] =
     readFrom(log, LeiosNotifyLog.Start)._1

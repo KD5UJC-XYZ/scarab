@@ -1,0 +1,221 @@
+{
+ "entries": {
+  "class consensus.leios.LeiosNotifyLog": {
+   "class": "Mirror",
+   "digest": "a5151131fbef6fe4",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "note": "the five variables of the log as one immutable value, changed only by its own transitions",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      89,
+      102
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "NotifyLog"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyLog#append": {
+   "class": "Mirror",
+   "digest": "596c8ef3117f6c17",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "note": "the very same log where it was pruned past the expiry already",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      129,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "appendNotifyLog"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyLog#flushVotes": {
+   "class": "Mirror",
+   "digest": "2a2c9f751e5905fb",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      165,
+      186
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "flushVotesNotifyLog"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyLog#next": {
+   "class": "Mirror",
+   "digest": "4e37413fb505d98f",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "note": "none where the reference retries; the server waits",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      150,
+      159
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "nextNotifyLog"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyLog#offer": {
+   "class": "Mirror",
+   "digest": "49e393f4805550a2",
+   "evidence": [
+    "LeiosNotifyLogSuite",
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "one turn of the relay; the loop is LeiosNotifyRelay.offerRelay",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      229,
+      246
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosOfferRelay"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyLog#pruned": {
+   "class": "Mirror",
+   "digest": "d00eb7f4181c791b",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      192,
+      199
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneNotifyLog"
+    }
+   ]
+  },
+  "enum consensus.leios.LeiosNotice": {
+   "class": "Mirror",
+   "digest": "d3c1574a97181529",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      76,
+      84
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Notification"
+    }
+   ]
+  },
+  "type consensus.leios.LeiosNotifyLog.Cursor": {
+   "class": "Mirror",
+   "digest": "0e1024b2fa9ddb95",
+   "note": "a signed 64-bit position, which one append a nanosecond would take centuries to exhaust",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      105,
+      107
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "NotifyCursor"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosNotifyLog.Start": {
+   "class": "Mirror",
+   "digest": "5dadc7dd9292ba96",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      111,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "notifyLogStart"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosNotifyLog.empty": {
+   "class": "Mirror",
+   "digest": "4b700a2629f1a2d7",
+   "evidence": [
+    "LeiosNotifyLogSuite"
+   ],
+   "note": "times are picoseconds since the Unix epoch, so it starts pruned at that epoch",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      114,
+      121
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newNotifyLog"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.LeiosNotifyLog#size",
+    "given consensus.leios.LeiosNotifyLog.Cursor.given_CanEqual_Cursor_Cursor",
+    "given consensus.leios.LeiosNotifyLog.Cursor.given_Ordering_Cursor",
+    "object consensus.leios.LeiosNotifyLog",
+    "object consensus.leios.LeiosNotifyLog.Cursor"
+   ],
+   "reason": "the log's Scala plumbing with no counterpart of its own: its companions, the instances the reference derives for NotifyCursor, and the size its tests bound"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosNotifyLog.scala"
+}

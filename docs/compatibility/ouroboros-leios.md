@@ -123,6 +123,14 @@ node against a simulated peer, are not ported.
   unless what is relayed was pruned past that age meanwhile. Once a second the node drops the votes and then the
   announcements and offers whose time has passed, all as of one reading of the clock (`ee9649b0` `NodeKernel.hs:1082-1097`,
   `NotifyLog.hs:129-138`). `LeiosNotifyRelaySuite` and `LeiosAdmissionSuite` have the cases.
+- What the node relays is one log, which each LeiosNotify server reads from its start at its peer's own pace, so that a
+  slow peer, or one that connects late, is served all that is still relayed, in the order it was accepted: an offer or a
+  vote after its announcement. A server keeps of its peer only a count of requests, at most 1,000, and its place in the
+  log. Votes that follow one another go in one message, at most sixteen (`leiosNotifyServer`, `ee9649b0`
+  `Network/NodeToNode/LeiosNotify.hs:189-225`, `Leios/NotifyLog.hs`). A vote is judged by its deadline, counted and put
+  in the log as one step (`recordVote`, `Leios/VoteState.hs:351-402`). An endorser block the node held before it
+  restarted is not offered again, as in the reference. `LeiosNotifyLogSuite`, `LeiosNotifyRelaySuite` and
+  `LeiosRelaySuite` have the reference's cases and properties.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
   `MiniProtocol/LeiosFetch/Client/Replies.hs:725-803, 1118-1195`). A point that was promoted past without its endorser
@@ -137,9 +145,6 @@ Gaps:
 - Every peer is registered as an ordinary one, also a big-ledger one: the connection does not know which it is. The
   two have the same credit in rc-2026w51's configuration, which Scarab runs with, so nothing differs on the wire
   (#1809). Peers that are equal otherwise are taken in the order they connected, not by their addresses (#1688).
-- The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a
-  peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
-  own pace (#1678).
 - What the client asks for and receives, and what the decision observes, is not traced as the reference traces it (#1573).
 - The writer's queue is not traced: neither a full queue, nor a write abandoned, nor a job done (#1690).
 
