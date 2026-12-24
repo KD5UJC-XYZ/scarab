@@ -42,6 +42,24 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       c.scheduled.collect { case r: ForgeEvent.KesReloadRefused => r }.toString
     )
 
+  /** `key`, with the output of each proof it made recorded in order. */
+  private final class Recorded(key: xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey)
+      extends xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey:
+    private val outputs = new java.util.concurrent.atomic.AtomicReference(Vector.empty[Bytes])
+    def proved: Vector[Bytes] = outputs.get
+    def publicKey: Bytes = key.publicKey
+    def toBytes: Bytes = key.toBytes
+    def prove(alpha: Bytes) =
+      key.prove(alpha).map { p =>
+        outputs.updateAndGet(_ :+ p.output)
+        p
+      }
+    def output(alpha: Bytes) = key.output(alpha)
+    def sameKey(other: xyz.kd5ujc.scarab.crypto.vrf.VrfSigningKey): Boolean = other match
+      case r: Recorded => r.sameKey(key)
+      case k           => key.sameKey(k)
+    def forget(): Unit = key.forget()
+
   private def mixed(c: Compared)(using munit.Location): Unit =
     val kinds = c.perSlotEndings.map(_._2).toSet
     assert(kinds.contains("NodeNotLeader"), s"some slot is not led: $kinds")
@@ -1147,6 +1165,55 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         assertEquals(preparedOn.last, ChainSync.Point.Origin)
         assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector(target))
         assertEquals(chain.blocks.map(_._1.slot), Vector(target))
+    })
+  }
+
+  // The look ahead of a slot the schedule leads takes the schedule's certificate, as the forging
+  // fiber's check does (decision 5): a proof made again there delays the preparation by the proof's
+  // time, which for a LaV key on the JVM can exceed the slot, and the block is then signed with
+  // the selection empty
+  test("W49 prepares a slot the schedule leads with the schedule's proof, made once") {
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val first = BigInt(5000)
+    val target = first + 1
+    val base = pool(kesStart = 50, seed = seedLeading(Vector(first, target)))
+    val recorded = Recorded(base.creds.vrf)
+    val p = base.copy(creds = base.creds.copy(vrf = recorded))
+    val epoch = geometry.epochOf(target)
+    def proven(schedules: LeaderSchedule.Schedules) =
+      schedules.epoch(epoch).exists(e => e.led.contains(first) && e.led.contains(target))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        self <- Deferred[IO, Harness]
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          // the first slot waits until the schedule has proved both led slots
+          pause = Some {
+            case Forger.Point.Updating(`first`) =>
+              self.get.flatMap(
+                _.forger.schedule.schedules.discrete.find(proven).compile.drain
+              )
+            case _ => IO.unit
+          }
+        )
+        _ <- self.complete(h)
+        fiber <- h.forger.run.start
+        _ <- h.settled(target).guarantee(fiber.cancel)
+        seen <- h.events.get
+        schedules <- h.forger.schedule.schedules.get
+      yield
+        val cert = schedules.epoch(epoch).flatMap(_.led.get(target))
+        assert(cert.isDefined, "the schedule leads the slot")
+        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector(target))
+        assertEquals(
+          cert.toVector.flatMap(c => recorded.proved.filter(_ == c.output)).size,
+          1,
+          "the slot's proofs: the schedule's alone"
+        )
     })
   }
 

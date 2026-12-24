@@ -566,22 +566,26 @@ final class Forger[F[_]: Async, S](
           }
       }
 
+    // the leader check of the forging fiber (decision 5, [[scheduled]]): a slot the schedule leads
+    // takes the schedule's certificate, its output evaluated again, so that the preparation does
+    // not wait for a proof made once already (a LaV proof on the JVM can take most of a slot)
     def look: F[Option[PreparedForging.LookedAhead]] =
-      (chain.get, hot.inForce.get).flatMapN { (current, installed) =>
-        if forecast(current, slot).isLeft then F.pure(None)
-        else
-          hot.keys
-            .lent { (vrf, evaluations) =>
-              inputsAt(current, slot, vrf)
-                .map(inputs => (inputs, Leadership.check(slot, inputs, evaluations)))
-            }
-            .flatMap {
-              case Some(Right((inputs, Right(proof)))) =>
-                onTip(current, installed.generation, inputs, proof)
-              case Some(Right((inputs, Left(_: ForgeError.NotLeader)))) =>
-                F.pure(Some(PreparedForging.NotLeading(slot, installed.generation, inputs)))
-              case _ => F.pure(None)
-            }
+      (chain.get, hot.inForce.get, schedule.schedules.get).flatMapN {
+        (current, installed, schedules) =>
+          if forecast(current, slot).isLeft then F.pure(None)
+          else
+            hot.keys
+              .lent { (vrf, evaluations) =>
+                inputsAt(current, slot, vrf)
+                  .map(inputs => (inputs, scheduled(slot, inputs, evaluations, schedules)))
+              }
+              .flatMap {
+                case Some(Right((inputs, Right(proof)))) =>
+                  onTip(current, installed.generation, inputs, proof)
+                case Some(Right((inputs, Left(_: ForgeError.NotLeader)))) =>
+                  F.pure(Some(PreparedForging.NotLeading(slot, installed.generation, inputs)))
+                case _ => F.pure(None)
+              }
       }
     globals.referenceBuild match
       case ReferenceBuild.Leios if leadSlots != 0 =>
