@@ -20,18 +20,20 @@ import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.{*, given}
 /** The ledger tree: instances, the order of its maps, and the lenses (Monocle laws). */
 class LedgerStateSuite extends DisciplineSuite:
   given Cogen[PState] = cogenHash
-  given conwayLedgerCogen: Cogen[LedgerState[Conway]] = cogenHash
+  given conwayLedgerCogen: Cogen[LedgerState[Conway]] =
+    Canonical.cogen(ConwayLedgerState.proposals)()
   given babbageLedgerCogen: Cogen[LedgerState[Babbage]] = cogenHash
-  given Cogen[UTxOState[Conway]] = cogenHash
+  given Cogen[UTxOState[Conway]] =
+    Canonical.cogen(UTxOState.gov[Conway].andThen(ConwayGovState.proposals))()
   given Cogen[VState] = cogenHash
   given Cogen[ConwayAccounts] = cogenHash
-  given Cogen[ConwayGovState] = cogenHash
+  given Cogen[ConwayGovState] = Canonical.cogen(ConwayGovState.proposals)()
   given Cogen[FuturePParams] = cogenHash
   given Cogen[StakePoolState] = cogenHash
   given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenHash
   given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenHash
   given Cogen[ConwayCertState] = cogenHash
-  given Cogen[Proposals[Conway]] = cogenHash
+  given Cogen[Proposals[Conway]] = cogenHash.contramap(ConwayProposals.toStored)
   given Cogen[Coin] = cogenHash
   given Cogen[CompactCoin] = cogenHash
   given Arbitrary[Proposals[Conway]] =
@@ -72,12 +74,36 @@ class LedgerStateSuite extends DisciplineSuite:
     def seen(cogen: Cogen[ConwayGovState]): (Seed, Seed) =
       (cogen.perturb(Seed(1L), built), cogen.perturb(Seed(1L), reversed))
     assert(built === reversed, "equal states")
-    val (one, other) = seen(cogenHash)
+    val (one, other) = seen(Cogen[ConwayGovState])
     assertEquals(one, other)
     // the control: the rendering tells the two apart, which `antiSymmetryEq` does not allow
     val (shown, shownOther) = seen(cogenShow)
     assertNotEquals(shown, shownOther)
-    assertNotEquals(cogenHash.perturb(Seed(1L), governed(Map(models.head))), one)
+    assertNotEquals(Cogen[ConwayGovState].perturb(Seed(1L), governed(Map(models.head))), one)
+  }
+
+  test("the cogen of Conway's proposals sees the record that is compared, not the graph over it") {
+    def id(n: Int) = flat.GovActionId(Bytes.fromArray(Array.fill(32)(n.toByte)), 0)
+    def fork(n: Int, parent: Option[flat.GovActionId]) =
+      val proposal = flat.Proposal(0, account(9), flat.GovAction.HardFork(parent, 10, 0))
+      ConwayProposals
+        .action(flat.GovActionState(id(n), Map.empty, Map.empty, Map.empty, proposal, 1, 7))
+        .fold(e => fail(s"the action does not read: $e"), identity)
+    def added(ps: Proposals[Conway], n: Int, parent: Option[flat.GovActionId]) =
+      Proposals.proposalsAddAction(fork(n, parent), ps).getOrElse(fail(s"action $n is not added"))
+    // a root action, its child, and the root action again: its place in the graph loses the child
+    val once = added(added(ConwayProposals.empty, 1, None), 2, Some(id(1)))
+    val again = added(once, 1, None)
+    assert(once === again, "the same record")
+    assertNotEquals(once, again, "another graph")
+    def seen[A: Cogen](a: A): Seed = Cogen[A].perturb(Seed(1L), a)
+    def held(ps: Proposals[Conway]): ConwayGovState = conwayGov.copy(proposals = ps)
+    assertEquals(seen(once), seen(again))
+    assertEquals(seen(held(once)), seen(held(again)))
+    // two records whose typed actions have one hash
+    val (a, b) = (withdrawing(Vector(1, 2)), withdrawing(Vector(2, 1)))
+    assertNotEquals(seen(a), seen(b))
+    assertNotEquals(seen(held(a)), seen(held(b)))
   }
 
   // instances of the era-generic composites, by the witness

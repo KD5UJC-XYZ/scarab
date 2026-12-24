@@ -18,8 +18,6 @@ import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.{*, given}
   * parts of the snapshots.
   */
 class EpochStateSuite extends DisciplineSuite:
-  import EpochStateSuite.Canonical
-
   given Cogen[SnapShot] = cogenHash
   given Cogen[SnapShots] = cogenHash
   given Cogen[PoolDistr] = cogenHash
@@ -38,16 +36,16 @@ class EpochStateSuite extends DisciplineSuite:
   given Cogen[(Coin, Coin)] = cogenHash
   given blocksCogen: Cogen[SortedMap[KeyHash[StakePool], Word64]] = cogenHash
   given conwayEsCogen: Cogen[EpochState[Conway]] =
-    cogenHash[EpochState[Conway]].contramap(Canonical.epochState)
+    Canonical.cogen(ConwayEpochState.gov.andThen(ConwayGovState.proposals))(Canonical.epochState)
   given conwayNesCogen: Cogen[NewEpochState[Conway]] =
-    cogenHash[NewEpochState[Conway]].contramap(Canonical.newEpochState)
+    cogenHash.contramap(Canonical.parted)
   given babbageNesCogen: Cogen[NewEpochState[Babbage]] =
     cogenHash[NewEpochState[Babbage]].contramap(Canonical.newEpochState)
-  given conwayLsCogen: Cogen[LedgerState[Conway]] = cogenHash
+  given conwayLsCogen: Cogen[LedgerState[Conway]] = Canonical.cogen(ConwayLedgerState.proposals)()
   given babbageLsCogen: Cogen[LedgerState[Babbage]] = cogenHash
   given babbageEsCogen: Cogen[EpochState[Babbage]] =
     cogenHash[EpochState[Babbage]].contramap(Canonical.epochState)
-  given Cogen[ConwayGovState] = cogenHash
+  given Cogen[ConwayGovState] = Canonical.cogen(ConwayGovState.proposals)()
   given Cogen[ConwayAccounts] = cogenHash
   given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenHash
   given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenHash
@@ -369,36 +367,3 @@ class EpochStateSuite extends DisciplineSuite:
       ChainAccountState(coin(1), coin(2))
     )
   }
-
-object EpochStateSuite:
-  /** A value with every likelihood normalised, as `Eq[Likelihood]` compares it (`Likelihood` in
-    * `Rewards.scala`): two values that differ only in likelihoods shifted by a constant have the
-    * same canonical form. Nothing else in the value is changed.
-    */
-  object Canonical:
-    def likelihoods(
-        held: SortedMap[KeyHash[StakePool], Likelihood]
-    ): SortedMap[KeyHash[StakePool], Likelihood] =
-      held.transform((_, likelihood) => likelihood.normalised)
-
-    def nonMyopic(state: NonMyopic): NonMyopic = NonMyopic.likelihoods.modify(likelihoods)(state)
-
-    def rewardUpdate(update: RewardUpdate): RewardUpdate =
-      RewardUpdate.nonMyopic.modify(nonMyopic)(update)
-
-    def pulsing(update: PulsingRewUpdate): PulsingRewUpdate = update match
-      case PulsingRewUpdate.Pulsing(snapshot, pulser) =>
-        PulsingRewUpdate.Pulsing(
-          snapshot.copy(
-            nonMyopic = nonMyopic(snapshot.nonMyopic),
-            likelihoods = likelihoods(snapshot.likelihoods)
-          ),
-          pulser
-        )
-      case PulsingRewUpdate.Complete(complete) => PulsingRewUpdate.Complete(rewardUpdate(complete))
-
-    def epochState[E <: EraTag](state: EpochState[E]): EpochState[E] =
-      EpochState.nonMyopic[E].modify(nonMyopic)(state)
-
-    def newEpochState[E <: EraTag](state: NewEpochState[E]): NewEpochState[E] =
-      NewEpochState.es[E].modify(epochState)(NewEpochState.ru[E].modify(_.map(pulsing))(state))
