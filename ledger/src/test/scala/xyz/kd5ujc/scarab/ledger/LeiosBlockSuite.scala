@@ -495,4 +495,36 @@ class LeiosBlockSuite extends munit.FunSuite:
       )
     )
   }
+
+  test("a body of 65,535 transactions is read, and 12.0 refuses one more before the certificates") {
+    // `blockBodyEnc list maxTxsPerBlock` and one more (`Dijkstra/Binary/Golden.hs:607-620`,
+    // cardano-ledger 89d02d31 `eras/dijkstra/impl/testlib/Test/Cardano/Ledger`)
+    import xyz.kd5ujc.scarab.codec.{Cbor, Node, Value}
+    import xyz.kd5ujc.scarab.ledger.era.{EraTxError, TxLevel}
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val recorded = blocks("announcing-with-txs")._2
+    val transaction = block("announcing-with-txs").transactions.head
+    val header = Cbor
+      .decode(recorded)
+      .toOption
+      .map(_.value)
+      .collect { case Value.Arr(outer) => outer(1).value }
+      .collect { case Value.Arr(parts) => parts(0).original }
+      .getOrElse(fail("not a block"))
+    // each item stands for the recorded transaction, which the reader gives for it
+    def body(count: Int, certificates: String): Bytes =
+      hex("820882") ++ header ++ hex(f"839a$count%08x") ++
+        Bytes.fromArray(Array.fill(count)(0x80.toByte)) ++ hex(certificates)
+    val reader: Node => Either[EraTxError, DijkstraTx[TxLevel.Top]] = _ => Right(transaction)
+    def read(build: ReferenceBuild, count: Int, certificates: String) =
+      LeiosBlock.decodeWith(body(count, certificates), reader, build).map(_.transactions.size)
+    val tooMany = Left(
+      ChainError.Decode(DecodeField.Header, LedgerDecodeError.TransactionCount(65536, 65535))
+    )
+    assertEquals(read(ReferenceBuild.Release12_0, 65535, "f6f6"), Right(65535))
+    assertEquals(read(ReferenceBuild.Release12_0, 65536, "f6f6"), tooMany)
+    // the certificate, no list, is not read
+    assertEquals(read(ReferenceBuild.Release12_0, 65536, "00f6"), tooMany)
+    assertEquals(read(ReferenceBuild.Leios, 65536, "f6f6"), Right(65536))
+  }
 end LeiosBlockSuite

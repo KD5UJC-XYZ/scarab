@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault, Certificate, Signature, Signers}
 import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError, Tx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx as EraDijkstraTx
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx as EraDijkstraTx, TransactionCount}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, VocabError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, Era, HfcHeader, ReferenceBuild}
 
@@ -517,7 +517,8 @@ object LeiosBlock:
     * bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
     * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]). The 12.0 build reads the block as the
     * Leios build does but for the values of its transactions' outputs
-    * ([[EraDijkstraTx.inBlockFor]]).
+    * ([[EraDijkstraTx.inBlockFor]]) and the number of transactions, checked once they are read
+    * ([[era.dijkstra.TransactionCount]]).
     */
   def decode(
       raw: Bytes,
@@ -655,6 +656,7 @@ object LeiosBlock:
       txs = readings.collect { case Reading.Read(t) => t }
       unread = readings.collect { case Reading.Kept(u) => u }
       outsideEra = readings.collect { case Reading.Outside(o) => o }
+      _ <- TransactionCount.of(build).guard(items.size).leftMap(fail)
       cert <- nullable(xs(1))(certificate(_, build))
       peras <- nullable(xs(2))(c =>
         CborRead

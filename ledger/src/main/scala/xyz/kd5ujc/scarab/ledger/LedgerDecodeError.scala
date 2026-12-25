@@ -102,6 +102,12 @@ enum LedgerDecodeError extends DomainError:
   case BodyWitnessCount(bodies: Int, witnesses: Int)
   case TransactionIndex(actual: Value, bound: Int)
 
+  /** More transactions than a `TxIx` numbers, in a Dijkstra block body or an endorser block's
+    * references (`guardMaxTxsPerBlock`, cardano-ledger 89d02d31 `eras/dijkstra/impl/src/Cardano/
+    * Ledger/Dijkstra/BlockBody/Internal.hs:221-230`).
+    */
+  case TransactionCount(actual: Int, limit: Int)
+
   /** An index of a block body's invalid transactions that is not greater than the one before it.
     * The reference has no decoder failure for this list: `alignedValidFlags`
     * (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/BlockBody/Internal.hs:278-286`, cardano-ledger
