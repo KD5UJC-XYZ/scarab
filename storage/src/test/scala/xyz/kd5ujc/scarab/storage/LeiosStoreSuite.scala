@@ -8,13 +8,13 @@ import cats.mtl.Handle
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
-import munit.CatsEffectSuite
 import org.rocksdb.{ColumnFamilyDescriptor, ColumnFamilyHandle, DBOptions, Options, RocksDB}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosTxHash, TxLocation}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
   * bytes of a body, how the store is first opened, replaced and refused, its format, the reads made
   * at one moment, the import, and the mark that its chain was checked.
   */
-class LeiosStoreSuite extends CatsEffectSuite:
+class LeiosStoreSuite extends FailsOnUncaught:
   import LeiosStoreSuite.*
   import RocksLeiosStore.Partition.{Immutable, Volatile}
 

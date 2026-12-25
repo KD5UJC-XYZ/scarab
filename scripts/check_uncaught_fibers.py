@@ -61,8 +61,7 @@ BASELINE = shrinking_baseline.Baseline(
     refusal='a suite that starts a fiber extends FailsOnUncaught, so that a failure nobody joined fails it '
             '(TST-3, docs/design-rules.md#tst-3):',
     comment='suites that start a fiber and do not extend FailsOnUncaught (TST-3), per test source; written by '
-            'scripts/check_uncaught_fibers.py --write-baseline, which refuses an increase. It only shrinks. '
-            'LeiosStoreSuite waits for the work in flight on that file (#1168).')
+            'scripts/check_uncaught_fibers.py --write-baseline, which refuses an increase. It only shrinks.')
 
 EFFECT_METHODS = ('flatMap', 'flatTap', 'flatten', 'map', 'void', 'as', 'attempt', 'allocated', 'bracket',
                   'guarantee', 'onCancel', 'replicateA', 'replicateA_', 'timeout', 'uncancelable', 'use', 'whenA',
