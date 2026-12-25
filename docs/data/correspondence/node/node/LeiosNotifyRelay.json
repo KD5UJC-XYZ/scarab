@@ -99,18 +99,18 @@
   },
   "def node.LeiosNotifyRelay.deadlinePruner": {
    "class": "Gap",
-   "digest": "e7b5ef3eabb9425e",
+   "digest": "956780c8bd855bc5",
    "evidence": [
     "LeiosNotifyRelaySuite"
    ],
-   "note": "Votes first, then the log, at one time read. The votes each client remembers of its peer are not pruned here.",
+   "note": "At one time read, the votes first, then the log, then each client's votes of its peer, every second.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1812",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
      "lines": [
-      1075,
+      1072,
       1091
      ],
      "repository": "IntersectMBO/ouroboros-consensus",

@@ -2,22 +2,40 @@
  "entries": {
   "class consensus.leios.LeiosNotifyPeerState": {
    "class": "Mirror",
-   "digest": "2619a1d94f224d5b",
+   "digest": "d4e6a5e1aace2bcc",
    "evidence": [
     "LeiosNotifyClientSuite"
    ],
-   "note": "Peer-local prune slot, announcements, offered parts, ranking-block hashes and votes. A single point map also retains the claimed body size.",
+   "note": "Peer-local prune slot, announcements, offered parts, ranking-block hashes, votes by slot and when they were last pruned. A single point map also retains the claimed body size.",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      109,
-      125
+      115,
+      142
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "LeiosNotifyPeerState"
+    }
+   ]
+  },
+  "class consensus.leios.LeiosSlotVotes": {
+   "class": "Mirror",
+   "digest": "cb8d600c6262ce93",
+   "note": "A slot's seats and the last time to receive another vote for it, grace included.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      146,
+      156
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosNotifySlotVotes"
     }
    ]
   },
@@ -124,9 +142,27 @@
     }
    ]
   },
+  "def consensus.leios.LeiosNotifyPeerState#prunedAs": {
+   "class": "Mirror",
+   "digest": "63f983e8b3639f06",
+   "note": "Reapply the pruners' latest cutoffs to the state a reply led to.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
+     "lines": [
+      141,
+      148
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosNotifyClient"
+    }
+   ]
+  },
   "def consensus.leios.LeiosNotifyPeerState#prunedToImmTip": {
    "class": "Mirror",
-   "digest": "14536b47a786da6d",
+   "digest": "9210e56c4e0aa3a4",
    "evidence": [
     "LeiosNotifyClientSuite"
    ],
@@ -136,12 +172,30 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      142,
-      168
+      212,
+      242
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "pruneLeiosNotifyPeerState"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyPeerState#prunedVotes": {
+   "class": "Mirror",
+   "digest": "17b878043ed62d15",
+   "note": "Forget each slot whose last time is before the pruning's, by its own time; monotone.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      244,
+      269
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosNotifyPeerVotes"
     }
    ]
   },
@@ -165,36 +219,36 @@
   },
   "def consensus.leios.LeiosNotifyPeerState#voted": {
    "class": "Mirror",
-   "digest": "48170ec13d7da13a",
-   "note": "Retain the accepted vote’s slot and seat.",
+   "digest": "0c1dfaf6109f2623",
+   "note": "Record the accepted vote's seat in its slot, with the slot's last time to receive one.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      504,
-      507
+      616,
+      623
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "lnpsVotes"
     }
    ]
   },
   "def consensus.leios.LeiosNotifyPeerState#votedIn": {
    "class": "Mirror",
-   "digest": "c847f5be90727f48",
-   "note": "Check membership of the slot and seat pair.",
+   "digest": "1c506e2114a6b907",
+   "note": "Whether the seat is in the slot's set.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      478,
-      479
+      586,
+      588
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "lnpsVotes"
     }
    ]
@@ -214,6 +268,60 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "onAnnouncement"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosSeatSet.count": {
+   "class": "Mirror",
+   "digest": "ce7feed560fd40bc",
+   "note": "the number of distinct seats",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      197,
+      199
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sizeLeiosSeatSet"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosSeatSet.has": {
+   "class": "Mirror",
+   "digest": "d48d093699377b27",
+   "note": "membership",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      186,
+      189
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "memberLeiosSeat"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosSeatSet.including": {
+   "class": "Mirror",
+   "digest": "42d3abce8d02d4fc",
+   "note": "insertion of a SeatId",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      191,
+      195
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "insertLeiosSeat"
     }
    ]
   },
@@ -253,21 +361,75 @@
     }
    ]
   },
-  "val consensus.leios.LeiosNotifyPeerState.empty": {
+  "object consensus.leios.LeiosSeatSet": {
    "class": "Mirror",
-   "digest": "4e9fba8db7a278e6",
-   "note": "Slot zero and empty peer-local collections.",
+   "digest": "236a9a3761880118",
+   "note": "its companion",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      129,
-      138
+      158,
+      199
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosSeatSet"
+    }
+   ]
+  },
+  "type consensus.leios.LeiosSeatSet": {
+   "class": "Mirror",
+   "digest": "52ac167f336fc828",
+   "note": "A bit set of seat indices, as IntSet packs them.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      158,
+      180
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosSeatSet"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosNotifyPeerState.empty": {
+   "class": "Mirror",
+   "digest": "b617889273df01c7",
+   "note": "Slot zero, empty peer-local collections and votes never pruned.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      201,
+      210
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "emptyLeiosNotifyPeerState"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosSeatSet.empty": {
+   "class": "Mirror",
+   "digest": "0e42cd7532b7fbbd",
+   "note": "no seat",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      182,
+      184
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "emptyLeiosSeatSet"
     }
    ]
   }

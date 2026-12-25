@@ -5,8 +5,8 @@ import cats.Monad
 import cats.data.EitherT
 import cats.syntax.all.*
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.bls.Vote
-import xyz.kd5ujc.scarab.ledger.LeiosNotifyFault
+import xyz.kd5ujc.scarab.crypto.bls.{SeatId, Vote}
+import xyz.kd5ujc.scarab.ledger.{InvalidVoteReason, LeiosNotifyFault}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** The Leios periods of an election's ledger view, in milliseconds: `L_hdr`, `L_vote` and `L_diff`
@@ -57,10 +57,12 @@ enum VoteElection[+C]:
   */
 final case class AcceptedVote[+C](vote: Vote, slot: Word64, committee: C, window: VoteWindow)
 
-/** `checkLeiosVotes` (ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:449-516`): a peer's
-  * `MsgLeiosVotes` accepted, or the reason the peer must go. It checks neither a vote's seat nor
-  * its signature; the vote state does, once per vote.
+/** `checkLeiosVotes` (ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:548-634`): a peer's
+  * `MsgLeiosVotes` accepted, or the reason the peer must go. A vote's seat must be one of its
+  * election's committee before it is remembered, so that what a peer sends for a slot is bounded
+  * even where the vote state ignores it. Whether the seat holds a key and the signature verifies is
+  * the vote state's to check, once per vote.
   */
 object LeiosVoteCheck:
   /** Picoseconds in a millisecond, a second and a nanosecond. */
@@ -77,16 +79,20 @@ object LeiosVoteCheck:
     * (`getTipSlot`); the onset of a slot by its era history, none past its horizon
     * (`slotToWallclock` of `hardForkSummary`); and the election of a slot by the ledger view it
     * forecasts (`forecastFor` of `ledgerViewForecastAt`). The two reads are asked only of a slot
-    * the check reaches, in its order.
+    * the check reaches, in its order. `seated` is whether a committee has a seat
+    * (`resolveLeiosSeat`).
     */
   trait ImmutableTip[G[_], C]:
     def slot: Option[Word64]
     def onset(slot: Word64): G[Option[BigInt]]
     def election(slot: Word64): G[VoteElection[C]]
+    def seated(committee: C, seat: SeatId): Boolean
 
   /** The votes of one message checked in order, each against the peer's state as the votes before
-    * it left it, at `nowPicos`, with the clock's `skew`: the first that fails refuses the whole
-    * message, and the state is the caller's to keep only where all pass; then every vote is
+    * it left it, at `nowPicos`, when the message was received, with the clock's `skew`, but never
+    * earlier than the state's votes were last pruned, so that a vote forgotten since is too late
+    * and no repeat is let back in (`Client/State.hs:578-580`): the first that fails refuses the
+    * whole message, and the state is the caller's to keep only where all pass; then every vote is
     * accepted, in the message's order, each beside what the caller gave of it, `V`, whose vote
     * `voteOf` reads.
     */
@@ -107,18 +113,19 @@ object LeiosVoteCheck:
             Vector[(V, AcceptedVote[C])]
         )
       ]((state, Vector.empty)) { case ((st, accepted), received) =>
-        checkOne(tip, skew, nowPicos, st, voteOf(received))
+        checkOne(tip, skew, nowPicos.max(state.votesPrunedAt), st, voteOf(received))
           .map((next, one) => (next, accepted :+ (received -> one)))
       }
       .value
 
-  /** `checkOne` (`Client/State.hs:474-516` at ouroboros-consensus a65b396b), in its order: the
+  /** `checkOne` (`Client/State.hs:582-634` at ouroboros-consensus ee9649b0), in its order: the
     * announcing block this peer sent, else `WithoutAnnouncement`; not a second vote of its seat in
     * that election, else `RepeatedVote`; the slot placed on the clock, else `OutsideHorizon`; the
     * slot not behind the immutable tip, which cannot forecast behind itself, else `TooLate`; the
     * election forecast, else `OutsideHorizon`, and with Leios, else `WithoutAnnouncement`; not
     * before the window opened by more than the skew, else `TooEarly`; not after its deadline by
-    * more than [[VoteLateGrace]], else `TooLate`. Each comparison is strict, as there.
+    * more than [[VoteLateGrace]], else `TooLate`; its seat one of the committee, else
+    * `InvalidVote`. Each comparison is strict, as there.
     */
   private def checkOne[G[_]: Monad, C](
       tip: ImmutableTip[G, C],
@@ -162,7 +169,16 @@ object LeiosVoteCheck:
         else if tooLate(window, nowPicos) then
           refuse[Unit](LeiosNotifyFault.VoteTooLate(rb, slot, age))
         else EitherT.rightT[G, LeiosNotifyFault](())
-    yield (st.voted(slot, seat), AcceptedVote(vote, slot, committee, window))
+      _ <-
+        if tip.seated(committee, seat) then EitherT.rightT[G, LeiosNotifyFault](())
+        else
+          refuse[Unit](
+            LeiosNotifyFault.InvalidVote(rb, seat, slot, InvalidVoteReason.SeatNotResolvable)
+          )
+    yield (
+      st.voted(slot, seat, receiveUntil(window)),
+      AcceptedVote(vote, slot, committee, window)
+    )
 
   /** `now < voteFrom - skew` (`Client/State.hs:500` at ouroboros-consensus a65b396b). */
   def tooEarly(window: VoteWindow, nowPicos: BigInt, skew: FiniteDuration): Boolean =
@@ -170,7 +186,13 @@ object LeiosVoteCheck:
 
   /** `now > voteUntil + voteLateGrace` (`Client/State.hs:502` at ouroboros-consensus a65b396b). */
   def tooLate(window: VoteWindow, nowPicos: BigInt): Boolean =
-    nowPicos > window.untilPicos + BigInt(VoteLateGrace.toNanos) * PicosPerNano
+    nowPicos > receiveUntil(window)
+
+  /** `receiveUntil` (`Client/State.hs:609` at ouroboros-consensus ee9649b0): the last time a vote
+    * of `window` may be received.
+    */
+  def receiveUntil(window: VoteWindow): BigInt =
+    window.untilPicos + BigInt(VoteLateGrace.toNanos) * PicosPerNano
 
   /** `diffRelTime now onset`, to the nanosecond toward zero: negative before the onset. */
   def ageOf(nowPicos: BigInt, onsetPicos: BigInt): FiniteDuration =

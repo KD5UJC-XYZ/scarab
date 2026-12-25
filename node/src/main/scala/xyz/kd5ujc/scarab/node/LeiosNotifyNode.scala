@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VoteTally,
   VoteWindow
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
 import xyz.kd5ujc.scarab.ledger.{
   HeaderDefect,
   HeaderError,
@@ -249,11 +249,12 @@ private[node] final class LeiosNotifyHandling[F[_]](
               LeiosNotifyFault.Announcement(anc.header.slot, anc.headerHash, error)
             )
           case Right(announcements) =>
-            peerState.set(
-              st.copy(announcements = announcements)
-                .announcedBlock(anc.headerHash, anc.fields.election.slot)
-                .prunedToImmTip(imm.slot)
-            )
+            // what was pruned while it was validated stays pruned
+            val next = st
+              .copy(announcements = announcements)
+              .announcedBlock(anc.headerHash, anc.fields.election.slot)
+              .prunedToImmTip(imm.slot)
+            peerState.update(next.prunedAs)
         }
     }
 
@@ -320,24 +321,27 @@ private[node] final class LeiosNotifyHandling[F[_]](
         LeiosNotifyPeerState
       ]
   )(using Raise[F, PeerError]): F[Unit] =
-    (view.immutable, peerState.get).flatMapN { (imm, st) =>
-      check(imm, st.prunedToImmTip(imm.slot)).fold(
-        {
-          case offer: InvalidOffer => refused[F, Unit](LeiosNotifyFault.Offer(offer))
-          case defect: PeerError.LeiosOfferUndecided => defect.raise[F, Unit]
-        },
-        peerState.set
+    view.immutable
+      .flatMap(imm =>
+        peerState.modify(st =>
+          check(imm, st.prunedToImmTip(imm.slot))
+            .fold(e => (st, Left(e)), next => (next, Right(())))
+        )
       )
-    }
+      .flatMap {
+        case Right(())                                   => F.unit
+        case Left(offer: InvalidOffer)                   => refused(LeiosNotifyFault.Offer(offer))
+        case Left(defect: PeerError.LeiosOfferUndecided) => defect.raise
+      }
 
   /** `MsgLeiosVotes` (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171`): the time read once, then the
     * whole message checked against this peer's state and the immutable tip read once
     * ([[LeiosVoteCheck.check]], `checkLeiosVotes`), refused, ending the connection, at its first
     * vote that fails, before any of them is counted, the peer's state then as it was; otherwise the
-    * state the check left kept, and each vote added to the vote state in its turn ([[counted]]).
-    * rc-2026w48 ignored a vote for an announcing block the peer never sent only to stay compatible
-    * with the Leios prototype (consensus 966b2c856).
+    * state the check left kept, but for what was pruned meanwhile, and each vote added to the vote
+    * state in its turn ([[counted]]). rc-2026w48 ignored a vote for an announcing block the peer
+    * never sent only to stay compatible with the Leios prototype (consensus 966b2c856).
     */
   private def votesOf(vs: Vector[LeiosVotes.Verified])(using Raise[F, PeerError]): F[Unit] =
     (clock.now, view.immutable, peerState.get).flatMapN { (now, imm, st) =>
@@ -346,7 +350,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .flatMap {
           case Left(fault) => refused[F, Unit](fault)
           case Right((next, accepted)) =>
-            peerState.set(next) *> accepted.traverse_(counted.tupled)
+            peerState.update(next.prunedAs) *> accepted.traverse_(counted.tupled)
         }
     }
 
@@ -370,6 +374,8 @@ private[node] final class LeiosNotifyHandling[F[_]](
         case Left(defect) =>
           PeerError.LeiosVoteElectionUndecided(at, defect).raise[F, VoteElection[TipCommittee]]
       }
+      def seated(committee: TipCommittee, seat: SeatId) =
+        committee.committee.seat(seat).isDefined
 
   /** One vote `MsgLeiosVotes` accepted, added to the vote state in its turn (`addVote`,
     * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-237`, from

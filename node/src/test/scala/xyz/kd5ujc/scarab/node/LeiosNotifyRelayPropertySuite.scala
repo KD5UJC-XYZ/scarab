@@ -195,7 +195,9 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       _ <- LeiosNotifyRelay
         .deadlinePruner(
           central.relayed,
-          now => central.relayed.write(held => (held.copy(votes = held.votes.prunedVotes(now)), ()))
+          now =>
+            central.relayed.write(held => (held.copy(votes = held.votes.prunedVotes(now)), ())),
+          _ => IO.unit
         )
         .background
         .surround(

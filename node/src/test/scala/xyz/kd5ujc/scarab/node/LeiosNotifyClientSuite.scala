@@ -914,6 +914,36 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     }
   }
 
+  dirs.test("a vote of a seat the committee has not ends the connection, its block not accepted") {
+    dir =>
+      // "the node's client rejects nonexistent seats even for an announcement the node ignores"
+      // (`Test/Consensus/Leios/LeiosNotify/Node.hs:256-271` at ouroboros-consensus ee9649b0)
+      val none = right(SeatId.fromInt(SeatId.maxIndex))
+      node(dir).use { (fetch, _) =>
+        for
+          votes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          sent = LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+          handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
+            peer(h.handle(LeiosNotification.Votes(Vector(vote(0).copy(voter = none)))))
+          )
+        yield assertEquals(
+          handled,
+          Left(
+            PeerError.LeiosNotify(
+              LeiosNotifyFault
+                .InvalidVote(
+                  voted,
+                  none,
+                  election,
+                  xyz.kd5ujc.scarab.ledger.InvalidVoteReason.SeatNotResolvable
+                )
+            )
+          )
+        )
+      }
+  }
+
   dirs.test(
     "a vote whose signature decodes but does not verify ends the connection (InvalidVote)"
   ) { dir =>

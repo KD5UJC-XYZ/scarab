@@ -113,6 +113,8 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
         case _                                 => None
       def election(at: Word64): VoteElection[TipCommittee] =
         electionRead(at.toBigInt.toLong).fold(d => fail(s"the election is unread: $d"), identity)
+      // no pool of this chain has a seat, and these cases are about the slot and the clock
+      def seated(committee: TipCommittee, seat: SeatId) = true
 
   private val periods = LeiosPeriods(Word32.wrap(1000L), Word32.wrap(4000L), Word32.wrap(7000L))
 
