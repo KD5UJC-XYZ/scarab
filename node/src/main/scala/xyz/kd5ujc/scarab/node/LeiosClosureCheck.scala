@@ -657,6 +657,12 @@ object LeiosClosureCheck:
   )(using Raise[F, StorageError]): F[Ended[F, Rejection | EbRefusal]] =
     val protVer = protVerOf(state)
     val rebuild = Rebuild(refs.txRefs.toVector, limits)
+    val applied = closure.map(_._2)
+    // the keys less those a transaction of this endorser block produces (`endorserBlockKeys`,
+    // `Shelley/Leios.hs:151-163`, ouroboros-consensus ee9649b0): an output of one that is on the
+    // chain already is not there for the transactions before it
+    val keys = MirrorDijkstra.blockInputs(applied)
+    val own = MirrorDijkstra.inputs(applied) -- keys
     for
       // only which signatures to verify ahead: the steps are decided on the read after the
       // outputs, as the reference reads its cache (`Shelley/Leios.hs:251-258`,
@@ -666,7 +672,7 @@ object LeiosClosureCheck:
       early <- cache.lookup
       // the spent outputs and the witnesses' verdicts need nothing of each other: both at once
       (utxo, _) <- Async[F].both(
-        UtxoStore.complete(utxoStore, state.utxo, MirrorDijkstra.inputs(closure.map(_._2))),
+        UtxoStore.complete(utxoStore, state.utxo -- own, keys),
         warm(closure.collect {
           case (h, tx) if Step.of(early(h), protVer) == Step.Apply => witnessChecks(tx)
         }.flatten)

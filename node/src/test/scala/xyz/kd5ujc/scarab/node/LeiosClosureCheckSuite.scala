@@ -456,6 +456,48 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  test("an output on the chain of a transaction the endorser block holds is not there to spend") {
+    // the recorded transaction, on the chain already, behind one that spends its output
+    announcing.flatMap { s =>
+      val input = MirrorDijkstra.inputs(Vector(tx)).head
+      val produced = input.copy(id = tx.id)
+      val spending =
+        hex(inBlock(valid = true).hex.replace(input.id.hex, tx.id.hex))
+      val stored = closureOf(spending, inBlock(valid = true))
+      val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
+      val state = LeiosClosureCheck
+        .ticked(envOf(s).rules, announced(nesOf(s), stored), at)
+        .fold(e => fail(e.toString), identity)
+      val output = state.utxo.get(input).getOrElse(fail("the input is in the state"))
+      def verdict(held: Utxo, store: Option[MemoryUtxoStore[IO]]) =
+        LeiosTxCache
+          .create[IO]
+          .flatMap(cache =>
+            LeiosClosureCheck.validateEbClosure[IO](
+              EbReferencesOf(stored),
+              stored,
+              store,
+              cache,
+              (_: Vector[WitnessCheck]) => IO.unit,
+              pointOf(stored),
+              state.withUtxo(held),
+              envOf(s),
+              _ => IO.pure(WhetherContinue.ContinueValidating)
+            )
+          )
+      for
+        store <- MemoryUtxoStore[IO]
+        _ <- store.write(Map(produced -> Some(output)), 0L)
+        inStore <- verdict(state.utxo, Some(store))
+        inState <- verdict(state.utxo.updated(produced, output), None)
+      yield Vector(inStore, inState).foreach { v =>
+        val (index, failures) = refused(v)
+        assertEquals(index, 0)
+        assert(failures.exists(spendsMissing), s"$failures")
+      }
+    }
+  }
+
   // ---- the walk that is told whether to go on (`go`, ouroboros-consensus ee9649b0
   // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:273-294`) ------
 
