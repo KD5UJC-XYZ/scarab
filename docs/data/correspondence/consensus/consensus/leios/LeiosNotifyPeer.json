@@ -160,6 +160,24 @@
     }
    ]
   },
+  "def consensus.leios.LeiosNotifyPeerState#prunedLike": {
+   "class": "Mirror",
+   "digest": "62e2cb2c2782c06c",
+   "note": "Whether a pruning came between a read of the state and its write, which the reference's transaction rules out; the check then runs again.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
+     "lines": [
+      174,
+      185
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosNotifyClient"
+    }
+   ]
+  },
   "def consensus.leios.LeiosNotifyPeerState#prunedToImmTip": {
    "class": "Mirror",
    "digest": "9210e56c4e0aa3a4",

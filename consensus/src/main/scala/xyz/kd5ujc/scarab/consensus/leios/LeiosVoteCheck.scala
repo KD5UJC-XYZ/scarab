@@ -91,10 +91,10 @@ object LeiosVoteCheck:
   /** The votes of one message checked in order, each against the peer's state as the votes before
     * it left it, at `nowPicos`, when the message was received, with the clock's `skew`, but never
     * earlier than the state's votes were last pruned, so that a vote forgotten since is too late
-    * and no repeat is let back in (`Client/State.hs:578-580`): the first that fails refuses the
-    * whole message, and the state is the caller's to keep only where all pass; then every vote is
-    * accepted, in the message's order, each beside what the caller gave of it, `V`, whose vote
-    * `voteOf` reads.
+    * and no repeat is let back in (`Client/State.hs:578-580`, ouroboros-consensus ee9649b0): the
+    * first that fails refuses the whole message, and the state is the caller's to keep only where
+    * all pass; then every vote is accepted, in the message's order, each beside what the caller
+    * gave of it, `V`, whose vote `voteOf` reads.
     */
   def check[G[_]: Monad, C, V](
       tip: ImmutableTip[G, C],

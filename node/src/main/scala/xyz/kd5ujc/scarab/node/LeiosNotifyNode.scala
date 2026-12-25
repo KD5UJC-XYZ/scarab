@@ -222,12 +222,15 @@ private[node] final class LeiosNotifyHandling[F[_]](
     * announcements and validated ([[LeiosNotifyPeerState.onAnnouncement]], [[validity]]); a new one
     * processed centrally ([[LeiosChainSync.processCentrally]], `ReceivedViaLeiosNotify`); the
     * announcing block recorded as this peer's, a stale counter's too, so that its votes are held to
-    * it (`onLeiosNotifyAnnouncement`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:320-341`); the peer's state then
-    * pruned to the immutable tip read before, as there.
+    * it (`onLeiosNotifyAnnouncement`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:415-457`). The peer's state is
+    * read before the immutable tip, which is then never behind what the state was pruned to, as the
+    * reference's one transaction reads them
+    * (`Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:123-125`): a repeat is then refused as
+    * a repeat, or its slot is behind the tip it is validated against.
     */
   private def announced(anc: AnnouncingHeader)(using Raise[F, PeerError]): F[Unit] =
-    (view.immutable, peerState.get).flatMapN { (imm, st) =>
+    (peerState.get, view.immutable).flatMapN { (st, imm) =>
       LeiosNotifyPeerState
         .onAnnouncement[F, Validated](
           validity(imm, _),
@@ -253,7 +256,6 @@ private[node] final class LeiosNotifyHandling[F[_]](
             val next = st
               .copy(announcements = announcements)
               .announcedBlock(anc.headerHash, anc.fields.election.slot)
-              .prunedToImmTip(imm.slot)
             peerState.update(next.prunedAs)
         }
     }
@@ -312,8 +314,10 @@ private[node] final class LeiosNotifyHandling[F[_]](
       }
     }
 
-  /** `checkOffer` (`NodeToNode.hs` 624-643): the peer's state pruned to the immutable tip first,
-    * which keeps the too-old bound on the tip itself, then the check, committed or refused.
+  /** An offer checked against this peer's state as its prunings left it, committed or refused
+    * (`checkAndUpdate_`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:149-156, 187-191`): the pruners alone
+    * move its cutoff, so an offer they have not yet made too old is taken.
     */
   private def checkOffer(
       check: (LeiosImmutableTip, LeiosNotifyPeerState) => Either[
@@ -321,38 +325,55 @@ private[node] final class LeiosNotifyHandling[F[_]](
         LeiosNotifyPeerState
       ]
   )(using Raise[F, PeerError]): F[Unit] =
-    view.immutable
-      .flatMap(imm =>
-        peerState.modify(st =>
-          check(imm, st.prunedToImmTip(imm.slot))
-            .fold(e => (st, Left(e)), next => (next, Right(())))
+    checkAndUpdate((imm, st) => F.pure(check(imm, st).tupleRight(()))).flatMap {
+      case Right(())                                   => F.unit
+      case Left(offer: InvalidOffer)                   => refused(LeiosNotifyFault.Offer(offer))
+      case Left(defect: PeerError.LeiosOfferUndecided) => defect.raise
+    }
+
+  /** `checkAndUpdate` (ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:174-185`), its transaction: `judge` on
+    * this peer's state and the immutable tip, each read once, and the state it leaves kept, unless
+    * the state was pruned while it was judged, which is then judged again as it is now. Nothing but
+    * the prunings changes the state meanwhile, as this client takes one reply at a time. The state
+    * is read first, so that the tip is never behind what it was pruned to.
+    */
+  private def checkAndUpdate[E, A](
+      judge: (LeiosImmutableTip, LeiosNotifyPeerState) => F[Either[E, (LeiosNotifyPeerState, A)]]
+  ): F[Either[E, A]] =
+    F.tailRecM(()) { _ =>
+      (peerState.get, view.immutable).flatMapN { (st, imm) =>
+        judge(imm, st).flatMap {
+          case Left(e) => F.pure(Right(Left(e)))
+          case Right((next, a)) =>
+            peerState.modify(latest =>
+              if latest.prunedLike(st) then (next, Right(Right(a))) else (latest, Left(()))
+            )
+        }
+      }
+    }
+
+  /** `MsgLeiosVotes` (ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171`): the time read once, then the
+    * whole message checked against this peer's state and the immutable tip ([[checkAndUpdate]],
+    * [[LeiosVoteCheck.check]], `checkLeiosVotes`), refused, ending the connection, at its first
+    * vote that fails, before any of them is counted, the peer's state then as it was; otherwise the
+    * state the check left kept, and each vote added to the vote state in its turn ([[counted]]).
+    * rc-2026w48 ignored a vote for an announcing block the peer never sent only to stay compatible
+    * with the Leios prototype (consensus 966b2c856).
+    */
+  private def votesOf(vs: Vector[LeiosVotes.Verified])(using Raise[F, PeerError]): F[Unit] =
+    clock.now
+      .flatMap(now =>
+        checkAndUpdate((imm, st) =>
+          LeiosVoteCheck
+            .check(immutableForVotes(imm), skew, LeiosNotifyHandling.picos(now), vs, st)(_.vote)
         )
       )
       .flatMap {
-        case Right(())                                   => F.unit
-        case Left(offer: InvalidOffer)                   => refused(LeiosNotifyFault.Offer(offer))
-        case Left(defect: PeerError.LeiosOfferUndecided) => defect.raise
+        case Left(fault)     => refused[F, Unit](fault)
+        case Right(accepted) => accepted.traverse_(counted.tupled)
       }
-
-  /** `MsgLeiosVotes` (ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171`): the time read once, then the
-    * whole message checked against this peer's state and the immutable tip read once
-    * ([[LeiosVoteCheck.check]], `checkLeiosVotes`), refused, ending the connection, at its first
-    * vote that fails, before any of them is counted, the peer's state then as it was; otherwise the
-    * state the check left kept, but for what was pruned meanwhile, and each vote added to the vote
-    * state in its turn ([[counted]]). rc-2026w48 ignored a vote for an announcing block the peer
-    * never sent only to stay compatible with the Leios prototype (consensus 966b2c856).
-    */
-  private def votesOf(vs: Vector[LeiosVotes.Verified])(using Raise[F, PeerError]): F[Unit] =
-    (clock.now, view.immutable, peerState.get).flatMapN { (now, imm, st) =>
-      LeiosVoteCheck
-        .check(immutableForVotes(imm), skew, LeiosNotifyHandling.picos(now), vs, st)(_.vote)
-        .flatMap {
-          case Left(fault) => refused[F, Unit](fault)
-          case Right((next, accepted)) =>
-            peerState.update(next.prunedAs) *> accepted.traverse_(counted.tupled)
-        }
-    }
 
   /** What `checkLeiosVotes` reads of the immutable tip `imm`: a slot's onset, none past the era
     * history's horizon, and its election ([[LeiosNotifyView.election]]); a defect of the node's own

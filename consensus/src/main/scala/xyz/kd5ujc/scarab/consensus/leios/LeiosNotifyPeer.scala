@@ -112,6 +112,10 @@ final case class LeiosNotifyPeerState(
   def prunedAs(latest: LeiosNotifyPeerState): LeiosNotifyPeerState =
     prunedToImmTip(Some(latest.pruneSlot)).prunedVotes(latest.votesPrunedAt)
 
+  /** Whether this state and `that` were pruned to the same slot and the same time. */
+  def prunedLike(that: LeiosNotifyPeerState): Boolean =
+    pruneSlot == that.pruneSlot && votesPrunedAt == that.votesPrunedAt
+
   /** The announcing block of `rbHash`, of slot `slot`, sent by this peer and accepted from it
     * (`onLeiosNotifyAnnouncement`'s `lnpsAnnouncedRbHashes`, ouroboros-consensus a65b396b
     * `Client/State.hs:336-341`), so that its votes can be held to it.
