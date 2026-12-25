@@ -25,6 +25,7 @@ models-gen         -> (none)
 models             -> codec, crypto; test only: models-gen, protocol, ledger
 fuzz               -> codec, protocol, node, models-gen
 tools              -> codec, crypto, protocol, network, uplc, plutus, plutus-scalus, ledger, consensus, storage, node, models; test only: warts
+ledger-engine      -> ledger; test only: tools
 scalus-ledger-eval -> ledger, storage, plutus-scalus, tools
 ```
 
@@ -240,6 +241,14 @@ Programs run by hand, never as tests and never shipped: benchmarks, probes again
 | storage/haskell/state | Hand-run benchmarks, checks and comparisons, fixture and golden writers for the `storage.haskell.state` package (its package, for its package-private access) | `HaskellStateDecodeBench`, `RealLedgerFileCheckMain`, `RewardLikelihoodCasesMain`, `RewardOracleCasesMain`, `RewardTimingCasesMain`, `SnapshotTablesBench` |  |  |
 | tools | Devnet-only test entry points excluded from the shipping node assembly (`DevnetScalusForgeMain`) | `DevnetScalusForgeMain` | `DevnetScalusForgeMainSuite` |  |
 | uplc | Hand-run benchmarks for the `uplc` package: the own CEK machine's throughput | `CekThroughputMain` |  |  |
+
+## ledger-engine
+
+The ledger's verdict on one transaction for programs that run no node: a surface over the rules of `ledger`.
+
+| Package | Responsibility | Entry points | Suites | Decisions |
+|---|---|---|---|---|
+| ledger/engine | The ledger's verdict on one transaction, submitted or in a block, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal | `Session`, `LedgerEngine`, `TxVerdict` | `LedgerEngineSuite`, `LedgerEngineDugiteSuite`, `LedgerEngineCorpusSuite`, `LedgerEngineReaderSuite`, `OutcomeMappingSuite`, `SessionSuite` | [design ledger-engine](design/ledger-engine.md) |
 
 ## scalus-ledger-eval
 

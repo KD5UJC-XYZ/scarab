@@ -36,6 +36,7 @@ decisions they rest on are [ADRs](../adr/README.md).
 | [Certified Mithril bootstrap](mithril-bootstrap.md) | Implemented; recorded-Preview acceptance and local integration gates complete | [#27](https://github.com/KD5UJC-XYZ/scarab/issues/27) |
 | [Deterministic adversarial schedules](adversarial-schedules.md) | As built; finite fixed-seed regression schedules, not a security proof; nightly seeded network-fault run of the devnet | [#78](https://github.com/KD5UJC-XYZ/scarab/issues/78), [#224](https://github.com/KD5UJC-XYZ/scarab/issues/224) |
 | [A differential campaign against the reference](differential-campaign.md), with [its reference claims](differential-campaign-reference.md) | Proposal 2026-11-16; revised after two independent reviews, their re-check and the owner's questions pending; not implemented | [#922](https://github.com/KD5UJC-XYZ/scarab/issues/922) |
+| [Ledger engine](ledger-engine.md) | Built 2026-12-24 (module `ledger-engine`) | none yet |
 | [Scalus second-VM and Conway ledger-rules evaluation](scalus-evaluation.md) | Phases 1a–4a complete (opt-in `--plutus-vm scalus` wired into `node`; dual-follower devnet and Level 4 replays in Phase 4b) | [#43](https://github.com/KD5UJC-XYZ/scarab/issues/43) |
 
 - [BlockFetch peer coordination (#148)](block-fetch-coordination.md): pinned Praos decisions, pipelined clients and shared reservation lifetimes.

@@ -1,67 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import cats.{Functor, Id, Monad}
+import cats.{Functor, Monad}
 import cats.data.{Chain, NonEmptyChain}
-import cats.mtl.{Raise, Stateful, Tell}
-import xyz.kd5ujc.scarab.ledger.era.{
-  Phase2Deferral,
-  Proposals,
-  ScriptVerdictUnavailable,
-  StAnnTx,
-  TxCert,
-  TxLevel
-}
-import xyz.kd5ujc.scarab.ledger.era.rules.{
-  CERTS,
-  CertsEnv,
-  CertsEvent,
-  CertsPredFailure,
-  ConwayLedger,
-  ConwayRuleDefect,
-  GovDefect,
-  LedgerEnv,
-  LedgerEvent,
-  LedgerPredFailure,
-  UtxoContext,
-  UtxoStateDefect
-}
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT, contramap, focus}
-import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway, ConwayLedgerState, LedgerState}
-import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
+import cats.mtl.Tell
+import xyz.kd5ujc.scarab.ledger.era.TxCert
+import xyz.kd5ujc.scarab.ledger.era.rules.{CERTS, CertsEnv, CertsEvent, CertsPredFailure}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT}
+import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway}
 
-/** The judgments of Conway's era rules the ledger-rules report runs besides MEMPOOL
-  * ([[xyz.kd5ujc.scarab.ledger.era.rules.ConwayMempoolRun]]), each in one judgment with every
-  * failure accumulated (`RuleT.Policy.Accumulate`) and its events discarded, as the reference's
-  * `applySTSOptsEither` with `EPDiscard` runs a rule: LEDGER alone, as LEDGERS runs it in a block
-  * ([[ledger]]), and CERTS on a transaction's certificates ([[certs]]).
+/** The judgment of Conway's era rules the ledger-rules report runs besides MEMPOOL
+  * ([[xyz.kd5ujc.scarab.ledger.era.rules.ConwayMempoolRun]]) and LEDGER
+  * ([[xyz.kd5ujc.scarab.ledger.era.rules.ConwayLedgerRun]]): CERTS on a transaction's certificates
+  * ([[certs]]), in one judgment with every failure accumulated (`RuleT.Policy.Accumulate`) and its
+  * events discarded, as the reference's `applySTSOptsEither` with `EPDiscard` runs a rule.
   */
 object LedgerRulesEra:
   /** A judgment's outcome: a defect, the failures in the reference's order, or the state after. */
   type Judged[D, Rec, S] = Either[D, Either[NonEmptyChain[Rec], S]]
-
-  private object Ledgers:
-    type F[A] = RuleT[LedgerPredFailure[Conway], ConwayRuleDefect, LedgerState[Conway], A]
-    import RuleT.given
-
-    given Tell[F, Chain[LedgerEvent[Conway]]] = new Tell[F, Chain[LedgerEvent[Conway]]]:
-      val functor: Functor[F] = summon[Monad[F]]
-      def tell(events: Chain[LedgerEvent[Conway]]): F[Unit] = Monad[F].unit
-
-    given Raise[F, ScriptVerdictUnavailable] =
-      summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Unavailable(_))
-    given Raise[F, UtxoStateDefect] =
-      summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.UtxoState(_))
-    given Raise[F, LedgerDefect] =
-      summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Ledger(_))
-    given Raise[F, GovDefect] =
-      summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Gov(_))
-    // one transaction's LEDGER: the proposals the governance state's field
-    given Stateful[F, Proposals[Conway]] =
-      summon[Stateful[F, LedgerState[Conway]]].focus(ConwayLedgerState.proposals)
-
-    def lifted(evaluator: ScriptEvaluator[Id]): ScriptEvaluator[F] =
-      request => Monad[F].map(Monad[F].unit)(_ => evaluator.evaluate(request))
 
   private object Certificates:
     type F[A] = RuleT[CertsPredFailure[Conway], LedgerDefect, CertState[Conway], A]
@@ -70,33 +26,6 @@ object LedgerRulesEra:
     given Tell[F, Chain[CertsEvent[Conway]]] = new Tell[F, Chain[CertsEvent[Conway]]]:
       val functor: Functor[F] = summon[Monad[F]]
       def tell(events: Chain[CertsEvent[Conway]]): F[Unit] = Monad[F].unit
-
-  /** LEDGER (`ConwayLedger.conwayLedgerTransition`, `Conway/Rules/Ledger.hs`, cardano-ledger
-    * f649f975) on `stAnnTx` from `state`, at the root. In a block LEDGER runs two levels down,
-    * under BBODY and LEDGERS (`Shelley/Rules/Ledgers.hs:201-211`), and the parity of the depth
-    * fixes the order its failures are reported in (`Judgment.flatten`), so the root orders them as
-    * a block does. Its proposals are the governance state's.
-    */
-  def ledger(
-      globals: Globals,
-      env: LedgerEnv[Conway],
-      stAnnTx: StAnnTx[TxLevel.Top, Conway],
-      context: UtxoContext[Conway],
-      state: LedgerState[Conway],
-      evaluator: ScriptEvaluator[Id],
-      verdicts: Verdicts,
-      decoder: ScriptDecoder[Id]
-  ): Judged[ConwayRuleDefect, LedgerPredFailure[Conway], LedgerState[Conway]] =
-    import Ledgers.{*, given}
-    import RuleT.given
-    given ScriptEvaluator[F] = lifted(evaluator)
-    given Phase2Deferral[F, Conway] = Phase2Deferral.now
-    Judgment
-      .judge(
-        ConwayLedger.conwayLedgerTransition[F, Conway](env, stAnnTx, context, verdicts, decoder),
-        RuleT.Policy.Accumulate
-      )(globals, state)
-      .map(_.map(_._1))
 
   /** CERTS (`CERTS.conwayCertsTransition`, `Conway/Rules/Certs.hs:203-246`, cardano-ledger
     * f649f975) on `certificates` from `state`, at the root.

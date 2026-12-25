@@ -5,14 +5,13 @@ import java.lang.management.ManagementFactory
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, LedgerDecodeError, TxEnvelope}
-import xyz.kd5ujc.scarab.ledger.era.EraTxError
-import xyz.kd5ujc.scarab.node.mempool.ConwayRead
+import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
+import xyz.kd5ujc.scarab.ledger.era.{SubmittedEra, SubmittedTx}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Development tool: what reading Conway transactions into the era's types costs in block form
   * ([[ConwayTx.decode]]), mempool envelope form ([[ConwayTx.fromEnvelope]]), and the node's pool
-  * route (`DetachedRecords` + `ConwayRead.fromNode`).
+  * route (`SubmittedTx.read`).
   *
   * `tools/runMain xyz.kd5ujc.scarab.ledger.era.conway.ConwayDecodeBench [rounds] [warm-up]
   * [copies]` from the checkout's root (40 rounds, 20 warm-up rounds and 8 copies when not given).
@@ -71,12 +70,8 @@ object ConwayDecodeBench:
   private val blockDecode: Block.Transaction => AnyRef = ConwayTx.decode(_, layout)
   private val mempoolEnvelope: Bytes => AnyRef = ConwayTx.fromEnvelope(_, layout)
 
-  private val poolDecode: Bytes => AnyRef = raw =>
-    val detached = DetachedRecords.mayHold(raw)
-    DetachedRecords
-      .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Conway))(e =>
-        EraTxError.Decode(LedgerDecodeError.Syntax(e))
-      )(ConwayRead.fromNode(_, layout, detached).left.map(_._2))
+  private val poolDecode: Bytes => AnyRef =
+    SubmittedTx.read(SubmittedEra.InConway, _, layout)
 
   private def run[A](inputs: Vector[A])(f: A => AnyRef): Sample =
     val before = bean.getCurrentThreadAllocatedBytes

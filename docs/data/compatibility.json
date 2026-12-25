@@ -795,6 +795,33 @@
       "page": "docs/compatibility/ledger-rule-interpreter.md"
     },
     {
+      "id": "ledger-engine",
+      "component": "Ledger: verdicts outside the node (`ledger-engine`)",
+      "status": "implemented",
+      "summary": "The verdict of the node's own rules on one transaction from Shelley to Conway, given a whole ledger state, a slot and an era history; an answer the reference might not give is no verdict",
+      "evidence": {
+        "suites": [
+          "LedgerEngineDugiteSuite",
+          "LedgerEngineCorpusSuite",
+          "LedgerEngineReaderSuite",
+          "LedgerEngineSuite",
+          "OutcomeMappingSuite",
+          "SessionSuite",
+          "EngineAccessSuite"
+        ],
+        "docs": [
+          "docs/design/ledger-engine.md"
+        ],
+        "issues": []
+      },
+      "limitations": {
+        "issues": [
+          294
+        ]
+      },
+      "page": "docs/compatibility/ledger-engine.md"
+    },
+    {
       "id": "native-genesis-start",
       "component": "Native genesis start (#488)",
       "status": "implemented",

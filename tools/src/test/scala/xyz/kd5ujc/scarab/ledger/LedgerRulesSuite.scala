@@ -642,7 +642,7 @@ object LedgerRulesSuite:
   private val ColdMember = "ecc3093b061a9ed426cd9956161fc48d4ed1ac58dc4aaed7e1ce1830"
 
   /** The simple transfer with another initial state and transaction. */
-  private def fixture(state: String, tx: String): Json =
+  private[scarab] def fixture(state: String, tx: String): Json =
     SimpleTransfer.mapObject(o =>
       o.add("initial_state", io.circe.parser.parse(state).getOrElse(Json.Null))
         .add("transaction", tx.asJson)
@@ -742,7 +742,7 @@ object LedgerRulesSuite:
   /** Fixture `00154` of the corpus (same provenance): a vote by the hot key of a committee member
     * that holds no term, below protocol version 11, so that only the mempool refuses it.
     */
-  private val UnelectedVote: (String, String) = (
+  private[scarab] val UnelectedVote: (String, String) = (
     oneInput(
       "825820e4ab7bd9de7060f2f81fc907132ce2942081ac10b2b9454d53642eb304a64a3800",
       s""", "committee": [{"cold_credential": "8200581c$ColdMember",""" +

@@ -143,6 +143,7 @@ class DisallowedWartsSuite extends munit.FunSuite:
         "consensus",
         "crypto",
         "ledger",
+        "ledgerEngine",
         "models",
         "modelsGen",
         "network",

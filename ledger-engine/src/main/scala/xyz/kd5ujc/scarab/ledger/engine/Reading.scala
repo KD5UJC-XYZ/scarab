@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.ledger.engine
+
+import scala.annotation.tailrec
+import xyz.kd5ujc.scarab.codec.Cbor
+import xyz.kd5ujc.scarab.ledger.{
+  LedgerDecodeError,
+  NativeScript,
+  PoolRelayError,
+  TransactionDecodeProblem,
+  VotingProcedures
+}
+import xyz.kd5ujc.scarab.ledger.era.{EraTxError, SubmittedTx}
+import xyz.kd5ujc.scarab.plutus.PlutusData
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, ProtocolError}
+
+/** What bytes that were not read say of the transaction. */
+private[engine] object Reading:
+  /** A refusal of the reader: the reference's too ([[TxVerdict.Malformed]]), unless a limit of this
+    * build's reader caused it, or the bytes decode and only the era's types do not hold them.
+    */
+  def unread(cause: SubmittedTx.Unread): Either[NoVerdict, TxVerdict] = cause match
+    case SubmittedTx.Unread.Syntax(e) =>
+      limited(limitOf(e))(TransactionDecodeProblem.Syntax(e))
+    case SubmittedTx.Unread.InEra(_, EraTxError.Decode(e)) =>
+      limited(limitOf(e))(TransactionDecodeProblem.Ledger(e))
+    case SubmittedTx.Unread.InEra(
+          id,
+          other @ (EraTxError.NotInEra(_) | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
+          EraTxError.PParams(_) | EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
+          EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
+          EraTxError.TranslationReadBack(_))
+        ) =>
+      Left(NoVerdict.Projection(id, other))
+
+  private def limited(limit: Option[ReaderLimit])(
+      problem: TransactionDecodeProblem
+  ): Either[NoVerdict, TxVerdict] =
+    limit
+      .map(NoVerdict.Unreadable(_))
+      .toLeft(TxVerdict.Malformed(MalformedTx.Undecodable(problem)))
+
+  /** The limit of the CBOR reader that `error` is, if it is one: the reference's decoder counts no
+    * items, bytes or nesting ([[Cbor.Limits.Unbounded]]).
+    */
+  def limitOf(error: Cbor.Error): Option[ReaderLimit] = error match
+    case Cbor.Error.StackExhausted         => Some(ReaderLimit.Stack)
+    case Cbor.Error.DetachedRecord(offset) => Some(ReaderLimit.DetachedRecord(offset))
+    case budget @ (Cbor.Error.InvalidLimits | Cbor.Error.InputLimitExceeded |
+        Cbor.Error.ItemLimitExceeded | Cbor.Error.DepthLimitExceeded |
+        Cbor.Error.OutputLimitExceeded | Cbor.Error.StringLimitExceeded |
+        Cbor.Error.MapPairLimitExceeded) =>
+      Some(ReaderLimit.Budget(budget))
+    case Cbor.Error.UnexpectedEnd | Cbor.Error.InvalidAdditionalInformation(_) |
+        Cbor.Error.TruncatedString | Cbor.Error.InvalidUtf8 | Cbor.Error.InvalidStringChunk |
+        Cbor.Error.UnmatchedMapKey | Cbor.Error.UnsupportedSimpleValue(_) |
+        Cbor.Error.InvalidSimpleValue(_) | Cbor.Error.TrailingBytes |
+        Cbor.Error.ArgumentOutOfRange(_) | Cbor.Error.NonNegativeNInt(_) |
+        Cbor.Error.InvalidUnicode =>
+      None
+
+  /** The limit of this build's reader under `error`, if there is one: a refusal of the ledger's
+    * decoders wraps that of the bytes it read again.
+    */
+  @tailrec def limitOf(error: LedgerDecodeError): Option[ReaderLimit] =
+    import LedgerDecodeError as D
+    error match
+      case D.Syntax(cause)                                                => limitOf(cause)
+      case D.Protocol(ProtocolError.Codec(cause))                         => limitOf(cause)
+      case D.PlutusData(_, PlutusData.DecodeError.Syntax(cause))          => limitOf(cause)
+      case D.Transaction(_, cause)                                        => limitOf(cause)
+      case D.NativeScript(NativeScript.DecodeError.Malformed(cause))      => limitOf(cause)
+      case D.Voting(VotingProcedures.DecodeError.InvalidStructure(cause)) => limitOf(cause)
+      case D.PoolRelay(PoolRelayError.NotCbor(cause))                     => limitOf(cause)
+      case D.NotYet(part: DijkstraNotYet) => Some(ReaderLimit.NotYet(part))
+      case D.Protocol(_) | D.PlutusData(_, _) | D.NativeScript(_) | D.Voting(_) | D.PoolRelay(_) |
+          D.Expected(_, _, _) | D.ExpectedTag(_, _, _) | D.ByteLength(_, _, _) |
+          D.ArrayLength(_, _, _) | D.OutputForm(_, _) | D.Empty(_) | D.MissingField(_, _) |
+          D.UnknownFields(_, _) | D.MissingKeys(_, _) | D.UnknownKey(_, _) | D.DuplicateKey(_) |
+          D.PParamsCodec(_) | D.UnsupportedCostModelLanguage(_) | D.UnsupportedLanguage(_, _) |
+          D.CostModelLength(_, _, _) | D.DuplicateElement(_) | D.Zero(_) | D.IndefiniteLength(_) |
+          D.DetachedList(_) | D.TextTooLong(_, _, _) | D.ZeroDenominator(_) |
+          D.RationalOutOfBounds(_, _) | D.UnknownTag(_, _) | D.TaggedArity(_, _, _) |
+          D.AtMostOne(_, _) | D.NumberOutOfRange(_, _, _, _) | D.AddressLength(_, _, _) |
+          D.AddressHeader(_) | D.RewardAccountHeader(_) | D.Pointer(_) |
+          D.AssetNameLength(_, _, _) | D.ZeroQuantity(_) | D.MultiAssetNotAllowed(_) |
+          D.MultiAssetTooBig(_, _, _) | D.Version(_) | D.Delegation(_) | D.CrcMismatch(_, _) |
+          D.EmptyInputsOrOutputs | D.DuplicateGenesisAddress | D.ByronLayout |
+          D.ByronBlockUnexpected | D.BodyWitnessCount(_, _) | D.TransactionIndex(_, _) |
+          D.InvalidTransactionOrder(_, _) | D.RetiredCertificate(_) | D.LeiosCertificate(_) |
+          D.InvalidFlagSubmitted =>
+        None

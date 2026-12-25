@@ -769,6 +769,55 @@ lazy val tools = scarab("tools")
     }.taskValue
   )
 
+// Scarab's transaction rules for programs that run no node (docs/design/ledger-engine.md): a surface over
+// `ledger` that adds no rule. The only Scarab classes on its compile and runtime class paths are the class
+// directories of the modules under it and its own (`checkLedgerEngineClasspath`): not those of `network`,
+// `consensus`, `storage`, `node` or `tools`, and none in a jar, whatever its name or place. Its tests take `tools`
+// for the readers of the recorded fixtures. The compile class path is checked before the module compiles. The
+// runtime one holds the module's own classes, so it is checked after, before the tests compile.
+lazy val checkLedgerEngineClasspath =
+  taskKey[Unit]("Fail if a module of the node reaches the ledger engine's class path")
+
+lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
+  .dependsOn(
+    ledger % "compile->compile;test->test",
+    tools % "test->compile;test->test"
+  )
+  .settings(
+    name := "scarab-ledger-engine",
+    libraryDependencies += Libraries.cats,
+    Seq(Compile, Runtime).map(config =>
+      config / checkLedgerEngineClasspath := {
+        val allowed = Set(
+          (codec / Compile / classDirectory).value,
+          (crypto / Compile / classDirectory).value,
+          (protocol / Compile / classDirectory).value,
+          (uplc / Compile / classDirectory).value,
+          (plutus / Compile / classDirectory).value,
+          (ledger / Compile / classDirectory).value,
+          (Compile / classDirectory).value
+        )
+        def names(entry: File): Seq[String] =
+          if (entry.isDirectory) (entry ** "*.class").get.flatMap(IO.relativize(entry, _))
+          else if (entry.isFile) {
+            val jar = new java.util.jar.JarFile(entry)
+            try scala.collection.JavaConverters.enumerationAsScalaIterator(jar.entries).map(_.getName).toVector
+            finally jar.close()
+          } else Nil
+        // a class at its package's path, or at its path for one version of Java in a multi-release jar
+        def holdsScarab(entry: File): Boolean =
+          names(entry).exists(_.matches("(META-INF/versions/[0-9]+/)?xyz/kd5ujc/scarab/.+\\.class"))
+        val found = (config / dependencyClasspath).value
+          .map(_.data)
+          .filter(entry => !allowed.contains(entry) && holdsScarab(entry))
+        if (found.nonEmpty)
+          sys.error(s"ledger-engine: ${found.mkString(", ")} on the ${config.name} class path")
+      }
+    ),
+    Compile / compile := (Compile / compile).dependsOn(Compile / checkLedgerEngineClasspath).value,
+    Test / compile := (Test / compile).dependsOn(Runtime / checkLedgerEngineClasspath).value
+  )
+
 // Downstream evaluation-only cross-checks against `org.scalus:scalus-cardano-ledger_3` (Conway PV
 // 11 ledger rules, 1,465 Dugite LEDGER/NEWEPOCH transitions, and recorded Conway script contexts;
 // ADR 0027, amendment of 2026-12-14). Never shipped and never on `node`'s runtime classpath or
@@ -823,8 +872,12 @@ lazy val scalusLedgerEval = scarab("scalusLedgerEval", "scalus-ledger-eval")
 
 // The modules whose main sources the design rules' own warts check, and for each the warts its compiler refuses
 // and the count of its StringControlFlow allowlist options, which DisallowedWartsSuite compares with the lists.
+// `ledgerEngine` is named by its id: its tests depend on `tools`, whose settings read this scope.
 lazy val ruleWartModules: ScopeFilter = ScopeFilter(
-  inProjects(codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models)
+  inProjects(
+    codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models,
+    LocalProject("ledgerEngine")
+  )
 )
 lazy val ruleWartsInstalled: Def.Initialize[Task[Seq[String]]] = Def.task {
   def quoted(names: Seq[String]): String = names.map(name => "\"" + name + "\"").mkString("List(", ", ", ")")
@@ -871,6 +924,7 @@ lazy val root = project
     models,
     fuzz,
     tools,
+    ledgerEngine,
     scalusLedgerEval
   )
   .settings(
@@ -977,6 +1031,7 @@ val modules = Seq(
   "models",
   "fuzz",
   "tools",
+  "ledgerEngine",
   "scalusLedgerEval"
 )
 

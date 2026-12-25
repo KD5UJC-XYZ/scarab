@@ -10,6 +10,7 @@
     "plutus-scalus": "Optional Scalus Plutus VM backend behind --plutus-vm scalus (default scarab), downstream of plutus with uplc/plutus/ledger free of org.scalus (ADR 0027, ADR 0020)",
     "scalus-ledger-eval": "Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43)",
     "ledger": "Blocks, transactions, rules, native ledger state",
+    "ledger-engine": "The ledger's verdict on one transaction for programs that run no node: a surface over the rules of `ledger`",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
     "storage": "Stores, snapshots, migrations, Haskell formats, SCLS, Mithril",
     "models-gen": "CDDL parser and Scala generator (build time)",
@@ -1159,6 +1160,27 @@
       "docs": [
         "docs/adr/0007-era-indexed-state.md",
         "docs/adr/0009-ledger-mirror-step-2.md"
+      ]
+    },
+    {
+      "module": "ledger-engine",
+      "path": "ledger/engine",
+      "responsibility": "The ledger's verdict on one transaction, submitted or in a block, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal",
+      "entryPoints": [
+        "Session",
+        "LedgerEngine",
+        "TxVerdict"
+      ],
+      "suites": [
+        "LedgerEngineSuite",
+        "LedgerEngineDugiteSuite",
+        "LedgerEngineCorpusSuite",
+        "LedgerEngineReaderSuite",
+        "OutcomeMappingSuite",
+        "SessionSuite"
+      ],
+      "docs": [
+        "docs/design/ledger-engine.md"
       ]
     },
     {

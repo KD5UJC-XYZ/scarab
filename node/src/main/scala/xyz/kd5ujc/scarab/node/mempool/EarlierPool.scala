@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.node.mempool
 
 import cats.data.NonEmptyChain
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
-import xyz.kd5ujc.scarab.ledger.{Block, DecoderVersion, PosixClock, ProtocolParams, TxIn}
+import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.ledger.{Block, PosixClock, ProtocolParams, TxIn}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraPParams,
@@ -18,6 +18,8 @@ import xyz.kd5ujc.scarab.ledger.era.{
   ScriptVerdictUnavailable,
   ShelleyGovStateReadError,
   ShelleyGovStateRecord,
+  SubmittedEra,
+  SubmittedTx,
   Tx,
   TxLevel
 }
@@ -120,35 +122,16 @@ object EarlierRead:
   ): Either[EraTxError, EarlierRead[E]] =
     EarlierEras.decode(era, parts, layout).map(EarlierRead(era, parts, _))
 
-  /** A transaction of `era` read in wire field order from a submitted envelope node. */
-  def fromNode[E <: EraTag](
+  /** A transaction of `era` read from its own bytes as they were submitted ([[SubmittedTx.read]]).
+    */
+  def submitted[E <: EraTag](
       era: LedgerMempoolEra[E],
-      node: Node,
-      layout: StateLayout,
-      detached: Boolean
-  ): Either[(Option[Bytes], EraTxError), EarlierRead[E]] =
-    val version = DecoderVersion.of(EarlierEras.protocolEra(era))
-    era match
-      case LedgerMempoolEra.SShelley =>
-        ShelleyTx
-          .fromEnvelopeNode(node, layout, version, detached)
-          .map((parts, tx) => EarlierRead(era, parts, tx))
-      case LedgerMempoolEra.SAllegra =>
-        AllegraTx
-          .fromEnvelopeNode(node, layout, version, detached)
-          .map((parts, tx) => EarlierRead(era, parts, tx))
-      case LedgerMempoolEra.SMary =>
-        MaryTx
-          .fromEnvelopeNode(node, layout, version, detached)
-          .map((parts, tx) => EarlierRead(era, parts, tx))
-      case LedgerMempoolEra.SAlonzo =>
-        AlonzoTx
-          .fromEnvelopeNode(node, layout, version, detached)
-          .map((parts, tx) => EarlierRead(era, parts, tx))
-      case LedgerMempoolEra.SBabbage =>
-        BabbageTx
-          .fromEnvelopeNode(node, layout, version, detached)
-          .map((parts, tx) => EarlierRead(era, parts, tx))
+      raw: Bytes,
+      layout: StateLayout
+  ): Either[SubmittedTx.Unread, EarlierRead[E]] =
+    SubmittedTx
+      .read(SubmittedEra.Earlier(era), raw, layout)
+      .map((parts, tx) => EarlierRead(era, parts, tx))
 
   /** A transaction translated into `era` from the one before (`translateEra`), its parts those it
     * was read from, the flag as the translation set it.
@@ -253,12 +236,8 @@ object EarlierPoolEnv:
   */
 object EarlierEras:
   /** The era as the hard-fork combinator names it. */
-  def protocolEra[E <: EraTag](era: LedgerMempoolEra[E]): Era = era match
-    case LedgerMempoolEra.SShelley => Era.Shelley
-    case LedgerMempoolEra.SAllegra => Era.Allegra
-    case LedgerMempoolEra.SMary    => Era.Mary
-    case LedgerMempoolEra.SAlonzo  => Era.Alonzo
-    case LedgerMempoolEra.SBabbage => Era.Babbage
+  def protocolEra[E <: EraTag](era: LedgerMempoolEra[E]): Era =
+    SubmittedEra.Earlier(era).protocolEra
 
   def eraTx[E <: EraTag](era: LedgerMempoolEra[E]): EraTxOf[E] = era match
     case LedgerMempoolEra.SShelley => EraTxOf.shelley
