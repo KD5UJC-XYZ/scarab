@@ -315,10 +315,14 @@ object PoolRelays:
         DnsText.Chunked
       case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_1 | StateLayout.Node11_2 =>
         DnsText.Definite
+    val addresses = layout match
+      case StateLayout.Node12 => ByteStrings.Definite
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+        ByteStrings.of(version)
     sequence(
       relays,
       Reading(
-        ByteStrings.ofState(version, layout),
+        addresses,
         dnsText,
         if version.atLeast(9) then MaxDnsNameBytes else 64
       )

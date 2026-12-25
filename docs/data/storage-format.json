@@ -9,7 +9,7 @@
   "decided_at": "2026-12-25T20:35:00Z",
   "decision": "The owner approved the storage format change adding the state layout StateLayout.Node12 for --reference-build 12.0 together with the build value, which stays refused at start until its rules are in: the state file under version 3 and the packed form of multi-asset values, no migration, and the files of the 11.1, 11.2 and Leios builds keeping their format; on the condition asked, that before the change merges the layout is checked against a file a running cardano-node 12.0.0 wrote. The times are recorded to the minute; the question was repeated at 20:35 UTC.",
   "question": "Do you approve this storage format change: a state layout of its own for `12.0`, added with the `12.0` build value, which stays refused at start until its rules are in? The `state` file starts with version 3 instead of 2, and multi-asset values are saved in 12.0's more compact form; the files of the 11.1, 11.2 and Leios builds keep their format; there is no migration, a `12.0` node starting from its own sync or from a snapshot a 12.0 node made. The alternative is to reuse the Leios layout, which would let a `12.0` node load a Leios snapshot.",
-  "surface_sha256": "441100d89f6b6a0d8a613cbdeff99f17054da8c71506c02484ff96ab29e7cb0a"
+  "surface_sha256": "86a3d243de28035c4fc56ee59d6d33092e217d727b8155a5e237bde323b739e4"
  },
  "surface": {
   "fixtures": {
@@ -145,9 +145,9 @@
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayIp.fromOctets": "e57d3eeb4bbc786609d3aee533572ab01b7515a342adf1a1328baa4a5ef8e737",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayPort": "050121597e080a4e8e5e55b0ced6e52cfa88d7d8f8a390a21d228c184615cf50",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object Ipv6": "7a93d1fe6bc62cc613437a5bd7b3582e917145debecc062f4f0b8de447c54bfa",
-   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "0e3e4b8ad96a6d121d95c54a3fd41da0c121c7ec4686aabfd9591e56b263c885",
+   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "039df331aea76633e8afee1905a009479884c3add46936c1deb8c0b5567d7744",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadata": "7f0627ea5bf3aee19e6c1d2466d23f7c4d6d0cf9aef3aef171fb7c88af985bf0",
-   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadataAt": "85a9ab5acf147738c9e75813544e99348eb9a58a8876633a0426fcd3df51f3a6",
+   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadataAt": "163d3e29e53ee1d86471d72789a8d936f803d114148f66a5cf732bc0a0cf1df0",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.urlAt": "bef0e0e0bf7fac853f01f52689b4a04a8197fcf6108d2e0947bcd8f389af4211",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Convert.scala#Convert.accountAddress": "7ff99106981c93bc8d197c59810878ddc8e230e91987fb1763fd4cc979f32e0d",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Convert.scala#Convert.back": "e93efe2e3c7afbdf2579e0e3da2d91dbfa6c24aedfb2c8e87257835990b03bcc",

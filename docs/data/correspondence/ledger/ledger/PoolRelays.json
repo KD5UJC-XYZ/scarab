@@ -41,7 +41,7 @@
  "entries": {
   "def ledger.PoolRelays.fromState": {
    "class": "Mirror",
-   "digest": "36ce8bbd03a2de17",
+   "digest": "caa8afaeab4c0f59",
    "evidence": [
     "FuturePoolParamsCodecSuite"
    ],
