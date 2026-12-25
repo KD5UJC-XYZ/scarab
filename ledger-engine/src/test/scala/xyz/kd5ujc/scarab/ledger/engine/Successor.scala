@@ -69,7 +69,7 @@ object Successor:
     ).collect { case (part, false) => part }
 
   /** `after` with one thing wrong in each, and the part it is wrong in: [[differences]] must name
-    * that part and no other.
+    * that part and no other. The outputs lose one, with the totals as they were.
     */
   def corrupted(after: NewEpochState[Conway]): Vector[(Part, NewEpochState[Conway])] =
     val ls = after.es.ls
@@ -78,7 +78,6 @@ object Successor:
       holding(after, ls.copy(utxo = ls.utxo.copy(utxo = UtxoTables(f(utxo)))))
     val account = after.es.chainAccount
     Vector(
-      // an output gone, with the totals as they were
       Part.Outputs -> outputs(u => u.copy(diff = u.diff -- u.toMap.keySet.take(1))),
       Part.TotalCoin -> outputs(u => u.copy(coin = u.coin + 1)),
       Part.Count -> outputs(u => u.copy(count = u.count + 1)),
