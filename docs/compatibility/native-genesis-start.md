@@ -220,11 +220,9 @@ boundary, the `Double` case `21 / 0.7`, the `3 * k` wrap, the order of several f
 
 Not the reference's and kept: `EpochGeometry.checked` refuses a slot length or epoch length that is
 not positive (an approved deviation, recorded in #474); `ShelleyGenesisFields.genesis` refuses a `slotsPerKESPeriod` of
-0 (`SlotsPerKesPeriodZero`), where the reference starts and fails on the first header it judges (an approved deviation,
-recorded in #1480); slot lengths are whole
-milliseconds (`FractionalSlotMilliseconds`) that a `Long` holds (`SlotMillisecondsOutOfRange`), not `Micro`; `networkMagic`, `epochLength`,
-`slotsPerKESPeriod`, `maxKESEvolutions` and `maxLovelaceSupply` are not read with their `Word32` or
-`Word64` instances; `NodeSetup` refuses a Byron security parameter above 2^31 - 1
+0 (`SlotsPerKesPeriodZero`), where the reference starts and fails when a header or its forger first needs a KES period (an approved
+deviation, recorded in #1480); slot lengths are whole
+milliseconds (`FractionalSlotMilliseconds`) that a `Long` holds (`SlotMillisecondsOutOfRange`), not `Micro`; `NodeSetup` refuses a Byron security parameter above 2^31 - 1
 (`SecurityParamBeyondStorage`), because the chain store and the volatile chain count blocks in an
 `Int`: an approved deviation, recorded in #474.
 

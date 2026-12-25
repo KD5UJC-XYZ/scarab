@@ -66,7 +66,7 @@ enum ConfigProblem:
   case NonPositive(context: String, value: BigDecimal)
 
   /** The Shelley genesis's `slotsPerKESPeriod` is 0, which the reference reads: it starts, and
-    * fails on the first header it judges (an approved deviation, #1480).
+    * fails when a header or its forger first needs a KES period (an approved deviation, #1480).
     */
   case SlotsPerKesPeriodZero
   case Negative(context: String, value: BigDecimal)
