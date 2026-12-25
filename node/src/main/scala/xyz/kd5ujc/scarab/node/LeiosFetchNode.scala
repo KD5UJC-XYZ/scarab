@@ -166,8 +166,8 @@ final class LeiosFetchNode[F[_]] private (
           given LeiosNotify.AnnouncementReader = context.reader
           // enough replies read ahead to keep the node's signature checks busy
           val settings = LeiosNotifyPipelined.Settings(lookahead = 2 * context.votes.checksAtOnce)
+          // the peer's state is held while replies are handled, not while the channel then drains
           LeiosInitiator.Client(
-            // the state is held while the replies are handled, not while the channel then drains
             channel =>
               notifyClients.client.use { state =>
                 val handling = notifyHandling(peer, context, state)
