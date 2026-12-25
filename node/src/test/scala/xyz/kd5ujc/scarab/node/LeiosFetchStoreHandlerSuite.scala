@@ -60,6 +60,16 @@ class LeiosFetchStoreHandlerSuite extends FailsOnUncaught:
         )
       )
 
+  test("the sample asks within the bound and beyond it, for offsets held and not") {
+    val asked = cases.map((txs, bitmaps) => (txs, offsetsOf(bitmaps)))
+    val bytes =
+      asked.map((txs, offsets) => offsets.toVector.flatMap(txs.get).map(_.size.toLong).sum)
+    assert(bytes.exists(_ <= bound), s"none within the bound: $bytes")
+    assert(bytes.exists(_ > bound), s"none beyond the bound: $bytes")
+    assert(asked.exists((txs, o) => o.nonEmpty && o.subsetOf(txs.keySet)), "none held whole")
+    assert(asked.exists((txs, o) => !o.subsetOf(txs.keySet)), "none names an offset not held")
+  }
+
   test("a request within the bound is answered as one read of every offset answered it") {
     cases.traverse_ { (txs, bitmaps) =>
       val asked = offsetsOf(bitmaps)
@@ -149,16 +159,31 @@ object LeiosFetchStoreHandlerSuite:
         n,
         Gen.frequency(3 -> Gen.choose(50, 2000), 1 -> Gen.choose(8000, 16384))
       )
-      gaps <- Gen.listOfN(n, Gen.frequency(19 -> true, 1 -> false))
+      // half the closures are held whole and asked for within them
+      whole <- Gen.oneOf(true, false)
+      gaps <-
+        if whole then Gen.const(List.fill(n)(true))
+        else Gen.listOfN(n, Gen.frequency(19 -> true, 1 -> false))
       windows <- Gen.listOf(
-        Gen.zip(Gen.choose(0, (n + 70) / 64), Gen.frequency(1 -> Gen.const(-1L), 3 -> Gen.long))
+        Gen.zip(
+          Gen.choose(0, if whole then (n - 1) / 64 else (n + 70) / 64),
+          Gen.frequency(1 -> Gen.const(-1L), 3 -> Gen.long)
+        )
       )
     yield (
       SortedMap.from(
         sizes.zip(gaps).zipWithIndex.collect { case ((size, true), i) => i -> tx(i, size) }
       ),
-      TxBitmaps(windows.toVector.map((w, m) => (word16(w), Word64.fromUnsigned(m))))
+      TxBitmaps(
+        windows.toVector.map((w, m) =>
+          (word16(w), Word64.fromUnsigned(if whole then m & within(n - 64 * w) else m))
+        )
+      )
     )
+
+  /** The bits of a window's first `k` offsets. */
+  private def within(k: Int): Long =
+    (0 until math.min(k, 64)).foldLeft(0L)((m, i) => m | (1L << (63 - i)))
 
   val cases: List[(SortedMap[Int, Bytes], TxBitmaps)] =
     (0L until 60L).toList.flatMap(seed => caseGen.apply(Gen.Parameters.default, Seed(seed)))
