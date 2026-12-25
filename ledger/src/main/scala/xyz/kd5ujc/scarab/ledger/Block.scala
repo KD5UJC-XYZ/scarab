@@ -740,28 +740,28 @@ object Block:
         .flatMap(_ => segregated(items, era, version))
         .map(body => Shelley(era, header, body.transactions, body.size, body.hash, body.segments))
 
-  /** A block of Shelley, Allegra or Mary read as [[decodeShelley]] reads it, up to its header: the
-    * whole block parsed as CBOR and the envelope, with the same refusals; then the block's list, of
-    * any length, and its header (the header refused where the list holds none, as a segment is,
-    * [[Segments]]), its body's segments not read and the list's length not checked. A block of a
-    * later era is read up to its header as the block decoder reads it, and given by its era (the
-    * `Left`), a Dijkstra block whole. The checks of [[segregated]] (the counts of bodies and
-    * witness sets, the auxiliary data's indices) and of the list's length are left to the reader of
-    * the segments.
+  /** A block of Shelley, Allegra or Mary read as [[decodeShelley]] reads it for `build`, up to its
+    * header: the whole block parsed as CBOR and the envelope, with the same refusals; then the
+    * block's list, of any length, and its header (the header refused where the list holds none, as
+    * a segment is, [[Segments]]), its body's segments not read and the list's length not checked. A
+    * block of a later era is read up to its header as the block decoder reads it, and given by its
+    * era (the `Left`), a Dijkstra block whole. The checks of [[segregated]] (the counts of bodies
+    * and witness sets, the auxiliary data's indices) and of the list's length are left to the
+    * reader of the segments.
     */
-  private[ledger] def decodeSegments(raw: Bytes): Either[ChainError, Either[Era, Segments]] =
-    decodeWith(raw, DetachedRecords.Shapes.block)(root =>
-      envelope(root, None, None).flatMap {
+  private[ledger] def decodeSegments(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[ChainError, Either[Era, Segments]] =
+    decodeWith(raw, DetachedRecords.Shapes.blockAt(DecoderVersion.of, build))(root =>
+      envelope(root, None, Some(build)).flatMap {
         case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
           segmentsOf(era, n).map(Right(_))
         // a block of an era with invalid transactions, read up to its header as the block
         // decoder reads it
         case Enveloped.Shelley(era, n) =>
-          shelley(era, DecoderVersion.of(era), n, Header.defaultBuildFor(era)).map(_ => Left(era))
-        case Enveloped.Dijkstra =>
-          LeiosBlock
-            .read(root, Header.defaultBuildFor(Era.Dijkstra))
-            .map(_ => Left(Era.Dijkstra))
+          shelley(era, DecoderVersion.of(era), n, build).map(_ => Left(era))
+        case Enveloped.Dijkstra => LeiosBlock.read(root, build).map(_ => Left(Era.Dijkstra))
         // no epoch slots are given, so the envelope refuses a Byron block before this
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
       }
