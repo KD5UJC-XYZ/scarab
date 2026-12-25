@@ -285,7 +285,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val led = ((tip.slot + 1) to (tip.slot + 400)).map(s => LentKeys.check(s, inputs, vrf).isRight)
     val count = led.count(identity)
     // Deterministic elections for the injected test key on the W49 snapshot's nonce.
-    val share = Rational(inputs.stake, inputs.total)
+    val share = inputs.stake.share
     assert(share > Rational(3, 10) && share < Rational(35, 100), share)
     assertEquals(count, 12)
     assertEquals(forged.slot, tip.slot + 1 + led.indexWhere(identity))
@@ -362,7 +362,10 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val shares = nes.pd.distribution.iterator.map((id, p) => id.bytes -> p.stake).toMap
     assertEquals(forger.stake.keySet, shares.keySet)
     assert(shares.size > 100, shares.size)
-    forger.stake.foreach((id, stake) => assertEquals(Rational(stake, forger.total), shares(id)))
+    forger.stake.foreach { (id, stake) =>
+      assertEquals(stake.share, shares(id))
+      assertEquals(Rational(stake.amount, forger.total), stake.share)
+    }
   }
 
   test("a minimal Dijkstra block forged on the testnet's state passes the header rules of a peer") {

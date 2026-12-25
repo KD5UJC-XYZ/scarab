@@ -113,7 +113,7 @@ class LeadershipSuite extends ScalaCheckSuite:
     val counted = (0 until 1000).map { s =>
       val slot = BigInt(s)
       val counting = Counting(fixedKey)
-      val result = Leadership.decide(slot, epochNonce, counting, 1, 1, twentieth)
+      val result = Leadership.decide(slot, epochNonce, counting, fraction(1, 1), twentieth)
       result match
         case Right(_) => assertEquals(counting.proofs, 1, s"proofs built in won slot $slot")
         case Left(ForgeError.NotLeader(_)) =>
@@ -137,11 +137,11 @@ class LeadershipSuite extends ScalaCheckSuite:
       def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] = Left(boom)
     val every = fraction(1, 1)
     assertEquals(
-      Leadership.decide(1, epochNonce, noOutput, 1, 1, every),
+      Leadership.decide(1, epochNonce, noOutput, fraction(1, 1), every),
       Left(ForgeError.VrfProof(boom))
     )
     assertEquals(
-      Leadership.decide(1, epochNonce, noProof, 1, 1, every),
+      Leadership.decide(1, epochNonce, noProof, fraction(1, 1), every),
       Left(ForgeError.VrfProof(boom))
     )
   }

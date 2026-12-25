@@ -207,7 +207,7 @@ object Praos:
               (),
               PraosError.VrfKeyMismatch(pool, vrfHash, Set(registeredVrf))
             )
-          yield Some(stake -> pools.total)
+          yield Some(stake.share)
         case StakeView.Unknown(registry) =>
           for
             keys <- registry.get(pool).toRight(PraosError.UnregisteredPool(pool))
@@ -221,7 +221,7 @@ object Praos:
         header,
         epochNonce,
         config,
-        registered.map { (stake, total) => Leader.Fraction.checked(stake, total) }
+        registered.map(share => Right(Leader.Fraction.storedStake(share)))
       )
     yield result
 

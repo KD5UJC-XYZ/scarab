@@ -264,30 +264,26 @@ class TPraosSuite extends FunSuite:
     val h = headers.head
     val issuer = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
-    val pools = PoolDistribution.empty.copy(Map(issuer -> BigInt(1)), Map(issuer -> vrf))
+    val pools = PoolDistribution.empty.copy(
+      Map(issuer -> PoolDistribution.Stake(Rational(1), 1)),
+      Map(issuer -> vrf)
+    )
     val staked = view.copy(d = Rational.zero, pools = pools)
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(
       TPraos.update(initialTPraos, h, staked, config.copy(activeSlotsCoeff = active)),
       Left(TPraosError.LeaderThreshold(Leader.Error.NonPositiveActiveSlotsCoefficient(0, 1)))
     )
-    val invalid = staked.copy(pools = pools.copy(stake = Map(issuer -> BigInt(-1))))
-    assertEquals(
-      TPraos.update(initialTPraos, h, invalid, config),
-      Left(TPraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, 1)))
-    )
   }
 
-  test("with no active stake a pool's share is 0 of 1 lovelace, which leads where f is 1") {
-    // `sumAllActiveStake` gives one lovelace when there is none (`State/Stake.hs:156-159`,
-    // cardano-ledger f649f975), and `checkLeaderNatValue` takes any share when f is 1
+  test("a pool with a share of 0 leads where f is 1, and only there") {
+    // the share of every pool where no stake is active; `checkLeaderNatValue` takes any when f is 1
     val h = headers.head
     val issuer = Blake2b.hash224.hash(h.issuerVkey)
     val pools = PoolDistribution.empty.copy(
-      Map(issuer -> BigInt(0)),
+      Map(issuer -> PoolDistribution.Stake.none),
       Map(issuer -> Blake2b.hash256.hash(h.vrfVkey))
     )
-    assertEquals(pools.total, BigInt(1))
     val unstaked = view.copy(d = Rational.zero, pools = pools)
     val always = Leader.Fraction.checked(1, 1).fold(e => fail(e.message), identity)
     assert(

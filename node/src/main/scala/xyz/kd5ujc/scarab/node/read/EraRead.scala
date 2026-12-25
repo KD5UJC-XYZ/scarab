@@ -109,11 +109,13 @@ object EraRead:
     case Credential.ScriptHashObj(h) => flat.Credential.Script(h.bytes)
 
   /** The pool distribution of the leader check from a snapshot's pool distribution
-    * (`calculatePoolDistr`): each pool's stake and VRF key hash, and its total.
+    * (`calculatePoolDistr`): each pool's share, stake and VRF key hash, and its total.
     */
   def leaderPools(pd: PoolDistr): flat.PoolDistribution =
     flat.PoolDistribution(
-      pd.distribution.iterator.map((id, p) => id.bytes -> p.totalPoolStake.toBigInt).toMap,
+      pd.distribution.iterator
+        .map((id, p) => id.bytes -> flat.PoolDistribution.Stake(p.stake, p.totalPoolStake.toBigInt))
+        .toMap,
       pd.distribution.iterator.map((id, p) => id.bytes -> p.vrf.bytes).toMap,
       pd.totalActiveStake
     )

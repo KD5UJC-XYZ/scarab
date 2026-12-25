@@ -6,10 +6,13 @@
  "glue": [
   {
    "definitions": [
+    "class ledger.PoolDistribution.Stake",
     "object ledger.PoolDistribution",
+    "object ledger.PoolDistribution.Stake",
+    "val ledger.PoolDistribution.Stake.none",
     "val ledger.PoolDistribution.empty"
    ],
-   "reason": "the leader check's own reading of `PoolDistr`, whose mirror is `ledger.state.PoolDistr`: the companion and its value without a pool"
+   "reason": "the leader check's own reading of `PoolDistr`, whose mirror is `ledger.state.PoolDistr`: the companion, its value without a pool and one pool's part"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolDistribution.scala"

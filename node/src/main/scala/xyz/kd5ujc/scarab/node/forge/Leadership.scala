@@ -88,7 +88,10 @@ object Leadership:
       totalStake: BigInt,
       activeSlotsCoeff: Leader.Fraction
   ): Either[ForgeError, VrfCert] =
-    decide(slot, epochNonce, Evaluator.of(key), stake, totalStake, activeSlotsCoeff)
+    (if stake <= 0 then Leader.Fraction.checked(0, 1)
+     else Leader.Fraction.checked(stake, totalStake))
+      .leftMap(ForgeError.LeaderThreshold(_))
+      .flatMap(decide(slot, epochNonce, Evaluator.of(key), _, activeSlotsCoeff))
 
   /** [[check]] of `slot` with the inputs of its epoch and the evaluations of the key they name. */
   private[forge] def check(
@@ -98,7 +101,7 @@ object Leadership:
   ): Either[ForgeError, VrfCert] =
     inputs.election match
       case EpochInputs.Election.Praos =>
-        decide(slot, inputs.nonce, key, inputs.stake, inputs.total, inputs.activeSlotsCoeff)
+        decide(slot, inputs.nonce, key, share(inputs), inputs.activeSlotsCoeff)
       case EpochInputs.Election.Transitional(issuer, overlay) =>
         val alpha = TPraos.seed(TPraos.SeedL, slot, inputs.nonce)
         overlay.at(inputs.first, slot) match
@@ -111,15 +114,15 @@ object Leadership:
             for
               output <- key.output(alpha).leftMap(ForgeError.VrfProof(_))
               value <- Leader.rawLeaderValue(output).leftMap(ForgeError.LeaderThreshold(_))
-              fraction <- (if inputs.stake <= 0 then Leader.Fraction.checked(0, 1)
-                           else Leader.Fraction.checked(inputs.stake, inputs.total))
-                .leftMap(ForgeError.LeaderThreshold(_))
               decision <- Leader
-                .check(value, fraction, inputs.activeSlotsCoeff, Leader.Range512)
+                .check(value, share(inputs), inputs.activeSlotsCoeff, Leader.Range512)
                 .leftMap(ForgeError.LeaderThreshold(_))
               _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
               proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
             yield VrfCert(proved.output, proved.proof)
+
+  private def share(inputs: EpochInputs): Leader.Fraction =
+    Leader.Fraction.storedStake(inputs.stake.share)
 
   private[forge] def proof(key: Evaluator, alpha: Bytes): Either[ForgeError, VrfCert] =
     key
@@ -134,8 +137,7 @@ object Leadership:
       slot: BigInt,
       epochNonce: Nonce,
       key: Evaluator,
-      stake: BigInt,
-      totalStake: BigInt,
+      share: Leader.Fraction,
       activeSlotsCoeff: Leader.Fraction
   ): Either[ForgeError, VrfCert] =
     for
@@ -147,11 +149,8 @@ object Leadership:
       alpha <- Vrf.alpha(input).leftMap(ForgeError.VrfInput(_))
       output <- key.output(alpha).leftMap(ForgeError.VrfProof(_))
       value <- Leader.leaderValue(output).leftMap(ForgeError.LeaderThreshold(_))
-      fraction <- (if stake <= 0 then Leader.Fraction.checked(0, 1)
-                   else Leader.Fraction.checked(stake, totalStake))
-        .leftMap(ForgeError.LeaderThreshold(_))
       decision <- Leader
-        .check(value, fraction, activeSlotsCoeff)
+        .check(value, share, activeSlotsCoeff)
         .leftMap(ForgeError.LeaderThreshold(_))
       _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
       proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))

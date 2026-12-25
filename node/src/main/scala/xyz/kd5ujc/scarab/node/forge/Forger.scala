@@ -1947,7 +1947,7 @@ final class Forger[F[_]: Async, S](
             block.body.size,
             period,
             block.relativeKesPeriod,
-            inputs.stake,
+            inputs.stake.amount,
             inputs.total,
             block.counter
           )
@@ -2600,8 +2600,8 @@ object Forger:
   def expected(inputs: EpochInputs): Double =
     val f = inputs.activeSlots.numerator.toDouble / inputs.activeSlots.denominator.toDouble
     val sigma =
-      if inputs.total <= 0 then 0.0
-      else (BigDecimal(inputs.stake) / BigDecimal(inputs.total)).toDouble
+      val share = inputs.stake.share
+      (BigDecimal(share.numerator) / BigDecimal(share.denominator)).toDouble
     val (stakeSlots, overlayLed) = inputs.election match
       case EpochInputs.Election.Praos => (inputs.end - inputs.first, BigInt(0))
       case EpochInputs.Election.Transitional(issuer, overlay) =>
@@ -3556,7 +3556,7 @@ object Forger:
       geometry,
       epoch,
       view.protocol.epochNonce,
-      view.pools.stake.getOrElse(poolId, BigInt(0)),
+      view.pools.stake.getOrElse(poolId, PoolDistribution.Stake.none),
       view.pools.total,
       activeSlotsCoeff,
       vrf,
