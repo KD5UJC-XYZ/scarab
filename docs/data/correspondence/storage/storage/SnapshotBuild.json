@@ -3,7 +3,6 @@
   {
    "definitions": [
     "def storage.SnapshotBuild.admit",
-    "def storage.SnapshotBuild.changed",
     "def storage.SnapshotBuild.reads",
     "def storage.SnapshotBuild.recorded",
     "object storage.SnapshotBuild",

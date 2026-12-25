@@ -20,9 +20,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
   * An approved Deviation (#1969). The reference has no flag that selects a layout: a `cardano-node`
   * binary reads only its own encoding, and when a temporary snapshot does not decode it deletes it,
   * tries the next older one and, with none left, replays from genesis (ouroboros-consensus 82ecba32
-  * `Storage/LedgerDB/API.hs:599-646`), as the restore did with a snapshot of another build before.
+  * `Storage/LedgerDB/API.hs:599-646`), as the restore's own fallback still does
+  * ([[LedgerSnapshots.Fallback]]) for an opener that names no build, which only tests are (#1969).
   * A snapshot whose checksum fails is corrupt and not judged here: the restore's fallback deletes
-  * it as before ([[LedgerSnapshots.Fallback]]).
+  * it as before.
   */
 object SnapshotBuild:
   /** The bytes that name a V10 file's build: the magic, the length and a name of up to 255 bytes.
@@ -63,16 +64,6 @@ object SnapshotBuild:
   def reads(configured: ReferenceBuild, recorded: RecordedBuild): Boolean = recorded match
     case RecordedBuild.Known(build) => ReferenceLayout.of(configured).reads(build)
     case RecordedBuild.Unknown(_)   => false
-
-  /** The refusal of the start for a restore's refusal of a snapshot for its build: the error the
-    * restore stops with when the preflight had no build to compare, or the files changed since.
-    */
-  def changed(error: StorageError, where: String): Option[StorageError] = error match
-    case StorageError.ReferenceBuildMismatch(_, recorded, configured) =>
-      Some(StorageError.ReferenceBuildChanged(where, RecordedBuild.Known(recorded), configured))
-    case StorageError.UnknownReferenceBuild(_, recorded, configured) =>
-      Some(StorageError.ReferenceBuildChanged(where, RecordedBuild.Unknown(recorded), configured))
-    case _ => None
 
   /** Refuse the start when a snapshot in `dir` holds the layout of another build than `configured`
     * and its checksum holds, naming the newest such file. Reads the header of each file, and the
