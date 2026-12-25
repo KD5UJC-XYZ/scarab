@@ -7,7 +7,7 @@ import cats.effect.IO
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
@@ -837,3 +837,43 @@ class BudgetRepliesSuite extends FailsOnUncaught:
         assertEquals(states, fixture.txs.map(_ => Some(TxState.Validated(version(12)))))
     )
   )
+
+  test(
+    "of the peers that sent one body, only the answer settled first divides its misses in jobs"
+  ) {
+    TestControl.executeEmbed(
+      for
+        walks <- IO(new java.util.concurrent.atomic.AtomicInteger(0))
+        held <- hold
+        store <- MemoryLeiosWriter.create(
+          landing = _ => held.pass,
+          confirming = BudgetRepliesSuite.Walked(_, () => walks.incrementAndGet(): Unit)
+        )
+        ctx <- context(store, point)
+        clients <- Vector(peer, otherPeer, 2, 3).traverse(ctx.receive(_, fixture).start)
+        _ <- held.awaitHeld(clients.size)
+        _ <- held.release
+        _ <- clients.traverse_(_.joinWithNever)
+        notes <- ctx.notes
+        walked <- IO(walks.get)
+      yield
+        assertEquals(notes, Vector(Note.Body(point)))
+        assertEquals(walked, 1)
+    )
+  }
+
+object BudgetRepliesSuite:
+  /** The offsets `held`, telling `walk` of each walk over them, which taking them from a body's
+    * references makes.
+    */
+  private final class Walked(held: SortedSet[Int], walk: () => Unit) extends SortedSet[Int]:
+    def iterator: Iterator[Int] =
+      walk()
+      held.iterator
+    def ordering: Ordering[Int] = held.ordering
+    def contains(offset: Int): Boolean = held.contains(offset)
+    def iteratorFrom(start: Int): Iterator[Int] = held.iteratorFrom(start)
+    def incl(offset: Int): SortedSet[Int] = held.incl(offset)
+    def excl(offset: Int): SortedSet[Int] = held.excl(offset)
+    def rangeImpl(from: Option[Int], until: Option[Int]): SortedSet[Int] =
+      held.rangeImpl(from, until)

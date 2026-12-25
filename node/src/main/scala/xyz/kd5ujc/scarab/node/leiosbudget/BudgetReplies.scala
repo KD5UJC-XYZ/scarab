@@ -191,7 +191,6 @@ final class BudgetReplies[F[_], P](
   ): F[Unit] =
     val refs = Replies.references(eb)
     val size = BytesSize.wrap(eb.encodedSize)
-    val jobs = LeiosJobPool.of(limits.maxJob, limits.maxJobTxCount, refs -- held)
     def arrived(as: BytesSize => ArrivalBytes): FetchEvent[P] =
       FetchEvent.BlockArrived(peer, point, as(size))
     for
@@ -206,6 +205,8 @@ final class BudgetReplies[F[_], P](
           case None                                           => dropped(ArrivalBytes.evicted)
           case Some(EbState(_, EbFetchState.BodyAcquired(_))) => dropped(ArrivalBytes.extra)
           case Some(EbState(onset, EbFetchState.NoBody))      =>
+            // only here: an answer that settles nothing does not pay for the division
+            val jobs = LeiosJobPool.of(limits.maxJob, limits.maxJobTxCount, refs -- held)
             val body = LeiosAcquisition.Eb(
               point,
               size,
