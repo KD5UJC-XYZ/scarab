@@ -10,7 +10,7 @@ import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{Bound, EraLedgerState}
-import xyz.kd5ujc.scarab.ledger.{TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.{StoredProposals, TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
@@ -136,6 +136,24 @@ class Node12LayoutSuite extends ScalaCheckSuite:
         assertEquals(size, BigInt(900))
         assertEquals(committee.seats.flatMap(_.verificationKey).size, 2)
       case other => fail(s"not the 12.0 layout: $other")
+  }
+
+  test("conway-239 (12.0.0): two pools' future parameters and an action are pending") {
+    decoded("conway-239").ledger.state match
+      case LedgerFileEra.Mirrored(EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s)) =>
+        val future = s.nes.es.ls.cert.pState.future
+        assertEquals(
+          future.values.map(_.blsKey).toVector,
+          Vector.fill(2)(PoolParamsBlsKey.Node12(None))
+        )
+        assertEquals(
+          StoredProposals
+            .stored(ConwayNewEpochState.ls.andThen(ConwayLedgerState.proposals).get(s.nes))
+            .actions
+            .size,
+          1
+        )
+      case other => fail(s"not a Conway state: $other")
   }
 
   test("the captures at slots 43 and 341 (12.0.0) hold a reward update in progress") {
