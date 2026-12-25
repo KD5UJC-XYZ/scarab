@@ -180,7 +180,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.fromSubmission": {
    "class": "Mirror",
-   "digest": "bd9e7dafedb145d8",
+   "digest": "e0e780cf94d0f484",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite"

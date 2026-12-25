@@ -1,0 +1,58 @@
+{
+ "entries": {
+  "def ledger.era.dijkstra.TransactionCount#guard": {
+   "class": "Mirror",
+   "digest": "67c6442b3b2efca1",
+   "evidence": [
+    "LeiosBlockSuite",
+    "DijkstraClosureSuite"
+   ],
+   "note": "in 12.0 alone; the refusal typed with the count and the limit its text names",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs",
+     "lines": [
+      221,
+      230
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "guardMaxTxsPerBlock"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.TransactionCount.MaxTxsPerBlock": {
+   "class": "Mirror",
+   "digest": "4bdd9430f416023d",
+   "evidence": [
+    "LeiosBlockSuite"
+   ],
+   "note": "65,535",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs",
+     "lines": [
+      216,
+      219
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "maxTxsPerBlock"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.dijkstra.TransactionCount.of",
+    "enum ledger.era.dijkstra.TransactionCount",
+    "object ledger.era.dijkstra.TransactionCount"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/TransactionCount.scala"
+}

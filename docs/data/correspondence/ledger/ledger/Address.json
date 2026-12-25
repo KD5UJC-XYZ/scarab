@@ -207,6 +207,27 @@
     }
    ]
   },
+  "def ledger.Value.bounded": {
+   "class": "Mirror",
+   "digest": "5c4c547df1359a2b",
+   "evidence": [
+    "MultiAssetDecodeSuite"
+   ],
+   "note": "isMultiAssetSmallEnough's check of a decoded map, where the build and the decoder version make it; the refusal typed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      397,
+      409
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "decodeMultiAssetInternal"
+    }
+   ]
+  },
   "def ledger.Value.compactable": {
    "class": "Mirror",
    "digest": "1e63c1feeaee4045",
@@ -259,5 +280,22 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.Value.CompactBound.from12",
+    "def ledger.Value.CompactBound.of",
+    "enum ledger.Value.CompactBound",
+    "object ledger.Value.CompactBound"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
+  },
+  {
+   "definitions": [
+    "def ledger.Value.distinct"
+   ],
+   "reason": "the reader's choice of a map that keeps its cost where the compact form's bound does not limit it: the reference's maps are sorted at every size"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Address.scala"
 }

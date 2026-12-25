@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.era.rules.DijkstraMempoolRun.annotate": {
    "class": "Mirror",
-   "digest": "16cbd7a22e7ae94f",
+   "digest": "bd55822f952189e9",
    "evidence": [
     "DijkstraMempoolSuite"
    ],

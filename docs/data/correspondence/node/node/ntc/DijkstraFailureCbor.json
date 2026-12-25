@@ -2,7 +2,7 @@
  "entries": {
   "def node.ntc.DijkstraFailureCbor.applyTxError": {
    "class": "Mirror",
-   "digest": "8aee5a0c6a57fb86",
+   "digest": "8f2c2f3108082f63",
    "evidence": [
     "DijkstraRejectionSuite",
     "DijkstraMempoolSuite"
@@ -97,7 +97,7 @@
   },
   "def node.ntc.DijkstraFailureCbor.ledger": {
    "class": "Mirror",
-   "digest": "e0a196fa1f78fbce",
+   "digest": "286fec92ff04743b",
    "evidence": [
     "DijkstraRulesOracleSuite"
    ],
@@ -118,7 +118,7 @@
   },
   "def node.ntc.DijkstraFailureCbor.mempool": {
    "class": "Mirror",
-   "digest": "305faa4ce689c2f3",
+   "digest": "af051aa1ed5e5d2a",
    "evidence": [
     "DijkstraRejectionSuite"
    ],
@@ -275,7 +275,7 @@
   },
   "def node.ntc.DijkstraFailureCbor.utxo": {
    "class": "Mirror",
-   "digest": "fba8becbd672a961",
+   "digest": "9e4aaa19ccb24afd",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraRejectionSuite"
@@ -297,12 +297,12 @@
   },
   "def node.ntc.DijkstraFailureCbor.utxos": {
    "class": "Mirror",
-   "digest": "50bdf8a5c57461bb",
+   "digest": "41561e8848c08e8e",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraRejectionSuite"
    ],
-   "note": "UTXOS is Conway's: the tag mismatch by Conway's encoder and CollectErrors at Dijkstra's version 12 (CollectError, DijkstraContextError, ConwayContextError, BabbageContextError wrapping AlonzoContextError under tag 8, and AlonzoContextError)",
+   "note": "UTXOS is Conway's: the tag mismatch by Conway's encoder and CollectErrors at Dijkstra's version 12 (CollectError, DijkstraContextError, ConwayContextError, BabbageContextError wrapping AlonzoContextError under tag 8, and AlonzoContextError); DijkstraContextError's tags by the build (ContextErrorTags); 12.0's are checked against its source, with no reference bytes",
    "structure": "same",
    "upstream": [
     {
@@ -324,12 +324,22 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EncCBOR (DijkstraContextError era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      264,
+      289
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EncCBOR (DijkstraContextError era)"
     }
    ]
   },
   "def node.ntc.DijkstraFailureCbor.utxow": {
    "class": "Mirror",
-   "digest": "8b68de77752ae4cf",
+   "digest": "48f3c4878651b9b8",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraRejectionSuite"
@@ -371,6 +381,18 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.ntc.ContextErrorTags.of",
+    "enum node.ntc.ContextErrorTags",
+    "object node.ntc.ContextErrorTags",
+    "val node.ntc.ContextErrorTags#guardScripts",
+    "val node.ntc.ContextErrorTags#requiredGuards",
+    "val node.ntc.ContextErrorTags#scriptHashNotFound",
+    "val node.ntc.ContextErrorTags#startingIntervals"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
+  },
   {
    "definitions": [
     "def node.ntc.DijkstraFailureCbor.NoReferenceEncoding#message",

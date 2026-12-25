@@ -211,12 +211,12 @@
   },
   "def ledger.era.rules.ENTITIES.dijkstraEntitiesTransition": {
    "class": "Mirror",
-   "digest": "fab49d8d93d3a71a",
+   "digest": "4f558360dbea74b5",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraCertsSuite"
    ],
-   "note": "written at Dijkstra, the one era with the rule, as Dijkstra's UTXO is; the body's direct deposits and balance intervals read into the reference's AccountAddress keys, a value outside the vocabulary raised (LedgerFailure.Vocab), which no decoded body gives, and its withdrawals the body's Withdrawals; the tests run in the reference's order, the check against the current accounts only when nothing failed (whenFailureFree); CERTS a sub-rule (Judge.nest) whose failures and events are embedded (EmbedCertsInEntities), with Dijkstra's CERT under the judgment's validation policy (CertRule.dijkstra); POOL's defects raised as they are (PoolDefect); CERTS's environment holds the 11.1 build's transaction field, which only the 11.1 build's base case reads and Dijkstra's CERTS does not have (CertsBaseCase). The evidence is a component check, not the reference's verdicts: the oracle's one accepted devnet transaction, from its block's state; DijkstraCertsSuite's 200 chain transactions from the empty state, whose complete ordered failures and certificate state equal those that CERTS alone and ENTITIES' predicates derive (the reference judged them on the chain's state, which the fixture does not record, CNF-2), crafted states for the withdrawals' order and whenFailureFree, and a direct deposit to an account the same body registers, checked and added after CERTS; a predicate's condition evaluated only when the judgment checks predicates (`Sts.validating`), as under ValidateNone the reference evaluates none (`Extended.hs:715-720`)",
+   "note": "written at Dijkstra, the one era with the rule, as Dijkstra's UTXO is; the body's direct deposits and balance intervals read into the reference's AccountAddress keys, a value outside the vocabulary raised (LedgerFailure.Vocab), which no decoded body gives, and its withdrawals the body's Withdrawals; the tests run in the reference's order, the check against the current accounts only when nothing failed (whenFailureFree); CERTS a sub-rule (Judge.nest) whose failures and events are embedded (EmbedCertsInEntities), with Dijkstra's CERT under the judgment's validation policy (CertRule.dijkstra); POOL's defects raised as they are (PoolDefect); CERTS's environment holds the 11.1 build's transaction field, which only the 11.1 build's base case reads and Dijkstra's CERTS does not have (CertsBaseCase). The evidence is a component check, not the reference's verdicts: the oracle's one accepted devnet transaction, from its block's state; DijkstraCertsSuite's 200 chain transactions from the empty state, whose complete ordered failures and certificate state equal those that CERTS alone and ENTITIES' predicates derive (the reference judged them on the chain's state, which the fixture does not record, CNF-2), crafted states for the withdrawals' order and whenFailureFree, and a direct deposit to an account the same body registers, checked and added after CERTS; a predicate's condition evaluated only when the judgment checks predicates (`Sts.validating`), as under ValidateNone the reference evaluates none (`Extended.hs:715-720`); the drain in legacy mode by the build (LegacyModeWithdrawals)",
    "structure": "differs",
    "upstream": [
     {
@@ -248,6 +248,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "directDepositsMissingAccounts"
+    }
+   ]
+  },
+  "def ledger.era.rules.ENTITIES.nonZeroWithdrawalsThatDoNotDrainAccounts": {
+   "class": "Mirror",
+   "digest": "09af6e9a52eb9250",
+   "evidence": [
+    "DijkstraCertsSuite"
+   ],
+   "note": "withdrawalsThatDoNotDrainAccounts, a withdrawal of zero left out",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/State/Account.hs",
+     "lines": [
+      46,
+      60
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "nonZeroWithdrawalsThatDoNotDrainAccounts"
     }
    ]
   },
@@ -336,11 +357,11 @@
   },
   "def ledger.era.rules.ENTITIES.validateWithdrawalsAgainstCurrentAccounts": {
    "class": "Mirror",
-   "digest": "c2a5ecc025d6dd8f",
+   "digest": "f9c3b86afcfc403b",
    "evidence": [
     "DijkstraCertsSuite"
    ],
-   "note": "over the top level's Withdrawals and the legacy mode, not the annotated transaction",
+   "note": "over the top level's Withdrawals and the legacy mode, not the annotated transaction; by the build (LegacyModeWithdrawals): 12.0 lets a withdrawal of zero stand in legacy mode; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
    "structure": "differs",
    "upstream": [
     {
@@ -351,6 +372,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "validateWithdrawalsAgainstCurrentAccounts"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Entities.hs",
+     "lines": [
+      391,
+      409
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "validateWithdrawalsAgainstCurrentAccounts"
     }
    ]
@@ -475,6 +506,14 @@
     "object ledger.era.rules.ENTITIES"
    ],
    "reason": "objects that hold an era's instances of the accounts and certificate-state classes, the reference's functions over those classes (each mapped by itself), or CanEqual; Scala containers with no counterpart (#85)"
+  },
+  {
+   "definitions": [
+    "def ledger.era.rules.LegacyModeWithdrawals.of",
+    "enum ledger.era.rules.LegacyModeWithdrawals",
+    "object ledger.era.rules.LegacyModeWithdrawals"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
   },
   {
    "definitions": [

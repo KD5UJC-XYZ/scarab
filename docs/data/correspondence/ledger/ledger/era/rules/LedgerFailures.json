@@ -4013,7 +4013,7 @@
   },
   "type ledger.era.rules.LedgersPredFailure": {
    "class": "Mirror",
-   "digest": "85308896bb3fc402",
+   "digest": "b8c94b2d2445f6cc",
    "evidence": [
     "AlonzoLedgerSuite",
     "BabbageLedgerSuite",
@@ -4023,7 +4023,7 @@
     "AllegraEraLedgerSuite",
     "MaryEraLedgerSuite"
    ],
-   "note": "the type family EraRuleFailure at the rule LEDGERS as a match type, Shelley's for every era to Conway, Dijkstra's Conway's own of the Leios build, with Shelley's, Allegra's, Mary's, Alonzo's, Babbage's, Conway's and Dijkstra's cases",
+   "note": "the type family EraRuleFailure at the rule LEDGERS as a match type, with a case per era from Shelley: Shelley's for every era to Babbage, Dijkstra's Conway's own, and Conway's the union of Shelley's, which the builds before 12.0 make, and Conway's own, which 12.0 makes",
    "structure": "differs",
    "upstream": [
     {
@@ -4105,6 +4105,37 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EraRuleFailure \"LEDGERS\" MaryEra"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      109,
+      109
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraRuleFailure \"LEDGERS\" ConwayEra"
+    }
+   ]
+  },
+  "val ledger.era.rules.EmbedLedgerInLedgers.conwayOwn": {
+   "class": "Mirror",
+   "digest": "e15509cd8b73face",
+   "evidence": [
+    "ConwayBbodyImpSuite"
+   ],
+   "note": "Conway's own LEDGERS, 12.0's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      236,
+      244
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "Embed (LEDGER era) (LEDGERS era)"
     }
    ]
   }

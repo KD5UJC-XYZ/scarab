@@ -253,11 +253,11 @@
   },
   "def ledger.era.rules.AlonzoUtxo.utxoTransition": {
    "class": "Mirror",
-   "digest": "2158c3f531cf67ba",
+   "digest": "9a5cdddce3163251",
    "evidence": [
     "AlonzoUtxoSuite"
    ],
-   "note": "the environment, the annotated transaction and UtxoContext are arguments; the UTxO state, the era's governance state UTXOS runs on (held by the caller beside the stored form, which UTXO leaves as it was), the judgment, the events, the evaluator, where the scripts are evaluated (Phase2Deferral) and the defects are capabilities; the predicates, one runTest each in the reference, are one test of every failure in the reference's order, as Babbage's and Dijkstra's are; no validateTooManyCollateralInputs, which the reference does not run here (:570, a comment alone); UTXOS runs as a sub-rule (Judge.nest), its failures and events embedded by EmbedUtxosInUtxo; the predicates read the outputs of the spent and collateral inputs, read from the store into the era (design §3.6); a script with no verdict, a damaged store, an output outside the state's vocabulary and a slot outside a SlotNo (UtxosEnv's) are raised; not run by the node yet",
+   "note": "the environment, the annotated transaction and UtxoContext are arguments; the UTxO state, the era's governance state UTXOS runs on (held by the caller beside the stored form, which UTXO leaves as it was), the judgment, the events, the evaluator, where the scripts are evaluated (Phase2Deferral) and the defects are capabilities; the predicates, one runTest each in the reference, are one test of every failure in the reference's order, as Babbage's and Dijkstra's are; no validateTooManyCollateralInputs, which the reference does not run here (:570, a comment alone); UTXOS runs as a sub-rule (Judge.nest), its failures and events embedded by EmbedUtxosInUtxo; the predicates read the outputs of the spent and collateral inputs, read from the store into the era (design §3.6); a script with no verdict, a damaged store, an output outside the state's vocabulary and a slot outside a SlotNo (UtxosEnv's) are raised; not run by the node yet; 12.0 runs validateTooManyCollateralInputs last (CollateralCount); 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
    "structure": "differs",
    "upstream": [
     {
@@ -278,6 +278,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "utxoTransition"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs",
+     "lines": [
+      488,
+      581
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "utxoTransition"
     }
    ]
@@ -1871,6 +1881,14 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.CollateralCount.of",
+    "enum ledger.era.rules.CollateralCount",
+    "object ledger.era.rules.CollateralCount"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
+  },
   {
    "definitions": [
     "type ledger.era.rules.CollateralFailure"

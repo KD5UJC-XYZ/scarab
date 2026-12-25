@@ -172,12 +172,12 @@
   },
   "def ledger.era.rules.DijkstraLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "a6542be3e81f0ace",
+   "digest": "e4a6a0fa34174404",
    "evidence": [
     "DijkstraLedgerSuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "Conway's LEDGERS at Dijkstra: each transaction while the judgment is failure-free (whenFailureFreeDefault), annotated by DijkstraLedgers.mkStAnnTx with the cache the one before left (cacheStAnnTxG), the first an empty one; the block's limits threaded beside the cache instead of in LEDGER's state (LedgerStateWithLimits), each transaction's units and reference scripts added after its LEDGER, as LEDGER adds them, and checked against the block's limits; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
+   "note": "Conway's LEDGERS at Dijkstra: each transaction while the judgment is failure-free (whenFailureFreeDefault), annotated by DijkstraLedgers.mkStAnnTx with the cache the one before left (cacheStAnnTxG), the first an empty one; the block's limits threaded beside the cache instead of in LEDGER's state (LedgerStateWithLimits), each transaction's units and reference scripts added after its LEDGER, as LEDGER adds them, and checked against the block's limits; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO; the fold is ConwayLedgers.ledgersFold, which Conway runs too from 12.0",
    "structure": "differs",
    "upstream": [
     {
@@ -204,7 +204,7 @@
   },
   "def ledger.era.rules.DijkstraLedgers.mkStAnnTx": {
    "class": "Mirror",
-   "digest": "a6e80272d9752de8",
+   "digest": "011603236fe423f9",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
