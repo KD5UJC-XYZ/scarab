@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Queue
+import cats.mtl.Raise
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -15,6 +16,7 @@ import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
   LeiosFetchJobActions,
   LeiosFetchPipelined,
+  LeiosFetchRequestHandler,
   LeiosFetchServer,
   LeiosNotifyPipelined,
   MuxChannel,
@@ -82,6 +84,12 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
   private def connected[A](store: RocksLeiosStore[IO])(
       client: Net ?=> MuxChannel[IO] => IO[A]
   ): IO[(Either[NetworkError, A], Option[NetworkError])] =
+    connectedTo(LeiosFetchStoreHandler(store))(client)
+
+  /** [[connected]], the server answering with `handler`. */
+  private def connectedTo[A](handler: LeiosFetchRequestHandler[IO])(
+      client: Net ?=> MuxChannel[IO] => IO[A]
+  ): IO[(Either[NetworkError, A], Option[NetworkError])] =
     Deferred[IO, Option[NetworkError]].flatMap { served =>
       typed(
         linked(protocols = Set(Protocols.LeiosFetch)).use { (c, s) =>
@@ -90,7 +98,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
             sc <- s.channel(Protocols.LeiosFetch)
             server = Fibers
               .scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(
-                LeiosFetchServer.run(sc, LeiosFetchStoreHandler(store))
+                LeiosFetchServer.run(sc, handler)
               )
               // the connection ends with the server's failure: the test ends the client's side with
               // it at once, rather than at the client's 60-second limit for an answer
@@ -261,6 +269,30 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
             NetworkError.LeiosFetchRefused(LeiosFetchRefusal.TxsRequestTooLarge(p, 500000L))
           )
         )
+    }
+  }
+
+  test("the pipelined client refuses an answer of transactions over 550,000 bytes") {
+    // a responder that answers any request of transactions with 35 of 16,000 bytes: 560,000 bytes,
+    // over the limit of BlockTxs, which the store's handler would refuse to send
+    def large(i: Int): Bytes = Bytes(Vector.tabulate(16000)(j => ((i + j) % 251 + 1).toByte))
+    val p = EbPoint(slot(4), EbHash.fromBytes(Bytes(Vector.fill(32)(6))))
+    val oversized = new LeiosFetchRequestHandler[IO]:
+      def block(point: EbPoint)(using Raise[IO, NetworkError]): IO[Bytes] =
+        IO.raiseError(new AssertionError("only transactions are asked for"))
+      def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using
+          Raise[IO, NetworkError]
+      ): IO[Vector[Bytes]] = IO.pure(Vector.tabulate(35)(large))
+    connectedTo(oversized)(ch =>
+      fetch(
+        ch,
+        NonEmptyVector.one(LeiosFetchJob.BlockTxs[IO](p, bitmaps(0), unhooked, _ => IO.unit))
+      )
+    ).map { (client, _) =>
+      client match
+        case Left(NetworkError.IngressLimit(Protocols.LeiosFetch, bytes)) =>
+          assert(bytes > LeiosFetch.BlockTxsByteLimit, bytes.toString)
+        case other => fail(s"the pipelined client took the answer: $other")
     }
   }
 
