@@ -107,6 +107,8 @@ class InstallTest(unittest.TestCase):
                 self.assertTrue(kwargs["check"])
                 if "rm" in argv:
                     modes.append(parent.stat().st_mode & 0o777)
+                if "input" in kwargs:  # only root's tar keeps the archive's owner and modes unless told not to
+                    self.assertIn(" --no-same-owner --no-same-permissions ", argv[3])
                 owner = {"-o", "-g", "root"} if "install" in argv else set()
                 return subprocess.run([arg for arg in argv[1:] if arg not in owner], **kwargs)
 
