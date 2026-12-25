@@ -48,22 +48,26 @@ Quiet-host `uplc-conformance` and `uplc-turbo` measurements are recorded in
 | NDC `uplc-conformance` (1,064 vectors) | 1,063 / 1,064 (99.90%) | 1,059 / 1,064 (99.53%) | 1,063 / 1,064 (99.90%, 0 pairwise diffs vs Scarab) |
 | NDC `uplc-turbo` (3,997 mainnet programs) | 3,996 / 3,997 passed limits, 0 failed | 3,991 / 3,997 passed limits, 0 failed, 0 budget diffs | 3,991 / 3,997 passed limits, 0 failed, 0 budget diffs |
 | Upstream Flat conformance `1.70.0.0` (906) | 906 / 906 exact | 904 / 906 verdict; 677 / 679 exact budget (2 `case` on `Data` ledger-gate diffs) | 904 / 906 verdict; 677 / 679 exact budget |
-| Upstream Flat conformance `1.71.0.0` / `1.72.0.0` / `1.73.0.0` | 906 / 906 (`1.71.0.0`) | `1.71`: 904 / 906 verdict, 646 / 679 exact budget | `1.71`: 906 / 906 verdict (648 / 679 exact budget); `1.72`: 908 / 908 (648 / 679); `1.73`: 999 / 999 (648 / 752) |
+| Upstream Flat conformance `1.71.0.0` / `1.72.0.0` / `1.73.0.0` | 906 / 906 (`1.71.0.0`) | `1.71`: 904 / 906 verdict, 677 / 679 exact budget | `1.71`: 906 / 906 verdict (679 / 679 exact budget); `1.72`: 908 / 908 (679 / 679); `1.73`: 999 / 999 (752 / 752) |
 | `PlutusBoundaryCorpus` (477) | 477 / 477 | 477 / 477 (0 diffs) | 477 / 477 (0 diffs) |
 | `uplc-generated` (3,000 PV 5–11 scripts) | 3,000 / 3,000 | 2,970 / 3,000 stage; 1,200 / 1,218 exact budget; 5 `Unsupported` (`Data.Constr` negative-tag `AssertionError`) | 2,975 / 3,000 stage; 1,204 / 1,218 exact budget; 0 `Unsupported` |
 | `plutus-unlifting-bounds` (F20, 426) / `plutus-writebits-limit` (F21, 8) | 426 / 426; 8 / 8 | 426 / 426 admission, 286 / 426 exact (140 PV 11 diffs); F21 open on `1.5.0` | 426 / 426 exact; 8 / 8 |
 | `leios-testnet-chain-scripts` (273 PV 12) | 273 / 273 | Typed `ReleaseUnsupported` (expected on `1.5.0`) | 273 / 273 verdict and exact budget (0 diffs) |
-| `genesis-cost-models` (F22, 5,661 extreme & varied-length models) | 5,661 / 5,661 | 5,155 / 5,661 exact; 506 stage diffs (`391` `success->budget`, `115` `evaluation->budget`); 0 `Unsupported` | 5,155 / 5,661 exact; 506 stage diffs; 0 `Unsupported` |
+| `genesis-cost-models` (F22, 5,661 observations: 111 scripts under 51 extreme and varied-length models) | 5,661 / 5,661 | 5,155 / 5,661 exact; 506 stage diffs (`391` `success->budget`, `115` `evaluation->budget`); 0 `Unsupported` | 5,155 / 5,661 exact; 506 stage diffs; 0 `Unsupported` |
 | `plutus-text` (F23, 9 parse, 12 pack, 5 strict UTF-8 decode) | 9 / 9; 12 / 12; 5 / 5 | parse 1 / 9, packParse 4 / 12, packVm 12 / 12, strictDecodeUtf8 5 / 5 | parse 6 / 9, packParse 8 / 12, packVm 12 / 12, strictDecodeUtf8 5 / 5 |
 
 Key takeaways:
 
-- **Snapshot closes the `1.5.0` NDC and `uplc-generated` defects:** `1.5.0` failed 4 NDC vectors
+- **Snapshot closes the `1.5.0` NDC and `uplc-generated` defects:** `1.5.0` failed 4 NDC vectors that the snapshot passes
   (F13 `constrData` negative and `> Word64` tags, F21 two 4,097-byte `writeBits` cases) and
   surfaced 5 `Data.Constr` negative-tag `AssertionError` defects on `uplc-generated`.
   `1.5.0+339-86b3bfa6-SNAPSHOT` resolves all of those (0 `Unsupported` on `uplc-generated`, 0
   pairwise diffs vs Scarab across all 1,064 NDC `uplc-conformance` vectors, and 273 / 273 exact
   verdict and budget parity on PV 12 Leios chain scripts).
+- **Flat conformance runs under each release's own default cost model.** An earlier revision built the
+  Scalus machine from Scalus's defaults and reported 31 budget differences on `1.71` and `1.72`
+  and 104 on `1.73`; they were the harness's, not Scalus's
+  ([scalus#565](https://github.com/scalus3/scalus/issues/565)). The snapshot has none on `1.71` to `1.73`.
 - **Exact mainnet budget parity:** all 3,997 mainnet `uplc-turbo` programs produced identical CPU
   and memory execution units across Scarab, Scalus `1.5.0`, and Scalus snapshot (`0` budget diffs).
 - **Elapsed-time shape:** on 3,996 of the 3,997 mainnet programs, Scalus snapshot takes 29.4% less
@@ -77,7 +81,10 @@ Key takeaways:
     budget).
   - **F22 (extreme cost-model arithmetic):** 506 of 5,661 extreme / varied-length cost-model
     observations transition from `success` or `evaluation` to `budget` (`0` backend crashes or
-    `Unsupported`).
+    `Unsupported`). Every one runs under a list holding the `Int64` minimum
+    (`*-all-min`, `*-mixed-1` to `-3`); the rows are
+    [recorded](../../plutus-scalus/src/test/resources/genesis-cost-models-diffs.jsonl) and the suite
+    requires exactly them.
   - **F23 (textual UPLC string escapes):** snapshot improves `UplcParser` from 1 / 9 to 6 / 9
     parse and 4 / 12 to 8 / 12 pack-parse; remaining diffs are surrogate codepoints and `\u{...}`
     unicode-extension escapes (`packVm` 12 / 12 and `strictDecodeUtf8` 5 / 5 pass on both lanes).
@@ -93,7 +100,7 @@ across four independent corpora. Both Scalus lanes produced identical results:
 | Recorded Conway script contexts (`fixtures/reference/recorded-contexts`) | 25 collected txs (68 scripts) + 2 `NoRedeemer` voter txs | 68 / 68 pointer-matched scripts; 2 / 2 `NoRedeemer` refusals | 68 / 68 pointer-matched scripts; 2 / 2 `ExactSetOfRedeemersValidator` refusals | Exact SHA-256 parity of `ScriptContext` V1/V2/V3 per `(RedeemerTag, index)` and exact missing voting pointers |
 | Dugite Conway PV 11 `LEDGER` (`fixtures/dugite-conway/ledger-vectors-pv11.tar.gz`) | 932 (839 accept, 93 reject) | 930 / 930 decoded verdicts; 839 / 839 complete `LedgerState` post-states (incl. `instantStake` and `lastEbAnnouncement`) | 926 / 926 bridged verdicts; 287 / 836 full `rules.State` post-states (836 / 836 excluding `stakeDistribution`, 549 `stakeDistribution`-unchanged); 926 / 926 pairwise | Scarab refuses 2 PV 13 proposals at decode (`test_5970`, `test_5974`, both Haskell-rejected); Scalus hits 4 pinned Borer decode limits and leaves `stakeDistribution` unchanged in `CardanoMutator.transitAll` (below) |
 | Dugite Conway PV 11 `NEWEPOCH` (`fixtures/dugite-conway/newepoch-vectors.tar.gz`) | 533 | 533 / 533 exact full-state match | Unexecuted in Phase 3 (see section 4) | Scalus's `EpochTransition` lives in `epoch.internal`; left unexecuted to avoid coupling to an internal API |
-| Pinned Amaru / NDC `ledger-rules` corpus (`scripts/conformance/pins.json`) | 368 | 368 / 368 (0 unjudged) | 236 reached `CardanoMutator.transitAll` (`236 / 236` verdict agreement: `75 / 75` accept, `161 / 161` refuse, with `111 / 161` refusals containing the expected predicate and `50 / 161` using differing refusal names); `21` decode failures (`3` expected `DecodingFailure`, `18` unexpected); `111` unbridged; `0` exec errors | All 129 unbridged/unexpected-decode gaps come from 3 Borer CBOR decoder gaps; 50 of 161 rule refusals differ in predicate naming (below) |
+| Pinned Amaru / NDC `ledger-rules` corpus (`scripts/conformance/pins.json`) | 368 | 368 / 368 (0 unjudged) | 236 reached `CardanoMutator.transitAll` (`236 / 236` verdict agreement: `75 / 75` accept, `161 / 161` refuse, with `111 / 161` refusals containing the expected predicate and `50 / 161` without it); `21` decode failures (`3` expected `DecodingFailure`, `18` unexpected); `111` unbridged; `0` exec errors | All 129 unbridged/unexpected-decode gaps come from 3 Borer CBOR decoder gaps; 50 of 161 rule refusals omit the expected predicate name (below) |
 
 ### Concrete gaps observed in `scalus-cardano-ledger`
 
@@ -110,11 +117,12 @@ The observed differences fall into three distinct categories:
    where Haskell updates the credential-stake map from empty to one credential holding
    `100,000,000` lovelace), `CardanoMutator.transitAll` leaves `state.stakeDistribution` unchanged,
    yielding `287 / 836` full `rules.State` equality.
-2. **Rule-level refusal predicate naming (50 / 161 Amaru refusals reaching rules):** All 236
+2. **Rule-level refusal predicates (50 / 161 Amaru refusals reaching rules):** All 236
    transactions that reach `CardanoMutator.transitAll` match Haskell's accept/reject verdict
    (`75 / 75` accepted, `161 / 161` refused); `111 / 161` refusals contain Amaru's expected
-   predicate name verbatim, while `50 / 161` return a refusal under a differing predicate name
-   (for example `00171` returns `UnelectedCommitteeVoters` where Amaru expects `VotersDoNotExist`).
+   predicate name, while `50 / 161` return a refusal without that name, which can be another name for
+   the same failure or another failure (on `00171` both voter checks fail: Scalus returns
+   `UnelectedCommitteeVoters` where Amaru expects `VotersDoNotExist`).
 3. **Four narrow Borer CBOR decoder gaps (4 Dugite `LEDGER` + 129 Amaru unbridged/unexpected-decode
    fixtures):**
    - **Indefinite-length CBOR maps (`0xbf`) on `TransactionOutput` (118 / 368 Amaru fixtures):**

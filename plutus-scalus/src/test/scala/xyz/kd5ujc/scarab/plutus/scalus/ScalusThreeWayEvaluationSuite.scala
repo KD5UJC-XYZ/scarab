@@ -3,11 +3,20 @@ package xyz.kd5ujc.scarab.plutus.scalus
 
 import java.nio.file.{Files, Path}
 import cats.syntax.all.*
+import io.circe.Json
+import io.circe.syntax.*
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import scalus.cardano.ledger.{Language as ScalusLanguage, MajorProtocolVersion}
-import scalus.uplc.{DeBruijnedProgram, Program as ScalusProgram, ProgramFlatCodec, UplcParser}
-import scalus.uplc.eval.{CountingBudgetSpender, MachineParams, NoLogger, PlutusVM}
+import scalus.cardano.ledger.{CostModels, Language as ScalusLanguage, MajorProtocolVersion}
+import scalus.uplc.{DeBruijnedProgram, Program as ScalusProgram, ProgramFlatCodec, Term, UplcParser}
+import scalus.uplc.eval.{
+  BudgetSpender,
+  CountingBudgetSpender,
+  Logger,
+  MachineParams,
+  NoLogger,
+  PlutusVM
+}
 import xyz.kd5ujc.scarab.plutus.{
   AmplifyingScripts,
   BackendFailure,
@@ -24,7 +33,8 @@ import xyz.kd5ujc.scarab.plutus.{
   UnliftingBoundsCorpus,
   UplcScripts
 }
-import xyz.kd5ujc.scarab.uplc.{PlutusRelease, ReferenceCorpus, SmallStack}
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, ReferenceCorpus, SemanticsVariant, SmallStack}
+import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, DefaultCostModelsOf}
 import xyz.kd5ujc.scarab.uplc.ReferenceCorpus.FlatExpected
 import xyz.kd5ujc.scarab.uplc.ledger.ScopeCheckMode
 import xyz.kd5ujc.scarab.uplc.oracle.GeneratedReplay
@@ -53,6 +63,30 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
 
   private val lane: String =
     if ScalusSupport.supportsPlutus1_73 then "snapshot(1.73)" else "release(1.5.0)"
+
+  /** `PlutusVM.evaluateDeBruijnedTerm` with the version the program declares, which decides whether
+    * `case` accepts a `Data` constant. Only the snapshot has that overload, so it is looked up; the
+    * machine of 1.5.0 does not depend on the version.
+    */
+  private val evaluateDeclaredVersion: Option[java.lang.reflect.Method] =
+    classOf[PlutusVM].getMethods.find(m =>
+      m.getName == "evaluateDeBruijnedTerm" && m.getParameterTypes.toList ==
+        List(classOf[Term], classOf[(Int, Int, Int)], classOf[BudgetSpender], classOf[Logger])
+    )
+
+  private def evaluateAtVersion(
+      vm: PlutusVM,
+      program: DeBruijnedProgram,
+      spender: BudgetSpender
+  ): Term =
+    evaluateDeclaredVersion match
+      case None => vm.evaluateDeBruijnedTerm(program.term, spender, NoLogger)
+      case Some(method) =>
+        Either
+          .catchOnly[java.lang.reflect.InvocationTargetException](
+            method.invoke(vm, program.term, program.version, spender, NoLogger)
+          )
+          .fold(e => throw e.getCause, { case term: Term => term })
 
   private def stageOf(admitted: Boolean, result: EvalResult): String = result match
     case EvalResult.Success(_, _) => "success"
@@ -282,19 +316,30 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
   // ---------------------------------------------------------------------------
 
   test("Axis 2: upstream Flat conformance via releases.json overlays (1.70, 1.71, 1.72, 1.73)") {
-    def runRelease(tag: String, pv: MajorProtocolVersion): (Int, Int, Int, Int, Vector[String]) =
+    // The reference's runner costs a case with the default model of its own release
+    // (`ExBudgetingDefaults.hs`), so the machine takes that release's list, not Scalus's defaults.
+    def runRelease(
+        models: DefaultCostModelsOf,
+        variant: SemanticsVariant,
+        pv: MajorProtocolVersion
+    ): (Int, Int, Int, Int, Vector[(String, String)]) =
+      val tag = models.tag
       val corpus = ReferenceCorpus.flatConformance(tag).fold(e => fail(e.toString), identity)
-      val vm =
-        PlutusVM.makePlutusV3VM(MachineParams.defaultParamsFor(ScalusLanguage.PlutusV3, pv), pv)
+      val params = MachineParams.fromCostModels(
+        CostModels(Map(PlutusLanguage.V3.id -> models.list(PlutusLanguage.V3, variant))),
+        ScalusLanguage.PlutusV3,
+        pv
+      )
+      val vm = PlutusVM.makePlutusV3VM(params, pv)
       var total = 0
       var parseMatches = 0
       var evalFailMatches = 0
       var resultMatches = 0
       var budgetMatches = 0
       var evalTotal = 0
-      val diffs = Vector.newBuilder[String]
-      def record(msg: String): Unit =
-        val _ = diffs += msg
+      val diffs = Vector.newBuilder[(String, String)]
+      def record(name: String, msg: String): Unit =
+        val _ = diffs += (name -> msg)
 
       enum FlatDecodeFailure:
         case Backend(failure: BackendFailure)
@@ -332,16 +377,16 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
             decoded match
               case Left(FlatDecodeFailure.Malformed(_)) => parseMatches += 1
               case Left(FlatDecodeFailure.Backend(bf)) =>
-                record(s"${c.name}: expected parse/decode error, Scalus failed with backend $bf")
+                record(c.name, s"expected parse/decode error, Scalus failed with backend $bf")
               case Right(_) =>
-                record(s"${c.name}: expected parse/decode error, Scalus decoded it")
+                record(c.name, s"expected parse/decode error, Scalus decoded it")
           case FlatExpected.EvaluationFailure =>
             decoded match
               case Left(err) =>
-                record(s"${c.name}: expected evaluation failure, Scalus decode failed: $err")
+                record(c.name, s"expected evaluation failure, Scalus decode failed: $err")
               case Right(prog) =>
                 val res = scala.util
-                  .Try(vm.evaluateDeBruijnedTerm(prog.term, new CountingBudgetSpender, NoLogger))
+                  .Try(evaluateAtVersion(vm, prog, new CountingBudgetSpender))
                   .toEither
                 res match
                   case Left(err) =>
@@ -355,34 +400,33 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
                         evalFailMatches += 1
                       case other =>
                         record(
-                          s"${c.name}: expected script evaluation failure, Scalus produced $other (${err.getClass.getSimpleName})"
+                          c.name,
+                          s"expected script evaluation failure, Scalus produced $other (${err.getClass.getSimpleName})"
                         )
                   case Right(_) =>
-                    record(s"${c.name}: expected evaluation failure, Scalus succeeded")
+                    record(c.name, s"expected evaluation failure, Scalus succeeded")
           case FlatExpected.Evaluates(expectedBytes, expectedBudget) =>
             evalTotal += 1
             val expectedProg =
               scala.util.Try(ProgramFlatCodec.decodeFlat(expectedBytes.toArray)).toOption
             decoded match
               case Left(err) =>
-                record(s"${c.name}: expected evaluation result, Scalus decode failed: $err")
+                record(c.name, s"expected evaluation result, Scalus decode failed: $err")
               case Right(prog) =>
                 val spender = new CountingBudgetSpender
                 val evaluated = scala.util.Try {
-                  val resTerm = vm.evaluateDeBruijnedTerm(prog.term, spender, NoLogger)
+                  val resTerm = evaluateAtVersion(vm, prog, spender)
                   ScalusProgram(prog.version, resTerm).deBruijnedProgram
                 }.toEither
                 evaluated match
                   case Left(err) =>
-                    record(
-                      s"${c.name}: expected result, Scalus failed: ${err.getClass.getSimpleName}"
-                    )
+                    record(c.name, s"expected result, Scalus failed: ${err.getClass.getSimpleName}")
                   case Right(actualProg) =>
                     val termOk = expectedProg.exists(exp =>
                       exp.version == actualProg.version && exp.alphaEq(actualProg)
                     )
                     if termOk then resultMatches += 1
-                    else record(s"${c.name}: result term/version mismatch")
+                    else record(c.name, s"result term/version mismatch")
                     val spent = spender.getSpentBudget
                     val budgetOk =
                       spent.steps == expectedBudget.cpu.toLong &&
@@ -390,7 +434,8 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
                     if budgetOk then budgetMatches += 1
                     else if termOk then
                       record(
-                        s"${c.name}: budget mismatch (scalus=cpu:${spent.steps}/mem:${spent.memory}, ref=cpu:${expectedBudget.cpu.toLong}/mem:${expectedBudget.memory.toLong})"
+                        c.name,
+                        s"budget mismatch (scalus=cpu:${spent.steps}/mem:${spent.memory}, ref=cpu:${expectedBudget.cpu.toLong}/mem:${expectedBudget.memory.toLong})"
                       )
 
       val diffVec = diffs.result()
@@ -401,38 +446,50 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
       )
       (total, matched, budgetMatches, evalTotal, diffVec)
 
-    // Each entry pins the minimum (matchedTermVerdict, exactBudget) observed on the lane;
-    // releases with budget or verdict gaps are explicitly reported as incomplete under CNF-2.
-    val releases: Vector[(String, MajorProtocolVersion, Int, Int)] =
+    // `case` on a `Data` constant, which Scalus allows from PV 12 only, as the ledger does. The
+    // reference's runner allows it in these two, so a machine of PV 11 refuses them, for this reason.
+    val caseOnData =
+      Vector("term/constant-case/data/data-01", "term/constant-case/data/data-02")
+        .map(_ -> "expected result, Scalus failed: CaseDataNotSupportedError")
+    val (e, g) = (
+      (SemanticsVariant.E, MajorProtocolVersion.vanRossemPV, caseOnData),
+      (SemanticsVariant.G, MajorProtocolVersion.dijkstraPV, Vector.empty)
+    )
+
+    // Each entry pins the size of the corpus, its cases with a result, and exactly the cases that
+    // differ, each with its reason; a release with a difference is reported as incomplete under CNF-2.
+    val releases: Vector[
+      (
+          DefaultCostModelsOf,
+          (SemanticsVariant, MajorProtocolVersion, Vector[(String, String)]),
+          Int,
+          Int
+      )
+    ] =
       if ScalusSupport.supportsPlutus1_73 then
         Vector(
-          (ReferenceCorpus.Plutus170, MajorProtocolVersion.vanRossemPV, 904, 677),
-          (ReferenceCorpus.Plutus171, MajorProtocolVersion.dijkstraPV, 906, 648),
-          (ReferenceCorpus.Plutus172, MajorProtocolVersion.dijkstraPV, 908, 648),
-          (ReferenceCorpus.Plutus173, MajorProtocolVersion.dijkstraPV, 999, 648)
+          (DefaultCostModels.Plutus170, e, 906, 679),
+          (DefaultCostModels, g, 906, 679),
+          (DefaultCostModels.Plutus172, g, 908, 679),
+          (DefaultCostModels.Plutus173, g, 999, 752)
         )
       else
         Vector(
-          (ReferenceCorpus.Plutus170, MajorProtocolVersion.vanRossemPV, 904, 677),
-          (ReferenceCorpus.Plutus171, MajorProtocolVersion.vanRossemPV, 904, 646)
+          (DefaultCostModels.Plutus170, e, 906, 679),
+          (DefaultCostModels, e, 906, 679)
         )
 
-    for (tag, pv, minMatched, minExactBudget) <- releases do
-      val (total, matched, budgetMatches, evalTotal, diffs) = runRelease(tag, pv)
-      assert(total >= 900, s"expected >= 900 Flat conformance cases for $tag, got $total")
+    assertEquals(evaluateDeclaredVersion.isDefined, ScalusSupport.supportsPlutus1_73)
+    for (models, (variant, pv, differ), cases, withResult) <- releases do
+      val tag = models.tag
+      val (total, _, budgetMatches, evalTotal, diffs) = runRelease(models, variant, pv)
       if diffs.nonEmpty then
         println(
           s"  CNF-2 incomplete ($tag: ${diffs.size} divergence(s), exactBudget=$budgetMatches/$evalTotal); " +
-            s"first 10: " + diffs.take(10).mkString("; ")
+            s"first 10: " + diffs.take(10).map((name, why) => s"$name: $why").mkString("; ")
         )
-      assert(
-        matched >= minMatched,
-        s"$tag term/verdict regression: matched $matched/$total (expected >= $minMatched)"
-      )
-      assert(
-        budgetMatches >= minExactBudget,
-        s"$tag budget regression: exactBudget $budgetMatches/$evalTotal (expected >= $minExactBudget)"
-      )
+      assertEquals((total, evalTotal), (cases, withResult), tag)
+      assertEquals(diffs.sorted, differ, tag)
   }
 
   // ---------------------------------------------------------------------------
@@ -611,6 +668,8 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     var otherUnsupportedCount = 0
     val stageTransitions = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
     val sampleBudgetDiffs = Vector.newBuilder[String]
+    val differingRows = Vector.newBuilder[String]
+    val admissionDiffs = Vector.newBuilder[String]
 
     for row <- observations do
       val id = field[String](row, "id")
@@ -623,7 +682,13 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
         .find(_.id + 1 == field[Int](model, "language"))
         .getOrElse(fail(s"language of $id"))
       val pv = field[Int](model, "protocol")
-      val admitted = scalus.validate(lang, pv, code).isRight
+      val validated = scalus.validate(lang, pv, code)
+      validated match
+        case Left(ScriptDecodeFailure.Unavailable(why)) => fail(s"$id: no admission verdict: $why")
+        case _                                          => ()
+      val admitted = validated.isRight
+      if admitted != field[Boolean](row, "admitted") then
+        val _ = admissionDiffs += s"$id: $validated"
       val res =
         scalus.evaluate(EvalRequest(lang, pv, code, Vector.empty, modelValues(model), unlimited))
       val expectedStage = field[String](row, "stage")
@@ -640,6 +705,20 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
           otherUnsupportedCount += 1
         case _ => ()
 
+      // The row of a case that differs, in its stage or in its budget only.
+      def differs(): Unit =
+        val _ = differingRows += Json
+          .obj(
+            "id" -> id.asJson,
+            "stage" -> expectedStage.asJson,
+            "cpu" -> field[Option[Long]](row, "cpu").asJson,
+            "memory" -> field[Option[Long]](row, "memory").asJson,
+            "scalusStage" -> gotStage.asJson,
+            "scalusCpu" -> res.spent.steps.asJson,
+            "scalusMemory" -> res.spent.mem.asJson
+          )
+          .noSpaces
+
       if gotStage == expectedStage then
         if expectedStage == "success" then
           val expectedBudget =
@@ -647,12 +726,23 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
           if res.spent == expectedBudget then exactMatches += 1
           else
             stageMatchBudgetDiff += 1
+            differs()
             if sampleBudgetDiffs.knownSize < 5 then
               val _ = sampleBudgetDiffs += s"$id: scalus=${res.spent}, ref=$expectedBudget"
         else exactMatches += 1
       else
         val key = s"$expectedStage -> $gotStage"
         stageTransitions(key) = stageTransitions(key) + 1
+        differs()
+
+    // The rows of this run, to replace the pinned file with when a Scalus release changes them.
+    val differing = differingRows.result()
+    val _ = Files.write(
+      Files
+        .createDirectories(Path.of("plutus-scalus/target"))
+        .resolve("genesis-cost-models-diffs.jsonl"),
+      differing.asJava
+    )
 
     val stageMismatchTotal = stageTransitions.values.sum
     println(
@@ -666,11 +756,21 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     sampleBudgetDiffs.result().take(5).foreach(d => println(s"  F22 budget diff: $d"))
     // Pin exact F22 baseline (5,155 exact, 506 extreme stage diffs, 0 backend failures) so any
     // regression in agreement or backend totality fails immediately.
+    assertEquals(admissionDiffs.result(), Vector.empty)
     assertEquals(exactMatches + stageMatchBudgetDiff + stageMismatchTotal, 5661)
     assertEquals(otherUnsupportedCount, 0)
     assertEquals(costModelInvalidCount, 0)
     assertEquals(exactMatches, 5155)
     assertEquals(stageMismatchTotal, 506)
+    // Every row that differs, in its stage or in its budget only, so a change of one case for
+    // another fails as well.
+    assertEquals(
+      differing,
+      Files
+        .readAllLines(Path.of("plutus-scalus/src/test/resources/genesis-cost-models-diffs.jsonl"))
+        .asScala
+        .toVector
+    )
   }
 
   // ---------------------------------------------------------------------------
