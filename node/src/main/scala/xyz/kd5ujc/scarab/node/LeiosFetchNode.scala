@@ -371,28 +371,26 @@ object LeiosNode:
     )
 
   /** The node of the fetch `shared` makes, given the node's announcements. What it acquires is read
-    * for the relay of its offers from here on, before anything can be acquired.
+    * for the relay of its offers only once `shared` is made, so that a scan of the store that fails
+    * leaves no subscription; nothing can be acquired before the node is returned.
     */
   private def assembled[F[_]: Async, S <: LeiosFetching[F, LeiosPeer]](
       context: LeiosNodeContext[F, LeiosPeer]
   )(shared: LeiosChainSync.Central[F] => F[S]): F[LeiosNode[F, S]] =
-    (
-      LeiosCentral.create[F],
-      LeiosNotifyClients.create[F],
-      context.acquisitions.subscribed
-    ).flatMapN((central, notifyClients, acquired) =>
-      shared(central).map(
-        new LeiosNode(
-          _,
-          context.store,
-          central,
-          notifyClients,
-          context.onset,
-          context.slotOnset,
-          acquired,
-          context.limits
-        )
-      )
+    for
+      central <- LeiosCentral.create[F]
+      notifyClients <- LeiosNotifyClients.create[F]
+      fetch <- shared(central)
+      acquired <- context.acquisitions.subscribed
+    yield new LeiosNode(
+      fetch,
+      context.store,
+      central,
+      notifyClients,
+      context.onset,
+      context.slotOnset,
+      acquired,
+      context.limits
     )
 
 /** The fetch of a node of the Leios build. */

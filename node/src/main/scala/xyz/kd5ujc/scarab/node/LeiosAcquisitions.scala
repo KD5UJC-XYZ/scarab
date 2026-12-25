@@ -33,6 +33,9 @@ private[node] final class LeiosAcquisitions[F[_]] private (
   def subscribe: Resource[F, Queue[F, LeiosAcquisition]] =
     Resource.make(added)((token, _) => subscribers.update(_ - token)).map(_._2)
 
+  /** How many subscriptions there are. */
+  private[node] def subscriptions: F[Int] = subscribers.get.map(_.size)
+
   private def added: F[(Unique.Token, Queue[F, LeiosAcquisition])] =
     (F.unique, Queue.unbounded[F, LeiosAcquisition]).flatMapN((token, queue) =>
       subscribers.update(_.updated(token, queue)).as(token -> queue)

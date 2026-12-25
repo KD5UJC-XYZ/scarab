@@ -93,6 +93,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.LeiosAcquisitions#subscriptions"
+   ],
+   "reason": "a count the tests read"
+  },
+  {
+   "definitions": [
     "object node.LeiosAcquisitions"
    ],
    "reason": "the Leios fetch kernel's Scala plumbing with no counterpart of its own: the companions, the order of a peer's registrations, the mempool's answer and a queued announcement as named records, and the one place that changes the fetch state and reports what that acquired in one uncancelable step"
