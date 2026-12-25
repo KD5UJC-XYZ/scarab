@@ -660,6 +660,60 @@ class DijkstraUTxOSuite extends FunSuite:
     )
   }
 
+  test("the values consumed and produced hold names of one hash code in sorted maps") {
+    // 12.0 bounds the names of a value by nothing but the transaction's size, and a value is
+    // conserved before any size is checked: a hash map of names that share a code would cost the
+    // square of their number, where the reference's are `Data.Map` s (`Mary/Value.hs:214-224`,
+    // cardano-ledger 48bf9494)
+    val build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release12_0
+    val n = 2000
+    val names = xyz.kd5ujc.scarab.codec.CollidingBytes.of(n, 7)
+    def policy(p: Int) = Bytes(Vector.fill(28)(p.toByte))
+    def assets(p: Int, quantity: String) =
+      s"581c${policy(p).hex}b9${f"$n%04x"}" + names.map(name => s"47${name.hex}$quantity").mkString
+    def body(id: Int, sub: String) =
+      s"a${if sub.isEmpty then 3 else 5}0081825820${f"$id%02x" * 32}00" +
+        s"018182581d60${"cd" * 28}821a000f4240a1${assets(1, "01")}" +
+        (if sub.isEmpty then "" else "0200") +
+        s"09a2${assets(2, "20")}${assets(3, "03")}" +
+        (if sub.isEmpty then "" else s"1781$sub")
+    val sub = s"83${body(2, "")}a0f6"
+    val tx = DijkstraTx
+      .inBlockFor(build)(node(hex(s"84${body(1, sub)}a0f6f5")))
+      .fold(e => fail(e.toString), identity)
+    val top = tx.body
+    assertEquals(bodies.subTransactions(top).toVector.size, 1)
+    val pp = testnetPParams
+    def held(what: String, value: xyz.kd5ujc.scarab.ledger.era.MultiAssetValue)(
+        expected: (Int, Int)*
+    ) =
+      val got = value.assets
+      assertEquals(
+        got,
+        expected
+          .map((p, q) => policy(p) -> names.map(_ -> BigInt(q)).toMap)
+          .toMap[Bytes, Map[Bytes, BigInt]],
+        what
+      )
+      assert(
+        (got +: got.values.toVector)
+          .forall(_.isInstanceOf[scala.collection.immutable.SortedMap[?, ?]]),
+        what
+      )
+    val isReg = (_: Any) => false
+    held("produced", DijkstraUTxO.dijkstraProducedValue(pp, isReg, top))(1 -> 2, 2 -> 2)
+    held(
+      "produced without sub-transactions",
+      DijkstraUTxO.dijkstraProducedValueWithoutSubTransactions(pp, isReg, top)
+    )(1 -> 1, 2 -> 1)
+    val none = UTxO[Dijkstra](Map.empty)
+    held("consumed", DijkstraUTxO.dijkstraConsumed[TxLevel.Top](pp, none, top))(3 -> 6)
+    held(
+      "consumed without sub-transactions",
+      DijkstraUTxO.dijkstraConsumedWithoutSubTransactions(pp, none, top)
+    )(3 -> 3)
+  }
+
   test(
     "the top level's values and datums without its sub-transactions are those of the body without them"
   ) {

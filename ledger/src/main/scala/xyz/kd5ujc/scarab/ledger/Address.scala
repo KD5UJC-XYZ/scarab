@@ -409,13 +409,17 @@ object Value:
   def burned(mint: Map[Bytes, Map[Bytes, BigInt]]): Value =
     Value(0, select(mint)(q => Option.when(q < 0)(-q)))
 
+  // sorted maps, as [[sum]]'s and for its reason
   private def select(mint: Map[Bytes, Map[Bytes, BigInt]])(
       keep: BigInt => Option[BigInt]
   ): Map[Bytes, Map[Bytes, BigInt]] =
-    mint.view
-      .map((policy, assets) => policy -> assets.flatMap((name, q) => keep(q).map(name -> _)))
-      .filter(_._2.nonEmpty)
-      .toMap
+    TreeMap.from(
+      mint.view
+        .map((policy, assets) =>
+          policy -> TreeMap.from(assets.view.flatMap((name, q) => keep(q).map(name -> _)))
+        )
+        .filter(_._2.nonEmpty)
+    )
 
   /** Size of a CBOR head carrying `n` (a length or an unsigned integer up to 2^32). */
   private[ledger] def headSize(n: BigInt): Int =

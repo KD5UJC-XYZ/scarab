@@ -21,6 +21,19 @@ class ValueSumSuite extends ScalaCheckSuite:
     }
   }
 
+  property(
+    "what a mint creates and destroys are its positive and its negated negative quantities"
+  ) {
+    Prop.forAll(assets) { mint =>
+      def kept(keep: BigInt => Boolean) = mint.view
+        .mapValues(_.filter((_, q) => keep(q)).view.mapValues(_.abs).toMap)
+        .filter(_._2.nonEmpty)
+        .toMap
+      assertEquals(Value.minted(mint), Value(0, kept(_ > 0)))
+      assertEquals(Value.burned(mint), Value(0, kept(_ < 0)))
+    }
+  }
+
   test("the sum of names of one hash code holds each of them, in sorted maps") {
     val policy = Bytes(Vector.fill(28)(9.toByte))
     val names = CollidingBytes.of(20000, 7)
