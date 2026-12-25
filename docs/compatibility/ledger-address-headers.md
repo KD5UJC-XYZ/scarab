@@ -9,7 +9,7 @@ implemented: the reference reads only bit 0 of an address header's low nibble as
 
 `Address.decode` now refuses a Shelley header with bits 1 to 3 set (`LedgerDecodeError.AddressHeader`) in each era's `Address.Mode`, in an output and in a collateral return. `RewardAccount.decode` refuses such a reward account header (`LedgerDecodeError.RewardAccountHeader`) in a withdrawal, a pool registration's reward account, a proposal's return account and a treasury withdrawal. Before #723 both took a header naming a network of 2 to 15, so a block holding one was refused by every reference node and taken by Scarab.
 
-What the node itself stored is read with `Address.Mode.Stored`: the UTxO store (`TxOut.fromBytes`), the Haskell state codecs (`UtxoCodecs`) and the MemPack import. It takes any low nibble, so an output an earlier build took and stored before #723 keeps reading (ADR 0006). No block or transaction is read in that mode. The reward accounts of a stored state are read by their own codec (`NodeTypeCodecs`), which also takes any nibble.
+What the node itself stored is read with `Address.Mode.Stored`: the UTxO store (`TxOut.fromBytes`), the Haskell state codecs (`UtxoCodecs`) and the MemPack import. It takes any low nibble, so an output an earlier build took and stored before #723 keeps reading (ADR 0006). No block or transaction is read in that mode. The reward accounts of a stored state are read by their own codec (`NodeTypeCodecs.rewardAccount`), which refuses a network above 1, as the reference's `AccountAddress` does (#1967).
 
 ## Evidence
 
