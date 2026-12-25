@@ -313,14 +313,21 @@ private[node] object W49PoolRelays:
       pools: Pools,
       clear: F[Unit]
   )(poll: F[FiniteDuration]): F[Option[FiniteDuration]] =
-    val ended = changed(setting, use).flatMap {
-      // whole once begun, also where the poll ends meanwhile
-      case UseLedgerPeers.Disabled => Async[F].uncancelable(_ => clear)
-      case UseLedgerPeers.Use(_)   => Async[F].unit
-    }
-    Async[F].race(ended, poll).flatMap {
-      case Left(_)      => known.update(_.retain(pools, settled)).as(None)
-      case Right(delay) => known.update(_.prune(pools)).as(Some(delay))
+    val F = Async[F]
+    F.ref(false).flatMap { seen =>
+      // a change once seen has ended the poll, and the credit goes whole, also where the poll's last
+      // lookup comes back meanwhile: the reference sees the change and clears in one transaction
+      val ended = changed(setting, use).flatMap { now =>
+        F.uncancelable(_ => seen.set(true) *> clear.whenA(now == UseLedgerPeers.Disabled))
+      }
+      F.race(ended, poll)
+        .flatMap(first =>
+          seen.get.flatMap(ended =>
+            first.toOption.filterNot(_ => ended) match
+              case None        => known.update(_.retain(pools, settled)).as(None)
+              case Some(delay) => known.update(_.prune(pools)).as(Some(delay))
+          )
+        )
     }
 
   def run[F[_]: Async](

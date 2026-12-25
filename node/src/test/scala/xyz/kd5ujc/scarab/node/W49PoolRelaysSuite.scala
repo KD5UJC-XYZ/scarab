@@ -196,7 +196,9 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
     yield ()
   }
 
-  test("the credit is cleared whole, also where the poll ends as the clear waits") {
+  test(
+    "the credit is cleared whole, and the change kept, also where the poll ends as the clear waits"
+  ) {
     val use = UseLedgerPeers.Use(AfterSlot.Always)
     def run(budget: IO[Unit]) =
       for
@@ -205,14 +207,14 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         begun <- Deferred[IO, Unit]
         cleared <- Ref.of[IO, Boolean](false)
         clear = begun.complete(()) *> budget *> cleared.set(true)
-        // the poll ends while the clear waits for the budget, which comes free after that
-        poll = begun.get.as(61.seconds)
+        // the poll ends, and ledger peers are back, while the clear waits for the budget
+        poll = begun.get *> setting.set(use).as(61.seconds)
         ended <- W49PoolRelays
           .pollUnder(use, setting, known, W49PoolRelays.Known.empty, Vector.empty, clear)(poll)
         done <- cleared.get
       yield
         assert(done, "the clear was canceled")
-        assertEquals(ended, Some(61.seconds))
+        assertEquals(ended, None, "the next poll does not follow at once")
     for
       budget <- Deferred[IO, Unit]
       control <- TestControl.execute(run(budget.get))
