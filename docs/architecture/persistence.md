@@ -96,8 +96,7 @@ bootstrap state (#988), whose kinds of a stored script include PlutusV4 (#85), a
 chain-dependent states include Praos2's (#826). A V10 file
 recorded under a build whose layout is not the configured one is not decoded
 (`StorageError.ReferenceBuildMismatch`, or `UnknownReferenceBuild` for a name this build does not
-know): there is no conversion between builds, and the restore treats it as any snapshot that does
-not decode (Recovery, below).
+know): there is no conversion between builds, and such a database is refused at start (Recovery, below).
 
 The Haskell state bytes are a `state` file of a Haskell node (`[1, [ledger state telescope, header
 state]]`, `HaskellLedgerFile`) of the chain's state `MirrorState.ext`, byte-proven against real files;
@@ -139,7 +138,7 @@ from the immutable (structurally shared) anchor state, so following does not pau
 
 **Recovery.** Snapshots are tried newest first, as the reference's `tryNewestFirst` tries them
 (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`). One that fails its checksum,
-decodes badly, is recorded under a build of another layout, names an anchor missing from the
+decodes badly, names an anchor missing from the
 immutable store, or whose checkpoint is not the one it recorded or holds keys that do not decode,
 is reported (`snapshotSkipped`), deleted with its checkpoint (`snapshotDeleted`, best effort:
 `snapshotNotDeleted` when it fails; every native snapshot is temporary in the reference's sense,
@@ -147,7 +146,13 @@ is reported (`snapshotSkipped`), deleted with its checkpoint (`snapshotDeleted`,
 layout or none, or whose binding or sidecar has another schema, is reported and kept
 (`LedgerSnapshots.Fallback`). With none usable the stored blocks are replayed from genesis. What the
 reference raises stops the start and deletes nothing: a file that cannot be read, an absent
-checkpoint, and an unknown or retired format version (ADR 0006). Checkpoints no snapshot lists are
+checkpoint, and an unknown or retired format version (ADR 0006). So does a database written under
+another reference build (`StorageError.ReferenceBuildChanged`, `SnapshotBuild`): before any store is
+opened, `ChainStorage.preflight` reads the build each snapshot's header records (`11.1` for a file of a
+version before V10, which holds only that layout) and refuses the start for one whose layout the
+configured build's does not read and whose checksum holds; the restore stops in the same way on such a
+snapshot for an opener with no build to compare. The reference, which has no flag that selects a layout,
+deletes a snapshot it cannot decode and replays; refusing instead is an approved Deviation (#1969). Checkpoints no snapshot lists are
 deleted when the database opens, each best effort (`checkpointNotDeleted` when one cannot be). The
 stored blocks after the chosen snapshot are re-applied through the same `MirrorRules` with no
 network, then ChainSync resumes with the replayed anchor as the intersection candidate.

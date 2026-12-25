@@ -330,8 +330,9 @@ RocksDB checkpoint and a V10 snapshot bound to it in staging, and publishes only
 existing immutable files or overwrites ledger artifacts. JSON `importLedgerSnapshot` events report
 `done` with slot/hash, era, output count, lovelace, trust and `referenceBuild`, or a typed `error`. A following `follow`
 restores that checkpoint and replays local blocks after the snapshot. Use the same
-`--reference-build` for `follow` as for the import: starting with a different layout deletes the
-incompatible snapshot and its checkpoint, then tries an older snapshot or replays from genesis.
+`--reference-build` for `follow` as for the import: a start under a build of a different layout is
+refused before any store is opened, and nothing is deleted
+([troubleshooting](troubleshooting.md#the-node-stops-at-start-the-database-was-written-under-another-reference-build)).
 The default is `11.1`; `--reference-build leios` imports, exports and follows the layout of the
 public Leios testnet's build ([Leios](../leios.md)). `--reference-build 11.2` imports, exports
 and follows the layout of cardano-node 11.2.4's `state` files (#1002). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in

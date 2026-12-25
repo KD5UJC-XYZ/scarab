@@ -737,8 +737,7 @@ every native snapshot is `snapshot-<slot>-<blockNo>.bin`, whether the node, an i
 import wrote it, so every one is temporary. `FileLedgerSnapshots.restore` and
 `LedgerSnapshots.Fallback.of` mirror it case by case. What the reference returns as a failure goes
 through the fallback: a snapshot whose anchor is not in the immutable store (the too-recent one),
-whose checksum, framing, sidecar or state does not decode, whose recorded build is of another
-layout or unknown, or whose checkpoint is not the one recorded or holds keys that do not decode
+whose checksum, framing, sidecar or state does not decode, or whose checkpoint is not the one recorded or holds keys that do not decode
 (found when the checkpoint is restored into the store, inside the fallback) is deleted,
 `snapshotDeleted` logged after `snapshotSkipped`, and the next older one tried; a checkpoint of
 another key layout or none (the reference's backend mismatch) is kept. Deletion is best effort, as
@@ -757,7 +756,11 @@ database opens (`StateBacking.trim`), each best effort as the reference's deleti
 tables is: one that cannot be deleted is logged (`checkpointNotDeleted`) and the start goes on.
 Deletion during a periodic write keeps its own failure handling. Snapshot file names do not change, and the V9 to V10
 step copies everything after the magic as it was. In step a a snapshot of another build is
-reachable only in tests. `SnapshotFallbackSuite` and `ChainStorageSuite` have a test per case.
+reachable only in tests. Since #1969 a snapshot whose recorded build is of another layout or unknown
+stops the start instead, and nothing is deleted: `ChainStorage.preflight` refuses such a database before
+any store is opened (`StorageError.ReferenceBuildChanged`), an approved Deviation from the reference's
+deletion of a snapshot it cannot decode. `SnapshotFallbackSuite`, `SnapshotBuildSuite` and
+`ChainStorageSuite` have a test per case.
 
 **Import and export.** Import decodes the `state` file with the codec of the build named by
 `--reference-build`, the build that wrote the input database; input that does not decode completely
