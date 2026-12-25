@@ -326,9 +326,9 @@ public data only, no secrets. Apache-2.0.
 
 This list is not legal advice and not a completed redistribution review.
 
-The Scarab name, logo and icon (docs/assets/scarab-logo.png, scarab-icon.png, favicon-64.png) are
-not licensed under Apache-2.0: © KD5UJC.XYZ, all rights reserved; they may be used to refer to this
-project.
+The Scarab name, logo and icon (docs/assets/scarab-logo.png, scarab-icon.svg, scarab-icon.png,
+favicon.svg, favicon-64.png) are not licensed under Apache-2.0: © KD5UJC.XYZ, all rights reserved;
+they may be used to refer to this project.
 
 libblst (jblst): the BLS12-381 native libraries come from tech.pegasys:jblst 0.3.18, built from
 supranational/blst v0.3.17 (commit 54e6e55674722fc2797ebb4bbb71b26d881eb4b8, Apache-2.0); the
