@@ -28,7 +28,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, EraLedger}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.*
 
 /** Offline import of the Mem backend. The source and immutable database are read-only; all writes
@@ -314,7 +314,7 @@ object LedgerSnapshotImport:
               result <- RocksUtxoStore.resource[F](stage / "artifacts" / "utxo" / "live").use {
                 store =>
                   for
-                    loaded <- loadTables[F, e](source, store, stamp)
+                    loaded <- loadTables[F, e](source, config.layout.layout, store, stamp)
                     (utxo, summary) = loaded
                     _ <- lift(
                       SnapshotMeta
@@ -471,6 +471,7 @@ object LedgerSnapshotImport:
 
   private[storage] def loadTables[F[_]: Async, E <: EraTag: ShelleyBasedEra](
       source: Path,
+      layout: StateLayout,
       store: UtxoStore[F],
       stamp: Long
   )(using
@@ -511,7 +512,7 @@ object LedgerSnapshotImport:
             (if next.pending.sizeIs >= BatchSize then flush(next) else F.pure(next))
               .flatMap(batch.set)
           }
-      summary <- SnapshotTableStream.readInto[F, E](files.readAll(source / "tables"), sink)
+      summary <- SnapshotTableStream.readInto[F, E](files.readAll(source / "tables"), layout, sink)
       done <- batch.get.flatMap(flush)
       _ <- store.write(Vector.empty, stamp)
     yield done.utxo.copy(flushed = stamp) -> summary
