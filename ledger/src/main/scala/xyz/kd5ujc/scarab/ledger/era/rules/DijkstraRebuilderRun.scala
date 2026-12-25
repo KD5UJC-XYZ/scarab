@@ -28,8 +28,8 @@ import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
   * is the context's ([[DijkstraUtxoContext.validation]]): every check for a transaction supplied as
   * it is (`ValidateAll`, `:326`), the static ones skipped for one the transaction cache holds
   * validated under the state's major protocol version (`ValidateSuchThat (notElem lblStatic)`,
-  * `:316`). The proposals are their own state beside the ledger's, as [[DijkstraMempoolRun]]
-  * keeps them, and the defects its ([[DijkstraRuleDefect]]).
+  * `:316`). The proposals are their own state beside the ledger's, as [[DijkstraMempoolRun]] keeps
+  * them, and the defects its ([[DijkstraRuleDefect]]).
   */
 object DijkstraRebuilderRun:
   private type After = (LedgerState[Dijkstra], Proposals[Dijkstra])
@@ -68,9 +68,9 @@ object DijkstraRebuilderRun:
   /** LEDGER on `stAnnTx` with `env` from `state` and `proposals`, judged against `utxo`, the stored
     * outputs of the transaction's every input read from `state` into the era, which the caller
     * annotated it against, as the re-builder annotates the transaction against the state's UTxO set
-    * and LEDGER judges it on that set (`mkStAnnTx`, `ReBuilder.hs:318-326`;
-    * `originalUtxo`, `Dijkstra/Rules/Ledger.hs:404`, cardano-ledger 8261c3ff): a defect, the
-    * refusal's failures, or the ledger state and the proposals after.
+    * and LEDGER judges it on that set (`mkStAnnTx`, `ReBuilder.hs:318-326`; `originalUtxo`,
+    * `Dijkstra/Rules/Ledger.hs:404`, cardano-ledger 8261c3ff): a defect, the refusal's failures, or
+    * the ledger state and the proposals after.
     */
   def ledger(
       globals: Globals,
