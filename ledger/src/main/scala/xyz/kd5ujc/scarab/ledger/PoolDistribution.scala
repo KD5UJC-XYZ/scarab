@@ -21,9 +21,8 @@ final case class PoolDistribution(
 
 object PoolDistribution:
   /** One pool's stake: the share of the total that elects it (`individualPoolStake`,
-    * `State/PoolDistr.hs:54-62`, cardano-ledger f649f975), and the amount, which is for reports.
-    * The two are apart because the amount is a compact coin, which can wrap, and the share is not
-    * taken of it.
+    * `State/PoolDistr.hs:54-62`, cardano-ledger f649f975), and the amount, which is for reports:
+    * the leader check reads the stored share, as the reference does, and divides nothing.
     */
   final case class Stake(share: Rational, amount: BigInt)
   object Stake:

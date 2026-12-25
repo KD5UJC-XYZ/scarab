@@ -13,7 +13,7 @@ class LeaderPoolsSuite extends FunSuite:
   private val pool = ok(KeyHash.fromBytes[StakePool](Bytes(Vector.fill(28)(1.toByte))))
   private val vrf = ok(VRFVerKeyHash.fromBytes(Bytes(Vector.fill(32)(2.toByte))))
 
-  test("the share and the total are the ledger's, also where the pools' compact stakes wrap to 0") {
+  test("the share and the total are the ledger's, and not worked out from the amounts") {
     val active = BigInt(2).pow(64)
     val share = Rational(1, 2)
     val held = IndividualPoolStake(share, CompactCoin.zero, vrf, None)

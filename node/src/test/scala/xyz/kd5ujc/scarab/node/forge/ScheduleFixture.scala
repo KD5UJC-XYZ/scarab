@@ -70,7 +70,7 @@ trait ScheduleFixture extends ForgeFixture:
   /** Whether the VRF key of `seed` leads `slot` with all the stake under the genesis nonce. */
   def leads(seed: Int, slot: BigInt, coefficient: PraosConfig = config): Boolean =
     Leadership
-      .check(slot, epochNonce, vrfOf(seed), 1, 1, coefficient.activeSlotsCoeff)
+      .checkStake(slot, epochNonce, vrfOf(seed), 1, 1, coefficient.activeSlotsCoeff)
       .isRight
 
   /** The first pool seed whose VRF key leads every slot of `led` and none of `idle`, with all the

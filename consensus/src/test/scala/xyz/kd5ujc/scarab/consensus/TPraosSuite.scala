@@ -293,6 +293,12 @@ class TPraosSuite extends FunSuite:
       TPraos.update(initialTPraos, h, unstaked, config).left.toOption,
       Some(TPraosError.LeaderValueTooBig(h.slot))
     )
+    // the stored share elects, whatever the amount
+    val almost = Leader.Fraction.checked(999999, 1000000).fold(e => fail(e.message), identity)
+    val near = config.copy(activeSlotsCoeff = almost)
+    val shared = pools.copy(stake = Map(issuer -> PoolDistribution.Stake(Rational(1), 0)))
+    assert(TPraos.update(initialTPraos, h, unstaked.copy(pools = shared), near).isRight)
+    assert(TPraos.update(initialTPraos, h, unstaked, near).isLeft)
   }
 
   test("wrong protocol state and header family fail to compile on TPraos.update") {

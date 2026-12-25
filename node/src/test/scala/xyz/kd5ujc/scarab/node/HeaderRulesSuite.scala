@@ -578,8 +578,9 @@ class HeaderRulesSuite extends ScalaCheckSuite:
         .getOrElse(fail(s"not Conway Praos header: ${sh.era}"))
     val pool = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
+    // the share alone elects: the amount is another on purpose
     val known = PoolDistribution.empty.copy(
-      Map(pool -> PoolDistribution.Stake(Rational(1), 1)),
+      Map(pool -> PoolDistribution.Stake(Rational(1), 0)),
       Map(pool -> vrf)
     )
     def validate(

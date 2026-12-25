@@ -159,6 +159,9 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
     val all =
       EpochInputs.staked(geometry(1000, 150), 1, hashNonce, 0, 10, fraction(1, 1), k.publicKey)
     val none = EpochInputs.staked(geometry(1000, 150), 1, hashNonce, 0, 10, half, k.publicKey)
+    // and the operator is told so
+    assertEquals(Forger.expected(all), (all.end - all.first).toDouble)
+    assertEquals(Forger.expected(none), 0.0)
     assertEquals(computed(all, 0, k).led.keySet, (all.first until all.end).toSet)
     assertEquals(computed(none, 0, k).led.size, 0)
     assertEquals(computed(none, 0, k).complete, true)

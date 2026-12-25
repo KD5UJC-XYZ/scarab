@@ -2593,9 +2593,9 @@ object Forger:
   private[forge] def until(from: Instant, to: Instant): FiniteDuration =
     Duration.between(from, to).toNanos.nanos
 
-  /** `slots × (1 - (1 - f)^σ)`, σ the pool's share of the distribution: the expected number of
-    * slots the pool leads in the epoch of `inputs`, for the operator to compare with (#1101, §5.6).
-    * Display only: floating point, never used for a decision.
+  /** `slots × (1 - (1 - f)^σ)`, or every slot where f is 1, σ the pool's share of the distribution:
+    * the expected number of slots the pool leads in the epoch of `inputs`, for the operator to
+    * compare with (#1101, §5.6). Display only: floating point, never used for a decision.
     */
   def expected(inputs: EpochInputs): Double =
     val f = inputs.activeSlots.numerator.toDouble / inputs.activeSlots.denominator.toDouble
@@ -2606,7 +2606,7 @@ object Forger:
       case EpochInputs.Election.Praos => (inputs.end - inputs.first, BigInt(0))
       case EpochInputs.Election.Transitional(issuer, overlay) =>
         overlay.counts(inputs.first, inputs.end, issuer)
-    overlayLed.toDouble + stakeSlots.toDouble * (1 - math.pow(1 - f, sigma))
+    overlayLed.toDouble + stakeSlots.toDouble * (if f >= 1 then 1 else 1 - math.pow(1 - f, sigma))
 
   /** One epoch's schedule for the gauges: the led slots found so far, the expected number, and
     * whether it covers the epoch.

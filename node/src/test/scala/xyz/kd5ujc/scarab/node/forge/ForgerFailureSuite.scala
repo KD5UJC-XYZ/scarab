@@ -25,7 +25,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     (5000 until 5040)
       .find(slot =>
         Leadership
-          .check(
+          .checkStake(
             slot,
             epochNonce,
             p.creds.vrf,

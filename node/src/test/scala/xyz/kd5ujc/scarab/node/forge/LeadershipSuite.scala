@@ -74,7 +74,7 @@ class LeadershipSuite extends ScalaCheckSuite:
   test("over many slots, the decision and the certificate are the full proof's") {
     val slots = (0 until 1000).map(BigInt(_))
     val results = slots.map { slot =>
-      val obtained = Leadership.check(slot, epochNonce, fixedKey, 1, 1, twentieth)
+      val obtained = Leadership.checkStake(slot, epochNonce, fixedKey, 1, 1, twentieth)
       assertEquals(
         obtained,
         fullProof(slot, epochNonce, fixedKey, 1, 1, twentieth),
@@ -103,7 +103,7 @@ class LeadershipSuite extends ScalaCheckSuite:
       val k = key(seed)
       val half = fraction(1, 2)
       assertEquals(
-        Leadership.check(slot, n, k, stake, 10, half),
+        Leadership.checkStake(slot, n, k, stake, 10, half),
         fullProof(slot, n, k, stake, 10, half)
       )
     }

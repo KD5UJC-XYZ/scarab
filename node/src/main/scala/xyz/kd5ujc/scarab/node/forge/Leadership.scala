@@ -80,20 +80,6 @@ object Leadership:
     * every slot; Scarab computes the output alone and builds the proof only for a won slot
     * ([[decide]]), with the same decision and the same certificate.
     */
-  def check(
-      slot: BigInt,
-      epochNonce: Nonce,
-      key: Draft03Prover.SigningKey,
-      stake: BigInt,
-      totalStake: BigInt,
-      activeSlotsCoeff: Leader.Fraction
-  ): Either[ForgeError, VrfCert] =
-    (if stake <= 0 then Leader.Fraction.checked(0, 1)
-     else Leader.Fraction.checked(stake, totalStake))
-      .leftMap(ForgeError.LeaderThreshold(_))
-      .flatMap(decide(slot, epochNonce, Evaluator.of(key), _, activeSlotsCoeff))
-
-  /** [[check]] of `slot` with the inputs of its epoch and the evaluations of the key they name. */
   private[forge] def check(
       slot: BigInt,
       inputs: EpochInputs,
@@ -130,8 +116,8 @@ object Leadership:
       .leftMap(ForgeError.VrfProof(_))
       .map(proved => VrfCert(proved.output, proved.proof))
 
-  /** [[check]] with the key's evaluations given: the output, its leader value and the threshold
-    * decide the slot, and only a won slot is proved.
+  /** [[check]] of a Praos slot, of a pool with `share` of the stake: the output, its leader value
+    * and the threshold decide the slot, and only a won slot is proved.
     */
   private[forge] def decide(
       slot: BigInt,

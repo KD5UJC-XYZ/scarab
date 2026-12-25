@@ -222,7 +222,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
 
   private lazy val pair: Pair =
     def leads(seed: Int, slot: BigInt) =
-      Leadership.check(slot, epochNonce, vrfOf(seed), 1, 2, config.activeSlotsCoeff).isRight
+      Leadership.checkStake(slot, epochNonce, vrfOf(seed), 1, 2, config.activeSlotsCoeff).isRight
     (for
       a <- (1 to 60).iterator
       b <- (61 to 120).iterator
