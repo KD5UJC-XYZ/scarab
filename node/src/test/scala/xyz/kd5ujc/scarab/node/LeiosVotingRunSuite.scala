@@ -747,8 +747,8 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 cost,
                 Option.when(closure)(txs)
               ),
-            (p, rb) =>
-              IO(assertEquals((p, rb), (point, announcing))) *> step(
+            rb =>
+              IO(assertEquals(rb, announcing)) *> step(
                 Did.ReadTip,
                 cost,
                 Option.when(atTip)(())
@@ -781,22 +781,6 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
         assertEquals(outcome, ValidationOutcome.Valid(3, 4, 10.millis))
     }
-  }
-
-  test("the announcing block's state is taken where the selection extended it, not off the chain") {
-    import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
-    // the forker at the announcing block (`withForkerOnCurrent`, ouroboros-consensus ee9649b0
-    // `Ouroboros/Consensus/Leios/Voting.hs:499-511`), not at the tip
-    def ref(slot: BigInt, hash: RbHash, no: Int) = BlockRef(slot, hash.bytes, no)
-    val at = point.slot.toBigInt
-    val before = VolatileChain[Int](5, Anchor(Some(ref(at - 1, rbHash(90), 1)), 1), Vector.empty)
-    val tip = before.copy(blocks = Vector(ref(at, announcing, 2) -> 2))
-    val extended = tip.copy(blocks = tip.blocks :+ (ref(at + 1, rbHash(91), 3) -> 3))
-    val switched = before.copy(blocks = Vector(ref(at, rbHash(92), 2) -> 4))
-    assertEquals(
-      Vector(tip, extended, switched, before).map(LeiosVoter.stateOf(_, point, announcing)),
-      Vector(Some(2), Some(2), None, None)
-    )
   }
 
   test("validate: no body or closure is unavailable whatever the tip; no tip, no check") {

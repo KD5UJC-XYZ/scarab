@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraState, MempoolEnv, Rejection}
 import xyz.kd5ujc.scarab.node.read.TxClock
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, Era, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, Era, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.UtxoReadView
 
@@ -71,8 +71,8 @@ enum LeiosVotingFault:
     case Storage(cause) => Fatal.Storage(cause)
     case other          => Fatal.LeiosVoting(other)
 
-/** What a closure is checked against: the selected chain's state at the announcing block, whose
-  * ledger is Dijkstra's (`nes`), the only era a block announces an endorser block in.
+/** The selection a closure is checked against: the selected chain's state at its tip, whose ledger
+  * is Dijkstra's (`nes`), the only era a block announces an endorser block in.
   */
 final case class VotingTip(state: MirrorState, nes: NewEpochState[Dijkstra])
 
@@ -105,7 +105,7 @@ object LeiosVoter:
   def validate[F[_]: Monad: Clock, T, I](
       body: EbPoint => F[Option[Bytes]],
       closure: EbPoint => F[Option[Vector[(LeiosTxHash, Bytes)]]],
-      at: (EbPoint, RbHash) => F[Option[T]],
+      at: RbHash => F[Option[T]],
       check: (EbPoint, Bytes, Vector[(LeiosTxHash, Bytes)], T, OnTxValidated[F]) => F[
         LeiosClosureCheck.Ended[F, I]
       ]
@@ -123,7 +123,7 @@ object LeiosVoter:
       (endorsement, txs) =>
         Clock[F]
           .timed(
-            OptionT(at(point, announcing))
+            OptionT(at(announcing))
               .semiflatMap(check(point, endorsement, txs, _, onTxValidated))
               .value
           )
@@ -225,29 +225,18 @@ object LeiosVoter:
       c.tipRef.flatMap(b => RbHash.fromBytes(b.hash))
     ).tupled
 
-  /** The state of the block `announcing`, which announced the endorser block at `point` and so has
-    * its slot, where the selected chain `c` still rolls back to it: its tip, or a block it extended
-    * since (`withForkerOnCurrent`, ouroboros-consensus ee9649b0
-    * `Ouroboros/Consensus/Leios/Voting.hs:499-511`; `openStateRefAtTarget`,
-    * `Ouroboros/Consensus/Storage/LedgerDB/V2.hs:638-656`). On an extended one the check goes on to
-    * its first transaction, which the cache then keeps (`onTxValidated`, `Voting.hs:484-488`).
-    */
-  def stateOf[S](c: VolatileChain[S], point: EbPoint, announcing: RbHash): Option[S] =
-    c.rollback(
-      ChainSync.Point.Block(ChainSync.UInt64.saturating(point.slot.toBigInt), announcing.bytes)
-    ).toOption
-      .map(_.state)
-
   /** The voter's capabilities over the selected chain as it is committed `chains`, read for the
     * tip, its changes and the ledger state a closure is checked on, so that what wakes the voter
     * and what it reads are one chain: the wall clock, the [[election]] of a slot as the immutable
     * tip `immutable` forecasts it, the tip's announcement ([[tipAnnouncement]]), the announcements
     * the node accepted `announcementsAccepted`, the endorser block's [[validate]]: its body and
-    * closure read from the store by `body` and `closure`, then the closure check `check` on the
-    * state of the block that announced it, the tip or a block the selection extended since (the
-    * forker at that block, `withForkerOnCurrent`, ouroboros-consensus ee9649b0
-    * `Ouroboros/Consensus/Leios/Voting.hs:499-511`, none once the selection moved off it), and the
-    * vote state `votes`, which adds the node's own vote as it adds a peer's (`addVote`,
+    * closure read from the store by `body` and `closure`, then the closure check `check` on the tip
+    * where the tip is the block that announced it. The reference's forker at that block
+    * (`withForkerOnCurrent`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Leios/Voting.hs:499-511`) also finds it once the chain was extended,
+    * where it then validates one transaction for its cache and does not vote. This one checks
+    * nothing there, as its tip and its round do not change in one step (#1812). The vote state
+    * `votes` adds the node's own vote as it adds a peer's (`addVote`,
     * `Ouroboros/Consensus/Leios/VoteState.hs:225-279`, from `castVotes`, `Voting.hs:490-503`): the
     * clock read, a wait for its window, then judged against its election's committee, whether the
     * node `announced` its announcement (`hasAnnouncement`), and once counted relayed by its
@@ -281,11 +270,14 @@ object LeiosVoter:
           onTxValidated: OnTxValidated[F]
       ): F[ValidationOutcome[Invalid]] =
         LeiosVoter
-          .validate(body, closure, announcedOn, check)(point, announcing, onTxValidated)
+          .validate(body, closure, atTip, check)(point, announcing, onTxValidated)
           .widen[ValidationOutcome[Invalid]]
-      private def announcedOn(point: EbPoint, announcing: RbHash): F[Option[VotingTip]] =
+      // the selection's state where its tip is the block `announcing`
+      private def atTip(announcing: RbHash): F[Option[VotingTip]] =
         chains.get.map(c =>
-          stateOf(c, point, announcing).flatMap(s => dijkstraOf(s).map(VotingTip(s, _)))
+          (c.tipRef.filter(_.hash == announcing.bytes), dijkstraOf(c.state)).mapN((_, nes) =>
+            VotingTip(c.state, nes)
+          )
         )
       def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult] =
         Clock[F].realTimeInstant.flatMap(received =>
