@@ -1,0 +1,213 @@
+{
+ "entries": {
+  "def consensus.leios.peerbudget.BudgetDecision.batchTxsRequests": {
+   "class": "Mirror",
+   "digest": "9d681d39220ee1fd",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1196,
+      1217
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "batchTxsRequests"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.completeTxRequest": {
+   "class": "Mirror",
+   "digest": "05ebd154024f4a93",
+   "evidence": [
+    "BudgetBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      712,
+      735
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "completeTxRequest"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.iteration": {
+   "class": "Mirror",
+   "digest": "f8a4282a9394ace7",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      814,
+      863
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "leiosFetchLogicIteration"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.peerBudget": {
+   "class": "Mirror",
+   "digest": "efb23dda9f4a8a75",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      872,
+      880
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "peerBudget"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.pendingJobs": {
+   "class": "Mirror",
+   "digest": "486ca1836709026d",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      654,
+      660
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "pendingJobs"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.pickJobs": {
+   "class": "Mirror",
+   "digest": "7befde81770192c7",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1167,
+      1189
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "pickJobs"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.refundEbRequest": {
+   "class": "Mirror",
+   "digest": "31b783c1393d93a2",
+   "evidence": [
+    "BudgetBookkeepingSuite"
+   ],
+   "note": "the subtraction wraps as the reference's Word32 does where more is given back than was charged",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      671,
+      688
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "refundEbRequest"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.refundTxRequest": {
+   "class": "Mirror",
+   "digest": "5a3dc64b08d354db",
+   "evidence": [
+    "BudgetBookkeepingSuite"
+   ],
+   "note": "the subtraction wraps as the reference's Word32 does where more is given back than was charged",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      694,
+      706
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "refundTxRequest"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.BudgetDecision.removePeer": {
+   "class": "Mirror",
+   "digest": "7c86be996763bfb7",
+   "evidence": [
+    "BudgetBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      630,
+      659
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "removePeerFromOutstanding"
+    }
+   ]
+  },
+  "enum consensus.leios.peerbudget.BudgetDecision.PickingStopped": {
+   "class": "Mirror",
+   "digest": "d283dd6829e2ed57",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1096,
+      1100
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "WhyPickingStopped"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class consensus.leios.peerbudget.Decided",
+    "object consensus.leios.peerbudget.BudgetDecision"
+   ],
+   "reason": "the companion of the decision, and what one decision gives, a tuple in the reference"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/peerbudget/BudgetDecision.scala"
+}
