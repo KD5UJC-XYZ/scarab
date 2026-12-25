@@ -78,7 +78,9 @@ class ConwayProposalsCodecSuite extends ScalaCheckSuite:
       "the reference's" -> HaskellStateCodecs.conwayProposals,
       "the Leios reference's" -> LeiosStateCodecs.conwayProposals,
       "a snapshot's" -> NativeStateCodecs.conwayProposals,
-      "a Leios snapshot's" -> NativeLeiosStateCodecs.conwayProposals
+      "a Leios snapshot's" -> NativeLeiosStateCodecs.conwayProposals,
+      "the 12.0 reference's" -> Node12StateCodecs.conwayProposals,
+      "a 12.0 snapshot's" -> NativeNode12StateCodecs.conwayProposals
     )
 
   Vector(9L, 10L, 11L).foreach { major =>
@@ -441,5 +443,18 @@ class ConwayProposalsCodecSuite extends ScalaCheckSuite:
         .map(ConwayProposals.toStored(_).actions),
       Right(Vector(first, second)),
       "the reference's reading"
+    )
+    // 12.0 refuses it in its own file too (`Proposals.hs:404-412`, cardano-ledger 89d02d31)
+    val whole = read(Node12StateCodecs.conwayProposals, written(Vector(first, second)))
+    assertEquals(whole.map(ConwayProposals.toStored(_).actions), Right(Vector(first, second)))
+    assertEquals(
+      read(Node12StateCodecs.conwayProposals, written(Vector(first, again, second))).left
+        .map(_.kind),
+      read(NativeStateCodecs.conwayProposals, written(Vector(first, again, second))).left
+        .map(_.kind),
+      "the 12.0 reference's reading"
+    )
+    assert(
+      read(Node12StateCodecs.conwayProposals, written(Vector(first, again, second))).isLeft
     )
   }

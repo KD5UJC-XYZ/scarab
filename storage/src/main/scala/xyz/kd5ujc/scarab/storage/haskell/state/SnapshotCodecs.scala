@@ -355,7 +355,9 @@ trait SnapshotCodecs extends GovStateCodecs:
       private val key = strictMaybe(blsVerificationKey)
       private val noKey = emptyStrictMaybe(DijkstraNotYet.BlsKey)
       def decode(n: Node): Decoded[IndividualPoolStake] = stateLayout match
-        case StateLayout.Node11_1 =>
+        // no record of a 12.0 state holds an `IndividualPoolStake`; its query replies do, their key
+        // in a form of its own (`[key, epoch]`), which belongs to the queries
+        case StateLayout.Node11_1 | StateLayout.Node12 =>
           record.decode(n).map(p => IndividualPoolStake(p.stake, p.totalPoolStake, p.vrf))
         // cardano-ledger 29a7d656 `State/PoolDistr.hs:84-117`: three items, or a fourth
         // `StrictMaybe BlsKey`, definite or indefinite; the build holds no key, so a present fourth
@@ -369,7 +371,7 @@ trait SnapshotCodecs extends GovStateCodecs:
               _ <- xs.lift(3).traverse(noKey.decode).at("blsKey")
             yield IndividualPoolStake(stake, total, vrf, None)
           }
-        case StateLayout.Leios | StateLayout.Node12 =>
+        case StateLayout.Leios =>
           Arr.between(n, 3, 4).flatMap { xs =>
             for
               stake <- ratio.decode(xs(0)).at("stake")
@@ -379,8 +381,8 @@ trait SnapshotCodecs extends GovStateCodecs:
             yield IndividualPoolStake(stake, total, vrf, bls)
           }
       private val writesKey = stateLayout match
-        case StateLayout.Leios | StateLayout.Node12      => true
-        case StateLayout.Node11_1 | StateLayout.Node11_2 => false
+        case StateLayout.Leios                                                => true
+        case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Node12 => false
       def encode(a: IndividualPoolStake, out: Writer): Unit =
         out.arrayHead(if writesKey && a.blsKey.nonEmpty then 4 else 3)
         ratio.encode(a.stake, out)
@@ -398,7 +400,15 @@ trait SnapshotCodecs extends GovStateCodecs:
                 "voting key present"
               )
             )
-          case StateLayout.Leios | StateLayout.Node12 => key.check(a.blsKey).map(_.at("blsKey"))
+          case StateLayout.Leios => key.check(a.blsKey).map(_.at("blsKey"))
+          case StateLayout.Node12 =>
+            Option.when(a.blsKey.nonEmpty)(
+              ConstraintViolation(
+                "IndividualPoolStake",
+                "no voting key in a record of the 12.0 layout",
+                "voting key present"
+              )
+            )
           case StateLayout.Node11_2 =>
             Option.when(a.blsKey.nonEmpty)(
               ConstraintViolation(

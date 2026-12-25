@@ -767,9 +767,11 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     * of the proposals of one id the first kept, as the reference reads its `state` file
     * (`decSharePlusCBOR`, `Proposals.hs:401-406`, cardano-ledger f649f975: `OMap.|>`,
     * `Data/OMap/Strict.hs:179-188`, under `decodeListLikeWithCountT`, cardano-ledger-binary
-    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), or the actions as written. `mkProposals` refuses
-    * an action that attaches to neither its tree's root nor an earlier action of its tree, and a
-    * record holding an id twice, which a native snapshot's read as written can hold
+    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), or the actions as written. 12.0 refuses a repeated
+    * id in its `state` file (`Proposals.hs:404-412`, cardano-ledger 89d02d31), so in its layout the
+    * actions are taken as written both ways. `mkProposals` refuses an action that attaches to
+    * neither its tree's root nor an earlier action of its tree, and a record holding an id twice,
+    * which a native snapshot's read as written can hold
     * ([[xyz.kd5ujc.scarab.ledger.era.ProposalsReadError]]).
     */
   private def eraProposals[E <: EraTag](
@@ -779,7 +781,11 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       Record.of[(PrevIds, Vector[EraGovActionState[E]])]((prevIds, seqOf(action)))
     )((roots, actions) =>
       val read = proposalsReading match
-        case ProposalsReading.Reference => actions.distinctBy(_.gasId)
+        case ProposalsReading.Reference =>
+          stateLayout match
+            case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+              actions.distinctBy(_.gasId)
+            case StateLayout.Node12 => actions
         case ProposalsReading.AsWritten => actions
       EraProposals
         .mkProposals[E](ConwayProposals.roots(roots), read)
