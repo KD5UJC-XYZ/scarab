@@ -314,7 +314,8 @@ private[node] object W49PoolRelays:
       clear: F[Unit]
   )(poll: F[FiniteDuration]): F[Option[FiniteDuration]] =
     val ended = changed(setting, use).flatMap {
-      case UseLedgerPeers.Disabled => clear
+      // whole once begun, also where the poll ends meanwhile
+      case UseLedgerPeers.Disabled => Async[F].uncancelable(_ => clear)
       case UseLedgerPeers.Use(_)   => Async[F].unit
     }
     Async[F].race(ended, poll).flatMap {

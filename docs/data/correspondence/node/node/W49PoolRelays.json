@@ -197,7 +197,7 @@
   },
   "def node.W49PoolRelays.pollUnder": {
    "class": "Mirror",
-   "digest": "31e8ab9055b6bd3f",
+   "digest": "12ea3b401233581b",
    "evidence": [
     "W49PoolRelaysSuite"
    ],

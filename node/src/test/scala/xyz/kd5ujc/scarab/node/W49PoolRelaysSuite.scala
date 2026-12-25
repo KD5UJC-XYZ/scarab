@@ -196,6 +196,34 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
     yield ()
   }
 
+  test("the credit is cleared whole, also where the poll ends as the clear waits") {
+    val use = UseLedgerPeers.Use(AfterSlot.Always)
+    def run(budget: IO[Unit]) =
+      for
+        setting <- SignallingRef[IO, UseLedgerPeers](UseLedgerPeers.Disabled)
+        known <- Ref.of[IO, W49PoolRelays.Known](W49PoolRelays.Known.empty)
+        begun <- Deferred[IO, Unit]
+        cleared <- Ref.of[IO, Boolean](false)
+        clear = begun.complete(()) *> budget *> cleared.set(true)
+        // the poll ends while the clear waits for the budget, which comes free after that
+        poll = begun.get.as(61.seconds)
+        ended <- W49PoolRelays
+          .pollUnder(use, setting, known, W49PoolRelays.Known.empty, Vector.empty, clear)(poll)
+        done <- cleared.get
+      yield
+        assert(done, "the clear was canceled")
+        assertEquals(ended, Some(61.seconds))
+    for
+      budget <- Deferred[IO, Unit]
+      control <- TestControl.execute(run(budget.get))
+      _ <- control.tickAll *> budget.complete(()) *> control.tickAll
+      ended <- control.results
+      _ <- ended.fold(IO(fail("the poll did not end")))(
+        _.fold(IO(fail("canceled")), IO.raiseError, IO.pure)
+      )
+    yield ()
+  }
+
   test("a name error of one record type drops what the other type kept") {
     val name = DnsName.fullyQualified("relay.example")
     val port = RelayPort.fromInt(3001).getOrElse(fail("port"))
