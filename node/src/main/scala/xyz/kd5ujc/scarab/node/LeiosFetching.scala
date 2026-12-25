@@ -27,7 +27,7 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** How a node decides what it asks of which peer over LeiosFetch, and what it does with the
-  * answers.
+  * answers. The reference replaced the one with the other between two of its releases, whole.
   */
 enum LeiosFetchPolicy derives CanEqual:
   /** That of the Leios build, rc-2026w51 (ouroboros-consensus ee9649b0): the peers ranked by their
@@ -36,13 +36,17 @@ enum LeiosFetchPolicy derives CanEqual:
     */
   case Ranked
 
+  /** That of cardano-node 12.0.0 (ouroboros-consensus ea09ca5b): each peer in turn asked for what
+    * it offers, within a budget of bytes in flight ([[leiosbudget.BudgetShared]]).
+    */
+  case PeerBudget
+
 object LeiosFetchPolicy:
   /** The policy of the node of `build`; none where it runs no Leios. */
   def of(build: ReferenceBuild): Option[LeiosFetchPolicy] = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => None
     case ReferenceBuild.Leios                                    => Some(Ranked)
-    // refused at start, and its own policy is not ported yet
-    case ReferenceBuild.Release12_0 => None
+    case ReferenceBuild.Release12_0                              => Some(PeerBudget)
 
 /** The upstream peers of a fetch as their mini-protocols see them, `P` telling one from another:
   * their registration, their offers and what their roll-forwards claim certified.

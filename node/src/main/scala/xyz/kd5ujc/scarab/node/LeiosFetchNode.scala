@@ -41,6 +41,7 @@ import xyz.kd5ujc.scarab.network.{
   NetworkError
 }
 import xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosbudget.BudgetShared
 import xyz.kd5ujc.scarab.node.leiosfetch.{
   Admission,
   FetchClient,
@@ -183,17 +184,18 @@ final class LeiosNode[F[_], +S <: LeiosFetching[F, LeiosPeer]] private[node] (
     * pruned already is not accepted.
     *
     * The forge then goes on: neither the store nor the fetch logic delays it adding its ranking
-    * block, and cancelling it does not interrupt the worker. But the queue holds four endorser
-    * blocks, each until its write is settled, and while it is full, or the announcements' is, this
-    * waits, with nothing accepted, and the ranking block with it, as the reference's forge does
-    * (`Kernel.hs:603-609` there). Only that wait can be cancelled. The announcement is accepted
-    * before the worker takes the endorser block in, so that it is in the log when the worker's
-    * acquisitions make the node offer the endorser block.
+    * block, and cancelling it does not interrupt the worker. But the Leios build's queue holds four
+    * endorser blocks, each until its write is settled, and while it is full, or the announcements'
+    * is, this waits, with nothing accepted, and the ranking block with it, as the reference's forge
+    * does (`Kernel.hs:603-609` there). Only that wait can be cancelled. That of cardano-node 12.0.0
+    * has no bound, and is not waited for ([[leiosbudget.BudgetShared.admitForged]]). The
+    * announcement is accepted before the worker takes the endorser block in, so that it is in the
+    * log when the worker's acquisitions make the node offer the endorser block.
     *
-    * As the node ends of itself, what is queued is written before the store closes, and one forged
-    * after that is neither announced nor written, its ranking block handed on all the same. A node
-    * that is cancelled or fails drops what is queued. Not mirrored (#54): no traces of the forged
-    * endorser block.
+    * As a node of the Leios build ends of itself, what is queued is written before the store
+    * closes, and one forged after that is neither announced nor written, its ranking block handed
+    * on all the same. A node that is cancelled or fails drops what is queued, and one of 12.0.0
+    * does however it ends. Not mirrored (#54): no traces of the forged endorser block.
     */
   val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb(eb =>
     val anc = eb.announcing
@@ -326,7 +328,8 @@ object LeiosNode:
   def of[F[_]: Async](policy: LeiosFetchPolicy, context: LeiosNodeContext[F, LeiosPeer])(using
       Raise[F, LeiosStoreError]
   ): F[Any[F]] = policy match
-    case LeiosFetchPolicy.Ranked => ranked(context, WorkCapacities.default).widen[Any[F]]
+    case LeiosFetchPolicy.Ranked     => ranked(context, WorkCapacities.default).widen[Any[F]]
+    case LeiosFetchPolicy.PeerBudget => budgeted(context).widen[Any[F]]
 
   /** The fetch of the Leios build, from the store's complete closures at or after the immutable tip
     * ([[leiosfetch.FetchKernel.initialized]]).
@@ -355,6 +358,16 @@ object LeiosNode:
             capacities
           )
         )
+    )
+
+  /** The fetch of cardano-node 12.0.0, from the store's complete closures at or after the immutable
+    * tip ([[leiosbudget.BudgetShared]]).
+    */
+  def budgeted[F[_]: Async](context: LeiosNodeContext[F, LeiosPeer])(using
+      Raise[F, LeiosStoreError]
+  ): F[LeiosNode[F, BudgetShared[F, LeiosPeer]]] =
+    assembled(context)(central =>
+      BudgetShared.create[F, LeiosPeer](context, central.update(identity))
     )
 
   /** The node of the fetch `shared` makes, given the node's announcements. What it acquires is read

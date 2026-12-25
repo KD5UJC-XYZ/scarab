@@ -163,6 +163,13 @@
  "glue": [
   {
    "definitions": [
+    "def node.leiosfetch.Replies.bytesOf",
+    "def node.leiosfetch.Replies.txsFault"
+   ],
+   "reason": "read by the replies of both policies: a reply check's fault as the protocol's, and the closure's size"
+  },
+  {
+   "definitions": [
     "def node.leiosfetch.Replies.references",
     "object node.leiosfetch.Replies",
     "type node.leiosfetch.Replies.References"

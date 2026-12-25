@@ -84,7 +84,8 @@
    "class": "Mirror",
    "digest": "486ca1836709026d",
    "evidence": [
-    "BudgetDecisionSuite"
+    "BudgetDecisionSuite",
+    "BudgetRepliesSuite"
    ],
    "structure": "same",
    "upstream": [

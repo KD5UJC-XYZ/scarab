@@ -239,6 +239,7 @@
     "def node.LeiosNode#notifier",
     "def node.LeiosNode#notifyHandling",
     "def node.LeiosNode#responder",
+    "def node.LeiosNode.budgeted",
     "def node.LeiosNode.of",
     "def node.LeiosNode.ranked",
     "object node.LeiosNode",

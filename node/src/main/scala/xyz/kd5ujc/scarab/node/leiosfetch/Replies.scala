@@ -696,7 +696,7 @@ object Replies:
   /** `lebTxsSize` of a body, or of some of its transactions: a sum of at most `maxTxsPerEb` 32-bit
     * sizes, which does not wrap a `Word64`.
     */
-  private def bytesOf(refs: References): Word64 =
+  private[node] def bytesOf(refs: References): Word64 =
     Word64.fromUnsigned(refs.values.foldLeft(0L)((sum, ref) => sum + ref._2.toLong))
 
   /** Who owns the jobs of an answer's request once its handler has run (`TxSubmission`,
@@ -756,10 +756,11 @@ object Replies:
       )
     yield eb
 
-  private def txsFault(point: EbPoint, cause: LeiosTxsReplyFault): LeiosFetchFault = cause match
-    case LeiosTxsReplyFault.WrongCount(requested, arrived) =>
-      LeiosFetchFault.TxsCountMismatch(point, arrived, requested)
-    case LeiosTxsReplyFault.JobByteSizeMismatch(job) =>
-      LeiosFetchFault.JobByteSizeMismatch(point, job.toInt)
-    case LeiosTxsReplyFault.JobCommitmentMismatch(job) =>
-      LeiosFetchFault.JobCommitmentMismatch(point, job.toInt)
+  private[node] def txsFault(point: EbPoint, cause: LeiosTxsReplyFault): LeiosFetchFault =
+    cause match
+      case LeiosTxsReplyFault.WrongCount(requested, arrived) =>
+        LeiosFetchFault.TxsCountMismatch(point, arrived, requested)
+      case LeiosTxsReplyFault.JobByteSizeMismatch(job) =>
+        LeiosFetchFault.JobByteSizeMismatch(point, job.toInt)
+      case LeiosTxsReplyFault.JobCommitmentMismatch(job) =>
+        LeiosFetchFault.JobCommitmentMismatch(point, job.toInt)

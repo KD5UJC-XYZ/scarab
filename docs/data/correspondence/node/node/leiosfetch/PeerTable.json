@@ -33,6 +33,7 @@
    "class": "Mirror",
    "digest": "dde4e1e9856e5993",
    "evidence": [
+    "BudgetKernelSuite",
     "FetchPeersSuite"
    ],
    "note": "the registration under the peer's key or a new one, whose number is taken in the same step",

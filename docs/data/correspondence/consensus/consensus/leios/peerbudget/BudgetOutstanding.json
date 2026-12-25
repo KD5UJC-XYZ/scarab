@@ -61,7 +61,8 @@
    "class": "Mirror",
    "digest": "c729e55cff6004fb",
    "evidence": [
-    "BudgetDecisionSuite"
+    "BudgetDecisionSuite",
+    "BudgetKernelSuite"
    ],
    "note": "the pure step of the loop: the state, and whether to wake the decision",
    "structure": "same",
