@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.data.NonEmptyVector
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
@@ -179,7 +180,7 @@ class LeiosNotifyClientOracleSuite extends FunSuite:
     "a vote is for an announcing block the peer sent, once per seat, within its window (State.hs:471-516)"
   ) {
     val rb = vote.announcingRbHash.bytes
-    val votes = Reply.Vote(vote)
+    val votes = Reply.Votes(NonEmptyVector.one(vote))
     assertEquals(refusal(votes -> arrival(1205)), Some(Violation.VoteWithoutAnnouncement(rb)))
     assert(run(announced, votes -> arrival(1205)).isRight)
     assertEquals(

@@ -151,6 +151,18 @@ def certification_gap(spec, slot_length):
     return -(-(3 * announcement + vote + diffusion) // slot_ms)
 
 
+def announcement_age_limits(spec):
+    """The nodes' `LeiosAnnouncementAgeLimits`, in seconds, for a chain faster than the testnet's, whose defaults are
+    300 and 600. An announcement is relayed for one and a half times what its votes are, `3 announcement + vote +
+    diffusion` from the slot's onset, and no longer, as a peer refuses one older than its immutable tip, which on a
+    fast chain is seconds old; a peer accepts it for five seconds more, for the second between two prunings, the
+    clocks and the delivery (ouroboros-consensus ee9649b0
+    `MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:253-258, 401-436`)."""
+    announcement, vote, diffusion = (spec[k] for k in LEIOS_PERIODS)
+    send = round(1.5 * (3 * announcement + vote + diffusion) / 1000, 3)
+    return {"LeiosAnnouncementAgeLimits": {"Send": send, "Receive": round(send + 5, 3)}}
+
+
 def certifiable_share(active_slots_coeff, gap):
     """The chance that an RB's child comes `gap` or more slots after it: no leader in the `gap - 1` slots between.
     With all stake active, a slot has a leader with probability f."""
@@ -930,7 +942,8 @@ def _drive(args, root, started):
     in_ref(args.name, f"mkdir -p {ENV}-spec {TX} {LOAD}")
     put_file(args.name, f"{ENV}-spec/dijkstra.json", json.dumps(spec, indent=2))
     make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json",
-                 config_extra={"LeiosMinOfferLead": args.min_offer_lead})
+                 config_extra={"LeiosMinOfferLead": args.min_offer_lead,
+                               **announcement_age_limits(spec)})
     for n in range(1, args.pools + 1):
         in_ref(args.name, bls_keygen_command(n))
     forging = getattr(args, "follow_forge", None)

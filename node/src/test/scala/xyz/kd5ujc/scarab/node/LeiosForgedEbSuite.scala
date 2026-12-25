@@ -355,7 +355,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   ) { dir =>
     rig(dir / "leios").use { (node, _, _) =>
       // the production forge callback, with a downstream server running and holding three requests
-      node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+      node.notifier.flatMap { downstream =>
         for
           held <- downstream.requested.replicateA(3)
           _ <- LeiosFetchRig.forge(node, announcing, forged)
@@ -384,10 +384,10 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     // at most `maxAnnouncementAgeSend` old (`onForgedEb`, ouroboros-consensus a65b396b
     // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:670-677`,
     // `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`): here every slot began at the Unix
-    // epoch. An announcement relayed is queued before the forge's call returns, and an offer only
-    // follows an announcement queued to the peer, so an empty queue then is the whole answer.
+    // epoch. An announcement relayed is in the log before the forge's call returns, and an offer only
+    // follows an announcement in the log, so a log with nothing to send then is the whole answer.
     rig(dir / "leios", _ => IO.pure(BigInt(0))).use { (node, _, _) =>
-      node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+      node.notifier.flatMap { downstream =>
         for
           _ <- downstream.requested.replicateA(3)
           _ <- LeiosFetchRig.forge(node, announcing, forged)
@@ -403,7 +403,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       (slot: BigInt) => LeiosNotifyRelaySuite.justBegun(slot).map(_ - BigInt(10).pow(12) * 11)
     def relayed(name: String, limits: LeiosAnnouncementAgeLimits): IO[Boolean] =
       rig(dir / name, onset, limits).use { (node, _, _) =>
-        node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+        node.notifier.flatMap { downstream =>
           downstream.requested *> LeiosFetchRig.forge(node, announcing, forged) *>
             downstream.poll.map(_.isDefined)
         }

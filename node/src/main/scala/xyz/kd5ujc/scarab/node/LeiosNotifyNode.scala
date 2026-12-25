@@ -170,8 +170,9 @@ private[node] final class LeiosNotifyHandling[F[_]](
       notification: LeiosNotification
   ): LeiosNotifyPipelined.Prepared[F, LeiosNotifyArrival] =
     notification match
-      // a reply of one vote, as the relays send them, checked ahead; a reply of several is taken
-      // in its turn, each vote checked as it is counted, so that none waits for another's check
+      // a reply of one vote checked ahead; a reply of several, as a relay sends votes that follow
+      // one another in its log, is taken in its turn, each vote checked as it is counted, so that
+      // none waits for another's check
       case LeiosNotification.Votes(vs) if vs.sizeIs == 1 =>
         LeiosNotifyPipelined.Prepared.Ahead(
           vs.traverse(votes.verify).map(LeiosNotifyArrival.Votes(_)),

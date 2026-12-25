@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
 import cats.effect.{Async, Deferred, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue}
+import cats.effect.std.Queue
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   EbBounds,
   IsBigLedgerPeer,
+  LeiosAcquisition,
   LeiosClaim,
   LeiosNotifyPeerState,
   StdGen
@@ -29,7 +30,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   TimeSpan,
   WorkCapacities
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.ForgeError
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import xyz.kd5ujc.scarab.network.{
@@ -69,11 +70,12 @@ final class LeiosFetchNode[F[_]] private (
     private[node] val central: LeiosChainSync.Central[F],
     onset: BigInt => F[Option[FiniteDuration]],
     slotOnset: BigInt => F[BigInt],
-    voteDeadline: Word64 => F[Option[BigInt]],
-    acquisitions: LeiosAcquisitions[F],
-    immutableTip: F[Option[Word64]],
+    acquired: Queue[F, LeiosAcquisition],
     limits: LeiosAnnouncementAgeLimits
 )(using F: Async[F]):
+  /** What the node relays, with the votes it counted ([[LeiosVotes.create]]). */
+  def relayed: LeiosRelayed.Cell[F] = central.relayed
+
   /** The ChainSync client's Leios handling of the connection registered as `peer`
     * ([[LeiosChainSync]]).
     */
@@ -207,17 +209,17 @@ final class LeiosFetchNode[F[_]] private (
     * cancellation splits, the announcement is queued for its election's focus, whether it is new or
     * not, the endorser block queued for the node's worker ([[kernel]]) and its point claimed,
     * unless it is pruned, and the announcement accepted as a peer's is, stamped before that step:
-    * counted once per election, and relayed to the peers with a credit where it is at most
-    * `maxAnnouncementAgeSend` old at that stamp ([[ShouldRelay.until]]). One of an election pruned
-    * already is not accepted.
+    * counted once per election, and appended to the log the LeiosNotify servers read where it is at
+    * most `maxAnnouncementAgeSend` old at that stamp ([[ShouldRelay.until]]). One of an election
+    * pruned already is not accepted.
     *
     * The forge then goes on: neither the store nor the fetch logic delays it adding its ranking
     * block, and cancelling it does not interrupt the worker. But the queue holds four endorser
     * blocks, each until its write is settled, and while it is full, or the announcements' is, this
     * waits, with nothing accepted, and the ranking block with it, as the reference's forge does
     * (`Kernel.hs:603-609` there). Only that wait can be cancelled. The announcement is accepted
-    * before the worker takes the endorser block in, so that the LeiosNotify servers have sent it
-    * when the worker's acquisitions make them offer the endorser block.
+    * before the worker takes the endorser block in, so that it is in the log when the worker's
+    * acquisitions make the node offer the endorser block.
     *
     * As the node ends of itself, what is queued is written before the store closes, and one forged
     * after that is neither announced nor written, its ranking block handed on all the same. A node
@@ -247,35 +249,25 @@ final class LeiosFetchNode[F[_]] private (
     */
   def responder: LeiosFetchRequestHandler[F] = LeiosFetchStoreHandler(store)
 
-  /** The replies of one run of the LeiosNotify server (`hLeiosNotifyServer`, `NodeToNode.hs`
-    * 769-936 at ouroboros-consensus 2416493b; [[LeiosNotifyRelay.server]]): the announcements the
-    * node relays, the offers of what it acquires while the announcement at their point is relayed,
-    * and the votes of `votes`, the vote state's subscription ([[LeiosVotes.subscribe]]), until
-    * their deadline.
+  /** The replies of one run of the LeiosNotify server ([[LeiosNotifyRelay.server]]): the node's log
+    * of what it relays, from its oldest notification on.
     */
-  def notifier(votes: Resource[F, Queue[F, Vote]]): Resource[F, LeiosNotifyServer.Replies[F]] =
-    LeiosNotifyRelay.server(
-      central,
-      acquisitions.subscribe,
-      votes,
-      immutableTip,
-      slotOnset,
-      voteDeadline,
-      limits
-    )
+  def notifier: F[LeiosNotifyServer.Replies[F]] = LeiosNotifyRelay.server(relayed)
 
   /** The pruning of what the node relays past its time, and before it of `votes`
     * ([[LeiosNotifyRelay.deadlinePruner]]).
     */
   def deadlinePruner(votes: LeiosVotes[F]): F[Nothing] =
-    LeiosNotifyRelay.deadlinePruner(central, votes.pruneVotes)
+    LeiosNotifyRelay.deadlinePruner(relayed, votes.pruneVotes)
 
   /** The fetch's threads for the life of the resource: its workers
     * ([[leiosfetch.FetchKernel.withWorkers]]) and, inside them, the decision, the focuser of the
-    * verified `claims`, and the pruning as `immutableTips`, the slot of the ledger's immutable tip,
-    * moves, a slot past every `Word64` pruning nothing. The peers' clients run inside it and the
-    * store outlives it: its release waits for what is queued and the accepted writes to be settled,
-    * unless what it runs in was cancelled or failed.
+    * verified `claims`, the offers of what is acquired ([[LeiosNotifyRelay.offerRelay]], which the
+    * reference links to its node too, `NodeKernel.hs:654-655` at ouroboros-consensus ee9649b0), and
+    * the pruning as `immutableTips`, the slot of the ledger's immutable tip, moves, a slot past
+    * every `Word64` pruning nothing. The peers' clients run inside it and the store outlives it:
+    * its release waits for what is queued and the accepted writes to be settled, unless what it
+    * runs in was cancelled or failed.
     *
     * Any that fails ends the fetch and tells `fatal`, which stops the node, as the reference's
     * threads are linked to it. So an announcement accepted, an endorser block forged or a claim
@@ -314,6 +306,7 @@ final class LeiosFetchNode[F[_]] private (
           .void
       ),
       linked(shared.kernel.focusForever(claims).void),
+      linked(LeiosNotifyRelay.offerRelay(acquired, relayed).void),
       linked(
         immutableTips
           .evalMap(slot => Word64.from(slot).fold(_ => F.unit, prunedToImmTip))
@@ -410,15 +403,13 @@ object LeiosFetchNode:
   /** The node's fetch over `store`, from its complete closures at or after `immutableTip`
     * ([[leiosfetch.FetchKernel.initialized]]). Its writes go to the store's one writer
     * ([[LeiosStore.submit]]). What it acquires is emitted on `acquisitions`, the node's broadcast,
-    * which its LeiosNotify servers ([[notifier]]) read too. `onset` places a slot on the wall clock
-    * since the system start, as `sinceStart` tells the time, and `slotOnset` in picoseconds since
-    * the Unix epoch, which the age of an announcement is read from, judged by `limits`. The servers
-    * are pruned to the slot of the immutable tip `immutableTipNow` reads, and relay a vote until
-    * the end of its election slot's vote window, `voteDeadline`, in picoseconds since the Unix
-    * epoch. A body's transactions are taken from the node's mempool where it holds them, by its
-    * index `mempool`, and the replies' handlers keep the node's transaction cache `txCache`
-    * ([[LeiosTxCache]]). What the LeiosFetch clients do is told to `events`, which must neither
-    * wait nor fail.
+    * which the relay of its offers reads from here on, before anything can be acquired. `onset`
+    * places a slot on the wall clock since the system start, as `sinceStart` tells the time, and
+    * `slotOnset` in picoseconds since the Unix epoch, which the age of an announcement is read
+    * from, judged by `limits`. A body's transactions are taken from the node's mempool where it
+    * holds them, by its index `mempool`, and the replies' handlers keep the node's transaction
+    * cache `txCache` ([[LeiosTxCache]]). What the LeiosFetch clients do is told to `events`, which
+    * must neither wait nor fail.
     */
   def create[F[_]: Async](
       store: LeiosStore[F],
@@ -427,9 +418,7 @@ object LeiosFetchNode:
       sinceStart: F[FiniteDuration],
       onset: BigInt => F[Option[FiniteDuration]],
       slotOnset: BigInt => F[BigInt],
-      voteDeadline: Word64 => F[Option[BigInt]],
       acquisitions: LeiosAcquisitions[F],
-      immutableTipNow: F[Option[Word64]],
       mempool: F[LeiosTxIndex],
       txCache: LeiosTxCache[F],
       limits: LeiosAnnouncementAgeLimits,
@@ -439,8 +428,9 @@ object LeiosFetchNode:
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
     (
       FetchKernel.initialized[F, LeiosPeerLifetimeId[LeiosPeer]](store, prng, immutableTip),
-      AtomicCell[F].of(LeiosCentral.empty[F])
-    ).flatMapN((outstanding, central) =>
+      LeiosCentral.create[F],
+      acquisitions.subscribed
+    ).flatMapN((outstanding, central, acquired) =>
       FetchShared
         .create[F, LeiosPeer](
           outstanding,
@@ -461,9 +451,7 @@ object LeiosFetchNode:
             central,
             onset,
             slotOnset,
-            voteDeadline,
-            acquisitions,
-            immutableTipNow,
+            acquired,
             limits
           )
         )

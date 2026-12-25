@@ -117,7 +117,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Ref.of[IO, Vector[Event]](Vector.empty),
       Ref.of[IO, Vector[Cast]](Vector.empty),
       Ref.of[IO, Int](0),
-      LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
+      LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true)),
       LeiosAcquisitions.create[IO].flatMap(a => a.subscribed.tupleLeft(a)),
       SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),

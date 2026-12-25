@@ -875,7 +875,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val announcing: RbHash = rbHash(47)
     val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(rbHash(48).bytes))
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      votes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
       // the closure applies to the announcing state, so the voter signs and adds its seat's vote
       // (`castVotes`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:490-503`)
       verdict = LeiosClosureCheck.applyClosure(

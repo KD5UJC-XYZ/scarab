@@ -849,7 +849,8 @@ def _drive(args, root, started, early, late):
     # the offer lead is written only when given: rc-2026w49's nodes and Scarab's read none, and a build that still
     # reads one (rc-2026w47's rule) then takes its default, as on the public testnet, whose configuration has none
     lead = {} if args.min_offer_lead is None else {"LeiosMinOfferLead": args.min_offer_lead}
-    make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json", config_extra={**lead, **adaptive_config(adaptive)})
+    make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json",
+                 config_extra={**lead, **lt.announcement_age_limits(spec), **adaptive_config(adaptive)})
     written = read_json(args.name, f"{ENV}/config.json").get("LeiosAdaptiveEndorsements")
     if written != adaptive_config(adaptive)["LeiosAdaptiveEndorsements"]:
         raise SystemExit(f"the nodes' configuration has LeiosAdaptiveEndorsements {written}, not {adaptive}")

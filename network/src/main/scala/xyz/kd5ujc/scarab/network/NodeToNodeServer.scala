@@ -37,7 +37,7 @@ final class ServerHandlers[F[_], P](
     val transactions: TxSubmissionServer.Sink[F],
     val peerSharing: Option[PeerSharingServer.Source[F]] = None,
     val leiosFetch: Option[LeiosFetchRequestHandler[F]] = None,
-    val leiosNotify: Option[Resource[F, LeiosNotifyServer.Replies[F]]] = None,
+    val leiosNotify: Option[F[LeiosNotifyServer.Replies[F]]] = None,
     val diffusion: Option[DiffusionEvents[F]] = None
 )
 
@@ -226,16 +226,16 @@ object NodeToNodeServer:
       ).background
       // the Leios build's LeiosNotify server, hot and started on demand (`aLeiosNotifyServer`,
       // `NodeToNode.hs` 1891-1909 and 2081-2089 at ouroboros-consensus 2416493b), each run with
-      // replies of its own (`hLeiosNotifyServer`)
+      // replies of its own (`leiosNotifyServer`, `NodeToNode.hs:1489-1505` at ee9649b0)
       _ <- Option
         .when(settings.bundle == HotBundle.Leios)(
-          handlers.leiosNotify.getOrElse(Resource.eval(LeiosNotifyServer.silent[F]()))
+          handlers.leiosNotify.getOrElse(LeiosNotifyServer.silent[F]())
         )
         .traverse_ { replies =>
           channel(Protocols.LeiosNotify).flatMap { notify =>
             guarded("leios-notify", Protocols.LeiosNotify)(
               episode(Temperature.Hot, onDemand(started)(Protocols.LeiosNotify), notify)(
-                replies.use(LeiosNotifyServer.run(notify, _))
+                replies.flatMap(LeiosNotifyServer.run(notify, _))
               ).foreverM[Unit]
             ).background
           }

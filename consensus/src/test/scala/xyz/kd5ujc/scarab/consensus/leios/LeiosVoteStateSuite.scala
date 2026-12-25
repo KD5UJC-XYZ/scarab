@@ -258,6 +258,30 @@ class LeiosVoteStateSuite extends ScalaCheckSuite:
       case (next, result, None) => (next, result)
       case (_, _, Some(defect)) => fail(s"no certificate: $defect")
 
+  test(
+    "a quorum's certificate is assembled apart from its votes, and kept though they are pruned"
+  ) {
+    // `addVote` aggregates outside the transaction that recorded the vote (`VoteState.hs:257-295` at
+    // ouroboros-consensus ee9649b0): what is pruned meanwhile takes neither the vote nor the certificate
+    val (short, _) = Seq(0, 1, 3).foldLeft((LeiosVoteState.empty, AddVoteResult.NoCommittee)) {
+      case ((s, _), i) => addIn(s, vote(i, announcing), slot5, 100)
+    }
+    val last = vote(2, announcing)
+    val weight = right(VoteInvalid.validate(committee, last)).fold(r => fail(r.toString), identity)
+    val (counted, result, reached) =
+      short.record(last, weight, committee, quorum, Some(slot5), Some(100))
+    assert(result match
+      case AddVoteResult.Added(_, None) => true
+      case _                            => false)
+    assertEquals(counted.certificate(announcing), None)
+    val votes = reached.getOrElse(fail("no quorum"))
+    val cert = votes.certificate.fold(e => fail(e.toString), identity)
+    val (certified, fresh) = counted.prunedVotes(101).certified(votes, cert)
+    assert(fresh)
+    assertEquals(certified.certificate(announcing), Some(cert))
+    assertEquals(certified.certified(votes, cert), (certified, false))
+  }
+
   test("a vote is recorded until the votes are pruned past its deadline, at its deadline still") {
     val pruned = LeiosVoteState.empty.prunedVotes(100)
     // its deadline at the pruning: recorded (`voteValidUntil < votesPrunedAt`)

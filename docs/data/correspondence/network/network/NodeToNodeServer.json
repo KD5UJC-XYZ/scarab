@@ -89,22 +89,22 @@
   },
   "val network.ServerHandlers#leiosNotify": {
    "class": "Mirror",
-   "digest": "8b38a96447177bb0",
+   "digest": "fef3c45afc2491c5",
    "evidence": [
     "LeiosNotifyRelaySuite"
    ],
-   "note": "the replies of each run of the LeiosNotify server, a resource acquired when the run starts, as aLeiosNotifyServer calls hLeiosNotifyServer per run",
+   "note": "the replies of each run of the LeiosNotify server, made when the run starts, as aLeiosNotifyServer runs leiosNotifyServer per run",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
      "lines": [
-      769,
-      936
+      189,
+      224
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "hLeiosNotifyServer"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosNotifyServer"
     }
    ]
   }

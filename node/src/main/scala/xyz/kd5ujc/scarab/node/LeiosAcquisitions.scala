@@ -8,8 +8,8 @@ import xyz.kd5ujc.scarab.consensus.leios.LeiosAcquisition
 
 /** The broadcast of what the node's fetch logic acquires (`LeiosAcquisitions`,
   * `Ouroboros/Consensus/Leios/Acquisitions.hs:66-97` at ouroboros-consensus d6856cd1). Chain
-  * selection, the voting thread, the LeiosNotify servers and the egress credit each read it through
-  * a subscription of their own.
+  * selection, the voting thread, the relay of offers and the egress credit each read it through a
+  * subscription of their own.
   *
   * A subscriber has the acquisitions emitted after it subscribed, once and in order, on an
   * unbounded queue of its own, so emitting never waits. The fetch logic emits while it holds its

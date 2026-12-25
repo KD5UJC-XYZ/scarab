@@ -233,9 +233,8 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
             capacities = WorkCapacities.default.copy(metadata = one),
             slotOnset = _ => IO.pure(onset)
           )
-          after <- r.node
-            .notifier(LeiosVotesSuite.noVotes)
-            .use(replies =>
+          after <- r.node.notifier
+            .flatMap(replies =>
               for
                 _ <- replies.requested
                 _ <- r.node.shared.kernel.admitAnnouncement(rb(0), at(0).toFocus)
@@ -284,7 +283,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
     ),
     Arrival("LeiosNotify")((r, view) =>
       (
-        LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true)),
+        LeiosVotesSuite.over(IO.pure(Right(None)), IO.pure(_ => true)),
         IO.ref(LeiosNotifyPeerState.empty)
       ).flatMapN((votes, state) =>
         peerless(
@@ -333,7 +332,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
     // past its time (`Leios/AnnounceState.hs:126-130`, `Leios/NotifyLog.hs:129-138` at ee9649b0)
     test(s"an announcement from $from is relayed by its age as it was validated, unless pruned") {
       val until = LeiosAnnouncementAgeLimits.Default.relayedUntil(began)
-      def pruned(at: BigInt)(r: Rig): IO[Unit] = r.node.central.update(_.relayPruned(at))
+      def pruned(at: BigInt)(r: Rig): IO[Unit] = LeiosNotifyRelay.pruned(r.node.relayed, at)
       (
         delayed(announce, 300.seconds + 1.milli)(_ => IO.unit),
         delayed(announce, 300.seconds + 1.milli)(pruned(until)),

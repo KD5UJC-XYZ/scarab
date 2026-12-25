@@ -3057,56 +3057,6 @@ object Main extends IOApp:
       // the same onset in picoseconds since the Unix epoch, which an announcement's age is read from
       slotOnset = (slot: BigInt) =>
         headers.slotClock.geometry.map(g => LeiosNotifyHandling.picos(g.slotStart(slot)))
-      // the end of an election slot's vote window, in picoseconds since the Unix epoch, as the
-      // immutable tip places it (`voteUntil` of `leiosVoteWindow`, ouroboros-consensus a65b396b
-      // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:434-447`), which the
-      // LeiosNotify servers relay a vote until. A slot whose window the tip cannot place (beyond its
-      // forecast, an era without Leios, or its ledger unread) has none, and its votes are not
-      // relayed: a peer could not judge them either. A window placed is kept for its slot until the
-      // immutable tip passes it, as the forecast fixes it, so a slot's ledger view is built once,
-      // not once for each vote and peer.
-      deadlines <- IO.ref(scala.collection.immutable.SortedMap.empty[BigInt, BigInt])
-      voteDeadline = (slot: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =>
-        deadlines.get.map(_.get(slot.toBigInt)).flatMap {
-          case Some(until) => IO.pure(Option(until))
-          case None =>
-            chain.ref.get.flatMap { c =>
-              val until =
-                headers.rules.slotOnset(c.anchor.state, c.anchor.block, slot.toBigInt) match
-                  case xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known(onsetPicos) =>
-                    headers.rules.leiosViews
-                      .flatMap(views =>
-                        LeiosVoteElections
-                          .ofView(views(c.anchor.state, c.anchor.block, slot.toBigInt))
-                          .toOption
-                      )
-                      .flatMap {
-                        case xyz.kd5ujc.scarab.consensus.leios.VoteElection.Leios(_, periods) =>
-                          Some(
-                            xyz.kd5ujc.scarab.consensus.leios.VoteWindow
-                              .of(periods, onsetPicos)
-                              .untilPicos
-                          )
-                        case xyz.kd5ujc.scarab.consensus.leios.VoteElection.WithoutLeios |
-                            xyz.kd5ujc.scarab.consensus.leios.VoteElection.OutsideHorizon =>
-                          None
-                      }
-                  case xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Unknown(_) |
-                      xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Invalid(_) =>
-                    None
-              val floor = c.anchor.block.fold(BigInt(0))(_.slot)
-              until
-                .traverse_(u =>
-                  deadlines.update(kept => kept.rangeFrom(floor).updated(slot.toBigInt, u))
-                )
-                .as(until)
-            }
-        }
-      // the immutable tip's slot (`getImmTipSlot`, `NodeKernel.hs:1206-1215` at
-      // ouroboros-consensus 2416493b), which the LeiosNotify servers prune what they announced to
-      immutableTipSlot = chain.ref.get.map(
-        _.anchor.block.map(b => xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(b.slot))
-      )
       // a voting node's queue of fetched closure transactions to pre-validate ([[LeiosPrevalidation]],
       // an Improvement, #79); a node that never votes pre-validates nothing
       prevalidation <- Option
@@ -3131,9 +3081,7 @@ object Main extends IOApp:
             sinceStart,
             onset,
             slotOnset,
-            voteDeadline,
             blockPool.leios.acquisitions,
-            immutableTipSlot,
             chain.mempool.leiosTxIndex,
             run.txCache,
             setup.config.settings.leios.announcementAges,
@@ -3149,8 +3097,9 @@ object Main extends IOApp:
       // a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-279`); half the processors may check
       // votes' signatures ahead of their turn at once, as the closures' pre-validation is bounded;
       // a certificate it cannot assemble is logged
-      leiosVotes <- leiosFetch.traverse(_ =>
+      leiosVotes <- leiosFetch.traverse(node =>
         LeiosVotes.create[IO](
+          node.relayed,
           chain.ref.get
             .flatMap(c => rules.rules.committeeOf(c.state))
             .map(_.getOrElse(Right(None))),
@@ -3368,8 +3317,7 @@ object Main extends IOApp:
         mempool.sink(fatalSink),
         peerSharing = Some(sharing.source),
         leiosFetch = leiosFetch.map(_.responder),
-        leiosNotify =
-          (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
+        leiosNotify = leiosFetch.map(_.notifier),
         diffusion = Option.when(EventKind.served.exists(options.log.admits))((connection, event) =>
           if options.log.admits(EventKind.of(event)) then
             logged(NodeEvent.Diffusion(connection, event))

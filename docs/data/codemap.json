@@ -1208,13 +1208,15 @@
     {
       "module": "consensus",
       "path": "consensus/leios",
-      "responsibility": "What the Leios build's fetch shares with its voting and its notifications: points, offers and sizes, the closure's jobs and the reference's StdGen they are drawn with",
+      "responsibility": "What the Leios build's fetch shares with its voting and its notifications: points, offers and sizes, the closure's jobs and the reference's StdGen they are drawn with, and the log of what the node relays",
       "entryPoints": [
         "LeiosJobPool",
+        "LeiosNotifyLog",
         "StdGen"
       ],
       "suites": [
         "LeiosJobsSuite",
+        "LeiosNotifyLogSuite",
         "LeiosFetchTypesSuite",
         "StdGenSuite"
       ],

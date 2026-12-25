@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{IO, Ref, Resource}
-import cats.effect.std.{AtomicCell, Queue}
+import cats.effect.{IO, Ref}
+import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
@@ -10,19 +10,21 @@ import java.nio.file.Path
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncingHeader,
   BytesSize,
-  LeiosAcquisition
+  LeiosAcquisition,
+  TipCommittee
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
-import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.ledger.state.{SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
+import xyz.kd5ujc.scarab.node.leiosfetch.Readiness
 import xyz.kd5ujc.scarab.protocol.{EbPoint, Era}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -39,8 +41,8 @@ import LeiosSyntheticHeaders.{Announced, announcing, base, ebHash, header, tagge
   * peer's at least `maxAnnouncementAgeSend` and the margin of `LeiosAnnouncementAgeLimits` behind
   * the clock, as the reference requires of a network's configuration (ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:401-440`). Time
-  * is `TestControl` 's, one-second slots from the Unix epoch. Every server's pump runs, and every
-  * reply is judged at the time it is queued, a peer holding requests outstanding receiving it then.
+  * is `TestControl` 's, one-second slots from the Unix epoch. A peer is sent as many replies as it
+  * holds requests for, and every reply is judged at the time it is sent.
   */
 class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   import LeiosNotifyRelayPropertySuite.*
@@ -81,6 +83,15 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     )
   )
 
+  /** The vote's weight as it is counted, and a committee whose quorum the votes never reach. */
+  private val weight = Weight(Rational(1, 1000))
+  private val committee = TipCommittee(
+    BlsFixtures.right(
+      Committee.honoured(Vector(Seat(weight, Some(BlsFixtures.key(966)._2))))
+    ),
+    Weight(Rational(3, 4))
+  )
+
   /** A downstream peer as the schedule leaves it: its client's state, its immutable tip's slot, and
     * how far that tip trails the clock, in slots.
     */
@@ -98,8 +109,8 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   )
 
   /** One schedule run against the node's servers, `relayRule` relaying its roll-forwards and the
-    * servers hearing of what the node acquires as `offers` says, every reply judged by the client
-    * checks, with the announcement each header carries read from the schedule.
+    * log told of what the node acquires as `offers` says, every reply judged by the client checks,
+    * with the announcement each header carries read from the schedule.
     */
   private def run(relayRule: RelayRule, offers: Offers = Offers.AtPoint)(
       schedule: Vector[Step]
@@ -122,9 +133,9 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
         replies = acc.replies + 1,
         offers = acc.offers + (reply match
           case _: Reply.BlockOffer | _: Reply.BlockTxsOffer => 1
-          case _: Reply.Announcement | _: Reply.Vote        => 0),
+          case _: Reply.Announcement | _: Reply.Votes       => 0),
         votes = acc.votes + (reply match
-          case _: Reply.Vote                                                        => 1
+          case Reply.Votes(votes)                                                   => votes.length
           case _: Reply.Announcement | _: Reply.BlockOffer | _: Reply.BlockTxsOffer => 0)
       )
       oracle(down.state, reply, arrival(now, immTip)).fold(
@@ -159,8 +170,8 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     yield result
 
   /** The node: its central announcement state, its ChainSync handling of one upstream peer, and a
-    * LeiosNotify server for each downstream peer, each with its pump, fed as `inbox` says; at each
-    * drain, what the servers queued, by peer, with the time.
+    * LeiosNotify server for each downstream peer, fed as `inbox` says; at each drain, what the
+    * servers send, by peer, with the time.
     */
   private def node(
       relayRule: RelayRule,
@@ -169,8 +180,8 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       outbox: Queue[IO, Vector[(Int, BigInt, Reply)]]
   ): IO[Unit] =
     for
-      central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-      immutable <- Ref.of[IO, Option[Word64]](None)
+      central <- LeiosCentral.create[IO]
+      immutable <- Ref.of[IO, Word64](Word64.clamped(0))
       shared <- LeiosFetchRig.shared
       chainSync = LeiosChainSync(
         shared,
@@ -182,47 +193,30 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       )
       servers <- Ref.of[IO, Map[Int, Server]](Map.empty)
       _ <- LeiosNotifyRelay
-        .deadlinePruner(central, _ => IO.unit)
+        .deadlinePruner(
+          central.relayed,
+          now => central.relayed.write(held => (held.copy(votes = held.votes.prunedVotes(now)), ()))
+        )
         .background
         .surround(
-          (Peers.traverse_(open(central, immutable, servers, _)) *>
-            served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers))
-            .guarantee(servers.get.flatMap(_.values.toVector.traverse_(_.release)))
+          Peers.traverse_(open(central, servers, _)) *>
+            served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers)
         )
     yield ()
 
-  /** One downstream peer's server: its replies, the queues of acquisitions and votes it is
-    * subscribed by, and its release.
-    */
+  /** One downstream peer's server, and the requests the peer holds. */
   private final case class Server(
       replies: xyz.kd5ujc.scarab.network.LeiosNotifyServer.Replies[IO],
-      acquired: Queue[IO, LeiosAcquisition],
-      voted: Queue[IO, Vote],
-      release: IO[Unit]
+      requests: Ref[IO, Int]
   )
 
   private def open(
-      central: AtomicCell[IO, LeiosCentral[IO]],
-      immutable: Ref[IO, Option[Word64]],
+      central: LeiosCentral.Cell[IO],
       servers: Ref[IO, Map[Int, Server]],
       peer: Int
   ): IO[Unit] =
-    (Queue.unbounded[IO, LeiosAcquisition], Queue.unbounded[IO, Vote]).flatMapN((acquired, voted) =>
-      LeiosNotifyRelay
-        .server(
-          central,
-          Resource.pure(acquired),
-          Resource.pure(voted),
-          immutable.get,
-          onset,
-          deadline,
-          LeiosAnnouncementAgeLimits.Default
-        )
-        .flatTap(_.pump.background)
-        .allocated
-        .flatMap((replies, release) =>
-          servers.update(_.updated(peer, Server(replies, acquired, voted, release)))
-        )
+    (LeiosNotifyRelay.server(central.relayed), Ref.of[IO, Int](0)).flatMapN((replies, requests) =>
+      servers.update(_.updated(peer, Server(replies, requests)))
     )
 
   private def served(
@@ -230,8 +224,8 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       offers: Offers,
       inbox: Queue[IO, Step],
       outbox: Queue[IO, Vector[(Int, BigInt, Reply)]],
-      central: AtomicCell[IO, LeiosCentral[IO]],
-      immutable: Ref[IO, Option[Word64]],
+      central: LeiosCentral.Cell[IO],
+      immutable: Ref[IO, Word64],
       chainSync: LeiosChainSync[IO],
       servers: Ref[IO, Map[Int, Server]]
   ): IO[Unit] =
@@ -280,15 +274,25 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
               )
             case Part.Closure => LeiosAcquisition.EbTxs(p)
         )
-        servers.get.flatMap(
-          _.values.toVector.traverse_(s => acquired.traverse_(s.acquired.offer))
-        )
-      case Step.Voted(rb, seat) =>
+        acquired.traverse_(a => LeiosNotifyRelay.appended(central.relayed)(_.offer(a)))
+      case Step.Voted(rb, slot, seat) =>
+        // counted for an announcement the node accepted, as the vote state counts it
+        // ([[LeiosVotes.accepted]])
         val vote = signed.copy(
           announcingRbHash = RbHash.fromBytes(tagged(0x20, rb)).getOrElse(fail("not 32 bytes")),
           voter = BlsFixtures.right(SeatId.fromInt(seat))
         )
-        servers.get.flatMap(_.values.toVector.traverse_(_.voted.offer(vote)))
+        val election = Word64.clamped(slot)
+        central.get
+          .map(_.selfPeer.hasAnnouncement(election, vote.announcingRbHash.bytes))
+          .ifM(
+            central.relayed.commit { held =>
+              val (next, _, _) =
+                held.recorded(vote, weight, committee, election, (slot + WindowUntil) * Picos)
+              (next, (), Readiness.Notice.Quiet)
+            },
+            IO.unit
+          )
       case Step.Requests(peer, n) =>
         servers.get.flatMap(
           _.get(peer).traverse_(s =>
@@ -297,26 +301,27 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
                 case Requested.NotExcessive => IO.unit
                 case other                  => IO.raiseError(new AssertionError(other.toString))
               }
-              .replicateA_(n)
+              .replicateA_(n) *> s.requests.update(_ + n)
           )
         )
       case Step.Reconnect(peer, _) =>
-        servers
-          .modify(all => (all - peer, all.get(peer)))
-          .flatMap(_.traverse_(_.release)) *> open(central, immutable, servers, peer)
+        open(central, servers, peer)
       case Step.ImmutableTip(slot) =>
-        immutable.update(old =>
-          Some(old.fold(Word64.clamped(slot))(o => Word64.clamped(o.toBigInt.max(slot))))
-        )
+        immutable
+          .updateAndGet(old => Word64.clamped(old.toBigInt.max(slot)))
+          .flatMap(tip => central.update(_.prunedToImmTip(tip)))
       case Step.Advance(_) => IO.unit
     }.foreverM
 
-  /** Every reply a server queued, oldest first. */
+  /** Every reply a server has for the requests its peer holds, oldest first. */
   private def drained(s: Server): IO[Vector[Reply]] =
-    s.replies.poll.flatMap {
-      case None        => IO.pure(Vector.empty)
-      case Some(reply) => drained(s).map(reply +: _)
-    }
+    s.requests.get
+      .map(_ > 0)
+      .ifM(s.replies.poll, IO.none[Reply])
+      .flatMap {
+        case None        => IO.pure(Vector.empty)
+        case Some(reply) => s.requests.update(_ - 1) *> drained(s).map(reply +: _)
+      }
 
   /** The age of `a` as it is validated now, and until when it is relayed, if at all. */
   private def validatedNow(a: Announced): IO[(FiniteDuration, Option[BigInt])] =
@@ -339,9 +344,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
 
   private val schedules: Vector[Vector[Step]] = generated(scheduleGen(Requests.Ample), 0)
 
-  /** Schedules whose peers hold few requests, so that the servers drop announcements, offers and
-    * votes for want of one.
-    */
+  /** Schedules whose peers hold few requests, so that what is relayed waits for one, or expires. */
   private val scarce: Vector[Vector[Step]] = generated(scheduleGen(Requests.Scarce), 1000)
 
   test("every reply the servers send passes an rc-2026w49 client's checks, over seeded schedules") {
@@ -355,11 +358,11 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   }
 
   test(
-    "a peer holding few requests is sent what it can take, nothing an rc-2026w49 client refuses"
+    "a peer holding few requests is sent all later, and nothing an rc-2026w49 client refuses"
   ) {
-    // an announcement dropped for want of a request leaves its offers and votes unsent too: none
-    // reaches the peer without its announcement (`ExnLeiosBlockOfferWithoutAnnouncement`,
-    // `ExnLeiosVoteWithoutAnnouncement`)
+    // what waited for a request is sent late, in its order, or was pruned: an offer or a vote
+    // never reaches the peer without its announcement (`ExnLeiosBlockOfferWithoutAnnouncement`,
+    // `ExnLeiosVoteWithoutAnnouncement`), nor after its peer's bound
     scarce.traverse(run(RelayRule.Node)).map { results =>
       val violations = results.zipWithIndex.flatMap((j, n) => j.violations.map(n -> _))
       assertEquals(violations.take(5), Vector.empty)
@@ -426,10 +429,6 @@ object LeiosNotifyRelayPropertySuite:
   /** The onset of a slot, one second each from the Unix epoch, in picoseconds. */
   val onset: BigInt => IO[BigInt] = slot => IO.pure(slot * Picos)
 
-  /** The end of a slot's vote window, as the immutable tip places it ([[WindowUntil]]). */
-  val deadline: Word64 => IO[Option[BigInt]] = slot =>
-    IO.pure(Some((slot.toBigInt + WindowUntil) * Picos))
-
   /** The most bytes an endorser block of `slot` may have, the bound a client holds an offer to
     * (`llvMaxEbBodySize` of the slot's ledger view): it falls at [[BoundFalls]], so that an
     * endorser block announced on both sides of it is held to two bounds.
@@ -486,7 +485,7 @@ object LeiosNotifyRelayPropertySuite:
     case Forged(a: Announced)
     case Notified(a: Announced)
     case Acquired(point: EbPoint, size: BigInt, sharing: Vector[EbPoint], part: Part)
-    case Voted(rb: Int, seat: Int)
+    case Voted(rb: Int, slot: BigInt, seat: Int)
     case Requests(peer: Int, n: Int)
     case Reconnect(peer: Int, lag: Int)
     case ImmutableTip(slot: BigInt)
@@ -499,6 +498,7 @@ object LeiosNotifyRelayPropertySuite:
         next: Int,
         announced: Vector[Announced],
         seats: Set[(BigInt, Int)],
+        acquired: Set[(EbPoint, Part)],
         steps: Vector[Step]
     ):
       def and(step: Step): Built = copy(steps = steps :+ step)
@@ -532,7 +532,7 @@ object LeiosNotifyRelayPropertySuite:
             .choose(0, 40)
             .map(seat =>
               if b.seats.contains(a.slot -> seat) then b
-              else b.copy(seats = b.seats + (a.slot -> seat)).and(Step.Voted(a.id, seat))
+              else b.copy(seats = b.seats + (a.slot -> seat)).and(Step.Voted(a.id, a.slot, seat))
             )
         )
       )
@@ -545,8 +545,9 @@ object LeiosNotifyRelayPropertySuite:
             .map(as => b.and(as(a)))
         )
       )
-      // what the node acquires at a point it fetched, at any time after the announcement, once or
-      // again: a body of the size the point's slot allows, as the fetch holds it to its offer, or
+      // what the node acquires at a point it fetched, at any time after the announcement, once
+      // ([[LeiosAcquisition]]): a body of the size the point's slot allows, as the fetch holds it to
+      // its offer, or
       // the transactions that complete its closure; with the points of its hash announced so far
       val acquired = some(b.announced.filter(a => a.size <= maxEbBodySize(a.slot))).flatMap(
         _.fold(Gen.const(b)) { a =>
@@ -557,14 +558,19 @@ object LeiosNotifyRelayPropertySuite:
             .distinct
           Gen
             .oneOf(Part.Body, Part.Closure)
-            .map(part => b.and(Step.Acquired(point, a.size, sharing, part)))
+            .map(part =>
+              if b.acquired(point -> part) then b
+              else
+                b.copy(acquired = b.acquired + (point -> part))
+                  .and(Step.Acquired(point, a.size, sharing, part))
+            )
         }
       )
       // a vote the vote state counted: for an announcement the node accepted, within its window,
       // once per seat and slot
       val timely = voted(b, a => b.now >= a.slot + WindowFrom && b.now <= a.slot + WindowUntil)
-      // a vote counted, or cast, late: after its window opened, at any time since, as a vote whose
-      // verification was slow, or the node's own cast late
+      // a vote cast late: after its window opened, at any time since, which the vote state refuses
+      // once it was pruned past the vote's deadline
       val late = voted(b, a => b.now >= a.slot + WindowFrom)
       // a vote is cast 3 L_hdr after its slot began: the clock moved into the window
       val intoWindow = Gen.choose(3, 12).map(b.advanced)
@@ -594,7 +600,7 @@ object LeiosNotifyRelayPropertySuite:
       case Requests.Ample  => 8
       case Requests.Scarce => 2
     // every peer holds requests from the start, as a client keeps them outstanding
-    val start = Built(BigInt(Start.toSeconds), 1, Vector.empty, Set.empty, Vector.empty)
+    val start = Built(BigInt(Start.toSeconds), 1, Vector.empty, Set.empty, Set.empty, Vector.empty)
       .and(Step.Requests(0, initial))
       .and(Step.Requests(1, initial))
     Gen.sized(n =>

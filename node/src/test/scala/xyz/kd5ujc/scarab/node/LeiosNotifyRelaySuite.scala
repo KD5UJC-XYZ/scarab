@@ -1,26 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.ledger.OfferedPart
-import cats.effect.{Deferred, IO, Resource}
-import cats.effect.std.AtomicCell
+import cats.data.NonEmptyVector
+import cats.effect.{IO, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import fs2.io.file.Files
 import java.nio.file.Path
-import scala.collection.immutable.{Queue as Fifo, SortedMap}
+import org.scalacheck.Gen
+import org.scalacheck.rng.Seed
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
+  AddVoteResult,
   AnnouncingHeader,
   BytesSize,
-  LeiosAcquisition
+  LeiosAcquisition,
+  LeiosNotice,
+  LeiosNotifyLog,
+  LeiosVoteCheck,
+  TipCommittee
 }
-import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, WithOrigin}
 import scala.concurrent.duration.*
@@ -43,6 +48,7 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
+import xyz.kd5ujc.scarab.node.leiosfetch.Readiness
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   ChainSyncFixtures,
@@ -58,12 +64,14 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, Roc
 
 import Peers.*
 
-/** The Leios build's LeiosNotify servers and their relay ([[LeiosNotifyRelay]], [[LeiosCentral]],
-  * [[LeiosNotifyOutgoing]]) against `hLeiosNotifyServer` (`NodeToNode.hs` 769-936 at
-  * ouroboros-consensus 2416493b), `onAnnouncementCentral` (`LeiosDemoLogic/Announcements.hs`
-  * 338-414) and `leiosOfferRelayDecision` (`LeiosDemoLogic.hs` 2353-2363), on the public Leios
-  * testnet's announcing header 64849 and the header 64850 after it, which announces the next
-  * endorser block (`fixtures/leios/testnet/headers-notable.tsv`, provenance in its README).
+/** The Leios build's LeiosNotify servers over the node's log of what it relays
+  * ([[LeiosNotifyRelay]], [[LeiosCentral]], [[LeiosRelayed]]) against `leiosNotifyServer`
+  * (`Network/NodeToNode/LeiosNotify.hs:189-225` at ouroboros-consensus ee9649b0),
+  * `onValidAnnouncement` (`Leios/AnnounceState.hs:111-144`), `recordVote`
+  * (`Leios/VoteState.hs:351-372`) and `leiosOfferRelay` (`Leios/NotifyLog.hs:229-246`), on the
+  * public Leios testnet's announcing header 64849 and the header 64850 after it, which announces
+  * the next endorser block (`fixtures/leios/testnet/headers-notable.tsv`, provenance in its
+  * README).
   */
 class LeiosNotifyRelaySuite extends FailsOnUncaught:
   import LeiosStoreSuite.{ok, allowing, body, tx, word32}
@@ -109,194 +117,180 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     )
 
   private def w64(n: BigInt): Word64 = Word64.clamped(n)
-  private val one = LeiosNotifyOutgoing.empty.copy(credits = 1)
+  private def picos(d: FiniteDuration): BigInt = BigInt(d.toNanos) * 1000
 
-  // --- one peer's queue ---
+  private lazy val keys = Vector.tabulate(20)(i => BlsFixtures.key(960 + i))
 
-  test("a request is a credit, refused where the peer holds the depth's") {
-    val full = LeiosNotifyOutgoing.empty.copy(credits = 2)
-    assertEquals(LeiosNotifyOutgoing.empty.requested(2).map(_.credits), Some(1))
-    assertEquals(full.requested(2), None)
-  }
+  /** Twenty seats, whose votes never reach the quorum. */
+  private lazy val committee = TipCommittee(
+    BlsFixtures.right(
+      Committee.honoured(keys.map((_, vk) => Seat(Weight(Rational(1, 40)), Some(vk))))
+    ),
+    Weight(Rational(3, 4))
+  )
 
-  test("an announcement takes a credit and is recorded; with none it is dropped unrecorded") {
-    assertEquals(LeiosNotifyOutgoing.empty.announcing(first), None)
-    assertEquals(
-      one.announcing(first),
-      Some(
-        LeiosNotifyOutgoing(
-          0,
-          Fifo(announcementOf(first)),
-          SortedMap(first.fields.point -> Set.empty[OfferedPart]),
-          Map(first.headerHash -> first.fields.election.slot)
-        )
+  /** Seat `i` 's vote for `a` 's block. */
+  private def voteOf(i: Int, a: AnnouncingHeader = first): Vote = BlsFixtures.right(
+    Vote.sign(
+      keys(i)._1,
+      BlsFixtures.right(SeatId.fromInt(i)),
+      RbHash.fromBytes(a.headerHash).getOrElse(fail("not 32 bytes"))
+    )
+  )
+  private def votes(first: Vote, more: Vote*): Reply =
+    Reply.Votes(NonEmptyVector(first, more.toVector))
+
+  /** `vote` recorded as the vote state records a vote it validated, relayed until `until`. */
+  private def recorded(
+      relayed: LeiosRelayed.Cell[IO],
+      vote: Vote,
+      until: BigInt = BigInt(10).pow(30)
+  ): IO[AddVoteResult] =
+    relayed.commit { held =>
+      val (next, result, _) = held.recorded(
+        vote,
+        Weight(Rational(1, 40)),
+        committee,
+        first.fields.election.slot,
+        until
       )
-    )
-  }
+      (next, result, Readiness.Notice.Quiet)
+    }
 
-  test("a re-announcement keeps what was offered for the point") {
-    val offered = LeiosNotifyOutgoing(
-      1,
-      Fifo.empty,
-      SortedMap(first.fields.point -> Set[OfferedPart](OfferedPart.Body)),
-      Map.empty
-    )
-    assertEquals(
-      offered.announcing(first).map(_.announced),
-      Some(SortedMap(first.fields.point -> Set[OfferedPart](OfferedPart.Body)))
-    )
-  }
+  /** Every reply `replies` has now, in order. */
+  private def ready(replies: LeiosNotifyServer.Replies[IO]): IO[Vector[Reply]] =
+    replies.poll.flatMap(_.fold(IO.pure(Vector.empty))(r => ready(replies).map(r +: _)))
 
-  test("an offer goes out once per part, only for an announced point, on a credit") {
-    val p = first.fields.point
-    val offer = Reply.BlockOffer(p, word32(5))
-    val announced =
-      LeiosNotifyOutgoing(2, Fifo.empty, SortedMap(p -> Set.empty[OfferedPart]), Map.empty)
-    val once = announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay)
-    assertEquals(
-      once,
-      LeiosNotifyOutgoing(
-        1,
-        Fifo(offer),
-        SortedMap(p -> Set[OfferedPart](OfferedPart.Body)),
-        Map.empty
-      )
-    )
-    // the announcement at the point relayed no more (`leiosOfferRelay`, ouroboros-consensus
-    // a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`), the same part again, the point not
-    // announced, or no credit
-    assertEquals(announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoNotRelay), announced)
-    assertEquals(once.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), once)
-    assertEquals(
-      LeiosNotifyOutgoing.empty
-        .copy(credits = 1)
-        .offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay),
-      LeiosNotifyOutgoing.empty.copy(credits = 1)
-    )
-    val spent = announced.copy(credits = 0)
-    assertEquals(spent.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), spent)
-    // the closure is independent of the body
-    assertEquals(
-      once.offering(p, OfferedPart.Closure, Reply.BlockTxsOffer(p), ShouldRelay.DoRelay).announced,
-      SortedMap(p -> Set[OfferedPart](OfferedPart.Body, OfferedPart.Closure))
-    )
-  }
+  /** What a peer that connects now is served. */
+  private def connecting(relayed: LeiosRelayed.Cell[IO]): IO[Vector[Reply]] =
+    LeiosNotifyRelay.server(relayed).flatMap(ready)
 
-  test("what a peer was announced is pruned below the immutable tip's slot") {
-    val p = first.fields.point
-    val held = LeiosNotifyOutgoing(
-      0,
-      Fifo.empty,
-      SortedMap(p -> Set.empty[OfferedPart]),
-      Map(first.headerHash -> first.fields.election.slot)
-    )
-    assertEquals(held.prunedTo(Some(p.slot)).announced.keySet, Set(p))
-    assertEquals(held.prunedTo(Some(p.slot)).announcingBlocks.keySet, Set(first.headerHash))
-    assertEquals(held.prunedTo(Some(w64(p.slot.toBigInt + 1))).announced.isEmpty, true)
-    assertEquals(held.prunedTo(Some(w64(p.slot.toBigInt + 1))).announcingBlocks.isEmpty, true)
-    assertEquals(held.prunedTo(None).announced.keySet, Set(p))
-  }
+  // --- one peer's server ---
 
-  private def rbOf(a: AnnouncingHeader): xyz.kd5ujc.scarab.crypto.bls.RbHash =
-    xyz.kd5ujc.scarab.crypto.bls.RbHash.fromBytes(a.headerHash).getOrElse(fail("not 32 bytes"))
-
-  test("a vote goes only to a peer that was sent its announcing block, as the reference's log") {
-    // a w49 client disconnects a peer whose vote's announcing block it never sent
-    // (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
-    // `MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a queue that dropped the announcement
-    // for want of a credit drops the vote too
-    val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-      xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(967)._1,
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-          xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(0)
-        ),
-        rbOf(first)
-      )
-    )
-    val credited = LeiosNotifyOutgoing.empty.copy(credits = 2)
-    assertEquals(credited.voting(vote, ShouldRelay.DoRelay), credited)
-    val sent = credited.announcing(first).getOrElse(fail("no credit"))
-    assertEquals(
-      sent.voting(vote, ShouldRelay.DoRelay).messages.toList.lastOption,
-      Some(Reply.Vote(vote))
-    )
-    // nor past its deadline (`recordVote`, a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:349-364`)
-    assertEquals(sent.voting(vote, ShouldRelay.DoNotRelay), sent)
-    // nor for a block announced to the peer but pruned since
-    val pruned = sent.prunedTo(Some(w64(first.fields.point.slot.toBigInt + 1)))
-    assertEquals(pruned.voting(vote, ShouldRelay.DoRelay), pruned)
-  }
-
-  test("a wake left by a reply already taken does not hide a reply queued after it") {
-    // `next` retries until a reply is queued (`NodeToNode.hs` 830-836 at ouroboros-consensus
-    // 2416493b): the first reply is taken without a wait, leaving its wake; a later `next` finds the
-    // queue empty, takes that wake, looks again and waits, and the second reply still reaches it
-    val p = first.fields.point
-    val queued =
-      (o: LeiosNotifyOutgoing, r: Reply) => (o.copy(messages = o.messages.enqueue(r)), ())
+  test("a peer's requests are bounded by those not answered yet, and only by them") {
+    // `increment` (`LeiosNotify.hs:201-207` at ouroboros-consensus ee9649b0)
     for
-      release <- Deferred[IO, Unit]
-      program = for
-        cell <- LeiosNotifyOutgoing.Cell.of[IO](one)
-        _ <- cell.modify(queued(_, Reply.BlockOffer(p, word32(5))))
-        taken <- cell.poll
-        waiting <- cell.next.start
-        _ <- release.get
-        _ <- cell.modify(queued(_, Reply.BlockTxsOffer(p)))
-        second <- waiting.joinWithNever
-        empty <- cell.poll
-      yield (taken, second, empty)
-      control <- cats.effect.testkit.TestControl.execute(program)
-      // every fiber runs to where it waits: `next` past the stale wake, at an empty queue
-      _ <- control.tick
-      _ <- release.complete(())
-      _ <- control.tick
-      result <- control.results
-    yield result match
-      case Some(cats.effect.Outcome.Succeeded((taken, second, empty))) =>
-        assertEquals(taken, Some(Reply.BlockOffer(p, word32(5))))
-        assertEquals(second, Reply.BlockTxsOffer(p))
-        assertEquals(empty, None)
-      case other => fail(s"the program did not end: $other")
-  }
-
-  // --- the central relay ---
-
-  private def queue(credits: Int): IO[LeiosNotifyOutgoing.Cell[IO]] =
-    LeiosNotifyOutgoing.Cell.of[IO](LeiosNotifyOutgoing.empty.copy(credits = credits))
-
-  test("an election's first announcement goes to every peer with a credit, its second to those") {
-    for
-      (a, b) <- (queue(2), queue(0)).tupled
-      (ta, tb) <- (IO.unique, IO.unique).tupled
-      central <- AtomicCell[IO].of(LeiosCentral.empty[IO].inserted(ta, a).inserted(tb, b))
-      published <- SignallingRef.of[IO, Int](0)
-      // the relay comes first, then what is published locally
-      seen <- SignallingRef.of[IO, Vector[Reply]](Vector.empty)
-      local = a.get.flatMap(o => seen.set(o.messages.toVector)) *> published.update(_ + 1)
-      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first, local)
-      // a peer with no credit missed the first; given one now, it is not sent the equivocation
-      _ <- b.update(_.copy(credits = 1))
-      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, rival, local)
-      // a repeat and a third change nothing, and publish nothing
-      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first, local)
-      third = rival.copy(header = rival.header.copy(hash = Bytes(Vector.fill(32)(8.toByte))))
-      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, third, local)
-      (sa, sb, count, before, st) <- (a.get, b.get, published.get, seen.get, central.get).tupled
+      central <- LeiosCentral.create[IO]
+      replies <- LeiosNotifyRelay.server(central.relayed, depth = 2)
+      two <- replies.requested.replicateA(2)
+      third <- replies.requested
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
+      _ <- replies.next
+      again <- replies.requested.replicateA(2)
     yield
-      assertEquals(sa.messages.toVector, Vector(announcementOf(first), announcementOf(rival)))
-      assertEquals(sb.messages.toVector, Vector.empty)
-      assertEquals(count, 2)
-      assertEquals(before, Vector(announcementOf(first), announcementOf(rival)))
-      assertEquals(st.gate, SortedMap(first.fields.election -> Set(ta)))
+      assertEquals(two, List.fill(2)(Requested.NotExcessive))
+      assertEquals(third, Requested.Excessive(2))
+      assertEquals(again, List(Requested.NotExcessive, Requested.Excessive(2)))
+  }
+
+  test("a peer that connects later is served all that is still relayed, in its order") {
+    val p = first.fields.point
+    for
+      central <- LeiosCentral.create[IO]
+      relayed = central.relayed
+      early <- LeiosNotifyRelay.server(relayed)
+      _ <- LeiosFetchRig.announcedUntil(central, Some(picos(9.seconds)), first)
+      _ <- recorded(relayed, voteOf(0), picos(5.seconds))
+      _ <- LeiosNotifyRelay.appended(relayed)(_.offer(LeiosAcquisition.EbTxs(p)))
+      _ <- recorded(relayed, voteOf(1), picos(9.seconds))
+      before <- connecting(relayed)
+      _ <- LeiosNotifyRelay.pruned(relayed, picos(6.seconds))
+      after <- connecting(relayed)
+      // one connected from the start, reading only now, misses what was pruned and nothing else
+      slow <- ready(early)
+      _ <- LeiosNotifyRelay.pruned(relayed, picos(10.seconds))
+      late <- connecting(relayed)
+    yield
+      assertEquals(
+        before,
+        Vector(announcementOf(first), votes(voteOf(0)), Reply.BlockTxsOffer(p), votes(voteOf(1)))
+      )
+      assertEquals(
+        after,
+        Vector(announcementOf(first), Reply.BlockTxsOffer(p), votes(voteOf(1)))
+      )
+      assertEquals(slow, after)
+      assertEquals(late, Vector.empty)
+  }
+
+  test("votes that follow one another go in one message, at most maxLeiosVotesPerMessage") {
+    // `serveNext` (`LeiosNotify.hs:209-225` at ouroboros-consensus ee9649b0)
+    val p = first.fields.point
+    for
+      central <- LeiosCentral.create[IO]
+      relayed = central.relayed
+      _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
+      _ <- (0 until 18).toVector.traverse_(i => recorded(relayed, voteOf(i)))
+      _ <- LeiosNotifyRelay.appended(relayed)(_.offer(LeiosAcquisition.EbTxs(p)))
+      _ <- recorded(relayed, voteOf(18))
+      served <- connecting(relayed)
+    yield assertEquals(
+      served,
+      Vector(
+        announcementOf(first),
+        votes(voteOf(0), (1 until 16).map(voteOf(_))*),
+        votes(voteOf(16), voteOf(17)),
+        Reply.BlockTxsOffer(p),
+        votes(voteOf(18))
+      )
+    )
+  }
+
+  test("a server waits for what comes next, over a pruning, and misses none of it") {
+    Settled(settle =>
+      for
+        central <- LeiosCentral.create[IO]
+        relayed = central.relayed
+        replies <- LeiosNotifyRelay.server(relayed)
+        got <- IO.ref(Vector.empty[Reply])
+        _ <- replies.next
+          .flatMap(r => got.update(_ :+ r))
+          .foreverM
+          .background
+          .surround(
+            for
+              _ <- settle *> LeiosNotifyRelay.pruned(relayed, BigInt(1)) *> settle
+              none <- got.get
+              _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first) *> settle
+              one <- got.get
+              _ <- recorded(relayed, voteOf(0)) *> settle
+              _ <- recorded(relayed, voteOf(1)) *> settle
+              all <- got.get
+            yield
+              assertEquals(none, Vector.empty)
+              assertEquals(one, Vector(announcementOf(first)))
+              assertEquals(
+                all,
+                Vector(announcementOf(first), votes(voteOf(0)), votes(voteOf(1)))
+              )
+          )
+      yield ()
+    )
+  }
+
+  // --- what is appended to the log ---
+
+  test("both announcements of an election are relayed, no repeat and no third, each once logged") {
+    for
+      central <- LeiosCentral.create[IO]
+      // what a peer would be served as each is published locally, and the elections counted then
+      seen <- IO.ref(Vector.empty[Vector[Reply]])
+      local = connecting(central.relayed).flatMap(r => seen.update(_ :+ r))
+      third = rival.copy(header = rival.header.copy(hash = Bytes(Vector.fill(32)(8.toByte))))
+      _ <- Vector(first, rival, first, third).traverse_(
+        LeiosFetchRig.announced(central, ShouldRelay.DoRelay, _, local)
+      )
+      served <- connecting(central.relayed)
+      published <- seen.get
+    yield
+      val both = Vector(announcementOf(first), announcementOf(rival))
+      assertEquals(served, both)
+      assertEquals(published, Vector(both.take(1), both))
   }
 
   test("an announcement not to be relayed is counted and published, and sent to nobody") {
     for
-      a <- queue(1)
-      ta <- IO.unique
-      central <- AtomicCell[IO].of(LeiosCentral.empty[IO].inserted(ta, a))
+      central <- LeiosCentral.create[IO]
       published <- SignallingRef.of[IO, Int](0)
       _ <- LeiosFetchRig.announced(
         central,
@@ -304,28 +298,78 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         first,
         published.update(_ + 1)
       )
-      (sa, count, st) <- (a.get, published.get, central.get).tupled
+      (served, count, st) <- (connecting(central.relayed), published.get, central.get).tupled
     yield
-      assertEquals(sa, LeiosNotifyOutgoing.empty.copy(credits = 1))
+      assertEquals(served, Vector.empty)
       assertEquals(count, 1)
       assertEquals(st.selfPeer.live.keySet, Set(first.fields.election))
-      assertEquals(st.gate.isEmpty, true)
   }
 
-  test("a peer leaves the central state and the gate; the immutable tip prunes the gate") {
+  // `prunedWhileValidating` (`Relay.hs:968-975` at ouroboros-consensus ee9649b0)
+  test("the node does not relay an announcement of an election pruned while validating it") {
     for
-      a <- queue(1)
-      ta <- IO.unique
-      central <- AtomicCell[IO].of(LeiosCentral.empty[IO].inserted(ta, a))
+      central <- LeiosCentral.create[IO]
+      _ <- central.update(_.prunedToImmTip(w64(first.fields.election.slot.toBigInt + 1)))
       _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
-      st <- central.get
+      (served, st) <- (connecting(central.relayed), central.get).tupled
     yield
-      assertEquals(st.deleted(ta).queues.keySet, Set.empty)
-      assertEquals(st.deleted(ta).gate.isEmpty, true)
-      assertEquals(st.prunedToImmTip(first.fields.election.slot).gate.keySet, st.gate.keySet)
-      val past = w64(first.fields.election.slot.toBigInt + 1)
-      assertEquals(st.prunedToImmTip(past).gate.isEmpty, true)
-      assertEquals(st.prunedToImmTip(past).selfPeer.live.isEmpty, true)
+      assertEquals(served, Vector.empty)
+      assert(st.selfPeer.live.isEmpty)
+  }
+
+  /** `relayedWithSendLimit` (`Relay.hs:977-995` at ouroboros-consensus ee9649b0): what is relayed
+    * of a new announcement `age` old, its slot begun 1 s in, once the log is pruned at `now`.
+    */
+  private def relayedWithSendLimit(
+      send: Int,
+      age: FiniteDuration,
+      now: FiniteDuration
+  ): IO[Vector[Reply]] =
+    val onset = picos(1.second)
+    for
+      central <- LeiosCentral.create[IO]
+      until = ShouldRelay.until(
+        LeiosNotifyRelaySuite.limits(send, 600),
+        onset,
+        onset + picos(age)
+      )
+      _ <- LeiosFetchRig.announcedUntil(central, until, first)
+      _ <- LeiosNotifyRelay.pruned(central.relayed, picos(now))
+      served <- connecting(central.relayed)
+    yield served
+
+  test("the node relays no announcement older than its configured limit") {
+    Vector(5, 20)
+      .traverse(relayedWithSendLimit(_, 10.seconds, 0.seconds))
+      .map(assertEquals(_, Vector(Vector.empty, Vector(announcementOf(first)))))
+  }
+
+  test("the node relays an announcement until its configured limit after its slot began") {
+    Vector(21.seconds, 21.seconds + 1.milli)
+      .traverse(relayedWithSendLimit(20, 0.seconds, _))
+      .map(assertEquals(_, Vector(Vector(announcementOf(first)), Vector.empty)))
+  }
+
+  test("acquisition after subscription survives relay worker startup") {
+    // `offersRelayedWhen True` (`Relay.hs:1043-1066` at ouroboros-consensus ee9649b0): acquired
+    // before the relay runs, and offered once it does
+    val p = first.fields.point
+    Settled(settle =>
+      for
+        central <- LeiosCentral.create[IO]
+        acquisitions <- LeiosAcquisitions.create[IO]
+        acquired <- acquisitions.subscribed
+        _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
+        _ <- acquisitions.emit(Vector(acquiredBody(p, body(1)), LeiosAcquisition.EbTxs(p)))
+        served <- LeiosNotifyRelay
+          .offerRelay(acquired, central.relayed)
+          .background
+          .surround(settle *> connecting(central.relayed))
+      yield assertEquals(
+        served,
+        Vector(announcementOf(first), offerOf(p, body(1)), Reply.BlockTxsOffer(p))
+      )
+    )
   }
 
   // --- the servers over the store ---
@@ -335,27 +379,17 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       .resource[IO]
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir / "leios", locks)))
 
-  /** A peer's server over `central`, what `acquisitions` broadcasts, the immutable tip at `tip` and
-    * the default lead, its pump running for the resource's life.
+  /** A peer's server over `central`, and the relay of the offers of what `acquisitions` broadcasts
+    * running for the resource's life.
     */
   private def served(
       central: LeiosChainSync.Central[IO],
-      acquisitions: LeiosAcquisitions[IO],
-      tip: Option[Word64],
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
-      limits: LeiosAnnouncementAgeLimits = LeiosAnnouncementAgeLimits.Default
+      acquisitions: LeiosAcquisitions[IO]
   ): Resource[IO, LeiosNotifyServer.Replies[IO]] =
-    LeiosNotifyRelay
-      .server(
-        central,
-        acquisitions.subscribe,
-        LeiosVotesSuite.noVotes,
-        IO.pure(tip),
-        slotOnset,
-        LeiosNotifyRelaySuite.neverDue,
-        limits
-      )
-      .flatTap(replies => replies.pump.background)
+    Resource
+      .eval(acquisitions.subscribed)
+      .flatMap(LeiosNotifyRelay.offerRelay(_, central.relayed).background)
+      .evalMap(_ => LeiosNotifyRelay.server(central.relayed))
 
   /** The header state after `header`, as the gate leaves it ([[LeiosChainSyncSuite]]'s). */
   private def after(header: LeiosHeader): NodeHeaderState =
@@ -438,9 +472,9 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     val eb = body(2)
     LeiosAcquisitions.create[IO].flatMap { acquisitions =>
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        central <- LeiosCentral.create[IO]
         a <- chainSyncOfA(central)
-        replies <- served(central, acquisitions, None).use { b =>
+        replies <- served(central, acquisitions).use { b =>
           for
             // B's server runs and holds requests: the announcement A's roll-forward brings is
             // relayed to it, then the body and the closure that arrive are offered
@@ -481,9 +515,9 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         if slot == announcing.slot then IO.pure(BigInt(0))
         else LeiosNotifyRelaySuite.justBegun(slot)
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        central <- LeiosCentral.create[IO]
         a <- chainSyncOfA(central, onsets)
-        replies <- served(central, acquisitions, None).use { b =>
+        replies <- served(central, acquisitions).use { b =>
           for
             _ <- credited(b, 4)
             _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
@@ -521,19 +555,16 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       LeiosNotifyRelaySuite
         .justBegun(slot)
         .map(now => if slot == announcing.slot then now - BigInt(10).pow(12) * 11 else now)
-    def replies(relaying: LeiosAnnouncementAgeLimits, offering: LeiosAnnouncementAgeLimits) =
+    def replies(limits: LeiosAnnouncementAgeLimits) =
       LeiosAcquisitions.create[IO].flatMap { acquisitions =>
         for
-          central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-          a <- chainSyncOfA(central, onsets, relaying)
-          replies <- served(central, acquisitions, None, onsets, offering).use { b =>
+          central <- LeiosCentral.create[IO]
+          a <- chainSyncOfA(central, onsets, limits)
+          replies <- served(central, acquisitions).use { b =>
             for
               _ <- credited(b, 5)
               _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
               _ <- peer(a.rolledForward(certifying.dijkstraView, after(announcing)))
-              // an offer is relayed until it is pruned
-              now <- IO.realTimeInstant.map(LeiosNotifyHandling.picos)
-              _ <- central.update(_.relayPruned(now))
               _ <- acquisitions.emit(Vector(acquiredBody(old, body(1))))
               _ <- acquisitions.emit(Vector(acquiredBody(fresh, body(2))))
               // the fresh offer is the last reply, whatever came before it
@@ -544,30 +575,23 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         yield replies
       }
     val freshOffer = offerOf(fresh, body(2))
-    (
-      replies(LeiosAnnouncementAgeLimits.Default, LeiosAnnouncementAgeLimits.Default),
-      replies(tight, LeiosAnnouncementAgeLimits.Default),
-      replies(LeiosAnnouncementAgeLimits.Default, tight)
-    ).flatMapN { (untouched, notRelayed, notOffered) =>
-      IO {
-        assertEquals(
-          untouched,
-          (
-            Vector(
-              announcementOf(first),
-              announcementOf(next),
-              offerOf(old, body(1)),
-              freshOffer
-            ),
-            None
+    (replies(LeiosAnnouncementAgeLimits.Default), replies(tight)).flatMapN {
+      (untouched, notRelayed) =>
+        IO {
+          assertEquals(
+            untouched,
+            (
+              Vector(
+                announcementOf(first),
+                announcementOf(next),
+                offerOf(old, body(1)),
+                freshOffer
+              ),
+              None
+            )
           )
-        )
-        assertEquals(notRelayed, (Vector(announcementOf(next), freshOffer), None))
-        assertEquals(
-          notOffered,
-          (Vector(announcementOf(first), announcementOf(next), freshOffer), None)
-        )
-      }
+          assertEquals(notRelayed, (Vector(announcementOf(next), freshOffer), None))
+        }
     }
   }
 
@@ -577,12 +601,13 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     // `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`)
     val near = first.fields.point
     val later = next.fields.point
-    val tip = Some(w64(near.slot.toBigInt - 1))
+    val tip = w64(near.slot.toBigInt - 1)
     LeiosAcquisitions.create[IO].flatMap { acquisitions =>
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        central <- LeiosCentral.create[IO]
+        _ <- central.update(_.prunedToImmTip(tip))
         a <- chainSyncOfA(central)
-        replies <- served(central, acquisitions, tip).use { b =>
+        replies <- served(central, acquisitions).use { b =>
           for
             _ <- credited(b, 4)
             _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
@@ -610,16 +635,16 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     // ouroboros-consensus d6856cd1 `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs:
     // 382-390`; `leiosOfferRelay`, `Ouroboros/Consensus/Leios/NotifyLog.hs:200-217`): the endorser
     // block acquired at `earlier` is never offered at `p`, a slot whose bound may be lower. The
-    // next endorser block's body is offered after both announcements: the pump takes the
+    // next endorser block's body is offered after both announcements: the relay takes the
     // acquisitions in order, so nothing for `p` comes before or after it.
     val p = first.fields.point
     val earlier = EbPoint(w64(p.slot.toBigInt - 1), p.hash)
     val later = next.fields.point
     LeiosAcquisitions.create[IO].flatMap { acquisitions =>
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        central <- LeiosCentral.create[IO]
         a <- chainSyncOfA(central)
-        replies <- served(central, acquisitions, None).use { b =>
+        replies <- served(central, acquisitions).use { b =>
           for
             _ <- credited(b, 4)
             _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
@@ -646,278 +671,164 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     }
   }
 
-  test("the pump takes every offer and every vote, neither lost to the other") {
-    val p = first.fields.point
-    val eb = body(2)
-    val keys = Vector.tabulate(2)(i => xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(960 + i))
-    val votes = keys.zipWithIndex.map { case ((sk, _), i) =>
-      xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-        xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
-          sk,
-          xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-            xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(i)
-          ),
-          rbOf(first)
-        )
-      )
-    }
-    LeiosAcquisitions.create[IO].flatMap { acquisitions =>
-      for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        voted <- cats.effect.std.Queue.unbounded[IO, xyz.kd5ujc.scarab.crypto.bls.Vote]
-        a <- chainSyncOfA(central)
-        replies <- LeiosNotifyRelay
-          .server(
-            central,
-            acquisitions.subscribe,
-            Resource.pure(voted),
-            IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue,
-            LeiosAnnouncementAgeLimits.Default
-          )
-          .use { b =>
-            for
-              _ <- credited(b, 5)
-              _ <- peer(a.rolledForward(announcing.dijkstraView, after(certifying)))
-              // both sources hold what to send before the pump takes any
-              _ <- votes.traverse_(voted.offer)
-              _ <- acquisitions.emit(Vector(acquiredBody(p, eb)))
-              _ <- acquisitions.emit(Vector(LeiosAcquisition.EbTxs(p)))
-              replies <- b.pump.background.surround(b.next.replicateA(5))
-            yield replies
-          }
-      yield
-        assertEquals(replies.head, announcementOf(first))
-        assertEquals(
-          replies.tail.toSet,
-          Set(
-            Reply.BlockOffer(p, word32(eb.encoded.size.toLong)),
-            Reply.BlockTxsOffer(p),
-            Reply.Vote(votes(0)),
-            Reply.Vote(votes(1))
-          )
-        )
-    }
-  }
-
-  test("with one credit left, a pending offer goes before a pending vote, as <|> prefers it") {
-    val p = first.fields.point
-    val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-      xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(965)._1,
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-          xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(0)
-        ),
-        rbOf(first)
-      )
-    )
-    // `pumpNext`'s `readTChan chan <|> getNextVote` (NodeToNode.hs 838-859 at ouroboros-consensus
-    // 2416493b): both sources hold one before the pump starts, and the store's is taken first
-    val program =
-      for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        notified <- cats.effect.std.Queue.unbounded[IO, LeiosAcquisition]
-        voted <- cats.effect.std.Queue.unbounded[IO, xyz.kd5ujc.scarab.crypto.bls.Vote]
-        replies <- LeiosNotifyRelay
-          .server(
-            central,
-            Resource.pure(notified),
-            Resource.pure(voted),
-            IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue,
-            LeiosAnnouncementAgeLimits.Default
-          )
-          .use { b =>
-            for
-              _ <- credited(b, 2)
-              // the announcement takes one credit, leaving the last
-              _ <- LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first)
-              // the votes queued first, and more of them
-              _ <- voted.offer(vote).replicateA_(3)
-              _ <- notified.offer(acquiredBody(p, body(1)))
-              replies <- b.pump.background.surround(b.next.replicateA(2))
-            yield replies
-          }
-      yield replies
-    cats.effect.testkit.TestControl
-      .executeEmbed(program)
-      .map(replies =>
-        assertEquals(
-          replies,
-          List(announcementOf(first), Reply.BlockOffer(p, word32(body(1).encoded.size.toLong)))
-        )
-      )
-  }
-
-  /** The replies of a server whose pump starts with both sources empty, then, once it waits, is
-    * given a body offer and a closure offer, as one store write publishes them, and then a vote,
-    * before it runs again; the peer has `credits` after the announcement takes one, and `n` replies
-    * are taken.
-    */
-  private def arrivingWhileWaiting(credits: Int, n: Int) =
-    val p = first.fields.point
-    val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-      xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(966)._1,
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-          xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(1)
-        ),
-        rbOf(first)
-      )
-    )
-    for
-      notified <- cats.effect.std.Queue.unbounded[IO, LeiosAcquisition]
-      voted <- cats.effect.std.Queue.unbounded[IO, xyz.kd5ujc.scarab.crypto.bls.Vote]
-      waiting <- cats.effect.Deferred[IO, Unit]
-      program = for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        replies <- LeiosNotifyRelay
-          .server(
-            central,
-            Resource.pure(notified),
-            Resource.pure(voted),
-            IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue,
-            LeiosAnnouncementAgeLimits.Default
-          )
-          .use { b =>
-            credited(b, credits + 1) *>
-              LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first) *>
-              b.pump.background.surround(waiting.get *> b.next.replicateA(n))
-          }
-      yield replies
-      control <- cats.effect.testkit.TestControl.execute(program)
-      // every fiber runs to where it waits: the pump on both sources, the test on `waiting`
-      _ <- control.tick
-      _ <- notified.offer(acquiredBody(p, body(1)))
-      _ <- notified.offer(LeiosAcquisition.EbTxs(p))
-      _ <- voted.offer(vote)
-      _ <- waiting.complete(())
-      _ <- control.tick
-      result <- control.results
-    yield (result, p, vote)
-
-  test("offers that arrive while the pump waits, with a vote after them, go before the vote") {
-    // the two credits go to the body and the closure, as the left-biased choice gives them
-    arrivingWhileWaiting(credits = 2, n = 3).map { (result, p, _) =>
-      result match
-        case Some(cats.effect.Outcome.Succeeded(replies)) =>
-          assertEquals(
-            replies,
-            List(
-              announcementOf(first),
-              Reply.BlockOffer(p, word32(body(1).encoded.size.toLong)),
-              Reply.BlockTxsOffer(p)
-            )
-          )
-        case other => fail(s"the replies are not all in: $other")
-    }
-  }
-
-  test("a vote held while offers go first is not lost: it takes the next credit") {
-    arrivingWhileWaiting(credits = 3, n = 4).map { (result, p, vote) =>
-      result match
-        case Some(cats.effect.Outcome.Succeeded(replies)) =>
-          assertEquals(
-            replies,
-            List(
-              announcementOf(first),
-              Reply.BlockOffer(p, word32(body(1).encoded.size.toLong)),
-              Reply.BlockTxsOffer(p),
-              Reply.Vote(vote)
-            )
-          )
-        case other => fail(s"the replies are not all in: $other")
-    }
-  }
-
   // `leiosDeadlinePruner` (`NodeKernel.hs:1072-1097`) and `appendNotifyLog`
   // (`Leios/NotifyLog.hs:129-138`) at ouroboros-consensus ee9649b0
   test("an offer and a vote are relayed until they are pruned at a time past theirs") {
     val p = first.fields.point
-    val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-      xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(967)._1,
-        xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
-          xyz.kd5ujc.scarab.crypto.bls.SeatId.fromInt(0)
-        ),
-        rbOf(first)
-      )
-    )
     val until = LeiosAnnouncementAgeLimits.Default.relayedUntil(BigInt(0))
-    def relayed(prunedAt: BigInt): IO[Vector[Reply]] = Settled(settle =>
-      def queued(b: LeiosNotifyServer.Replies[IO]): IO[Vector[Reply]] =
-        b.poll.flatMap(_.fold(IO.pure(Vector.empty))(r => queued(b).map(r +: _)))
+    def relayed(prunedAt: BigInt): IO[Vector[Reply]] =
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        notified <- cats.effect.std.Queue.unbounded[IO, LeiosAcquisition]
-        voted <- cats.effect.std.Queue.unbounded[IO, xyz.kd5ujc.scarab.crypto.bls.Vote]
-        replies <- LeiosNotifyRelay
-          .server(
-            central,
-            Resource.pure(notified),
-            Resource.pure(voted),
-            IO.pure(None),
-            _ => IO.pure(BigInt(0)),
-            _ => IO.pure(Some(until)),
-            LeiosAnnouncementAgeLimits.Default
-          )
-          .use(b =>
-            credited(b, 4) *>
-              LeiosFetchRig.announced(central, ShouldRelay.DoRelay, first) *>
-              central.update(_.relayPruned(prunedAt)) *>
-              notified.offer(acquiredBody(p, body(1))) *> voted.offer(vote) *>
-              b.pump.background.surround(settle *> queued(b))
-          )
-      yield replies
-    )
+        central <- LeiosCentral.create[IO]
+        _ <- LeiosFetchRig.announcedUntil(central, Some(until), first)
+        _ <- LeiosNotifyRelay.pruned(central.relayed, prunedAt)
+        _ <- LeiosNotifyRelay.appended(central.relayed)(_.offer(acquiredBody(p, body(1))))
+        _ <- recorded(central.relayed, voteOf(0), until)
+        served <- connecting(central.relayed)
+      yield served
     (relayed(until), relayed(until + 1)).mapN { (at, past) =>
-      assertEquals(at, Vector(announcementOf(first), offerOf(p, body(1)), Reply.Vote(vote)))
-      assertEquals(past, Vector(announcementOf(first)))
+      assertEquals(at, Vector(announcementOf(first), offerOf(p, body(1)), votes(voteOf(0))))
+      assertEquals(past, Vector.empty)
     }
   }
 
-  test("the deadline pruner prunes votes first, then what is relayed, at one time every second") {
-    val seconds = (n: Int) => BigInt(10).pow(12) * n
+  test("the deadline pruner prunes votes first, then the log, at one time every second") {
     Settled.advanced((_, advance) =>
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        // each time votes are pruned at, with the time what is relayed was pruned at by then
-        seen <- IO.ref(Vector.empty[(BigInt, BigInt)])
-        votes = (now: BigInt) =>
-          central.get.flatMap(held => seen.update(_ :+ (now -> held.relayPrunedAt)))
+        relayed <- LeiosRelayed.create[IO]
+        // a notification that expires at each second's half, so that the log says when it was pruned
+        _ <- (0 to 2).toVector.traverse_(i =>
+          LeiosNotifyRelay.appended(relayed)(
+            _.append(LeiosNotice.Voted(voteOf(i)), picos(i.seconds + 500.millis))
+          )
+        )
+        // each time votes are pruned at, with what the log held then
+        seen <- IO.ref(Vector.empty[(BigInt, Int)])
+        pruning = (now: BigInt) =>
+          relayed.get.flatMap(held => seen.update(_ :+ (now -> held.log.size)))
         _ <- LeiosNotifyRelay
-          .deadlinePruner(central, votes)
+          .deadlinePruner(relayed, pruning)
           .background
-          .surround(advance(2500.millis))
+          .surround(advance(2700.millis))
         pruned <- seen.get
-        last <- central.get.map(_.relayPrunedAt)
-        // a clock set back prunes nothing less
-        back <- central.updateAndGet(_.relayPruned(BigInt(1))).map(_.relayPrunedAt)
+        last <- relayed.get.map(_.log.size)
       yield
         assertEquals(
           pruned,
-          Vector(
-            seconds(0) -> BigInt(0),
-            seconds(1) -> seconds(0),
-            seconds(2) -> seconds(1)
-          )
+          Vector(picos(0.seconds) -> 3, picos(1.second) -> 3, picos(2.seconds) -> 2)
         )
-        assertEquals((last, back), (seconds(2), seconds(2)))
+        assertEquals(last, 1)
     )
   }
 
-  test("a server's run registers it with the central state for the run's life") {
-    LeiosAcquisitions.create[IO].flatMap { acquisitions =>
+  // `prop_leiosDeadlinePrunerRace` (`Test/Consensus/NodeKernel.hs` at ouroboros-consensus
+  // ee9649b0): each step is one change of one state, so these are every interleaving
+  test("a vote recorded as the pruner runs is refused, or is in the log until the pruner's turn") {
+    val until = picos(9.seconds)
+    val now = until + 1
+    val prunings: Vector[LeiosRelayed => LeiosRelayed] = Vector(
+      held => held.copy(votes = held.votes.prunedVotes(now)),
+      _.logging(_.pruned(now))
+    )
+    def outcome(at: Int): (AddVoteResult, Int, Int) =
+      val before = prunings.take(at).foldLeft(LeiosRelayed.empty)((held, prune) => prune(held))
+      val (next, result, _) =
+        before.recorded(
+          voteOf(0),
+          Weight(Rational(1, 40)),
+          committee,
+          first.fields.election.slot,
+          until
+        )
+      val after = prunings.drop(at).foldLeft(next)((held, prune) => prune(held))
+      (result, next.log.size, after.log.size)
+    outcome(0) match
+      case (AddVoteResult.Added(_, _), logged, left) => assertEquals((logged, left), (1, 0))
+      case other                                     => fail(s"not counted: $other")
+    assertEquals(outcome(1), (AddVoteResult.ArrivedTooLate, 0, 0))
+    assertEquals(outcome(2), (AddVoteResult.ArrivedTooLate, 0, 0))
+  }
+
+  // `prop_keepsUnexpired` (`Test/Consensus/Leios/VoteState.hs` at ouroboros-consensus ee9649b0):
+  // votes that arrive over time, each for a slot begun at most two windows before, the votes pruned
+  // as each arrives; an announcing block is of one slot here, as on a chain
+  test("the node keeps the first vote of each seat in every election still worth relaying") {
+    val window = 10.seconds
+    def until(slot: Int): BigInt = picos(slot.seconds + window)
+    val arrivals = Gen.listOf(
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-        during <- served(central, acquisitions, None).use(_ => central.get.map(_.queues.size))
-        afterwards <- central.get.map(_.queues.size)
-      yield assertEquals((during, afterwards), (1, 0))
+        gap <- Gen.choose(0, 2000)
+        age <- Gen.choose(0, 2 * window.toMillis.toInt)
+        tag <- Gen.choose(0, 3)
+        seat <- Gen.choose(0, 2)
+      yield (gap, age, tag, seat)
+    )
+    (0 until 100).foreach { n =>
+      val votes = arrivals
+        .pureApply(Gen.Parameters.default, Seed(1812L + n))
+        .toVector
+        .mapAccumulate(0) { case (before, (gap, age, tag, seat)) =>
+          val at = before + gap
+          val slot = (at - age).max(0) / 1000
+          val vote = voteOf(seat).copy(announcingRbHash =
+            RbHash
+              .fromBytes(LeiosSyntheticHeaders.tagged(tag, slot))
+              .getOrElse(fail("not 32 bytes"))
+          )
+          (at, (picos(at.millis), slot, vote))
+        }
+        ._2
+      val (held, recorded) = votes.mapAccumulate(LeiosRelayed.empty) {
+        case (held, (at, slot, vote)) =>
+          val (next, result, _) = held
+            .copy(votes = held.votes.prunedVotes(at))
+            .recorded(vote, Weight.zero, committee, w64(slot), until(slot))
+          result match
+            case AddVoteResult.Added(_, _) => (next, Some(slot -> vote))
+            case _                         => (next, None)
+      }
+      val lastPruned = votes.lastOption.fold(BigInt(0))(_._1)
+      val first = votes
+        .collect { case (at, slot, vote) if at <= until(slot) => (slot, vote) }
+        .distinctBy((slot, vote) => (slot, vote.voter))
+      // recorded once each, the first of each seat, and each appended to the log as it was
+      assertEquals(recorded.flatten, first, s"schedule $n")
+      assertEquals(
+        Vector.unfold(LeiosNotifyLog.Start)(held.log.next),
+        first.map((_, vote) => LeiosNotice.Voted(vote)),
+        s"schedule $n"
+      )
+      // and kept while the last pruning left it worth relaying
+      assertEquals(
+        first.filter((slot, vote) => held.votes.seenIn(w64(slot), vote)),
+        first.filter((slot, _) => until(slot) >= lastPruned),
+        s"schedule $n"
+      )
     }
+  }
+
+  // `prop_leiosDeadlinePrunerInterval` (`Test/Consensus/NodeKernel.hs` at ouroboros-consensus
+  // ee9649b0)
+  test("the pruner's interval is a small part of the grace a peer allows what it is sent") {
+    val tenfold = picos(LeiosNotifyRelay.DeadlinePrunerInterval) * 10
+    val limits = LeiosAnnouncementAgeLimits.Default
+    assert(tenfold <= picos(LeiosVoteCheck.VoteLateGrace))
+    assert(limits.accepts(300.seconds + LeiosNotifyRelay.DeadlinePrunerInterval * 10))
+  }
+
+  test("what a node keeps for its peers is a count and a place in the log, whatever they do") {
+    for
+      central <- LeiosCentral.create[IO]
+      relayed = central.relayed
+      _ <- LeiosFetchRig.announcedUntil(central, Some(picos(9.seconds)), first)
+      _ <- recorded(relayed, voteOf(0), picos(9.seconds))
+      // peers that request nothing, all they may, and that read half
+      servers <- LeiosNotifyRelay.server(relayed).replicateA(30)
+      _ <- servers.drop(10).traverse_(credited(_, LeiosNotifyServer.PipelineDepth))
+      _ <- servers.drop(20).traverse_(_.next)
+      held <- relayed.get.map(_.log.size)
+      _ <- LeiosNotifyRelay.pruned(relayed, picos(10.seconds))
+      left <- relayed.get.map(_.log.size)
+    yield assertEquals((held, left), (2, 0))
   }
 
   // --- a round trip with the node's LeiosNotify and LeiosFetch clients ---
@@ -937,26 +848,18 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     given LeiosNotify.AnnouncementReader = AnnouncedHeaders(BigInt(21600))
     (store(dir), Resource.eval(LeiosAcquisitions.create[IO])).tupled.use { (rocks, acquisitions) =>
       for
-        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        central <- LeiosCentral.create[IO]
         requests <- SignallingRef.of[IO, Int](0)
         a <- chainSyncOfA(central)
         // the replies of each run, the requests they count observed
+        relaying <- acquisitions.subscribed
         notifier = LeiosNotifyRelay
-          .server(
-            central,
-            acquisitions.subscribe,
-            LeiosVotesSuite.noVotes,
-            IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun,
-            LeiosNotifyRelaySuite.neverDue,
-            LeiosAnnouncementAgeLimits.Default
-          )
+          .server(central.relayed)
           .map(r =>
             new LeiosNotifyServer.Replies[IO]:
               def requested = r.requested <* requests.update(_ + 1)
               def next = r.next
               def poll = r.poll
-              def pump = r.pump
           )
         handlers = ServerHandlers[IO, Bytes](
           ChainSyncFixtures.rawItem,
@@ -977,6 +880,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           Served
             .accept(y, magic, handlers, LeiosFetchRig.accepting)
             .background
+            .both(LeiosNotifyRelay.offerRelay(relaying, central.relayed).background)
             .use(_ =>
               NodeToNode
                 .warmOverWithResults[IO, Bytes, Unit](
@@ -1052,7 +956,3 @@ object LeiosNotifyRelaySuite:
 
   /** Until when what is never pruned is relayed: past the year 10,000. */
   val never: Option[BigInt] = Some(BigInt(10).pow(30))
-
-  /** The deadline of every vote: every vote is relayed by its time. */
-  val neverDue: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 => IO[Option[BigInt]] =
-    _ => IO.pure(never)

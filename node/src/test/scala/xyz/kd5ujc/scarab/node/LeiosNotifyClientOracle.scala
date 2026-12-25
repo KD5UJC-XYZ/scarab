@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, ElId}
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.Reply
@@ -171,7 +172,11 @@ object LeiosNotifyClientOracle:
       case Reply.Announcement(_)       => Left(Violation.AnnouncementMissing)
       case Reply.BlockOffer(point, sz) => blockOffer(st, point, BigInt(sz.toLong), at)
       case Reply.BlockTxsOffer(point)  => closureOffer(st, point)
-      case Reply.Vote(vote) => voted(st, vote.announcingRbHash.bytes, vote.voter.index, at)
+      // `checkLeiosVotes` holds each vote of a message to the state the ones before it left
+      case Reply.Votes(votes) =>
+        votes.toVector.foldLeftM(st)((s, vote) =>
+          voted(s, vote.announcingRbHash.bytes, vote.voter.index, at)
+        )
 
   /** `onLeiosNotifyAnnouncement` (`State.hs:321-341` at a65b396b): counted first
     * (`Announcements.insert`, `Announcements.hs:123-144`), then validated (`announcementValidity`,

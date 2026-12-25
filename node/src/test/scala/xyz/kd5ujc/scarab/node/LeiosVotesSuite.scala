@@ -10,6 +10,8 @@ import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   AddVoteResult,
+  LeiosNotice,
+  LeiosNotifyLog,
   TipCommittee,
   VoteAggregationDefect,
   VoteInvalid,
@@ -21,11 +23,13 @@ import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
 /** The node's vote state, `newLeiosVoteState` (ouroboros-consensus 2416493b
-  * `LeiosVoteState.hs:146-247`): the committee read for each vote, the subscription to the votes
-  * counted, and the votes of a peer's `MsgLeiosVotes` (`NodeToNode.hs:717-766`). Keys are throwaway
-  * keys made here.
+  * `LeiosVoteState.hs:146-247`): the committee read for each vote, the votes appended to the log
+  * the node relays from, and the votes of a peer's `MsgLeiosVotes` (`NodeToNode.hs:717-766`). Keys
+  * are throwaway keys made here.
   */
 class LeiosVotesSuite extends FailsOnUncaught:
+  import LeiosVotesSuite.{logged, over}
+
   private lazy val keys = Vector.tabulate(4)(i => key(900 + i))
   private lazy val committee = TipCommittee(
     right(Committee.honoured(keys.map(k => Seat(Weight(Rational(1, 4)), Some(k._2))))),
@@ -41,33 +45,30 @@ class LeiosVotesSuite extends FailsOnUncaught:
   test("a seat's vote counted already is AlreadyKnown before its signature is checked") {
     val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
       answers <- allowed(votes.received(Vector(vote(0), forged)))
     yield assertEquals(answers.drop(1), Vector(AddVoteResult.AlreadyKnown))
   }
 
-  test("without a committee no vote counts, and none is published") {
+  test("without a committee no vote counts") {
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(None)), IO.pure(_ => true))
-      result <- votes.subscribe.use(q => allowed(votes.add(vote(0))).product(q.tryTakeN(None)))
-    yield assertEquals(result, (AddVoteResult.NoCommittee, List.empty))
+      votes <- over(IO.pure(Right(None)), IO.pure(_ => true))
+      result <- allowed(votes.add(vote(0)))
+    yield assertEquals(result, AddVoteResult.NoCommittee)
   }
 
-  test("a subscriber gets every vote counted once, not a duplicate nor an invalid vote") {
+  test("the log gets every vote counted once, not a duplicate nor an invalid vote") {
     // seat 1's vote signed with another key, before seat 1 has voted
     val forged = right(Vote.sign(keys(2)._1, right(SeatId.fromInt(1)), announcing))
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      late <- allowed(votes.add(vote(3)))
-      seen <- votes.subscribe.use { q =>
-        allowed(votes.received(Vector(vote(0), vote(0), forged, vote(1), vote(2))))
-          .product(q.tryTakeN(None))
-      }
+      relayed <- LeiosRelayed.create[IO]
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => true), relayed = relayed.pure[IO])
+      answers <- Vector(vote(3), vote(0), vote(0), forged, vote(1), vote(2))
+        .traverse(v => added(votes, accepted(v)))
+      published <- logged(relayed)
       cert <- votes.certificate(announcing)
       voters <- votes.voters(announcing)
     yield
-      val (answers, published) = seen
-      assert(late.isInstanceOf[AddVoteResult.Added])
       // the certificate told by the vote that records it only: the third vote's
       assertEquals(
         answers.map {
@@ -76,13 +77,14 @@ class LeiosVotesSuite extends FailsOnUncaught:
         },
         Vector(
           "added false",
+          "added false",
           AddVoteResult.AlreadyKnown.toString,
           AddVoteResult.Invalid(VoteInvalid.InvalidSignature).toString,
           "added true",
           "added false"
         )
       )
-      assertEquals(published, List(vote(0), vote(1), vote(2)))
+      assertEquals(published, Vector(vote(3), vote(0), vote(1), vote(2)))
       assertEquals(voters.keySet.map(_.index), Set(0, 1, 2, 3))
       assertEquals(
         cert.map(Certificate.verify(committee.committee, committee.threshold, announcing, _)),
@@ -93,7 +95,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
   test("the committee is read for every vote, so a vote counts against the one in force") {
     for
       current <- Ref.of[IO, Option[TipCommittee]](None)
-      votes <- LeiosVotes.create[IO](current.get.map(Right(_)), IO.pure(_ => true))
+      votes <- over(current.get.map(Right(_)), IO.pure(_ => true))
       before <- allowed(votes.add(vote(0)))
       _ <- current.set(Some(committee))
       after <- allowed(votes.add(vote(0)))
@@ -102,66 +104,26 @@ class LeiosVotesSuite extends FailsOnUncaught:
       assert(after.isInstanceOf[AddVoteResult.Added])
   }
 
-  test("the same vote added concurrently is counted once") {
+  test("the same vote added concurrently is counted and relayed once") {
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      results <- votes.subscribe.use(q =>
-        allowed(Vector.fill(8)(vote(2)).parTraverse(votes.add(_))).product(q.tryTakeN(None))
-      )
+      relayed <- LeiosRelayed.create[IO]
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => true), relayed = relayed.pure[IO])
+      answers <- Vector.fill(8)(accepted(vote(2))).parTraverse(added(votes, _))
+      published <- logged(relayed)
     yield
-      val (answers, published) = results
       assertEquals(answers.count(_.isInstanceOf[AddVoteResult.Added]), 1)
       assertEquals(answers.count(_ == AddVoteResult.AlreadyKnown), 7)
-      assertEquals(published, List(vote(2)))
+      assertEquals(published, Vector(vote(2)))
   }
 
-  test("a receiver cancelled while it delivers a vote still delivers it to every subscriber") {
-    // the first subscriber's delivery waits for the test, so the add is cancelled mid fan-out;
-    // the vote is then counted and every subscriber registered at the count has it, or neither
-    for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      delivering <- cats.effect.Deferred[IO, Unit]
-      release <- cats.effect.Deferred[IO, Unit]
-      first <- Ref.of[IO, Vector[Vote]](Vector.empty)
-      second <- Ref.of[IO, Vector[Vote]](Vector.empty)
-      // the first registered is the first delivered to only by chance of the map's order, so each
-      // delivery waits once, whichever comes first
-      gated = (into: Ref[IO, Vector[Vote]]) =>
-        (v: Vote) =>
-          delivering
-            .complete(())
-            .flatMap(firstHere => release.get.whenA(firstHere) *> into.update(_ :+ v))
-      outcome <- (votes.subscribeWith(gated(first)), votes.subscribeWith(gated(second))).tupled
-        .use { _ =>
-          for
-            adding <- allowed(votes.add(vote(3))).start
-            _ <- delivering.get
-            // the cancel waits for the delivery, which the release lets finish
-            cancelled <- adding.cancel.start
-            _ <- release.complete(())
-            _ <- cancelled.joinWithNever
-            again <- allowed(votes.add(vote(3)))
-            got <- (first.get, second.get).tupled
-          yield (again, got)
-        }
-    yield
-      val (again, (got1, got2)) = outcome
-      assertEquals(again, AddVoteResult.AlreadyKnown)
-      assertEquals((got1, got2), (Vector(vote(3)), Vector(vote(3))))
-  }
-
-  test(
-    "a vote for a block outside the window is NotVotable before anything else, and not published"
-  ) {
+  test("a vote for a block outside the window is NotVotable before anything else") {
     val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ != announcing))
-      result <- votes.subscribe.use(q =>
-        allowed(votes.received(Vector(vote(0), forged, vote(0)))).product(q.tryTakeN(None))
-      )
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ != announcing))
+      result <- allowed(votes.received(Vector(vote(0), forged, vote(0))))
       voters <- votes.voters(announcing)
     yield
-      assertEquals(result, (Vector.fill(3)(AddVoteResult.NotVotable), List.empty))
+      assertEquals(result, Vector.fill(3)(AddVoteResult.NotVotable))
       assertEquals(voters, Map.empty)
   }
 
@@ -188,7 +150,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
         )
       )
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
       _ <- (0 to 2).toVector.traverse(take(votes, _))
       certified <- votes.certificate(announcing)
       // at its deadline: kept
@@ -249,32 +211,25 @@ class LeiosVotesSuite extends FailsOnUncaught:
         }
         ._2
       val votablePoints = votable.map(point)
-      // the votes taken, in arrival order: each one's first arrival, when votable and well signed
-      val published = arrivals.zip(expected).collect { case (i, "added") => goodVotes(i) }
       for
-        votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(votablePoints))
-        outcome <- votes.subscribe.use(q =>
-          allowed(arrivals.traverse(i => votes.add(if bad(i) then badVotes(i) else goodVotes(i))))
-            .product(q.tryTakeN(None))
+        votes <- over(IO.pure(Right(Some(committee))), IO.pure(votablePoints))
+        answers <- allowed(
+          arrivals.traverse(i => votes.add(if bad(i) then badVotes(i) else goodVotes(i)))
         )
-      yield
-        val (answers, relayed) = outcome
-        assertEquals(
-          answers.map {
-            case AddVoteResult.NotVotable                            => "notVotable"
-            case AddVoteResult.ArrivedTooLate                        => "late"
-            case AddVoteResult.NotAnnounced                          => "notAnnounced"
-            case AddVoteResult.Invalid(VoteInvalid.InvalidSignature) => "invalid"
-            case AddVoteResult.Invalid(other)                        => s"invalid $other"
-            case AddVoteResult.AlreadyKnown                          => "known"
-            case AddVoteResult.Added(_, _)                           => "added"
-            case AddVoteResult.NoCommittee                           => "noCommittee"
-          },
-          expected,
-          s"seed $seed"
-        )
-        // what reaches the subscribers that relay votes: exactly the votes taken, once each
-        assertEquals(relayed.toVector, published, s"seed $seed: relayed")
+      yield assertEquals(
+        answers.map {
+          case AddVoteResult.NotVotable                            => "notVotable"
+          case AddVoteResult.ArrivedTooLate                        => "late"
+          case AddVoteResult.NotAnnounced                          => "notAnnounced"
+          case AddVoteResult.Invalid(VoteInvalid.InvalidSignature) => "invalid"
+          case AddVoteResult.Invalid(other)                        => s"invalid $other"
+          case AddVoteResult.AlreadyKnown                          => "known"
+          case AddVoteResult.Added(_, _)                           => "added"
+          case AddVoteResult.NoCommittee                           => "noCommittee"
+        },
+        expected,
+        s"seed $seed"
+      )
     }
   }
 
@@ -389,12 +344,11 @@ class LeiosVotesSuite extends FailsOnUncaught:
       again <- steps(many.take(4 * 20), 60)
     yield (Basis.First, ahead, sweep.toVector.flatten ++ again)
 
-  /** What a run shows: each vote's answer or the vote state's defect, the votes each subscriber was
-    * given in order, and each block's certificate and voters at the end.
+  /** What a run shows: each vote's answer or the vote state's defect, and each block's certificate
+    * and voters at the end.
     */
   private type Shown = (
       Vector[Either[LeiosVotesDefect, AddVoteResult]],
-      Vector[Vote],
       Vector[(Option[Certificate], Map[SeatId, Weight])]
   )
 
@@ -410,9 +364,8 @@ class LeiosVotesSuite extends FailsOnUncaught:
     for
       in <- Ref.of[IO, Basis](start)
       taking <- Ref.of[IO, Votable](Votable.Every)
-      votes <- LeiosVotes.create[IO](in.get.map(read), taking.get.map(admits), checks = 2)
-      handedOn <- Ref.of[IO, Vector[Vote]](Vector.empty)
-      shown <- votes.subscribeWith(v => handedOn.update(_ :+ v)).use { _ =>
+      votes <- over(in.get.map(read), taking.get.map(admits), checks = 2)
+      shown <- {
         val arriving = steps.collect { case Step.Arrives(v) => v }
         // every vote checked ahead under the `ahead` committee, before the first turn, the farthest
         // a check can be from its turn; or none checked ahead, which is `add`
@@ -437,12 +390,11 @@ class LeiosVotesSuite extends FailsOnUncaught:
       }
       blocks = steps.collect { case Step.Arrives(v) => v.announcingRbHash }.distinct
       ends <- blocks.traverse(b => (votes.certificate(b), votes.voters(b)).tupled)
-      delivered <- handedOn.get
-    yield (shown, delivered, ends)
+    yield (shown, ends)
 
   test("a vote checked ahead of its turn counts as adding it in its turn counts it") {
     // the model is `add` (`addVote`, LeiosVoteState.hs:157-234 at ouroboros-consensus 2416493b):
-    // checking every vote ahead, against any committee, changes no answer, no delivery and no tally,
+    // checking every vote ahead, against any committee, changes no answer and no tally,
     // whatever the committee, the window and the counted votes become before each vote's turn
     val cases =
       Gen
@@ -475,7 +427,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
           "no invalid vote"
         )
         assert(answers.exists(_.isLeft), "no committee unread")
-        assert(runs.exists(_._2._3.exists(_._1.isDefined)), "no block certified")
+        assert(runs.exists(_._2._2.exists(_._1.isDefined)), "no block certified")
       }
   }
 
@@ -502,7 +454,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
     // nothing here is on the selection
     val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => false))
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => false))
       first <- added(votes, accepted(vote(0)))
       // another peer's forged copy of seat 0's vote in the election is known before its check
       copy <- added(votes, accepted(forged))
@@ -518,7 +470,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
   test("an accepted vote's order: after its deadline, then unannounced, then known, then invalid") {
     val forged = right(Vote.sign(keys(1)._1, right(SeatId.fromInt(0)), announcing))
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
       // a badly signed vote received a picosecond after its deadline, or for an announcement the
       // node did not accept, is never checked
       late <- added(votes, accepted(forged), received = window.untilPicos + 1)
@@ -551,7 +503,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
       committee.threshold
     )
     for
-      votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
+      votes <- over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
       past <- added(votes, accepted(vote(3), smaller))
     yield assertEquals(past, AddVoteResult.Invalid(VoteInvalid.SignerNotInCommittee))
   }
@@ -568,26 +520,26 @@ class LeiosVotesSuite extends FailsOnUncaught:
     )
     for
       told <- Ref.of[IO, Vector[VoteAggregationDefect]](Vector.empty)
-      votes <- LeiosVotes.create[IO](
+      relayed <- LeiosRelayed.create[IO]
+      votes <- over(
         IO.pure(Right(Some(committee))),
         IO.pure(_ => true),
-        aggregationFailed = Some(d => told.update(_ :+ d))
+        aggregationFailed = Some(d => told.update(_ :+ d)),
+        relayed = relayed.pure[IO]
       )
       _ <- added(votes, accepted(vote(0)))
       _ <- added(votes, accepted(vote(3)))
-      relayed <- votes.subscribe.use(q =>
-        added(votes, accepted(vote(1), smaller)).product(q.tryTakeN(None))
-      )
+      answer <- added(votes, accepted(vote(1), smaller))
+      sent <- logged(relayed)
       failures <- told.get
       certAfterFailure <- votes.certificate(announcing)
       retried <- added(votes, accepted(vote(2)))
       cert <- votes.certificate(announcing)
     yield
-      val (answer, sent) = relayed
       assert(answer match
         case AddVoteResult.Added(tally, None) => tally.tally == Weight(Rational(3, 4))
         case _                                => false)
-      assertEquals(sent, List(vote(1)))
+      assertEquals(sent, Vector(vote(0), vote(3), vote(1)))
       assertEquals(failures.map(_.rbHash), Vector(announcing))
       assertEquals(certAfterFailure, None)
       assert(retried match
@@ -597,6 +549,20 @@ class LeiosVotesSuite extends FailsOnUncaught:
   }
 
 object LeiosVotesSuite:
-  /** A vote subscription that never yields: a LeiosNotify server with no vote to relay. */
-  val noVotes: cats.effect.Resource[IO, cats.effect.std.Queue[IO, Vote]] =
-    cats.effect.Resource.eval(cats.effect.std.Queue.unbounded[IO, Vote])
+  /** A vote state ([[LeiosVotes.create]]) counting in `relayed`, or in a state of its own. */
+  def over(
+      committee: IO[Either[LeiosCertificationDefect, Option[TipCommittee]]],
+      votable: IO[RbHash => Boolean],
+      checks: Int = 1,
+      aggregationFailed: Option[VoteAggregationDefect => IO[Unit]] = None,
+      relayed: IO[LeiosRelayed.Cell[IO]] = LeiosRelayed.create[IO]
+  ): IO[LeiosVotes[IO]] =
+    relayed.flatMap(LeiosVotes.create[IO](_, committee, votable, checks, aggregationFailed))
+
+  /** The votes the log of `relayed` holds, in its order. */
+  def logged(relayed: LeiosRelayed.Cell[IO]): IO[Vector[Vote]] =
+    relayed.get.map(held =>
+      Vector.unfold(LeiosNotifyLog.Start)(held.log.next).collect { case LeiosNotice.Voted(vote) =>
+        vote
+      }
+    )

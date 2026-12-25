@@ -6,8 +6,6 @@
   "def node.LeiosVotes#certificate": null,
   "def node.LeiosVotes#commit": null,
   "def node.LeiosVotes#received": null,
-  "def node.LeiosVotes#subscribe": null,
-  "def node.LeiosVotes#subscribeWith": null,
   "def node.LeiosVotes#verify": null,
   "def node.LeiosVotes#voters": null,
   "def node.LeiosVotes.Verified#verdict": null,
@@ -23,54 +21,58 @@
  "entries": {
   "def node.LeiosVotes#accepted": {
    "class": "Mirror",
-   "digest": "0193e8722d442612",
-   "note": "The accepted vote is counted and relayed only once it passes membership, deadline and duplicate checks.",
-   "structure": "same",
+   "digest": "4528fbbd946319f0",
+   "evidence": [
+    "LeiosVotesSuite"
+   ],
+   "note": "The checks and their order are addVote's; the wait for the vote's window and the reading of the clock before it are the client's (LeiosNotifyHandling), and the count and the append to the log are one step (LeiosRelayed.recorded), the certificate assembled and recorded after it.",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
      "lines": [
-      225,
-      279
+      226,
+      281
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "addVote"
     }
    ]
   },
   "def node.LeiosVotes#pruneCertificates": {
    "class": "Mirror",
-   "digest": "2c950d9eeafa553e",
+   "digest": "b072e64bfb98e369",
    "note": "Discard certificates whose election slot precedes the immutable tip.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
      "lines": [
-      459,
-      465
+      461,
+      467
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "pruneCertificates"
     }
    ]
   },
   "def node.LeiosVotes#pruneVotes": {
-   "class": "Mirror",
-   "digest": "ddc7b999426a6ac2",
-   "note": "Discard expired election vote records at the current relay time.",
-   "structure": "same",
+   "class": "Gap",
+   "digest": "a3b707a15174d99c",
+   "note": "The same votes are forgotten; the announcements among them that missed their quorum are not traced.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1677",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
      "lines": [
-      406,
-      424
+      408,
+      428
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "pruneVotes"
     }
    ]

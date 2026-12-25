@@ -417,11 +417,12 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
 
   private type Event = LeiosKernelEvent[String]
 
-  /** One incarnation of the node: its vote state, its accepted announcements, and the closures it
-    * acquires.
+  /** One incarnation of the node: what it relays, its vote state, its accepted announcements, and
+    * the closures it acquires.
     */
   private final case class Incarnation(
       index: Int,
+      relayed: LeiosRelayed.Cell[IO],
       votes: LeiosVotes[IO],
       accepted: SignallingRef[IO, LeiosAnnounceState],
       acquired: Queue[IO, LeiosAcquisition]
@@ -451,10 +452,12 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           )
       }
 
-  /** What every incarnation shares: the selection's tip, and what is observed. */
+  /** What every incarnation shares: the selection's tip, and what is observed, with the state each
+    * incarnation relays from.
+    */
   private final case class World(
       tip: SignallingRef[IO, Option[(EbPoint, RbHash)]],
-      relayed: Ref[IO, Vector[Vote]],
+      relayed: Ref[IO, Vector[LeiosRelayed.Cell[IO]]],
       offered: Ref[IO, Vector[Vote]],
       validated: Ref[IO, Vector[(Int, EbPoint)]],
       traces: Ref[IO, Vector[(Int, Event)]]
@@ -499,26 +502,35 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
 
   private def incarnation(index: Int): IO[Incarnation] =
     (
-      LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
+      LeiosRelayed
+        .create[IO]
+        .flatMap(relayed =>
+          LeiosVotesSuite
+            .over(
+              IO.pure(Right(Some(committee))),
+              IO.pure(_ => true),
+              relayed = relayed.pure[IO]
+            )
+            .tupleLeft(relayed)
+        ),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
       Queue.unbounded[IO, LeiosAcquisition]
-    ).mapN(Incarnation(index, _, _, _))
+    ).mapN { case ((relayed, votes), accepted, acquired) =>
+      Incarnation(index, relayed, votes, accepted, acquired)
+    }
 
-  /** The voting thread of one incarnation, its votes relayed into the world's. */
+  /** The voting thread of one incarnation, whose log of what it relays joins the world's. */
   private def thread(w: World, n: Incarnation): IO[Unit] =
-    n.votes
-      .subscribeWith(v => w.relayed.update(_ :+ v))
-      .surround(
-        Handle
-          .allow[LeiosVotingDefect](
-            LeiosVotingRun.run[IO, String](
-              env(w, n),
-              NonEmptyVector.fromVector(ours).map(LeiosVotingRun.Voting(_, n.acquired)),
-              e => w.traces.update(_ :+ (n.index -> e))
-            )
+    w.relayed.update(_ :+ n.relayed) *>
+      Handle
+        .allow[LeiosVotingDefect](
+          LeiosVotingRun.run[IO, String](
+            env(w, n),
+            NonEmptyVector.fromVector(ours).map(LeiosVotingRun.Voting(_, n.acquired)),
+            e => w.traces.update(_ :+ (n.index -> e))
           )
-          .rescue(e => IO.raiseError(new AssertionError(e.toString)))
-      )
+        )
+        .rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
   /** The node, one incarnation after another: each votes until `stop` restarts the node, and the
     * next starts once `start` says it is up again.
@@ -548,7 +560,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     for
       w <- (
         SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
-        Ref.of[IO, Vector[Vote]](Vector.empty),
+        Ref.of[IO, Vector[LeiosRelayed.Cell[IO]]](Vector.empty),
         Ref.of[IO, Vector[Vote]](Vector.empty),
         Ref.of[IO, Vector[(Int, EbPoint)]](Vector.empty),
         Ref.of[IO, Vector[(Int, Event)]](Vector.empty)
@@ -596,7 +608,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           case _                  => at)
       }
       _ <- after(control, 130.seconds)
-      relayed <- w.relayed.get
+      relayed <- w.relayed.get.flatMap(_.flatTraverse(LeiosVotesSuite.logged))
       offered <- w.offered.get
       validated <- w.validated.get
       traces <- w.traces.get

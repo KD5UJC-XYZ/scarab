@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
+import cats.data.NonEmptyVector
 import cats.effect.{Async, Concurrent, Deferred, Ref}
 import cats.effect.std.Queue
 import cats.mtl.Raise
@@ -16,11 +17,11 @@ import xyz.kd5ujc.scarab.crypto.bls.Vote
   * `aLeiosNotifyServer`, `Ouroboros/Consensus/Network/NodeToNode.hs` 1891-1909): each
   * `MsgLeiosNotificationRequestNext` is counted ([[Replies.requested]], `incr`) and held, and the
   * client's next message read ahead, while a sender answers the held requests in order, each with
-  * the next reply the connection's queue gives ([[Replies.next]], `next`). `MsgQuit` makes every
-  * reply not yet sent a `MsgCanceled` (`responder`'s `orElse`, the quit first), and once all the
-  * held requests are answered (`drain`) the server sends `MsgDone`, which ends the conversation, so
-  * the peer can demote the connection and start the protocol again on the same bearer. A request
-  * the connection counts as excessive ends it ([[NetworkError.LeiosNotifyExcessiveRequests]]), as
+  * the next reply the connection has ([[Replies.next]], `next`). `MsgQuit` makes every reply not
+  * yet sent a `MsgCanceled` (`responder`'s `orElse`, the quit first), and once all the held
+  * requests are answered (`drain`) the server sends `MsgDone`, which ends the conversation, so the
+  * peer can demote the connection and start the protocol again on the same bearer. A request the
+  * connection counts as excessive ends it ([[NetworkError.LeiosNotifyExcessiveRequests]]), as
   * `incr` refuses it (`NodeToNode.hs` 821-827). Idle waits forever, under its byte limit
   * (`smallByteLimit`, `byteLimitsLeiosNotify` and `timeLimitsLeiosNotify`, `:241-255`).
   */
@@ -39,40 +40,38 @@ object LeiosNotifyServer:
 
   /** A reply to a held request (`Message ... StBusy StIdle` but `MsgCanceled`, which only the
     * server's quit makes): an endorser block's announcement, by the header that announces it, an
-    * offer of its body at its size, an offer of its closure, or a vote, which goes alone in its
-    * `MsgLeiosVotes`, as rc-2026w49's server sends each (`NotifyVote v -> MsgLeiosVotes (v :| [])`,
-    * ouroboros-consensus a65b396b `ouroboros-consensus-diffusion/src/
-    * ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:218-220`),
-    * so it never holds more than a peer takes.
+    * offer of its body at its size, an offer of its closure, or votes, as many in one
+    * `MsgLeiosVotes` as the node has for the peer, and no more than a peer takes
+    * ([[LeiosNotify.MaxVotesPerMessage]]; `leiosNotifyServer`, ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:214-216`).
     */
   enum Reply:
     case Announcement(header: HfcHeader)
     case BlockOffer(point: EbPoint, ebSize: Word32)
     case BlockTxsOffer(point: EbPoint)
-    case Vote(vote: xyz.kd5ujc.scarab.crypto.bls.Vote)
+    case Votes(votes: NonEmptyVector[Vote])
 
-  /** One run's replies (`hLeiosNotifyServer`, `NodeToNode.hs` 769-936 at 2416493b): `requested`
-    * counts a request (`incr`), `next` takes the queue's next reply, waiting for one (`next`),
-    * `poll` takes it only when one is queued, and `pump` feeds the queue for as long as the server
-    * runs, which its failure ends (`withAsync pump ... link`, `:1898-1909`).
+  /** One run's replies (`leiosNotifyServer`, `NodeToNode/LeiosNotify.hs:189-225` at
+    * ouroboros-consensus ee9649b0): `requested` counts a request (`increment`), `next` takes the
+    * next reply, waiting for one (`serveNext`), and `poll` takes it only where there is one. One
+    * reader, the sender, takes them, one after the other.
     */
   trait Replies[F[_]]:
     def requested: F[Requested]
     def next: F[Reply]
     def poll: F[Option[Reply]]
-    def pump: F[Unit]
 
   /** What `responder` answers a held request with (`LeiosDemoOnlyTestNotify.hs` 647-655 at
-    * ouroboros-consensus 2416493b): `MsgCanceled`, or a reply of the queue.
+    * ouroboros-consensus 2416493b): `MsgCanceled`, or a reply.
     */
   private[network] enum Answer derives CanEqual:
     case Canceled
     case Replied(reply: Reply)
 
-  /** `responder` 's choice: once the client quit, `MsgCanceled`; else a reply queued already, or
-    * the next reply, or `MsgCanceled` if the quit comes first. A reply taken is answered only if
-    * the quit has not come by then, so the quit wins as `orElse` 's first branch does at its
-    * commit; the reply it displaces goes with the queue, which no request reads after the quit.
+  /** `responder` 's choice: once the client quit, `MsgCanceled`; else a reply there already, or the
+    * next one, or `MsgCanceled` if the quit comes first. A reply taken is answered only if the quit
+    * has not come by then, so the quit wins as `orElse` 's first branch does at its commit; the
+    * reply it displaces is dropped, as no request is answered with one after the quit.
     */
   private[network] def answer[F[_]](quit: Deferred[F, Unit], replies: Replies[F])(using
       F: Concurrent[F]
@@ -83,7 +82,7 @@ object LeiosNotifyServer:
       case Some(_) => F.pure(Answer.Canceled)
       case None =>
         replies.poll.flatMap {
-          case Some(queued) => unlessQuit(queued)
+          case Some(ready) => unlessQuit(ready)
           case None =>
             F.race(quit.get, replies.next).flatMap(_.fold(_ => F.pure(Answer.Canceled), unlessQuit))
         }
@@ -99,7 +98,6 @@ object LeiosNotifyServer:
           )
         def next: F[Reply] = F.never
         def poll: F[Option[Reply]] = F.pure(None)
-        def pump: F[Unit] = F.unit
     }
 
   def run[F[_]](channel: MuxChannel[F], replies: Replies[F])(using
@@ -118,8 +116,8 @@ object LeiosNotifyServer:
           .fold(illegal, h => F.pure(LeiosNotify.Message.BlockAnnouncement(h)))
       case Reply.BlockOffer(point, size) => F.pure(LeiosNotify.Message.BlockOffer(point, size))
       case Reply.BlockTxsOffer(point)    => F.pure(LeiosNotify.Message.BlockTxsOffer(point))
-      case Reply.Vote(vote) =>
-        F.pure(LeiosNotify.Message.Votes(Vector(vote), Vector(vote.encode)))
+      case Reply.Votes(votes) =>
+        F.pure(LeiosNotify.Message.Votes(votes.toVector, votes.toVector.map(_.encode)))
     (Deferred[F, Unit], Queue.unbounded[F, Unit], SignallingRef.of[F, Long](0L)).flatMapN {
       (quit, held, answered) =>
         val reply: F[LeiosNotify.Message] = answer(quit, replies).flatMap {
@@ -144,8 +142,7 @@ object LeiosNotifyServer:
             // the Idle decoder admits no other message: the codec's defect, raised as the transition
             case other => illegal(ProtocolError.Leios(LeiosWireError.NotAdmitted(tag(other))))
           }
-        // the pump lives exactly as long as the conversation, and its failure ends it
-        F.race(replies.pump *> F.never[Unit], F.race(sender, loop(0L))).void
+        F.race(sender, loop(0L)).void
     }
 
   /** A message's key on the wire ([[LeiosNotifyPipelined.tag]]). */

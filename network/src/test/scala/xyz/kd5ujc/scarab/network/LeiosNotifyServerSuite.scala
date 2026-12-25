@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
+import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO}
 import cats.effect.std.Queue
 import cats.syntax.all.*
@@ -23,21 +24,20 @@ import LeiosNotifyServer.{Replies, Reply, Requested}
 import Peers.*
 
 /** The LeiosNotify server's state machine against `leiosNotifyServerPeerLookahead`
-  * (`LeiosDemoOnlyTestNotify.hs` 636-722 at ouroboros-consensus 2416493b) and the queue of
-  * `hLeiosNotifyServer` (`NodeToNode.hs` 769-936): held requests answered in order with the queue's
-  * replies, the quit making each one left a `MsgCanceled` before `MsgDone`, a request past the
-  * credits refused, and the pump's failure ending the server.
+  * (`LeiosDemoOnlyTestNotify.hs` 636-722 at ouroboros-consensus 2416493b) and the replies of
+  * `leiosNotifyServer` (`Network/NodeToNode/LeiosNotify.hs:189-225` at ouroboros-consensus
+  * ee9649b0): held requests answered in order with what is next to send, the quit making each one
+  * left a `MsgCanceled` before `MsgDone`, and a request past the bound refused.
   */
 class LeiosNotifyServerSuite extends FailsOnUncaught:
   private given LeiosNotify.AnnouncementReader = _ => Right(())
 
   private val point = EbPoint(Word64.fromUnsigned(40L), EbHash.fromBytes(Bytes(Vector.fill(32)(3))))
 
-  /** Replies taken from `queued`, counting requests up to `depth`, with `pump` alongside. */
+  /** Replies taken from `queued`, counting requests up to `depth`. */
   private def scripted(
       queued: Queue[IO, Reply],
-      depth: Int = LeiosNotifyServer.PipelineDepth,
-      pumping: IO[Unit] = IO.never
+      depth: Int = LeiosNotifyServer.PipelineDepth
   ): IO[Replies[IO]] =
     LeiosNotifyServer
       .silent[IO](depth)
@@ -46,7 +46,6 @@ class LeiosNotifyServerSuite extends FailsOnUncaught:
           def requested: IO[Requested] = counted.requested
           def next: IO[Reply] = queued.take
           def poll: IO[Option[Reply]] = queued.tryTake
-          def pump: IO[Unit] = pumping
       )
 
   private def send(channel: MuxChannel[IO], message: LeiosNotify.Message)(using Net): IO[Unit] =
@@ -83,13 +82,12 @@ class LeiosNotifyServerSuite extends FailsOnUncaught:
       yield (ended, result)
     }
 
-  /** Replies whose `poll` and `next` are given, which count no request and pump nothing. */
+  /** Replies whose `poll` and `next` are given, which count no request. */
   private def answering(polled: IO[Option[Reply]], nexted: IO[Reply]): Replies[IO] =
     new Replies[IO]:
       def requested: IO[Requested] = IO.pure(Requested.NotExcessive)
       def next: IO[Reply] = nexted
       def poll: IO[Option[Reply]] = polled
-      def pump: IO[Unit] = IO.never
 
   private val untouched: IO[Nothing] = IO.raiseError(new AssertionError("the queue was read"))
 
@@ -142,7 +140,6 @@ class LeiosNotifyServerSuite extends FailsOnUncaught:
           def requested: IO[Requested] = counted.requested
           def next: IO[Reply] = IO.never
           def poll: IO[Option[Reply]] = ready.get.as(Some(Reply.BlockTxsOffer(point)))
-          def pump: IO[Unit] = IO.never
         outcome <- conversing(replies)(c =>
           send(c, LeiosNotify.Message.RequestNext) *> quitting.get *>
             send(c, LeiosNotify.Message.Quit) *>
@@ -219,21 +216,25 @@ class LeiosNotifyServerSuite extends FailsOnUncaught:
     )
   }
 
-  test("a vote goes out alone in its MsgLeiosVotes") {
+  test("the votes of a reply go out in one MsgLeiosVotes, in their order") {
     // a throwaway key made here
-    val vote = right(Vote.sign(key(77)._1, right(SeatId.fromInt(3)), rbHash(9)))
+    val first = right(Vote.sign(key(77)._1, right(SeatId.fromInt(3)), rbHash(9)))
+    val second = right(Vote.sign(key(77)._1, right(SeatId.fromInt(1)), rbHash(9)))
     typed(for
       queued <- Queue.unbounded[IO, Reply]
       replies <- scripted(queued)
-      _ <- queued.offer(Reply.Vote(vote))
+      _ <- queued.offer(Reply.Votes(NonEmptyVector.of(first, second)))
       outcome <- conversing(replies)(c =>
         send(c, LeiosNotify.Message.RequestNext) *> receive(c, LeiosNotify.State.Busy) <*
           send(c, LeiosNotify.Message.Quit) <* receive(c, LeiosNotify.State.Quit)
       )
     yield outcome).map {
       case Right((Right(()), LeiosNotify.Message.Votes(votes, raw))) =>
-        assertEquals((votes, raw), (Vector(vote), Vector(vote.encode)))
-      case other => fail(s"not one vote: $other")
+        assertEquals(
+          (votes, raw),
+          (Vector(first, second), Vector(first.encode, second.encode))
+        )
+      case other => fail(s"not the votes: $other")
     }
   }
 
@@ -263,13 +264,4 @@ class LeiosNotifyServerSuite extends FailsOnUncaught:
         }
       yield ended
     ).map(result => assertEquals(result, Right(Left(NetworkError.LeiosNotifyExcessiveRequests(2)))))
-  }
-
-  test("the pump's failure ends the server") {
-    val boom = new IllegalStateException("pump")
-    typed(for
-      queued <- Queue.unbounded[IO, Reply]
-      replies <- scripted(queued, pumping = IO.raiseError(boom))
-      outcome <- conversing(replies)(_ => IO.unit)
-    yield outcome._1).map(result => assertEquals(result, Right(Left(boom))))
   }

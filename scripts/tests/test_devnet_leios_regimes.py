@@ -131,6 +131,13 @@ class WavesTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             lr.check_waves(5, [1, 2, 3, 4, 5], [], THRESHOLD)
 
+    def test_announcements_are_relayed_past_their_votes_and_accepted_for_longer_than_relayed(self):
+        for scale, send in ((1, 2.1), (0.2, 0.42)):
+            periods = {"leiosAnnouncementPeriodLength": 100 * scale, "leiosVotePeriodLength": 400 * scale,
+                       "leiosDiffusionPeriodLength": 700 * scale}
+            self.assertEqual(lr.lt.announcement_age_limits(periods),
+                             {"LeiosAnnouncementAgeLimits": {"Send": send, "Receive": send + 5}})
+
     def test_adaptive_endorsements_are_explicit(self):
         self.assertEqual(lr.adaptive_config(True), {"LeiosAdaptiveEndorsements": {"Enabled": True}})
         self.assertEqual(lr.adaptive_config(False), {"LeiosAdaptiveEndorsements": {"Enabled": False}})
