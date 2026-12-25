@@ -668,7 +668,7 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     var otherUnsupportedCount = 0
     val stageTransitions = scala.collection.mutable.Map.empty[String, Int].withDefaultValue(0)
     val sampleBudgetDiffs = Vector.newBuilder[String]
-    val stageDiffs = Vector.newBuilder[String]
+    val differingRows = Vector.newBuilder[String]
     val admissionDiffs = Vector.newBuilder[String]
 
     for row <- observations do
@@ -705,20 +705,9 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
           otherUnsupportedCount += 1
         case _ => ()
 
-      if gotStage == expectedStage then
-        if expectedStage == "success" then
-          val expectedBudget =
-            ExUnits(BigInt(field[Long](row, "memory")), BigInt(field[Long](row, "cpu")))
-          if res.spent == expectedBudget then exactMatches += 1
-          else
-            stageMatchBudgetDiff += 1
-            if sampleBudgetDiffs.knownSize < 5 then
-              val _ = sampleBudgetDiffs += s"$id: scalus=${res.spent}, ref=$expectedBudget"
-        else exactMatches += 1
-      else
-        val key = s"$expectedStage -> $gotStage"
-        stageTransitions(key) = stageTransitions(key) + 1
-        val _ = stageDiffs += Json
+      // The row of a case that differs, in its stage or in its budget only.
+      def differs(): Unit =
+        val _ = differingRows += Json
           .obj(
             "id" -> id.asJson,
             "stage" -> expectedStage.asJson,
@@ -730,8 +719,24 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
           )
           .noSpaces
 
+      if gotStage == expectedStage then
+        if expectedStage == "success" then
+          val expectedBudget =
+            ExUnits(BigInt(field[Long](row, "memory")), BigInt(field[Long](row, "cpu")))
+          if res.spent == expectedBudget then exactMatches += 1
+          else
+            stageMatchBudgetDiff += 1
+            differs()
+            if sampleBudgetDiffs.knownSize < 5 then
+              val _ = sampleBudgetDiffs += s"$id: scalus=${res.spent}, ref=$expectedBudget"
+        else exactMatches += 1
+      else
+        val key = s"$expectedStage -> $gotStage"
+        stageTransitions(key) = stageTransitions(key) + 1
+        differs()
+
     // The rows of this run, to replace the pinned file with when a Scalus release changes them.
-    val differing = stageDiffs.result()
+    val differing = differingRows.result()
     val _ = Files.write(
       Files
         .createDirectories(Path.of("plutus-scalus/target"))
@@ -757,7 +762,8 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     assertEquals(costModelInvalidCount, 0)
     assertEquals(exactMatches, 5155)
     assertEquals(stageMismatchTotal, 506)
-    // Every row that differs, so a change of one case for another fails as well.
+    // Every row that differs, in its stage or in its budget only, so a change of one case for
+    // another fails as well.
     assertEquals(
       differing,
       Files
