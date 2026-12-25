@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import cats.data.NonEmptySet
 import cats.effect.IO
+import cats.kernel.Order
 import cats.syntax.all.*
 import java.nio.file.Path
 import munit.CatsEffectSuite
@@ -16,13 +17,17 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerRulesSuite,
   LedgerRulesVerdict,
   MempoolProblem,
-  Selection
+  Selection,
+  TxEnv,
+  TxIn
 }
-import xyz.kd5ujc.scarab.ledger.era.{EraTx, EraTxBody, SubmittedTx, TxLevel}
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.{Mismatch, MultiAssetValue, SubmittedTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayApplyTxError,
   ConwayLedgerPredFailure,
+  ConwayLedgerRun,
   ConwayMempoolRun,
   ConwayUtxoPredFailure
 }
@@ -53,11 +58,38 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
     val inBlock = LedgerEngine.inBlock(s, fixture.transaction, c.index)
     inBlock match
       case Right(TxVerdict.Accepted(next, _)) =>
-        // MEMPOOL's state is LEDGER's; where MEMPOOL alone refuses there is none to compare with,
-        // and the totals are still held to the outputs and the rest to the state before
-        checkAfter(file, s, submitted.getOrElse(stateOf(next).es.ls), next)
+        // MEMPOOL's state is LEDGER's; where MEMPOOL alone refuses it has none
+        val expected = submitted.getOrElse(
+          byLedger(c, fixture).valueOr(f => fail(s"$file: LEDGER refuses: $f"))
+        )
+        checkAfter(file, s, expected, next)
       case _ => ()
-    ofBlock(file, report, inBlock, inputFailure(c, fixture))
+    ofBlock(file, report, inBlock)
+
+  /** Conway's LEDGER alone on the fixture's transaction, in the environment of the fixture's block
+    * and not through the engine: its failures, or the state after.
+    */
+  private def byLedger(
+      c: LedgerRulesContext,
+      fixture: LedgerRulesFixture
+  ): Either[Vector[Failure], LedgerState[Conway]] =
+    val (_, tx) = EngineKit.ok(read(fixture))
+    val utxo = EngineKit.ok(ConwayMempoolRun.utxoOf(c.ledger, tx))
+    val judging = c.judging
+    EngineKit
+      .ok(
+        ConwayLedgerRun.ledger(
+          judging.globals,
+          c.env,
+          judging.annotation(judging.slotToPOSIXTime, c.pp, utxo, tx),
+          judging.context(TxEnv.Validation.All),
+          c.ledger,
+          judging.evaluator,
+          judging.verdicts,
+          judging.decoder
+        )
+      )
+      .leftMap(_.toChain.toVector)
 
   private def checkAfter(
       file: String,
@@ -75,24 +107,6 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
   private def read(fixture: LedgerRulesFixture) =
     SubmittedTx.read(EngineEra.InConway, fixture.transaction, StateLayout.Node11_1)
 
-  /** UTXO's failure for the inputs of the fixture's transaction, by the transaction and the outputs
-    * alone: it has none, or these are not there.
-    */
-  private def inputFailure(
-      c: LedgerRulesContext,
-      fixture: LedgerRulesFixture
-  ): Option[ConwayUtxoPredFailure[Conway]] =
-    read(fixture).toOption.flatMap { (_, tx) =>
-      val inputs = EraTxBody.conway.inputs[TxLevel.Top](
-        EraTx.conway.body[TxLevel.Top](tx)(using EraTx.conway.bodyOf.top)
-      )(using EraTxBody.conway.top)
-      if inputs.isEmpty then Some(ConwayUtxoPredFailure.InputSetEmptyUTxO[Conway]())
-      else
-        NonEmptySet
-          .fromSet(inputs.filterNot(c.ledger.utxo.utxo.utxo.contains))
-          .map(ConwayUtxoPredFailure.BadInputsUTxO[Conway](_))
-    }
-
   private def refused(verdict: Either[NoVerdict, TxVerdict]): Option[Vector[Failure]] =
     verdict match
       case Right(TxVerdict.Refused(Failures.InConway(failures))) => Some(failures.toChain.toVector)
@@ -106,8 +120,7 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
   private def ofBlock(
       file: String,
       report: LedgerRulesVerdict,
-      engine: Either[NoVerdict, TxVerdict],
-      ofInputs: => Option[ConwayUtxoPredFailure[Conway]]
+      engine: Either[NoVerdict, TxVerdict]
   ): Compared =
     def accepted(): Unit = engine match
       case Right(TxVerdict.Accepted(_, _)) => ()
@@ -133,26 +146,11 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
         assert(dropped.nonEmpty, file)
         accepted()
         Compared.MempoolAlone
-      case LedgerRulesVerdict.Refused(Vector(spent @ AllInputsSpent()), Vector(), _) =>
+      case LedgerRulesVerdict.Refused(Vector(AllInputsSpent()), Vector(), _) =>
         // MEMPOOL ends there, before it runs LEDGER: no input is in the outputs, or there is none
-        val found =
-          refused(engine).getOrElse(fail(s"$file: the report refuses, the engine $engine"))
-        assert(!found.contains(spent), file)
-        val expected = ofInputs.getOrElse(fail(s"$file: its inputs are in the outputs"))
-        assertEquals(
-          found.collect {
-            case ConwayTestKit.Fails.Utxo(
-                  f @ (ConwayUtxoPredFailure.BadInputsUTxO(_) |
-                  ConwayUtxoPredFailure.InputSetEmptyUTxO())
-                ) =>
-              f
-          },
-          Vector(expected),
-          file
-        )
-        expected match
-          case ConwayUtxoPredFailure.InputSetEmptyUTxO() => Compared.NoInput
-          case _                                         => Compared.InputMissing
+        val expected = ByLedgerAlone.getOrElse(file, fail(s"$file: no failures are stated for it"))
+        assertEquals(refused(engine), Some(expected), file)
+        Compared.InputsSpent
       case LedgerRulesVerdict.Refused(failures, Vector(), _) =>
         assertEquals(refused(engine), Some(failures.reverse), file)
         Compared.Refused
@@ -204,6 +202,24 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
     )
   }
 
+  test("LEDGER's own state after tells an engine that changed nothing") {
+    val (state, vote) = LedgerRulesSuite.UnelectedVote
+    val fixture = EngineKit.ok(
+      LedgerRulesFixture.read(
+        "00154-unelected.json",
+        LedgerRulesSuite.fixture(state, vote).noSpaces,
+        LedgerRulesSuite.Documents.get
+      )
+    )
+    val c = EngineKit.ok(LedgerRulesState.build(fixture, PlutusBackend.default))
+    val before = stateOf(session(c, PlutusBackend.default))
+    val expected = byLedger(c, fixture).valueOr(f => fail(s"$f"))
+    assertEquals(
+      Successor.differences(before, expected, before),
+      Vector(Successor.Part.Outputs, Successor.Part.TotalCoin, Successor.Part.Ledger)
+    )
+  }
+
   test("the comparison finds each part of the state after that is wrong") {
     val fixture = EngineKit.ok(
       LedgerRulesFixture.read(
@@ -251,8 +267,7 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
         Map(
           Compared.Accepted -> 123,
           Compared.Refused -> 230,
-          Compared.InputMissing -> 1,
-          Compared.NoInput -> 1,
+          Compared.InputsSpent -> 2,
           Compared.Malformed -> 5,
           Compared.MempoolAlone -> 3,
           Compared.RefusedWithout -> 5
@@ -269,6 +284,35 @@ object LedgerEngineCorpusSuite:
       case ConwayLedgerPredFailure.ConwayMempoolFailure(MempoolProblem.AllInputsSpent) => true
       case _                                                                           => false
 
+  /** Every failure of LEDGER, in its order, for the fixtures MEMPOOL refuses before it runs LEDGER:
+    * the first spends one output that is not there, for an output of 4.8 ada and a fee of 0.2, and
+    * the second has no input and is otherwise in order.
+    */
+  private val ByLedgerAlone: Map[String, Vector[Failure]] = Map(
+    "00050-fail-unknown-spent-input.json" -> Vector(
+      ConwayTestKit.Fails.utxo(
+        ConwayUtxoPredFailure.ValueNotConservedUTxO(
+          Mismatch(supplied = MultiAssetValue.ofAda(0), expected = MultiAssetValue.ofAda(5000000))
+        )
+      ),
+      ConwayTestKit.Fails.utxo(
+        ConwayUtxoPredFailure.BadInputsUTxO(
+          NonEmptySet.one(
+            TxIn(
+              EngineKit.ok(
+                Bytes.fromHex("3991376bb5e6b438faa7f87150cd52e1b84c36b116180b30cdb03b3f0ae406a9")
+              ),
+              0
+            )
+          )(using Order.fromOrdering)
+        )
+      )
+    ),
+    "00074-fail-empty-input-set.json" -> Vector(
+      ConwayTestKit.Fails.utxo(ConwayUtxoPredFailure.InputSetEmptyUTxO[Conway]())
+    )
+  )
+
   /** The environment variables that name the corpus: the directory of its scenarios, and the root
     * their `$ref` s are read from.
     */
@@ -279,11 +323,10 @@ object LedgerEngineCorpusSuite:
   private enum Compared derives CanEqual:
     case Accepted, Refused, Malformed
 
-    /** MEMPOOL refuses it because no input of its is unspent, and LEDGER for the ones missing. */
-    case InputMissing
-
-    /** MEMPOOL refuses it because no input of its is unspent, and LEDGER because it has none. */
-    case NoInput
+    /** MEMPOOL refuses it because no input of its is unspent, and LEDGER as [[ByLedgerAlone]] has
+      * it.
+      */
+    case InputsSpent
 
     /** MEMPOOL refuses it for a failure of its own, and LEDGER accepts it. */
     case MempoolAlone
