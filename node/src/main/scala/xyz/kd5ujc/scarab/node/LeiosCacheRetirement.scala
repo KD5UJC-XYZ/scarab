@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.FlatMap
 import cats.mtl.Raise
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
@@ -46,3 +46,18 @@ final class LeiosCacheRetirement[F[_]: FlatMap](cache: LeiosTxCache[F], store: L
       Raise[F, LeiosStoreError]
   ): F[Unit] =
     cache.evictOlderThan(slot) *> store.promoteToImmutable(slot, points)
+
+object LeiosCacheRetirement:
+  /** The store the chain database of a node of `build` promotes with: `store` under the retirement,
+    * or `store` itself where the build has none. cardano-node 12.0.0 has none (its
+    * `Storage/LeiosDB` has no `Cache.hs` at ouroboros-consensus ea09ca5b): there only the pruning
+    * of the fetch state evicts (`MiniProtocol/LeiosFetch/Kernel.hs:658`), and a place it no longer
+    * holds only costs a fetch (`Leios/TxCache/API.hs:105-107`).
+    */
+  def under[F[_]: FlatMap](build: ReferenceBuild)(
+      cache: LeiosTxCache[F],
+      store: LeiosStore[F]
+  ): LeiosStore[F] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      LeiosCacheRetirement(cache, store)
+    case ReferenceBuild.Release12_0 => store
