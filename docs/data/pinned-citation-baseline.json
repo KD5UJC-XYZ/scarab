@@ -46,7 +46,7 @@
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LedgerSnapshots.scala": 1,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": 13,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": 1,
-  "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": 7,
+  "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": 6,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Params.scala": 6,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Wire.scala": 9,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsValue.scala": 4,
