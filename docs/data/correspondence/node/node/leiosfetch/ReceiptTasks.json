@@ -145,7 +145,7 @@
   },
   "def node.leiosfetch.ReceiptTasks#withReceiptTasks": {
    "class": "Gap",
-   "digest": "8d930940bf77e919",
+   "digest": "723dfe7aba9933cb",
    "note": "the action runs on a fiber of its own; the first recorded failure is raced against it and the drain and raised in the scope's own fiber, where the reference's supervisor thread throws it to the owner; the drain is the reference's, and the abort's order: the action cancelled, its handlers run, then the scope aborting and every producer stopped in one step, the producers waited for and the receipts cancelled; the drain reads how each receipt it joins ended and records any end but a value as a failure",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
