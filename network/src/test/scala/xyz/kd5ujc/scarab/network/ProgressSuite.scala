@@ -952,6 +952,74 @@ class ProgressSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   // --- the observer's own transitions (Driver/Progress.hs 256-313) ---
 
+  /** Two replies queued before the first is read, the responder's run ended after it, `later`
+    * queued too, and the next run's receive under a new observer of `limit`: its result, how many
+    * chunks its scope heard of, and its receipts.
+    */
+  private def restartedReceive(limit: Long, later: Option[Bytes]) =
+    (Ref[IO].of(0), Ref[IO].of(0), Ref[IO].of(Vector.empty[(Long, Trailing)])).tupled.flatMap {
+      (waits, chunks, receipts) =>
+        val scope = quiet.copy(
+          awaiting = waits.update(_ + 1),
+          receivedChunk = chunks.update(_ + 1),
+          complete = (receipt, left) => receipts.update(_ :+ (receipt.bytes, left))
+        )
+        typed {
+          linked(Set(Protocol, 3), server = Mux.Config(role = Mux.Role.Responder)).use { (c, s) =>
+            for
+              cc <- c.channel(Protocol)
+              mark <- c.channel(3)
+              sc <- s.channel(Protocol)
+              marked <- s.channel(3)
+              // a byte of the other protocol, read, shows that what was sent before it is queued
+              queue = (reply: Bytes) => cc.send(reply) *> cc.flush
+              queued = mark.send(raw(0)) *> mark.flush *>
+                marked.recvPrefix(1)(got =>
+                  if got.size == 0 then DecodeResult.NeedMore else DecodeResult.Decoded((), 1)
+                )
+              _ <- queue(encodeReply(1)) *> queue(encodeReply(2)) *> queued
+              first <- observer().flatMap(sc.receive(1024, _, IO.pure(quiet))(batch))
+              _ <- s.finishResponder(Protocol)
+              _ <- later.traverse_(queue(_) *> queued)
+              second <- observer(limit).flatMap(obs =>
+                typed(sc.receive(1024, obs, IO.pure(scope))(batch))
+              )
+            yield (first, second)
+          }
+        }.product((waits.get, chunks.get, receipts.get).tupled)
+    }
+
+  test("a responder's new run observes the bytes its last run left as one chunk"):
+    restartedReceive(limit = 4096, later = None).map((result, heard) =>
+      assertEquals(result, Right((Batch(List(1)), Right(Batch(List(2))))))
+      assertEquals(heard, (1, 1, Vector((4L, Trailing.Empty))))
+    )
+
+  test("bytes that arrived before a responder's new run are part of its first chunk"):
+    restartedReceive(limit = 4096, later = Some(encodeReply(3))).map((result, heard) =>
+      assertEquals(result, Right((Batch(List(1)), Right(Batch(List(2))))))
+      assertEquals(heard, (1, 1, Vector((4L, Trailing.Buffered))))
+    )
+
+  test("the chunk bound holds for the first chunk of a responder's new run"):
+    restartedReceive(limit = 7, later = Some(encodeReply(3))).map((result, heard) =>
+      assertEquals(
+        result,
+        Right(
+          (
+            Batch(List(1)),
+            Left(
+              NetworkError.IllegalTransition(
+                Protocol,
+                NetworkError.RuntimeViolation.ProgressInputLimit(8, 7)
+              )
+            )
+          )
+        )
+      )
+      assertEquals(heard, (1, 0, Vector.empty[(Long, Trailing)]))
+    )
+
   test("a reply must end in the last chunk, and keeps its trailing input's read time"):
     val state = Progress.ObserverState(12, Some(Progress.ChunkObservation(5, 3.seconds)))
     assertEquals(
