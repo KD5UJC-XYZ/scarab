@@ -39,6 +39,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   SnapShots,
   Sorted,
   Staking,
+  UTxOState,
   VState,
   VocabError
 }
@@ -188,8 +189,22 @@ object ConwayEpoch:
   * node's rule keeps none.
   */
 object DijkstraEpoch:
+  /** What POOLREAP sees, its governance state the one the rule works on (`gov`): the epoch state's
+    * own copy ([[StoredGov]]) is neither read nor changed.
+    */
   private def poolreap: Lens[EpochGovState[Dijkstra], PoolreapState[Dijkstra]] =
-    EpochGovState.es[Dijkstra].andThen(PoolreapState.lens[Dijkstra])
+    val parts = PoolreapState.lens[Dijkstra]
+    val gov = UTxOState.gov[Dijkstra]
+    Lens[EpochGovState[Dijkstra], PoolreapState[Dijkstra]] { s =>
+      val p = parts.get(s.es)
+      p.copy(utxo = gov.replace(s.gov)(p.utxo))
+    }(p =>
+      s =>
+        EpochGovState(
+          parts.replace(p.copy(utxo = gov.replace(s.es.ls.utxo.gov)(p.utxo)))(s.es),
+          gov.get(p.utxo)
+        )
+    )
 
   private def snapshots: Lens[EpochGovState[Dijkstra], SnapShots] =
     EpochGovState.es[Dijkstra].andThen(EpochState.snapshots[Dijkstra])
@@ -217,10 +232,8 @@ object DijkstraEpoch:
         for
           start <- st.get
           epochState0 = start.es
-          govState0 = start.gov
           ledgerState0 = epochState0.ls
           utxoState0 = ledgerState0.utxo
-          curPParams = govState0.cgsCurPParams
           vState = certs.certVStateL.get(ledgerState0.cert)
           _ <- {
             given Embed[PoolreapState[Dijkstra], EpochGovState[
@@ -241,7 +254,10 @@ object DijkstraEpoch:
           utxoState1 = reaped.es.ls.utxo
           chainAccountState1 = reaped.es.chainAccount
           certState1 = reaped.es.ls.cert
-          ratifyState = DRepPulsingState.extractDRepPulsingState(govState0.cgsDRepPulsingState)
+          // POOLREAP's, whose proposals it may have changed ([[RetiredPoolVotes]])
+          govState = reaped.gov
+          curPParams = govState.cgsCurPParams
+          ratifyState = DRepPulsingState.extractDRepPulsingState(govState.cgsDRepPulsingState)
           withdrawn <- vocab(
             ConwayEpoch.applyEnactedWithdrawals[Dijkstra](
               chainAccountState1,
@@ -254,13 +270,13 @@ object DijkstraEpoch:
             Proposals.proposalsApplyEnactment(
               ratifyState.rsEnacted,
               ratifyState.rsExpired,
-              govState0.cgsProposals
+              govState.cgsProposals
             )
-          govState1 = govState0.copy(
+          govState1 = govState.copy(
             cgsProposals = newProposals,
             cgsCommittee = enactState.ensCommittee,
             cgsConstitution = enactState.ensConstitution,
-            cgsCurPParams = EraGov.nextEpochPParams[Dijkstra](govState0)(using EraGov.dijkstra),
+            cgsCurPParams = EraGov.nextEpochPParams[Dijkstra](govState)(using EraGov.dijkstra),
             cgsPrevPParams = curPParams,
             cgsFuturePParams = FuturePParams.PotentialPParamsUpdate(None)
           )

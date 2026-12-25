@@ -8,13 +8,20 @@ import xyz.kd5ujc.scarab.ledger.{
   GovActionId,
   PoolParams,
   RewardAccount,
-  TestLedger
+  TestLedger,
+  Vote
 }
-import xyz.kd5ujc.scarab.ledger.era.{DRepPulsingState, EraCertState, GovActionState, Proposals}
+import xyz.kd5ujc.scarab.ledger.era.{
+  DRepPulsingState,
+  EraCertState,
+  GovActionState,
+  Proposals,
+  Voter
+}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraCorpus, DijkstraProposals, DijkstraState}
 import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraEpoch, EpochGovState, NewEpochGovState}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** Dijkstra's EPOCH for a pool that re-registers, ported from the reference's "Stake pools that
   * re-register" cases (cardano-ledger df9c5805
@@ -39,6 +46,10 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * adopts the new parameters exactly when the old reward account delegates to the
   * always-no-confidence DRep, and by the one started at the boundary after exactly when the new one
   * does. Not ported: the cases on owners and on rewards with the old margin.
+  *
+  * The votes of the pools that retire, which 12.0's POOLREAP removes, are the reference's "Stake
+  * pools that retire" cases (`EpochSpec.hs:154-219`, cardano-ledger 89d02d31), on the votes the
+  * proposals hold; the last, that a pool registered again has none, follows from the first.
   */
 class DijkstraEpochPoolUpdateSuite extends FunSuite:
   private given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
@@ -109,20 +120,28 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
   private val e3 = next(e2)
   private val e4 = next(e3)
 
-  private def epoch(s: EpochGovState[Dijkstra], e: EpochNo): EpochGovState[Dijkstra] =
-    right(Sts(DijkstraEpoch.sts)(TestLedger.globals, (), s, e))
+  private def epoch(
+      s: EpochGovState[Dijkstra],
+      e: EpochNo,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): EpochGovState[Dijkstra] =
+    val globals =
+      TestLedger.globals.copy(ledger = TestLedger.globals.ledger.copy(referenceBuild = build))
+    right(Sts(DijkstraEpoch.sts)(globals, (), s, e))
 
-  /** Three pools, each delegated to by its delegator with `n` thousand ada, after one boundary. */
-  private val start: EpochGovState[Dijkstra] =
+  /** Three pools, each delegated to by its delegator with `n` thousand ada, after one boundary, in
+    * the state layout of `build`.
+    */
+  private def startOf(build: ReferenceBuild): EpochGovState[Dijkstra] =
+    val layout = StateLayout.of(build)
     val nes = Build.dijkstra(e0, params)
-    // Dijkstra's state is of the Leios build's layout
-    val es = nes.es.copy(snapshots = SnapShots.emptyOf(StateLayout.Leios))
+    val es = nes.es.copy(snapshots = SnapShots.emptyOf(layout))
     val s0 = EpochGovState(es, NewEpochGovState.record.get(nes))
     val pools = (1 to 3).map { n =>
       poolId(n) -> right(
         Convert.poolState(
           poolParams(n),
-          PoolBlsKey.Leios(None),
+          PoolBlsKey.certified(layout),
           CompactCoin.fromUnsigned(500000000L),
           Sorted.set(List(delegator(n)))
         )
@@ -136,7 +155,9 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
         )
       )
     )
-    epoch(funded, e1)
+    epoch(funded, e1, build)
+
+  private val start: EpochGovState[Dijkstra] = startOf(ReferenceBuild.Leios)
 
   private val old = pState(start).stakePools(poolId(1))
   private val newVrfBytes = bytes(32, 0x5a)
@@ -301,4 +322,68 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
     assert(!ratified(otherVotesNoConfidence))
     assert(!ratified(reregister(otherVotesNoConfidence, other)))
     assert(ratifiedAfter(reregister(otherVotesNoConfidence, other)))
+  }
+
+  // the votes of the pools that retire: "Stake pools that retire" (`EpochSpec.hs:154-219`,
+  // cardano-ledger 89d02d31)
+
+  private val drep = right(Convert.credential[DRepRole](FlatCredential.Key(bytes(28, 0x71))))
+
+  /** `s` with the votes on the motion of the three pools and a DRep. */
+  private def withVotes(s: EpochGovState[Dijkstra]): EpochGovState[Dijkstra] =
+    val voted = withMotion(s)
+    val votes = List(
+      Voter.StakePoolVoter(poolId(1)) -> Vote.Yes,
+      Voter.StakePoolVoter(poolId(2)) -> Vote.No,
+      Voter.StakePoolVoter(poolId(3)) -> Vote.Abstain,
+      Voter.DRepVoter(drep) -> Vote.Yes
+    )
+    voted.copy(gov =
+      voted.gov.copy(cgsProposals = votes.foldLeft(voted.gov.cgsProposals) {
+        case (ps, (voter, vote)) => Proposals.proposalsAddVote(voter, vote, motionId, ps)
+      })
+    )
+
+  private def retiring(s: EpochGovState[Dijkstra], at: (Int, EpochNo)*): EpochGovState[Dijkstra] =
+    withPState(s)(_.copy(retiring = Sorted.map(at.map((n, e) => poolId(n) -> e))))
+
+  private def poolVotes(s: EpochGovState[Dijkstra]): Map[KeyHash[StakePool], Vote] =
+    Proposals
+      .proposalsLookupId(motionId, s.gov.cgsProposals)
+      .getOrElse(fail("the motion is gone"))
+      .gasStakePoolVotes
+      .toMap
+
+  private def drepVotes(s: EpochGovState[Dijkstra]): Map[Credential[DRepRole], Vote] =
+    Proposals
+      .proposalsLookupId(motionId, s.gov.cgsProposals)
+      .getOrElse(fail("the motion is gone"))
+      .gasDRepVotes
+      .toMap
+
+  test("12.0: pools that retire lose their votes at the epoch boundary they retire at") {
+    val build = ReferenceBuild.Release12_0
+    val voted = retiring(withVotes(startOf(build)), 1 -> e2, 2 -> e3)
+    val after1 = epoch(voted, e2, build)
+    assertEquals(pState(after1).stakePools.keySet, Set(2, 3).map(poolId))
+    assertEquals(poolVotes(after1), Map(poolId(2) -> Vote.No, poolId(3) -> Vote.Abstain))
+    assertEquals(drepVotes(after1), Map(drep -> Vote.Yes))
+    val after2 = epoch(after1, e3, build)
+    assertEquals(poolVotes(after2), Map(poolId(3) -> Vote.Abstain))
+    assertEquals(drepVotes(after2), Map(drep -> Vote.Yes))
+  }
+
+  test("the Leios build: pools that retire keep their votes") {
+    val build = ReferenceBuild.Leios
+    val voted = retiring(withVotes(startOf(build)), 1 -> e2)
+    val after = epoch(voted, e2, build)
+    assertEquals(pState(after).stakePools.keySet, Set(2, 3).map(poolId))
+    assertEquals(poolVotes(after), poolVotes(voted))
+  }
+
+  test("12.0: a pool that no longer retires keeps its vote") {
+    val build = ReferenceBuild.Release12_0
+    // a re-registration removes the retirement (POOL), so POOLREAP finds none at the boundary
+    val voted = withVotes(startOf(build))
+    assertEquals(poolVotes(epoch(voted, e2, build)), poolVotes(voted))
   }
