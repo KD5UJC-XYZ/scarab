@@ -353,7 +353,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       transaction(Vector(TestLedger.out(address, funds - fee)), isValid = isValid)
 
     // Babbage's UTXO runs `validateTooManyCollateralInputs` (`Babbage/Rules/Utxo.hs:412`), Alonzo's
-    // does not (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975)
+    // does in 12.0 (`Alonzo/Rules/Utxo.hs:575`, cardano-ledger 89d02d31; `Alonzo/Imp/UtxoSpec.hs:
+    // 79-96`) and not before it (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975)
     test(s"$name: collateral count is checked from Babbage, without redeemers, either flag") {
       for valid <- Vector(true, false) do
         val tx = transaction(
@@ -365,8 +366,15 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
         val counted =
           if major >= 7 then Vector(f.ledger(f.tooManyCollateral(4, 3))) else Vector.empty
         assertEquals(judge[E](tx, pp)._1, flag(valid, counted))
+        assertEquals(judge[E](tx, pp, build = ReferenceBuild.Leios)._1, flag(valid, counted))
+        val node12 = ReferenceBuild.Release12_0
+        assertEquals(
+          judge[E](tx, pp, build = node12)._1,
+          flag(valid, Vector(f.ledger(f.tooManyCollateral(4, 3))))
+        )
         val three = tx.copy(body = tx.body.copy(collateral = collateral.take(3)))
         assertEquals(judge[E](three, pp)._1, flag(valid))
+        assertEquals(judge[E](three, pp, build = node12)._1, flag(valid))
     }
 
     test(s"$name: bootstrap attribute payloads allow 64 bytes and refuse 65") {

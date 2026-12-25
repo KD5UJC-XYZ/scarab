@@ -964,6 +964,22 @@ object MaryUtxo:
       case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         injectShelleyFailure11_2
 
+/** Whether Alonzo's UTXO counts the collateral inputs of a transaction
+  * (`validateTooManyCollateralInputs`): 12.0 does, after the execution units and before UTXOS
+  * (`Alonzo/Rules/Utxo.hs:575`, cardano-ledger 89d02d31); 11.1 and 11.2 have only its comment there
+  * (`:570`, cardano-ledger f649f975), and the Leios build is kept as it was at its earlier pin
+  * (`:581`, cardano-ledger 9df9f98c), though its pin of rc-2026w51 counts them too (`:575`,
+  * cardano-ledger 8261c3ff).
+  */
+private[rules] enum CollateralCount derives CanEqual:
+  case Unchecked, Checked
+
+private[rules] object CollateralCount:
+  /** What the build `build` does. */
+  def of(build: ReferenceBuild): CollateralCount = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Unchecked
+    case ReferenceBuild.Release12_0                                                     => Checked
+
 /** Alonzo's predicates of UTXO (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs`,
   * cardano-ledger f649f975).
   */
@@ -1309,8 +1325,7 @@ object AlonzoUtxo:
     * to refuse, the inputs the set must hold are the spent and collateral ones, the collateral has
     * no return and its checks are Alonzo's ([[feesOK]]), the least lovelace of an output is by the
     * words of its entry and is checked of the outputs alone, as is their size, and the number of
-    * collateral inputs is not checked: `validateTooManyCollateralInputs` is not run, at either pin,
-    * where its comment stands (`:570` at f649f975, `:581` at 9df9f98c).
+    * collateral inputs is checked by 12.0 alone ([[CollateralCount]]).
     *
     * The governance state, the reads of stored outputs and the defects are as in Babbage's
     * ([[BabbageUtxo.utxoTransition]]): the slot is converted to the `SlotNo` UTXOS's environment
@@ -1363,7 +1378,7 @@ object AlonzoUtxo:
     given Tell[F, Chain[UtxosEvent[E]]] = new Tell[F, Chain[UtxosEvent[E]]]:
       val functor: cats.Functor[F] = events.functor
       def tell(l: Chain[UtxosEvent[E]]): F[Unit] = events.tell(l.map(embed.wrapEvent))
-    def predicates(utxo: UTxO[E]): Test[UtxoPredFailure[E]] =
+    def predicates(utxo: UTxO[E], count: CollateralCount): Test[UtxoPredFailure[E]] =
       Test.all(
         injected(
           AllegraUtxo.validateOutsideValidityIntervalUTxO[E, TxLevel.Top](env.slot, txBody)(using
@@ -1415,9 +1430,14 @@ object AlonzoUtxo:
             )
           )
         ),
-        injected(validateExUnitsTooBigUTxO[E, TxLevel.Top](env.pp, tx)(using t, t.bodyOf.top))
+        injected(validateExUnitsTooBigUTxO[E, TxLevel.Top](env.pp, tx)(using t, t.bodyOf.top)),
+        count match
+          case CollateralCount.Unchecked => Test.pass
+          case CollateralCount.Checked =>
+            injected(validateTooManyCollateralInputs(env.pp, txBody))
       )
     for
+      globals <- ask.ask[Globals]
       // the slot UTXOS's environment holds, before any predicate, so that a slot outside a `SlotNo`
       // is raised whatever the judgment records first
       slot <- ShelleyUtxo.vocab[F, SlotNo](SlotNo.fromBigInt(env.slot))
@@ -1427,7 +1447,11 @@ object AlonzoUtxo:
       _ <- Sts.validating[F, UtxoPredFailure[E]](
         stored
           .readAt(utxoState.utxo.utxo, inputsAndCollateral)
-          .flatMap(utxo => Sts.runTest[F, UtxoPredFailure[E]](predicates(utxo)))
+          .flatMap(utxo =>
+            Sts.runTest[F, UtxoPredFailure[E]](
+              predicates(utxo, CollateralCount.of(globals.ledger.referenceBuild))
+            )
+          )
       )
       _ <- judge.nest(
         AlonzoUtxos.utxosTransition[F, E](
