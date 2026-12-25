@@ -32,6 +32,18 @@ it ends and is made again at the onset, or at the slot driver's take of the slot
 updated at each period's first slot under a reservation that a forge holds from its update
 to its signature, in memory, and written back to its file only for a slot that passed the forecast check, never at a later period than that slot's, so a reading of the clock ahead (at a period's first slot past the forecast range, or at a reload) writes nothing and a restart reads the file as it was; at start-up a key in its file ahead of the current period is logged as `kesKeyAhead` with how to recover (#1101, the KES row of 2026-11-18 in the decisions register, [ADR 0015 amendment](../adr/0015-kes-key-written-back-and-checked-reload.md#amendment-2026-11-18-only-a-confirmed-period-is-written-back)); the schedule is published in four gauges and the `leaderSchedule` line; the forged body is encoded as the reference encodes it, each of its four parts definite up to 23 entries and indefinite above (#987); the two checks of the block just built (body size, decoding) are forge defects: the slot ends without a block, the block's transactions leave the mempool and the node goes on, logged as `forgeDefect` and counted in `scarab_forge_defects_total` (owner decision of 2026-11-14, #987); G7-F3 retains typed terminal storage/unavailable/internal/defect outcomes, prevents signing after key-update failure and preserves the KES failure event/metric; the leader check computes the VRF output of every slot and builds the proof only for a won slot, where the reference evaluates the certified VRF (output and proof) for every slot (`checkIsLeader`, consensus 808e4005 `Protocol/Praos.hs` 408-434): the decision of every slot and a won slot's VRF output and proof are the same, and only the work changes: a lost slot builds no proof, and a won slot computes its output once more while it is proved (#1024); ECVRF draft-03 proving, Sum6 KES generate/sign/evolve, opcert loading; typed operational-certificate input/verifier causes retained through OCERT, credential checks and reload refusals (#82); KES signing-key validation returns closed error cases with depth/period/length payloads, preserved through `ForgeError.KesKey` and `KesEvolution` (#82); dynamic block forging as cardano-node 11.1.3 (`Run.hs` 620-668, #906): a SIGHUP that finds the VRF key, the certificate or the KES key file absent disables forging (no slot started, no block, no KES write-back, `blockForgingUpdate` `DisabledBlockForging`, `forging_enabled_int` 0), a later SIGHUP that finds good files enables it, and `--start-as-non-producing-node`, `--non-producing-node` and `StartAsNonProducingNode` start with forging disabled; a reload forges with the VRF key it read, and from the opening of the stores a SIGHUP is the reference's initial one (topology read again, `blockForgingUpdate` `NotEffective`) and then the full one on every node (#919); the forge waits for chain selection's verdict on its own block without a deadline, as the reference's forging thread waits on `blockProcessed`, and a timer beside that wait offers one `adoptionPending` line (Warning) for a block whose wait it finds still pending when it runs at the onset of the next slot (a verdict that comes first is not counted), counted in `scarab_forge_adoption_pending_total`, with `scarab_forge_adoption_pending_seconds` until its outcome (#1147, an approved Deviation, [ADR 0029's amendment](../adr/0029-lanes-the-critical-path-never-waits.md#amendment-2026-12-16-the-open-questions-settled))
 
+A slot that had begun when the forger started is not signed, nor a Leios vote in an election whose window had
+opened when the voting thread started (#1970, an approved Deviation, the decisions register's row of 2026-12-25):
+the start is read once from the clock, a block header is signed only for a slot whose onset comes after it
+(`Signable`) and a vote only in a window that opens after it (`LeiosVotingRun.Votable`), under every build and in
+every era. A clock that steps back after the start and a SIGHUP reload do not move it. Each led slot skipped logs
+`startSlotSkipped`, each window skipped `leiosWindowOpenAtStart`. The reference forges in the slot its forging
+thread starts in, and nothing persisted says what a process before signed, so a restart within a slot it forged in
+signs a second block there; Scarab gives up at most that slot's block. (For votes the reference is held back after a
+restart by the announcement's age, past L_hdr by the time the window opens; the floor does not depend on it,
+[Leios](ouroboros-leios.md#no-vote-in-a-window-open-at-the-start).) The node does not wait for its peers' tip before
+forging (#1978).
+
 ## Evidence
 
 `EarlierPreparedSuite` compares the W49 prepared selection on a Shelley, Allegra, Mary,
@@ -150,6 +162,10 @@ offer, and both metrics by name at a scrape; `AdoptionPendingPropertySuite` chec
 `ForgeInterleavingSuite` holds a forged block's adoption past the next slot's onset through the forger itself.
 
 ## Explicitly unchecked or unconfirmed
+
+The start-slot floor (#1970): a clock stepped back across a restart (the new process starting at an instant
+before the old process's last signature) is not covered, since nothing persisted records that signature (#1978); no
+devnet scenario restarts a pool within a slot it leads.
 
 The earlier-era ticket tests exercise deterministic changes of predecessor and mempool.
 They do not measure timing on a live network.
