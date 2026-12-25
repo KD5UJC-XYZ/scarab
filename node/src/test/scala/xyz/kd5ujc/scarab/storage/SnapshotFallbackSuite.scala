@@ -512,6 +512,7 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
         CheckpointProblem.LayoutMismatch(UtxoKeyLayout.TxIdIndex16, UtxoKeyLayout.TxIdIndex16)
       )
     )
+    // the three build refusals stop, a Deviation (#1969): the reference deletes a snapshot it cannot decode
     val stopped = Vector(
       StorageError.Io("snapshot", new java.io.IOException("unreadable")),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.Absent),
@@ -522,7 +523,6 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
         ReferenceBuild.Release11_1,
         xyz.kd5ujc.scarab.ledger.UnreachableStateProblem.VRFKeyHashesBeforeVersion11(BigInt(10), 1)
       ),
-      // a Deviation (#1969): the reference deletes a snapshot it cannot decode
       StorageError.ReferenceBuildMismatch(
         "snapshot",
         ReferenceBuild.Leios,
