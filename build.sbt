@@ -797,16 +797,16 @@ lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
           (ledger / Compile / classDirectory).value,
           (Compile / classDirectory).value
         )
-        val classes = "xyz/kd5ujc/scarab/"
+        def names(entry: File): Seq[String] =
+          if (entry.isDirectory) (entry ** "*.class").get.flatMap(IO.relativize(entry, _))
+          else if (entry.isFile) {
+            val jar = new java.util.jar.JarFile(entry)
+            try scala.collection.JavaConverters.enumerationAsScalaIterator(jar.entries).map(_.getName).toVector
+            finally jar.close()
+          } else Nil
+        // a class at its package's path, or at its path for one version of Java in a multi-release jar
         def holdsScarab(entry: File): Boolean =
-          if (entry.isDirectory) (entry / classes).exists
-          else
-            entry.isFile && {
-              val jar = new java.util.jar.JarFile(entry)
-              def names = scala.collection.JavaConverters.enumerationAsScalaIterator(jar.entries).map(_.getName)
-              try names.exists(_.contains(classes))
-              finally jar.close()
-            }
+          names(entry).exists(_.matches("(META-INF/versions/[0-9]+/)?xyz/kd5ujc/scarab/.+\\.class"))
         val found = (config / dependencyClasspath).value
           .map(_.data)
           .filter(entry => !allowed.contains(entry) && holdsScarab(entry))
