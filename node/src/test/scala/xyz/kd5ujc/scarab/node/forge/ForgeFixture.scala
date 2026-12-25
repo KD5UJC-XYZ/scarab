@@ -159,6 +159,18 @@ trait ForgeFixture:
         .map(_.toBigInt)
     }
 
+  /** When a harness's forger started, which bounds the slots it signs ([[StartFloor]], #1970). */
+  enum Started:
+    /** A millisecond before the clock's reading when the forger is made: a forger that has run
+      * since before the test, so that it may sign the slot the test begins in.
+      */
+    case Before
+
+    /** At the clock's reading when the forger is made, as the node's forger starts: it signs no
+      * slot that had begun by then.
+      */
+    case Now
+
   final class Harness(
       val follower: Follower[IO, MirrorState],
       val forger: Forger[IO, MirrorState],
@@ -192,6 +204,7 @@ trait ForgeFixture:
       rulesThrow: Option[Throwable] = None,
       storageFailure: Option[StorageError] = None,
       clock: Option[IO[Instant]] = None,
+      started: Started = Started.Before,
       unbounded: Boolean = false,
       known: Option[BigInt => Boolean] = None,
       enabled: Boolean = true,
@@ -353,6 +366,10 @@ trait ForgeFixture:
       // `live` drives the real loop on the test clock from slot 5000; otherwise steps are manual.
       // horizon: a live loop over a chain left at genesis while the clock is thousands of slots on:
       // the era history at that tip would not translate the slot, so such tests lift the horizon
+      wall = clock.getOrElse(
+        if live then IO.realTimeInstant.map(_.plusSeconds(5000).plusMillis(offsetMillis))
+        else IO.pure(Instant.EPOCH)
+      )
       forger <- Forger.create[IO, MirrorState](
         praos,
         rulesGlobals,
@@ -364,12 +381,10 @@ trait ForgeFixture:
         headerRules.getOrElse(NodeHeaderRules[MirrorState](reaching, rulesGlobals)),
         sink,
         forecastWindow = Some(forecastWindow),
-        now = clock.orElse(
-          Some(
-            if live then IO.realTimeInstant.map(_.plusSeconds(5000).plusMillis(offsetMillis))
-            else IO.pure(Instant.EPOCH)
-          )
-        ),
+        now = Some(wall),
+        startedAt = started match
+          case Started.Before => Some(wall.map(_.minusMillis(1)))
+          case Started.Now    => None,
         sleep = if live then None else Some(_ => IO.unit),
         horizon = known
           .map(k => (_: VolatileChain[MirrorState], slot: BigInt) => k(slot))
@@ -428,6 +443,7 @@ trait ForgeFixture:
       case ForgeEvent.Loop(t: ForgeTrace.ForgedInvalidBlock)    => t.slot
       case ForgeEvent.Failed(slot, _)                           => slot
       case ForgeEvent.Defect(slot, _, _)                        => slot
+      case ForgeEvent.StartSlotSkipped(slot)                    => slot
     }
 
   /** The names of the loop's traces of `slot`, in order: the constructors of `TraceForgeEvent`. */

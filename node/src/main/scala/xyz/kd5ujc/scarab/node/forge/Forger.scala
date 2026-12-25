@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.{ClockProblem, NodeError}
 import xyz.kd5ujc.scarab.ledger.VrfCert
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash}
-import xyz.kd5ujc.scarab.node.{Fatal, Follower, NodeHeaderState, SessionEnd}
+import xyz.kd5ujc.scarab.node.{Fatal, Follower, NodeHeaderState, SessionEnd, StartFloor}
 import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HardForkConfig, Praos, PraosConfig, TPraos}
 import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
@@ -224,6 +224,12 @@ enum ForgeEvent:
     */
   case Discarded(slot: BigInt, reason: DiscardReason, hash: Option[Bytes])
 
+  /** The pool leads `slot`, but the slot had begun when the forger started, so it forges no block
+    * for it: nothing the node persists says whether the process before signed one (an approved
+    * Deviation, #1970; the reference forges in the slot its forging thread starts in).
+    */
+  case StartSlotSkipped(slot: BigInt)
+
 /** Why an attempt at a slot was discarded ([[ForgeEvent.Discarded]]). */
 enum DiscardReason:
   /** The block context at the slot's onset is not the one the block was built on. */
@@ -298,6 +304,9 @@ trait ForgeEvents[F[_]]:
   *   stability window (`SL.stabilityWindow`) of `ledgerViewForecastAt`.
   * @param now
   *   `now` for tests; the real clock by default.
+  * @param started
+  *   When the forger started, as `now` read it once when it was made: it signs no block for a slot
+  *   that had begun by then ([[Signable]], an approved Deviation, #1970).
   * @param unknownSlotBackoff
   *   How long the clock waits before it asks again while the current slot is unknown.
   * @param horizon
@@ -346,6 +355,7 @@ final class Forger[F[_]: Async, S](
     events: ForgeEvents[F],
     forecastWindow: BigInt,
     now: F[Instant],
+    started: StartFloor,
     sleep: FiniteDuration => F[Unit],
     unknownSlotBackoff: FiniteDuration,
     horizon: (VolatileChain[S], BigInt) => Boolean,
@@ -1796,6 +1806,13 @@ final class Forger[F[_]: Async, S](
         .at(slot, period, key.start, inputs)
         .fold(proceed(()))(why => hold.giveUp(ForgeTrace.NodeCannotForge(slot, why)))
       _ <- hold.say(ForgeTrace.NodeIsLeader(slot))
+      // a slot that had begun when the forger started is not signed, whatever the clock reads
+      // now: the process before may have signed it (#1970)
+      signable <- Signable
+        .of(started, geometry, forecastable)
+        .fold(EitherT.left[Signable](hold.line(ForgeEvent.StartSlotSkipped(slot)).as(Why.Refused)))(
+          proceed
+        )
       // the boundary is the expensive part of the tick (#131): off the compute pool, as the
       // epoch's leader view is
       _ <- looked match
@@ -1911,7 +1928,7 @@ final class Forger[F[_]: Async, S](
       // `NodeKernel/Forge.hs:283-292, 306, 679-684` at ouroboros-consensus d6856cd1)
       ids = body.refusedIds
       _ <- perform(pause(Forger.Point.Signing(slot)))
-      signed <- perform(assemble(context, forecastable, ticked.params, cert, vrf, body, admitted))
+      signed <- perform(assemble(context, signable, ticked.params, cert, vrf, body, admitted))
         .flatMap(_.fold(disabled)(proceed))
         .flatMap(_.fold(_ => unpublished, proceed))
         .flatMap(_.fold(d => hold.defect(slot, epoch, d, ids), proceed))
@@ -2268,17 +2285,18 @@ final class Forger[F[_]: Async, S](
       case LedgerMempoolEra.SMary    => transitional(Era.Mary)
       case LedgerMempoolEra.SAlonzo  => transitional(Era.Alonzo)
 
-  /** Build and sign the block (`forgeBlock`). The checks here are Scarab's own and never refuse a
-    * block the steps before let through: the key's window, and the body size and the decoding of
-    * the block just built, which only a bug of ours can fail ([[ForgeDefect]]; the body is checked
-    * before the key evolves or signs). None: forging was disabled meanwhile, or a reload installed
-    * another VRF key than `vrf`, which proved `cert`, or installed credentials once the slot had
-    * passed ([[HotKeys.Installed]]); nothing was signed, as the reference's forging thread ends
-    * when its block forging is replaced.
+  /** Build and sign the block (`forgeBlock`) for the slot of `signable`, which began after the
+    * forger started. The checks here are Scarab's own and never refuse a block the steps before let
+    * through: the key's window, and the body size and the decoding of the block just built, which
+    * only a bug of ours can fail ([[ForgeDefect]]; the body is checked before the key evolves or
+    * signs). None: forging was disabled meanwhile, or a reload installed another VRF key than
+    * `vrf`, which proved `cert`, or installed credentials once the slot had passed
+    * ([[HotKeys.Installed]]); nothing was signed, as the reference's forging thread ends when its
+    * block forging is replaced.
     */
   private def assemble(
       context: Forger.Context[S],
-      forecastable: Forecastable,
+      signable: Signable,
       params: ProtocolParams,
       cert: VrfCert,
       vrf: Bytes,
@@ -2288,7 +2306,8 @@ final class Forger[F[_]: Async, S](
       Handle[F, NodeError],
       Raise[F, Fatal]
   ): F[Option[Either[NotAdmitted, Either[ForgeDefect, (Forger.Built, Long)]]]] =
-    val slot = forecastable.slot
+    val forecastable = signable.at
+    val slot = signable.slot
     val kesPeriod = kesPeriodOf(slot)
     def signedWith(c: HotKeys.Signer)(using
         Raise[F, Fatal]
@@ -3598,6 +3617,9 @@ object Forger:
 
   /** @param headerRules
     *   The rules a peer's header is checked with, for the header of each forged block.
+    * @param startedAt
+    *   When the forger started, for a test whose forger has run since before the clock's first
+    *   reading; none: `now`, read once here ([[StartFloor]]).
     * @param source
     *   Where the KES key is written back after evolving and read from again at a reload; none: the
     *   key is kept in memory only, as the Haskell node does.
@@ -3638,6 +3660,7 @@ object Forger:
       preparedForging: PreparationLeadSlots,
       forecastWindow: Option[BigInt] = None,
       now: Option[F[Instant]] = None,
+      startedAt: Option[F[Instant]] = None,
       sleep: Option[FiniteDuration => F[Unit]] = None,
       unknownSlotBackoff: FiniteDuration = Forger.UnknownSlotBackoff,
       horizon: Option[(VolatileChain[S], BigInt) => Boolean] = None,
@@ -3668,11 +3691,13 @@ object Forger:
     )
     val conway =
       conwaySnapshots.getOrElse(ConwaySnapshots.ofPool[F](mempool, utxoStore, environment))
-    // what is public of the credentials, taken before the hot keys own them
+    // what is public of the credentials, taken before the hot keys own them; the start read once,
+    // before anything can sign
     (
+      StartFloor.read(startedAt.getOrElse(clockNow)),
       Async[F].delay(Pool.of(credentials)),
       HotKeys.create[F](credentials, source, config, events, enabled, evaluated.getOrElse(identity))
-    ).flatMapN((pool, hot) =>
+    ).flatMapN((floor, pool, hot) =>
       (
         Ref.of[F, Option[Crossed]](None),
         Ref.of[F, Vector[((Option[Bytes], BigInt), LeaderView)]](Vector.empty),
@@ -3697,6 +3722,7 @@ object Forger:
           events,
           forecastWindow.getOrElse(config.geometry.stabilityWindow.toBigInt),
           clockNow,
+          floor,
           sleeping,
           unknownSlotBackoff,
           horizon.getOrElse(Forger.withinHorizon[S]),

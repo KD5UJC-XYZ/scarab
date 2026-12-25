@@ -153,6 +153,14 @@
  "glue": [
   {
    "definitions": [
+    "class node.LeiosVotingRun.Votable",
+    "def node.LeiosVotingRun.Votable.of",
+    "object node.LeiosVotingRun.Votable"
+   ],
+   "reason": "Local policy, an approved deviation (#1970): the instant the forger or the voting thread started, read once, and the permits to sign a block only for a slot that began after it and a vote only in a window that opened after it; upstream the forging thread forges in the slot it starts in and the voter votes in a window already open."
+  },
+  {
+   "definitions": [
     "class node.LeiosVotingRun.Voting"
    ],
    "reason": "The arguments of runLeiosVoting that only a voting node has, its keys and its subscription to the acquisitions, held together so that the subscription is made before the thread starts."

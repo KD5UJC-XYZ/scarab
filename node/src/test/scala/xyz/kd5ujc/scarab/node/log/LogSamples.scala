@@ -616,7 +616,8 @@ object LogSamples:
     ForgeEvent.Discarded(BigInt(4209), DiscardReason.Credentials, Some(hash)),
     ForgeEvent.Discarded(BigInt(4210), DiscardReason.Refused, None),
     ForgeEvent.Discarded(BigInt(4211), DiscardReason.NotLed, None),
-    ForgeEvent.Discarded(BigInt(4212), DiscardReason.Certificate, Some(hash))
+    ForgeEvent.Discarded(BigInt(4212), DiscardReason.Certificate, Some(hash)),
+    ForgeEvent.StartSlotSkipped(BigInt(4213))
   ) ++ leiosForge.map(ForgeEvent.Leios(_))
 
   /** The forge loop's Leios lines, one of each. */
@@ -1052,6 +1053,7 @@ object LogSamples:
       LeiosKernelEvent.AdaptiveEb(
         xyz.kd5ujc.scarab.node.LeiosAdaptiveEndorsements.Sample(point, true, false, 0.8)
       ),
+      LeiosKernelEvent.WindowOpenAtStart(point),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NoLeiosLedgerView),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotOnCommittee),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotAccepted),

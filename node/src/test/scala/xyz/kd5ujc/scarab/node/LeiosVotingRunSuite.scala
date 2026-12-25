@@ -366,6 +366,77 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield assertEquals(voted.map(_.announcingRbHash).distinct, Vector(announcing))
   }
 
+  /** A run whose thread starts at `start` (the block announced, accepted and acquired by then, as
+    * [[usual]] does), and then runs ten seconds on: its votes, its traces and the closures it
+    * checked.
+    */
+  private def startedAt(start: FiniteDuration): IO[(Vector[Vote], Vector[Event], Int)] =
+    for
+      run <- created
+      gate <- IO.deferred[Unit]
+      control <- TestControl.execute(gate.get *> thread(run, ours))
+      _ <- control.tick *> advance(control, start)
+      _ <- usual(run) *> gate.complete(()) *> control.tick
+      _ <- advance(control, 10.seconds)
+      voted <- run.voted
+      traced <- run.traces.get
+      validated <- run.validated.get
+    yield (voted, traced, validated)
+
+  test(
+    "a thread started once the window opened casts no vote in it and says so once; before, votes"
+  ) {
+    // seeded start times between the acceptance and the window's end, and both sides of its opening
+    val seeded = org.scalacheck.Gen
+      .listOfN(10, org.scalacheck.Gen.choose(100600L, 106900L).map(_.millis))
+      .apply(org.scalacheck.Gen.Parameters.default, org.scalacheck.rng.Seed(1970L))
+      .getOrElse(fail("no start times generated"))
+    val starts = seeded ++ Vector(opens - 1.nano, opens, opens + 1.nano)
+    starts.traverse(s => startedAt(s).tupleLeft(s)).map { results =>
+      results.foreach { case (start, (voted, traced, validated)) =>
+        val skipped = traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p }
+        // the block is checked as before: only the signing waits for a window opened later
+        assertEquals(validated, 1, s"started at $start")
+        if start < opens then
+          assertEquals(voted.map(_.voter.index), Vector(0, 1), s"started at $start")
+          assertEquals(skipped, Vector.empty, s"started at $start")
+        else
+          assertEquals(voted, Vector.empty, s"started at $start")
+          assertEquals(skipped, Vector(point), s"started at $start")
+          assertEquals(
+            traced.collect { case LeiosKernelEvent.NotVoted(p, r) => p -> r },
+            Vector.empty,
+            s"started at $start"
+          )
+      }
+      assert(results.exists(_._1 < opens) && results.exists(_._1 >= opens), s"${results.map(_._1)}")
+    }
+  }
+
+  test("started in one election's open window, the thread votes in the next one's") {
+    for
+      run <- created
+      gate <- IO.deferred[Unit]
+      control <- TestControl.execute(gate.get *> thread(run, ours))
+      _ <- control.tick *> advance(control, 103500.millis)
+      _ <- usual(run) *> gate.complete(()) *> control.tick *> advance(control, 1.second)
+      // the next slot's block, announced by the tip next, its window opening at 104 s
+      _ <- run.accept(laterAnnouncing, 101500.millis, of = later.slot) *>
+        run.announces(later, laterAnnouncing) *> run.acquire(later) *> control.tick
+      _ <- advance(control, 10.seconds)
+      voted <- run.voted
+      traced <- run.traces.get
+    yield
+      assertEquals(
+        traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p },
+        Vector(point)
+      )
+      assertEquals(
+        voted.map(v => (v.voter.index, v.announcingRbHash)),
+        Vector(0 -> laterAnnouncing, 1 -> laterAnnouncing)
+      )
+  }
+
   test("an endorser block announced again is voted for only once its closure is acquired there") {
     val again = EbPoint(later.slot, point.hash)
     for
