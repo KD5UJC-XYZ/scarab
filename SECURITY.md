@@ -54,6 +54,13 @@ While Scarab is pre-release, two kinds of problem are reported privately:
 Report these through GitHub: on the repository, **Security -> Report a vulnerability** (a private
 security advisory), and do not open a public issue for them.
 
+A difference in verdict that only blocks or transactions of an era every public network has left can reach,
+such as Byron, is not a chain split in this sense, since it can split no public network: it is reported and
+fixed in public. Scarab is made robust against such a defect where it can be, and where that makes Scarab
+differ from the reference, the difference is recorded as a Deviation ([REF-4](docs/design-rules.md#ref-4)) in
+the [decisions register](docs/decisions.md). This concerns the first kind only: an exploit of the second kind
+is judged as above, whatever the era of the block or transaction that carries it.
+
 Every other problem, when neither condition above applies, is reported publicly with the issue templates
 ("bug", or the audit form for a review finding) and fixed in public: lower-severity problems, and
 usually configuration, local files, node-to-client answers and differences from the reference that cannot
