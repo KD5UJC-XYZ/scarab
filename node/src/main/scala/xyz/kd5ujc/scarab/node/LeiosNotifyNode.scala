@@ -333,23 +333,25 @@ private[node] final class LeiosNotifyHandling[F[_]](
 
   /** `checkAndUpdate` (ouroboros-consensus ee9649b0
     * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:174-185`), its transaction: `judge` on
-    * this peer's state and the immutable tip, each read once, and the state it leaves kept, unless
-    * the state was pruned while it was judged, which is then judged again as it is now. Nothing but
-    * the prunings changes the state meanwhile, as this client takes one reply at a time. The state
-    * is read first, so that the tip is never behind what it was pruned to.
+    * this peer's state and the immutable tip, each read once, and its refusal, or the state it
+    * leaves kept, unless the state was pruned while it was judged, which is then judged again as it
+    * is now. Nothing but the prunings changes the state meanwhile, as this client takes one reply
+    * at a time. The state is read first, so that the tip is never behind what it was pruned to.
     */
   private def checkAndUpdate[E, A](
       judge: (LeiosImmutableTip, LeiosNotifyPeerState) => F[Either[E, (LeiosNotifyPeerState, A)]]
   ): F[Either[E, A]] =
     F.tailRecM(()) { _ =>
       (peerState.get, view.immutable).flatMapN { (st, imm) =>
-        judge(imm, st).flatMap {
-          case Left(e) => F.pure(Right(Left(e)))
-          case Right((next, a)) =>
-            peerState.modify(latest =>
-              if latest.prunedLike(st) then (next, Right(Right(a))) else (latest, Left(()))
-            )
-        }
+        judge(imm, st).flatMap(verdict =>
+          peerState.modify(latest =>
+            if !latest.prunedLike(st) then (latest, Left(()))
+            else
+              verdict match
+                case Left(e)          => (latest, Right(Left(e)))
+                case Right((next, a)) => (next, Right(Right(a)))
+          )
+        )
       }
     }
 

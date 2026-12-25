@@ -935,6 +935,35 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       }
   }
 
+  dirs.test("a vote early by its arrival is taken where the votes were pruned later meanwhile") {
+    dir =>
+      node(dir).use { (fetch, _) =>
+        // the window opens 3 s in, less the 2 s skew
+        val early = 1.second - 1.milli
+        for
+          votes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          sent = LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+          results <- Vector(BigInt(0), BigInt(2.millis.toNanos) * 1000).traverse(later =>
+            Ref.of[IO, LeiosNotifyPeerState](sent).flatMap { st =>
+              val pruned = st.update(_.prunedVotes(picos(now) + later))
+              registered(fetch)(id =>
+                peer(
+                  fetch
+                    .notifyHandling(
+                      id,
+                      context(during(view(1.second, voteAge = early), pruned), votes, events),
+                      st
+                    )
+                    .handle(LeiosNotification.Votes(Vector(vote(0))))
+                )
+              ) *> st.get.map(_.votedIn(election, right(SeatId.fromInt(0))))
+            }
+          )
+        yield assertEquals(results, Vector(false, true))
+      }
+  }
+
   dirs.test("an announcement repeated as the immutable tip passes it is not taken again") { dir =>
     node(dir).use { (fetch, _) =>
       val past = Word64.clamped(election.toBigInt + 1)
