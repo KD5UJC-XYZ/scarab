@@ -187,6 +187,13 @@ object LeiosClosureCheck:
       validated: Vector[(Int, LeiosTxHash)]
   )
 
+  /** What a closure check ended with (`ValidationResult`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Block/SupportsLeios.hs`): the verdict, and what records the transactions
+    * it validated in full in the cache, which its caller runs however the check ended
+    * (`recordTxCache`, `Ouroboros/Consensus/Leios/Voting.hs:455-457`), once it read the clock.
+    */
+  final case class Ended[F[_], +I](verdict: EbClosureVerdict[I, Nothing], record: F[Unit])
+
   /** What the re-builder holds a closure to (`EbReBuilderState`, `ReBuilder.hs:102-118`,
     * cardano-ledger 8261c3ff): the references, each transaction's hash and declared size in order,
     * and the endorser block's limits of the state's parameters.
@@ -550,9 +557,9 @@ object LeiosClosureCheck:
     * which reads them before those checks, to the same verdict); then each transaction's step
     * decided against one read of `cache` under the state's major version (`lookupTxCache`,
     * `:256-260`), [[goValidate]] telling `onTxValidated` of each transaction that validated and
-    * going on only if told so ([[goValidateWhile]]), and the transactions it validated in full
-    * recorded in `cache` in one update, whatever the verdict, also when it stopped
-    * (`recordTxCache`, `Ouroboros/Consensus/Leios/Voting.hs:455-457, 489-497`).
+    * going on only if told so ([[goValidateWhile]]). The transactions it validated in full are for
+    * the caller to record in `cache` in one update, whatever the verdict, also when it stopped
+    * ([[Ended]]; `recordTxCache`, `Ouroboros/Consensus/Leios/Voting.hs:455-457, 489-497`).
     *
     * The body and closure are read before it, as the reference's voter reads them before it times
     * the check (`Ouroboros/Consensus/Leios/Voting.hs:437-443`), so the check reads only the stored
@@ -565,7 +572,7 @@ object LeiosClosureCheck:
     * same: the order of the application, the first refusal and the transactions validated do not
     * depend on `warm`, only how long the check takes.
     */
-  def validateEbClosure[F[_]: Async](
+  def checkEbClosure[F[_]: Async](
       endorsement: Bytes,
       transactions: Vector[(LeiosTxHash, Bytes)],
       utxoStore: Option[UtxoReadView[F]],
@@ -575,7 +582,7 @@ object LeiosClosureCheck:
       state: DijkstraState,
       env: DijkstraPoolEnv,
       onTxValidated: OnTxValidated[F]
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+  )(using Raise[F, StorageError]): F[Ended[F, Rejection | EbRefusal]] =
     val limits = EbLimits.of(state.parameters)
     val decoded = for
       refs <- EbReferences.decode(endorsement).leftMap(EbRefusal.UndecodableReferences(_))
@@ -593,7 +600,7 @@ object LeiosClosureCheck:
       )
     yield (refs, closure)
     decoded.fold(
-      refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
+      refusal => Async[F].pure(Ended(EbClosureVerdict.Invalid(refusal), Async[F].unit)),
       (refs, closure) =>
         rebuilt(
           refs,
@@ -609,6 +616,30 @@ object LeiosClosureCheck:
         )
     )
 
+  /** [[checkEbClosure]], with what it validated recorded. */
+  def validateEbClosure[F[_]: Async](
+      endorsement: Bytes,
+      transactions: Vector[(LeiosTxHash, Bytes)],
+      utxoStore: Option[UtxoReadView[F]],
+      cache: LeiosTxCache[F],
+      warm: Vector[WitnessCheck] => F[Unit],
+      point: EbPoint,
+      state: DijkstraState,
+      env: DijkstraPoolEnv,
+      onTxValidated: OnTxValidated[F]
+  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+    checkEbClosure(
+      endorsement,
+      transactions,
+      utxoStore,
+      cache,
+      warm,
+      point,
+      state,
+      env,
+      onTxValidated
+    ).flatMap(ended => ended.record.as(ended.verdict))
+
   /** The closure re-built after [[initChecks]]: its transactions applied in order, each checked
     * against its reference and the limits ([[goValidate]] with a [[Rebuild]]).
     */
@@ -623,7 +654,7 @@ object LeiosClosureCheck:
       state: DijkstraState,
       env: DijkstraPoolEnv,
       onTxValidated: OnTxValidated[F]
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+  )(using Raise[F, StorageError]): F[Ended[F, Rejection | EbRefusal]] =
     val protVer = protVerOf(state)
     val rebuild = Rebuild(refs.txRefs.toVector, limits)
     for
@@ -649,7 +680,9 @@ object LeiosClosureCheck:
         Some(rebuild),
         onTxValidated
       )
-      _ <- cache
+    yield Ended(
+      checked.verdict,
+      cache
         .insertLandedTxs(point, checked.validated, TxState.Validated(protVer))
         .whenA(checked.validated.nonEmpty)
-    yield checked.verdict
+    )

@@ -30,6 +30,24 @@
     }
    ]
   },
+  "class node.LeiosClosureCheck.Ended": {
+   "class": "Mirror",
+   "digest": "d6052886b7b8ecec",
+   "note": "The verdict with what records the validated transactions, where the reference's result carries their summary and the voter records it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      125,
+      146
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ValidationResult"
+    }
+   ]
+  },
   "class node.LeiosClosureCheck.Rebuild": {
    "class": "Mirror",
    "digest": "41da2348345f6b8c",
@@ -109,6 +127,24 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "ValidateAll"
+    }
+   ]
+  },
+  "def node.LeiosClosureCheck.checkEbClosure": {
+   "class": "Mirror",
+   "digest": "4b1f4d632f318e3a",
+   "note": "The references and transactions decoded, the re-builder's first checks, the stored outputs read, then each transaction in order; what it validated is given to the caller to record, as in the summary of the reference's result. Witness signatures are verified in parallel ahead of the application, to the same verdict.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      221,
+      307
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateEraEndorserBlock"
     }
    ]
   },

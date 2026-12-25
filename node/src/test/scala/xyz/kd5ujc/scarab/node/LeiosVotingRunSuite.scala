@@ -708,7 +708,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** What [[LeiosVoter.validate]] did, in order. */
   private enum Did derives CanEqual:
-    case ReadBody, ReadClosure, ReadTip, Checked
+    case ReadBody, ReadClosure, ReadTip, Checked, Recorded
 
   /** [[LeiosVoter.validate]] over fakes on a clock that only they move, each read by `cost` and the
     * check by `checkCost`: the body held or not, the closure held or not, the tip at the announcing
@@ -747,12 +747,20 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 cost,
                 Option.when(closure)(txs)
               ),
-            rb =>
-              IO(assertEquals(rb, announcing)) *> step(Did.ReadTip, cost, Option.when(atTip)(())),
+            (p, rb) =>
+              IO(assertEquals((p, rb), (point, announcing))) *> step(
+                Did.ReadTip,
+                cost,
+                Option.when(atTip)(())
+              ),
             (p, refs, closure, _, _) =>
               IO(assertEquals(p, point)) *>
                 IO(assertEquals(refs -> closure, endorsement -> txs)) *>
-                step(Did.Checked, checkCost, verdict)
+                step(
+                  Did.Checked,
+                  checkCost,
+                  LeiosClosureCheck.Ended(verdict, step(Did.Recorded, cost, ()))
+                )
           )(point, announcing, _ => IO.pure(WhetherContinue.ContinueValidating))(using
             cats.Monad[IO],
             clock
@@ -760,16 +768,35 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .flatMap(outcome => did.get.map(_ -> outcome))
     }
 
-  test("validate reads the body, the closure and the tip's state, then times the check alone") {
+  test("validate times taking the state and the check, neither the reads before nor the record") {
     import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
-    // `lookupEbBody`, `lookupEbClosure`, `withForkerAt`, then `start <- getMonotonicTime` around
-    // `validateEndorserBlock` (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:
-    // 427-447`): the reads' 9 ms are not the duration, the check's 7 ms are
+    // `lookupEbBody`, `lookupEbClosure`, then `getMonotonicTime` on both sides of the forker and
+    // `validateEndorserBlock`, then `recordTxCache` (ouroboros-consensus ee9649b0
+    // `Ouroboros/Consensus/Leios/Voting.hs:437-463`): of the 19 ms, the state's 3 and the check's 7
     validating(body = true, closure = true, atTip = true, EbClosureVerdict.Valid(3, 4)).map {
       (did, outcome) =>
-        assertEquals(did, Vector(Did.ReadBody, Did.ReadClosure, Did.ReadTip, Did.Checked))
-        assertEquals(outcome, ValidationOutcome.Valid(3, 4, 7.millis))
+        assertEquals(
+          did,
+          Vector(Did.ReadBody, Did.ReadClosure, Did.ReadTip, Did.Checked, Did.Recorded)
+        )
+        assertEquals(outcome, ValidationOutcome.Valid(3, 4, 10.millis))
     }
+  }
+
+  test("the announcing block's state is taken where the selection extended it, not off the chain") {
+    import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
+    // the forker at the announcing block (`withForkerOnCurrent`, ouroboros-consensus ee9649b0
+    // `Ouroboros/Consensus/Leios/Voting.hs:499-511`), not at the tip
+    def ref(slot: BigInt, hash: RbHash, no: Int) = BlockRef(slot, hash.bytes, no)
+    val at = point.slot.toBigInt
+    val before = VolatileChain[Int](5, Anchor(Some(ref(at - 1, rbHash(90), 1)), 1), Vector.empty)
+    val tip = before.copy(blocks = Vector(ref(at, announcing, 2) -> 2))
+    val extended = tip.copy(blocks = tip.blocks :+ (ref(at + 1, rbHash(91), 3) -> 3))
+    val switched = before.copy(blocks = Vector(ref(at, rbHash(92), 2) -> 4))
+    assertEquals(
+      Vector(tip, extended, switched, before).map(LeiosVoter.stateOf(_, point, announcing)),
+      Vector(Some(2), Some(2), None, None)
+    )
   }
 
   test("validate: no body or closure is unavailable whatever the tip; no tip, no check") {
@@ -810,5 +837,6 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     ).tupled.map { (refused, stopped) =>
       assertEquals(refused._2, ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid("refused")))
       assertEquals(stopped._2, ValidationOutcome.NoLongerCurrent)
+      assertEquals((refused._1.last, stopped._1.last), (Did.Recorded, Did.Recorded))
     }
   }
