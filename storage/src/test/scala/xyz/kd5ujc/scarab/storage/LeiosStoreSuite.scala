@@ -2,19 +2,19 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Outcome, Ref, Resource}
+import cats.effect.{FiberIO, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
-import munit.CatsEffectSuite
 import org.rocksdb.{ColumnFamilyDescriptor, ColumnFamilyHandle, DBOptions, Options, RocksDB}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosTxHash, TxLocation}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
   * bytes of a body, how the store is first opened, replaced and refused, its format, the reads made
   * at one moment, the import, and the mark that its chain was checked.
   */
-class LeiosStoreSuite extends CatsEffectSuite:
+class LeiosStoreSuite extends FailsOnUncaught:
   import LeiosStoreSuite.*
   import RocksLeiosStore.Partition.{Immutable, Volatile}
 
@@ -1085,12 +1085,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
           for
             _ <- ok(s.writeEbBody(at, body(2), Vector.empty, whole))
             _ <- ok(s.promoteToImmutable(slot(6), Vector(at)))
-            receipt <- IO.deferred[TxWriteReceipt]
+            writing <- IO.deferred[FiberIO[TxWriteReceipt]]
             // the clock moves only once nothing else can run: a receipt that can be read here is
-            between = ok(s.writeTxs(at, whole)).flatMap(receipt.complete).start *>
-              receipt.get.void.timeoutTo(1.second, IO.unit)
+            between = ok(s.writeTxs(at, whole)).start
+              .flatTap(writing.complete)
+              .flatMap(_.join.void.timeoutTo(1.second, IO.unit))
             _ <- ok(s.truncateImmutableThen(slot(5))(between, IO.unit))
-            read <- receipt.get
+            read <- writing.get.flatMap(_.joinWithNever)
           yield assertEquals(read, confirmed(0, 1)())
         )
       )
@@ -1438,11 +1439,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
     object Ended extends RuntimeException with scala.util.control.NoStackTrace
     val cause = LeiosStoreError.Io(Broken)
     val at = point(5, 1)
+    // what the release gave or raised, or nothing where the use was canceled. The error is caught in the
+    // fiber, after the release: one that ended the fiber could be reported as nobody's
     def released(
         name: String,
         failed: Option[LeiosStoreError => IO[Unit]],
         end: IO[Unit]
-    ): IO[Outcome[IO, Throwable, Either[LeiosStoreError, Unit]]] =
+    ): IO[Option[Either[Throwable, Either[LeiosStoreError, Unit]]]] =
       LeiosStoreLocks
         .resource[IO]
         .use(locks =>
@@ -1458,8 +1461,10 @@ class LeiosStoreSuite extends CatsEffectSuite:
               )
           )
         )
+        .attempt
         .start
         .flatMap(_.join)
+        .flatMap(_.fold(IO.none, IO.raiseError, _.map(Some(_))))
     val ends = Vector(IO.unit, IO.raiseError(Ended), IO.canceled)
     for
       told <- Ref.of[IO, Vector[LeiosStoreError]](Vector.empty)
@@ -1467,14 +1472,11 @@ class LeiosStoreSuite extends CatsEffectSuite:
         released(s"given-$i", Some(e => told.update(_ :+ e)), end)
       )
       failures <- told.get
-      raised <- released("raised", None, IO.unit).flatMap(_.embedNever)
+      raised <- released("raised", None, IO.unit)
     yield
-      assertEquals(
-        outcomes.map(o => (o.isSuccess, o.isError, o.isCanceled)),
-        Vector((true, false, false), (false, true, false), (false, false, true))
-      )
+      assertEquals(outcomes, Vector(Some(Right(Right(()))), Some(Left(Ended)), None))
       assertEquals(failures, Vector.fill(3)(cause))
-      assertEquals(raised, Left(cause))
+      assertEquals(raised, Some(Right(Left(cause))))
   }
 
   dirs.test("a write that fails stops the store's writes and not its reads") { dir =>
