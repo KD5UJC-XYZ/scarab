@@ -69,27 +69,7 @@ jobs:
           persist-credentials: false
       - name: Set up tested JDK
         if: needs.changes.outputs.run == 'true'
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25.0.4+101.0.LTS'
-          check-latest: false
-          overwrite-settings: false
-      # actions/setup-java installs into the runner-owned tool cache, which is writable by the unprivileged runner
-      # user; ScalusNativeCrypto rejects writable sun.boot.library.path ancestors to prevent TOCTOU shadowing
-      # (ADR 0020). Copy the pinned JDK into a root-owned immutable directory so positive startup tests run under
-      # the same ownership model as the release container and Nix store.
-      - name: Install tested JDK in root-owned immutable directory
-        if: needs.changes.outputs.run == 'true'
-        run: |
-          test -n "$JAVA_HOME"
-          sudo install -d -o root -g root -m 0755 /usr/lib/jvm
-          sudo rm -rf /usr/lib/jvm/temurin-25
-          sudo cp -a "$JAVA_HOME" /usr/lib/jvm/temurin-25
-          sudo chown -R root:root /usr/lib/jvm/temurin-25
-          sudo chmod -R go-w /usr/lib/jvm/temurin-25
-          printf 'JAVA_HOME=/usr/lib/jvm/temurin-25\n' >> "$GITHUB_ENV"
-          printf '/usr/lib/jvm/temurin-25/bin\n' >> "$GITHUB_PATH"
+        run: python3 scripts/ci_jdk.py
       - name: Cache sbt launcher, boot, ivy and coursier
         if: needs.changes.outputs.run == 'true'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -176,27 +156,7 @@ jobs:
           persist-credentials: false
       - name: Set up tested JDK
         if: needs.changes.outputs.run == 'true'
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25.0.4+101.0.LTS'
-          check-latest: false
-          overwrite-settings: false
-      # actions/setup-java installs into the runner-owned tool cache, which is writable by the unprivileged runner
-      # user; ScalusNativeCrypto rejects writable sun.boot.library.path ancestors to prevent TOCTOU shadowing
-      # (ADR 0020). Copy the pinned JDK into a root-owned immutable directory so positive startup tests run under
-      # the same ownership model as the release container and Nix store.
-      - name: Install tested JDK in root-owned immutable directory
-        if: needs.changes.outputs.run == 'true'
-        run: |
-          test -n "$JAVA_HOME"
-          sudo install -d -o root -g root -m 0755 /usr/lib/jvm
-          sudo rm -rf /usr/lib/jvm/temurin-25
-          sudo cp -a "$JAVA_HOME" /usr/lib/jvm/temurin-25
-          sudo chown -R root:root /usr/lib/jvm/temurin-25
-          sudo chmod -R go-w /usr/lib/jvm/temurin-25
-          printf 'JAVA_HOME=/usr/lib/jvm/temurin-25\n' >> "$GITHUB_ENV"
-          printf '/usr/lib/jvm/temurin-25/bin\n' >> "$GITHUB_PATH"
+        run: python3 scripts/ci_jdk.py
       # Exactly the dependency cache the build job ran with, which it saved or found under this key; the shards only
       # read it, and a miss stops the shard at once: re-running all jobs saves the cache again.
       - name: Restore sbt launcher, boot, ivy and coursier

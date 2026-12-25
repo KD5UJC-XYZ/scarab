@@ -103,7 +103,7 @@ class CiGateTests(unittest.TestCase):
         self.assertIn("uses: actions/cache/restore@", shards, "the shards only read the dependency cache")
         self.assertNotRegex(shards, r"uses: actions/cache@")
         self.assertIn("python3 scripts/ci_test_shards.py commands ", shards)
-        self.assertIn("sudo chown -R root:root /usr/lib/jvm/temurin-25", shards,
+        self.assertIn("        run: python3 scripts/ci_jdk.py\n", shards,
                       "CI shards install the pinned JDK in a root-owned immutable dir for ScalusNativeCrypto")
         self.assertIn('bash scripts/sbtw "${commands[@]}" 2>&1 | tee "$RUNNER_TEMP/shard.log"', shards)
         self.assertIn('python3 scripts/ci_test_shards.py compiled "$RUNNER_TEMP/shard.log"', shards)
