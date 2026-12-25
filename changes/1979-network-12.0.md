@@ -6,3 +6,5 @@
 - The `12.0` build requires the Dijkstra genesis and reads `TestDijkstraHardForkAtEpoch` without experimental hard
   forks, its greatest major protocol version is 12, and in Dijkstra its mempool refuses a local transaction whose
   validation took too long with the ledger's `MempoolFailure`.
+- Under the `12.0` build `GetPoolDistr2` and `GetStakeDistribution2` report the epoch a voting key was registered in,
+  and `GetLeiosCommittee` the pool of each seat, as cardano-node 12.0.0 does.

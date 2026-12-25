@@ -154,7 +154,7 @@
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
      "lines": [
       370,
-      375
+      376
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
