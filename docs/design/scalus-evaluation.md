@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Scalus second-VM and Conway ledger-rules evaluation
 
-**Status: Phases 1a–4b devnet, offline-harness, and `import-scalus-db` stages implemented (`--plutus-vm scarab|scalus` wired into `node`, default `scarab`; dual-follower `e2e`, `pool --plutus-load --plutus-vm scalus`, and Shelley–Conway `pool-eras` on both VMs passing; Path A `import-scalus-db` implemented; full Level 4 1,451-epoch Preview and 321-epoch preprod genesis replays and the ADR 0027 forging-unlock amendment remain gated on upstream Scalus `1.6.0` and archived reference inputs).**
+**Status: Phases 1a–4b devnet, offline-harness, and `import-scalus-db` stages implemented (`--plutus-vm scarab|scalus` wired into `node`, default `scarab`; dual-follower `e2e`, `pool --plutus-load --plutus-vm scalus`, and Shelley–Conway `pool-eras` on both VMs passing; Path A `import-scalus-db` implemented; full Level 4 1,451-epoch Preview and 321-epoch preprod genesis replays remain gated on upstream Scalus `1.6.0` and archived reference inputs; block production with Scalus: [ADR 0027, amendment of 2026-12-25](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-25-block-production-with-scalus-waits-for-the-full-scalus-mode)).**
 Tracks [#43](https://github.com/KD5UJC-XYZ/scarab/issues/43) alongside
 [ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md) and
 [ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md).
