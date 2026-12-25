@@ -107,7 +107,10 @@ object PoolParams:
       version: DecoderVersion,
       layout: StateLayout
   ): Either[LedgerDecodeError, Bytes] =
-    given ByteStrings = ByteStrings.ofState(version, layout)
+    given ByteStrings = layout match
+      case StateLayout.Node12 => ByteStrings.Definite
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+        ByteStrings.of(version)
     metadata(raw, urlAt(_, version, layout))
 
   /** A `Url` read at `version` in the build of `layout` ([[metadataAt]]). */
