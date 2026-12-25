@@ -155,10 +155,18 @@ final class LeiosVotes[F[_]] private (
         }
         .flatMap((result, quorum) =>
           quorum.fold(F.pure(result))(q =>
-            q.certificate match
-              case Left(failed) => aggregationFailed(failed).as(result)
-              case Right(cert) =>
-                certified(q, cert).map(if _ then result.certifiedBy(cert) else result)
+            // another vote's certificate may be there by now: nothing is assembled for it again
+            certificate(q.rbHash)
+              .map(_.isDefined)
+              .ifM(
+                F.pure(result),
+                F.unit.flatMap(_ =>
+                  q.certificate match
+                    case Left(failed) => aggregationFailed(failed).as(result)
+                    case Right(cert) =>
+                      certified(q, cert).map(if _ then result.certifiedBy(cert) else result)
+                )
+              )
           )
         )
     )
