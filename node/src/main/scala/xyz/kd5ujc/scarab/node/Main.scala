@@ -3364,9 +3364,9 @@ object Main extends IOApp:
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val genesisGovernor = genesisRuntime.map(_.governor)
-    // the Leios build adds LeiosNotify and LeiosFetch to every connection's hot protocols, where it
-    // has an endorser-block store; a release build's connections are as they were
-    val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.Leios)
+    // a build with Leios adds LeiosNotify and LeiosFetch to every connection's hot protocols, where
+    // it has an endorser-block store; the other builds' connections are as they were
+    val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.of(options.referenceBuild))
     val peerSharing = setup.config.settings.peerSharingEnabled(options.forge.isDefined)
     // the connection manager (G2): one connection per peer address, limits, accounting
     val accepted = options.accepted(setup.config.settings)

@@ -196,6 +196,14 @@ refused at start until its other stages land, so this fetch runs only in the sui
   [decision](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8167003600)). 12.0.0's server
   answers any request whole, and its client asks for at most as much (ouroboros-consensus `ea09ca5b`
   `MiniProtocol/LeiosFetch/Decision.hs:744-758,775-780`), so no unmodified client is refused.
+- A promotion leaves the transaction cache as it is; only the pruning at the immutable tip evicts from it
+  (`LeiosCacheRetirement.under`).
+
+The connections are those of 12.0.0 too: node-to-node version 16 is offered without experimental protocols, its version
+data the four fields without the Peras flag, and the two Leios mini-protocols run on it. A peer at 11.x agrees 15 with
+it. An 11.x peer with experimental protocols offers 16 with five fields; both sides then settle on 16, find the other's
+data unreadable and refuse, without trying 15, as two such Haskell nodes do (`Node12VersionTableSuite`).
+Node-to-client is versions 23 and 24, and a client that offers neither is refused.
 
 `BudgetDecisionSuite` and `BudgetBookkeepingSuite` have the cases of the reference's `Decision.hs` tests at `ea09ca5b`,
 `BudgetRepliesSuite` those of its `Replies.hs`; `BudgetKernelSuite`,
@@ -204,8 +212,6 @@ refused at start until its other stages land, so this fetch runs only in the sui
 
 Gaps:
 
-- The transaction cache is evicted before the store promotes, as rc-2026w51 does and 12.0.0 does not, where only the
-  pruning at the immutable tip evicts. At most it changes whether one transaction is copied or fetched (#1979).
 - No suite compares a run of this fetch with a 12.0.0 node yet (#1979, stage 5).
 
 ## Copying to the immutable store

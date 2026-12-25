@@ -13,7 +13,7 @@ import io.circe.parser
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, NtnVersion, NtnVersionTable}
 import xyz.kd5ujc.scarab.network.selection.{
   AfterSlot,
   AssociationMode,
@@ -70,6 +70,22 @@ class ConfigSuite extends FunSuite:
       NtnVersion.V17
     )
     assertEquals(ConfigSettings().maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V15)
+  }
+
+  test("the 12.0 build offers 16 and client version 24 without experimental protocols") {
+    // `latestReleasedNodeVersion` (ouroboros-consensus ea09ca5b
+    // `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:365`)
+    val build = ReferenceBuild.Release12_0
+    val released = ConfigSettings()
+    val experimental = ConfigSettings(experimentalProtocolsEnabled = true)
+    assertEquals(released.maxNtnVersion(NtnVersionTable.Node12), NtnVersion.V16)
+    assertEquals(experimental.maxNtnVersion(NtnVersionTable.Node12), NtnVersion.V17)
+    Vector(released, experimental).foreach(settings =>
+      assertEquals(
+        settings.ntcVersionOffer(build).versions,
+        Vector(NtcVersion.V23, NtcVersion.V24)
+      )
+    )
   }
 
   test("the public configurations parse as the reference parses them") {

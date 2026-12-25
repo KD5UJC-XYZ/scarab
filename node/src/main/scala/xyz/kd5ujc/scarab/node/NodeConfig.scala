@@ -168,14 +168,14 @@ final case class ConfigSettings(
     rpc: RpcSettings = RpcSettings.Disabled
 ):
   /** The highest node-to-node version the node offers and accepts under the build's version table
-    * `table`: 15 unless `ExperimentalProtocolsEnabled` is set, as the reference's
-    * `limitToLatestReleasedVersion`, then the table's latest.
+    * `table`: its latest released one unless `ExperimentalProtocolsEnabled` is set, as the
+    * reference's `limitToLatestReleasedVersion`, then its latest.
     */
   def maxNtnVersion(table: NtnVersionTable): NtnVersion =
     table.maximum(experimentalProtocols = experimentalProtocolsEnabled)
 
   /** The node-to-client versions the node offers and accepts under `build`: its build's table, up
-    * to 23 unless `ExperimentalProtocolsEnabled` is set, as the reference's
+    * to its latest released one unless `ExperimentalProtocolsEnabled` is set, as the reference's
     * `limitToLatestReleasedVersion` (cardano-node 644be620
     * `cardano-node/src/Cardano/Node/Run.hs:592-602`).
     */

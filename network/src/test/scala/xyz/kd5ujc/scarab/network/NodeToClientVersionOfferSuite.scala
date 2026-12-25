@@ -10,7 +10,8 @@ import xyz.kd5ujc.scarab.protocol.ChainSync.Role
   * Leios build with experimental protocols version 24, as the rc-2026w51 node does
   * (ouroboros-consensus ee9649b0
   * `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:351-357`;
-  * cardano-node 644be620 `cardano-node/src/Cardano/Node/Run.hs:592-602`), and 23 otherwise.
+  * cardano-node 644be620 `cardano-node/src/Cardano/Node/Run.hs:592-602`), and 23 otherwise; the
+  * 12.0 build version 24 without them (ouroboros-consensus ea09ca5b, the same file, 359-365).
   */
 class NodeToClientVersionOfferSuite extends FailsOnUncaught:
   private val magic = 164L
@@ -97,6 +98,14 @@ class NodeToClientVersionOfferSuite extends FailsOnUncaught:
       Handshake.Suite.LeiosNodeToClient,
       w51Client
     ).assertEquals((23, true))
+  }
+
+  test("the 12.0 build agrees 24 with a w51 client, without experimental protocols") {
+    agreed(
+      NtcVersionOffer.of(NtcVersionTable.Node12, experimentalProtocols = false),
+      Handshake.Suite.LeiosNodeToClient,
+      w51Client
+    ).assertEquals((24, true))
   }
 
   test("a release build agrees 23 with a client that knows 16 to 23") {
