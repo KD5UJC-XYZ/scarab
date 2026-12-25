@@ -52,11 +52,12 @@
   },
   "def node.cardanoconfig.Adapter.nodeConfig": {
    "class": "Mirror",
-   "digest": "cb75eb40c1c4d8f7",
+   "digest": "7133e2be7c79cad1",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
-   "note": "each setting the node's flat reader reads, as the adapter maps it; a split database is refused (gap)",
+   "note": "each setting the node's flat reader reads, as the adapter maps it; a split database is refused (gap). Of format 5 also prepared forging, the announcement age limits and the Dijkstra genesis; Peras and the submission logic are not used (#1979).",
    "structure": "differs",
    "upstream": [
     {
@@ -77,6 +78,26 @@
      ],
      "repository": "IntersectMBO/cardano-node",
      "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "nodeProtocolConfigurationFromCardanoConfig"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      108,
+      319
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      385,
+      479
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
      "symbol": "nodeProtocolConfigurationFromCardanoConfig"
     }
    ]
@@ -112,9 +133,10 @@
   },
   "object node.cardanoconfig.Adapter": {
    "class": "Mirror",
-   "digest": "bccbbcb6454b251a",
+   "digest": "b46fe6c968d1e97d",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
    "note": "a resolved configuration as the node's, straight to NodeConfig where the reference goes through PartialNodeConfiguration",
    "structure": "differs",
@@ -148,6 +170,16 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "206291115de9cc2c6661827e60748468062f421b",
      "symbol": "nodeProtocolConfigurationFromCardanoConfig"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      95,
+      97
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "cardanoConfigToNodeConfiguration"
     }
    ]
   }

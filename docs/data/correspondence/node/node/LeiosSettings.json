@@ -35,5 +35,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.LeiosSettings.Unused12"
+   ],
+   "reason": "the flat keys the 12.0 build reads and does not use, named for the start-up report"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosSettings.scala"
 }

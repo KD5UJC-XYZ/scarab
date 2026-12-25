@@ -378,6 +378,9 @@ object NodeConfig:
       "LeiosAdaptiveEndorsements",
       "PreparedForging",
       "LeiosAnnouncementAgeLimits",
+      "PerasEnabled",
+      "TxSubmissionMaxUnacknowledgedTxIds",
+      "TxSubmissionMaxTxIdsToRequest",
       "LedgerDB",
       "SnapshotInterval",
       "NumOfDiskSnapshots",
@@ -694,11 +697,12 @@ object NodeConfig:
       config <- declared(build)(json, strict)
     yield
       val recognised = build match
+        // the Leios build's node reads the three keys of `Unused12` too (cardano-node 644be620
+        // `Configuration/POM.hs:387,475-478`); the node uses none, and lists them as not read
         case ReferenceBuild.Leios =>
-          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
-        // 12.0 reads no adaptive setting and no egress budget; the three keys it adds, `PerasEnabled`,
-        // `TxSubmissionMaxUnacknowledgedTxIds` and `TxSubmissionMaxTxIdsToRequest` (cardano-node
-        // d9ee5c7a `Configuration/POM.hs:375,460-463`), are still to come (#1979)
+          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead") --
+            LeiosSettings.Unused12
+        // 12.0 reads no adaptive setting and no egress budget
         case ReferenceBuild.Release12_0 =>
           topLevelKeys(build) --
             Set(
@@ -709,9 +713,10 @@ object NodeConfig:
             )
         case ReferenceBuild.Release11_1 =>
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
-            RpcListenerKeys
+            LeiosSettings.Unused12 -- RpcListenerKeys
         case ReferenceBuild.Release11_2 =>
-          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits")
+          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
+            LeiosSettings.Unused12
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** Whether `build` reads Dijkstra's keys, its genesis file then being required: up to 11.x and in

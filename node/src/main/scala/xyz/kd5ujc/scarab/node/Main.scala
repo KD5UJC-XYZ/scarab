@@ -1051,17 +1051,15 @@ object Main extends IOApp:
       file: Path,
       bytes: Array[Byte]
   ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
-    build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
-      // 12.0's node takes `HermodTracing` as an object or a path (cardano-node d9ee5c7a
-      // `CardanoConfigResolve.hs:164-172`), of an envelope in format 5: still to come (#1979)
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
+    cardanoconfig.ConfigFormat
+      .of(build)
+      .flatMap(format =>
         xyz.kd5ujc.scarab.ledger.json.NativeJson
           .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
           .toOption
           .filter(cardanoconfig.Envelope.classify)
           .map(document =>
-            cardanoconfig.Envelope.tracingSource(file.toString, document) match
+            cardanoconfig.Envelope.tracingSource(format, file.toString, document) match
               case Left(_) | Right(None) => IO.pure(Right(log.TraceOptions.fallback))
               case Right(Some(cardanoconfig.Sections.TracingSource.Inline(options))) =>
                 IO.pure(
@@ -1080,6 +1078,7 @@ object Main extends IOApp:
                       .flatMap(tracingFile(build, _, TracingRedirects))
                 )
           )
+      )
 
   /** The file `named` against the directory of `file` (`takeDirectory file </> named`); a name the
     * file system cannot hold is refused as a file that cannot be read.

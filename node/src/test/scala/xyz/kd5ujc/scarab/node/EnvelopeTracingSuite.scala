@@ -51,7 +51,12 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
         .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(envelope(None).getBytes("UTF-8")))
         .left
         .map(_.message)
-        .flatMap(cardanoconfig.Envelope.tracingSource("config.json", _).left.map(_.message)),
+        .flatMap(
+          cardanoconfig.Envelope
+            .tracingSource(cardanoconfig.ConfigFormat.V2, "config.json", _)
+            .left
+            .map(_.message)
+        ),
       Right(None)
     )
   }
@@ -81,6 +86,27 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
   directory.test("an envelope without HermodTracing takes the fallback") { dir =>
     thresholds(ReferenceBuild.Release11_2, dir, envelope(None))
       .map(assertEquals(_, Right(TraceOptions.fallback)))
+  }
+
+  directory.test("12.0 takes the options of its envelope of format 5, inline and in a named file") {
+    dir =>
+      val dijkstra = """"DijkstraGenesisFile": "mainnet-dijkstra-genesis.json",
+        |"DijkstraGenesisHash": "079b78337d60d2a6b384fda58d1a5bf30582996ffb1f40b75a9d346b6ce654b2",
+        |""".stripMargin
+      val silencing = """{"Options": {"Forge": {"severity": "Silence"}}}"""
+      written(dir, "tracing.json", silencing)
+      def traced(hermod: String) = document(5, Some(s""""HermodTracing": $hermod"""))
+        .replace(""""Protocol": {""", s""""Protocol": {$dijkstra""")
+      val build = ReferenceBuild.Release12_0
+      for
+        inline <- thresholds(build, dir, traced(silencing))
+        inFile <- thresholds(build, dir, traced(""""tracing.json""""))
+        // the reader refuses a document of format 5 under 11.2, so nothing is traced from it
+        older <- thresholds(ReferenceBuild.Release11_2, dir, traced(silencing))
+      yield
+        silenced(inline)
+        silenced(inFile)
+        assertEquals(older, Right(TraceOptions.fallback))
   }
 
   directory.test("inline options are taken over the root's fallback, not the node's defaults") {

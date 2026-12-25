@@ -325,9 +325,10 @@ object NodeSetup:
   /** The configuration file alone, before any genesis file is read, as the build's node reads it
     * (`buildNodeConfiguration`, 11.2.4
     * `cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs` 113-147 at 206291115):
-    * under 11.2 a document with a top-level `Configuration` key is a cardano-config envelope,
-    * resolved against `cli` ([[cardanoconfig.Envelope]]); any other, and every file under 11.1 and
-    * the Leios build, is read flat, where the Leios build refuses an envelope
+    * under 11.2 and 12.0 a document with a top-level `Configuration` key is a cardano-config
+    * envelope, resolved against `cli` ([[cardanoconfig.Envelope]]) in the build's format
+    * ([[cardanoconfig.ConfigFormat]]); any other, and every file under 11.1 and the Leios build, is
+    * read flat, where the Leios build refuses an envelope
     * ([[ConfigProblem.CardanoConfigEnvelope]]).
     */
   def readConfigFile(build: ReferenceBuild)(
@@ -340,15 +341,13 @@ object NodeSetup:
       .catchNonFatal(Files.readAllBytes(config))
       .leftMap(e => ConfigError(ConfigProblem.FileRead(config.toString, e)))
       .flatMap(bytes =>
-        build match
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => flat(bytes)
-          // 12.0 reads envelopes too, through cardano-config 5.0.0.0 in format 5, which this reader
-          // does not know: still to come (#1979)
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
+        cardanoconfig.ConfigFormat.of(build) match
+          case None => flat(bytes)
+          case Some(format) =>
             NativeJson.decodeStrict(Bytes.fromArray(bytes)) match
               case Right(document) if cardanoconfig.Envelope.classify(document) =>
                 cardanoconfig.Envelope
-                  .resolve(build, config.toString, document, cli)
+                  .resolve(format, config.toString, document, cli)
                   .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
                   .map(ConfigRead.Enveloped(_))
               case _ => flat(bytes)

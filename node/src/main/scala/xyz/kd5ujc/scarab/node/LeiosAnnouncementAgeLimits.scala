@@ -56,5 +56,5 @@ object LeiosAnnouncementAgeLimits:
   /** `show` of a `NominalDiffTime`: `showFixed True`, then `s` (time 1.12.2
     * `Data/Time/Clock/Internal/NominalDiffTime.hs:58-59`).
     */
-  private def show(d: DiffTime): String =
+  private[node] def show(d: DiffTime): String =
     s"${BigDecimal(d.toPicoseconds, 12).bigDecimal.stripTrailingZeros.toPlainString}s"

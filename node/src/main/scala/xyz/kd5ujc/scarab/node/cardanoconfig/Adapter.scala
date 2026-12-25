@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.cardanoconfig
 
+import cats.Id
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.json.Scientific
@@ -24,11 +25,13 @@ import xyz.kd5ujc.scarab.node.{
   LedgerQueryBatchSize,
   LedgerSnapshotInterval,
   LedgerSnapshotSettings,
+  LeiosSettings,
   NodeConfig,
   PeerTargetOverrides,
   RpcSettings
 }
 import xyz.kd5ujc.scarab.node.cardanoconfig.Sections.*
+import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
@@ -39,7 +42,10 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * The settings the node's flat reader does not read either are left at what it leaves them: the
   * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
   * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
-  * is enabled.
+  * is enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config
+  * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits and the
+  * settings of the `TxSubmission` logic, the last unused here; it leaves `PerasEnabled` at the
+  * node's default.
   */
 object Adapter:
 
@@ -152,12 +158,26 @@ object Adapter:
       t.activeBigLedger
     )
 
+  /** `pncPreparedForging` and `pncLeiosAnnouncementAgeLimits` (cardano-node d9ee5c7a
+    * `CardanoConfigAdapter.hs:121-124`), each default where the format has no such setting.
+    */
+  private def leiosSettings(consensus: Consensus[Id], added: Option[Added[Id]]): LeiosSettings =
+    val defaults = LeiosSettings()
+    defaults.copy(
+      preparedForging = PreparationLeadSlots.of(consensus.preparedForging),
+      announcementAges =
+        added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
+    )
+
   /** The node's configuration of a resolved one, read under `build`. */
   def nodeConfig(
       resolved: Resolve.Resolved,
       build: ReferenceBuild
   ): Either[AdapterError, NodeConfig] =
-    val Resolve.Resolved(storage, consensus, protocol, network, local, testing, mempool) = resolved
+    val Resolve.Resolved(storage, consensus, protocol, network, local, testing, mempool, added) =
+      resolved
+    // format 5 names the file under `Protocol`, format 2 under `Testing`
+    val dijkstraGenesis = protocol.dijkstra.orElse(testing.experimentalGenesis)
     val database = storage.databasePath match
       case DatabasePaths.Single(path) => Right(path)
       case DatabasePaths.Split(immutable, volatile) =>
@@ -196,7 +216,7 @@ object Adapter:
           protocol.shelley.file,
           protocol.alonzo.file,
           protocol.conway.file,
-          testing.experimentalGenesis.map(_.file),
+          dijkstraGenesis.map(_.file),
           protocol.checkpoints.map(_.file)
         ),
         hashes = GenesisHashes(
@@ -204,7 +224,7 @@ object Adapter:
           Some(protocol.shelley.hash.bytes),
           Some(protocol.alonzo.hash.bytes),
           Some(protocol.conway.hash.bytes),
-          testing.experimentalGenesis.map(_.hash.bytes),
+          dijkstraGenesis.map(_.hash.bytes),
           protocol.checkpoints.flatMap(_.hash).map(_.bytes)
         ),
         settings = ConfigSettings(
@@ -247,6 +267,7 @@ object Adapter:
           ledgerDb = ledgerDb(storage.ledgerDb, build),
           startAsNonProducingNode = Some(protocol.startAsNonProducingNode),
           mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
+          leios = leiosSettings(consensus, added),
           rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled
         )
       )

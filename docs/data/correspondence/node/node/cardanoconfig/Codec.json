@@ -583,6 +583,25 @@
     }
    ]
   },
+  "def node.cardanoconfig.Codec.NonNegativeNumber.decode": {
+   "class": "Mirror",
+   "digest": "9387b316a0694bba",
+   "evidence": [],
+   "note": "the number, then checkBounds",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      63,
+      66
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "nonNegativeDiffTimeCodec"
+    }
+   ]
+  },
   "def node.cardanoconfig.Codec.Number.decode": {
    "class": "Mirror",
    "digest": "2c060017ae494b63",
@@ -1294,6 +1313,25 @@
      "repository": "NorfairKing/autodocodec",
      "revision": "825b5583ae9826e468f516ddfe32a4b26f68aa8e",
      "symbol": "BoolCodec"
+    }
+   ]
+  },
+  "object node.cardanoconfig.Codec.NonNegativeNumber": {
+   "class": "Mirror",
+   "digest": "caf04ee8e0037547",
+   "evidence": [],
+   "note": "its scientificWithBoundsCodec, a number of at least 0",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Basic.hs",
+     "lines": [
+      63,
+      66
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "nonNegativeDiffTimeCodec"
     }
    ]
   },

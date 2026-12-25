@@ -3,24 +3,35 @@ package xyz.kd5ujc.scarab.node.cardanoconfig
 
 import xyz.kd5ujc.scarab.ledger.json.JsonKey
 
-/** The component sections of a cardano-config 2.2.3.0 configuration (`rawComponentSchemas`,
-  * `src/Cardano/Configuration/Schema.hs:80-92`), in its order, each with the keys it reads
-  * (`componentPropertyNames`, `344-346`: the properties of the section's schema, as cardano-node
-  * 11.2.4's `config schema` prints them) and the name it had with its `Config` suffix
-  * (`sectionRenames`, `Migrate.hs:492-501`). A property belongs to one section.
+/** The component sections of a cardano-config configuration (`rawComponentSchemas`,
+  * `src/Cardano/Configuration/Schema.hs:80-92` at 6ab54503 and `:92-106` at a0a47d43), in its
+  * order, each with the keys it reads in every format, the ones it reads in one format only
+  * (`componentPropertyNames`, `344-346` at 6ab54503: the properties of the section's schema, as the
+  * node's `config schema` prints them) and the name it had with its `Config` suffix, for those that
+  * had one (`sectionRenames`, `Migrate.hs:492-501` at 6ab54503). A property belongs to one section.
+  * Peras and Leios are sections of format 5 alone ([[Section.of]]).
   */
-enum Section(val name: String, previous: String, propertyNames: List[String]):
-  case Storage extends Section("Storage", "StorageConfig", List("DatabasePath", "LedgerDB"))
+enum Section(
+    val name: String,
+    previous: Option[String],
+    propertyNames: List[String],
+    inOneFormat: ConfigFormat => List[String] = _ => Nil
+):
+  case Storage extends Section("Storage", Some("StorageConfig"), List("DatabasePath", "LedgerDB"))
   case Consensus
       extends Section(
         "Consensus",
-        "ConsensusConfig",
-        List("ConsensusMode", "LowLevelGenesisOptions")
+        Some("ConsensusConfig"),
+        List("ConsensusMode", "LowLevelGenesisOptions"),
+        {
+          case ConfigFormat.V2 => Nil
+          case ConfigFormat.V5 => List("PreparedForging")
+        }
       )
   case Protocol
       extends Section(
         "Protocol",
-        "ProtocolConfig",
+        Some("ProtocolConfig"),
         List(
           "AlonzoGenesisFile",
           "AlonzoGenesisHash",
@@ -34,12 +45,16 @@ enum Section(val name: String, previous: String, propertyNames: List[String]):
           "ShelleyGenesisFile",
           "ShelleyGenesisHash",
           "StartAsNonProducingNode"
-        )
+        ),
+        {
+          case ConfigFormat.V2 => Nil
+          case ConfigFormat.V5 => List("DijkstraGenesisFile", "DijkstraGenesisHash")
+        }
       )
   case Network
       extends Section(
         "Network",
-        "NetworkConfig",
+        Some("NetworkConfig"),
         List(
           "AcceptedConnectionsLimit",
           "ChainSyncIdleTimeout",
@@ -67,14 +82,17 @@ enum Section(val name: String, previous: String, propertyNames: List[String]):
           "SyncTargetNumberOfKnownPeers",
           "SyncTargetNumberOfRootPeers",
           "TimeWaitTimeout",
-          "TxSubmissionInitDelay",
-          "TxSubmissionLogicVersion"
-        )
+          "TxSubmissionInitDelay"
+        ),
+        {
+          case ConfigFormat.V2 => List("TxSubmissionLogicVersion")
+          case ConfigFormat.V5 => List("TxSubmissionLogic")
+        }
       )
   case LocalConnections
       extends Section(
         "LocalConnections",
-        "LocalConnectionsConfig",
+        Some("LocalConnectionsConfig"),
         List(
           "EnableGrpc",
           "GrpcListenAddress",
@@ -89,7 +107,7 @@ enum Section(val name: String, previous: String, propertyNames: List[String]):
   case Mempool
       extends Section(
         "Mempool",
-        "MempoolConfig",
+        Some("MempoolConfig"),
         List(
           "CapacityBytesOverride",
           "MempoolTimeoutCapacity",
@@ -100,10 +118,8 @@ enum Section(val name: String, previous: String, propertyNames: List[String]):
   case Testing
       extends Section(
         "Testing",
-        "TestingConfig",
+        Some("TestingConfig"),
         List(
-          "DijkstraGenesisFile",
-          "DijkstraGenesisHash",
           "ExperimentalHardForksEnabled",
           "TestAllegraHardForkAtEpoch",
           "TestAllegraHardForkAtVersion",
@@ -119,26 +135,42 @@ enum Section(val name: String, previous: String, propertyNames: List[String]):
           "TestMaryHardForkAtVersion",
           "TestShelleyHardForkAtEpoch",
           "TestShelleyHardForkAtVersion"
-        )
+        ),
+        {
+          case ConfigFormat.V2 => List("DijkstraGenesisFile", "DijkstraGenesisHash")
+          case ConfigFormat.V5 => Nil
+        }
       )
+  case Peras extends Section("Peras", None, List("PerasEnabled"))
+  case Leios extends Section("Leios", None, List("AnnouncementAgeLimits"))
 
   /** The section's key under `Configuration`. */
   val key: JsonKey = JsonKey.fromString(name)
 
-  /** Its key before the `Config` suffix was dropped. */
-  val previousKey: JsonKey = JsonKey.fromString(previous)
+  /** Its key before the `Config` suffix was dropped, for a section that had it. */
+  val previousKey: Option[JsonKey] = previous.map(JsonKey.fromString)
 
-  /** The keys it reads. */
-  val properties: List[JsonKey] = propertyNames.map(JsonKey.fromString)
+  /** The keys it reads in `format`. */
+  def properties(format: ConfigFormat): List[JsonKey] =
+    (propertyNames ++ inOneFormat(format)).map(JsonKey.fromString)
 
 object Section:
+  /** The sections of `format`, in the order of `rawComponentSchemas`. */
+  def of(format: ConfigFormat): List[Section] =
+    val shared = List(Storage, Consensus, Protocol, Network, LocalConnections, Mempool, Testing)
+    format match
+      case ConfigFormat.V2 => shared
+      case ConfigFormat.V5 => shared ++ List(Peras, Leios)
+
   /** The section that reads `key`, a key of a flat configuration (`propertyToSection`,
     * `Migrate.hs:510-512` at 6ab54503).
     */
-  def owning(key: JsonKey): Option[Section] = values.find(_.properties.contains(key))
+  def owning(format: ConfigFormat, key: JsonKey): Option[Section] =
+    of(format).find(_.properties(format).contains(key))
 
   /** The section under its current key. */
-  def named(key: JsonKey): Option[Section] = values.find(_.key == key)
+  def named(format: ConfigFormat, key: JsonKey): Option[Section] = of(format).find(_.key == key)
 
   /** The section under the key it had with its `Config` suffix. */
-  def previouslyNamed(key: JsonKey): Option[Section] = values.find(_.previousKey == key)
+  def previouslyNamed(format: ConfigFormat, key: JsonKey): Option[Section] =
+    of(format).find(_.previousKey.contains(key))

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Reference verdicts of cardano-config's `migrate` for #1002, read from cardano-node 11.2.4.
+"""Reference verdicts of cardano-config's `migrate` for #1002 and #1979, read from cardano-node 11.2.4 and 12.0.0.
 
-Every case is one configuration document, run through `cardano-node config migrate -` of the 11.2.4
-release binary, which links cardano-config 2.2.3 (the schema it prints is byte-identical to the
-one at 6ab54503). The record keeps the exit status, the migrated document (JSON for JSON input),
+Every case is one configuration document, run through `cardano-node config migrate -` of a release
+binary (`--release`, 11.2 by default): 11.2.4, which links cardano-config 2.2.3 (the schema it prints is
+byte-identical to the one at 6ab54503), or 12.0.0, which links 5.0.0 (a0a47d43). The record keeps the exit status, the migrated document (JSON for JSON input),
 the lines on standard error (the `Warning: ...` lines are `renderConfigWarning` of each warning
 `migrate` returned) and, for a document that migrated, the verdict on its own output, which is
 `migrate` run twice (`sameOutput` when it left the document as it was). It keeps too what `cardano-node config
@@ -16,13 +16,15 @@ The documents are:
     files and its HermodTracing sub-file are not configurations, so they are left out);
   - the documents cardano-config's `test/Main.hs` builds inline for its `migrate` cases;
   - cases of this exporter for the order of the reshape's merges, the scoped renames, the
-    version annotations and documents that are not objects;
-  - cardano-node 11.2.4's own `configuration/cardano/*.json` and the repository's flat
+    version annotations and documents that are not objects, and for 12.0.0 what 5.0.0 added;
+  - the release's own `configuration/cardano/*.json` and the repository's flat
     configurations, which are named by path rather than copied.
 
   run.py            offline: the corpus has its recorded digest and the named files are unchanged
   run.py --replay   run the image and compare every verdict with the fixture
   run.py --record   run the image and rewrite the fixture and its provenance
+
+Each release has a fixture of its own.
 """
 import argparse
 import hashlib
@@ -33,19 +35,55 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = ROOT / "fixtures/reference/cardano-config-migrate"
-CASES_FILE = FIXTURE / "cases.jsonl"
-PROVENANCE = FIXTURE / "provenance.json"
-IMAGE = "cardano-reference-11.2.4:local"
 BINARY = "/opt/reference/bin/cardano-node"
-NODE_REVISION = "206291115de9cc2c6661827e60748468062f421b"
-CONFIG_REVISION = "6ab54503e3ca6912cddb746185053b530b491a11"
 # Clones of cardano-config and cardano-node, read with git at the pinned revisions (--reference).
 REFERENCE = ROOT / ".workspace/reference"
 DOCKER_RUN = ["docker", "run", "--rm", "-i", "--network", "none", "--read-only", "--pull=never"]
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+class Release(NamedTuple):
+    """A cardano-node release whose cardano-config is recorded, and where its record is kept."""
+
+    node: str
+    node_revision: str
+    config: str
+    config_revision: str
+    fixture: str
+
+    @property
+    def image(self):
+        return f"cardano-reference-{self.node}:local"
+
+
+RELEASES = {
+    "11.2": Release(
+        "11.2.4", "206291115de9cc2c6661827e60748468062f421b", "2.2.3.0", "6ab54503e3ca6912cddb746185053b530b491a11",
+        "cardano-config-migrate",
+    ),
+    "12.0": Release(
+        "12.0.0", "d9ee5c7aae585c611c1f16111da100955451b998", "5.0.0.0", "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+        "cardano-config-migrate-12.0",
+    ),
+}
+
+
+def select(release):
+    """Take `release`'s pins, image and fixture for the run."""
+    global RELEASE, FIXTURE, CASES_FILE, PROVENANCE, IMAGE, NODE_REVISION, CONFIG_REVISION
+    RELEASE = RELEASES[release]
+    FIXTURE = ROOT / "fixtures/reference" / RELEASE.fixture
+    CASES_FILE = FIXTURE / "cases.jsonl"
+    PROVENANCE = FIXTURE / "provenance.json"
+    IMAGE = RELEASE.image
+    NODE_REVISION = RELEASE.node_revision
+    CONFIG_REVISION = RELEASE.config_revision
+
+
+select("11.2")
 
 # cardano-config's test/examples that are not configuration documents.
 NOT_CONFIGURATIONS = {
@@ -203,6 +241,79 @@ OWN = {
     "own/key-order": {"\ufb01": {"DiffusionMode": "x"}, "\U0001f600": 1, "DiffusionMode": "InitiatorOnly"},
 }
 
+SEND = {"Send": 60, "Receive": 120}
+
+# Cases of this exporter for what cardano-config 5.0.0 migrates and 2.2.3 does not.
+OWN_12_0 = {
+    "own-12.0/logic-v1": {"TxSubmissionLogicVersion": "TxSubmissionLogicV1", "TxSubmissionMaxTxIdsToRequest": 3},
+    "own-12.0/logic-v2": {"TxSubmissionLogicVersion": "TxSubmissionLogicV2"},
+    "own-12.0/logic-v2-settings": {
+        "TxSubmissionLogicVersion": "TxSubmissionLogicV2",
+        "TxSubmissionMaxUnacknowledgedTxIds": 7,
+        "TxSubmissionMaxTxIdsToRequest": 3,
+    },
+    "own-12.0/logic-v2-states-one": {
+        "TxSubmissionMaxUnacknowledgedTxIds": 7,
+        "TxSubmissionMaxTxIdsToRequest": 3,
+        "Network": {"TxSubmissionLogic": {"V2": {"MaxUnacknowledgedTxIds": 9}}},
+    },
+    "own-12.0/logic-settings-alone": {"TxSubmissionMaxUnacknowledgedTxIds": 7},
+    "own-12.0/logic-settings-inside-section": {
+        "Configuration": {"Network": {"TxSubmissionMaxTxIdsToRequest": 3, "TxSubmissionLogic": {"V2": {}}}}
+    },
+    "own-12.0/logic-other-value": {"TxSubmissionLogicVersion": "V3", "TxSubmissionMaxTxIdsToRequest": 3},
+    "own-12.0/logic-v2-not-object": {"TxSubmissionLogic": {"V2": 1}, "TxSubmissionMaxTxIdsToRequest": 3},
+    "own-12.0/logic-current-value-old-name": {"TxSubmissionLogicVersion": "V1"},
+    "own-12.0/logic-old-value-current-name": {"TxSubmissionLogic": "TxSubmissionLogicV2"},
+    "own-12.0/logic-both-names": {"TxSubmissionLogicVersion": "TxSubmissionLogicV2", "TxSubmissionLogic": "V1"},
+    "own-12.0/dijkstra-moved": {
+        "Version": 4,
+        "Configuration": {
+            "Testing": {"DijkstraGenesisFile": "d.json", "DijkstraGenesisHash": "00", "ExperimentalHardForksEnabled": True}
+        },
+    },
+    "own-12.0/dijkstra-empties-testing": {"Configuration": {"Testing": {"DijkstraGenesisFile": "d.json"}}},
+    "own-12.0/dijkstra-in-both": {
+        "Configuration": {
+            "Testing": {"DijkstraGenesisFile": "t.json", "DijkstraGenesisHash": "00"},
+            "Protocol": {"DijkstraGenesisHash": "11"},
+        }
+    },
+    "own-12.0/dijkstra-flat-and-testing": {"DijkstraGenesisFile": "p.json", "Testing": {"DijkstraGenesisHash": "00"}},
+    "own-12.0/testing-empty": {"Testing": {}},
+    "own-12.0/age-limits-flat": {"LeiosAnnouncementAgeLimits": SEND},
+    "own-12.0/age-limits-both-names": {"LeiosAnnouncementAgeLimits": SEND, "AnnouncementAgeLimits": {"Send": 1, "Receive": 2}},
+    "own-12.0/age-limits-beside-section": {"LeiosAnnouncementAgeLimits": SEND, "Leios": {"AnnouncementAgeLimits": {}}},
+    "own-12.0/peras-flat": {"PerasEnabled": True, "PreparedForging": False},
+    "own-12.0/peras-section-string": {"Peras": "peras.json", "Leios": 1},
+    "own-12.0/peras-config": {"PerasConfig": {"PerasEnabled": True}, "LeiosConfig": "x"},
+    # Every kind of warning in one document, for their order.
+    "own-12.0/warning-order": {
+        "Version": 5,
+        "EnableRpc": True,
+        "EnableGrpc": False,
+        "ConsensusMode": "PraosMode",
+        "TraceOptions": {"": {}},
+        "TxSubmissionMaxTxIdsToRequest": 3,
+        "NetworkConfig": {"PeerSharing": True},
+        "Configuration": {
+            "ConsensusMode": "GenesisMode",
+            "Consensus": {"ConsensusMode": "PraosMode"},
+            "HermodTracing": {"TraceOptions": {}},
+            "Network": {"TxSubmissionLogic": {"V2": {"MaxTxIdsToRequest": 4}}, "PeerSharing": False},
+            "Protocol": {"DijkstraGenesisFile": "p.json"},
+            "Testing": {"DijkstraGenesisFile": "t.json", "DijkstraGenesisHash": "00"},
+        },
+    },
+    "own-12.0/tracing-shadowed": {
+        "HermodTracing": {"TraceOptions": {"": {"severity": "Info"}}, "TraceOptionNodeName": "a"},
+        "TraceOptions": {"": {"detail": "DNormal"}},
+        "ApplicationName": "b",
+    },
+    "own-12.0/version-6": {"Version": 6, "$schema": PINNED, "Configuration": {}},
+    "own-12.0/version-current-schema-kept": {"Version": 5, "$schema": PINNED, "Configuration": {}},
+}
+
 
 def die(message):
     print(message, file=sys.stderr)
@@ -273,6 +384,9 @@ def inputs():
     ))
     for name, doc in OWN.items():
         out.append((name, "this exporter", doc, None))
+    if RELEASE.node == "12.0.0":
+        for name, doc in OWN_12_0.items():
+            out.append((name, "this exporter", doc, None))
     out.append(("own/every-property-flat", f"this exporter, from cardano-config {CONFIG_REVISION} schemas/config.schema.json",
                 every_property_flat(), None))
     for name, path, doc in node_files():
@@ -392,9 +506,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", action="store_true")
     mode.add_argument("--record", action="store_true")
+    parser.add_argument("--release", choices=sorted(RELEASES), default="11.2", help="the release to run or check")
     parser.add_argument("--reference", type=Path, default=REFERENCE, help="the directory of the git clones")
     args = parser.parse_args()
     REFERENCE = args.reference
+    select(args.release)
     if args.record:
         image, version, schema = image_identity()
         cases = [verdict(*entry) for entry in inputs()]
@@ -403,9 +519,10 @@ def main():
         CASES_FILE.write_text(text)
         provenance = {
             "schemaVersion": 1,
-            "scope": "cardano-config migrate (Cardano.Configuration.File.Migrate.migrate and its warnings) as cardano-node 11.2.4 runs it",
+            "scope": f"cardano-config migrate (Cardano.Configuration.File.Migrate.migrate and its warnings) "
+            f"as cardano-node {RELEASE.node} runs it",
             "referenceGitRevision": NODE_REVISION,
-            "cardanoConfig": {"version": "2.2.3.0", "revision": CONFIG_REVISION, "schemaSha256": schema},
+            "cardanoConfig": {"version": RELEASE.config, "revision": CONFIG_REVISION, "schemaSha256": schema},
             "image": {"name": IMAGE, "id": image, "version": version},
             "command": "cardano-node config migrate -",
             "cases": len(cases),

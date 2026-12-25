@@ -9,17 +9,26 @@ import xyz.kd5ujc.scarab.ledger.PreprodDeepTx
 import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonText, JsonValue, NativeJson}
 import xyz.kd5ujc.scarab.node.cardanoconfig.ConfigFile.ConfigFileError
 
-/** Every case of `fixtures/reference/cardano-config-migrate`: a document run through `cardano-node
-  * config migrate -` of the 11.2.4 release binary, which links cardano-config 2.2.3.0. Where the
-  * binary migrated, [[Migrate.migrate]] gives the same document and the same warnings, the lines it
-  * printed after `Warning: `, and gives again what the binary gave on its own output. Where it
-  * refused, the refusal is the same: a section not held inline and a `Version` that is not a
-  * positive integer in the same words, and a version past the current one by the same check. The
-  * command's own text for that version, and its closing line, are the command's, which the node
-  * does not have.
+/** [[MigrateCases]] of the 11.2.4 release binary, which links cardano-config 2.2.3.0, over
+  * `fixtures/reference/cardano-config-migrate`.
   */
-class MigrateSuite extends FunSuite:
-  private val corpus = Path.of("fixtures", "reference", "cardano-config-migrate", "cases.jsonl")
+class MigrateSuite extends MigrateCases(ConfigFormat.V2, "cardano-config-migrate")
+
+/** [[MigrateCases]] of the 12.0.0 release binary, which links cardano-config 5.0.0.0, over
+  * `fixtures/reference/cardano-config-migrate-12.0`.
+  */
+class Migrate12Suite extends MigrateCases(ConfigFormat.V5, "cardano-config-migrate-12.0")
+
+/** Every case of `corpusName` under `fixtures/reference`: a document run through `cardano-node
+  * config migrate -` of the release binary whose reader writes `format`. Where the binary migrated,
+  * [[Migrate.migrate]] gives the same document and the same warnings, the lines it printed after
+  * `Warning: `, and gives again what the binary gave on its own output. Where it refused, the
+  * refusal is the same: a section not held inline and a `Version` that is not a positive integer in
+  * the same words, and a version past the current one by the same check. The command's own text for
+  * that version, and its closing line, are the command's, which the node does not have.
+  */
+abstract class MigrateCases(format: ConfigFormat, corpusName: String) extends FunSuite:
+  private val corpus = Path.of("fixtures", "reference", corpusName, "cases.jsonl")
 
   private def parse(bytes: Array[Byte]): JsonValue =
     NativeJson.decodeStrict(Bytes.fromArray(bytes)).fold(e => fail(e.message), identity)
@@ -52,13 +61,13 @@ class MigrateSuite extends FunSuite:
 
   // The command's closing line after a document it migrated.
   private val closing =
-    "Migrated to format version 2. Run `cardano-config resolve --config <file>` to check that it parses."
+    s"Migrated to format version ${format.version}. Run `cardano-config resolve --config <file>` to check that it parses."
 
   private def migrated(document: JsonValue, expected: JsonValue, stderr: List[String])(using
       munit.Location
   ): Unit =
     assertEquals(stderr.lastOption, Some(closing))
-    Migrate.migrate(document) match
+    Migrate.migrate(format, document) match
       case Right((output, warnings)) =>
         assertEquals(output, expected)
         assertEquals(warnings.toList.map(w => s"Warning: ${w.message}"), stderr.init)
@@ -79,7 +88,7 @@ class MigrateSuite extends FunSuite:
   private def readAsResolved(name: String, document: JsonValue, resolved: JsonValue): Boolean =
     val stderr = lines(required(resolved, "stderr"))
     val config = text(required(resolved, "config"))
-    ConfigFile.read(Some(config), document) match
+    ConfigFile.read(format, Some(config), document) match
       case Left(error) =>
         assertEquals(stderr.take(2), error.message.split('\n').toList, name)
         false
@@ -136,17 +145,17 @@ class MigrateSuite extends FunSuite:
         val declared = ConfigFile.declaredFormatVersion(document)
         stderr match
           case List(line) if line.startsWith("the configuration is not held in one file:") =>
-            assertEquals(Migrate.migrate(document).left.map(_.message), Left(line))
+            assertEquals(Migrate.migrate(format, document).left.map(_.message), Left(line))
           case List(line) if line.startsWith("This configuration declares format version ") =>
             val version = declared.getOrElse(fail(s"refused: $declared"))
             assertEquals(
               line,
               s"This configuration declares format version $version, and this " +
-                "cardano-config writes version 2. Upgrade cardano-config to migrate it."
+                s"cardano-config writes version ${format.version}. Upgrade cardano-config to migrate it."
             )
             assertEquals(
-              ConfigFile.migrateConfiguration(None, document).left.map(identity),
-              Left(ConfigFileError.UnsupportedVersion(None, version))
+              ConfigFile.migrateConfiguration(format, None, document).left.map(identity),
+              Left(ConfigFileError.UnsupportedVersion(None, version, format))
             )
           case _ => assertEquals(declared.left.map(_.message), Left(stderr.mkString("\n")))
     }
@@ -164,18 +173,18 @@ class MigrateSuite extends FunSuite:
   ) {
     def warnings(document: JsonValue) =
       ConfigFile
-        .read(Some("config.json"), document)
+        .read(format, Some("config.json"), document)
         .map(_._2.toList)
         .fold(e => fail(e.message), identity)
     val legacy = parse(Files.readAllBytes(Path.of("fixtures", "preview", "genesis", "config.json")))
-    assert(warnings(legacy).contains(ConfigWarning.OutdatedFormatVersion(1, 2)))
+    assert(warnings(legacy).contains(ConfigWarning.OutdatedFormatVersion(1, format.version)))
     assert(!warnings(legacy).contains(ConfigWarning.MigratedToCurrentFormat))
     val renamed = obj(
-      "Version" -> JsonValue.Number(xyz.kd5ujc.scarab.ledger.json.Scientific(2, 0)),
+      "Version" -> JsonValue.Number(xyz.kd5ujc.scarab.ledger.json.Scientific(format.version, 0)),
       "Configuration" -> obj("LocalConnections" -> obj("EnableRpc" -> JsonValue.Bool(true)))
     )
     assertEquals(warnings(renamed), List(ConfigWarning.MigratedToCurrentFormat))
-    val canonical = Migrate.migrate(renamed).fold(e => fail(e.message), _._1)
+    val canonical = Migrate.migrate(format, renamed).fold(e => fail(e.message), _._1)
     assertEquals(warnings(canonical), Nil)
   }
 
@@ -183,22 +192,23 @@ class MigrateSuite extends FunSuite:
   test("reading: a key no parser recognises is reported in key order, the document still read") {
     val document = obj("Configuration" -> obj("Zeta" -> obj(), "DijsktraGenesisFile" -> str("x")))
     val (envelope, warnings) =
-      ConfigFile.read(None, document).fold(e => fail(e.message), identity)
+      ConfigFile.read(format, None, document).fold(e => fail(e.message), identity)
     // no Version: the legacy version 1, migrated in memory and reported first
     assertEquals(
       warnings.toList,
       List(
-        ConfigWarning.OutdatedFormatVersion(1, 2),
+        ConfigWarning.OutdatedFormatVersion(1, format.version),
         ConfigWarning.UnrecognisedKeys(
           cats.data.NonEmptyList.of(key("DijsktraGenesisFile"), key("Zeta"))
         )
       )
     )
-    assertEquals(envelope.version, 2L)
+    assertEquals(envelope.version, format.version)
   }
 
   test("reading: a version past the current one is refused before migrating, naming the file") {
     val error = ConfigFile.read(
+      format,
       Some("conf/node.json"),
       obj("Version" -> JsonValue.Number(xyz.kd5ujc.scarab.ledger.json.Scientific(99, 0)))
     )
@@ -206,7 +216,7 @@ class MigrateSuite extends FunSuite:
       error.left.map(_.message),
       Left(
         "Error parsing the cardano-node configuration in conf/node.json:\n  Error in $.Version: " +
-          "unsupported configuration version: 99. This cardano-config writes version 2, so upgrade " +
+          s"unsupported configuration version: 99. This cardano-config writes version ${format.version}, so upgrade " +
           "cardano-config to read it."
       )
     )
@@ -214,9 +224,9 @@ class MigrateSuite extends FunSuite:
 
   // cardano-config test/Main.hs `minNodeVersionCase` (1063-1084).
   test("reading: MinNodeVersion is kept when a string, refused otherwise") {
-    val kept = ConfigFile.read(None, obj("MinNodeVersion" -> str("10.5.0")))
+    val kept = ConfigFile.read(format, None, obj("MinNodeVersion" -> str("10.5.0")))
     assertEquals(kept.map(_._1.minNodeVersion), Right(Some("10.5.0")))
-    val refused = ConfigFile.read(None, obj("MinNodeVersion" -> JsonValue.Bool(true)))
+    val refused = ConfigFile.read(format, None, obj("MinNodeVersion" -> JsonValue.Bool(true)))
     assertEquals(
       refused.left.map(_.message),
       Left(
@@ -232,7 +242,7 @@ class MigrateSuite extends FunSuite:
       if i % 2 == 0 then JsonValue.Array(Vector(inner)) else obj("EnableRpc" -> inner)
     )
     val document = obj("Extra" -> deep, "Network" -> obj("Deep" -> deep))
-    val result = PreprodDeepTx.onSmallStack(Migrate.migrate(document))
+    val result = PreprodDeepTx.onSmallStack(Migrate.migrate(format, document))
     assert(result.isRight)
     val nested = (1 to depth).foldLeft(obj())((inner, _) => obj("a" -> inner, "b" -> str("x")))
     val merged = PreprodDeepTx.onSmallStack(Migrate.mergeValues(nested, nested))

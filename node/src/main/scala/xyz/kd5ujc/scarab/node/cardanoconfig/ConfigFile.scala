@@ -9,6 +9,8 @@ import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonValue, Scientific}
 /** The first steps of cardano-config 2.2.3.0 `parseConfigurationFiles`
   * (`src/Cardano/Configuration/File.hs:222-233`) on a decoded document, before any section is read:
   * the declared format version, `migrate`, the split of the envelope and the warnings.
+  * cardano-config 5.0.0.0 takes the same steps (`src/Cardano/Configuration/File.hs` at a0a47d43) in
+  * its own [[ConfigFormat]].
   */
 object ConfigFile:
   /** A document split at its envelope (`splitEnvelope`, `Merge.hs:215-236` at 6ab54503). */
@@ -30,7 +32,7 @@ object ConfigFile:
     */
   enum ConfigFileError extends WordedError:
     case InvalidVersion(fault: VersionFault)
-    case UnsupportedVersion(file: Option[String], declared: Long)
+    case UnsupportedVersion(file: Option[String], declared: Long, format: ConfigFormat)
     case NotInOneFile(file: Option[String], cause: Migrate.MigrationError)
     case NotAnObject
     case InvalidMinNodeVersion
@@ -41,12 +43,12 @@ object ConfigFile:
     def message: String =
       val (file, path, text) = this match
         case InvalidVersion(fault) => (None, "$.Version", s"invalid Version: ${fault.message}")
-        case UnsupportedVersion(file, declared) =>
+        case UnsupportedVersion(file, declared, format) =>
           (
             file,
             "$.Version",
             s"unsupported configuration version: $declared. This cardano-config writes version " +
-              s"${Migrate.CurrentFormatVersion}, so upgrade cardano-config to read it."
+              s"${format.version}, so upgrade cardano-config to read it."
           )
         case NotInOneFile(file, cause) => (file, "$", cause.message)
         case NotAnObject => (None, "$", "expected the configuration to be a JSON/YAML object")
@@ -77,20 +79,21 @@ object ConfigFile:
     * migrating changed it.
     */
   def migrateConfiguration(
+      format: ConfigFormat,
       file: Option[String],
       raw: JsonValue
   ): Either[ConfigFileError, (JsonValue, Vector[ConfigWarning])] =
     for
       declared <- declaredFormatVersion(raw)
       _ <- Either.cond(
-        declared <= Migrate.CurrentFormatVersion,
+        declared <= format.version,
         (),
-        ConfigFileError.UnsupportedVersion(file, declared)
+        ConfigFileError.UnsupportedVersion(file, declared, format)
       )
-      migrated <- Migrate.migrate(raw).leftMap(ConfigFileError.NotInOneFile(file, _))
+      migrated <- Migrate.migrate(format, raw).leftMap(ConfigFileError.NotInOneFile(file, _))
       (main, warnings) = migrated
     yield
-      val current = Migrate.CurrentFormatVersion
+      val current = format.version
       val changed = Vector(ConfigWarning.MigratedToCurrentFormat).filter(_ =>
         main != raw && declared == current
       )
@@ -116,14 +119,18 @@ object ConfigFile:
   /** `recognisedKeys` (`Schema.hs:331-338` at 6ab54503): the envelope's keys, the sections' and the
     * tracing key, the one property of the tracing codec (`File/Tracing.hs:82-92`).
     */
-  private val recognisedKeys: List[JsonKey] =
-    Migrate.envelopeAnnotations ++ Section.values.toList.map(_.key) :+ Migrate.HermodTracingKey
+  private def recognisedKeys(format: ConfigFormat): List[JsonKey] =
+    Migrate.envelopeAnnotations ++ Section.of(format).map(_.key) :+ Migrate.HermodTracingKey
 
   /** `checkUnknownKeys` (`File/Lint.hs:106-111` at 6ab54503), in key order. */
-  def checkUnknownKeys(configuration: JsonValue): Option[ConfigWarning] = configuration match
+  def checkUnknownKeys(
+      format: ConfigFormat,
+      configuration: JsonValue
+  ): Option[ConfigWarning] = configuration match
     case JsonValue.Object(fields) =>
+      val recognised = recognisedKeys(format)
       NonEmptyList
-        .fromList(fields.keys.filter(!recognisedKeys.contains(_)).toList)
+        .fromList(fields.keys.filter(!recognised.contains(_)).toList)
         .map(ConfigWarning.UnrecognisedKeys(_))
     case _ => None
 
@@ -131,11 +138,12 @@ object ConfigFile:
     * the warnings, those of migrating first.
     */
   def read(
+      format: ConfigFormat,
       file: Option[String],
       raw: JsonValue
   ): Either[ConfigFileError, (Envelope, Vector[ConfigWarning])] =
     for
-      migrated <- migrateConfiguration(file, raw)
+      migrated <- migrateConfiguration(format, file, raw)
       (main, warnings) = migrated
       envelope <- splitEnvelope(main)
-    yield (envelope, warnings ++ checkUnknownKeys(envelope.configuration).toVector)
+    yield (envelope, warnings ++ checkUnknownKeys(format, envelope.configuration).toVector)

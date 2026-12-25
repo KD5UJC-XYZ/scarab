@@ -1,0 +1,74 @@
+{
+ "entries": {
+  "def node.cardanoconfig.ConfigFormat#schemaId": {
+   "class": "Mirror",
+   "digest": "b964c8fba6665f62",
+   "evidence": [],
+   "note": "schemaId \"config.schema.json\" at the version's schemaTag",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      417,
+      422
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "schemaId"
+    },
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      407,
+      412
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "schemaId"
+    }
+   ]
+  },
+  "enum node.cardanoconfig.ConfigFormat": {
+   "class": "Mirror",
+   "digest": "e3ed69ff9ce43f8c",
+   "evidence": [
+    "Migrate12Suite"
+   ],
+   "note": "the format versions of the releases' cardano-config, with the build that links each",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      372,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "currentFormatVersion"
+    },
+    {
+     "file": "src/Cardano/Configuration/Schema.hs",
+     "lines": [
+      360,
+      361
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "currentFormatVersion"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.cardanoconfig.ConfigFormat.of",
+    "object node.cardanoconfig.ConfigFormat"
+   ],
+   "reason": "the format of a reference build, which the reference's one linked library has no form of"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigFormat.scala"
+}

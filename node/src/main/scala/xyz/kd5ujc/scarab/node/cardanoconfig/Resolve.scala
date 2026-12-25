@@ -9,9 +9,9 @@ import xyz.kd5ujc.scarab.network.selection.Targets
 import xyz.kd5ujc.scarab.node.cardanoconfig.Sections.*
 
 /** cardano-config 2.2.3.0's resolution (`resolveConfigurationWith`, `src/Cardano/Configuration.hs`
-  * at 6ab54503): the user's configuration merged over the defaults of the node's role, each section
-  * decoded from the merge and given its defaults, the command line over the file, and the
-  * consistency checks.
+  * at 6ab54503, and `:457-557` at a0a47d43 for 5.0.0.0's): the user's configuration merged over the
+  * defaults of the node's role, each section decoded from the merge and given its defaults, the
+  * command line over the file, and the consistency checks.
   */
 object Resolve:
 
@@ -71,7 +71,8 @@ object Resolve:
       network: Network[Id],
       localConnections: LocalConnections[Id],
       testing: Testing[Id],
-      mempool: Mempool[Id]
+      mempool: Mempool[Id],
+      added: Option[Added[Id]]
   )
 
   enum CheckSeverity:
@@ -242,8 +243,14 @@ object Resolve:
     yield AcceptedConnectionsLimit[Id](hard, soft, delay)
 
   /** `finalizeNetwork` (`File/Network.hs`), its requirements in its order. */
-  def finalizeNetwork(c: Network[Partial]): Either[Violation, Network[Id]] =
+  def finalizeNetwork(
+      format: ConfigFormat,
+      c: Network[Partial]
+  ): Either[Violation, Network[Id]] =
     val s = c.syncTargets
+    val logicSetting = format match
+      case ConfigFormat.V2 => "TxSubmissionLogicVersion"
+      case ConfigFormat.V5 => "TxSubmissionLogic"
     for
       diffusionMode <- requireField("DiffusionMode", c.diffusionMode)
       maxBulk <- requireField("MaxConcurrencyBulkSync", c.maxConcurrencyBulkSync)
@@ -269,7 +276,7 @@ object Resolve:
       )
       responderCore <- requireField("ResponderCoreAffinityPolicy", c.responderCoreAffinityPolicy)
       experimental <- requireField("ExperimentalProtocolsEnabled", c.experimentalProtocolsEnabled)
-      txLogic <- requireField("TxSubmissionLogicVersion", c.txSubmissionLogicVersion)
+      txLogic <- requireField(logicSetting, c.txSubmissionLogic)
       txInitDelay <- requireField("TxSubmissionInitDelay", c.txSubmissionInitDelay)
     yield Network[Id](
       diffusionMode,
@@ -290,11 +297,19 @@ object Resolve:
       txInitDelay
     )
 
-  /** `finalizeTesting` (`File/Testing.hs`). */
-  def finalizeTesting(c: Testing[Partial]): Either[Violation, Testing[Id]] =
+  /** `finalizeTesting` (`File/Testing.hs`). Format 5 has no rule on the genesis, which its
+    * `Protocol` always names (`:101-122` at a0a47d43).
+    */
+  def finalizeTesting(
+      format: ConfigFormat,
+      c: Testing[Partial]
+  ): Either[Violation, Testing[Id]] =
+    val genesisMissing = format match
+      case ConfigFormat.V2 => c.experimentalGenesis.isEmpty
+      case ConfigFormat.V5 => false
     requireField("ExperimentalHardForksEnabled", c.experimentalHardForksEnabled).flatMap {
       enabled =>
-        if enabled && c.experimentalGenesis.isEmpty then Left(Violation.ExperimentalWithoutGenesis)
+        if enabled && genesisMissing then Left(Violation.ExperimentalWithoutGenesis)
         else
           Right(
             Testing[Id](
@@ -391,11 +406,12 @@ object Resolve:
     * decoded on their own.
     */
   def resolveWith(
+      format: ConfigFormat,
       checks: List[ConfigCheck],
       cli: CommandLine,
       userConfiguration: JsonValue
   ): Either[ResolutionError, (Resolved, Vector[ConfigWarning])] =
-    val merged = mergeValues(RoleDefaults.of(cli.credentials.role), userConfiguration) match
+    val merged = mergeValues(RoleDefaults.of(format, cli.credentials.role), userConfiguration) match
       case JsonValue.Object(o) => o
       case _                   => JsonObject.empty
     def section[A](s: Section, codec: Codec[A]): Either[ResolutionError, A] =
@@ -407,15 +423,23 @@ object Resolve:
     def require[A](setting: String, value: Option[A]): Either[ResolutionError, A] =
       finalize(value.toRight(Violation.NoValue(setting)))
     for
-      network <- section(Section.Network, Sections.network).flatMap(n =>
-        finalize(finalizeNetwork(n))
+      network <- section(Section.Network, Sections.network(format)).flatMap(n =>
+        finalize(finalizeNetwork(format, n))
       )
-      testing <- section(Section.Testing, Sections.testing).flatMap(t =>
-        finalize(finalizeTesting(t))
+      testing <- section(Section.Testing, Sections.testing(format)).flatMap(t =>
+        finalize(finalizeTesting(format, t))
       )
       mempool <- section(Section.Mempool, Sections.mempool).flatMap(m =>
         finalize(finalizeMempool(m))
       )
+      added <- format match
+        case ConfigFormat.V2 => Right(None)
+        case ConfigFormat.V5 =>
+          for
+            p <- section(Section.Peras, Sections.peras)
+            enabled <- finalize(requireField("PerasEnabled", p.enabled))
+            l <- section(Section.Leios, Sections.leios)
+          yield Some(Added[Id](Peras[Id](enabled), l))
       lcc <- section(Section.LocalConnections, Sections.localConnections)
       localConnections <- finalize(
         finalizeLocalConnections(
@@ -427,10 +451,13 @@ object Resolve:
         )
       )
       sc <- section(Section.Storage, Sections.storage)
-      pc <- section(Section.Protocol, Sections.protocol)
-      consensus <- section(Section.Consensus, Sections.consensus)
+      pc <- section(Section.Protocol, Sections.protocol(format))
+      consensus <- section(Section.Consensus, Sections.consensus(format))
       dbPath <- require("DatabasePath", cli.databasePath.orElse(sc.databasePath))
       consensusMode <- require("ConsensusMode", consensus.mode)
+      preparedForging <- format match
+        case ConfigFormat.V2 => Right(None)
+        case ConfigFormat.V5 => require("PreparedForging", consensus.preparedForging).map(Some(_))
       startNonProducing <- require(
         "StartAsNonProducingNode",
         cli.startAsNonProducingNode.orElse(pc.startAsNonProducingNode)
@@ -439,12 +466,13 @@ object Resolve:
         checks,
         Resolved(
           adjustDbPath(sc, dbPath),
-          Consensus[Id](consensusMode),
+          Consensus[Id](consensusMode, preparedForging),
           pc.copy[Id](startAsNonProducingNode = startNonProducing),
           network,
           localConnections,
           testing,
-          mempool
+          mempool,
+          added
         )
       )
       (resolved, warnings) = checked
@@ -455,7 +483,8 @@ object Resolve:
 
   /** `resolveConfiguration`: with the default checks. */
   def resolve(
+      format: ConfigFormat,
       cli: CommandLine,
       userConfiguration: JsonValue
   ): Either[ResolutionError, (Resolved, Vector[ConfigWarning])] =
-    resolveWith(ConfigCheck.defaults, cli, userConfiguration)
+    resolveWith(format, ConfigCheck.defaults, cli, userConfiguration)

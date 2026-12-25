@@ -27,6 +27,13 @@ reads. cardano-node 11.2.4 also reads a second form, the cardano-config envelope
   [#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002): a `DatabasePath` that splits the immutable and
   volatile databases is refused, and the reference's own command-line parse (its gRPC flags among them) is not
   run.
+- `12.0` reads both, as cardano-node 12.0.0 does: an envelope the same way, through cardano-config 5.0.0.0, whose
+  documents are of format version 5. An older document is migrated, and refused where it names no Dijkstra genesis,
+  which format 5 requires under `Protocol`; under `11.2` a document of format 5 is refused as newer than its reader.
+  Of the settings the format adds, `Consensus.PreparedForging` and `Leios.AnnouncementAgeLimits` are used;
+  `Peras.PerasEnabled` and the settings of `Network.TxSubmissionLogic` are read and checked, and not used
+  ([#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979)). The build is refused at start until it follows its
+  ledger's rules.
 - `11.1`, the default, reads every file flat, as cardano-node 11.1.3 does, and refuses an envelope, as 11.1.3
   does, for its missing `ByronGenesisFile`.
 - `leios-rc-2026w51` refuses an envelope with `ConfigError` `CardanoConfigEnvelope`.
@@ -76,6 +83,7 @@ the reference's 64-bit `Int` does):
 | `MaxConcurrencyDeadline` | the target number of active fetching peers in deadline mode, a `Word` (an unsigned 64-bit word; default 1); preferred-peer handover can temporarily exceed it. A value above 2147483647 is a limit no number of peers reaches, as it is for the reference |
 | `MaxConcurrencyBulkSync` | the corresponding bulk-sync fetching-peer target, a `Word` too (default 1) |
 | `TargetNumberOfRootPeers`, `TargetNumberOfKnownPeers`, `TargetNumberOfEstablishedPeers`, `TargetNumberOfActivePeers`, and the three `...BigLedgerPeers` | the targets of the peer governor (see "Peer selection"), each an `Int` of the reference (signed, 64 bits wide); absent keys leave the reference defaults. `MinBigLedgerPeersForTrustedState` is such an `Int` too, of any sign: 0 or below is met with no big ledger peer active |
+| `PerasEnabled`, `TxSubmissionMaxUnacknowledgedTxIds`, `TxSubmissionMaxTxIdsToRequest` | read by the `12.0` build, as cardano-node 12.0.0 reads them (a Boolean, and two numbers of 16 bits; any other value is refused), and not used: the node has no Peras, and the two numbers are settings of the V2 transaction submission logic, which it does not run (#1979). Under the other builds they are ignored |
 | everything else (`TraceOptions`, ...) | ignored. With `--genesis-dir` the node names these keys at start in a `configKeysIgnored` warning ([logging](logging.md)); with `--config` it says nothing of them, as cardano-node 11.1.3 says nothing. The warning is an [approved deviation](../decisions.md#genesis-storage-and-keys) |
 
 The W49 node policy shares one egress budget across negotiated node-to-node connections. A

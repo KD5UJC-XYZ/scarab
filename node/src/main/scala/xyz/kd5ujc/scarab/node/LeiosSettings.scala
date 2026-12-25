@@ -39,6 +39,27 @@ object LeiosSettings:
       "LeiosAdaptiveEndorsements"
     )
 
+  /** The keys of cardano-node 12.0.0's flat reader whose settings the node does not use: Peras is
+    * not implemented, and the transaction submission window is `TxSubmissionLogicV2` 's, which it
+    * does not run (#1979). It reads them, so that a value the reference refuses is refused.
+    */
+  private[node] val Unused12: List[NodeConfig.TopLevelKey] =
+    List[NodeConfig.TopLevelKey](
+      "PerasEnabled",
+      "TxSubmissionMaxUnacknowledgedTxIds",
+      "TxSubmissionMaxTxIdsToRequest"
+    )
+
+  /** `.:?` of [[Unused12]] (cardano-node d9ee5c7a `Configuration/POM.hs:375,460-463`): a `Bool` and
+    * two counts, each a `Word16`.
+    */
+  private def readUnused12(k: ConfigFields[NodeConfig.TopLevelKey]): Either[ConfigError, Unit] =
+    (
+      k.optional[Boolean]("PerasEnabled"),
+      k.word(16)("TxSubmissionMaxUnacknowledgedTxIds"),
+      k.word(16)("TxSubmissionMaxTxIdsToRequest")
+    ).tupled.void
+
   /** Only the release parsers read the old backend selector. W49 opens its on-disk LeiosDB directly
     * (ouroboros-consensus d6856cd1 `Node.hs:1315-1321`).
     */
@@ -73,9 +94,14 @@ object LeiosSettings:
       ages <- build match
         case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => announcementAges(k, build)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
+      _ <- build match
+        case ReferenceBuild.Release12_0 => readUnused12(k)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          Right(())
     yield
       val unused = build match
-        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => List.empty[NodeConfig.TopLevelKey]
+        case ReferenceBuild.Leios       => List.empty[NodeConfig.TopLevelKey]
+        case ReferenceBuild.Release12_0 => Unused12
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => keys
       LeiosSettings(
         egress.getOrElse(250),

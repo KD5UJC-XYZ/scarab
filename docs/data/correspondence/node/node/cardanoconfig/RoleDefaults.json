@@ -2,9 +2,10 @@
  "entries": {
   "def node.cardanoconfig.RoleDefaults.of": {
    "class": "Mirror",
-   "digest": "ba251eba162ed9f3",
+   "digest": "d666cb138de89f8a",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
    "note": "defaultConfiguration of a role",
    "structure": "differs",
@@ -17,6 +18,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "defaultConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      98,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "defaultConfiguration"
     }
    ]
@@ -41,9 +52,10 @@
   },
   "object node.cardanoconfig.RoleDefaults": {
    "class": "Mirror",
-   "digest": "e328521bd0154715",
+   "digest": "f3c4030dbc0676b5",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
    "note": "the Configuration objects of the two defaults files, built in code",
    "structure": "differs",
@@ -77,6 +89,16 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "embeddedRelayDefaults"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      98,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "defaultConfiguration"
     }
    ]
   }
