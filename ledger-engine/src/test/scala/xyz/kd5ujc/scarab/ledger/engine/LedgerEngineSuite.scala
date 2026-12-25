@@ -43,6 +43,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Conway, NewEpochState, Shelley, T
 import xyz.kd5ujc.scarab.plutus.{
   BackendFailure,
   EvalFailure,
+  EvalRequest,
   EvalResult,
   ExUnits,
   PlutusLanguage,
@@ -146,12 +147,15 @@ class LedgerEngineSuite extends FunSuite:
     assertEquals(pointers(LedgerEngine.submit(before, raw)), Vector(Slot -> BigInt(0)))
   }
 
-  private def holds(part: PlutusData)(data: PlutusData): Boolean =
-    data == part || (data match
-      case PlutusData.Constr(_, fields) => fields.exists(holds(part))
-      case PlutusData.Map(entries) => entries.exists((k, v) => holds(part)(k) || holds(part)(v))
-      case PlutusData.List(items)  => items.exists(holds(part))
-      case PlutusData.I(_) | PlutusData.B(_) => false)
+  private def constr(tag: Int, fields: PlutusData*): PlutusData =
+    PlutusData.Constr(tag, fields.toVector)
+
+  /** `txInfoValidRange` of the V1 context a script is run with, the last of its arguments. */
+  private def validRange(request: EvalRequest): Option[PlutusData] =
+    request.args.lastOption.flatMap {
+      case PlutusData.Constr(_, PlutusData.Constr(_, info) +: _) => info.lift(6)
+      case _                                                     => None
+    }
 
   /** An Alonzo state, and a transaction that spends an output of it that a Plutus V1 script locks,
     * valid before `ttl`.
@@ -357,13 +361,10 @@ class LedgerEngineSuite extends FunSuite:
 
     test(s"$name: in Alonzo a script's bound past the end of the history is not refused") {
       val era = history.eras.head
-      // the bound the script is run with: the start of slot 1500, in milliseconds
-      val bound =
-        PlutusData.I(TestLedger.globals.systemStart.utc.toEpochMilli + BigInt(1500) * 1000)
-      val told = AtomicReference(Vector.empty[Boolean])
+      val told = AtomicReference(Vector.empty[Option[PlutusData]])
       val passes = TestLedger.scripted(succeeds = true)
       val evaluator: ScriptEvaluator[cats.Id] = request =>
-        val _ = told.updateAndGet(_ :+ request.args.exists(holds(bound)))
+        val _ = told.updateAndGet(_ :+ validRange(request))
         passes.evaluate(request)
       val short = context.copy(
         backend = backend(evaluator),
@@ -376,7 +377,16 @@ class LedgerEngineSuite extends FunSuite:
       judge(session(EngineEra.InAlonzo, before, short), raw) match
         case Right(TxVerdict.Accepted(next, IsPhase2Valid.Phase2Valid)) =>
           assertEquals(next.era, Era.Alonzo)
-          assertEquals(told.get, Vector(true))
+          // `PV1.to` of the start of slot 1500 in milliseconds (`Alonzo/Plutus/TxInfo.hs:260-264`,
+          // cardano-ledger f649f975): from no lower bound to that time, both closed
+          val until = TestLedger.globals.systemStart.utc.toEpochMilli + BigInt(1500) * 1000
+          val closed = constr(1)
+          val interval = constr(
+            0,
+            constr(0, constr(0), closed),
+            constr(0, constr(1, PlutusData.I(until)), closed)
+          )
+          assertEquals(told.get, Vector(Some(interval)))
         case other => fail(s"$other")
     }
 

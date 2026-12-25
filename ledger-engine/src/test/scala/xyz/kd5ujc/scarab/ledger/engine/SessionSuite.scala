@@ -190,9 +190,11 @@ class SessionSuite extends FunSuite:
     do
       val (found, expected) = ending(f)
       assertEquals(found, expected)
+    val before = era.start.copy(slot = 0, epoch = 0)
+    val later = era.params.boundAt(era.start, 2)
     assertEquals(
-      at(1000, oneEra(_.copy(end = Some(era.start)))),
-      Left(SessionError.HistoryEnd(era.start, era.start))
+      at(1000, oneEra(_.copy(start = later, end = Some(before)))),
+      Left(SessionError.HistoryEnd(later, before))
     )
 
     val five = era.params.boundAt(era.start, 5)
@@ -211,11 +213,42 @@ class SessionSuite extends FunSuite:
     assertEquals(two(None, five), Left(SessionError.HistoryGap(None, five)))
   }
 
+  test("the history of a chain that skips to Conway, whose past eras end where they start") {
+    // as a node of the reference reports it in `conway-past-horizon` of
+    // fixtures/reference/plutus-forecast-horizon: six eras from slot 0 to slot 0, then Conway
+    val era = history.eras.head
+    val byron = era.params.copy(epochSize = 50, slotLengthMillis = 1000)
+    val past = (byron +: Vector.fill(5)(era.params))
+      .map(Horizon.Era(era.start, Some(era.start), _))
+    val chain = Horizon
+      .History(history.layout, past, era.start, era.params, None)
+      .at(Horizon.Transition.Unknown(Some(999)))
+    assertEquals(chain.eras.length, 7)
+    assertEquals(at(1000, context.copy(history = chain)), Right(Era.Conway -> BigInt(1000)))
+  }
+
   test("a slot of the Byron prefix, whose epochs the state's era does not have") {
     def byron(span: ByronSpan) = at(1000, geometry(_.copy(byron = span)))
     val refused = Left(SessionError.InByron(slotNo(1000)))
     assertEquals(byron(ByronSpan(20, 100, 1000)), refused)
     assertEquals(byron(ByronSpan.derived(100, 1000)), refused)
+    // the first slot after the placeholder of a span whose end is not known
+    val open = ByronSpan.derived(1, 1000)
+    val state = Build.nes[Conway](open.epochs.toLong, TestLedger.params(9))
+    def atEnd(span: ByronSpan) = Session
+      .at(
+        EngineEra.InConway,
+        state,
+        slotNo(open.slots),
+        geometry(_.copy(byron = span)).copy(history =
+          oneEra(
+            _.copy(start = Horizon.Edge(0, open.slots, open.epochs))
+          ).history
+        )
+      )
+      .map(_.era)
+    assertEquals(atEnd(open), Left(SessionError.InByron(slotNo(open.slots))))
+    assertEquals(atEnd(open.copy(derived = false)), Right(Era.Conway))
     assertEquals(byron(ByronSpan(10, 100, 1000)), Right(Era.Conway -> BigInt(1000)))
   }
 

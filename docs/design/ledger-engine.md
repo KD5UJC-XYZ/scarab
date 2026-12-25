@@ -152,7 +152,8 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
     of another reference build's layout;
   - a history that starts the next epoch at another slot than the geometry does, by the parameters of the slot's era;
   - a slot in the geometry's Byron prefix, and a history whose bounds contradict its parameters or one another
-    (`invariantSummary`, ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:451-498`);
+    (`invariantSummary`, ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:451-498`). An era that ends where it
+    starts is taken: the reference's history has one for each era a chain skips;
   - a state whose set of outputs counts more than it holds in memory, the rest being in a backing store;
   - a history with a bound whose slot or epoch is negative or does not fit in 64 bits. The reference's wraps (`mkUpperBound`,
     ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:125-150`) and `Horizon` computes it exactly, so the two
@@ -167,7 +168,7 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
   gives them. The builds link different plutus releases, and at protocol version 10 the one of 11.1 decodes a script that
   the one of Leios refuses.
 - **The boundary is Scala's.** The constructors of a context and a session are private to the package, and a suite outside
-  it shows that Scala callers cannot reach them. Scala compiles such members as public ones of the JVM, so a Java program
+  it shows that Scala code of another package cannot reach them. Code that declares itself in the package can. Scala compiles such members as public ones of the JVM, so a Java program
   could still call them; the module offers no Java API and promises nothing to one that does.
 - A library that does not load during a judgment is `Thrown`, as an exception is.
 - `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the

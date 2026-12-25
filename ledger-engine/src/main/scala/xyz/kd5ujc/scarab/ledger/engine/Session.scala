@@ -111,7 +111,7 @@ enum SessionError extends WordedError:
     */
   case InByron(slot: SlotNo)
 
-  /** An era of the history that starts at `start` ends at `end`, which is not after it or not the
+  /** An era of the history that starts at `start` ends at `end`, which is before it or not the
     * bound of its epoch by the era's own parameters (`invariantSummary`, INV-1b and INV-2b,
     * `HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32).
     */
@@ -274,7 +274,11 @@ object Session:
       slot: SlotNo
   ): Either[SessionError, Unit] =
     for
-      _ <- Either.cond(!geometry.isByronSlot(slot.toBigInt), (), SessionError.InByron(slot))
+      _ <- Either.cond(
+        !geometry.byron.derived && !geometry.isByronSlot(slot.toBigInt),
+        (),
+        SessionError.InByron(slot)
+      )
       _ <- Either.cond(geometry.epochSize > 0, (), SessionError.EmptyEpochs)
       ofSlot = geometry.epochOf(slot.toBigInt)
       _ <- Either.cond(
@@ -307,14 +311,17 @@ object Session:
       .toLeft(())
 
   /** `invariantSummary` (`HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32),
-    * without its check of Peras rounds, which [[Horizon]] does not hold.
+    * without its check of Peras rounds, which [[Horizon]] does not hold, and with one difference:
+    * an era may end where it starts. The node does not run that check, and its history has such an
+    * era for each one a chain skips (`reconstructSummary`, which copies the bounds of the past
+    * eras, `HardFork/Combinator/State/Infra.hs:194-262`).
     */
   private def consistent(history: Horizon): Either[SessionError, Unit] =
     val eras = history.eras.toVector
     val ends = eras.traverse_(era =>
       era.end.traverse_(end =>
         Either.cond(
-          end.epoch > era.start.epoch && end == era.params.boundAt(era.start, end.epoch),
+          end.epoch >= era.start.epoch && end == era.params.boundAt(era.start, end.epoch),
           (),
           SessionError.HistoryEnd(era.start, end)
         )
