@@ -23,9 +23,9 @@ heading, its text struck through (`~~…~~`), with a link to what replaced it. A
 
 - **the rule**, precisely enough that a reviewer can say yes or no;
 - **scope**, one or more of:
-  - *main*: `src/main` of every module except `tools` and `warts` (the design rules' own warts, which run
+  - *main*: `src/main` of every module except those under `tools/` and `warts` (the design rules' own warts, which run
     in the compiler), including the commands the node ships in package `xyz.kd5ujc.scarab.node.tools`;
-  - *tools*: the sbt module `tools`, the programs run by hand ([TOOL-1](#tool-1));
+  - *tools*: the sbt modules under `tools/`, the programs run by hand ([TOOL-1](#tool-1));
   - *tests*: every other Scala source, the suites and their helpers;
 - **exceptions**, and how a kept site is marked. Unless a rule says otherwise, a kept site that a wart
   refuses carries `@SuppressWarnings(Array("<the wart's full name>"))` on its smallest definition
@@ -616,13 +616,14 @@ the remaining inventory under [#796](https://github.com/KD5UJC-XYZ/scarab/issues
 ## Hand-run programs
 
 <a id="tool-1"></a>
-### TOOL-1. A program run by hand lives in `tools`
+### TOOL-1. A program run by hand lives under `tools/`
 
 A program run by hand (a benchmark, a probe, the writer of a fixture or golden) lives in the `tools`
-module (`tools/runMain <class>`), in the package of the code it exercises, never in a test tree. `tools`
-may use every module's test kits. Data the suites read stays in the test tree, and `tools` holds only the
-entry point. A command the node ships (package `xyz.kd5ujc.scarab.node.tools`) is not a program run by
-hand.
+module (`tools/runMain <class>`), in the package of the code it exercises, never in a test tree. One that needs a
+library the `tools` module does not depend on lives in a module of its own under `tools/`, as
+`tools/scalus-ledger-eval` does. `tools` may use every module's test kits. Data the suites read stays in the test
+tree, and `tools` holds only the entry point. A command the node ships (package `xyz.kd5ujc.scarab.node.tools`) is not
+a program run by hand.
 
 - **Scope:** main, tools, tests.
 - **Exceptions:** none.

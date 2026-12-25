@@ -34,6 +34,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_docs  # noqa: E402
+import scala_modules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = "docs/data/compatibility.json"
@@ -103,7 +104,7 @@ def read_json(path: Path) -> object:
 def suite_names(root: Path) -> frozenset[str]:
     """Names of every class, object and trait of the Scala sources under `*/src/test`."""
     names: set[str] = set()
-    for source in root.glob("*/src/test/**/*.scala"):
+    for source in scala_modules.glob(root, "src/test/**/*.scala"):
         names.update(re.findall(r"\b(?:class|object|trait)\s+(\w+)", source.read_text(encoding="utf-8", errors="replace")))
     return frozenset(names)
 

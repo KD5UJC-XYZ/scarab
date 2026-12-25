@@ -9,7 +9,11 @@ import datetime
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import scala_modules  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +81,7 @@ def discover_corpora(root):
                 continue
             depth = 3 if parts[1] in {"reference", "preview"} and len(parts) > 3 else 2
             corpora.add("/".join(parts[:depth]))
-    for resources in root.glob("*/src/test/resources"):
+    for resources in scala_modules.glob(root, "src/test/resources"):
         if resources.is_symlink():
             raise ValueError(f"nonregular fixture path: {resources.relative_to(root)}")
         for path in resources.rglob("*"):

@@ -95,6 +95,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_test_coverage  # noqa: E402
 import scala_definitions  # noqa: E402
+import scala_modules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = 'docs/data/correspondence'
@@ -588,7 +589,7 @@ def new_areas(areas: list[Area], before: list[Area],
 def test_suites(root: Path) -> dict[str, set[str]]:
     """Each suite name, with the test sources (repository-relative) that define it."""
     names: dict[str, set[str]] = {}
-    for path in root.glob('*/src/test/**/*.scala'):
+    for path in scala_modules.glob(root, 'src/test/**/*.scala'):
         for name in SUITE.findall(path.read_text(encoding='utf-8')):
             names.setdefault(name, set()).add(path.relative_to(root).as_posix())
     return names

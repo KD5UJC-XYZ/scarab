@@ -112,7 +112,7 @@ tests), exceptions and how a kept site is marked, enforcement and reason. Read t
 - [Conformance](docs/design-rules.md#cnf): [CNF-1](docs/design-rules.md#cnf-1) upstream cases run whole;
   [CNF-2](docs/design-rules.md#cnf-2) incomplete is not a pass; [CNF-3](docs/design-rules.md#cnf-3) diagnostics
   and refusals as the reference presents them.
-- [Hand-run programs](docs/design-rules.md#tool): [TOOL-1](docs/design-rules.md#tool-1) they live in `tools`;
+- [Hand-run programs](docs/design-rules.md#tool): [TOOL-1](docs/design-rules.md#tool-1) they live under `tools/`;
   [TOOL-2](docs/design-rules.md#tool-2) `tools` follows the rules of tests.
 - [Types: correct by construction](docs/design-rules.md#typ): [TYP-1](docs/design-rules.md#typ-1) illegal
   states unrepresentable; [TYP-2](docs/design-rules.md#typ-2) parse, don't validate;

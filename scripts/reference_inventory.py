@@ -68,6 +68,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import haskell_definitions  # noqa: E402
+import scala_modules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = 'docs/data/reference-inventory'
@@ -493,7 +494,7 @@ def source_packages(text: str) -> dict[str, str]:
 
 # --- what Scarab's code cites ----------------------------------------------------------------------------------
 
-CITING = '*/src/main/**/*.scala'
+CITING = 'src/main/**/*.scala'
 HEX_WORD = re.compile(r'(?<![0-9A-Za-z])([0-9a-f]{7,40})(?![0-9A-Za-z])')
 
 
@@ -516,7 +517,7 @@ def cited_revisions(root: Path, scope: dict, registry: list[dict]) -> dict[str, 
     commit cited as a reference, not as a pin) is not read."""
     pins = {repository: registered(registry, repository) for repository in scope['repositories']}
     found: dict[str, dict[str, set[str]]] = {}
-    for path in sorted(root.glob(CITING)):
+    for path in sorted(scala_modules.glob(root, CITING)):
         words = set(HEX_WORD.findall(path.read_text(encoding='utf-8', errors='replace')))
         for repository, revisions in pins.items():
             for revision in revisions:
@@ -537,7 +538,7 @@ def cited_commits(root: Path, scope: dict, registry: list[dict]) -> dict[str, di
     names = {repository.split('/', 1)[1]: repository for repository in scope['repositories']}
     pins = {repository: registered(registry, repository) for repository in scope['repositories']}
     found: dict[str, dict[str, set[str]]] = {}
-    for path in sorted(root.glob(CITING)):
+    for path in sorted(scala_modules.glob(root, CITING)):
         text = CONTINUATION.sub(' ', path.read_text(encoding='utf-8', errors='replace'))
         for match in QUALIFIED.finditer(text):
             repository = names.get(match.group(1))
