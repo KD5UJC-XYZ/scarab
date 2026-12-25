@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.{
   StorageError,
   TxIn,
   TxOut,
+  Unsigned,
   WitnessCheck
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -28,9 +29,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraLedgerPredFailure,
   DijkstraUtxowPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Mismatch, Tx, TxLevel, Version}
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
-import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, SlotNo}
+import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Mismatch, PParams, Tx, TxLevel, Version}
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, NewEpochState, SlotNo}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraState, Rejection}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -47,8 +47,10 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, MemoryUtxoStore, UtxoReadView}
   * of a closure that does not apply are the reference's own properties of `validateEbClosure`
   * (`prop_freshClosureFullyApplied`, `prop_secondLookReapplies`, `prop_otherProtVerRevalidates`,
   * `prop_recordsValidatedBeforeFailure`, `prop_stopsAtFirstFailure`,
-  * `ouroboros-consensus/test/consensus-test/Test/LeiosVoting.hs:86-145` at 2416493b), here on the
-  * chain's own transactions.
+  * `ouroboros-consensus/test/consensus-test/Test/LeiosVoting.hs:86-145` at 2416493b), and of what a
+  * check validates and records, the reference's voting cases (`ouroboros-consensus-diffusion/
+  * test/consensus-test/Test/Consensus/Leios/Voting.hs:113-222` at ee9649b0), here on the chain's
+  * own transactions.
   */
 class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   override def munitIOTimeout: Duration = 5.minutes
@@ -59,11 +61,14 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private val r = RecordedLeiosClosure
 
-  private lazy val state: DijkstraState =
+  private lazy val state: DijkstraState = tickedOf(r.seeded)
+
+  /** `nes` ticked to the recorded closure's slot. */
+  private def tickedOf(nes: NewEpochState[Dijkstra]): DijkstraState =
     LeiosClosureCheck
       .ticked(
         r.env.rules,
-        r.seeded,
+        nes,
         SlotNo.fromBigInt(r.slot).fold(e => fail(e.toString), identity)
       )
       .fold(e => fail(e.toString), identity)
@@ -146,16 +151,17 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** The check of `closure` with `cache`; with `witnesses`, its witness signatures verified in
     * parallel first and handed to the rules by that cache, as the node runs it; telling
-    * `onTxValidated` of each transaction that validated.
+    * `onTxValidated` of each transaction that validated, on the state `on`.
     */
   private def check(
       closure: Vector[(LeiosTxHash, Bytes)],
       cache: LeiosTxCache[IO],
       witnesses: Option[VerificationCache] = None,
-      onTxValidated: OnTxValidated[IO] = _ => IO.pure(WhetherContinue.ContinueValidating)
+      onTxValidated: OnTxValidated[IO] = _ => IO.pure(WhetherContinue.ContinueValidating),
+      on: DijkstraState = state
   ): IO[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     val refs = EbReferencesOf(closure)
-    val (point, announcingState) = announced(state, refs)
+    val (point, announcingState) = announced(on, refs)
     LeiosClosureCheck.validateEbClosure[IO](
       refs,
       closure,
@@ -289,31 +295,56 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("a closure declared past the bytes' limit is refused where its bytes pass it, not before") {
     // no `EbReBuilderInitError` of the declared sizes (`ReBuilder.hs:129-136`, cardano-ledger
-    // 8261c3ff): `validateBlockLimits` refuses the fourth transaction, and the three before it stay
-    // validated
-    val refs = EbReferencesOf(r.stored)
-    val (point, announcingState) = announced(state, refs)
-    val eb = DijkstraClosure
-      .resolveEndorserBlock(point.hash, Some(refs), Some(r.stored))
-      .fold(e => fail(e.toString), identity)
-    val sizes = eb.references.txRefs.toVector.map(_._2.value.toLong)
-    val limits = LeiosClosureCheck.EbLimits.of(announcingState.parameters)
-    val checked = LeiosClosureCheck.goValidate(
-      eb.transactions.map(tx => (DijkstraTx.hashAnnotated(tx), tx, LeiosClosureCheck.Step.Apply)),
-      announcingState,
-      r.env,
-      Some(
-        LeiosClosureCheck
-          .Rebuild(eb.references.txRefs.toVector, limits.copy(txs = sizes.take(3).sum))
-      )
+    // 8261c3ff): `validateBlockLimits` refuses the fourth transaction, and the three before it are
+    // recorded. The reference's case is "an endorser block whose transactions take more than one
+    // may hold" (`Test/Consensus/Leios/Voting.hs`, ouroboros-consensus ee9649b0)
+    val sizes = r.stored.map(_._2.size.toLong)
+    val limit = sizes.take(3).sum
+    val dp = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraEraPParams.dijkstra
+    val lowered = PParams
+      .lensHKD[Dijkstra]
+      .andThen(dp.hkdMaxEndorserBlockTxsSizeL[cats.Id])
+      .replace(Unsigned.wrapping[Unsigned.Width.W32](BigInt(limit)))
+    val ls = r.seeded.es.ls
+    val gov = ls.utxo.gov.copy[Dijkstra](cgsCurPParams = lowered(ls.utxo.gov.cgsCurPParams))
+    val nes = r.seeded.copy[Dijkstra](es =
+      r.seeded.es.copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = ls.utxo.copy[Dijkstra](gov = gov)))
     )
-    assertEquals(
-      checked.verdict,
-      EbClosureVerdict.Invalid(
-        EbRefusal.TxsSizeTooBig(Mismatch(sizes.take(4).sum, sizes.take(3).sum))
+    for
+      cache <- cacheOf(r.stored, Vector.empty, protVer)
+      verdict <- check(r.stored, cache, on = tickedOf(nes))
+      held <- validated(cache, r.stored)
+    yield
+      assertEquals(
+        verdict,
+        EbClosureVerdict.Invalid(EbRefusal.TxsSizeTooBig(Mismatch(sizes.take(4).sum, limit)))
       )
-    )
-    assertEquals(checked.validated, offsets(r.stored).take(3))
+      assertEquals(held.take(3), Vector.fill(3)(Some(TxState.Validated(protVer))))
+      assertEquals(held.drop(3), Vector.fill(320)(None))
+  }
+
+  // "the node validates no transaction of an endorser block with one that does not decode"
+  // (`Test/Consensus/Leios/Voting.hs`, ouroboros-consensus ee9649b0)
+  test("a closure with a last transaction that does not decode validates and records none") {
+    val garbage = Bytes.fromArray(Array.fill(40)(0xff.toByte))
+    val closure = r.stored.take(5) :+ (LeiosEb.hashTx(garbage) -> garbage)
+    for
+      told <- Ref[IO].of(0)
+      cache <- cacheOf(closure, Vector.empty, protVer)
+      verdict <- check(
+        closure,
+        cache,
+        onTxValidated = _ => told.update(_ + 1).as(WhetherContinue.ContinueValidating)
+      )
+      held <- validated(cache, closure)
+      times <- told.get
+    yield
+      verdict match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(tx, _)) =>
+          assertEquals(tx, closure.last._1)
+        case other => fail(s"not undecodable: $other")
+      assertEquals(held, Vector.fill(6)(None))
+      assertEquals(times, 0)
   }
 
   test(
