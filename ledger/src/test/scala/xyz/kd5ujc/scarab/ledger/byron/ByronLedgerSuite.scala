@@ -367,6 +367,31 @@ class ByronLedgerSuite extends ScalaCheckSuite:
     assert(apply(extra).isRight)
   }
 
+  // `updateUTxOTxWitness` zips the inputs' addresses with the witnesses and nothing counts them
+  // (`Chain/UTxO/Validation.hs:379-397`, cardano-ledger f649f975): an input past the last witness
+  // is spent unsigned, and the witnesses that are there belong to the first inputs.
+  test("inputs past the last witness are spent unsigned, as upstream's zip does") {
+    def spending(inputs: Vector[TxIn], signers: Vector[Key]): ByronTxAux =
+      val encoded = tx(inputs, Seq(bobAddr -> 1000000L))
+      val witnesses = signers.map(signTx(config, ByronSig.SignTx, _, false, txId(encoded)))
+      decodeAux(Cb.arr(encoded, Cb.arr(witnesses*)))
+    val fromAlice = addrIn(aliceAddr)
+    val fromBob = addrIn(bobAddr)
+    for signers <- Vector(Vector(alice), Vector.empty) do
+      val short = spending(Vector(fromAlice, fromBob), signers)
+      assertEquals(short.witnesses.size, signers.size)
+      val next = apply(short).fold(e => fail(e.toString), identity)
+      assertEquals(
+        next,
+        utxo0 - fromAlice - fromBob + (TxIn(short.tx.id, 0) -> ByronOut(bobAddr, 1000000))
+      )
+    // alice's witness is held against the first input, which is bob's
+    assertEquals(
+      apply(spending(Vector(fromBob, fromAlice), Vector(alice))),
+      Left(ByronError.WrongKey(fromBob))
+    )
+  }
+
   test("minimum fee: 155381 + ceil(43.946 * size) lovelace") {
     assertEquals(params.txFeePolicy.minimumFee(0), Right(BigInt(155381)))
     assertEquals(params.txFeePolicy.minimumFee(1), Right(BigInt(155381 + 44)))

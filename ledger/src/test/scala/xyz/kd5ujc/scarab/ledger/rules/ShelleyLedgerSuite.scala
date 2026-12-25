@@ -1057,7 +1057,10 @@ class ShelleyLedgerSuite extends FunSuite:
   // ---- Alonzo and Babbage: Plutus scripts, collateral, reference inputs
 
   /** A script-locked output and the transaction that spends it, in the era of `c`. */
-  private final class PlutusCase[E <: EraTag](c: Case[E]):
+  private final class PlutusCase[E <: EraTag](
+      c: Case[E],
+      genDelegs: Map[Bytes, GenDelegPair] = Map.empty
+  ):
     import c.given
     // a script that deserialises, as Babbage requires
     val plutus = Script.plutus(
@@ -1072,7 +1075,11 @@ class ShelleyLedgerSuite extends FunSuite:
     val collateralIn: node.TxIn = txIn(2)
     val lockedIn: node.TxIn = txIn(3)
     val s: NewEpochState[E] =
-      base(c, Vector(collateralIn -> out(alice.address(), 100 * ada), lockedIn -> locked))
+      base(
+        c,
+        Vector(collateralIn -> out(alice.address(), 100 * ada), lockedIn -> locked),
+        genDelegs = genDelegs
+      )
     private val params = EraLedger.curPParams(s.es.ls.utxo.gov)
     private val units = ExUnits(1000, 1000000)
     val wits: TestLedger.Witnesses = TestLedger.Witnesses(
@@ -1218,6 +1225,48 @@ class ShelleyLedgerSuite extends FunSuite:
             case Some(lift) =>
               lift(AlonzoUtxowPredFailure.PPViewHashesDontMatch(Mismatch(wrong, p.hash)))
             case None => fail(s"${c.name} has no Alonzo UTXOW")
+        ),
+        c.name
+      )
+    }
+  }
+
+  // LEDGER runs DELEGS on a transaction flagged valid only (`Alonzo/Rules/Ledger.hs:119-130`), and
+  // UTXOS runs PPUP for one only (`Alonzo/Rules/Utxos.hs:220-245`, `Babbage/Rules/Utxos.hs:119-126`,
+  // cardano-ledger f649f975). UTXO holds the balance to the deposits of the certificates whichever
+  // the flag is (`Babbage/Rules/Utxo.hs:378`). The scripts' verdict is injected ([[scripted]]).
+  test("Plutus: a transaction that fails phase 2 applies no certificate and no update proposal") {
+    val update = Update(Map(genesisKeys(0).hash -> newDeposit), 5)
+    Vector(alonzo, babbage).foreach { case c: Case[e] =>
+      val p = PlutusCase(c, genDelegs)
+      val plain = p.bodyWith(p.hash, None)
+      def spending(deposit: BigInt) =
+        plain.copy(
+          outputs = plain.outputs.map(o => out(bob.address(), o.value.coin - deposit)),
+          certificates = Vector(TestLedger.Cert.Register(bob.credential, None)),
+          update = Some(update)
+        )
+      val signers = Vector(alice, bob, delegates(0))
+      def signed(deposit: BigInt, isValid: Boolean) =
+        Signed(spending(deposit), signers, p.wits, isValid = isValid)
+      val valid = accepted(c, p.s, signed(2 * ada, true), at.copy(evaluator = scripted(true)))
+      assertEquals(accounts(c, valid).states.keySet.toSet, Set(staking(bob)), c.name)
+      assertEquals(gov(c, valid).curProposals.size, 1, c.name)
+      assertEquals(deposited(valid), 2 * ada, c.name)
+      val failing = at.copy(evaluator = scripted(false))
+      val failed = accepted(c, p.s, signed(2 * ada, false), failing)
+      assertEquals(c.certIs(failed.es.ls.cert), c.certIs(p.s.es.ls.cert), c.name)
+      assertEquals(gov(c, failed), gov(c, p.s), c.name)
+      assertEquals(deposited(failed), BigInt(0), c.name)
+      assertEquals(fees(failed), 100 * ada, c.name)
+      assertEquals(
+        refused(c, p.s, signed(0, false), failing),
+        Vector(
+          c.f.shelleyUtxo(
+            ShelleyUtxoPredFailure.ValueNotConservedUTxO(
+              Mismatch(c.f.ada(50 * ada), c.f.ada(52 * ada))
+            )
+          )
         ),
         c.name
       )

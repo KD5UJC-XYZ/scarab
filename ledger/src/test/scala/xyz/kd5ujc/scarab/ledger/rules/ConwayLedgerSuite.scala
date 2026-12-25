@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.rules
 
 import cats.Monad
-import cats.data.{Kleisli, StateT}
+import cats.data.{Kleisli, NonEmptySet, StateT}
 import cats.mtl.Handle.{handleForApplicativeError, handleKleisli}
 import munit.FunSuite
 import scala.collection.immutable.SortedSet
@@ -1273,6 +1273,204 @@ class ConwayLedgerSuite extends FunSuite:
     refused("balance", c.bodyWith(c.hash, outputs = Some(Vector(out(bob.address(), 49 * ada))))) {
       case Fails.Utxo(ConwayUtxoPredFailure.ValueNotConservedUTxO(_)) =>
     }
+  }
+
+  /** Every value of ada alone in Conway's form. */
+  private def adaOnly(n: BigInt): era.Value[Conway] = era.MultiAssetValue.of(Value.coin(n))
+
+  // LEDGER runs CERTS and GOV on a transaction flagged valid only (`Conway/Rules/Ledger.hs:360-426`),
+  // and UTXO holds the balance to the deposits whichever the flag is (`Babbage/Rules/Utxo.hs:378`).
+  // Those are the parameters' for each DRep registered (`Conway/TxCert.hs:828-836`) and each
+  // proposal (`Conway/TxBody.hs:378-391`, cardano-ledger f649f975), not what the transaction
+  // declares, which only the rules it skips compare with them. The scripts' verdict is injected
+  // ([[ScriptCase]]).
+  test("a transaction that fails phase 2 applies no certificate and no proposal") {
+    val pp = pparams.copy(drepDeposit = 5 * ada, govActionDeposit = 7 * ada)
+    val c = ScriptCase(pp, withdrawal = None)
+    def spending(deposits: BigInt, drep: BigInt = 5 * ada, proposal: BigInt = 7 * ada) =
+      c.bodyWith(c.hash, outputs = Some(Vector(out(bob.address(), 50 * ada - c.fee - deposits))))
+        .copy(
+          certificates = Vector(TestLedger.Cert.RegisterDRep(alice.credential, drep, None)),
+          proposals = Vector(Proposal(proposal, RewardAccount(0, alice.credential), GovAction.Info))
+        )
+    val held = c.state.es.ls.utxo.deposited.value
+    c.attemptWith(succeeds = true, isValid = true, spending(12 * ada)) match
+      case Right(next) =>
+        assert(ConwayNewEpochState.dreps.get(next.nes).contains(cred[DRepRole](alice)))
+        assertEquals(proposalsOf(next.nes).actions.size, 1)
+        assertEquals(next.nes.es.ls.utxo.deposited.value, held + 12 * ada)
+      case Left(f) => fail(s"expected the valid transaction to be accepted: $f")
+    c.attemptWith(succeeds = false, isValid = false, spending(12 * ada)) match
+      case Right(next) =>
+        assertEquals(next.nes.es.ls.cert, c.state.es.ls.cert)
+        assertEquals(next.nes.es.ls.utxo.gov, c.state.es.ls.utxo.gov)
+        assertEquals(next.nes.es.ls.utxo.deposited.value, held)
+        assertEquals(feesOf(next.nes), 100 * ada)
+      case Left(f) => fail(s"expected the collateral to be taken: $f")
+    def unbalanced(b: TestLedger.Body, produced: BigInt)(using munit.Location) =
+      assertEquals(
+        c.attemptWith(succeeds = false, isValid = false, b).left.toOption,
+        Some(
+          Vector(
+            Fails.utxo(
+              ConwayUtxoPredFailure.ValueNotConservedUTxO(
+                era.Mismatch(adaOnly(50 * ada), adaOnly(produced))
+              )
+            )
+          )
+        )
+      )
+    unbalanced(spending(0), 62 * ada)
+    // one deposit declared 1 ada short, and the outputs balanced with what is declared
+    unbalanced(spending(11 * ada, drep = 4 * ada), 51 * ada)
+    unbalanced(spending(11 * ada, proposal = 6 * ada), 51 * ada)
+  }
+
+  // `validateInsufficientCollateral` (`Alonzo/Rules/Utxo.hs:343-350`) and
+  // `validateCollateralEqBalance` (`Babbage/Rules/Utxo.hs:295-300`, cardano-ledger f649f975). The
+  // scripts' verdict is injected ([[ScriptCase]]).
+  test("the collateral is the percentage of the fee rounded up, and a total of zero is a total") {
+    def leaving(percentage: Int)(balance: BigInt, total: Option[BigInt] = None) =
+      val c = ScriptCase(pparams.copy(collateralPercentage = percentage), withdrawal = None)
+      assertEquals(c.fee, BigInt(330))
+      c.attemptWith(
+        succeeds = true,
+        isValid = true,
+        c.bodyWith(
+          c.hash,
+          collateralReturn = Some(out(alice.address(), 100 * ada - balance))
+        ).copy(totalCollateral = total)
+      ).left
+        .toOption
+    def insufficient(balance: BigInt, least: BigInt) =
+      Some(
+        Vector(
+          Fails.utxo(ConwayUtxoPredFailure.InsufficientCollateral(DeltaCoin(balance), Coin(least)))
+        )
+      )
+    // 151% of the fee of 330 is 498.3
+    assertEquals(leaving(151)(499), None)
+    assertEquals(leaving(151)(498), insufficient(498, 499))
+    // 150% is 495 and no more
+    assertEquals(leaving(150)(495), None)
+    assertEquals(leaving(150)(494), insufficient(494, 495))
+    assertEquals(leaving(151)(499, Some(499)), None)
+    // where nothing is asked and all of it is returned, zero is the total
+    assertEquals(leaving(0)(0, Some(0)), None)
+    assertEquals(
+      leaving(151)(499, Some(0)),
+      Some(
+        Vector(
+          Fails.utxo(ConwayUtxoPredFailure.IncorrectTotalCollateralField(DeltaCoin(499), Coin(0)))
+        )
+      )
+    )
+  }
+
+  // `alonzoMinFeeTx` adds the price of the redeemers' units to the fee for the size
+  // (`Alonzo/Tx.hs:445-464`, cardano-ledger f649f975). The scripts' verdict is injected
+  // ([[ScriptCase]]).
+  test("a fee that leaves out any of the execution units' price is too small") {
+    val c = ScriptCase(pparams, withdrawal = None)
+    def paying(fee: BigInt) =
+      c.attemptWith(
+        succeeds = true,
+        isValid = true,
+        c.bodyWith(c.hash, outputs = Some(Vector(out(bob.address(), 50 * ada - fee))))
+          .copy(fee = fee)
+      ).left
+        .toOption
+    def tooSmall(fee: BigInt) =
+      Some(
+        Vector(
+          Fails.utxo(ConwayUtxoPredFailure.FeeTooSmallUTxO(era.Mismatch(Coin(fee), Coin(330))))
+        )
+      )
+    assertEquals(paying(330), None)
+    assertEquals(paying(329), tooSmall(329))
+    // the fee for the size alone
+    assertEquals(paying(200), tooSmall(200))
+  }
+
+  // `sizeTxF` is the length of the body, the witnesses and the auxiliary data in a list of three,
+  // without the validity flag (`Alonzo/Tx.hs:324-331, 432-443`); the fee is counted from it
+  // (`Alonzo/Tx.hs:453-456`) and the largest size is allowed (`Shelley/Rules/Utxo.hs:568-577`,
+  // cardano-ledger f649f975)
+  test("the size leaves out the validity flag: the fee is exact in it, the largest is allowed") {
+    val linear = pparams.copy(minFeeA = 44, minFeeB = 155381)
+    def paying(fee: BigInt) = pay("size", alice, 10000 * ada, fee)
+    def sizeOf(t: ConwayTestKit.Built) = 1 + t.parts.body.size + t.parts.witnesses.size + 1
+    // a fee of five bytes whatever it is
+    val size = sizeOf(paying(170000))
+    val fee = BigInt(155381) + 44 * size
+    assertEquals(sizeOf(paying(fee)), size)
+    def judged(maxTxSize: Int, fee: BigInt) =
+      run(base(fundedBy(alice), pp = linear.copy(maxTxSize = maxTxSize)), paying(fee)).left.toOption
+    assertEquals(judged(size, fee), None)
+    assertEquals(
+      judged(size, fee - 1),
+      Some(
+        Vector(
+          Fails.utxo(ConwayUtxoPredFailure.FeeTooSmallUTxO(era.Mismatch(Coin(fee - 1), Coin(fee))))
+        )
+      )
+    )
+    assertEquals(
+      judged(size - 1, fee),
+      Some(
+        Vector(
+          Fails.utxo(
+            ConwayUtxoPredFailure.MaxTxSizeUTxO(era.Mismatch(BigInt(size), BigInt(size - 1)))
+          )
+        )
+      )
+    )
+  }
+
+  // `babbageMissingScripts`: the witnesses are to be the scripts needed that no reference input
+  // carries, and one more is extraneous (`Babbage/Rules/Utxow.hs:200-208`, cardano-ledger f649f975)
+  test("a witness of a script that a reference input carries is extraneous") {
+    val script = ConwayTestKit.native(node.NativeScript.Sig(alice.hash))
+    val address = node.Address
+      .decode(Bytes(0x70.toByte +: script.hash.value))
+      .fold(e => fail(e.toString), identity)
+    val lockedIn = txIn(3)
+    val referenceIn = txIn(4)
+    val s = base(
+      Vector(
+        lockedIn -> out(address, 50 * ada),
+        referenceIn -> out(bob.address(), 5 * ada).copy(scriptRef = Some(script))
+      )
+    )
+    def spending(references: Vector[node.TxIn], scripts: Vector[Script]) =
+      run(
+        s,
+        tx(
+          body(
+            "reference",
+            Vector(lockedIn),
+            Vector(out(bob.address(), 50 * ada - 200)),
+            200,
+            referenceInputs = references
+          ),
+          Vector(alice),
+          TestLedger.Witnesses(scripts = scripts)
+        )
+      ).left.toOption
+    assertEquals(spending(Vector(referenceIn), Vector.empty), None)
+    assertEquals(spending(Vector.empty, Vector(script)), None)
+    assertEquals(
+      spending(Vector(referenceIn), Vector(script)),
+      Some(
+        Vector(
+          Fails.utxow(
+            ConwayUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(
+              NonEmptySet.one(script.hash)(using cats.Order.fromOrdering)
+            )
+          )
+        )
+      )
+    )
   }
 
   test("collateral inputs exist and are not too many, whether or not there are redeemers") {
