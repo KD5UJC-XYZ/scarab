@@ -22,7 +22,9 @@ object PlutusReleases:
     *     2026-12-01T19:19:30Z, cardano-ledger fa5547e6 asking for `plutus-ledger-api >=1.73`) links
     *     plutus 1.73.0.0, CHaP's revision `88917934`. Its first cut (cardano-node 2570ee81) linked
     *     1.72.0.0 and the builds up to rc-2026w48 1.71.0.0; the build value follows the release it
-    *     is pinned at (#1573).
+    *     is pinned at (#1573);
+    *   - 12.0: cardano-node 12.0.0 (d9ee5c7a, CHaP index-state 2026-12-24T02:39:48Z) links plutus
+    *     1.73.0.0, the same `88917934` (#1979).
     */
   def of(build: ReferenceBuild): PlutusRelease = build match
     case ReferenceBuild.Release11_1                        => PlutusRelease.Plutus1_71
