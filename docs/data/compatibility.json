@@ -1732,6 +1732,7 @@
           "ShelleyAvvmStashSuite",
           "StakePoolStateMetadataSuite",
           "StateRelaysAccountsSuite",
+          "MainnetPoolNetworkSnapshotSuite",
           "SnapshotFallbackSuite"
         ],
         "issues": [
