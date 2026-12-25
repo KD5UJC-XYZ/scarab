@@ -7,8 +7,18 @@ from __future__ import annotations
 from collections.abc import Iterator
 from itertools import chain
 from pathlib import Path
+import re
 
 DIRECTORIES = ('*', 'tools/*')
+
+
+SOURCE = re.compile(r'(?:tools/)?[^/]+/src/([^/]+)/')
+
+
+def configuration(path: str) -> str | None:
+    """`main`, `test` or another directory of a module's `src` that holds the file of this path in the repository."""
+    match = SOURCE.match(path)
+    return match.group(1) if match else None
 
 
 def glob(root: Path, below: str) -> Iterator[Path]:

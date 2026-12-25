@@ -47,6 +47,7 @@ import check_conformance_sources
 import check_local_paths
 import check_secret_scan
 import check_test_coverage
+import scala_modules
 
 SCHEMA = "scarab-reviewer-evidence-packet-v1"
 GENERATOR = Path(__file__).resolve()
@@ -460,7 +461,7 @@ def optional_data(root: Path, records: list[dict]) -> list[dict]:
     """`SCARAB_*` variables read by test sources: each selects data that the packet does not embed."""
     readers = {}
     for record in records:
-        if "/src/test/" in record["path"] and record["path"].endswith((".scala", ".java")):
+        if scala_modules.configuration(record["path"]) == "test" and record["path"].endswith((".scala", ".java")):
             for match in SCARAB_ENV.finditer((root / record["path"]).read_bytes()):
                 readers.setdefault(match[1].decode(), set()).add(record["path"])
     return [dict(variable=name, readBy=sorted(files)) for name, files in sorted(readers.items())]

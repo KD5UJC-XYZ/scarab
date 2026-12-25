@@ -23,7 +23,7 @@ heading, its text struck through (`~~…~~`), with a link to what replaced it. A
 
 - **the rule**, precisely enough that a reviewer can say yes or no;
 - **scope**, one or more of:
-  - *main*: `src/main` of every module except those under `tools/` and `warts` (the design rules' own warts, which run
+  - *main*: `src/main` of every module except `tools`, those under `tools/`, and `warts` (the design rules' own warts, which run
     in the compiler), including the commands the node ships in package `xyz.kd5ujc.scarab.node.tools`;
   - *tools*: `src/main` of the sbt module `tools` and of the modules under `tools/`, the programs run by hand
     ([TOOL-1](#tool-1));
@@ -623,8 +623,8 @@ A program run by hand (a benchmark, a probe, the writer of a fixture or golden) 
 module by default (`tools/runMain <class>`), in the package of the code it exercises, never in a test tree. One that
 needs a library the `tools` module does not depend on lives in a module of its own under `tools/`, as
 `tools/scalus-ledger-eval` does. `tools` may use every module's test kits. Data the suites read stays in the test
-tree, and `tools` holds the entry point and what only it uses. A command the node ships (package `xyz.kd5ujc.scarab.node.tools`) is not
-a program run by hand.
+tree. The `src/main` of `tools` and of such a module holds the entry points and the code they share with their own
+suites. A command the node ships (package `xyz.kd5ujc.scarab.node.tools`) is not a program run by hand.
 
 - **Scope:** main, tools, tests.
 - **Exceptions:** none.

@@ -482,7 +482,7 @@ class CommittedSkipsTests(unittest.TestCase):
     """The committed allowlist: every entry names a test of its module's sources, and the variables it waits on."""
     allowed = shards.load_skips(ROOT)
     build = (ROOT / "build.sbt").read_text()
-    tests = {path: path.read_text(encoding="utf-8") 
+    tests = {path: path.read_text(encoding="utf-8")
              for path in scala_modules.glob(ROOT, "src/test/scala/**/*.scala")}
 
     def sources(self, module):

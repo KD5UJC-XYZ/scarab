@@ -29,5 +29,13 @@ class ScalaModules(unittest.TestCase):
         self.assertEqual(sorted(modules - set(read)), [])
 
 
+class ConfigurationTests(unittest.TestCase):
+    def test_a_source_of_either_depth_is_named_and_another_path_is_not(self):
+        self.assertEqual([scala_modules.configuration(path) for path in
+                          ("node/src/test/scala/A.scala", "tools/x/src/test/scala/B.scala", "tools/src/main/scala/C.scala",
+                           "docs/example/src/test/scala/D.scala", "scripts/tests/e.py")],
+                         ["test", "test", "main", None, None])
+
+
 if __name__ == '__main__':
     unittest.main()
