@@ -915,6 +915,7 @@ object HotKeys:
       Some(Fatal.Defect(cause))
     case ForgeError.VrfProof(Draft03Prover.Failure.HashToCurveEncoding) =>
       Some(Fatal.Internal(error))
+    case ForgeError.EndorserBlockUnadmitted => Some(Fatal.Internal(error))
     case ForgeError.KesKey(_, Sum6KesSigning.Failure.Sha512Unavailable(cause)) =>
       Some(Fatal.Defect(cause))
     case ForgeError.KeyFilesDefect(cause) => Some(Fatal.Defect(cause))

@@ -22,6 +22,17 @@ object Peers:
         Raise[IO, NetworkError]
     ): IO[Unit] = IO.uncancelable(_ => send(message) *> admitted.complete(()).void)
 
+    /** A scripted channel has no ingress batches to observe: its observed receive is its receive.
+      */
+    def recvObserved[A](
+        limit: Progress.MessageLimit,
+        observer: Progress.Observer[IO],
+        acquire: IO[Progress.ReceiveScope[IO]],
+        deadline: ProtocolDeadline,
+        state: String
+    )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
+      recv(limit.bytes)(decoder)
+
   /** Instrument an operation while keeping the wrapped mux's queue, admission and drain behavior.
     */
   class ForwardingChannel(underlying: MuxChannel[IO]) extends MuxChannel[IO]:
@@ -37,6 +48,14 @@ object Peers:
         Raise[IO, NetworkError]
     ): IO[A] =
       underlying.recv(maxBytes)(decoder)
+    def recvObserved[A](
+        limit: Progress.MessageLimit,
+        observer: Progress.Observer[IO],
+        acquire: IO[Progress.ReceiveScope[IO]],
+        deadline: ProtocolDeadline,
+        state: String
+    )(decoder: IncrementalDecoder[A])(using Handle[IO, NetworkError]): IO[A] =
+      underlying.recvObserved(limit, observer, acquire, deadline, state)(decoder)
 
   /** Run a program whose network failures are raised through `Raise`, and observe the first one. */
   def typed[A](body: Handle[IO, NetworkError] ?=> IO[A]): IO[Either[NetworkError, A]] =

@@ -1,0 +1,462 @@
+{
+ "entries": {
+  "class network.Progress.ChunkObservation": {
+   "class": "Mirror",
+   "digest": "8936e9b1dcbc6445",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      42,
+      50
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "ChunkObservation"
+    }
+   ]
+  },
+  "class network.Progress.InvalidChunkBound": {
+   "class": "Mirror",
+   "digest": "468e906eadff2950",
+   "note": "the refusal of a chunk bound that is zero or at least maxChunkBound; ChunkBound.from returns it where progressDriverWithLimits throws it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      96,
+      97
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "InvalidProgressChunkBound"
+    }
+   ]
+  },
+  "class network.Progress.MessageReceipt": {
+   "class": "Mirror",
+   "digest": "066179b6f50fc480",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      52,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "MessageReceipt"
+    }
+   ]
+  },
+  "class network.Progress.Observer": {
+   "class": "Gap",
+   "digest": "f4d1b19997758436",
+   "note": "the observer's cell, its state and the receive in progress (currentReceive), with the chunk bound, made once per run of a mini-protocol by its caller and passed to each MuxChannel.recvObserved, where progressDriverWithLimits makes them when it builds the run's driver",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      184,
+      188
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "observerVar"
+    }
+   ]
+  },
+  "class network.Progress.Observer.Cell": {
+   "class": "Gap",
+   "digest": "6c37991b3e2566e7",
+   "note": "ObserverState's three fields as two: the input known (ObserverState) and currentReceive beside it, written together",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      107,
+      119
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "ObserverState"
+    }
+   ]
+  },
+  "class network.Progress.ObserverState": {
+   "class": "Gap",
+   "digest": "b14fe2b11c9fbd68",
+   "note": "receivedBytes and lastChunk; currentReceive is kept beside them in the observer's cell (Observer.Cell), so the pure steps of the state name no scope",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      102,
+      119
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "ObserverState"
+    }
+   ]
+  },
+  "class network.Progress.ReceiveScope": {
+   "class": "Mirror",
+   "digest": "acad8b9b77a5505a",
+   "note": "failed takes a ReceiveFailure, the closed type of the reference's SomeException as Scarab's receive can fail (a raised NetworkError, any thrown Throwable, a cancellation): a translation of the exception type, every failure reaching the callback as there",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      61,
+      81
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "ReceiveScope"
+    }
+   ]
+  },
+  "def network.Progress.ChunkBound.admit": {
+   "class": "Mirror",
+   "digest": "734bb9456a483620",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      260,
+      263
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "ProgressInputLimit"
+    }
+   ]
+  },
+  "def network.Progress.ChunkBound.from": {
+   "class": "Mirror",
+   "digest": "82d6214f44920662",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      184,
+      187
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "InvalidProgressChunkBound"
+    }
+   ]
+  },
+  "def network.Progress.Observer#commit": {
+   "class": "Mirror",
+   "digest": "2995987c5b2c6d0d",
+   "note": "the write that ends a completed receive: the trailing input kept and currentReceive cleared together; the state is computed by ObserverState#complete",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      280,
+      310
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvComplete"
+    }
+   ]
+  },
+  "def network.Progress.Observer#fail": {
+   "class": "Mirror",
+   "digest": "035876a6439cff8f",
+   "note": "the transaction of recvFailed: the state emptied and the registered scope taken together; the caller tells it the failure",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      320,
+      328
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvFailed"
+    }
+   ]
+  },
+  "def network.Progress.Observer#register": {
+   "class": "Mirror",
+   "digest": "c95914feddc6440c",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      245,
+      249
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvStarting"
+    }
+   ]
+  },
+  "def network.Progress.Observer.apply": {
+   "class": "Mirror",
+   "digest": "3925ccc49a65be32",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      188,
+      188
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "observerVar"
+    }
+   ]
+  },
+  "def network.Progress.ObserverState#chunk": {
+   "class": "Mirror",
+   "digest": "7cb7ce3b49ea685f",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      264,
+      270
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "receivedBytes"
+    }
+   ]
+  },
+  "def network.Progress.ObserverState#complete": {
+   "class": "Mirror",
+   "digest": "75d9f6b46a1f5e44",
+   "note": "trailing is a Long where the reference's is a Word: a negative one, which Word cannot hold and no channel produces, is refused as InvalidProgressTrailing, so the function's domain is the reference's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      284,
+      310
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "InvalidProgressTrailing"
+    }
+   ]
+  },
+  "def network.Progress.observed": {
+   "class": "Gap",
+   "digest": "65a3ca64b2b5aa42",
+   "note": "one receive under the scope its acquisition gives, the failure handler installed on the caller's Handle around the acquisition, the registration and the receive, which is built only after the registration; a failure ends the receive in one step and is told once to the scope still registered, then surfaces unchanged; nothing is masked, so a failure or cancellation before the registration, or after a completion ended the receive, reaches no scope, as in the reference. The receive is a function of the scope, not driver steps, and the observations are its steps, not a tracer of DriverObservation",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      299,
+      316
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvMessageObserved"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      236,
+      249
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvStarting"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      315,
+      330
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvFailed"
+    }
+   ]
+  },
+  "enum network.Progress.ReceiveFailure": {
+   "class": "Mirror",
+   "digest": "bf500c167e73131f",
+   "note": "the SomeException receiveFailed takes, as a closed type: a raised NetworkError, any thrown Throwable, or a cancellation, which together cover every way the receive can fail",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      79,
+      80
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "receiveFailed"
+    }
+   ]
+  },
+  "enum network.Progress.Trailing": {
+   "class": "Mirror",
+   "digest": "b9af381b6ee244b5",
+   "note": "receiveComplete's Bool, whether trailing input is left for the next reply, as a two-case enum (TYP-4)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      76,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "receiveComplete"
+    }
+   ]
+  },
+  "type network.Progress.ChunkBound": {
+   "class": "Mirror",
+   "digest": "de4c0dc8b27ac0f0",
+   "note": "the chunk-limit parameter, positive and below maxChunkBound by construction",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      165,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "SizeInBytes"
+    }
+   ]
+  },
+  "type network.Progress.MessageLimit": {
+   "class": "Gap",
+   "digest": "386394ec6c84810c",
+   "note": "a Word there; here an Int, never negative, at most the largest receive buffer",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      353,
+      378
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "sizeLimitForState"
+    }
+   ]
+  },
+  "val network.Progress.ChunkBound.Max": {
+   "class": "Mirror",
+   "digest": "81de7e2f7f8191ed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      343,
+      346
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "maxChunkBound"
+    }
+   ]
+  },
+  "val network.Progress.ObserverState.empty": {
+   "class": "Mirror",
+   "digest": "812894d82bdb6695",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      188,
+      188
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "ObserverState 0 Nothing Nothing"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      319,
+      327
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvFailed"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def network.Progress.MessageLimit.of"
+   ],
+   "reason": "a limit from a word, which is never negative"
+  },
+  {
+   "definitions": [
+    "def network.Progress.ChunkBound.bytes",
+    "def network.Progress.Observer#get",
+    "def network.Progress.Observer#update",
+    "val network.Progress.Observer#bound"
+   ],
+   "reason": "accessors of an opaque type and of the observer's cell and chunk bound, which the reference reads and writes as its TVar and closes over as chunkLimit"
+  },
+  {
+   "definitions": [
+    "object network.Progress",
+    "object network.Progress.ChunkBound",
+    "object network.Progress.Observer",
+    "object network.Progress.ObserverState"
+   ],
+   "reason": "namespaces of the progress observations, and companions holding their types' constructors and constants"
+  },
+  {
+   "definitions": [
+    "class network.Progress.InvalidMessageLimit",
+    "def network.Progress.MessageLimit.bytes",
+    "def network.Progress.MessageLimit.from",
+    "object network.Progress.MessageLimit"
+   ],
+   "reason": "the opaque size limit's companion, accessor, and its construction with the refusal of a negative number, which the reference's Word cannot be"
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/Progress.scala"
+}

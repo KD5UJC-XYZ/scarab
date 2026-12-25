@@ -1,0 +1,296 @@
+{
+ "entries": {
+  "class network.KeepAliveRtt": {
+   "class": "Mirror",
+   "digest": "8c51901c519d268f",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Types.hs",
+     "lines": [
+      19,
+      29
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "KeepAliveRtt"
+    }
+   ]
+  },
+  "class network.KeepAliveRtt.Measurements": {
+   "class": "Gap",
+   "digest": "38a26f532359ace0",
+   "note": "one cell of the connection holding its GSV and its raw round-trip state, so that one update publishes both as the reference's one transaction does; the reference keeps the GSV in the registry's map by peer and the raw state in its own TVar",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Types.hs",
+     "lines": [
+      42,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "KeepAliveClientContext"
+    }
+   ]
+  },
+  "class network.KeepAliveRtt.Reader": {
+   "class": "Mirror",
+   "digest": "cf342bb4c22fa6f5",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Types.hs",
+     "lines": [
+      35,
+      40
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "KeepAliveRttReader"
+    }
+   ]
+  },
+  "class network.KeepAliveRtt.Registration": {
+   "class": "Gap",
+   "digest": "caa0059e744e4447",
+   "note": "the producer side of one connection's KeepAlive registration, made by the warm connection, with no registry keyed by ConnectionId",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Types.hs",
+     "lines": [
+      42,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "KeepAliveClientContext"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      96,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "bracketKeepAliveClientWithRtt"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Reader#follow": {
+   "class": "Gap",
+   "digest": "3abe0f23f6f46328",
+   "note": "each change of the cell is told, so that the fetch holds the sample with its facts; the reference reads the cell in the transaction that needs it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1525,
+      1531
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "originalRtt"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Reader#read": {
+   "class": "Mirror",
+   "digest": "d144cead51b37814",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      44,
+      53
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "readKeepAliveRtt"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Registration#gsv": {
+   "class": "Gap",
+   "digest": "63e5523cd9208be4",
+   "note": "the connection's own GSV, which the fetch reads from the warm connection, where the reference's is the registry's entry for the peer",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      110,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "keepAliveGsvContext"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Registration#reader": {
+   "class": "Gap",
+   "digest": "7c738405d58a265d",
+   "note": "the reader is handed to the connection's consumers by the warm connection, not looked up in a registry by ConnectionId; a registry's Nothing for an unregistered peer has no counterpart",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      34,
+      42
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "lookupKeepAliveRtt"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Registration#retire": {
+   "class": "Gap",
+   "digest": "9248783b606343e7",
+   "note": "retires the cell; with no registry, there is no entry to remove and no fetch client to cancel",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      147,
+      151
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "RttRetired"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Registration#sampled": {
+   "class": "Mirror",
+   "digest": "eb5378873badc654",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive.hs",
+     "lines": [
+      145,
+      147
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "publish"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.Registration.resource": {
+   "class": "Gap",
+   "digest": "49af556c355715c2",
+   "note": "a fresh cell with the default GSV and no sample, retired when released; no registry, so no wait for the previous client of the peer and no fetch client to cancel",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      117,
+      151
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "bracketRegistration"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.State#publish": {
+   "class": "Mirror",
+   "digest": "17de27db02ac89fd",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive.hs",
+     "lines": [
+      82,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "publishKeepAliveRtt"
+    }
+   ]
+  },
+  "def network.KeepAliveRtt.State#sample": {
+   "class": "Mirror",
+   "digest": "789451f6ee2066dd",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      44,
+      53
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "readKeepAliveRtt"
+    }
+   ]
+  },
+  "enum network.KeepAliveRtt.State": {
+   "class": "Mirror",
+   "digest": "2642a5c72481b406",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Types.hs",
+     "lines": [
+      31,
+      33
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "KeepAliveRttState"
+    }
+   ]
+  },
+  "val network.KeepAliveRtt.Measurements.initial": {
+   "class": "Gap",
+   "digest": "5922bfff2edb377f",
+   "note": "the default GSV and an active cell with no sample, as the registration inserts, in the connection's one cell",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      138,
+      141
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "defaultGSV"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object network.KeepAliveRtt",
+    "object network.KeepAliveRtt.Measurements",
+    "object network.KeepAliveRtt.Registration"
+   ],
+   "reason": "namespaces of the KeepAlive raw round trip, and companions holding their constructors"
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/KeepAliveRtt.scala"
+}

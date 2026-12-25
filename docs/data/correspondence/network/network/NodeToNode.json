@@ -35,6 +35,27 @@
   "val network.WarmConnection#stopEstablished": null,
   "val network.WarmConnection#version": null
  },
+ "entries": {
+  "val network.WarmConnection#keepAliveRtt": {
+   "class": "Gap",
+   "digest": "c7580efb8e8f22cb",
+   "note": "the connection's raw round-trip reader, which its consumers read where the reference's look it up by ConnectionId",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive/Registry.hs",
+     "lines": [
+      34,
+      42
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "lookupKeepAliveRtt"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

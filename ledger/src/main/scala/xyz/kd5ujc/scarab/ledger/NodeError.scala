@@ -161,6 +161,13 @@ enum PeerError extends NodeError:
     */
   case LeiosAnnouncementUndecided(point: ChainSync.Point, cause: HeaderError)
 
+  /** The node's Leios fetch takes no announcement in any more, as the node stops, so this peer's at
+    * `point` was not accepted: the connection ends, as `WorkClosed` ends the reference's client
+    * (`submitWork`, ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/OwnedWork.hs:71-91`), and
+    * the peer is not charged.
+    */
+  case LeiosAnnouncementUnadmitted(point: ChainSync.Point)
+
   /** The node's vote state reached no answer on a vote of this peer's, for the announcing block
     * `rbHash`: the native BLS library failed, the certificate could not be assembled, or the
     * committee of the selection's tip could not be read. A defect of the node's own, never a
@@ -223,6 +230,8 @@ enum PeerError extends NodeError:
     case LeiosTwoCertificationClaims(slot, pool, first, second) =>
       s"the peer claimed ${first.bytes.hex} and ${second.bytes.hex} certified for the election of pool ${pool.hex} at slot ${slot.toBigInt}"
     case LeiosNotify(fault) => s"LeiosNotify: ${fault.message}"
+    case LeiosAnnouncementUnadmitted(p) =>
+      s"the announcement at ${Points.show(p)} was not taken in: the node's Leios fetch is stopping"
     case LeiosAnnouncementUndecided(p, cause) =>
       s"the announcement ${Points.show(p)} has no verdict: ${cause.message}"
     case LeiosVoteUndecided(rbHash, cause) =>
@@ -942,6 +951,13 @@ enum ForgeError extends NodeError:
   /** A certification the forger decided on cannot be carried out ([[ForgeCertifyProblem]]). */
   case Certify(cause: ForgeCertifyProblem)
 
+  /** The node's queue of forged endorser blocks failed, so the one forged with this block was not
+    * taken in and the block goes no further: the reference's forging thread dies of `WorkClosed`
+    * (`onForgedLeiosEb`, ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Kernel.hs:612-636`),
+    * which stops the node. The failure of the queue's worker, told as it happened, is the cause.
+    */
+  case EndorserBlockUnadmitted
+
   /** The header of the block just forged has no verdict, so the block is not sent
     * ([[ForgeHeaderProblem]]).
     */
@@ -952,6 +968,8 @@ enum ForgeError extends NodeError:
     case KesFileFailure(f, op, cause) =>
       s"KES key file $f during ${op.toString}: ${cause.message}"
     case KesKey(f, e) => s"key file $f: ${e.message}"
+    case EndorserBlockUnadmitted =>
+      "the forged endorser block was not taken in: the node's queue of them failed"
     case KeyFilesDefect(e) =>
       s"reading the key files failed: a defect (${e.getClass.getName})"
     case KesKeyNotCertified(_, _) =>

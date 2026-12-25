@@ -906,6 +906,90 @@ object LogSamples:
       )
     )
 
+  /** One of each line the Leios build's LeiosFetch clients write, of the values the reference's
+    * tests of them take where they have any (ouroboros-consensus ee9649b0
+    * `tracing/test/Test/Consensus/Tracing/LeiosFetch.hs`), a body whose transactions the cache did
+    * not look up, one of an unknown age, and each case the policy tells of.
+    */
+  val leiosFetch: List[
+    xyz.kd5ujc.scarab.consensus.leios.fetch.FetchEvent[
+      xyz.kd5ujc.scarab.node.LeiosPeerLifetimeId[xyz.kd5ujc.scarab.node.LeiosPeer]
+    ]
+  ] =
+    import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, InsertBodySummary, LeiosJobId}
+    import xyz.kd5ujc.scarab.consensus.leios.fetch.*
+    import xyz.kd5ujc.scarab.node.{LeiosPeer, LeiosPeerLifetimeId}
+    import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+    val point = xyz.kd5ujc.scarab.protocol.EbPoint(
+      Word64.fromUnsigned(2425L),
+      xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(Bytes(Vector.fill(32)(0x25.toByte)))
+    )
+    val peer = LeiosPeerLifetimeId(LeiosPeer(3L, Some(diffusionConnection)), 0L)
+    val inMemory = LeiosPeerLifetimeId(LeiosPeer(4L, None), 1L)
+    def bytes(n: Long) = BytesSize.wrap(n)
+    def word(n: Long) = Word64.fromUnsigned(n)
+    val job = RequestSummary(Ordinal(word(7)), Work.Job(point, LeiosJobId(2)), bytes(20000))
+    val body = RequestSummary(Ordinal(word(8)), Work.Body(point), bytes(149))
+    val before = MonotonicTime.of(1500.millis)
+    val now = MonotonicTime.of(12345678901L.nanos)
+    val charged = PeerPenalty.Clear.charge(before)
+    List(
+      FetchEvent.BlockArrived(
+        peer,
+        point,
+        ArrivalBytes(bytes(1), bytes(2), bytes(3), bytes(4))
+      ),
+      FetchEvent.BlockArrived(inMemory, point, ArrivalBytes.good(bytes(149))),
+      FetchEvent
+        .TxSources(point, BlockTxSources(1, 2, 3), Some(InsertBodySummary(6, 4, 2, 1048576))),
+      FetchEvent.TxSources(point, BlockTxSources(0, 0, 6), None),
+      FetchEvent.TxsArrived(
+        peer,
+        point,
+        ArrivalBytes(bytes(5), bytes(6), bytes(7), bytes(8))
+      ),
+      FetchEvent.BlockAcquired(point, Some(1234567890L.nanos)),
+      FetchEvent.BlockAcquired(point, None),
+      FetchEvent.BlockTxsAcquired(point, Some(2.seconds)),
+      FetchEvent.ClosureCompleted(
+        point,
+        ClosureSummary(
+          word(100),
+          word(40),
+          word(60),
+          2,
+          Some(word(60)),
+          ClosureCompletion.Fetched
+        )
+      ),
+      FetchEvent.ClosureCompleted(
+        point,
+        ClosureSummary(word(100), word(100), word(0), 0, None, ClosureCompletion.Forged)
+      ),
+      FetchEvent
+        .Policy(
+          peer,
+          Invocation.first,
+          FetchRoutine.HedgeOpened(body, HedgeCause.OwnHeadExpiry)
+        ),
+      FetchEvent.Policy(
+        peer,
+        Invocation.first.next,
+        FetchRoutine.HedgeOpened(job, HedgeCause.BlockedFollower)
+      ),
+      FetchEvent.Policy(
+        peer,
+        Invocation.first.next,
+        FetchRoutine.PenaltyCharged(
+          job,
+          now,
+          charged.snapshot,
+          charged.effectiveScore(now),
+          charged.charge(now).snapshot
+        )
+      )
+    )
+
   /** The voting thread's lines: a vote of a throwaway key made here, and every reason not to vote
     * (`NotVotedReason`, ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Leios/Voting.hs:168-198`), the ledger's verdict of each kind.

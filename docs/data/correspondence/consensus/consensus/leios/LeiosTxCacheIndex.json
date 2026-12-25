@@ -57,6 +57,27 @@
     }
    ]
   },
+  "def consensus.leios.LeiosTxCacheIndex#classifyTxs": {
+   "class": "Mirror",
+   "digest": "42c83394c2363757",
+   "evidence": [
+    "LeiosTxCacheIndexSuite",
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/Reference.hs",
+     "lines": [
+      69,
+      77
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "classifyTxs"
+    }
+   ]
+  },
   "def consensus.leios.LeiosTxCacheIndex#evictOlderThan": {
    "class": "Mirror",
    "digest": "fa160dfe3e82289c",
@@ -313,6 +334,27 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "maxLeiosPointCount"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosTxCacheIndex.ReportedCapacity": {
+   "class": "Mirror",
+   "digest": "d5c1a0d14a00fe12",
+   "evidence": [
+    "LogGoldenSuite"
+   ],
+   "note": "two to its power, the capacity newPureLeiosTxCache reports",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      72,
+      83
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "defaultLeiosTxCacheShift"
     }
    ]
   }

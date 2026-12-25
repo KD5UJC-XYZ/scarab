@@ -1,21 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Async, Deferred, Ref}
+import cats.Applicative
+import cats.effect.{Async, Clock, Deferred, Ref}
 import cats.effect.std.Queue
-import cats.mtl.Raise
+import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetch, LeiosWireError, ProtocolError, TxBitmaps}
 
+/** The operations attached to one request (`LeiosFetchJobActions`,
+  * `MiniProtocol/LeiosFetch/Client.hs:49-56` of ouroboros-consensus ee9649b0). Each raises through
+  * the capability of the fiber that runs it: the client's sender for `beforeDispatch`, its receiver
+  * for the others.
+  */
+trait LeiosFetchJobActions[F[_]]:
+  /** Asked once the request has its place in the pipeline, just before it is sent: a request that
+    * is no longer wanted is skipped, and takes no place.
+    */
+  def beforeDispatch(using Raise[F, NetworkError]): F[Boolean]
+
+  /** Run once the reply is the next to arrive, before anything of it is read. */
+  def beforeReceive(using Raise[F, NetworkError]): F[Unit]
+
+  /** Around the handling of the reply once it is read, also of one ignored while the client drains.
+    */
+  def withReplyHandler(handling: F[Unit])(using Raise[F, NetworkError]): F[Unit]
+
+object LeiosFetchJobActions:
+  /** A request always sent, with nothing around its reply. */
+  def none[F[_]: Applicative]: LeiosFetchJobActions[F] = new LeiosFetchJobActions[F]:
+    def beforeDispatch(using Raise[F, NetworkError]): F[Boolean] = true.pure[F]
+    def beforeReceive(using Raise[F, NetworkError]): F[Unit] = Applicative[F].unit
+    def withReplyHandler(handling: F[Unit])(using Raise[F, NetworkError]): F[Unit] = handling
+
 /** A request of the LeiosFetch client with what to do with its answer (`SomeLeiosFetchJob`,
-  * `LeiosDemoOnlyTestFetch.hs` 494-499 of ouroboros-consensus 2416493b): the message the client
-  * sends from Idle and the continuation the answer is handed to. The client is told nothing else
-  * about it; what the request was for is the continuation's. The continuation raises through the
-  * capability of the client's receiver, which runs it, so an answer it refuses ends the connection
-  * as the reference's thread death does.
+  * `MiniProtocol/LeiosFetch/Client.hs:58-65` of ouroboros-consensus ee9649b0): the operations
+  * attached to it, the message the client sends from Idle and the continuation the answer is handed
+  * to. The client is told nothing else about it; what the request was for is the continuation's.
+  * The continuation raises through the capability of the client's receiver, which runs it, so an
+  * answer it refuses ends the connection as the reference's thread death does.
   */
 enum LeiosFetchJob[F[_]]:
   /** `MsgLeiosBlockRequest`, answered by `MsgLeiosBlock`, the endorser block's bytes as the codec
@@ -23,6 +50,7 @@ enum LeiosFetchJob[F[_]]:
     */
   case Block(
       point: EbPoint,
+      actions: LeiosFetchJobActions[F],
       onReply: Bytes => Raise[F, NetworkError] ?=> F[Unit]
   )
 
@@ -30,8 +58,22 @@ enum LeiosFetchJob[F[_]]:
   case BlockTxs(
       point: EbPoint,
       bitmaps: TxBitmaps,
+      actions: LeiosFetchJobActions[F],
       onReply: Vector[Bytes] => Raise[F, NetworkError] ?=> F[Unit]
   )
+
+/** What a run of the client tells of its replies' arrival and its requests' departure, as the
+  * reference's progress driver tells `runLeiosFetchClient` (`Network/NodeToNode/LeiosFetch.hs`
+  * 136-212 of ouroboros-consensus ee9649b0).
+  */
+trait LeiosFetchObserver[F[_]]:
+  /** The scope of the reply about to be read ([[MuxChannel.recvObserved]]). */
+  def receiving(using Raise[F, NetworkError]): F[Progress.ReceiveScope[F]]
+
+  /** The send of the oldest request not yet told of returned at `at`. Its reply may have arrived,
+    * and been handled, before.
+    */
+  def sent(at: FiniteDuration): F[Unit]
 
 /** The pipelined LeiosFetch client (`leiosFetchClientPeerPipelined`,
   * `MiniProtocol/LeiosFetch/Client.hs:81-187` of ouroboros-consensus ee9649b0), run as the
@@ -52,12 +94,15 @@ enum LeiosFetchJob[F[_]]:
   * The client waits on `next` alone, and cancels it only where the connection ends: the receiver
   * failed, beside it, or the whole client is cancelled. So no job or result `next` has taken is
   * lost while the client runs. With no answer outstanding nothing here sees the bearer close: the
-  * connection's owner cancels the client then, as it does every hot protocol's. Not here yet are
-  * the hooks of a job (`LeiosFetchJobActions`, `:52-56`): a job is not asked again before it is
-  * sent, as no job can be withdrawn (#1809).
+  * connection's owner cancels the client then, as it does every hot protocol's. A job is asked once
+  * more, with its place in the pipeline free, whether it is still to be sent
+  * ([[LeiosFetchJobActions.beforeDispatch]]).
   *
   * The answers are received by a receiver of their own, as the driver's receiver queue receives
-  * them: each is handed to its job's continuation as it arrives, in the order sent, and counted as
+  * them. A request is given to the receiver before it is sent (`runPipelinedPeerSender`,
+  * typed-protocols 4493962e `Driver.hs` 304-307), so that an answer is awaited, and its time limit
+  * runs, from then on, and an answer that comes before the send has returned is handled at once.
+  * Each answer is handed to its job's continuation as it arrives, in the order sent, and counted as
   * arrived only after. Each is awaited under the Block or BlockTxs state's time limit and received
   * under its byte limit (`byteLimitsLeiosFetch`, `timeLimitsLeiosFetch`,
   * `MiniProtocol/LeiosFetch/Type.hs:245-264`).
@@ -75,16 +120,52 @@ object LeiosFetchPipelined:
 
   type Instruction[F[_], A] = Either[A, LeiosFetchJob[F]]
 
-  def run[F[_], A](
+  /** The client over `channel` (`progressDriverWithLimits`, called in
+    * `Network/NodeToNode/LeiosFetch.hs:214-225` of ouroboros-consensus ee9649b0): `observer` is
+    * told of every reply and of every request's send, and no read holds more than `bound`.
+    */
+  def run[F[_]: Async, A](
       channel: MuxChannel[F],
-      next: F[Instruction[F, A]],
+      next: Raise[F, NetworkError] ?=> F[Instruction[F, A]],
+      observer: LeiosFetchObserver[F],
+      bound: Progress.ChunkBound,
       settings: Settings = Settings()
+  )(using Raise[F, NetworkError]): F[A] =
+    Progress
+      .Observer[F](bound)
+      .flatMap(progress =>
+        drive(
+          channel,
+          next,
+          settings,
+          progress,
+          observer
+        )
+      )
+
+  private def drive[F[_], A](
+      channel: MuxChannel[F],
+      next: Raise[F, NetworkError] ?=> F[Instruction[F, A]],
+      settings: Settings,
+      progress: Progress.Observer[F],
+      observer: LeiosFetchObserver[F]
   )(using F: Async[F], raise: Raise[F, NetworkError]): F[A] =
     val id = Protocols.LeiosFetch
     def illegal[B](cause: NetworkError.Violation)(using Raise[F, NetworkError]): F[B] =
       NetworkError.IllegalTransition(id, cause).raise[F, B]
     def send(message: LeiosFetch.Message)(using Raise[F, NetworkError]): F[Unit] =
       LeiosFetch.encode(message).fold(e => illegal(ProtocolError.Leios(e)), channel.send)
+    def sent: F[Unit] = Clock[F].monotonic.flatMap(observer.sent)
+    def receive(state: LeiosFetch.State, limit: Int)(using
+        Handle[F, NetworkError]
+    ): F[LeiosFetch.Message] =
+      channel.recvObserved(
+        Progress.MessageLimit.of(Word64.fromUnsigned(limit.toLong)),
+        progress,
+        observer.receiving,
+        ProtocolDeadline.After(settings.busyTimeout),
+        state.toString
+      )(LeiosFetch.incremental(state))
     for
       pending <- Queue.unbounded[F, Option[LeiosFetchJob[F]]]
       arrived <- Queue.unbounded[F, Unit]
@@ -103,32 +184,37 @@ object LeiosFetchPipelined:
             else if n >= settings.depth then arrived.take *> dispatch(n - 1, job)
             else arrived.tryTake.flatMap(_.fold(dispatch(n, job))(_ => dispatch(n - 1, job)))
         def dispatch(n: Int, job: LeiosFetchJob[F]): F[Unit] =
-          val request = job match
-            case LeiosFetchJob.Block(point, _)       => LeiosFetch.Message.BlockRequest(point)
-            case LeiosFetchJob.BlockTxs(point, b, _) => LeiosFetch.Message.BlockTxsRequest(point, b)
-          send(request) *> pending.offer(Some(job)) *> go1(n + 1)
+          val (actions, request) = job match
+            case LeiosFetchJob.Block(point, actions, _) =>
+              (actions, LeiosFetch.Message.BlockRequest(point))
+            case LeiosFetchJob.BlockTxs(point, b, actions, _) =>
+              (actions, LeiosFetch.Message.BlockTxsRequest(point, b))
+          // the receiver has the request before the peer can: as the object says
+          actions.beforeDispatch.ifM(
+            pending.offer(Some(job)) *> send(request) *> sent *> go1(n + 1),
+            go1(n)
+          )
         go1(0)
       }
       receiver = Fibers.scoped[F, NetworkError, Unit](NetworkError.Defect(_)) {
         // by name: while draining the continuation is not called, so nothing of it is computed
-        def handed(action: => F[Unit]): F[Unit] = draining.get.ifM(F.unit, action)
-        def receive(state: LeiosFetch.State, limit: Int): F[LeiosFetch.Message] =
-          Timed.within(settings.busyTimeout, id, state.toString)(
-            channel.recv(limit)(LeiosFetch.incremental(state))
-          )
+        def handed(actions: LeiosFetchJobActions[F])(action: => F[Unit]): F[Unit] =
+          actions.withReplyHandler(draining.get.ifM(F.unit, action)) *> arrived.offer(())
         def loop: F[Unit] =
           pending.take.flatMap {
             case None => F.unit
-            case Some(LeiosFetchJob.Block(_, onReply)) =>
-              receive(LeiosFetch.State.Block, LeiosFetch.BlockByteLimit).flatMap {
-                case LeiosFetch.Message.Block(eb) => handed(onReply(eb))
-                case other                        => unexpected(other)
-              } *> arrived.offer(()) *> loop
-            case Some(LeiosFetchJob.BlockTxs(_, _, onReply)) =>
-              receive(LeiosFetch.State.BlockTxs, LeiosFetch.BlockTxsByteLimit).flatMap {
-                case LeiosFetch.Message.BlockTxs(txs) => handed(onReply(txs))
-                case other                            => unexpected(other)
-              } *> arrived.offer(()) *> loop
+            case Some(LeiosFetchJob.Block(_, actions, onReply)) =>
+              actions.beforeReceive *>
+                receive(LeiosFetch.State.Block, LeiosFetch.BlockByteLimit).flatMap {
+                  case LeiosFetch.Message.Block(eb) => handed(actions)(onReply(eb))
+                  case other                        => unexpected(other)
+                } *> loop
+            case Some(LeiosFetchJob.BlockTxs(_, _, actions, onReply)) =>
+              actions.beforeReceive *>
+                receive(LeiosFetch.State.BlockTxs, LeiosFetch.BlockTxsByteLimit).flatMap {
+                  case LeiosFetch.Message.BlockTxs(txs) => handed(actions)(onReply(txs))
+                  case other                            => unexpected(other)
+                } *> loop
           }
         loop
       }

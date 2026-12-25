@@ -4,8 +4,9 @@ package xyz.kd5ujc.scarab.node
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.LeiosVotingHorizon
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef}
-import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, LeiosVotingHorizon}
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.network.FailsOnUncaught

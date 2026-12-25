@@ -1,0 +1,473 @@
+{
+ "entries": {
+  "class node.leiosfetch.FetchFacts": {
+   "class": "Gap",
+   "digest": "cc7a6990e82ff29e",
+   "note": "the runtime's TVar of RuntimeState, its readiness, the kernel's workClosing, the three queues of owned work and the receipt tasks in one Shared state: each transition is one Readiness.publish of a pure step, so what is one STM transaction there is one modify here; a transaction composed with state outside these (the announcement state, LeiosOutstanding) is not one step; FetchFactsSuite runs the Wait.hs cases and OwnershipSuite the kernel-free Ownership.hs cases through it, and no suite compares the two (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      101,
+      113
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Runtime"
+    }
+   ]
+  },
+  "class node.leiosfetch.FetchFacts.BodyWork": {
+   "class": "Mirror",
+   "digest": "ac6d6bb275ee0eed",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "its abandonment is a runtime step, run in the abort's transaction; its run takes the capability of the worker that runs it, through which its fault is raised, as the reference's runs and throws in the worker's thread",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      245,
+      253
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "BodyWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#abandonBody": {
+   "class": "Mirror",
+   "digest": "e195037f63d3afdf",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "the abandonment withBodyWorkers gives its abort: the body's own abandonBodyWork, a runtime step",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      627,
+      633
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withBodyWorkers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#admitBody": {
+   "class": "Mirror",
+   "digest": "c7e50a62483c8669",
+   "evidence": [
+    "PreparationSuite",
+    "RepliesOwnershipSuite"
+   ],
+   "note": "the transaction of its enqueue, given the point is announced only; closed, retired and owned told apart, which the caller counts as the reference does",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      533,
+      597
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "processDecodedLeiosBlock"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#awaitBodyCapacity": {
+   "class": "Mirror",
+   "digest": "b23b206d68043862",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      603,
+      615
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "waitForBodyCapacity"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#client": {
+   "class": "Mirror",
+   "digest": "99cf0922eb752e40",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "openClient on acquire and closeClient on release, as the kernel brackets a client; the only way to open one, as the reference's client opens its session alone in its own atomically (NodeToNode.hs:1531-1539 at ee9649b0)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      215,
+      250
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "openClient"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      789,
+      794
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closeClient"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#enqueue": {
+   "class": "Mirror",
+   "digest": "8c0cabf3557db0fa",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "the round trip of the session's connection is read in the same step and only for an admitted request, as the reference reads connectionRtt in enqueueRequest's transaction",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      314,
+      366
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "enqueueRequest"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#next": {
+   "class": "Mirror",
+   "digest": "f3193005e754301d",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "awaitStop orElse nextLeiosFetchJob, with the job the session's takeRequest gives, built in the same step (a job that cannot be built leaves the request queued); retried on any change to the facts, as STM retries",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
+     "lines": [
+      102,
+      103
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "next"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      397,
+      451
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "nextLeiosFetchJob"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#observeRoundTrip": {
+   "class": "Mirror",
+   "digest": "b7961dbc27c64ec6",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "the connection's KeepAlive writing its last sample, as the reference's KeepAlive client writes the TVar connectionRtt reads",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      149,
+      151
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "connectionRtt"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#pruneTo": {
+   "class": "Mirror",
+   "digest": "6444857980d6db0a",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "its transaction over the facts; the outstanding state's pruning is the kernel's; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      804,
+      829
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosFetchToImmTip"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts#withBodyWorkers": {
+   "class": "Mirror",
+   "digest": "1432599911457f0d",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      627,
+      633
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withBodyWorkers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts.Held#closing": {
+   "class": "Mirror",
+   "digest": "711ef8b43d46090e",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "note": "workClosing: the kernel closes the work or the receipts close; the runtime and the queues read it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      281,
+      282
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "workClosing"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts.Held#retired": {
+   "class": "Mirror",
+   "digest": "058e73ae9659c90c",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "note": "its lfcBodyRetired",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      265,
+      305
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchFacts.create": {
+   "class": "Mirror",
+   "digest": "1a9af78d5d1c6434",
+   "evidence": [
+    "FetchFactsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      209,
+      213
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newRuntime"
+    }
+   ]
+  },
+  "enum node.leiosfetch.FetchFacts.BodyAdmission": {
+   "class": "Mirror",
+   "digest": "3e682c11df0fefc3",
+   "evidence": [
+    "PreparationSuite",
+    "RepliesOwnershipSuite"
+   ],
+   "note": "with why a body is discarded, and WorkClosed as a value",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      617,
+      620
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "BodyDelivery"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#connection",
+    "def node.leiosfetch.FetchFacts#withRoundTrips"
+   ],
+   "reason": "a connection's round-trip cell while it is in use, and a composed admission given the sample of the same step: the reference's per-connection TVar and its read inside the admitting atomically"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#peers",
+    "def node.leiosfetch.FetchFacts#transactions"
+   ],
+   "reason": "a read of the kernel's peers, and the transactions the decision runs over these facts"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#watcher"
+   ],
+   "reason": "a test's read of what the waiting clients wait on"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts.of"
+   ],
+   "reason": "create with the bounds of the node's configuration"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#attempted",
+    "def node.leiosfetch.FetchFacts#changePeer",
+    "def node.leiosfetch.FetchFacts#register",
+    "def node.leiosfetch.FetchFacts#unregister"
+   ],
+   "reason": "one step each on the state for the kernel and its peers: an admission tried once, a peer's record changed, registered, or unregistered with its session; the operations they serve are mapped in FetchKernel and FetchPeers"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#facts",
+    "def node.leiosfetch.FetchFacts#nextDeadline",
+    "val node.leiosfetch.FetchFacts#readiness",
+    "val node.leiosfetch.FetchFacts#runtime"
+   ],
+   "reason": "reads of the Ref and the parts it is built from (readTVar of the runtime's state)"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#awaitClosing",
+    "def node.leiosfetch.FetchFacts#closing",
+    "def node.leiosfetch.FetchFacts.Held#owned"
+   ],
+   "reason": "reads of the state: runtimeClosing now and as a wait, and the pending and localForges tests of the admission"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#atomically",
+    "def node.leiosfetch.FetchFacts#attempt",
+    "def node.leiosfetch.FetchFacts#awaitAnswer"
+   ],
+   "reason": "run a transaction the caller composes from FetchRuntime transitions as one step, as atomically runs several STM actions (awaitAnswer retries on None, as retry)"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#abandoning"
+   ],
+   "reason": "runs a runtime step inside a transaction of the owned work or the receipts, as an STM action composes"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#acceptReply",
+    "def node.leiosfetch.FetchFacts#claimLocalForge",
+    "def node.leiosfetch.FetchFacts#claimUseful",
+    "def node.leiosfetch.FetchFacts#clearLocalForges",
+    "def node.leiosfetch.FetchFacts#clearUnsubmitted",
+    "def node.leiosfetch.FetchFacts#closeClient",
+    "def node.leiosfetch.FetchFacts#closePeer",
+    "def node.leiosfetch.FetchFacts#commitRequest",
+    "def node.leiosfetch.FetchFacts#completeWire",
+    "def node.leiosfetch.FetchFacts#discardAttempt",
+    "def node.leiosfetch.FetchFacts#expireHeads",
+    "def node.leiosfetch.FetchFacts#finishHandler",
+    "def node.leiosfetch.FetchFacts#installReceiver",
+    "def node.leiosfetch.FetchFacts#observeSend",
+    "def node.leiosfetch.FetchFacts#publishInput",
+    "def node.leiosfetch.FetchFacts#receiverAttempt",
+    "def node.leiosfetch.FetchFacts#releaseAttempt",
+    "def node.leiosfetch.FetchFacts#releaseLocalForge",
+    "def node.leiosfetch.FetchFacts#settleLocalBody",
+    "def node.leiosfetch.FetchFacts#settleReceipt",
+    "def node.leiosfetch.FetchFacts#takeRequest",
+    "def node.leiosfetch.FetchFacts#transferBodyClaim"
+   ],
+   "reason": "runs the FetchRuntime transition of the same name as one step of the Ref, with its signal"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#close",
+    "def node.leiosfetch.FetchFacts#stop"
+   ],
+   "reason": "the awaitStop of one client and runtimeClosing, held beside the state so a waiting client sees them in the same step"
+  },
+  {
+   "definitions": [
+    "val node.leiosfetch.FetchFacts.BodyWork#abandon",
+    "val node.leiosfetch.FetchFacts.BodyWork#run"
+   ],
+   "reason": "the fields of BodyWork (runBodyWork, abandonBodyWork, Client/Replies.hs:250-253 at ee9649b0), as a class's values, a case class's field being no context function"
+  },
+  {
+   "definitions": [
+    "class node.leiosfetch.FetchFacts.ForgedWork",
+    "val node.leiosfetch.FetchFacts#bodies",
+    "val node.leiosfetch.FetchFacts#forged",
+    "val node.leiosfetch.FetchFacts#metadata",
+    "val node.leiosfetch.FetchFacts#receipts"
+   ],
+   "reason": "the kernel's announcement and forged queues and the context's body queue and receipt tasks (Kernel.hs:181-183, Client/Replies.hs:268-273 at ee9649b0), each a view of its part of the one state; the forged payload with the metadata admission its storage waits for"
+  },
+  {
+   "definitions": [
+    "class node.leiosfetch.FetchFacts.Connection",
+    "class node.leiosfetch.FetchFacts.Held",
+    "class node.leiosfetch.FetchFacts.RoundTrips",
+    "enum node.leiosfetch.FetchFacts.Next",
+    "object node.leiosfetch.FetchFacts"
+   ],
+   "reason": "what the Ref holds, the answer of next (Either a job), the connection whose round trip the facts hold, and what a session reads it by (the reference's connectionRtt reader of its TVar), made only where a client is opened with its control"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchFacts#controlled",
+    "enum node.leiosfetch.FetchFacts.Control"
+   ],
+   "reason": "whether a client in use was told to stop, the value of the reference's ControlMessage the client waits on (awaitTerminate, Client/Replies.hs at ee9649b0), and a test's read of which clients' controls are held"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchFacts.scala"
+}

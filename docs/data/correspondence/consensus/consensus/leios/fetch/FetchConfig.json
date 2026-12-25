@@ -1,0 +1,266 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.FetchConfig": {
+   "class": "Mirror",
+   "digest": "93e9ba95203346e1",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the same record once validateLeiosFetchStaticEnv has passed it, which is the only way to one: the credits, the service rate and the counts are of types that hold the checked range",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      19,
+      38
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.FetchSettings": {
+   "class": "Mirror",
+   "digest": "16af565989a57221",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the reference's record as it is given, before the check; nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      19,
+      38
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchConfig#creditOf": {
+   "class": "Mirror",
+   "digest": "4382529b4d823605",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the cap reserve takes of the two credits, by the peer's class",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      125,
+      126
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "cap"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchConfig.from": {
+   "class": "Mirror",
+   "digest": "81c1393ac70a0f09",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the reference's checks in its order, each refusal a case in place of its text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      61,
+      89
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateLeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.InvalidFetchSettings#message": {
+   "class": "Mirror",
+   "digest": "749701b97cccb9a5",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the reference's texts",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      64,
+      89
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateLeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ServiceRate.from": {
+   "class": "Mirror",
+   "digest": "b79140638fd2c4e7",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the check of the service rate, which the rate's type keeps; the Rational comparison with both sides multiplied by twice the rate",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      64,
+      89
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateLeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.InvalidFetchSettings": {
+   "class": "Mirror",
+   "digest": "514830f1688f4a83",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "note": "the refusals the reference gives as text, one case each",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      64,
+      89
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateLeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.FetchConfig.MaxIngressBytes": {
+   "class": "Mirror",
+   "digest": "bb0167a1f8697873",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      56,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "maxIngressBytes"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.FetchConfig.MaxLeiosTxsRequestBytesSize": {
+   "class": "Mirror",
+   "digest": "eaef2807769f2230",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoOnlyTestFetch.hs",
+     "lines": [
+      228,
+      229
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "maxLeiosTxsRequestBytesSize"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.FetchConfig.MaxOutstandingRequests": {
+   "class": "Mirror",
+   "digest": "55cc5283e70c047e",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      51,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "maxOutstandingRequests"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.FetchSettings.default": {
+   "class": "Mirror",
+   "digest": "1b7ece238f7e1dc8",
+   "evidence": [
+    "FetchConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Config.hs",
+     "lines": [
+      40,
+      49
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "defaultLeiosFetchStaticEnv"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.PayloadBytes.+",
+    "def consensus.leios.fetch.PayloadBytes.-",
+    "def consensus.leios.fetch.PayloadBytes.>",
+    "def consensus.leios.fetch.PayloadBytes.of",
+    "def consensus.leios.fetch.PayloadBytes.toLong",
+    "def consensus.leios.fetch.ServiceRate.bitsPerSecond",
+    "given consensus.leios.fetch.PayloadBytes.given_CanEqual_PayloadBytes_PayloadBytes",
+    "given consensus.leios.fetch.ServiceRate.given_CanEqual_ServiceRate_ServiceRate",
+    "type consensus.leios.fetch.PayloadBytes",
+    "type consensus.leios.fetch.ServiceRate",
+    "val consensus.leios.fetch.PayloadBytes.zero"
+   ],
+   "reason": "opaque types and their operations for the Word64 sum of transaction bytes and the Word32 service rate, which the reference holds as plain words"
+  },
+  {
+   "definitions": [
+    "val consensus.leios.fetch.FetchConfig.default",
+    "val consensus.leios.fetch.ServiceRate.Default"
+   ],
+   "reason": "the checked form of FetchSettings.default, which a test holds equal to the check's own result"
+  },
+  {
+   "definitions": [
+    "object consensus.leios.fetch.FetchConfig",
+    "object consensus.leios.fetch.FetchSettings",
+    "object consensus.leios.fetch.PayloadBytes",
+    "object consensus.leios.fetch.ServiceRate"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchConfig.scala"
+}

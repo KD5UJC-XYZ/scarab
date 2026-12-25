@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.leiosfetch.FetchFacts
+import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.needed
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchRequest, RuntimeError}
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
-import fs2.Stream
 import fs2.concurrent.{Signal, SignallingRef}
 import fs2.io.file.{Files, Path}
 import java.time.Instant
@@ -15,12 +17,11 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   BytesSize,
-  ElectionFocus,
   IsBigLedgerPeer,
-  LeiosFetchRequest,
   LeiosNotifyPeerState,
   LeiosPeriods,
   OfferedHalves,
@@ -80,6 +81,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val connection = 7L
+  private val upstream = LeiosPeer(connection, None)
   private val magic = 42L
 
   private val captured: Map[String, (Bytes, LeiosHeader)] = java.nio.file.Files
@@ -184,8 +186,8 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       votes: LeiosVotes[IO],
       events: Ref[IO, Vector[LeiosNotifyEvent]],
       initial: LeiosNotifyPeerState = LeiosNotifyPeerState.empty
-  )(use: (LeiosNotifyHandling[IO], LeiosPeerVars[IO]) => IO[A]): IO[A] =
-    fetch.shared.bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer) { (_, vars) =>
+  )(use: (LeiosNotifyHandling[IO], LeiosPeerLifetimeId[LeiosPeer]) => IO[A]): IO[A] =
+    registered(fetch) { id =>
       Ref.of[IO, LeiosNotifyPeerState](initial).flatMap { st =>
         val context = LeiosNotifyContext[IO](
           votes,
@@ -194,9 +196,17 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           e => events.update(_ :+ e),
           AnnouncedHeaders(BigInt(21600))
         )
-        use(fetch.notifyHandling(connection, vars, context, st), vars)
+        use(fetch.notifyHandling(id, context, st), id)
       }
     }
+
+  /** `use` with `upstream` registered as a peer of `fetch`. */
+  private def registered[A](fetch: LeiosFetchNode[IO])(
+      use: LeiosPeerLifetimeId[LeiosPeer] => IO[A]
+  ): IO[A] =
+    typed(fetch.registered(upstream).use(use)).flatMap(
+      _.leftMap(e => new AssertionError(e.message)).liftTo[IO]
+    )
 
   private def peer[A](run: Raise[IO, PeerError] ?=> IO[A]): IO[Either[PeerError, A]] =
     Handle.allow[PeerError](run.map(_.asRight[PeerError])).rescue(e => IO.pure(Left(e)))
@@ -208,10 +218,8 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
   private def credited(downstream: LeiosNotifyServer.Replies[IO], n: Int): IO[Unit] =
     downstream.requested.replicateA_(n)
 
-  /** The fetch logic's focuser, over every announcement queued for it. */
-  private def focused(fetch: LeiosFetchNode[IO]): IO[Unit] =
-    fetch.shared.toFocus.size
-      .flatMap(LeiosFetchKernel.focusAnnounced(fetch.shared).replicateA_(_))
+  /** Every announcement queued for its election's focus acted on, as the node's worker does. */
+  private def focused(fetch: LeiosFetchNode[IO]): IO[Unit] = LeiosFetchRig.drained(fetch.shared)
 
   // --- announcements ---
 
@@ -229,7 +237,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 ) *> downstream.next
           }
           _ <- focused(fetch)
-          outstanding <- fetch.shared.outstanding.get
+          outstanding <- fetch.shared.outstanding.read
           told <- events.get
           accepted <- fetch.shared.announcements.get
         yield
@@ -281,7 +289,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
               yield (late, atBound, reply)
           }
           _ <- focused(fetch)
-          outstanding <- fetch.shared.outstanding.get
+          outstanding <- fetch.shared.outstanding.read
           told <- events.get
         yield
           assertEquals(result, (Right(()), Right(()), relayed(next)))
@@ -308,7 +316,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           peer(h.handle(announcement("certifying")))
         )
         _ <- focused(fetch)
-        outstanding <- fetch.shared.outstanding.get
+        outstanding <- fetch.shared.outstanding.read
       yield
         assertEquals(atBound, Right(()))
         assertEquals(
@@ -430,7 +438,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             events
           )((h, _) => peer(h.handle(announcement("announcing"))))
           _ <- focused(fetch)
-          outstanding <- fetch.shared.outstanding.get
+          outstanding <- fetch.shared.outstanding.read
         yield
           val undecided = PeerError.LeiosAnnouncementUndecided(first.header.point, cause)
           assertEquals(ended, Left(undecided))
@@ -453,7 +461,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             peer(h.handle(announcement("announcing"))) *> peer(h.handle(announcement("announcing")))
           )
           _ <- focused(fetch)
-          outstanding <- fetch.shared.outstanding.get
+          outstanding <- fetch.shared.outstanding.read
           told <- events.get
         yield
           assertEquals(
@@ -497,18 +505,17 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         for
           votes <- noCommittee
           events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-          ended <- fetch.shared.bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer) {
-            (_, vars) =>
-              Ref.of[IO, LeiosNotifyPeerState](LeiosNotifyPeerState.empty).flatMap { st =>
-                val context = LeiosNotifyContext[IO](
-                  votes,
-                  v,
-                  system,
-                  e => events.update(_ :+ e),
-                  AnnouncedHeaders(BigInt(21600))
-                )
-                peer(fetch.notifyHandling(connection, vars, context, st).handle(announcement(name)))
-              }
+          ended <- registered(fetch) { id =>
+            Ref.of[IO, LeiosNotifyPeerState](LeiosNotifyPeerState.empty).flatMap { st =>
+              val context = LeiosNotifyContext[IO](
+                votes,
+                v,
+                system,
+                e => events.update(_ :+ e),
+                AnnouncedHeaders(BigInt(21600))
+              )
+              peer(fetch.notifyHandling(id, context, st).handle(announcement(name)))
+            }
           }
           told <- events.get
           finished <- IO.realTimeInstant
@@ -537,40 +544,49 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
 
   // --- offers ---
 
+  /** The request the decision assigns the LeiosFetch client of `peer`. */
+  private def assigned(
+      fetch: LeiosFetchNode[IO],
+      peer: LeiosPeerLifetimeId[LeiosPeer]
+  ): IO[Option[FetchRequest]] =
+    val facts = fetch.shared.facts
+    needed(
+      facts.connection
+        .flatMap(facts.client(peer, IsBigLedgerPeer.NotBigLedgerPeer, _))
+        .use(client => facts.next(client)((_, request) => request.asRight[RuntimeError]))
+    ).map {
+      case FetchFacts.Next.Job(request) => Some(request)
+      case FetchFacts.Next.Stop()       => None
+    }
+
   dirs.test(
     "a body offer of an announced endorser block is recorded, and the decision fetches it"
   ) { dir =>
     node(dir).use { (fetch, _) =>
       val p = first.fields.point
       val size = BytesSize.wrap(2000L)
+      val bounds = EbBounds(
+        BytesSize.wrap(40000L),
+        BytesSize.wrap(260000L),
+        Word64.fromUnsigned(16547L)
+      )
       for
         votes <- noCommittee
         events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-        result <- handling(fetch, view(1.second), votes, events) { (h, vars) =>
+        result <- handling(fetch, view(1.second), votes, events) { (h, id) =>
           for
             early <- peer(h.handle(LeiosNotification.BlockOffer(p, Word32.wrap(2000))))
             _ <- peer(h.handle(announcement("announcing")))
             offered <- peer(h.handle(LeiosNotification.BlockOffer(p, Word32.wrap(2000))))
             closure <- peer(h.handle(LeiosNotification.BlockTxsOffer(p)))
             again <- peer(h.handle(LeiosNotification.BlockTxsOffer(p)))
-            offers <- vars.offerings.get
+            offers <- LeiosFetchRig.held(fetch.shared, id).map(_.offerings)
             // the decision, the closure's bound forecast, assigns the body to this peer
-            taken <- fetch
-              .kernel[Unit](
-                IO.pure(Some(p.slot)),
-                IO.pure(
-                  LeiosFetchRig.bounded(
-                    EbBounds(
-                      BytesSize.wrap(40000L),
-                      BytesSize.wrap(260000L),
-                      xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(16547L)
-                    )
-                  )
-                ),
-                Stream.empty,
-                IO.raiseError
+            taken <- LeiosFetchRig
+              .running(fetch, Some(p.slot), LeiosFetchRig.bounded(bounds))
+              .surround(
+                assigned(fetch, id).timeout(30.seconds)
               )
-              .surround(fetch.shared.wake *> vars.requestsToSend.take.timeout(30.seconds))
           yield (early, offered, closure, again, offers.get(p), taken)
         }
         told <- events.get
@@ -598,20 +614,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           )
         )
         assertEquals(offer, Some(PeerOffer(None, OfferedHalves.BodyAndClosure(size))))
-        assertEquals(
-          taken,
-          LeiosRequestsToSend.Taken.Request(
-            LeiosFetchRequest.Block(
-              p,
-              size,
-              EbBounds(
-                BytesSize.wrap(40000L),
-                BytesSize.wrap(260000L),
-                xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(16547L)
-              )
-            )
-          )
-        )
+        assertEquals(taken, Some(FetchRequest.Body(p, size, bounds)))
         assert(told.contains(LeiosNotifyEvent.BlockOffered(connection, p, size)))
         assert(told.contains(LeiosNotifyEvent.BlockTxsOffered(connection, p)))
     }
@@ -649,11 +652,11 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         for
           votes <- noCommittee
           events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-          _ <- handling(fetch, immutableView, votes, events) { (h, vars) =>
+          _ <- handling(fetch, immutableView, votes, events) { (h, id) =>
             for
               announced <- peer(h.handle(announcement("announcing")))
               result <- peer(h.handle(LeiosNotification.BlockOffer(point, claimed)))
-              offers <- vars.offerings.get
+              offers <- LeiosFetchRig.held(fetch.shared, id).map(_.offerings)
               told <- events.get
             yield
               assertEquals(announced, Right(()))
@@ -1090,12 +1093,12 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosNotify = Some(client.notifyInitiator(connection, context))
+                        leiosNotify = Some(client.notifyInitiator(upstream, context))
                       )
                       .use(connection =>
                         // the client's requests are held before the announcement and the vote
                         requests.waitUntil(_ >= 2) *>
-                          server.announcedCentrally(first, ShouldRelay.DoRelay, IO.unit) *>
+                          LeiosFetchRig.announced(server.central, ShouldRelay.DoRelay, first) *>
                           Handle
                             .allow[LeiosVotesDefect](serverVotes.add(vote(0)).void)
                             .rescue(e => IO.raiseError(new AssertionError(e.toString))) *>
@@ -1110,7 +1113,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         )
         told <- events.get
         counted <- clientVotes.voters(voted)
-        left <- client.shared.peers
+        left <- client.shared.facts.peers.map(_.registered)
       yield
         assertEquals(
           result,
@@ -1201,7 +1204,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosNotify = Some(client.notifyInitiator(connection, context))
+                        leiosNotify = Some(client.notifyInitiator(upstream, context))
                       )
                       .surround(notifyEnded)
                   }

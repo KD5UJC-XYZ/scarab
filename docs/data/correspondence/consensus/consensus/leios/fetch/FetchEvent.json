@@ -1,0 +1,228 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.ArrivalBytes": {
+   "class": "Mirror",
+   "digest": "db79f5ccd5b2d37c",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      108,
+      119
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchArrivalBytes"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.BlockTxSources": {
+   "class": "Mirror",
+   "digest": "a2a8a9913d9b6bdd",
+   "evidence": [
+    "PreparationSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      78,
+      87
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosBlockTxSources"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ArrivalBytes.evicted": {
+   "class": "Mirror",
+   "digest": "aa1d0b060e502dfa",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      129,
+      137
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchArrivalEvicted"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ArrivalBytes.extra": {
+   "class": "Mirror",
+   "digest": "e442453fcdb4d8a0",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      129,
+      137
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchArrivalExtra"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ArrivalBytes.good": {
+   "class": "Mirror",
+   "digest": "70b2e3f245cfeb0b",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      129,
+      137
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchArrivalGood"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ArrivalBytes.invalid": {
+   "class": "Mirror",
+   "digest": "86ef8288d998cd60",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      129,
+      137
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchArrivalInvalid"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchEvent.penalty": {
+   "class": "Mirror",
+   "digest": "683a038803cc9505",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "one charge",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace/Policy.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "penaltyChanges"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.FetchEvent": {
+   "class": "Gap",
+   "digest": "f4979b366eb73a77",
+   "evidence": [
+    "LogGoldenSuite",
+    "RepliesSuite"
+   ],
+   "note": "every case; of the policy's (TraceLeiosFetchClientPolicy) only what FetchRoutine has (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      45,
+      73
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TraceLeiosFetchClientEvent"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.FetchRoutine": {
+   "class": "Gap",
+   "digest": "9e4977baaa87172a",
+   "evidence": [
+    "FetchPeersSuite",
+    "LogGoldenSuite"
+   ],
+   "note": "the hedge and the penalty; a peer blocked or not, a body's winner and the ends of a client and of a registration are not told (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      213,
+      220
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "FetchRoutine"
+    }
+   ]
+  },
+  "given consensus.leios.fetch.ArrivalBytes.given_Monoid_ArrivalBytes": {
+   "class": "Mirror",
+   "digest": "16d3c4da3d5ac9dc",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "the Semigroup and Monoid instances in one",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Trace.hs",
+     "lines": [
+      121,
+      127
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Semigroup FetchArrivalBytes"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.ArrivalBytes",
+    "object consensus.leios.fetch.FetchEvent"
+   ],
+   "reason": "companion of a mapped type"
+  },
+  {
+   "definitions": [
+    "def consensus.leios.fetch.FetchEvent.of"
+   ],
+   "reason": "which of the decision's reports are the clients' own and not of the detail tracer, a choice the reference makes by the constructor of Observation (Trace/Policy.hs)"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchEvent.scala"
+}

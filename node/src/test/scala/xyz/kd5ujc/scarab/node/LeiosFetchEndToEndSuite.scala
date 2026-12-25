@@ -15,6 +15,14 @@ import xyz.kd5ujc.scarab.consensus.{
   LeiosForestBlock,
   Praos2
 }
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, InsertBodySummary}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{
+  ArrivalBytes,
+  BlockTxSources,
+  ClosureCompletion,
+  ClosureSummary,
+  FetchEvent
+}
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
@@ -36,8 +44,9 @@ import xyz.kd5ujc.scarab.network.{
   Protocols
 }
 import xyz.kd5ujc.scarab.network.Peers.*
+import xyz.kd5ujc.scarab.node.log.LogSamples
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxBitmaps}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 /** The endorser block a node learns of over ChainSync, fetched and selected, after the first case
@@ -106,6 +115,9 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
         )
       )
   private val point = EbPoint(slot(100), ebHash)
+
+  /** B as A's fetch knows it. */
+  private val connection = LeiosPeer(1L, Some(LogSamples.diffusionConnection))
 
   private val praos = PraosState(
     WithOrigin.Origin,
@@ -198,11 +210,14 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
   /** A's node follows the two blocks over ChainSync, its store `a` as given, and fetches the
     * endorser block from B.
     */
-  private def followed(a: RocksLeiosStore[IO], b: RocksLeiosStore[IO]): IO[Unit] =
-    val connection = 1L
+  private def followed(
+      a: RocksLeiosStore[IO],
+      b: RocksLeiosStore[IO]
+  ): IO[Vector[FetchEvent[LeiosPeerLifetimeId[LeiosPeer]]]] =
     for
       acquired <- LeiosAcquired.create[IO]
-      node <- LeiosFetchRig.node(a, acquired.acquisitions)
+      events <- Ref.of[IO, Vector[FetchEvent[LeiosPeerLifetimeId[LeiosPeer]]]](Vector.empty)
+      node <- LeiosFetchRig.node(a, acquired.acquisitions, events = e => events.update(_ :+ e))
       asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
       hiddenBefore = LeiosCertGate.hidden(AcquiredLeiosEbs.empty, forest)
       result <- typed(
@@ -210,8 +225,10 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
           for
             ca <- ma.channel(Protocols.LeiosFetch)
             cb <- mb.channel(Protocols.LeiosFetch)
+            unmeasured <- LeiosFetchRig.unmeasured
             served = LeiosFetchServer.run(cb, Asked(LeiosFetchStoreHandler(b), asked))
-            client = node.initiator(connection).run(ca, _ => Resource.unit)
+            // the peer's registration ends with its ChainSync client, and this client with it
+            client = typed(node.initiator(connection, unmeasured).client.use(_.run(ca)))
             kernel = LeiosFetchRig.running(node, Some(slot(120)))
             completed <- (served.background, client.background, kernel).tupled.surround(
               node.chainSyncOf(connection) { chainSync =>
@@ -228,6 +245,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       held <- acquired.snapshot
       closure <- ok(a.lookupEbClosure(point))
       bodies <- asked.get
+      told <- events.get
     yield
       assertEquals(result, Right(point))
       assertEquals(bodies, Vector(point))
@@ -235,9 +253,53 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       assert(closure.nonEmpty)
       assertEquals(hiddenBefore, Set(certifying.hash))
       assertEquals(LeiosCertGate.hidden(held, forest), Set.empty[Bytes])
+      told
 
   dirs.test("an endorser block announced, then certified, over ChainSync is fetched and selected") {
-    dir => (empty(dir / "a"), holding(dir / "b")).tupled.use(followed(_, _))
+    dir => (empty(dir / "a"), holding(dir / "b")).tupled.use(followed(_, _).void)
+  }
+
+  // the kinds and what each says, as the reference's client traces them (`Client/Replies.hs:640-960`
+  // at ouroboros-consensus ee9649b0)
+  dirs.test("the node tells what its LeiosFetch client brought, by the peer's connection") { dir =>
+    (empty(dir / "a"), holding(dir / "b")).tupled.use(followed(_, _)).map { told =>
+      val id = LeiosPeerLifetimeId(connection, 0L)
+      val body = BytesSize.wrap(eb.encodedSize)
+      val closure = BytesSize.wrap(txs.map(_.size.toLong).sum)
+      val whole = Word64.fromUnsigned(closure.toLong)
+      val (arrivals, others) = told.partitionMap {
+        case FetchEvent.TxsArrived(peer, at, bytes) => Left((peer, at, bytes))
+        case other                                  => Right(other)
+      }
+      assert(arrivals.nonEmpty)
+      assert(arrivals.forall((peer, at, _) => peer == id && at == point), arrivals)
+      assertEquals(arrivals.map(_._3).combineAll, ArrivalBytes.good(closure))
+      assertEquals(
+        others.toSet,
+        Set[FetchEvent[LeiosPeerLifetimeId[LeiosPeer]]](
+          FetchEvent.BlockArrived(id, point, ArrivalBytes.good(body)),
+          FetchEvent.TxSources(
+            point,
+            BlockTxSources(0, 0, txs.size),
+            Some(InsertBodySummary(txs.size, 0, 0, 0))
+          ),
+          FetchEvent.BlockAcquired(point, None),
+          FetchEvent.BlockTxsAcquired(point, None),
+          FetchEvent.ClosureCompleted(
+            point,
+            ClosureSummary(
+              whole,
+              Word64.fromUnsigned(0L),
+              whole,
+              txs.size,
+              Some(whole),
+              ClosureCompletion.Fetched
+            )
+          )
+        )
+      )
+      assertEquals(others.size, 5)
+    }
   }
 
   dirs.test(

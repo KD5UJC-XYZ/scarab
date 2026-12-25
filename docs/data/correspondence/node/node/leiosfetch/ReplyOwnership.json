@@ -1,0 +1,60 @@
+{
+ "entries": {
+  "class node.leiosfetch.ReplyOwnership": {
+   "class": "Gap",
+   "digest": "d61f2232db9854cc",
+   "evidence": [
+    "RepliesOwnershipSuite",
+    "RepliesSuite"
+   ],
+   "note": "its transitions without the policy events they return in the reference, and without bodyWon, which is only an event",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      181,
+      203
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ReplyOwnership"
+    }
+   ]
+  },
+  "def node.leiosfetch.ReplyOwnership.of": {
+   "class": "Gap",
+   "digest": "dc8f456076d75709",
+   "evidence": [
+    "RepliesOwnershipSuite",
+    "RepliesSuite"
+   ],
+   "note": "without the policy events; nothing in the node uses it until the fetch client is switched (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      205,
+      233
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "requestReplyOwnership"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.leiosfetch.ReplyOwnership",
+    "type node.leiosfetch.ReplyOwnership.Step"
+   ],
+   "reason": "the companion, and the runtime's transition at the node's round trips"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/ReplyOwnership.scala"
+}

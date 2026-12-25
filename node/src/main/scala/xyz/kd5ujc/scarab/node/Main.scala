@@ -132,6 +132,7 @@ import xyz.kd5ujc.scarab.node.forge.{
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Property}
 import io.circe.{Encoder, JsonObject}
 import io.circe.syntax.*
+import xyz.kd5ujc.scarab.node.leiosfetch.KernelFault
 import xyz.kd5ujc.scarab.node.log.{
   EventKind,
   LibraryLogs,
@@ -2489,8 +2490,9 @@ object Main extends IOApp:
       // the ChainDB's certified claims and the queue of the new ones (`cdbLeiosValidClaims`,
       // `NewLeiosValidClaims`, ouroboros-consensus ee9649b0), recorded by the check of each block
       // the selection worker adds ([[LeiosClaimCheck]]), the new ones consumed by the Recovery Path
-      // ([[LeiosFocus]]), and read by the rules, which judge again before its endorser block is
-      // applied a certificate whose claim is not held ([[LeiosClaimCheck.backstop]])
+      // ([[leiosfetch.FetchKernel.focusForever]]), and read by the rules, which judge again before
+      // its endorser block is applied a certificate whose claim is not held
+      // ([[LeiosClaimCheck.backstop]])
       leiosClaims <- LeiosClaims.empty[IO]
     yield Rules(
       praosConfig,
@@ -3048,6 +3050,10 @@ object Main extends IOApp:
         headers.slotClock.geometry.map(g =>
           Option(java.time.Duration.between(g.systemStart, g.slotStart(slot)).toNanos.nanos)
         )
+      // the time since the system start
+      sinceStart = (headers.slotClock.geometry, headers.slotClock.now).mapN((g, now) =>
+        java.time.Duration.between(g.systemStart, now).toNanos.nanos
+      )
       // the same onset in picoseconds since the Unix epoch, which an announcement's age is read from
       slotOnset = (slot: BigInt) =>
         headers.slotClock.geometry.map(g => LeiosNotifyHandling.picos(g.slotStart(slot)))
@@ -3122,15 +3128,16 @@ object Main extends IOApp:
             store,
             xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
             xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
-            e => fatalSink(Fatal.Storage(StorageError.LeiosStore(e))),
+            sinceStart,
             onset,
             slotOnset,
             voteDeadline,
             blockPool.leios.acquisitions,
             immutableTipSlot,
-            LeiosMempoolTxs.of(chain.mempool.leiosTxIndex),
+            chain.mempool.leiosTxIndex,
             run.txCache,
             setup.config.settings.leios.announcementAges,
+            event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
             prevalidation.map(LeiosPrevalidation.offer[IO])
           )(using summon, LeiosStorage.lifted[IO])
         }
@@ -3265,15 +3272,14 @@ object Main extends IOApp:
           .background
           .void
       )
-      // the vote state's pruning (ouroboros-consensus a65b396b): the votes of every election whose
-      // deadline passed, every second (`leiosDeadlinePruner`, `leiosDeadlinePrunerInterval = 1`,
-      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1131-1149`),
-      // and the certificates below the immutable tip as it moves (`pruneCertificates` of
-      // `pruneLeiosNotifyToImmTip`, `Network/NodeToNode/LeiosNotify.hs:244-255`)
-      pruning = leiosVotes.fold(Resource.unit[IO])(vs =>
+      // the pruning of the vote state and of what is relayed: the votes of every election whose
+      // deadline passed, and what is worth relaying no more, every second
+      // ([[LeiosNotifyRelay.deadlinePruner]]), and the certificates below the immutable tip as it
+      // moves (`pruneCertificates` of `pruneLeiosNotifyToImmTip`, ouroboros-consensus a65b396b
+      // `Network/NodeToNode/LeiosNotify.hs:244-255`)
+      pruning = (leiosFetch, leiosVotes).tupled.fold(Resource.unit[IO])((node, vs) =>
         (
-          (IO.realTimeInstant.map(LeiosNotifyHandling.picos).flatMap(vs.pruneVotes) *>
-            IO.sleep(1.second)).foreverM,
+          node.deadlinePruner(vs),
           immutableTips(chain)
             .evalMap(slot =>
               vs.pruneCertificates(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot))
@@ -3535,6 +3541,11 @@ object Main extends IOApp:
             problem => fatalSink(Fatal.Internal(problem)),
             cause => fatalSink(Fatal.Defect(cause))
           )
+          // The kernel takes the claims for the Recovery Path (`leiosFetchCertificateFocuser`,
+          // `LeiosFetch/Kernel.hs` 764-796 at ouroboros-consensus ee9649b0): each claim the check
+          // newly establishes focuses its election on the endorser block it certifies, which is how
+          // one whose announcement was missed is fetched (issue 1566). The pool prunes the claims,
+          // with the acquired set.
           .flatMap(time =>
             node.kernel[LeiosFetchNode.Unforecast](
               time.currentSlot.map(_.map(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped)),
@@ -3546,18 +3557,13 @@ object Main extends IOApp:
                 )
               ),
               immutableTips(chain),
-              cause => fatalSink(Fatal.Defect(cause))
+              supply.leiosClaims.consume,
+              fault =>
+                fatalSink(fault match
+                  case KernelFault.Storage(cause) => Fatal.Storage(StorageError.LeiosStore(cause))
+                  case KernelFault.Defect(cause)  => Fatal.Defect(cause))
             ) *>
-              // the Recovery Path (`leiosFetchCertificateFocuser`, `LeiosFetch/Kernel.hs` 764-796
-              // at ee9649b0): each claim the check newly establishes focuses its election on the
-              // endorser block it certifies, which is how one whose announcement was missed is
-              // fetched (issue 1566); the claims are pruned by the pool, with the acquired set
-              LeiosFocus.linked(
-                supply.leiosClaims.consume,
-                node.shared.outstanding,
-                node.shared.wake,
-                cause => fatalSink(Fatal.Defect(cause))
-              ) *> leiosGate.kept(
+              leiosGate.kept(
                 time,
                 blockPool.leios.immutableSlots,
                 slot =>

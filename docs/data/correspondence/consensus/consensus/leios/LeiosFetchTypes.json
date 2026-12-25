@@ -4,7 +4,7 @@
    "class": "Mirror",
    "digest": "3a2fb8e7683401e8",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "FetchOutstandingSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -25,7 +25,7 @@
    "digest": "93a5f47372d9d7d4",
    "evidence": [
     "LeiosFetchForecastSuite",
-    "LeiosFetchArrivalSuite"
+    "RepliesSuite"
    ],
    "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
    "structure": "same",
@@ -62,32 +62,11 @@
     }
    ]
   },
-  "class consensus.leios.EbState": {
-   "class": "Mirror",
-   "digest": "4b369c97da528965",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "note": "the onset a duration since the system start where the reference's RelativeTime has picoseconds; only the arrival's age reads it",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      312,
-      322
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "EbState"
-    }
-   ]
-  },
   "class consensus.leios.ElId": {
    "class": "Mirror",
    "digest": "b229952cf9c0f600",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "FetchOutstandingSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -103,32 +82,11 @@
     }
    ]
   },
-  "class consensus.leios.LeiosFetchStaticEnv": {
-   "class": "Mirror",
-   "digest": "5454a43f58f865ce",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "note": "the ingress queues' sizes are fields too, and the cap of a big-ledger peer is read from LeiosFetch's, the bound the reference's field documents",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      731,
-      756
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "LeiosFetchStaticEnv"
-    }
-   ]
-  },
   "class consensus.leios.PeerOffer": {
    "class": "Mirror",
    "digest": "33e8c5dd53186396",
    "evidence": [
-    "LeiosFetchLogicSuite",
+    "LeiosFetchTypesSuite",
     "LeiosRollForwardSuite"
    ],
    "structure": "same",
@@ -149,7 +107,7 @@
    "class": "Mirror",
    "digest": "792998b0069ad29c",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "FetchOutstandingSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -170,7 +128,7 @@
    "digest": "c757dca211655e54",
    "evidence": [
     "LeiosFetchForecastSuite",
-    "LeiosFetchArrivalSuite"
+    "RepliesSuite"
    ],
    "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
    "structure": "same",
@@ -207,51 +165,11 @@
     }
    ]
   },
-  "def consensus.leios.LeiosFetchStaticEnv#maxRequestedBytesSizePerBigLedgerPeer": {
-   "class": "Mirror",
-   "digest": "59873550b7e1d2f7",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1209,
-      1210
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "maxRequestedBytesSizePerBigLedgerPeer"
-    }
-   ]
-  },
-  "def consensus.leios.OfferPrune.prune": {
-   "class": "Mirror",
-   "digest": "00205c921049154a",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      208,
-      217
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "pruneOffers"
-    }
-   ]
-  },
   "def consensus.leios.OfferedHalves#combine": {
    "class": "Mirror",
    "digest": "71bb015553c830cb",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchTypesSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -271,7 +189,7 @@
    "class": "Mirror",
    "digest": "a7e764b3f16a1491",
    "evidence": [
-    "LeiosFetchLogicSuite",
+    "LeiosFetchTypesSuite",
     "LeiosRollForwardSuite"
    ],
    "structure": "same",
@@ -288,32 +206,12 @@
     }
    ]
   },
-  "enum consensus.leios.EbFetchState": {
-   "class": "Mirror",
-   "digest": "47744ea5f518c267",
-   "evidence": [
-    "LeiosFetchArrivalSuite",
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      325,
-      343
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "EbFetchState"
-    }
-   ]
-  },
   "enum consensus.leios.IsBigLedgerPeer": {
    "class": "Mirror",
    "digest": "6c606c32b5162a06",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "FetchConfigSuite",
+    "RequestLedgerSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -329,52 +227,11 @@
     }
    ]
   },
-  "enum consensus.leios.LeiosFetchRequest": {
-   "class": "Mirror",
-   "digest": "b8ce5a6b5e17f230",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "note": "the two request records as the constructors' fields; only the point, or the union of the jobs' offsets, goes on the wire",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      97,
-      124
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "LeiosFetchRequest"
-    }
-   ]
-  },
-  "enum consensus.leios.OfferPrune": {
-   "class": "Mirror",
-   "digest": "5b765aa65c39a16d",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      198,
-      205
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "OfferPrune"
-    }
-   ]
-  },
   "enum consensus.leios.OfferedHalves": {
    "class": "Mirror",
    "digest": "aa9aeb807b827b29",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchTypesSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -394,7 +251,7 @@
    "class": "Mirror",
    "digest": "529ab4c936bcc6f5",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "FetchOutstandingSuite"
    ],
    "structure": "same",
    "upstream": [
@@ -414,7 +271,7 @@
    "class": "Mirror",
    "digest": "306c30734e9d07a5",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchTypesSuite"
    ],
    "note": "PackedBytes 32's Ord, the unsigned lexicographic order of the bytes",
    "structure": "same",
@@ -435,7 +292,7 @@
    "class": "Mirror",
    "digest": "96559bcb7b99c63a",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchTypesSuite"
    ],
    "note": "the derived Ord: the slot, then the hash",
    "structure": "same",
@@ -456,7 +313,7 @@
    "class": "Mirror",
    "digest": "6638fc66932bf053",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchTypesSuite"
    ],
    "note": "a Word32 held in a Long, its sum and difference modulo 2^32",
    "structure": "same",
@@ -478,7 +335,7 @@
    "digest": "108feef2cc85098a",
    "evidence": [
     "LeiosFetchForecastSuite",
-    "LeiosFetchArrivalSuite"
+    "RepliesSuite"
    ],
    "note": "The three limits come from the same ledger view: the body's and the closure's 32-bit parameters, and the largest referenced transaction's, maxTxSize widened and allowed one percent (a Word64 below 2^39); a non-Leios view contributes zeros. The reference orders the fields body, largest reference, total; Scarab body, total, largest reference, which nothing observes. The actual referenced transaction bytes are summed at 64-bit width.",
    "structure": "same",
@@ -512,47 +369,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "e77b540d075d2876ab73eabf35e51c44f4f221b6",
      "symbol": "forecastEbBounds"
-    }
-   ]
-  },
-  "val consensus.leios.LeiosFetchStaticEnv.MaxLeiosTxsRequestBytesSize": {
-   "class": "Mirror",
-   "digest": "eaef2807769f2230",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoOnlyTestFetch.hs",
-     "lines": [
-      228,
-      229
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "maxLeiosTxsRequestBytesSize"
-    }
-   ]
-  },
-  "val consensus.leios.LeiosFetchStaticEnv.demo": {
-   "class": "Mirror",
-   "digest": "ea5afbfdb42971fe",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "note": "the cap of a big-ledger peer, a parameter there, follows from the ingress queue's size",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      759,
-      772
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "defaultLeiosFetchStaticEnv"
     }
    ]
   }
@@ -585,9 +401,7 @@
     "given consensus.leios.LeiosOrders.txHashOrdering",
     "object consensus.leios.BytesSize",
     "object consensus.leios.ElId",
-    "object consensus.leios.LeiosFetchStaticEnv",
     "object consensus.leios.LeiosOrders",
-    "object consensus.leios.OfferPrune",
     "val consensus.leios.BytesSize.zero"
    ],
    "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the job id's constructor, and the decision's result triple as a named record (#54)"

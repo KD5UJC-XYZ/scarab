@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.leiosfetch.KernelFault.DecisionRefused",
+    "enum node.leiosfetch.KernelFault",
+    "object node.leiosfetch.KernelFault",
+    "object node.leiosfetch.KernelFault.NoOwnedWork",
+    "object node.leiosfetch.KernelFault.WorkCancelled",
+    "val node.leiosfetch.KernelFault.faults"
+   ],
+   "reason": "the exceptions that end the reference's linked threads, as the closed type the node stops with"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/KernelFault.scala"
+}

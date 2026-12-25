@@ -1,0 +1,235 @@
+{
+ "entries": {
+  "class node.leiosfetch.FetchPeer": {
+   "class": "Mirror",
+   "digest": "984bc369138665bf",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "one immutable value in the facts where the reference has a TVar for each field; the requests to send are the session's, in the runtime state",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      207,
+      227
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchPeer"
+    }
+   ]
+  },
+  "class node.leiosfetch.FetchPeerTable": {
+   "class": "Gap",
+   "digest": "c20db85730944a81",
+   "note": "the registered peers and the next registration number, with what is held of a peer that is unregistered while a mini-protocol of it still runs, which the reference's threads keep by their references to its variables, and the count of those users in place of the collector; numbers are a Long, whose exhaustion is a typed fault (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      173,
+      178
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "lfkPeers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeer#offered": {
+   "class": "Mirror",
+   "digest": "750a3e6311014264",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the pure part of recordLeiosOffer: the very peer back where the offer and its times are unchanged, which decides the signal",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      378,
+      403
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordLeiosOffer"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeer#prunedTo": {
+   "class": "Mirror",
+   "digest": "c0dfefb23497e890",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      804,
+      829
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosFetchToImmTip"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeerTable#register": {
+   "class": "Mirror",
+   "digest": "feb2d3a2e8b8dbfc",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the registration under the peer's key or a new one, whose number is taken in the same step",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      320,
+      352
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchPeer"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeers#noteClaim": {
+   "class": "Mirror",
+   "digest": "dff1474678d68b71",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the second claim is a typed fault",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      465,
+      477
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "noteCertificationClaim"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeers#recordCertOffer": {
+   "class": "Mirror",
+   "digest": "895be97ce3d5f9c4",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "given the predecessor's announcement and its bounds, which its caller reads from the ledger view",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      414,
+      449
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordLeiosCertOffer"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeers#recordJump": {
+   "class": "Mirror",
+   "digest": "f5423d954182948a",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the headers after the previous jump are walked by the caller's record",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      493,
+      505
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordLeiosJumpOffers"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeers#recordOffer": {
+   "class": "Mirror",
+   "digest": "5e1e95bef51b217b",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "one step with its signal; the time is read before it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      378,
+      403
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordLeiosOffer"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchPeers#registered": {
+   "class": "Mirror",
+   "digest": "c19a6077d0118be1",
+   "evidence": [
+    "FetchPeersSuite"
+   ],
+   "note": "the peer, its session and its assignments go under the outstanding lock, the first two in one transaction",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      320,
+      373
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchPeer"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchPeer.fresh",
+    "def node.leiosfetch.FetchPeerTable#closureTimes",
+    "def node.leiosfetch.FetchPeerTable#get",
+    "def node.leiosfetch.FetchPeerTable#offers",
+    "def node.leiosfetch.FetchPeerTable#prunedTo",
+    "def node.leiosfetch.FetchPeerTable#replaced",
+    "def node.leiosfetch.FetchPeerTable#unregister",
+    "def node.leiosfetch.FetchPeerTable.empty",
+    "object node.leiosfetch.FetchPeer",
+    "object node.leiosfetch.FetchPeerTable"
+   ],
+   "reason": "reads and writes of the table that stands for the peers' map and variables"
+  },
+  {
+   "definitions": [
+    "class node.leiosfetch.FetchPeers"
+   ],
+   "reason": "the facts and the outstanding work its operations run over"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchPeers.scala"
+}

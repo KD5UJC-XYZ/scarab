@@ -38,6 +38,7 @@ import xyz.kd5ujc.scarab.ledger.{
   VerificationDefect
 }
 import xyz.kd5ujc.scarab.network.{LeiosNotification, LeiosNotifyPipelined, NetworkError}
+import xyz.kd5ujc.scarab.node.leiosfetch.FetchShared
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -140,13 +141,14 @@ object LeiosNotifyArrival:
 
 /** The handling of one connection's LeiosNotify replies (`hLeiosNotifyClient`,
   * `Ouroboros/Consensus/Network/NodeToNode.hs` 615-768 at ouroboros-consensus 2416493b), over the
-  * fetch logic's `shared` state, the peer's `vars`, the node's `central` announcements, its vote
-  * state, and `peerState`, what the client remembers of the peer ([[LeiosNotifyPeerState]]).
+  * fetch logic's `shared` state, the peer's registration `peer`, the node's `central`
+  * announcements, its vote state, and `peerState`, what the client remembers of the peer
+  * ([[LeiosNotifyPeerState]]).
   */
 private[node] final class LeiosNotifyHandling[F[_]](
     connection: Long,
-    shared: LeiosFetchShared[F, Long],
-    vars: LeiosPeerVars[F],
+    shared: FetchShared[F, LeiosPeer],
+    peer: LeiosPeerLifetimeId[LeiosPeer],
     central: LeiosChainSync.Central[F],
     votes: LeiosVotes[F],
     view: LeiosNotifyView[F],
@@ -207,11 +209,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
             imm.bodySizeLimit(point.slot).leftMap(PeerError.LeiosOfferUndecided(point, _))
           )
         } *>
-          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Body(claimed))) *>
+          shared.peers.recordOffer(peer, point, PeerOffer(None, OfferedHalves.Body(claimed))) *>
           events(LeiosNotifyEvent.BlockOffered(connection, point, claimed))
       case LeiosNotification.BlockTxsOffer(point) =>
         checkOffer((_, st) => st.closureOffer(point)) *>
-          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Closure)) *>
+          shared.peers.recordOffer(peer, point, PeerOffer(None, OfferedHalves.Closure)) *>
           events(LeiosNotifyEvent.BlockTxsOffered(connection, point))
       case LeiosNotification.Canceled => refused(LeiosNotifyFault.UnexpectedCancel)
 
@@ -230,7 +232,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
           validity(imm, _),
           (a, v) =>
             LeiosChainSync.processCentrally(shared, central)(
-              v.relay,
+              ShouldRelay.until(limits, v.onsetPicos, v.acceptedAt),
               a,
               v.onset,
               v.acceptedAt
@@ -289,7 +291,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
                     F.pure(
                       AnnouncementVerdict.Process(
-                        Validated(relay, at, age, LeiosNotifyHandling.picos(now))
+                        Validated(relay, onsetPicos, at, age, LeiosNotifyHandling.picos(now))
                       )
                     )
                   // our own immutable tip unread: no verdict, and nothing against the peer
@@ -422,12 +424,15 @@ private[node] final class LeiosNotifyHandling[F[_]](
       }
 
 private[node] object LeiosNotifyHandling:
-  /** What an announcement's validation found: whether to relay it, its slot's onset since the
-    * system start, if known, its age, and the wall-clock time in picoseconds the age was read at,
-    * which the node's acceptance of it keeps.
+  /** What an announcement's validation found: whether its age then lets it be relayed, which is
+    * what is told of it, and what the node relays it by as it accepts it, unless what is relayed
+    * was pruned past it meanwhile ([[LeiosCentral.announced]]); its slot's onset in picoseconds
+    * since the Unix epoch, and since the system start, if known; its age; and the wall-clock time
+    * in picoseconds the age was read at, which the node's acceptance of it keeps.
     */
   final case class Validated(
       relay: ShouldRelay,
+      onsetPicos: BigInt,
       onset: Option[FiniteDuration],
       age: FiniteDuration,
       acceptedAt: BigInt
@@ -442,8 +447,11 @@ private[node] object LeiosNotifyHandling:
   /** `diffRelTime now onset`: the time from the onset, in picoseconds since the epoch, to `now`, to
     * the nanosecond; never below zero, as the in-future check has waited until the onset.
     */
-  def age(onsetPicos: BigInt, now: Instant): FiniteDuration =
-    ((picos(now) - onsetPicos) / 1000).max(0).toLong.nanos
+  def age(onsetPicos: BigInt, now: Instant): FiniteDuration = ageAt(onsetPicos, picos(now))
+
+  /** [[age]] at `at`, in picoseconds since the epoch too. */
+  def ageAt(onsetPicos: BigInt, at: BigInt): FiniteDuration =
+    ((at - onsetPicos) / 1000).max(0).toLong.nanos
 
   /** The wait of `addVote` for the window of a vote `checkLeiosVotes` accepted early
     * (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:231-237`): from

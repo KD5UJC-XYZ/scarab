@@ -89,28 +89,44 @@ object Settled:
   final class Failed(val failure: Failure)
       extends AssertionError(failure.message, failure.thrown.orNull)
 
-  def apply[A](body: IO[Unit] => IO[A]): IO[A] = run(None, timed = false, StepLimit)(body)
+  def apply[A](body: IO[Unit] => IO[A]): IO[A] =
+    run(None, timed = false, StepLimit)((settle, _) => body(settle))
 
   /** As [[apply]], with a step limit of the test's own: a test whose steps are small fails sooner
     * when a fiber never waits.
     */
   def limited[A](steps: Long)(body: IO[Unit] => IO[A]): IO[A] =
-    run(None, timed = false, steps)(body)
+    run(None, timed = false, steps)((settle, _) => body(settle))
 
   /** As [[apply]], with the scheduling `seed` of `TestControl`: each seed orders the runnable
     * fibers differently, and replays that order on every run.
     */
   def seeded[A](seed: String)(body: IO[Unit] => IO[A]): IO[A] =
-    run(Some(seed), timed = false, StepLimit)(body)
+    run(Some(seed), timed = false, StepLimit)((settle, _) => body(settle))
+
+  /** As [[seeded]], with every fiber giving way every other step, the most often there is, so that
+    * the orders `seed` draws from hold what two fibers do in every interleaving of their steps.
+    */
+  def everyStep[A](seed: String)(body: IO[Unit] => IO[A]): IO[A] =
+    run(Some(seed), timed = false, StepLimit, IORuntimeConfig(1, 2))((settle, _) => body(settle))
 
   /** As [[apply]], and the simulated clock moves to the next timer whenever every fiber is blocked
     * and none waits in `settle`.
     */
-  def timed[A](body: IO[Unit] => IO[A]): IO[A] = run(None, timed = true, StepLimit)(body)
+  def timed[A](body: IO[Unit] => IO[A]): IO[A] =
+    run(None, timed = true, StepLimit)((settle, _) => body(settle))
 
   /** As [[timed]], with the scheduling `seed` of [[seeded]]. */
   def seededTimed[A](seed: String)(body: IO[Unit] => IO[A]): IO[A] =
-    run(Some(seed), timed = true, StepLimit)(body)
+    run(Some(seed), timed = true, StepLimit)((settle, _) => body(settle))
+
+  /** As [[apply]], and `body` is given `advance` too, which moves the simulated clock by what it is
+    * asked for once every fiber is blocked, and returns when every fiber has done all it can by
+    * then. Timers on the way fire at their own times. Nothing else moves the clock, so a test says
+    * how much time passes, and where; fibers that advance it together add up.
+    */
+  def advanced[A](body: (IO[Unit], FiniteDuration => IO[Unit]) => IO[A]): IO[A] =
+    run(None, timed = false, StepLimit)(body)
 
   /** `read` once `settle` has returned, when every fiber has done all it can: it must then satisfy
     * `ok`, or the test fails with what it read.
@@ -125,6 +141,7 @@ object Settled:
     */
   private def simulated[A](
       seed: Option[String],
+      config: IORuntimeConfig,
       program: IO[A]
   ): IO[(TestContext, IORuntime, AtomicReference[Option[Outcome[Id, Throwable, A]]])] =
     IO {
@@ -135,7 +152,7 @@ object Settled:
           () => cancel()
         def nowMillis(): Long = ctx.now().toMillis
         def monotonicNanos(): Long = ctx.now().toNanos
-      val runtime = IORuntime(ctx, ctx.deriveBlocking(), scheduler, () => (), IORuntimeConfig())
+      val runtime = IORuntime(ctx, ctx.deriveBlocking(), scheduler, () => (), config)
       val results = new AtomicReference[Option[Outcome[Id, Throwable, A]]](None)
       program.unsafeRunAsyncOutcome(outcome => results.set(Some(outcome)))(using runtime)
       (ctx, runtime, results)
@@ -169,14 +186,27 @@ object Settled:
           loop(moves + 1)
     loop(0)
 
-  private def run[A](seed: Option[String], timed: Boolean, steps: Long)(
-      body: IO[Unit] => IO[A]
+  /** A step of the body that waits, answered once every fiber is blocked and `after` has passed. */
+  final private case class Checkpoint(ack: Deferred[IO, Unit], after: FiniteDuration)
+
+  private def run[A](
+      seed: Option[String],
+      timed: Boolean,
+      steps: Long,
+      config: IORuntimeConfig = IORuntimeConfig()
+  )(
+      body: (IO[Unit], FiniteDuration => IO[Unit]) => IO[A]
   ): IO[A] =
     for
-      checkpoints <- Queue.unbounded[IO, Deferred[IO, Unit]]
+      checkpoints <- Queue.unbounded[IO, Checkpoint]
       stop <- Deferred[IO, Unit]
-      settle = Deferred[IO, Unit].flatMap(ack => checkpoints.offer(ack) *> ack.get)
-      simulation <- simulated(seed, IO.race(body(settle), stop.get))
+      reached = (after: FiniteDuration) =>
+        Deferred[IO, Unit].flatMap(ack => checkpoints.offer(Checkpoint(ack, after)) *> ack.get)
+      simulation <- simulated(
+        seed,
+        config,
+        IO.race(body(reached(Duration.Zero), reached), stop.get)
+      )
       (ctx, runtime, results) = simulation
       result <- Resource
         .makeCase(IO.unit) { (_, exit) =>
@@ -203,15 +233,23 @@ object Settled:
             else IO.raiseError(Failed(Failure.NeverWaits(steps)))
           )
           val stuck = Failed(Failure.Stuck(timed))
-          Monad[IO].tailRecM(()) { _ =>
-            ran *> uncaught *> checkpoints.tryTake.flatMap {
-              case Some(ack) => ack.complete(()).as(Left(()))
+          Monad[IO].tailRecM(Option.empty[Checkpoint]) { under =>
+            ran *> uncaught *> under.fold(checkpoints.tryTake)(c => IO.pure(Some(c))).flatMap {
+              case Some(Checkpoint(ack, after)) if after <= Duration.Zero =>
+                ack.complete(()).as(Left(None))
+              case Some(Checkpoint(ack, after)) =>
+                IO {
+                  val timer = ctx.nextInterval()
+                  val step = if timer > Duration.Zero then timer.min(after) else after
+                  ctx.advance(step)
+                  Left(Some(Checkpoint(ack, after - step)))
+                }
               case None =>
                 ended.flatMap {
                   case Some(a) => IO.pure(Right(a))
                   case None if timed =>
                     IO(ctx.nextInterval()).flatMap(next =>
-                      if next > Duration.Zero then IO(ctx.advance(next)).as(Left(()))
+                      if next > Duration.Zero then IO(ctx.advance(next)).as(Left(None))
                       else IO.raiseError(stuck)
                     )
                   case None => IO.raiseError(stuck)

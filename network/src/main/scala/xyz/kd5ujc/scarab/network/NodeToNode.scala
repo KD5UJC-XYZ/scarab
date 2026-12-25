@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.{Applicative, Monad}
+import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
 import cats.effect.{Async, Ref, Resource}
 import cats.effect.syntax.all.*
@@ -117,6 +118,10 @@ final class NodeToNodeConnection[F[_], P](
   *   like KeepAlive); the governor asks through it.
   * @param duplex
   *   The handshake agreed InitiatorAndResponder for this bearer.
+  * @param keepAliveRtt
+  *   The raw round trip of the connection's latest KeepAlive exchange, for as long as its client
+  *   runs: the reader the reference's consumers capture once per connection (`lookupKeepAliveRtt`,
+  *   ouroboros-network `KeepAlive/Registry.hs` 34-42 at b658ab88).
   */
 final class WarmConnection[F[_], P, A] private[network] (
     val version: Int,
@@ -127,6 +132,7 @@ final class WarmConnection[F[_], P, A] private[network] (
     val peerSharing: Option[PeerSharingController[F]] = None,
     val duplex: Boolean = false,
     val fetchPerformance: Option[F[FetchGsv.PeerGsv]],
+    val keepAliveRtt: KeepAliveRtt.Reader[F],
     val applications: ProtocolResults[F, A],
     val stopEstablished: F[Unit],
     noInitiatorResult: A
@@ -161,7 +167,7 @@ final class WarmConnection[F[_], P, A] private[network] (
       initiator: LeiosFetchInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
-    leiosClient(Protocols.LeiosFetch, "leios-fetch", result)(initiator.run(_, _))
+    leiosClient(LeiosClient.Fetch, initiator, result)
 
   /** The Leios build's LeiosNotify client of this activation, its result `result`, run and stopped
     * as the LeiosFetch client is ([[leiosFetchClient]]; `aLeiosNotifyClient`, `NodeToNode.hs`
@@ -171,30 +177,42 @@ final class WarmConnection[F[_], P, A] private[network] (
       initiator: LeiosNotifyInitiator[F],
       result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
-    leiosClient(Protocols.LeiosNotify, "leios-notify", result)(initiator.run(_, _))
+    leiosClient(LeiosClient.Notify, initiator, result)
 
-  /** A Leios client over the channel of `protocol`, told to stop with the other hot protocols, its
-    * result `result` and its failure the connection's end; the resource is its stop, which returns
-    * the wait for its end.
+  /** The Leios client `which` over the channel of its protocol, told to stop with the other hot
+    * protocols, its result `result` and its failure the connection's end; the resource is its stop,
+    * which returns the wait for its end. A failure ends the connection before what the client holds
+    * is released: the connection's other Leios clients share it, and one that ends for want of it
+    * ends with this failure, never in its place.
     */
-  private def leiosClient(protocol: Int, site: String, result: ProtocolResults.Run[F, A])(
-      run: (MuxChannel[F], F[Unit] => Resource[F, Unit]) => Raise[F, NetworkError] ?=> F[Unit]
+  private def leiosClient(
+      which: LeiosClient,
+      initiator: LeiosInitiator[F],
+      result: ProtocolResults.Run[F, A]
   )(using F: Async[F], raise: Raise[F, NetworkError]): Resource[F, F[F[Unit]]] =
     (
-      Resource.eval(mux.channel(protocol, role)),
+      Resource.eval(mux.channel(which.protocol, role)),
       Resource.eval(StopLatch.create[F])
     ).tupled.flatMap { (channel, latch) =>
-      val client = Fibers
-        .scoped[F, NetworkError, Unit](NetworkError.fromThrowable(site, _))(
-          run(channel, stop => applications.onHotStop(stop) *> latch.register(stop)) *> channel
-            .drain(F.unit)
+      def scoped[X](action: Raise[F, NetworkError] ?=> F[X]): F[Either[NetworkError, X]] =
+        Fibers.scoped[F, NetworkError, X](NetworkError.fromThrowable(which.site, _))(action)
+      def recorded(ended: Either[NetworkError, Unit]): F[Either[NetworkError, Unit]] =
+        ended.swap
+          .traverse_(mux.miniProtocolFailed(which.protocol, Mux.Role.Initiator, _))
+          .as(ended)
+      val client = scoped(
+        initiator.client.use(made =>
+          scoped(
+            (applications.onHotStop(which, made.stop) *> latch.register(made.stop))
+              .surround(made.run(channel) *> channel.drain(F.unit))
+          ).flatMap(recorded)
         )
+      )
+        .flatMap(_.fold(error => recorded(Left(error)), F.pure))
         .flatMap {
           case Right(_) => result.complete(Right(noInitiatorResult))
           case Left(error) =>
-            mux.miniProtocolFailed(protocol, Mux.Role.Initiator, error) *> NodeToNode
-              .protocolEnd(mux, error)
-              .flatMap(cause => result.complete(Left(cause)))
+            NodeToNode.protocolEnd(mux, error).flatMap(cause => result.complete(Left(cause)))
         }
       // told to stop, the client is let finish: it collects its answers and sends `MsgDone`, so its
       // result is in before the activation is gone; otherwise it ends with the activation
@@ -230,12 +248,16 @@ final class WarmConnection[F[_], P, A] private[network] (
       _ <- Resource.eval(chainSyncResult.traverse_(_(results.chainSync)))
       leiosNotifyFinish <- (leiosNotify, results.leiosNotify).tupled
         .traverse(leiosNotifyClient.tupled)
-      leiosFetchOnly <- (leiosFetch, results.leiosFetch).tupled.traverse(leiosFetchClient.tupled)
-      // both told to stop at once, and waited for together
-      leiosFinish = (leiosNotifyFinish.toList ++ leiosFetchOnly.toList) match
-        case Nil => None
-        case finishes =>
-          Some(finishes.sequence.map(_.sequence_))
+      leiosFetchFinish <- (leiosFetch, results.leiosFetch).tupled.traverse(leiosFetchClient.tupled)
+      // both told to stop, and then waited for together
+      leiosFinish = NonEmptyVector
+        .fromVector(
+          LeiosClients(
+            leiosFetch = leiosFetchFinish,
+            leiosNotify = leiosNotifyFinish
+          ).inStopOrder.flatten
+        )
+        .map(_.sequence.map(_.sequence_))
       // the build's rule for a request past the window, at the negotiated version
       outbound = NtnVersion
         .known(version)
@@ -293,10 +315,9 @@ final class WarmConnection[F[_], P, A] private[network] (
       leiosFinish
     )
 
-/** The stop of an activation's LeiosFetch client, as its clean end gives it: the stop the client
-  * registers ([[LeiosFetchInitiator.run]] 's `onStop`) is run once when [[fire]] d, at once if it
-  * is registered after, as [[ProtocolResults.onHotStop]] runs a stop registered after the
-  * governor's.
+/** The stop of an activation's Leios client, as its clean end gives it: the client's stop
+  * ([[LeiosInitiator.Client]]) is run once when [[fire]] d, at once if it is registered after, as
+  * [[ProtocolResults.onHotStop]] runs a stop registered after the governor's.
   */
 private final class StopLatch[F[_]] private (cell: Ref[F, StopLatch.State[F]])(using F: Async[F]):
   import StopLatch.State
@@ -656,7 +677,16 @@ object NodeToNode:
       noInitiatorResult: A
   )(using Raise[F, NetworkError]): Resource[F, WarmConnection[F, P, A]] =
     for
-      performance <- Resource.eval(Ref.of[F, FetchGsv.PeerGsv](FetchGsv.default))
+      // retired when the client's action ends, before the connection hears of its failure, as the
+      // reference's bracket retires it when the client returns (`KeepAlive/Registry.hs` 126-151 at
+      // b658ab88), and again, to no effect, when released
+      keepAliveRegistration <- KeepAliveRtt.Registration.resource[F]
+      // the GSV is sampled from the round trip's own start and end, as the reference's client
+      // samples it (`KeepAlive.hs` 141-147 at b658ab88)
+      sampled = (rtt: KeepAliveRtt) =>
+        val endPicos = BigInt(rtt.completedAt.toNanos) * 1000
+        val measured = FetchGsv.fromSample(endPicos - BigInt(rtt.duration.toNanos) * 1000, endPicos)
+        keepAliveRegistration.sampled(rtt, previous => measured.update(previous))
       applications <- Resource.eval(ProtocolResults.create[F, A])
       keepAliveResult <- Resource.eval(
         applications.start(Protocols.KeepAlive, ProtocolResults.Temperature.Established)
@@ -666,13 +696,8 @@ object NodeToNode:
         keepAliveChannel,
         mux,
         settings.keepAlive,
-        Some(duration =>
-          Async[F].monotonic.flatMap { end =>
-            val endPicos = BigInt(end.toNanos) * 1000
-            val measured = FetchGsv.fromSample(endPicos - BigInt(duration.toNanos) * 1000, endPicos)
-            performance.update(previous => measured.update(previous))
-          }
-        ),
+        Some(sampled),
+        keepAliveRegistration.retire,
         outcome => keepAliveResult.complete(outcome.as(noInitiatorResult)),
         applications.control(ProtocolResults.Temperature.Established),
         applications.awaitTermination(ProtocolResults.Temperature.Established)
@@ -724,7 +749,8 @@ object NodeToNode:
       settings,
       sharing,
       duplex,
-      Some(performance.get),
+      Some(keepAliveRegistration.gsv),
+      keepAliveRegistration.reader,
       applications,
       Fibers
         .scoped[F, NetworkError, Unit](NetworkError.Defect(_))(

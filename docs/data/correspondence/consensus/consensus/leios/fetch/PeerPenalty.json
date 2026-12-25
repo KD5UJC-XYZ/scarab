@@ -1,0 +1,265 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.PenaltySnapshot": {
+   "class": "Mirror",
+   "digest": "57ad2a6a32c013f4",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      30,
+      37
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Snapshot"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.PeerPenalty#charge": {
+   "class": "Mirror",
+   "digest": "fa4b0242ff17d5d1",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      61,
+      67
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "chargePenalty"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.PeerPenalty#effectiveScore": {
+   "class": "Mirror",
+   "digest": "93ad5c708c980de3",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      52,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "effectiveScore"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.PeerPenalty#snapshot": {
+   "class": "Mirror",
+   "digest": "0780713a77304a05",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      69,
+      71
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "penaltySnapshot"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.Score.aged": {
+   "class": "Mirror",
+   "digest": "ee22d5a907bad44c",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "note": "the arithmetic of effectiveScore, beside the Double it works on; pow as musl computes it (MuslMath)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      52,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "effectiveScore"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.Score.charged": {
+   "class": "Mirror",
+   "digest": "a2920eb1ebfd42e5",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "note": "the arithmetic of chargePenalty, beside the Double it works on",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      61,
+      67
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "chargePenalty"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.Score.toDouble": {
+   "class": "Mirror",
+   "digest": "84cd96cf24d746e4",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      49,
+      50
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "scoreValue"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.PeerPenalty": {
+   "class": "Mirror",
+   "digest": "15b6d9d8345dd63d",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "note": "Clear is Empty and emptyPenalty; nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      26,
+      28
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Penalty"
+    }
+   ]
+  },
+  "given consensus.leios.fetch.Score.given_Order_Score": {
+   "class": "Mirror",
+   "digest": "883696fe58a45b83",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "note": "the derived Ord, on scores that are neither NaN nor negative",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      21,
+      24
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Score"
+    }
+   ]
+  },
+  "type consensus.leios.fetch.Score": {
+   "class": "Mirror",
+   "digest": "013af5e23c89dd20",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "note": "an opaque Double, as the newtype's constructor is hidden",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      21,
+      24
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Score"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.Score.greatest": {
+   "class": "Mirror",
+   "digest": "3123b81433d53008",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "note": "fromIntegral (maxBound :: Word32)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      61,
+      67
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "chargePenalty"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.Score.zero": {
+   "class": "Mirror",
+   "digest": "b988ffa4af22db95",
+   "evidence": [
+    "PeerPenaltySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/PeerPenalty.hs",
+     "lines": [
+      42,
+      43
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "zeroScore"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.Score"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  },
+  {
+   "definitions": [
+    "given consensus.leios.fetch.Score.given_CanEqual_Score_Score"
+   ],
+   "reason": "the equality of an opaque type"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/PeerPenalty.scala"
+}

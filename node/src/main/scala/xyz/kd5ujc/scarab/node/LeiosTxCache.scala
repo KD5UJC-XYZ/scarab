@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ArrivalBytes
 import xyz.kd5ujc.scarab.consensus.leios.{
+  BytesSize,
   InsertBodySummary,
   LeiosTxCacheIndex,
   TxState,
@@ -49,6 +51,21 @@ final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index])
       txs: Iterable[(Int, LeiosTxHash)],
       state: LeiosTxCache.State
   ): F[Unit] = index.update(LeiosTxCache.landed(_, point, txs, state))
+
+  /** [[insertLandedTxs]] of transactions each with its own state, in one step. */
+  def insertLanded(
+      point: EbPoint,
+      txs: Iterable[(Int, LeiosTxHash, LeiosTxCache.State)]
+  ): F[Unit] =
+    index.update(txs.foldLeft(_) { case (acc, (off, h, state)) =>
+      acc.insertLandedTx(point, off, h, state)._1
+    })
+
+  /** `classifyTxs` (ouroboros-consensus ee9649b0 `Leios/TxCache/API.hs:125`): the bytes of these
+    * transactions by what the cache holds of them now.
+    */
+  def classifyTxs(point: EbPoint, txs: Vector[(LeiosTxHash, BytesSize)]): F[ArrivalBytes] =
+    index.get.map(_.classifyTxs(point, txs))
 
   /** [[insertLandedTxs]] of transactions validated under `protVer`, and how many of them it newly
     * records so: not one of a point no longer retained, nor one already held so.

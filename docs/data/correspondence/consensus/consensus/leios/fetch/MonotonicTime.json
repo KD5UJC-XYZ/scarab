@@ -1,0 +1,18 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.MonotonicTime.+",
+    "def consensus.leios.fetch.MonotonicTime.-",
+    "def consensus.leios.fetch.MonotonicTime.of",
+    "def consensus.leios.fetch.MonotonicTime.toPicoseconds",
+    "given consensus.leios.fetch.MonotonicTime.given_CanEqual_MonotonicTime_MonotonicTime",
+    "given consensus.leios.fetch.MonotonicTime.given_Order_MonotonicTime",
+    "object consensus.leios.fetch.MonotonicTime",
+    "type consensus.leios.fetch.MonotonicTime"
+   ],
+   "reason": "the monotonic Time of the si-timers library, an instant apart from a length of time"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/MonotonicTime.scala"
+}

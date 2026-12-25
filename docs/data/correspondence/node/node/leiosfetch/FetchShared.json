@@ -1,0 +1,75 @@
+{
+ "entries": {
+  "class node.leiosfetch.FetchShared": {
+   "class": "Gap",
+   "digest": "e8d51bba84a8848a",
+   "note": "the handles of the kernel in one value; the reference's per-peer client contexts are the clients' own here, and the accepted announcements are beside them",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      171,
+      192
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchShared.create": {
+   "class": "Mirror",
+   "digest": "0c94b8984a59bd8a",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "the empty kernel over the outstanding state found in the store",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      265,
+      316
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchShared#admitAnnouncement",
+    "def node.leiosfetch.FetchShared#admitForged"
+   ],
+   "reason": "the kernel's admissions, given an announcement with the hash of its header"
+  },
+  {
+   "definitions": [
+    "object node.leiosfetch.FetchShared",
+    "type node.leiosfetch.FetchShared.Facts",
+    "type node.leiosfetch.FetchShared.Id",
+    "val node.leiosfetch.FetchShared#announcements",
+    "val node.leiosfetch.FetchShared#client",
+    "val node.leiosfetch.FetchShared#facts",
+    "val node.leiosfetch.FetchShared#kernel",
+    "val node.leiosfetch.FetchShared#outstanding",
+    "val node.leiosfetch.FetchShared#peers"
+   ],
+   "reason": "the parts it holds, mapped in their own files, with the types they are used at"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchShared#accepted",
+    "def node.leiosfetch.FetchShared#validatedNow"
+   ],
+   "reason": "the voter's record of an accepted announcement and the time it is stamped with, kept beside the fetch"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchShared.scala"
+}

@@ -60,7 +60,7 @@ one byte over the first limit yields `ExnLeiosBlockTooBig`, including when the p
 and a reference over the third `ExnLeiosTxDefinitelyTooBig`. The body is never written or cached. Across the
 Conway-to-Dijkstra crossing, `maxTxSize` is Conway's forecast parameter, so the third limit holds from the first
 Dijkstra slot. The Haskell cases are `test_bodyTooBig`, `test_closureTooBig`, `test_txTooBig` and `test_txAtBound`,
-ported with Scala boundary coverage in `LeiosFetchArrivalSuite`.
+ported with Scala boundary coverage in `RepliesSuite`.
 [Request bounds](https://github.com/IntersectMBO/ouroboros-consensus/blob/e77b540d/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs#L708-L719),
 [the three limits](https://github.com/IntersectMBO/ouroboros-consensus/blob/e77b540d/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs#L164-L174)
 and [body checks](https://github.com/IntersectMBO/ouroboros-consensus/blob/e77b540d/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs#L468-L490).
@@ -71,56 +71,77 @@ Under the Leios build the node tracks, requests, acquires and votes on an endors
 hash, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `MiniProtocol/LeiosFetch/{Decision,Jobs,Kernel}.hs` and
 `Client/Replies.hs`). The same endorser block can be announced at two slots. Each is then fetched, offered, voted on
 and selected on its own: holding it at one slot acquires nothing at the other, and a peer is asked only for the point
-it offered. `LeiosFetchArrivalSuite`, `LeiosForgedEbSuite`, `LeiosVotingRunSuite` and `LeiosEbGateSuite` cover an
-endorser block announced again. The reference's `Decision.hs` tests are ported in `LeiosFetchLogicSuite` and
-`LeiosFetchBookkeepingSuite`, and its `Replies.hs` tests in `LeiosFetchArrivalSuite`, but for
-the counts of needed, redundant and evicted bytes, which are a Gap below. Its `Node.hs` tests,
-which run a whole node against a simulated peer, are not ported.
+it offered. `RepliesSuite`, `LeiosForgedEbSuite`, `LeiosVotingRunSuite` and `LeiosEbGateSuite` cover an endorser block
+announced again. The client, its kernel and its decision are rc-2026w51's (ouroboros-consensus `ee9649b0`
+`MiniProtocol/LeiosFetch/`), and the reference's tests of them are ported: `Decision.hs` in `FetchDecisionSuite`,
+`FetchOutstandingSuite`, `PriorityTiersSuite` and `FetchBookkeepingSuite`, `Replies.hs` in `RepliesSuite`,
+`Preparation.hs` and `LocalReuse.hs` in `PreparationSuite`, `Ownership.hs` in `OwnershipSuite`, `FetchKernelSuite` and
+`FetchClientSuite`, and `Wait.hs` in `ReadinessSuite` and `FetchFactsSuite`. Its `Node.hs` tests, which run a whole
+node against a simulated peer, are not ported.
 
-- A request is made only if it fits in what is left of the peer's byte cap, and a peer's walk ends at the first that
-  does not. An offer loses its body half once the body is requested or held, and goes whole once its closure cannot
-  help either.
+- What is asked of whom is decided as soon as something changes that can matter (an offer, an answer, a settled
+  write, a claim) and when a request passes its deadline, with no pause between two decisions
+  (`leiosFetchDecisionLoop`, `Kernel.hs:685-761`). A peer has at most 262,144 bytes of transactions and four bodies
+  asked of it at once, all endorser blocks together, and a closure is asked for in jobs of about 20,000 bytes, one a
+  request (`Config.hs:40-49`). A request carries a deadline from the connection's KeepAlive round trip and
+  a rate of 300,000 bits a second; one that passes it is asked of another peer too, and the peer that let it pass comes
+  later for new transactions until it is forgiven. The offers of a peer stay until their
+  slot is pruned.
 - A transaction of another size than its endorser block declares is refused with its job, whose commitment covers
   hashes and sizes.
 - An endorser block that a verified certificate names is asked for first, the oldest first, also where it is too old to
   vote on and while the node syncs: the block that certifies it cannot be selected without its closure. Next come those
   still worth voting on, oldest first, and then the rest, freshest first. The three tiers are rc-2026w51's
   ([`fetchPriorityTiers`](https://github.com/IntersectMBO/ouroboros-consensus/blob/ee9649b0/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L688-L725)),
-  with its cases in `LeiosFetchLogicSuite`.
+  with its cases in `PriorityTiersSuite`.
 - A slot is worth voting on for `3 L_hdr + L_vote + L_diff`, as the ledger at the current slot has them.
 - The client sends each request as soon as it has one, also while answers are outstanding, at most 150 of them; with that
   many the next request, taken already, waits for one. Its next instruction is the stop where it could be a request too.
   Having taken the stop it sends no more requests, drops the answers still to come without hashing or checking them, and
   ends with `MsgDone`; a stop that comes while a request waits at the limit is taken after that request is sent
   ([`leiosFetchClientPeerPipelined`](https://github.com/IntersectMBO/ouroboros-consensus/blob/ee9649b0/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs#L81-L187)).
-  The cases of the reference's `LeiosFetch/Client.hs` run against it (`LeiosFetchPipelinedSuite`), but for what they
-  check of a job's hooks, which it does not have (#1809).
+  The cases of the reference's `LeiosFetch/Client.hs` run against it (`LeiosFetchPipelinedSuite`).
 - The endorser block a node forges is held once it is written, so its closure is not fetched back from a peer.
+- The handler of a transactions answer returns once the store's writer has accepted its write, and that of a body once
+  one of the node's two workers that prepare and write bodies has it in its queue (`withBodyWorkers`, `ee9649b0`
+  `MiniProtocol/LeiosFetch/Client/Replies.hs:605-628`); a receipt task of the node waits for the write to land, settles
+  it and reports what it acquired (`ReceiptTasks.hs:85-128`). Until then no peer is asked for what is being written, also
+  where the peer that sent it is gone, and the same answer from another peer is dropped. A write that fails stops the
+  node.
+- A connection's ChainSync, LeiosNotify and LeiosFetch clients share the peer's registration with the fetch, and the
+  first to end takes it from the others, which then end too (`withLeiosFetchPeer`, `Kernel.hs:320-373`). What ended the
+  first is what the connection ended for.
+- An announcement is accepted, and relayed to the node's peers, only together with its place in a queue of 128 whose
+  worker focuses its election; an endorser block the node forged only with that and a place in a queue of four, which
+  it keeps until its write is settled, and no request for it is decided from then on (`enqueueLeiosAnnouncement`,
+  `onForgedLeiosEb` and `withLeiosFetchWorkers`, `ee9649b0` `MiniProtocol/LeiosFetch/Kernel.hs:553-681`). Where a queue is
+  full nothing is accepted and the caller waits: a peer's client, or the forge, which has not yet submitted its ranking
+  block, as in the reference. Whether its election is pruned is judged as it is accepted, after any wait
+  (`onValidAnnouncement`, `Leios/AnnounceState.hs:111-137`). `LeiosAdmissionSuite` has cases of admission over the
+  node's own handlers.
+- An announcement is relayed if it was at most `Send` old when it was validated, or forged, whatever it waited since,
+  unless what is relayed was pruned past that age meanwhile. Once a second the node drops the votes and then the
+  announcements and offers whose time has passed, all as of one reading of the clock (`ee9649b0` `NodeKernel.hs:1082-1097`,
+  `NotifyLog.hs:129-138`). `LeiosNotifyRelaySuite` and `LeiosAdmissionSuite` have the cases.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike. The store's receipt says so, as rc-2026w51's does (ouroboros-consensus `ee9649b0`
   `MiniProtocol/LeiosFetch/Client/Replies.hs:725-803, 1118-1195`). A point that was promoted past without its endorser
   block is reported to nobody and fetched no further, a job is done only when each of its transactions is confirmed,
   and one that is not is asked for again. Transactions the store refuses for their size end the
   fetching of that closure and the connection of the peer that sent them. A forged endorser block that the store confirms in part stops
-  the node (`ExnLeiosForgedWriteIncomplete`). `LeiosReceiptArrivalSuite` and `LeiosReceiptSettlementSuite` have the
-  reference's cases.
+  the node (`ExnLeiosForgedWriteIncomplete`). `RepliesSuite`
+  and `RepliesOwnershipSuite` have the reference's cases.
 
 Gaps:
 
-- Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
-  decision takes the peers in the order they connected, not by their addresses (#1688).
+- Every peer is registered as an ordinary one, also a big-ledger one: the connection does not know which it is. The
+  two have the same credit in rc-2026w51's configuration, which Scarab runs with, so nothing differs on the wire
+  (#1809). Peers that are equal otherwise are taken in the order they connected, not by their addresses (#1688).
 - The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a
   peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
   own pace (#1678).
-- An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
-  slot before it relays (#1678). The fetch refuses its point.
-- What the client receives is not traced as the reference traces it (#1573).
-- The handler of an answer hands its write to the store's writer queue, as rc-2026w51 does, and then waits for the
-  receipt and settles it, where rc-2026w51 returns once the write is accepted and settles its receipt in a task of its
-  own (#1809).
+- What the client asks for and receives, and what the decision observes, is not traced as the reference traces it (#1573).
 - The writer's queue is not traced: neither a full queue, nor a write abandoned, nor a job done (#1690).
-- The fetch state does not say that the node's own forge is about to hold an endorser block
-  (`ReceivingFromForge`), so one may still be asked of a peer while it is written (#1809).
 
 ## Copying to the immutable store
 

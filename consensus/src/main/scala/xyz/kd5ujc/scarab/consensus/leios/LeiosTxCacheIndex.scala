@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
+import xyz.kd5ujc.scarab.consensus.leios.fetch.ArrivalBytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.{ebPointOrdering, txHashOrdering}
 import xyz.kd5ujc.scarab.ledger.era.Version
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash, TxLocation}
@@ -50,8 +52,8 @@ enum TxArrivalPrior derives CanEqual:
 /** What the cache held of a body's transactions as it took the body in
   * (`LeiosTxCacheInsertBodySummary`, filled by `summarise`, `Leios/TxCache/Reference.hs:189-208` at
   * d6856cd1): the transactions it lists, how many of them are held and how many validated, and the
-  * transactions the cache holds. The capacity of the reference's hash table is left out: there is
-  * none here.
+  * transactions the cache holds. The capacity the reference reports beside them is one constant
+  * ([[LeiosTxCacheIndex.ReportedCapacity]]).
   */
 final case class InsertBodySummary(txsInEb: Int, acquired: Int, validated: Int, cacheTxCount: Int)
     derives CanEqual
@@ -194,6 +196,19 @@ final case class LeiosTxCacheIndex[A, V] private (
           )
       (copy(txState = txState.updated(txh, tx)), prior)
 
+  /** `classifyTxs` (ouroboros-consensus ee9649b0 `Leios/TxCache/Reference.hs:66-76`): the bytes of
+    * these transactions, by their sizes, as the index stands: all evicted where `point` is not
+    * retained, otherwise needed where the index holds no such transaction and redundant where it
+    * does. Each occurrence of a repeated hash counts. Nothing is recorded.
+    */
+  def classifyTxs(point: EbPoint, txs: Vector[(LeiosTxHash, BytesSize)]): ArrivalBytes =
+    val retained = pointState.contains(point)
+    txs.foldMap((txh, size) =>
+      if !retained then ArrivalBytes.evicted(size)
+      else if txState.contains(txh) then ArrivalBytes.extra(size)
+      else ArrivalBytes.good(size)
+    )
+
   /** `lookupTx` (`Reference.hs:250-252` at d6856cd1). */
   def lookupTx(txh: LeiosTxHash): Option[TxState[A, V]] = txState.get(txh).map(_.state)
 
@@ -203,6 +218,14 @@ final case class LeiosTxCacheIndex[A, V] private (
 object LeiosTxCacheIndex:
   /** `maxLeiosPointCount` (`Leios/TxCache/API.hs:49-64` at ouroboros-consensus d6856cd1). */
   val MaxPointCount: Int = 128
+
+  /** What the cache's load is read against (`2 ^ defaultLeiosTxCacheShift`,
+    * `Leios/TxCache/API.hs:72-83` at ouroboros-consensus ee9649b0): the buckets of the node's hash
+    * table there. The reference's index with no table, which this one mirrors, reports it too, so
+    * that the load means one thing (`newPureLeiosTxCache`, `Leios/TxCache.hs:67-73` there); it
+    * bounds nothing here.
+    */
+  val ReportedCapacity: Int = 1 << 22
 
   /** Whether `a` is evicted after `b`: a greater slot, then a greater hash. */
   private def younger(a: EbPoint, b: EbPoint): Boolean = Ordering[EbPoint].gt(a, b)

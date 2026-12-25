@@ -15,10 +15,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcquiredFrom,
   AnnouncingHeader,
   BytesSize,
-  IsBigLedgerPeer,
-  LeiosAcquisition,
-  LeiosOutstanding,
-  StdGen
+  LeiosAcquisition
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, RbHash, SeatId, Vote}
@@ -174,22 +171,24 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     for
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
       immutable <- Ref.of[IO, Option[Word64]](None)
-      shared <- LeiosFetchShared.create[IO, Int](
-        LeiosOutstanding.empty[LeiosPeerLifetimeId[Int]](StdGen.mk(4), Word64.clamped(0))
-      )
-      vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
+      shared <- LeiosFetchRig.shared
       chainSync = LeiosChainSync(
         shared,
-        vars,
+        LeiosPeerLifetimeId(1, 0),
         central,
         _ => IO.pure(None),
         onset,
         LeiosAnnouncementAgeLimits.Default
       )
       servers <- Ref.of[IO, Map[Int, Server]](Map.empty)
-      _ <- (Peers.traverse_(open(central, immutable, servers, _)) *>
-        served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers))
-        .guarantee(servers.get.flatMap(_.values.toVector.traverse_(_.release)))
+      _ <- LeiosNotifyRelay
+        .deadlinePruner(central, _ => IO.unit)
+        .background
+        .surround(
+          (Peers.traverse_(open(central, immutable, servers, _)) *>
+            served(relayRule, offers, inbox, outbox, central, immutable, chainSync, servers))
+            .guarantee(servers.get.flatMap(_.values.toVector.traverse_(_.release)))
+        )
     yield ()
 
   /** One downstream peer's server: its replies, the queues of acquisitions and votes it is
@@ -250,17 +249,19 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
             peerError(chainSync.rolledForwardLeios(header(a), predecessor))
           // rc-2026w47's rule, which relays the announcement of every roll-forward
           case RelayRule.Always =>
-            LeiosCentral.announced(central, ShouldRelay.DoRelay, announcing(a), _ => IO.unit)
+            LeiosFetchRig.announced(central, ShouldRelay.DoRelay, announcing(a))
       case Step.Forged(a) =>
         // the forge's rule, as `LeiosFetchNode` applies it to the header it built
-        relayedNow(a).flatMap(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
+        validatedNow(a).flatMap((_, until) =>
+          LeiosFetchRig.announcedUntil(central, until, announcing(a))
+        )
       case Step.Notified(a) =>
         // the rule of an announcement a LeiosNotify peer sent: accepted up to
         // `maxAnnouncementAgeRecv`, relayed up to `maxAnnouncementAgeSend`
-        (onset(a.slot), IO.realTimeInstant).flatMapN((at, now) =>
-          LeiosNotifyHandling
-            .ageVerdict(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
-            .traverse_(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
+        validatedNow(a).flatMap((age, until) =>
+          LeiosFetchRig
+            .announcedUntil(central, until, announcing(a))
+            .whenA(LeiosAnnouncementAgeLimits.Default.accepts(age))
         )
       case Step.Acquired(point, size, sharing, part) =>
         // the fetch logic acquires at the point it fetched; a node keyed by hash would acquire at
@@ -317,9 +318,13 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       case Some(reply) => drained(s).map(reply +: _)
     }
 
-  private def relayedNow(a: Announced): IO[ShouldRelay] =
-    (onset(a.slot), IO.realTimeInstant).mapN((at, now) =>
-      ShouldRelay.ofAge(LeiosAnnouncementAgeLimits.Default)(LeiosNotifyHandling.age(at, now))
+  /** The age of `a` as it is validated now, and until when it is relayed, if at all. */
+  private def validatedNow(a: Announced): IO[(FiniteDuration, Option[BigInt])] =
+    (onset(a.slot), IO.realTimeInstant.map(LeiosNotifyHandling.picos)).mapN((at, now) =>
+      (
+        LeiosNotifyHandling.ageAt(at, now),
+        ShouldRelay.until(LeiosAnnouncementAgeLimits.Default, at, now)
+      )
     )
 
   private def peerError(run: Raise[IO, PeerError] ?=> IO[Unit]): IO[Unit] =
