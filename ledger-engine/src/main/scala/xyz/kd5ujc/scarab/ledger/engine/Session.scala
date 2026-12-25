@@ -84,14 +84,14 @@ enum SessionError extends WordedError:
 
   /** Twice the stability window does not fit in 64 bits. The reference wraps there and Scarab
     * computes exactly ([[EpochGeometry.slotOfNoReturn]]), so an update proposal could be refused
-    * that the reference accepts.
+    * that the reference accepts. Conway has no PPUP.
     */
   case StabilityWindow(slots: BigInt)
 
   /** The first slot of the state's next epoch does not fit in 64 bits. The reference's wraps to a
     * low slot (`fixedEpochInfoFirst`, cardano-base c1e1ed8d
     * `cardano-slotting/src/Cardano/Slotting/EpochInfo/Impl.hs:37-39`) and Scarab's PPUP computes it
-    * exactly, so the two would take an update proposal for different epochs.
+    * exactly, so the two would take an update proposal for different epochs. Conway has no PPUP.
     */
   case NextEpoch(firstSlot: BigInt)
 
@@ -178,9 +178,9 @@ object Session:
     val geometry = context.globals.geometry
     for
       _ <- layouts(state, context)
-      _ <- window(geometry)
+      _ <- window(era, geometry)
       _ <- epoch(geometry, state.epoch, slot)
-      _ <- nextEpoch(geometry, state.epoch)
+      _ <- nextEpoch(era, geometry, state.epoch)
       _ <- ticked(state.layout, slot)
       _ <- context.history.eras.traverse_(bounded)
       _ <- covered(context.history, geometry, state.epoch, slot)
@@ -196,9 +196,16 @@ object Session:
     val told = context.history.layout
     Either.cond(held === build && told === build, (), SessionError.OtherLayout(build, held, told))
 
-  private def window(geometry: EpochGeometry): Either[SessionError, Unit] =
+  /** `slots` within 64 bits, where a rule of `era` reads them exactly: PPUP, which Conway has not.
+    */
+  private def forPpup(era: EngineEra[?], slots: BigInt, refusal: SessionError) =
+    era match
+      case SubmittedEra.Earlier(_) => Either.cond(slots <= Word64.max.toBigInt, (), refusal)
+      case SubmittedEra.InConway   => Right(())
+
+  private def window(era: EngineEra[?], geometry: EpochGeometry): Either[SessionError, Unit] =
     val slots = geometry.stabilityWindow.toBigInt
-    Either.cond(slots * 2 <= Word64.max.toBigInt, (), SessionError.StabilityWindow(slots))
+    forPpup(era, slots * 2, SessionError.StabilityWindow(slots))
 
   private def epoch(
       geometry: EpochGeometry,
@@ -217,9 +224,13 @@ object Session:
       )
     yield ()
 
-  private def nextEpoch(geometry: EpochGeometry, state: EpochNo): Either[SessionError, Unit] =
+  private def nextEpoch(
+      era: EngineEra[?],
+      geometry: EpochGeometry,
+      state: EpochNo
+  ): Either[SessionError, Unit] =
     val firstSlot = geometry.firstSlot(state.toBigInt + 1)
-    Either.cond(firstSlot <= Word64.max.toBigInt, (), SessionError.NextEpoch(firstSlot))
+    forPpup(era, firstSlot, SessionError.NextEpoch(firstSlot))
 
   private def bounded(era: Horizon.Era): Either[SessionError, Unit] =
     (era.start +: era.end.toVector)

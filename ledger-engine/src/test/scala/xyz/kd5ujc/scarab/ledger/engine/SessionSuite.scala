@@ -70,14 +70,23 @@ class SessionSuite extends FunSuite:
       )
     )
     val half = BigInt(2).pow(63)
-    assertEquals(at(1000, window(half)), Left(SessionError.StabilityWindow(half)))
-    assertEquals(at(1000, window(half - 1)), Right(Era.Conway -> BigInt(1000)))
+    def babbage(slots: BigInt) =
+      Session
+        .at(EngineEra.InBabbage, state[Babbage](8, Map.empty), slotNo(1000), window(slots))
+        .map(_.era)
+    assertEquals(babbage(half), Left(SessionError.StabilityWindow(half)))
+    assertEquals(babbage(half - 1), Right(Era.Babbage))
+    // Conway has no PPUP
+    assertEquals(at(1000, window(half)), Right(Era.Conway -> BigInt(1000)))
   }
 
   /** `slot` in `epoch` of a chain of one era, whose epochs have `epochLength` slots and whose
     * stability window is 3.
     */
-  private def atEpochsOf(
+  private def atEpochsOf[E <: EraTag: ShelleyBasedEra](
+      era: EngineEra[E],
+      major: Int
+  )(
       epochLength: BigInt,
       epoch: Long,
       slot: BigInt
@@ -90,8 +99,8 @@ class SessionSuite extends FunSuite:
     assertEquals(long.stabilityWindow.toBigInt, BigInt(3))
     Session
       .at(
-        EngineEra.InShelley,
-        Build.nes[Shelley](epoch, TestLedger.params(2)),
+        era,
+        Build.nes[E](epoch, TestLedger.params(major)),
         slotNo(slot),
         context.copy(
           globals = context.globals.copy(geometry = long),
@@ -164,13 +173,23 @@ class SessionSuite extends FunSuite:
 
   test("a next epoch whose first slot is past 64 bits") {
     val half = BigInt(2).pow(63)
-    assertEquals(atEpochsOf(half, 1, half), Left(SessionError.NextEpoch(half * 2)))
-    assertEquals(atEpochsOf(half, 0, half - 1), Right(Era.Shelley -> (half - 1)))
+    val atShelley = atEpochsOf(EngineEra.InShelley, 2)
+    assertEquals(atShelley(half, 1, half), Left(SessionError.NextEpoch(half * 2)))
+    assertEquals(atShelley(half, 0, half - 1), Right(Era.Shelley -> (half - 1)))
     // the last slot there is, as a first one
-    assertEquals(atEpochsOf(half * 2 - 1, 0, 1000), Right(Era.Shelley -> BigInt(1000)))
+    assertEquals(atShelley(half * 2 - 1, 0, 1000), Right(Era.Shelley -> BigInt(1000)))
     assertEquals(
-      atEpochsOf(half * 2 - 1, 1, half * 2 - 1),
+      atShelley(half * 2 - 1, 1, half * 2 - 1),
       Left(SessionError.NextEpoch((half * 2 - 1) * 2))
+    )
+    assertEquals(
+      atEpochsOf(EngineEra.InBabbage, 8)(half, 1, half),
+      Left(SessionError.NextEpoch(half * 2))
+    )
+    // Conway has no PPUP
+    assertEquals(
+      atEpochsOf(EngineEra.InConway, 9)(half, 1, half),
+      Right(Era.Conway -> half)
     )
   }
 
