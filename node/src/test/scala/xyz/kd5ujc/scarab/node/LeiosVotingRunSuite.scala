@@ -187,19 +187,27 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val leios: Word64 => Option[VoterElection] =
     s => Some(VoterElection(committee, periods, picos(onsetOf(s))))
 
-  /** The thread over `run` with `keys`. */
+  /** The thread over `run` with `keys`, the node's start read as it starts; `over` changes what it
+    * reads of the node.
+    */
   private def thread(
       run: Run,
       keys: Vector[VotingKey],
-      seated: Word64 => Option[VoterElection] = leios
+      seated: Word64 => Option[VoterElection] = leios,
+      over: LeiosVoterEnv[IO, String] => LeiosVoterEnv[IO, String] = identity
   ): IO[Unit] =
     Handle
       .allow[LeiosVotingDefect](
-        LeiosVotingRun.run[IO, String](
-          env(run, seated),
-          NonEmptyVector.fromVector(keys).map(LeiosVotingRun.Voting(_, run.acquired)),
-          e => run.traces.update(_ :+ e) *> run.casts.update(_ ++ Cast.of(e))
-        )
+        StartFloor
+          .read(IO.realTimeInstant)
+          .flatMap(started =>
+            LeiosVotingRun.run[IO, String](
+              over(env(run, seated)),
+              NonEmptyVector.fromVector(keys).map(LeiosVotingRun.Voting(_, run.acquired)),
+              e => run.traces.update(_ :+ e) *> run.casts.update(_ ++ Cast.of(e)),
+              started
+            )
+          )
       )
       .rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
@@ -431,6 +439,76 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p },
         Vector(point)
       )
+      assertEquals(
+        voted.map(v => (v.voter.index, v.announcingRbHash)),
+        Vector(0 -> laterAnnouncing, 1 -> laterAnnouncing)
+      )
+  }
+
+  /** `env`, whose first read of the accepted announcements once a closure was checked, the voter's
+    * last look before it votes, says so on `reached` and waits for `resume`.
+    */
+  private def heldAtCast(
+      armed: Ref[IO, Boolean],
+      reached: cats.effect.Deferred[IO, Unit],
+      resume: cats.effect.Deferred[IO, Unit]
+  )(env: LeiosVoterEnv[IO, String]): LeiosVoterEnv[IO, String] =
+    new LeiosVoterEnv[IO, String]:
+      def now: IO[BigInt] = env.now
+      def election(s: Word64): IO[Option[VoterElection]] = env.election(s)
+      def tipAnnouncement: IO[Option[(EbPoint, RbHash)]] = env.tipAnnouncement
+      def tipChanges: Stream[IO, Unit] = env.tipChanges
+      def announcements: Signal[IO, LeiosAnnounceState] = new Signal[IO, LeiosAnnounceState]:
+        def discrete: Stream[IO, LeiosAnnounceState] = env.announcements.discrete
+        def continuous: Stream[IO, LeiosAnnounceState] = env.announcements.continuous
+        def get: IO[LeiosAnnounceState] =
+          armed.getAndSet(false).ifM(reached.complete(()) *> resume.get, IO.unit) *>
+            env.announcements.get
+      def validate(
+          p: EbPoint,
+          rb: RbHash,
+          onTxValidated: OnTxValidated[IO]
+      ): IO[ValidationOutcome[String]] = env.validate(p, rb, onTxValidated) <* armed.set(true)
+      def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] = env.addVote(vote)
+
+  test("a round the tip left as the voter skips it is neither concluded by it nor said skipped") {
+    for
+      run <- created
+      armed <- Ref.of[IO, Boolean](false)
+      reached <- IO.deferred[Unit]
+      resume <- IO.deferred[Unit]
+      gate <- IO.deferred[Unit]
+      control <- TestControl.execute(
+        gate.get *> thread(run, ours, over = heldAtCast(armed, reached, resume))
+      )
+      // started half a second into the window of the tip's block; the next block's round kept too
+      _ <- control.tick *> advance(control, 103500.millis)
+      _ <- usual(run) *> run.accept(laterAnnouncing, 101500.millis, of = later.slot) *>
+        run.acquire(later) *> gate.complete(()) *> control.tick
+      atCast <- reached.tryGet
+      // while the voter takes its last look, the tip moves on and the keeper makes the next
+      // block's round current
+      _ <- run.announces(later, laterAnnouncing) *> control.tick
+      _ <- resume.complete(()) *> control.tick
+      _ <- advance(control, 10.seconds)
+      traced <- run.traces.get
+      voted <- run.voted
+    yield
+      assertEquals(atCast, Some(()), "the voter reached its last look")
+      assertEquals(
+        traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p },
+        Vector.empty,
+        "no skip said for a round no longer current"
+      )
+      // the round's end says why the node did not vote, as the voter did not conclude it
+      assert(
+        traced.exists {
+          case LeiosKernelEvent.NotVoted(p, _) => p == point
+          case _                               => false
+        },
+        traced.mkString("\n")
+      )
+      // the next block's window opened after the start: voted in, once per seat
       assertEquals(
         voted.map(v => (v.voter.index, v.announcingRbHash)),
         Vector(0 -> laterAnnouncing, 1 -> laterAnnouncing)

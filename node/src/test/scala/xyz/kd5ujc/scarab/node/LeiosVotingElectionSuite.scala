@@ -525,16 +525,23 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       Incarnation(index, relayed, votes, accepted, acquired)
     }
 
-  /** The voting thread of one incarnation, whose log of what it relays joins the world's. */
+  /** The voting thread of one incarnation, whose log of what it relays joins the world's, the
+    * incarnation's start read as it starts.
+    */
   private def thread(w: World, n: Incarnation): IO[Unit] =
     w.relayed.update(_ :+ n.relayed) *>
       Handle
         .allow[LeiosVotingDefect](
-          LeiosVotingRun.run[IO, String](
-            env(w, n),
-            NonEmptyVector.fromVector(ours).map(LeiosVotingRun.Voting(_, n.acquired)),
-            e => w.traces.update(_ :+ (n.index -> e))
-          )
+          StartFloor
+            .read(IO.realTimeInstant)
+            .flatMap(started =>
+              LeiosVotingRun.run[IO, String](
+                env(w, n),
+                NonEmptyVector.fromVector(ours).map(LeiosVotingRun.Voting(_, n.acquired)),
+                e => w.traces.update(_ :+ (n.index -> e)),
+                started
+              )
+            )
         )
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
 

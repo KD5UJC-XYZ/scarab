@@ -2678,6 +2678,9 @@ object Main extends IOApp:
             instruments.fatalSink(Fatal.Internal(problem))
       val headers = headerChecks(run, instruments, rules, chain)
       for
+        // the node's start, read once: the forger signs no block for a slot, nor the voter a vote in
+        // an election's window, that had begun by then (#1970)
+        started <- StartFloor.read(IO.realTimeInstant)
         supply <- supplied(
           run,
           instruments,
@@ -2685,7 +2688,8 @@ object Main extends IOApp:
           chain,
           headers,
           opened.received,
-          opened.acquired
+          opened.acquired,
+          started
         )
         connections <- connected(run, instruments, chain, headers, supply, opened.immutable)
         services <- served(
@@ -2697,7 +2701,8 @@ object Main extends IOApp:
           run.leios,
           supply.leiosFetch,
           supply.leiosVotes,
-          supply.caughtUp.get
+          supply.caughtUp.get,
+          started
         )
         ended <- ran(run, instruments, rules, chain, supply, connections, services, opened.received)
       yield ended
@@ -2990,7 +2995,8 @@ object Main extends IOApp:
       chain: Chain,
       headers: Headers,
       receivedBlocks: Option[ReceivedBlocks[IO]],
-      acquired: xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs
+      acquired: xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs,
+      started: StartFloor
   )(using
       Handle[IO, NodeError],
       Log[IO],
@@ -3198,7 +3204,8 @@ object Main extends IOApp:
                 vs
               ),
               votingWith,
-              event => Log[IO].emit(event)
+              event => Log[IO].emit(event),
+              started
             )
           }
           .rescue(failed => fatalSink(failed.fatal))
@@ -3695,7 +3702,8 @@ object Main extends IOApp:
       leiosStore: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
-      caughtUp: IO[Boolean]
+      caughtUp: IO[Boolean],
+      started: StartFloor
   )(using
       Log[IO],
       Metrics[IO],
@@ -3849,6 +3857,7 @@ object Main extends IOApp:
                 mempool,
                 headerRules,
                 forgeEvents(measured),
+                started,
                 utxoStore = Some(store),
                 source = Some(source),
                 enabled = !options.startsNonProducing(setup.config.settings),

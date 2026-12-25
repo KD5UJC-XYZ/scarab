@@ -265,7 +265,7 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       assert(erased(start), "the superseded copy is erased")
       assertEquals(read.map((vrf, _) => erased(vrf)), Vector(false), "the read's copy is in force")
       // the files hold the KES key in use: the key in use is kept, and the file's copy erased
-      assert(kes eq p.creds.kes, "the KES key in use is the one kept")
+      assert(kes.holds(p.creds.kes), "the KES key in use is the one kept")
       assert(!kes.isForgotten, "the KES key kept was erased with the credentials it was taken from")
       assertEquals(read.map((_, k) => k.isForgotten), Vector(true), "the file's copy is erased")
   }

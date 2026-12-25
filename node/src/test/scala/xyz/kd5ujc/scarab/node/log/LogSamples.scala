@@ -617,7 +617,11 @@ object LogSamples:
     ForgeEvent.Discarded(BigInt(4210), DiscardReason.Refused, None),
     ForgeEvent.Discarded(BigInt(4211), DiscardReason.NotLed, None),
     ForgeEvent.Discarded(BigInt(4212), DiscardReason.Certificate, Some(hash)),
-    ForgeEvent.StartSlotSkipped(BigInt(4213))
+    ForgeEvent.StartSlotSkipped(BigInt(4213)),
+    ForgeEvent.ClockBehindStart(
+      java.time.Instant.parse("2026-10-01T05:00:30.300Z"),
+      java.time.Instant.parse("2026-10-01T05:00:20.300Z")
+    )
   ) ++ leiosForge.map(ForgeEvent.Leios(_))
 
   /** The forge loop's Leios lines, one of each. */

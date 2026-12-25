@@ -224,11 +224,19 @@ enum ForgeEvent:
     */
   case Discarded(slot: BigInt, reason: DiscardReason, hash: Option[Bytes])
 
-  /** The pool leads `slot`, but the slot had begun when the forger started, so it forges no block
-    * for it: nothing the node persists says whether the process before signed one (an approved
+  /** The pool leads `slot`, but the slot had begun when the node started, so it forges no block for
+    * it: nothing the node persists says whether the process before signed one (an approved
     * Deviation, #1970; the reference forges in the slot its forging thread starts in).
     */
   case StartSlotSkipped(slot: BigInt)
+
+  /** The clock fiber's first reading, `now`, is in a slot before that of the node's start,
+    * `started`: the clock was ahead when the node started and was put back since (#1970). No block
+    * is signed for a slot that had begun by `started`; within the rewind limit the clock fiber
+    * waits for the start's slot, as for any clock moved back, and further back the node stops, so
+    * that started again on the right clock it reads its start again.
+    */
+  case ClockBehindStart(started: Instant, now: Instant)
 
 /** Why an attempt at a slot was discarded ([[ForgeEvent.Discarded]]). */
 enum DiscardReason:
@@ -305,8 +313,9 @@ trait ForgeEvents[F[_]]:
   * @param now
   *   `now` for tests; the real clock by default.
   * @param started
-  *   When the forger started, as `now` read it once when it was made: it signs no block for a slot
-  *   that had begun by then ([[Signable]], an approved Deviation, #1970).
+  *   The node's start, read once: the forger signs no block for a slot that had begun by then
+  *   ([[Signable]], an approved Deviation, #1970), and its clock fiber takes it as the reading
+  *   before its first ([[clocked]]).
   * @param unknownSlotBackoff
   *   How long the clock waits before it asks again while the current slot is unknown.
   * @param horizon
@@ -431,8 +440,9 @@ final class Forger[F[_]: Async, S](
       _ <- Forger
         .keyAhead(pool, kesPeriodOf(geometry.slotAt(instant)))
         .traverse_(events.emit)
+      fromStart <- startReading
       _ <- F.both(
-        F.both(scheduling, clocked(None)),
+        F.both(scheduling, clocked(fromStart)),
         F.both(
           F.both(forging(BigInt(-1), BigInt(-1)), driving(None)),
           globals.referenceBuild match
@@ -887,6 +897,15 @@ final class Forger[F[_]: Async, S](
       }
     else wait
 
+  /** The node's start as the reading before the clock fiber's first ([[Forger.Previous.Start]]):
+    * none where its slot was not known then, before the system start or past the era history.
+    */
+  private def startReading: F[Option[Forger.Previous]] =
+    read(started.reading).map {
+      case (_, Forger.Reading.Known(slot)) => Some(Forger.Previous.Start(slot, started.reading))
+      case (_, Forger.Reading.BeforeStart(_) | Forger.Reading.Unknown) => None
+    }
+
   /** The clock fiber: the slots, as the reference's blockchain time writes them for its readers
     * (`HardFork.hs` 103-151), in a fiber of their own that waits on no reader. Each reading is
     * checked against the previous one (`checkValidClockChange`): a later slot is published; the
@@ -894,10 +913,14 @@ final class Forger[F[_]: Async, S](
     * (`SystemClockMovedBack`) and the previous slot kept; further back, the node stops
     * ([[ClockProblem.SystemClockMovedBack]]). While the slot is unknown it is traced
     * (`CurrentSlotUnknown`) and the clock is asked again after `unknownSlotBackoff`.
+    *
+    * The reading before the first is the node's start ([[startReading]]), which Scarab adds
+    * (#1970): a first reading in a slot before the start's is a clock moved back from the start,
+    * said ([[ForgeEvent.ClockBehindStart]]) and then checked as any clock moved back, the slot
+    * before the start's taken as the one published; the start's slot and every later one is
+    * published as it comes.
     */
-  private def clocked(
-      previous: Option[(Option[BigInt], Instant)]
-  )(using Raise[F, Fatal]): F[Unit] =
+  private def clocked(previous: Option[Forger.Previous])(using Raise[F, Fatal]): F[Unit] =
     // the credentials in force first: a slot starts none that were installed after its reading
     (hot.inForce.get.map(_.generation), now).flatMapN { (generation, instant) =>
       read(instant).flatMap {
@@ -906,37 +929,51 @@ final class Forger[F[_]: Async, S](
             sleep(wait) *> clocked(previous)
         case (_, Forger.Reading.Unknown) =>
           clockTrace(ClockTrace.CurrentSlotUnknown(instant)) *> sleep(unknownSlotBackoff) *>
-            clocked(Some(None -> instant))
+            clocked(Some(Forger.Previous.Read(None, instant)))
         case (geometry, Forger.Reading.Known(slot)) =>
-          previous.flatMap((known, at) => known.map(_ -> at)) match
-            case Some((last, at)) if slot <= last =>
-              if !Duration.between(instant, at).minus(Forger.MaxClockRewind).isPositive then
-                clockTrace(ClockTrace.SystemClockMovedBack(at, instant)) *>
-                  Forger
-                    .wokeEarly(geometry, at, instant)
-                    .traverse_(awaited =>
-                      assertions.unreachable(
-                        Property.Unreachable.ClockWokeEarly,
-                        Forger.EarlyWake(at, instant, awaited)
-                      )
-                    ) *>
-                  untilNext(geometry, slot, instant, 0.millis) *>
-                  clocked(Some(Some(last) -> instant))
-              else
-                (Fatal.Internal(ClockProblem.SystemClockMovedBack(last, slot)): Fatal)
-                  .raise[F, Unit]
-            case Some(_) | None =>
+          previous match
+            case Some(Forger.Previous.Start(first, at)) if slot < first =>
+              events.emit(ForgeEvent.ClockBehindStart(at, instant)) *>
+                movedBack(geometry, first - 1, at, slot, instant)
+            case Some(Forger.Previous.Read(Some(last), at)) if slot <= last =>
+              movedBack(geometry, last, at, slot, instant)
+            case Some(Forger.Previous.Start(_, _) | Forger.Previous.Read(_, _)) | None =>
               for
-                started <- F.monotonic
+                began <- F.monotonic
                 _ <- pause(Forger.Point.Publishing(slot))
                 _ <- hot.known(generation, slot)
                 _ <- shared.clock.set(Some(slot))
                 finished <- F.monotonic
-                _ <- untilNext(geometry, slot, instant, finished - started)
-                _ <- clocked(Some(Some(slot) -> instant))
+                _ <- untilNext(geometry, slot, instant, finished - began)
+                _ <- clocked(Some(Forger.Previous.Read(Some(slot), instant)))
               yield ()
       }
     }
+
+  /** The reading `instant`, in `slot`, at or before `last`, the slot published (or the one before
+    * the start's) as of the reading `at`: within `MaxClockRewind` traced and `last` kept until the
+    * clock passes it; further back, the node stops.
+    */
+  private def movedBack(
+      geometry: EpochGeometry,
+      last: BigInt,
+      at: Instant,
+      slot: BigInt,
+      instant: Instant
+  )(using Raise[F, Fatal]): F[Unit] =
+    if !Duration.between(instant, at).minus(Forger.MaxClockRewind).isPositive then
+      clockTrace(ClockTrace.SystemClockMovedBack(at, instant)) *>
+        Forger
+          .wokeEarly(geometry, at, instant)
+          .traverse_(awaited =>
+            assertions.unreachable(
+              Property.Unreachable.ClockWokeEarly,
+              Forger.EarlyWake(at, instant, awaited)
+            )
+          ) *>
+        untilNext(geometry, slot, instant, 0.millis) *>
+        clocked(Some(Forger.Previous.Read(Some(last), instant)))
+    else (Fatal.Internal(ClockProblem.SystemClockMovedBack(last, slot)): Fatal).raise[F, Unit]
 
   // ---- the slot driver
 
@@ -2313,15 +2350,11 @@ final class Forger[F[_]: Async, S](
         Raise[F, Fatal]
     ): F[Either[NotAdmitted, Either[ForgeError, (Bytes, Bytes, Int, BigInt)]]] =
       val start = c.opCert.kesPeriod
-      val header =
-        for _ <- Either.cond(
-            start <= kesPeriod && kesPeriod < start + config.maxKesEvolutions,
-            (),
-            ForgeError.KeyPeriodOutOfRange(kesPeriod, start, config.maxKesEvolutions)
-          )
-        yield body.headerBody(
+      // the header of the permit's slot, the only one the lent key signs
+      val header = (headed: BigInt) =>
+        body.headerBody(
           context.blockNo,
-          slot,
+          headed,
           context.base.tipRef.map(_.hash),
           c.coldVkey,
           c.vrf,
@@ -2329,25 +2362,30 @@ final class Forger[F[_]: Async, S](
           c.opCert,
           protocolVersion
         )
-      header match
-        case Left(e)           => F.pure(Right(Left(e)))
-        case Right(headerBody) =>
-          // the key at the slot's period before it signs in it: as it is where it is there, else
-          // moved there, only by an attempt admitted at the slot, and written back (§5.5)
-          hot.evolvedFor(c, forecastable, admitted).flatMap {
-            case Left(early)     => F.pure(Left(early))
-            case Right(Left(e))  => F.pure(Right(Left(e)))
-            case Right(Right(_)) =>
-              // a key erased meanwhile refuses to sign, as it refuses to evolve
-              F.blocking(c.kes.sign(headerBody))
-                .map(signed =>
-                  Right(
-                    signed
-                      .leftMap(ForgeError.KesEvolution(_))
-                      .map((headerBody, _, c.kes.period, c.opCert.sequence))
-                  )
+      if !(start <= kesPeriod && kesPeriod < start + config.maxKesEvolutions) then
+        F.pure(
+          Right(Left(ForgeError.KeyPeriodOutOfRange(kesPeriod, start, config.maxKesEvolutions)))
+        )
+      else
+        // the key at the slot's period before it signs in it: as it is where it is there, else
+        // moved there, only by an attempt admitted at the slot, and written back (§5.5)
+        hot.evolvedFor(c, forecastable, admitted).flatMap {
+          case Left(early)     => F.pure(Left(early))
+          case Right(Left(e))  => F.pure(Right(Left(e)))
+          case Right(Right(_)) =>
+            // a key erased meanwhile refuses to sign, as it refuses to evolve
+            pause(Forger.Point.KesSign(slot)) *> F
+              .blocking(c.signed(signable)(header))
+              .map(signed =>
+                Right(
+                  signed
+                    .leftMap(ForgeError.KesEvolution(_))
+                    .map((headerBody, signature) =>
+                      (headerBody, signature, c.kes.period, c.opCert.sequence)
+                    )
                 )
-          }
+              )
+        }
     // the header, the key's evolution and the signature all use the credentials of one moment: a
     // reload (SIGHUP) waits until the block is signed; the generation of those credentials goes
     // with the block, so that it is handed over only while they are in force
@@ -2660,6 +2698,11 @@ object Forger:
 
     /** The forging fiber has claimed a slot and is about to make its early attempt. */
     case Woke(slot: BigInt)
+
+    /** A forge holds the key at the slot's period, under its lease, and is about to sign the
+      * block's header with it: the forger's only KES signature.
+      */
+    case KesSign(slot: BigInt)
 
     /** A forge has its block context and the slot's ledger view, and is about to update the KES key
       * and make the leader check again.
@@ -2979,6 +3022,14 @@ object Forger:
     case BeforeStart(remaining: FiniteDuration)
     case Unknown
     case Known(slot: BigInt)
+
+  /** What the clock fiber checks a reading against: the node's start, in `slot` as `at` read it,
+    * before any slot is published (#1970); or the previous reading `at`, with the slot last
+    * published as of it, none while the slot was unknown.
+    */
+  private[forge] enum Previous:
+    case Start(slot: BigInt, at: Instant)
+    case Read(published: Option[BigInt], at: Instant)
 
   /** What the blockchain time reads at `instant` (`hardForkBlockchainTime`, consensus 82ecba329
     * `BlockchainTime/WallClock/HardFork.hs`): before the system start, how long to wait for it
@@ -3617,9 +3668,9 @@ object Forger:
 
   /** @param headerRules
     *   The rules a peer's header is checked with, for the header of each forged block.
-    * @param startedAt
-    *   When the forger started, for a test whose forger has run since before the clock's first
-    *   reading; none: `now`, read once here ([[StartFloor]]).
+    * @param started
+    *   The node's start ([[StartFloor]]): the forger signs no block for a slot that had begun by
+    *   then, and its clock fiber checks its first reading against it.
     * @param source
     *   Where the KES key is written back after evolving and read from again at a reload; none: the
     *   key is kept in memory only, as the Haskell node does.
@@ -3657,10 +3708,10 @@ object Forger:
       mempool: Mempool[F],
       headerRules: HeaderRules[S, NodeHeaderState],
       events: ForgeEvents[F],
+      started: StartFloor,
       preparedForging: PreparationLeadSlots,
       forecastWindow: Option[BigInt] = None,
       now: Option[F[Instant]] = None,
-      startedAt: Option[F[Instant]] = None,
       sleep: Option[FiniteDuration => F[Unit]] = None,
       unknownSlotBackoff: FiniteDuration = Forger.UnknownSlotBackoff,
       horizon: Option[(VolatileChain[S], BigInt) => Boolean] = None,
@@ -3691,13 +3742,11 @@ object Forger:
     )
     val conway =
       conwaySnapshots.getOrElse(ConwaySnapshots.ofPool[F](mempool, utxoStore, environment))
-    // what is public of the credentials, taken before the hot keys own them; the start read once,
-    // before anything can sign
+    // what is public of the credentials, taken before the hot keys own them
     (
-      StartFloor.read(startedAt.getOrElse(clockNow)),
       Async[F].delay(Pool.of(credentials)),
       HotKeys.create[F](credentials, source, config, events, enabled, evaluated.getOrElse(identity))
-    ).flatMapN((floor, pool, hot) =>
+    ).flatMapN((pool, hot) =>
       (
         Ref.of[F, Option[Crossed]](None),
         Ref.of[F, Vector[((Option[Bytes], BigInt), LeaderView)]](Vector.empty),
@@ -3722,7 +3771,7 @@ object Forger:
           events,
           forecastWindow.getOrElse(config.geometry.stabilityWindow.toBigInt),
           clockNow,
-          floor,
+          started,
           sleeping,
           unknownSlotBackoff,
           horizon.getOrElse(Forger.withinHorizon[S]),

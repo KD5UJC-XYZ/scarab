@@ -32,7 +32,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.Follower
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.node.{MirrorRules, NodeHeaderRules, NodeHeaderState}
-import xyz.kd5ujc.scarab.node.RefStateful
+import xyz.kd5ujc.scarab.node.{RefStateful, StartFloor}
 import xyz.kd5ujc.scarab.node.mempool.ConwayPools
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -159,10 +159,12 @@ trait ForgeFixture:
         .map(_.toBigInt)
     }
 
-  /** When a harness's forger started, which bounds the slots it signs ([[StartFloor]], #1970). */
+  /** When a harness's node started, which bounds the slots its forger signs ([[StartFloor]],
+    * #1970).
+    */
   enum Started:
-    /** A millisecond before the clock's reading when the forger is made: a forger that has run
-      * since before the test, so that it may sign the slot the test begins in.
+    /** A millisecond before the onset of the slot the clock reads when the forger is made: a node
+      * that has run since before the test, so that it may sign the slot the test begins in.
       */
     case Before
 
@@ -370,6 +372,9 @@ trait ForgeFixture:
         if live then IO.realTimeInstant.map(_.plusSeconds(5000).plusMillis(offsetMillis))
         else IO.pure(Instant.EPOCH)
       )
+      floor <- StartFloor.read(started match
+        case Started.Before => wall.map(beforeOnset(praos.geometry, _))
+        case Started.Now    => wall)
       forger <- Forger.create[IO, MirrorState](
         praos,
         rulesGlobals,
@@ -380,11 +385,9 @@ trait ForgeFixture:
         mempool,
         headerRules.getOrElse(NodeHeaderRules[MirrorState](reaching, rulesGlobals)),
         sink,
+        floor,
         forecastWindow = Some(forecastWindow),
         now = Some(wall),
-        startedAt = started match
-          case Started.Before => Some(wall.map(_.minusMillis(1)))
-          case Started.Now    => None,
         sleep = if live then None else Some(_ => IO.unit),
         horizon = known
           .map(k => (_: VolatileChain[MirrorState], slot: BigInt) => k(slot))
@@ -398,6 +401,10 @@ trait ForgeFixture:
         evaluated = evaluated
       )
     yield new Harness(follower, forger, ref, mempool, seen, raws, stamped)
+
+  /** A millisecond before the onset of the slot `geometry` puts `at` in. */
+  def beforeOnset(geometry: xyz.kd5ujc.scarab.ledger.EpochGeometry, at: Instant): Instant =
+    geometry.slotStart(geometry.slotAt(at)).minusMillis(1)
 
   def withHandle[A](f: Handle[IO, NodeError] ?=> IO[A]): IO[A] =
     Handle.allow[NodeError](f).rescue(e => IO.raiseError(new RuntimeException(e.message)))
