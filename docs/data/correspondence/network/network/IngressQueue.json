@@ -51,12 +51,10 @@
    ]
   },
   "def network.IngressQueue#enqueue": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "55d8e8673a07e2dd",
-   "evidence": [
-    "UpstreamMuxStarvationSuite"
-   ],
-   "note": "The short chunks that join the large ones merge with the last of those if it is short, as bytes put back can leave it (Frame.append); moveShortChunks appends them as a chunk of their own. IngressQueueSuite tests the merging itself.",
+   "note": "The short chunks that join the large ones merge with the last of those if it is short, as bytes put back can leave it (Frame.append); moveShortChunks appends them as a chunk of their own. IngressQueueSuite tests the merging itself. No differential comparison of a queue with bytes put back yet.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
     {

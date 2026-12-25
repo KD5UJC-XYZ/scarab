@@ -69,10 +69,12 @@ On overrun, the connection ends with `NetworkError.IngressLimit`. Zero-byte SDUs
 the framing codec, so counting positive payload bytes also bounds the number of queued SDUs.
 
 `IngressQueue` holds a queue's payloads as network-mux 1.2.0.0 does (`network-mux/src/Network/Mux/Types.hs:242-371` at
-ouroboros-network `f4bf3dd0`), whichever reference build is chosen: payloads below 3,300 bytes are merged 16 at a time, and join
-the large chunks once they make 3,300 bytes together. What a mini-protocol reads is a stream, so the bytes it reads,
-their order and the queue's limit do not depend on the merging. The raw handshake is read one SDU at a time, so its
-queue keeps each SDU apart.
+ouroboros-network `f4bf3dd0`), whichever reference build is chosen: payloads below 3,300 bytes are kept apart until
+there are 16, then merged into one, which joins the large chunks once it has 3,300 bytes; a larger payload that
+arrives moves them there first. Scarab also merges the short ones left when the queue is taken, and two short chunks
+that become neighbours where bytes are put back; the reference copies neither. What a mini-protocol reads is a stream,
+so the bytes it reads, their order and the queue's limit do not depend on the merging. The raw handshake is read one
+SDU at a time, so its queue keeps each SDU apart.
 
 Under the Leios build the budgets are rc-2026w51's, one per side with the SDU headers counted, as `11.2`'s, but for
 LeiosFetch's, which differ by side (`IngressLimits.leios`). A peer of the `11.2` or the Leios build holds 72,141

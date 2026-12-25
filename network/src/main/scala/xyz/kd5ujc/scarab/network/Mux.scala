@@ -451,9 +451,14 @@ object Mux:
       }
 
     // A clean restart may decode immediately from the old buffer. Its first recv takes the
-    // queued batch at that point, just as when its first bytes come from the ingress queue.
-    def beginBufferedReceive: F[Unit] =
-      state.update(st => if st.idleBufferBytes > 0 then st.takeBatch else st)
+    // queued batch at that point, just as when its first bytes come from the ingress queue: with
+    // the bytes of the old buffer, that batch is one read of the new run's channel.
+    def beginBufferedReceive: F[Option[Captured.Batch]] =
+      state.modify { st =>
+        if st.idleBufferBytes > 0 then
+          (st.takeBatch, Some(Captured.Batch(st.idleBufferBytes + st.bytes)))
+        else (st, None)
+      }
 
     def headPending: F[Option[IngressQueue.Frame]] = state.get.map(_.pending.headOption)
 
@@ -1536,6 +1541,12 @@ object Mux:
                 Clock[F].monotonic.flatMap(at => observer.update(_.chunk(bytes, at)))
           )
 
+      /** The first read of a run started again: the `bytes` its last run left unread and those that
+        * arrived since, at hand as the reference's channel finds them in its queue.
+        */
+      def restored(bytes: Long)(using Raise[F, NetworkError]): F[Unit] =
+        scope.awaiting *> chunk(bytes)
+
       /** The input the decoded reply left over: the rest of the buffer and of the batch taken. */
       def trailing: F[Long] = (F.delay(buffer.size.toLong), ingress.pendingSize).mapN(_ + _)
 
@@ -1611,8 +1622,8 @@ object Mux:
         }
 
       // Wait for an SDU, or capture the entire queued ingress batch atomically into `pending`
-      // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before feeding SDUs into `buffer`
-      // one at a time on demand without cancellation windows between dequeue and insertion.
+      // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before feeding its chunks into
+      // `buffer` one at a time on demand without cancellation windows between dequeue and insertion.
       def await(cursor: S): F[A] =
         def takeOrWait: F[Captured] =
           permitted *> F
@@ -1667,7 +1678,10 @@ object Mux:
 
       F.delay(buffer.size > 0)
         .ifM(
-          ifTrue = permitted *> ingress.beginBufferedReceive *> decodeNow(initial),
+          ifTrue = permitted *>
+            ingress.beginBufferedReceive.flatMap(
+              _.traverse_(batch => observing.traverse_(_.restored(batch.bytes)))
+            ) *> decodeNow(initial),
           ifFalse = ingress.hasPending.ifM(
             ifTrue = await(initial),
             ifFalse = decodeNow(initial)
