@@ -146,9 +146,14 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 - `Session.at` also refuses:
   - a history that places the slot in another epoch than the geometry does, an epoch of no slots, and a history or state
     of another reference build's layout;
-  - a state whose next epoch's first slot does not fit in 64 bits. The reference's wraps (`fixedEpochInfoFirst`,
-    cardano-base c1e1ed8d `cardano-slotting/src/Cardano/Slotting/EpochInfo/Impl.hs:37-39`) and Scarab's PPUP computes it
-    exactly, so the two would take an update for different epochs;
+  - a history that starts the next epoch at another slot than the geometry does, by the parameters of the slot's era;
+  - a history with a bound whose slot or epoch does not fit in 64 bits. The reference's wraps (`mkUpperBound`,
+    ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:125-150`) and `Horizon` computes it exactly, so the two
+    would end the forecast at different slots. A bound's time is a `NominalDiffTime`, which has no such limit;
+  - before Conway, a state whose next epoch's first slot does not fit in 64 bits. The reference's wraps
+    (`fixedEpochInfoFirst`, cardano-base c1e1ed8d `cardano-slotting/src/Cardano/Slotting/EpochInfo/Impl.hs:37-39`) and
+    Scarab's PPUP computes it exactly, so the two would take an update for different epochs. Conway has no PPUP, so
+    neither this nor the bound on twice the stability window applies to it;
   - a state in the Leios layout whose recorded last tick is another slot. The release layouts record none, so there the
     tick stays the caller's obligation.
 - `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the
@@ -156,27 +161,35 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 - **Two Amaru cases differ from `LedgerRulesRun` in the failure they name.** One's input is not in the
   outputs and the other has no input, so MEMPOOL ends at `AllInputsSpent` before LEDGER; `inBlock` runs LEDGER alone,
   which names the missing input and the empty set. Both refuse.
-- **The order of a refusal's failures depends on the rule the reference starts from.** A rule puts each failure of a rule
-  under it in front of its own list, one at a time (cardano-ledger f649f975
-  `libs/small-steps/src/Control/State/Transition/Extended.hs:721`), which reverses that list at every level, and the root's
-  list is returned as it is (`:598-607`). For the same failures, with `F` LEDGER's list as the root, which is `inBlock`'s:
+- **The order of a refusal's failures depends on the build and, on 11.1 and 11.2, on the rule the reference starts
+  from.** With `F` LEDGER's own list, which is `inBlock`'s, for the same failures:
 
-  | Root | List | Source |
+  | Root | 11.1 and 11.2 | Leios |
   |---|---|---|
-  | LEDGER | `F` | |
-  | MEMPOOL, which is `submit` | `F` reversed | `eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Mempool.hs:138` |
-  | LEDGERS | `F` reversed | `eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledgers.hs:128-142`, Conway's too |
-  | BBODY, a real block | `F`, and the transactions' lists in the block's order | `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Bbody.hs:204-210`, which Conway's runs |
+  | LEDGER, which is `submit` before Conway | `F` | `F` |
+  | MEMPOOL, which is `submit` in Conway | `F` reversed | `F` |
+  | LEDGERS | `F` reversed | `F` |
+  | BBODY, a real block | `F`, and the transactions' lists in the block's order | `F` |
 
-  So `inBlock`'s order is a refused block's. The **set** can still differ: MEMPOOL and BBODY have failures of their own,
-  and a check that runs only while nothing has failed is skipped after a failure outside LEDGER, or of an earlier
-  transaction. This is read from the source. The tests show only `inBlock`'s list as the reverse of `submit`'s, on the 19
-  Amaru cases with more than one failure.
+  - On 11.1 and 11.2 a rule puts each failure of a rule under it in front of its own list, one at a time, which reverses
+    that list at every level (`libs/small-steps/src/Control/State/Transition/Extended.hs:721` at cardano-ledger f649f975,
+    `:733` at 29a7d656). On Leios it appends them (`:738` at 8261c3ff). Each returns the root's list as it is.
+  - What runs under what is the same in the three: `submit` runs LEDGER for Shelley to Babbage and MEMPOOL for Conway
+    (`eras/conway/impl/src/Cardano/Ledger/Conway.hs:57` at f649f975 and 8261c3ff, `:55` at 29a7d656), MEMPOOL and LEDGERS
+    run LEDGER, and BBODY runs LEDGERS. Conway's LEDGERS is Babbage's on 11.1 and 11.2 and its own on Leios
+    (`eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs`).
+  - Conway's LEDGERS on Leios skips the transactions after the first refused one (`:216` of that file at 8261c3ff), so a
+    block's list has one transaction's failures there.
+
+  So `inBlock`'s order is a refused block's on every build. The **set** can still differ: MEMPOOL, BBODY and, on Leios,
+  LEDGERS have failures of their own, and a check that runs only while nothing has failed is skipped after a failure
+  outside LEDGER, or of an earlier transaction. This is read from the source. The tests show only `inBlock`'s list as the
+  reverse of `submit`'s on 11.1, on the 19 Amaru cases with more than one failure.
 - Two `Refused` values with a script's machine error are equal only where they share the evaluator's result: the error
   carries its term unread, which has no equality.
 - No transaction was found whose bytes reach `Projection`, `Incomplete` or a reader's stack limit, so those three are
   tested on the outcome mapping itself. The reader has one implementation for both entries, so a projection failure has no
   comparison of its own through the node's.
 - The class path check admits Scarab's classes only from the class directories of `codec`, `crypto`, `protocol`, `uplc`,
-  `plutus`, `ledger` and the module itself. Any other directory or jar that holds a class under `xyz.kd5ujc.scarab` is
-  refused, whatever its name or place, so `tools`, which the module's tests use, is refused too.
+  `plutus`, `ledger` and the module itself. Any other directory or jar that holds a class file of a package under
+  `xyz.kd5ujc.scarab`, one for a single version of Java included, is refused, whatever its name or place, so `tools`, which the module's tests use, is refused too.
