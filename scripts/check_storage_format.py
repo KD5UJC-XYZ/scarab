@@ -320,8 +320,17 @@ class PullRequestRefs(NamedTuple):
     base_ref: str
 
 
-ONE_OFF_REFS: dict[int, PullRequestRefs] = {}
-ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {}
+ONE_OFF_REFS: dict[int, PullRequestRefs] = {
+    1977: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'fix/state-decoders-read-as-reference', 'main'),
+}
+ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
+    1977: (
+        'docs/compatibility/ledger-address-headers.md',
+        'docs/data/pinned-citation-baseline.json',
+        'docs/design/era-typed-transactions.md',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecSuite.scala',
+    ),
+}
 # A pull request that changes one of these is a storage format change (scripts/pr_policy.py): the manifest, and the
 # guard and its tests, so that weakening the guard is as loud as a format change.
 FREEZE_PATHS = (MANIFEST, GUARD, GUARD_TESTS)
