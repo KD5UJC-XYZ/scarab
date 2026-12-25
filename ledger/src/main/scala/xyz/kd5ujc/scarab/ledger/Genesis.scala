@@ -60,7 +60,9 @@ final case class ShelleyGenesisFields(
     raw: Json
 ):
   /** The genesis, or the refusal of a value the reference reads: a slot length that is not whole
-    * milliseconds a `Long` holds, or a slot or epoch length that is not positive.
+    * milliseconds a `Long` holds, a slot or epoch length that is not positive, or a KES period of
+    * no slots, by which a Shelley-based header's slot is divided (`kesPeriod`, cardano-ledger
+    * f649f975 `Cardano/Protocol/TPraos/OCert.hs:130-135`, which fails there instead).
     */
   def genesis: Either[ConfigError, ShelleyGenesis] =
     for
@@ -71,6 +73,11 @@ final case class ShelleyGenesisFields(
         epochLength,
         securityParam,
         activeSlotsCoeff
+      )
+      _ <- Either.cond(
+        !kes.slotsPerPeriod.isZero,
+        (),
+        ConfigError(ConfigProblem.SlotsPerKesPeriodZero)
       )
     yield ShelleyGenesis(
       SystemStart(systemStart),

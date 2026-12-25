@@ -300,6 +300,13 @@ class EpochGeometrySuite extends ScalaCheckSuite:
     )
   }
 
+  test("a slotsPerKESPeriod of 0 is refused, though the reference reads it, and 1 is not") {
+    def slots(n: Long) =
+      shelley(_.add("slotsPerKESPeriod", io.circe.Json.fromLong(n))).map(_.slotsPerKesPeriod)
+    assertEquals(slots(0), Left(ConfigError(ConfigProblem.SlotsPerKesPeriodZero)))
+    assertEquals(slots(1), Right(BigInt(1)))
+  }
+
   test("securityParam is a NonZero Word64") {
     def k(value: io.circe.Json) =
       shelley(

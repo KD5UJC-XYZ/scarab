@@ -64,6 +64,11 @@ enum ConfigProblem:
   case DRep(value: String)
   case GenesisCostModel(cause: CostModelProblem)
   case NonPositive(context: String, value: BigDecimal)
+
+  /** The Shelley genesis's `slotsPerKESPeriod` is 0, which the reference reads: it starts, and
+    * fails when a header or its forger first needs a KES period (an approved deviation, #1480).
+    */
+  case SlotsPerKesPeriodZero
   case Negative(context: String, value: BigDecimal)
 
   /** A genesis number the reference's `FromJSON` instance refuses. */
@@ -221,6 +226,8 @@ enum ConfigProblem:
     case SecurityParamBeyondStorage(k) =>
       s"genesis securityParam $k: the chain store counts at most ${Int.MaxValue} blocks"
     case SecurityParamZero => "Byron genesis protocolConsts.k 0: the security parameter is not zero"
+    case SlotsPerKesPeriodZero =>
+      "Shelley genesis slotsPerKESPeriod 0: a KES period lasts at least one slot"
     case JsonSyntax(context, cause)  => s"$context is not JSON: ${cause.message}"
     case AesonSyntax(context, cause) => s"$context is not JSON: ${cause.message}"
     case CardanoConfigEnvelope =>
