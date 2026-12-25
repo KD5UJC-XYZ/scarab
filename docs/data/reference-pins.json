@@ -1158,8 +1158,10 @@
    "version": "12.0.0",
    "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
-   "role": "Reference node release 12.0.0 (a pre-release; tag 12.0.0 at this commit): the release the planned `12.0` reference build is to mirror (#1979; ADR 0001 amendment of 2026-12-25). No build is pinned here yet.",
+   "role": "Reference node release 12.0.0 (a pre-release; tag 12.0.0 at this commit): the checksum-pinned release archive behind the image cardano-reference-12.0.0:local, and the release the planned `12.0` reference build is to mirror (#1979; ADR 0001 amendment of 2026-12-25). No build is pinned here yet.",
    "dependents": [
+    "scripts/prepare_reference_image.py",
+    "docs/reference-image.md",
     "docs/adr/0001-haskell-node-as-reference.md"
    ]
   },
