@@ -17,7 +17,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
-import xyz.kd5ujc.scarab.node.leiosfetch.{Admission, FetchShared}
+import xyz.kd5ujc.scarab.node.leiosfetch.Admission
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
 /** What a ChainSync client of the Leios build does with the headers it accepts, for one connection:
@@ -66,7 +66,7 @@ object LeiosChainSync:
     * is relayed.
     */
   def apply[F[_], P](
-      shared: FetchShared[F, P],
+      shared: LeiosFetching[F, P],
       id: LeiosPeerLifetimeId[P],
       central: Central[F],
       onset: BigInt => F[Option[FiniteDuration]],
@@ -165,7 +165,7 @@ object LeiosChainSync:
     * ([[PeerError.LeiosAnnouncementUnadmitted]]).
     */
   def processCentrally[F[_], P](
-      shared: FetchShared[F, P],
+      shared: LeiosFetching[F, P],
       central: Central[F]
   )(
       relayUntil: Option[BigInt],

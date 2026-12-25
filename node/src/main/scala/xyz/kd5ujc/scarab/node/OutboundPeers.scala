@@ -1531,7 +1531,7 @@ object OutboundPeers:
       serve: Option[ServerHandlers[F, NtNHeader]] = None,
       genesis: Option[GenesisRuntime[F]] = None,
       inboundGovernor: Option[(SocketAddress[IpAddress], Boolean) => Resource[F, Unit]] = None,
-      leios: Option[LeiosFetchNode[F]] = None,
+      leios: Option[LeiosNode.Any[F]] = None,
       leiosNotify: Option[LeiosNotifyContext[F]] = None,
       egress: Option[W49NodeEgress.ForConnection[F]] = None,
       muxCounters: Option[MuxCounters[F]] = None
@@ -1541,7 +1541,7 @@ object OutboundPeers:
       * (`withLeiosFetchPeerIfLeios`, `Ouroboros/Consensus/Network/NodeToNode.hs:1144-1147` of
       * ouroboros-consensus ee9649b0).
       */
-    private[node] def leiosOf(link: Link[F]): Option[LeiosFetchNode[F]] = link.warm.leios.run(leios)
+    private[node] def leiosOf(link: Link[F]): Option[LeiosNode.Any[F]] = link.warm.leios.run(leios)
 
     /** The LeiosNotify client of an activation of `link`, where its version has one. */
     private[node] def notifyInitiator(link: Link[F]): Option[LeiosNotifyInitiator[F]] =

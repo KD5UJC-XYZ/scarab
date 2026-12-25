@@ -60,7 +60,7 @@
  "entries": {
   "def node.OutboundPeers.Hot#leiosOf": {
    "class": "Mirror",
-   "digest": "7d08b6260c6099ed",
+   "digest": "76c86bc8590791c4",
    "note": "the fetch a connection registers with, none where its version has no Leios mini-protocols",
    "structure": "same",
    "upstream": [

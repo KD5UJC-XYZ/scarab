@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosfetch.FetchShared": {
    "class": "Gap",
-   "digest": "e8d51bba84a8848a",
+   "digest": "3126dc078c33d597",
    "note": "the handles of the kernel in one value; the reference's per-peer client contexts are the clients' own here, and the accepted announcements are beside them",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -16,6 +16,44 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchShared#session": {
+   "class": "Gap",
+   "digest": "a28d7c338d393bbf",
+   "note": "every peer is registered as not a big ledger peer; the round trips are followed into the facts, where the reference reads the cell at each admission",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1507,
+      1548
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "aLeiosFetchClient"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchShared#threads": {
+   "class": "Gap",
+   "digest": "641f3f8f078bf6be",
+   "note": "the workers, the decision and the focuser in one scope, whose release waits for what was accepted unless the node was cancelled or failed; no suite compares that end with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      637,
+      652
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosFetchDecisionLoop"
     }
    ]
   },
@@ -51,10 +89,15 @@
   },
   {
    "definitions": [
+    "def node.leiosfetch.FetchShared#prunedToImmTip"
+   ],
+   "reason": "the kernel's pruning"
+  },
+  {
+   "definitions": [
     "object node.leiosfetch.FetchShared",
     "type node.leiosfetch.FetchShared.Facts",
     "type node.leiosfetch.FetchShared.Id",
-    "val node.leiosfetch.FetchShared#announcements",
     "val node.leiosfetch.FetchShared#client",
     "val node.leiosfetch.FetchShared#facts",
     "val node.leiosfetch.FetchShared#kernel",
@@ -62,13 +105,6 @@
     "val node.leiosfetch.FetchShared#peers"
    ],
    "reason": "the parts it holds, mapped in their own files, with the types they are used at"
-  },
-  {
-   "definitions": [
-    "def node.leiosfetch.FetchShared#accepted",
-    "def node.leiosfetch.FetchShared#validatedNow"
-   ],
-   "reason": "the voter's record of an accepted announcement and the time it is stamped with, kept beside the fetch"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchShared.scala"

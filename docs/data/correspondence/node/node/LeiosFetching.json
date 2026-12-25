@@ -1,0 +1,44 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.LeiosFetching.linked",
+    "object node.LeiosFetching"
+   ],
+   "reason": "a thread whose failure is told to the node, for forkLinkedThread"
+  },
+  {
+   "definitions": [
+    "def node.LeiosFetchPolicy.of",
+    "enum node.LeiosFetchPolicy",
+    "object node.LeiosFetchPolicy"
+   ],
+   "reason": "the choice of the fetch policy by the build: the reference has one policy in each release"
+  },
+  {
+   "definitions": [
+    "def node.LeiosFetching#accepted",
+    "def node.LeiosFetching#validatedNow"
+   ],
+   "reason": "the voter's record of an accepted announcement and the time it is stamped with, kept beside the fetch"
+  },
+  {
+   "definitions": [
+    "def node.LeiosFetching#admitAnnouncement",
+    "def node.LeiosFetching#admitForged",
+    "def node.LeiosFetching#peers",
+    "def node.LeiosFetching#prunedToImmTip",
+    "def node.LeiosFetching#session",
+    "def node.LeiosFetching#threads",
+    "def node.LeiosPeerOffers#recordCertOffer",
+    "def node.LeiosPeerOffers#recordJump",
+    "def node.LeiosPeerOffers#recordOffer",
+    "def node.LeiosPeerOffers#registered",
+    "trait node.LeiosFetching",
+    "trait node.LeiosPeerOffers"
+   ],
+   "reason": "what both fetch policies give the node, each mapped where it is implemented"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetching.scala"
+}
