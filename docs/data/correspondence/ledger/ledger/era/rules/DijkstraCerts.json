@@ -357,11 +357,11 @@
   },
   "def ledger.era.rules.ENTITIES.validateWithdrawalsAgainstCurrentAccounts": {
    "class": "Mirror",
-   "digest": "f9c3b86afcfc403b",
+   "digest": "742683de75cc9851",
    "evidence": [
     "DijkstraCertsSuite"
    ],
-   "note": "over the top level's Withdrawals and the legacy mode, not the annotated transaction; by the build (LegacyModeWithdrawals): 12.0 lets a withdrawal of zero stand in legacy mode; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
+   "note": "over the top level's Withdrawals and the legacy mode, not the annotated transaction; by the build (LegacyModeWithdrawals): 12.0 lets a withdrawal of zero stand in legacy mode; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979); the failure by the name the build gives it",
    "structure": "differs",
    "upstream": [
     {

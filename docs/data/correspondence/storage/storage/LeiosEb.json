@@ -124,11 +124,11 @@
   },
   "def storage.LeiosEb.decodeReferences": {
    "class": "Mirror",
-   "digest": "755743fb42604018",
+   "digest": "697ae346ad9b0beb",
    "evidence": [
     "LeiosReferenceDbSuite"
    ],
-   "note": "the references of a stored body, read as voting and block application read one: the ledger's decoder, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one), a repeated hash refused as the ledger's map refuses it, and the bytes kept; the closure's transactions are read apart. The native store derives its closure offsets from the stored body, where W49's SQLite keeps them beside it",
+   "note": "the references of a stored body, read as voting and block application read one: the ledger's decoder, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one), a repeated hash refused as the ledger's map refuses it, and the bytes kept; the closure's transactions are read apart. The native store derives its closure offsets from the stored body, where W49's SQLite keeps them beside it; by the build of the database, whose 12.0 decoder bounds the count",
    "structure": "differs",
    "upstream": [
     {

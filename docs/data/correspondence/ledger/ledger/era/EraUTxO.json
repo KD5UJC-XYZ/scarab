@@ -759,11 +759,11 @@
   },
   "def ledger.era.MaryUTxO.getConsumedMaryValue": {
    "class": "Mirror",
-   "digest": "4d819ca083a31416",
+   "digest": "4bd4b07fd49e41a7",
    "evidence": [
     "ConwayUtxoChecksSuite"
    ],
-   "note": "the constraint `Value era ~ MaryValue` as evidence `Value[E] =:= MultiAssetValue`",
+   "note": "the constraint `Value era ~ MaryValue` as evidence `Value[E] =:= MultiAssetValue`; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
    "structure": "same",
    "upstream": [
     {
@@ -800,11 +800,11 @@
   },
   "def ledger.era.MaryUTxO.getProducedMaryValue": {
    "class": "Mirror",
-   "digest": "2d1cd157b9297f11",
+   "digest": "167ccff4e9a4ea43",
    "evidence": [
     "ConwayUtxoChecksSuite"
    ],
-   "note": "the constraint `Value era ~ MaryValue` as evidence `Value[E] =:= MultiAssetValue`",
+   "note": "the constraint `Value era ~ MaryValue` as evidence `Value[E] =:= MultiAssetValue`; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
    "structure": "same",
    "upstream": [
     {

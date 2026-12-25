@@ -65,11 +65,11 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.dijkstraProducedValue": {
    "class": "Mirror",
-   "digest": "9f2aa07cebac5df4",
+   "digest": "2fed64be85fb8c53",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
-   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; the batch's certificates, the sub-transactions' first, the sequences concatenated as the reference's `StrictSeq`s are",
+   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; the batch's certificates, the sub-transactions' first, the sequences concatenated as the reference's `StrictSeq`s are; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
    "structure": "same",
    "upstream": [
     {
@@ -86,11 +86,11 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.dijkstraProducedValueWithoutSubTransactions": {
    "class": "Mirror",
-   "digest": "0392d45b52becbd3",
+   "digest": "206063b62bdf0db6",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
-   "note": "dijkstraProducedValue of the body with its sub-transactions taken out, compared with it on the body written again without key 23",
+   "note": "dijkstraProducedValue of the body with its sub-transactions taken out, compared with it on the body written again without key 23; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
    "structure": "differs",
    "upstream": [
     {
@@ -107,11 +107,11 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.getConsumedDijkstraValue": {
    "class": "Mirror",
-   "digest": "4b2b38fd393a2dc6",
+   "digest": "080723e305ae7866",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
-   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both",
+   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
    "structure": "same",
    "upstream": [
     {
@@ -254,11 +254,11 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.localProducedValue": {
    "class": "Mirror",
-   "digest": "32aad02a4f6dd61b",
+   "digest": "92bab1d201e5d1cc",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
-   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both",
+   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
    "structure": "same",
    "upstream": [
     {

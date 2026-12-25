@@ -55,11 +55,11 @@
   },
   "def node.ntc.DijkstraFailureCbor.entities": {
    "class": "Mirror",
-   "digest": "c5b97bb521b69bbd",
+   "digest": "5f4c210a2e4a804d",
    "evidence": [
     "DijkstraRulesOracleSuite"
    ],
-   "note": "ENTITIES' failures, tags 0 to 13",
+   "note": "ENTITIES' failures, tags 0 to 13; tag 4 by the name of either build, with the same fields",
    "structure": "same",
    "upstream": [
     {
@@ -70,6 +70,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "EncCBOR (EntitiesPredFailure era)"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Entities.hs",
+     "lines": [
+      148,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "EncCBOR (EntitiesPredFailure era)"
     }
    ]
