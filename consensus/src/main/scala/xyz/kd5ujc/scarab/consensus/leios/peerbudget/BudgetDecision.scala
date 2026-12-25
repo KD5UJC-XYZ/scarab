@@ -91,11 +91,20 @@ object BudgetDecision:
     case Continue(walk: Walk[P])
     case Saturated(walk: Walk[P])
 
+  /** Whether a point's slot is past being worth voting on (`stale`, `Decision.hs:916-919` at
+    * ea09ca5b). The sum is the reference's, of its `Word64` slots, and wraps at the greatest one,
+    * where the fetch of the Leios build compares without wrapping
+    * ([[FetchDecision.priorityTiers]]). Only the order points are asked for in depends on it (ADR
+    * 0001).
+    */
+  private def stale(horizon: LeiosVotingHorizon, slot: Word64): Boolean =
+    val last = Word64.fromUnsigned((slot.toBigInt + horizon.window.toBigInt).toLong)
+    last.toBigInt < horizon.current.toBigInt
+
   /** `assignPeer` (`Decision.hs:934-1016` at ea09ca5b): the peer's offers of focused points, one
-    * tier after the other ([[FetchDecision.priorityTiers]]), each classified until a request does
-    * not fit in the peer's budget. The walk ends there rather than going on to smaller ones, so
-    * that those cannot keep it waiting. An offer of a point no election focuses is skipped, not
-    * pruned.
+    * tier after the other ([[FetchDecision.tiers]]), each classified until a request does not fit
+    * in the peer's budget. The walk ends there rather than going on to smaller ones, so that those
+    * cannot keep it waiting. An offer of a point no election focuses is skipped, not pruned.
     */
   private def assignPeer[P: Order, E](
       limits: FetchLimits,
@@ -110,7 +119,8 @@ object BudgetDecision:
     val focused = offers.toVector
       .sortBy(_._1)
       .flatMap((point, offer) => acc.pointFocus(point).map(focus => (point, focus, (point, offer))))
-    val (certified, high, low) = FetchDecision.priorityTiers(horizon, focused)
+    val (certified, high, low) =
+      FetchDecision.tiers(focused)(slot => horizon.exists(stale(_, slot)))
     @scala.annotation.tailrec
     def go(walk: Walk[P], rest: List[(EbPoint, PeerOffer)]): Walk[P] = rest match
       case Nil => walk

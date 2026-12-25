@@ -882,3 +882,26 @@ class BudgetDecisionSuite extends FunSuite:
       SortedMap.empty[Int, LeiosJob]
     )
   }
+
+  test("the voting horizon wraps at the greatest slot, as the reference's slot arithmetic does") {
+    // `a + l < s` of `SlotNo`s, `Word64`s (`Decision.hs:916-919` at ea09ca5b)
+    val last = Word64.fromUnsigned(-1L)
+    val (older, newer) = (EbPoint(Word64.fromUnsigned(-2L), eb('a')), EbPoint(last, eb('b')))
+    val body = PeerOffer(None, OfferedHalves.Body(limits.maxRequestedPerPeer))
+    def asked(current: Word64) = BudgetDecision
+      .iteration(
+        limits,
+        anyBounds,
+        Some(LeiosVotingHorizon(current, slot(2))),
+        SortedMap(peerA -> SortedMap(older -> body, newer -> body)),
+        Map.empty,
+        announced(announced(empty, older), newer)
+      )
+      .requests
+      .get(peerA)
+      .fold(Vector.empty[EbPoint])(_.toVector.map(_.point))
+    // both sums wrap to a slot before the current one, so both are stale and the freshest is first
+    assertEquals(asked(last), Vector(newer))
+    // the sums, 0 and 1, are not before the slot 0: both are worth voting on, the oldest first
+    assertEquals(asked(slot(0)), Vector(older))
+  }
