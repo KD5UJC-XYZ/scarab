@@ -71,7 +71,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   VocabError,
   Word64
 }
-import xyz.kd5ujc.scarab.models.runtime.Codec
+import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError}
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellState,
   HaskellStateCodecs,
@@ -499,22 +499,27 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     }
   }
 
-  test("ENACT of an imported withdrawal to an account of network 2 is the typed VocabError") {
-    // The node's stored reward-account codec takes the network from the header's low nibble, 0 to
-    // 15 (`NodeTypeCodecs.rewardAccount`), where the reference's account decoder refuses any header
-    // but 0xe0, 0xe1, 0xf0 and 0xf1 (cardano-ledger 9df9f98c `Address.hs:930-946`). A state the
-    // node imports can so hold a withdrawal to network 2, which ENACT reads at the reference's
-    // `AccountAddress` and refuses; no state the reference wrote holds one.
+  test("a withdrawal to an account of network 2 is refused at the read; ENACT of one is typed") {
+    // The reference's account decoder refuses any header but 0xe0, 0xe1, 0xf0 and 0xf1
+    // (cardano-ledger f649f975 `Address.hs:930-955`), and so does the state's reader
+    // (`NodeTypeCodecs.rewardAccount`, #1967): no state the node imports holds a withdrawal to
+    // network 2. ENACT, given one, still reads it at the reference's `AccountAddress` and refuses it.
     given ProtVer = ProtVer(Word64.fromUnsigned(10), Word64.zero)
     def node(hex: String): Node = decode(right(hex)(Bytes.fromHex(hex)))
     val hash = "05" * 28
-    val account =
-      right("the account")(HaskellStateCodecs.rewardAccount.decode(node(s"581de2$hash")))
+    val refused =
+      Left(DecodeError.Kind.Domain(VocabError.OutOfRange(VocabError.Kind.Network, BigInt(2))))
+    assertEquals(
+      HaskellStateCodecs.rewardAccount.decode(node(s"581de2$hash")).left.map(_.kind),
+      refused
+    )
+    assertEquals(
+      HaskellStateCodecs.govAction.decode(node(s"8302a1581de2${hash}07f6")).left.map(_.kind),
+      refused
+    )
     val credential = FlatCredential.Key(right(hash)(Bytes.fromHex(hash)))
-    assertEquals(account, RewardAccount(2, credential))
-    val action =
-      right("the withdrawal")(HaskellStateCodecs.govAction.decode(node(s"8302a1581de2${hash}07f6")))
-    assertEquals(action, FlatGovAction.TreasuryWithdrawals(Vector(account -> BigInt(7)), None))
+    val account = RewardAccount(2, credential)
+    val action = FlatGovAction.TreasuryWithdrawals(Vector(account -> BigInt(7)), None)
     val stored = FlatGovActionState(
       GovActionId(Bytes(Vector.fill(32)(6.toByte)), BigInt(0)),
       Map.empty,

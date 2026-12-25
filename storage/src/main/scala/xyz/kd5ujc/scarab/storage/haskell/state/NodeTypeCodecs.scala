@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   ParamUpdate,
   PoolParams,
+  PoolRelays,
   PrevIds,
   Proposal,
   ProtocolParams,
@@ -170,7 +171,12 @@ trait NodeTypeCodecs extends VocabularyCodecs:
 
   /** `AccountAddress` (`Address.hs:383-385`, `EncCBOR` of the address bytes): a byte string of 29
     * bytes, a header `0xe_` (key) or `0xf_` (script) with the network in its low nibble, and the
-    * credential hash.
+    * credential hash. Read as `DecCBOR AccountAddress` reads it (`fromCborAccountAddress`, whose
+    * `headerIsAccountAddress` refuses a header with bits 1 to 3 set: cardano-ledger f649f975 and
+    * 29a7d656 `Address.hs:913-916, 930-931, 938-955`, 8261c3ff `:930-933, 947-948, 955-972`): a
+    * network above 1 is refused as the reference's `AccountAddress` refuses it
+    * ([[Convert.accountAddress]]), in a withdrawal's account and a proposal's return account as in
+    * the future parameters' (#1967). The writer is unchanged.
     */
   given rewardAccount: Codec[RewardAccount] = new Codec[RewardAccount]:
     private val raw = Codec.bytesSized(29, 29)
@@ -178,11 +184,14 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       raw.decode(n).flatMap { b =>
         val header = b.value(0) & 0xff
         val hash = Bytes(b.value.drop(1))
-        (header >> 4) match
+        val account = (header >> 4) match
           case 14 => Right(RewardAccount(header & 0x0f, Credential.Key(hash)))
           case 15 => Right(RewardAccount(header & 0x0f, Credential.Script(hash)))
           case _ =>
             Left(DecodeError.at(n, Kind.OutOfRange("a reward account header 0xe_ or 0xf_", header)))
+        account.flatMap(a =>
+          Convert.accountAddress(a).bimap(e => DecodeError.at(n, Kind.Domain(e)), _ => a)
+        )
       }
     def encode(a: RewardAccount, out: Writer): Unit =
       val base = a.credential match
@@ -302,14 +311,34 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     override def check(a: Bytes): Option[ConstraintViolation] =
       ConwayCodecs.poolMetadataBytes.check(a)
 
-  /** The relays of a pool, retained as bytes but written as a sequence of relay values
-    * (`State/StakePool.hs:389-404, 570`, cardano-ledger f649f975); `Bytes.empty` for the empty one.
+  /** The decoder version of the state's protocol version, as the reference's `decodeRecordNamed`
+    * readers take it.
     */
-  val relays: Codec[Bytes] = new Codec[Bytes]:
+  protected def decoderVersionAt(n: Node)(using v: ProtVer): Decoded[DecoderVersion] =
+    DecoderVersion
+      .ofMajor(v.major.toBigInt)
+      .toRight(DecodeError.at(n, Kind.OutOfRange("a decoder version", v.major.toBigInt)))
+
+  /** The relays of a pool (`spsRelays`, `sppRelays`: a `StrictSeq StakePoolRelay`), read as the
+    * reference reads them at the state's version and in this layout's build
+    * ([[PoolRelays.fromState]]: `DecCBOR StakePoolRelay`, cardano-ledger f649f975
+    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff `:493-508`), so that relays it
+    * refuses are refused here (#1967); retained as the bytes they were read from and written as a
+    * sequence of relay values (`State/StakePool.hs:389-404, 570`, cardano-ledger f649f975);
+    * `Bytes.empty` for the empty one.
+    */
+  def relays(using ProtVer): Codec[Bytes] = new Codec[Bytes]:
     private val empty = Bytes(Vector(0x80.toByte))
     def decode(n: Node): Decoded[Bytes] = n.value match
-      case Value.Arr(_) => Right(if n.original == empty then Bytes.empty else n.original)
-      case _            => Left(Codec.mismatch("array", n))
+      case Value.Arr(_) =>
+        decoderVersionAt(n)
+          .flatMap(version =>
+            PoolRelays
+              .fromState(n, version, stateLayout)
+              .leftMap(e => DecodeError.at(n, Kind.Domain(LedgerDecodeError.PoolRelay(e))))
+          )
+          .map(_ => if n.original == empty then Bytes.empty else n.original)
+      case _ => Left(Codec.mismatch("array", n))
     def encode(a: Bytes, out: Writer): Unit =
       ConwayCodecs.poolRelays.encode(a, out)
     override def check(a: Bytes): Option[ConstraintViolation] = ConwayCodecs.poolRelays.check(a)

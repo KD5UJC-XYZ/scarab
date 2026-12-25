@@ -6,7 +6,7 @@ import cats.syntax.traverse.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
-import xyz.kd5ujc.scarab.ledger.{DecoderVersion, LedgerDecodeError, PoolParams, PoolRelays}
+import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, PoolParams}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.given
@@ -182,14 +182,6 @@ trait CertStateCodecs extends NodeTypeCodecs:
       case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) =>
         Some(ConstraintViolation("PoolBlsKey", "a part of the 11.2 layout", a.stateLayout.toString))
 
-  /** The decoder version of the state's protocol version, as the reference's `decodeRecordNamed`
-    * readers take it.
-    */
-  private def decoderVersionAt(n: Node)(using v: ProtVer): Decoded[DecoderVersion] =
-    DecoderVersion
-      .ofMajor(v.major.toBigInt)
-      .toRight(DecodeError.at(n, Kind.OutOfRange("a decoder version", v.major.toBigInt)))
-
   /** A registered pool's metadata, `spsMetadata :: StrictMaybe PoolMetadata` (cardano-ledger
     * f649f975 `State/StakePool.hs:207-236`, 9df9f98c `:236-267`), read with `DecCBOR PoolMetadata`
     * at the state's version and in this layout's build ([[PoolMetadata.read]]: a record of a `Url`
@@ -300,12 +292,13 @@ trait CertStateCodecs extends NodeTypeCodecs:
 
   /** `StakePoolParams` of the future parameters (`State/StakePool.hs:540-589`, cardano-ledger
     * f649f975; `:701-772` at 9df9f98c) at the state's types: written as the node's parameters'
-    * codec ([[poolParams]]) writes them, and read by it and then as the reference reads the two
-    * fields that codec keeps unread: the metadata is `DecCBOR PoolMetadata` at the state's version
-    * and in this layout's build ([[PoolMetadata.read]]: a record of a `Url`, bounded by the
-    * version, its text chunked only in the Leios layout from version 12, and a hash), and the
-    * account's network is 0 or 1 (`decodeAccountAddressT`, `Address.hs:930-948`). Reading them so
-    * was decided by the owner on 2026-11-19 (#85 item 38).
+    * codec ([[poolParams]]) writes them, and read by it, which reads the relays and the account's
+    * network as the reference reads them ([[relays]], [[rewardAccount]], #1967), and then as the
+    * reference reads the field that codec keeps unread: the metadata is `DecCBOR PoolMetadata` at
+    * the state's version and in this layout's build ([[PoolMetadata.read]]: a record of a `Url`,
+    * bounded by the version, its text chunked only in the Leios layout from version 12, and a
+    * hash). Reading the metadata and the account's network so was decided by the owner on
+    * 2026-11-19 (#85 item 38).
     *
     * They hold the voting key's place of this layout: the 11.1 layout has none; in the Leios layout
     * from version 12 a key is the third of ten items (`decodeStakePoolParamsFlat`, `:746-771`: a
@@ -320,8 +313,8 @@ trait CertStateCodecs extends NodeTypeCodecs:
 
     /** The parameters and their key, where `n` holds one: in the Leios layout from version 12, ten
       * items whose third is a list (`decodeBlsKeyBackwardsCompatible`, `:764-771`). Their relays,
-      * the ninth item, are read as the reference reads them ([[PoolRelays.fromState]]), so that
-      * parameters it refuses are refused here.
+      * the ninth item, are read as the reference reads them by the parameters' codec ([[relays]]),
+      * as those of nine items are.
       */
     private def withKey(n: Node): Option[Decoded[(PoolParams, PoolParamsBlsKey)]] =
       stateLayout match
@@ -332,19 +325,7 @@ trait CertStateCodecs extends NodeTypeCodecs:
           n.value match
             case Value.Arr(xs) if v.atLeast(12) && xs.sizeIs == 10 =>
               xs.lift(2).map(_.value).collect { case Value.Arr(_) =>
-                for
-                  p <- keyed.decode(n)
-                  version <- decoderVersionAt(n)
-                  _ <- xs
-                    .lift(8)
-                    .traverse(r =>
-                      PoolRelays
-                        .fromState(r, version, stateLayout)
-                        .leftMap(e =>
-                          DecodeError.at(r, Kind.Domain(LedgerDecodeError.PoolRelay(e)))
-                        )
-                    )
-                yield (p.params, PoolParamsBlsKey.Leios(Some(p.blsKey)))
+                keyed.decode(n).map(p => (p.params, PoolParamsBlsKey.Leios(Some(p.blsKey))))
               }
             case _ => None
 
