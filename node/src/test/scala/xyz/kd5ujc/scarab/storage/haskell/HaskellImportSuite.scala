@@ -14,13 +14,17 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash, EbPoint}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.ledger.{FormatVersion, RecordedBuild, StorageError}
 import xyz.kd5ujc.scarab.storage.{
   FileImmutableStore,
+  FileLedgerSnapshots,
   ImmutableStore,
   LeiosEb,
   LeiosStoreLocks,
   LeiosStoreSuite,
-  RocksLeiosStore
+  NetworkIdentityFile,
+  RocksLeiosStore,
+  SnapshotV10
 }
 import xyz.kd5ujc.scarab.storage.StorageTestKit.{ok, tempDir}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
@@ -680,6 +684,54 @@ class HaskellImportSuite extends FailsOnUncaught:
       ).map { r =>
         assertEquals(r.map(_ => ()), Left(HaskellImportError.MagicMismatch(764824073L, 2L)))
         assert(!JFiles.exists(db.resolve("immutable")), "the target must not be created")
+      }
+    }
+  }
+
+  test("a target whose snapshot was written under another reference build is left as it was") {
+    tempDir.use { dir =>
+      val db = dir.toNioPath.resolve("scala-db")
+      val content = FileLedgerSnapshots
+        .verified(JFiles.readAllBytes(JPath.of("fixtures/snapshot-v10/eras/conway-730.bin")))
+        .fold(e => fail(e.message), identity)
+      val leios = ReferenceBuild.Leios.name.getBytes(java.nio.charset.StandardCharsets.US_ASCII)
+      val written = SnapshotV10.recordedOf(content).fold(e => fail(e.message), _.length)
+      val snapshot = FileLedgerSnapshots.closed(
+        SnapshotV10.Magic ++ Array(leios.length.toByte) ++ leios ++
+          content.drop(SnapshotV10.Magic.length + 1 + written)
+      )
+      val file = "snapshot-00000000000000000730-1.bin"
+      def tree: Map[String, Vector[Byte]] =
+        val walk = JFiles.walk(db)
+        try
+          walk.iterator.asScala
+            .filter(JFiles.isRegularFile(_))
+            .map(p => db.relativize(p).toString -> JFiles.readAllBytes(p).toVector)
+            .toMap
+        finally walk.close()
+      JFiles.createDirectories(db.resolve("snapshots"))
+      JFiles.write(db.resolve("snapshots").resolve(file), snapshot)
+      JFiles.writeString(
+        db.resolve(NetworkIdentityFile.FileName),
+        previewSetup.identity.renderAs(FormatVersion.V6)
+      )
+      val before = tree
+      attempt(importing(config(previewRoot, db, previewSetup, previewChunk), _ => IO.unit)).map {
+        r =>
+          assertEquals(
+            r.map(_ => ()),
+            Left(
+              HaskellImportError.Target(
+                StorageError.ReferenceBuildChanged(
+                  (fsPath(db) / "snapshots" / file).toString,
+                  RecordedBuild.Known(ReferenceBuild.Leios),
+                  ReferenceBuild.Release11_1,
+                  Nil
+                )
+              )
+            )
+          )
+          assertEquals(tree, before)
       }
     }
   }
