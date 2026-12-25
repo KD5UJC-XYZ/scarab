@@ -10,7 +10,8 @@ import xyz.kd5ujc.scarab.ledger.{
   CborRead,
   DecodeField,
   DecodeSite,
-  LedgerDecodeError
+  LedgerDecodeError,
+  Value as FlatValue
 }
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -47,7 +48,8 @@ object MultiAsset:
   /** `decodeMultiAsset` from version 12 (`eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs:325-350`,
     * 9df9f98c): a non-empty map of policies, each a script hash, to non-empty maps of asset names
     * (at most 32 bytes, `Value.hs:129-138`) to non-zero quantities read by `quantity`, no key
-    * twice; then `isMultiAssetSmallEnough` (`Value.hs:743-745`).
+    * twice; then, in the builds before 12.0, `isMultiAssetSmallEnough` (`Value.hs:743-745`;
+    * [[xyz.kd5ujc.scarab.ledger.Value.CompactBound]]).
     */
   def decode(
       n: Node,
@@ -63,12 +65,8 @@ object MultiAsset:
           )
       )
       count = policies.map(_._2.size).sum
-      _ <- Either.cond(
-        xyz.kd5ujc.scarab.ledger.Value.compactable(count, policies.size),
-        (),
-        LedgerDecodeError.MultiAssetTooBig(what, count, policies.size)
-      )
-    yield policies.map((p, as) => p -> as.toMap).toMap
+      _ <- FlatValue.bounded(FlatValue.CompactBound.from12(build), what, count, policies.size)
+    yield FlatValue.distinct(policies)
 
   private def assetName(n: Node, what: DecodeSite, build: ReferenceBuild)(using
       ByteStrings
