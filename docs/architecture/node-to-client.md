@@ -20,7 +20,8 @@ combinator's `ApplyTxErr` of the pool's era: `[[6, [failure, ...]]]` in Conway, 
 before it (a failure that has no encoding there has no reply, `LedgerFailureCbor.NoReferenceEncoding`); a transaction of another
 era that does not reach the pool's gets the era mismatch `[[era, name], [ledger era, name]]` (#934). The
 node's own refusals (a duplicate, a full pool, a validation too slow, no ledger) are Conway's free-text
-`ConwayMempoolFailure`, and have no reply under a Dijkstra ledger. The encoders share their leaf writers and the hard-fork wrapper
+`ConwayMempoolFailure`, and have no reply under a Dijkstra ledger, except that a validation too slow is Dijkstra's
+`MempoolFailure` under the `12.0` build. The encoders share their leaf writers and the hard-fork wrapper
 (`ntc/FailureCbor.scala`). The flat rules' Conway encoder went with the flat MEMPOOL (#85): Conway's
 refusals are written from its era rules' failures alone (`ConwayFailureCbor`), and Shelley through
 Babbage refusals are written from each era's own `PredFailure` types (`LedgerFailureCbor`). No failure carries a rule name as its identity. In Conway the LEDGER-level checks (treasury value, reference-script size,

@@ -20,8 +20,8 @@ import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, DiffusionMode, Target
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 
 /** The genesis files a configuration names (`ByronGenesisFile` or the older `GenesisFile`,
-  * `ShelleyGenesisFile`, `AlonzoGenesisFile`, `ConwayGenesisFile`, and, with experimental hard
-  * forks enabled, `DijkstraGenesisFile`, plus the optional `CheckpointsFile`), as written. The
+  * `ShelleyGenesisFile`, `AlonzoGenesisFile`, `ConwayGenesisFile`, and, where the build reads
+  * Dijkstra's keys, `DijkstraGenesisFile`, plus the optional `CheckpointsFile`), as written. The
   * reference resolves a relative name against the directory of the configuration file.
   */
 final case class GenesisFiles(
@@ -44,6 +44,9 @@ object GenesisFiles:
       "alonzo-genesis.json",
       "conway-genesis.json"
     )
+
+  /** The Dijkstra genesis's name in a genesis directory, under a build that always reads one. */
+  val StandardDijkstra: String = "dijkstra-genesis.json"
 
 /** The hashes a configuration lists (`ByronGenesisHash`, `ShelleyGenesisHash`, `AlonzoGenesisHash`,
   * `ConwayGenesisHash`, `DijkstraGenesisHash`, `CheckpointsFileHash`). The Byron hash is that of
@@ -671,8 +674,8 @@ object NodeConfig:
 
   /** Read a configuration (`config.json`). With `strict`, as `cardano-node run` does: the Byron,
     * Shelley, Alonzo and Conway genesis files and `LastKnownBlockVersion-Major`, `-Minor` and
-    * `-Alt` must be named (`-Alt` may be `null`, which is 0), and a Dijkstra genesis file once
-    * experimental hard forks are enabled. Without it (a genesis directory) a missing genesis file
+    * `-Alt` must be named (`-Alt` may be `null`, which is 0), and a Dijkstra genesis file where the
+    * build reads one ([[readsDijkstra]]). Without it (a genesis directory) a missing genesis file
     * takes the directory's standard name. In both the protocol must be `Cardano`, `GenesisFile`
     * must not be given next to the specific name, a listed hash must be 32 bytes of hexadecimal,
     * and the keys the parser does not read are listed ([[NodeConfig.ignoredKeys]]). A
@@ -711,6 +714,19 @@ object NodeConfig:
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits")
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
+  /** Whether `build` reads Dijkstra's keys, its genesis file then being required: up to 11.x and in
+    * the Leios build only with `ExperimentalHardForksEnabled`; cardano-node 12.0.0 always
+    * (`parseDijkstraProtocol` and `parseHardForkProtocol`, d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:692-698,731-732`), and its trigger and
+    * genesis with them (`Cardano/Node/Protocol/Cardano.hs:135-138,248-252`).
+    */
+  private def readsDijkstra(build: ReferenceBuild, experimentalHardForks: Boolean): Boolean =
+    alwaysReadsDijkstra(build) || experimentalHardForks
+
+  private def alwaysReadsDijkstra(build: ReferenceBuild): Boolean = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => false
+    case ReferenceBuild.Release12_0                                                     => true
+
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */
   private def declared(
       build: ReferenceBuild
@@ -720,15 +736,16 @@ object NodeConfig:
     val k = Keys(json.hcursor)
     for
       hardForks <- renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
+      dijkstra = readsDijkstra(build, hardForks.contains(true))
       fields <- ConfigFields.keyed[TopLevelKey]("configuration", json)
       leios <- LeiosSettings.parse(fields, build)
       ledgerDb <- LedgerDbSettings.parse(fields, build)
       dijkstraEpoch <-
-        if hardForks.contains(true) then
+        if dijkstra then
           k.word64("TestDijkstraHardForkAtEpoch", ConfigNumberField.DijkstraHardForkAtEpoch)
         else Right(None)
       dijkstraVersion <-
-        if hardForks.contains(true) then
+        if dijkstra then
           k.word64("TestDijkstraHardForkAtVersion", ConfigNumberField.DijkstraHardForkAtVersion)
         else Right(None)
       byronHash <- k.hash("ByronGenesisHash")
@@ -752,13 +769,13 @@ object NodeConfig:
       alonzoFile <- k.opt[String]("AlonzoGenesisFile")
       conwayFile <- k.opt[String]("ConwayGenesisFile")
       dijkstraFile <-
-        if hardForks.contains(true) then k.opt[String]("DijkstraGenesisFile") else Right(None)
+        if dijkstra then k.opt[String]("DijkstraGenesisFile") else Right(None)
       checkpointsFile <- k.opt[String]("CheckpointsFile")
       hashes <- (
         k.hash("ShelleyGenesisHash"),
         k.hash("AlonzoGenesisHash"),
         k.hash("ConwayGenesisHash"),
-        if hardForks.contains(true) then k.hash("DijkstraGenesisHash") else Right(None),
+        if dijkstra then k.hash("DijkstraGenesisHash") else Right(None),
         k.hash("CheckpointsFileHash")
       ).tupled
       protocol <- k.opt[String]("Protocol")
@@ -877,7 +894,7 @@ object NodeConfig:
       _ <- required("LastKnownBlockVersion-Minor", minor.isDefined)
       // `.:` and then `.!= 0`: the key must be there, and only `null` is the default
       _ <- required("LastKnownBlockVersion-Alt", k.present("LastKnownBlockVersion-Alt"))
-      _ <- required("DijkstraGenesisFile", dijkstraFile.isDefined || !hardForks.contains(true))
+      _ <- required("DijkstraGenesisFile", dijkstraFile.isDefined || !dijkstra)
     yield
       val standard = GenesisFiles.standard
       val (shelleyHash, alonzoHash, conwayHash, dijkstraHash, checkpointsHash) = hashes
@@ -890,7 +907,9 @@ object NodeConfig:
           shelleyFile.getOrElse(standard.shelley),
           alonzoFile.getOrElse(standard.alonzo),
           conwayFile.getOrElse(standard.conway),
-          dijkstraFile,
+          dijkstraFile.orElse(
+            Option.when(alwaysReadsDijkstra(build) && !strict)(GenesisFiles.StandardDijkstra)
+          ),
           checkpointsFile
         ),
         GenesisHashes(

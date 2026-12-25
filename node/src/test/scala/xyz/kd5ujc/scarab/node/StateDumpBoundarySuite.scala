@@ -256,8 +256,8 @@ class StateDumpBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val lastHeader = prefix.last._1
     ReferenceBuild.values.toList.traverse_ { build =>
       val buildSetup =
-        NodeSetup
-          .fromDirectory(build)(fixtures.resolve("genesis"))
+        EveryBuildGenesis
+          .setup(build)(fixtures.resolve("genesis"))
           .fold(e => fail(e.message), identity)
       val notADir = Files.createTempFile(s"state-dump-unwritable-$build", ".file")
       val removed = IO.blocking(Files.deleteIfExists(notADir)).void

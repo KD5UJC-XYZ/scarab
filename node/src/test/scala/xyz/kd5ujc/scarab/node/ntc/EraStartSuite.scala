@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.consensus.state.{
   Telescope
 }
 import xyz.kd5ujc.scarab.ledger.state.Word64
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.{EveryBuildGenesis, NodeSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, ReferenceBuild}
@@ -30,7 +30,7 @@ class EraStartSuite extends FunSuite:
   private val dir = Path.of("fixtures/eras/genesis")
 
   private def setupOf(build: ReferenceBuild): NodeSetup =
-    NodeSetup.fromDirectory(build)(dir).fold(e => fail(e.message), identity)
+    EveryBuildGenesis.setup(build)(dir).fold(e => fail(e.message), identity)
 
   // the layout the node keeps its state in, which the form of an answer follows
   private def envOf(setup: NodeSetup): QueryEnv = QueryEnv(

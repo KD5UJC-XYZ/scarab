@@ -40,7 +40,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   measure or the read of the UTxO entries.
 - **Soft:** a validation that finished after strictly longer than the soft limit is refused, whatever its result and
   whoever submitted it, where the era of the pool's ledger has an error for it: only Conway's (`mkMempoolApplyTxError`,
-  `shelley` `Shelley/Eras.hs` 169-220; none from Shelley to Babbage, and none in Dijkstra). The refusal is
+  `shelley` `Shelley/Eras.hs` 169-220; none from Shelley to Babbage, and none in Dijkstra), and under the `12.0` build
+  Dijkstra's too, its `MempoolFailure` of the same text (ouroboros-consensus `ea09ca5b`, `Shelley/Eras.hs` 322-323). The
+  refusal in Conway is
   `ConwayMempoolFailure` with the reference's text, `MempoolTxTooSlow (<duration>) <txid>`: the duration as Haskell
   shows a `DiffTime` (`1.234567891s`) and the id as the hard-fork combinator shows the submitted transaction's
   (`HardForkGenTxId {getHardForkGenTxId = S (S (... (Z (WrapGenTxId {unwrapGenTxId = txid: TxId {unTxId = SafeHash

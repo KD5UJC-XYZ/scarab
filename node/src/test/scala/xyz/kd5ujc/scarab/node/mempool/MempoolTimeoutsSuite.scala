@@ -183,6 +183,23 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
+  test("under a Dijkstra ledger the refusal is its `MempoolFailure` of the same text") {
+    val took = 1500.millis
+    val id = pay(1)._2
+    val sent = MempoolProblem.TooSlow(took, Era.Dijkstra, id).message
+    // `[[7, [[2, text]]]]`: `MempoolFailure` is the MEMPOOL rule's second constructor
+    // (cardano-ledger 89d02d31 `Rules/Mempool.hs`)
+    val text = sent.getBytes("UTF-8")
+    val expected = Bytes.fromHex("81820781820278").toOption.get ++
+      Bytes(Vector(text.length.toByte)) ++ Bytes.wrap(text)
+    assertEquals(
+      LocalSubmission
+        .reasonItem(Rejection.TooSlow(id, Era.Dijkstra, took), Some(Era.Dijkstra))
+        .map(_.hex),
+      Right(expected.hex)
+    )
+  }
+
   test("cut off: a client's transaction is refused as too slow, a peer's ends its connection") {
     val (t1, id1) = pay(1)
     val (t2, id2) = pay(2)
@@ -267,7 +284,7 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "only Conway's ledger has the error: none from Shelley to Babbage, nor in Byron or Dijkstra"
+    "Conway's ledger has the error, and Dijkstra's under the 12.0 build; no other era's has"
   ) {
     val measured = MempoolState
       .empty(Right(ledger(1)), 1000, None)
@@ -279,13 +296,16 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         env
       )
       .fold(r => fail(r.message), identity)
-    Era.values.foreach { era =>
+    ReferenceBuild.values.foreach(build =>
       assertEquals(
-        Mempool.tooSlow(era, measured, soft).isDefined,
-        era == Era.Conway,
-        s"$era"
+        Era.values.toSet.filter(Mempool.tooSlow(build, _, measured, soft).isDefined),
+        build match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+            Set(Era.Conway)
+          case ReferenceBuild.Release12_0 => Set(Era.Conway, Era.Dijkstra),
+        build.name
       )
-    }
+    )
   }
 
   /** The first event that satisfies `wanted`. */

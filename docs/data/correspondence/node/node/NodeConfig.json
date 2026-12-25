@@ -79,6 +79,12 @@
     "def node.NodeConfig.topLevelKeys"
    ],
    "reason": "Scarab selects the supported scheduler and configuration keys by reference build; ordinary writers retain their historical parsing and socket behavior."
+  },
+  {
+   "definitions": [
+    "val node.GenesisFiles.StandardDijkstra"
+   ],
+   "reason": "the standard name of a file in a genesis directory, which the reference has no form of"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeConfig.scala"

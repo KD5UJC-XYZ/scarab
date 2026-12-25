@@ -416,8 +416,10 @@ object NodeSetup:
         .globals(files, genesis)
         .map(_.copy(dijkstra = dijkstra, referenceBuild = build))
       // Dijkstra's trigger is carried as the reference carries it (`TestDijkstraHardForkAtEpoch`,
-      // read with `ExperimentalHardForksEnabled`), and never fires below a maximum major protocol
-      // version of 12 (`HardForkConfig.trigger`). The Leios build's maximum is the node's protocol
+      // read where the build reads Dijkstra's keys, `NodeConfig.readsDijkstra`), and never fires
+      // below a maximum major protocol version of 12 (`HardForkConfig.trigger`). 12.0's is 12
+      // whatever the setting says (`Cardano/Node/Protocol/Cardano.hs:186`, cardano-node d9ee5c7a).
+      // The Leios build's maximum is the node's protocol
       // version (`maxMajorProtVer = MaxMajorProtVer $ pvMajor cardanoProtocolVersion`,
       // `Cardano/Node.hs:548-549`, ouroboros-consensus 2416493b): 12 with
       // `ExperimentalHardForksEnabled`, so its chain enters Dijkstra (owner decision on #54,
