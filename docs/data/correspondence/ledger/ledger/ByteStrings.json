@@ -13,6 +13,12 @@
     "def ledger.ByteStrings.forLayout"
    ],
    "reason": "selects definite-only byte strings under ReferenceBuild.Leios (cardano-ledger 8261c3ff, cardano-ledger#6326) and v12 chunked bytes under Release11_1 and Release11_2 while leaving ByteStrings.of unchanged (FMT-1)"
+  },
+  {
+   "definitions": [
+    "def ledger.ByteStrings.ofState"
+   ],
+   "reason": "selects the policy a pool's stored parameters are read under by layout: definite only in the 12.0 layout (cardano-ledger 89d02d31 `Binary/Decoding/Decoder.hs:354-362, 1383-1384`), ByteStrings.of in the others, whose readers do not change (FMT-1)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ByteStrings.scala"
