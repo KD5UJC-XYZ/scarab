@@ -758,10 +758,12 @@ tables is: one that cannot be deleted is logged (`checkpointNotDeleted`) and the
 Deletion during a periodic write keeps its own failure handling. Snapshot file names do not change, and the V9 to V10
 step copies everything after the magic as it was. In step a a snapshot of another build is
 reachable only in tests. Since #1969 an opener that names its build, as the node and every shipped
-command do, never reaches the deletion of a snapshot whose recorded build is of another layout or
-unknown: `ChainStorage.preflight` refuses such a database before any store is opened
+command do, never reaches the deletion of a newest intact snapshot whose recorded build is of another
+layout or unknown: `ChainStorage.preflight` refuses such a database before any store is opened
 (`StorageError.ReferenceBuildChanged`), an approved Deviation from the reference's deletion of a
-snapshot it cannot decode. Only an opener that names no build, which only tests are, still reaches it. `SnapshotFallbackSuite`, `SnapshotBuildSuite` and
+snapshot it cannot decode. Older snapshots do not decide, so one of another build is reached only when
+every newer snapshot fails the restore. Only an opener that names no build, which only tests are,
+reaches the newest one. `SnapshotFallbackSuite`, `SnapshotBuildSuite` and
 `ChainStorageSuite` have a test per case.
 
 **Import and export.** Import decodes the `state` file with the codec of the build named by
