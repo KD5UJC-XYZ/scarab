@@ -7,9 +7,9 @@
  "approval": {
   "asked_at": "2026-12-25T19:04:06Z",
   "decided_at": "2026-12-25T19:14:56Z",
-  "decision": "The owner approved the state decoders of NodeTypeCodecs reading a pool's relays and an account address's network, a proposal's return account included, as the reference reads them, refusing what the reference refuses, with no change to the bytes written. The approval covers those two fields only: no other field kept unread, no change to bytes written, no regenerated fixture and no migration.",
+  "decision": "The owner approved the state decoders of NodeTypeCodecs reading a pool's relays and an account address's network, a proposal's return account included, as the reference reads them, refusing what the reference refuses, with no change to the bytes written. The approval covers those two fields only: no other field kept unread, no change to bytes written, no regenerated fixture and no migration. The relays are read through PoolRelays.fromState, the relay state reader those decoders call, in the pinned member `object PoolRelays` of `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala`; within that member the change is to that reader only.",
   "question": "Storage format change, asked 2026-12-25T19:04:06Z: may the state decoders in `NodeTypeCodecs.scala` read a pool's relays and an account address's network as the reference reads them, refusing what the reference refuses, with no change to the bytes written?",
-  "surface_sha256": "95460ad3415a040d3dccd04caab6707a6f5ae340cb8e2762f0f58c3c1e38b790"
+  "surface_sha256": "35a15471659a15e8aa07ce5813c230dd8b4822813ce74b278d8f5827fd73e609"
  },
  "surface": {
   "fixtures": {
@@ -144,7 +144,7 @@
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayIp.fromOctets": "e57d3eeb4bbc786609d3aee533572ab01b7515a342adf1a1328baa4a5ef8e737",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayPort": "050121597e080a4e8e5e55b0ced6e52cfa88d7d8f8a390a21d228c184615cf50",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object Ipv6": "7a93d1fe6bc62cc613437a5bd7b3582e917145debecc062f4f0b8de447c54bfa",
-   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "708032ba96a492cf2c34a24a748b520a8e16fb68775f5f95b44f4b2b6d1b6277",
+   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "48153bcf82db53d5484136d05c8308de1597468c232557eb4a764d8ad15745ef",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadata": "7f0627ea5bf3aee19e6c1d2466d23f7c4d6d0cf9aef3aef171fb7c88af985bf0",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadataAt": "4458f8d4f48290d2f933b0041d9bf7fe2a92d9d8f71fb8b8f2737e33db67e313",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.urlAt": "ead69b12989a4508d5ab0b3fd3e68212bd6d01cdeb89d92f4ac164223f64a847",
