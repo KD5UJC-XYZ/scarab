@@ -957,10 +957,19 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                     )
                     .handle(LeiosNotification.Votes(Vector(vote(0))))
                 )
-              ) *> st.get.map(_.votedIn(election, right(SeatId.fromInt(0))))
+              ).product(st.get.map(_.votedIn(election, right(SeatId.fromInt(0)))))
             }
           )
-        yield assertEquals(results, Vector(false, true))
+        yield assertEquals(
+          results,
+          Vector(
+            (
+              Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteTooEarly(voted, election, early))),
+              false
+            ),
+            (Right(()), true)
+          )
+        )
       }
   }
 
