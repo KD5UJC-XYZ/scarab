@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def storage.SnapshotBuild.admit",
+    "def storage.SnapshotBuild.changed",
+    "def storage.SnapshotBuild.reads",
+    "def storage.SnapshotBuild.recorded",
+    "object storage.SnapshotBuild",
+    "val storage.SnapshotBuild.HeaderBytes"
+   ],
+   "reason": "the check, before any store is opened, of the reference build a database's snapshots were written under: the reference has no flag that selects a layout, so it has no counterpart; where it deletes a snapshot it cannot decode and replays (tryNewestFirst, Storage/LedgerDB/API.hs 599-646, ouroboros-consensus 82ecba32), Scarab refuses the start, an approved Deviation, https://github.com/KD5UJC-XYZ/scarab/issues/1969"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotBuild.scala"
+}

@@ -734,6 +734,18 @@ enum LedgerStateSource derives CanEqual:
     case ReferenceState(file) => s"the ledger state $file"
     case SclsImport(base)     => s"the SCLS import onto the snapshot $base"
 
+/** The reference build whose layout a ledger snapshot's state is in, as its file says. */
+enum RecordedBuild derives CanEqual:
+  /** A build this build knows: the one a V10 file names, or `11.1` for a file of an earlier
+    * version, which holds only that layout.
+    */
+  case Known(build: ReferenceBuild)
+
+  /** A name this build does not know, as written: a build newer than this one, most likely, or a
+    * former name of another layout.
+    */
+  case Unknown(name: String)
+
 enum StorageError extends NodeError:
   /** Reconstruction failed independently of whether the stored bytes are well formed. */
   case Reconstruction[E <: DomainError](what: String, cause: E) extends StorageError
@@ -806,6 +818,15 @@ enum StorageError extends NodeError:
     */
   case UnknownReferenceBuild(what: String, recorded: String, configured: ReferenceBuild)
 
+  /** The database was written under another reference build than the `configured` one: its ledger
+    * snapshot `where` (the file, or the snapshot directory when the restore finds it) holds the
+    * layout of `recorded`, which the configured build's does not read. The start is refused before
+    * any store is opened, and nothing is deleted or replayed: an approved Deviation (#1969), where
+    * the reference deletes a snapshot it cannot decode and replays the chain from genesis
+    * (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`).
+    */
+  case ReferenceBuildChanged(where: String, recorded: RecordedBuild, configured: ReferenceBuild)
+
   /** A requested block or point is not stored. */
   case Missing(what: String)
 
@@ -872,6 +893,16 @@ enum StorageError extends NodeError:
       s"$w was recorded under the reference build ${recorded.describe}, which is not the configured ${configured.describe}; no conversion between builds exists"
     case UnknownReferenceBuild(w, recorded, configured) =>
       s"$w was recorded under the reference build '$recorded', which this build does not know; the configured build is ${configured.describe}"
+    case ReferenceBuildChanged(where, recorded, configured) =>
+      val (written, keep) = recorded match
+        case RecordedBuild.Known(build) =>
+          (s"the reference build ${build.describe}", s"start with --reference-build ${build.name}")
+        case RecordedBuild.Unknown(name) =>
+          (
+            s"the reference build '$name', which this build does not know",
+            "start with the Scarab build that wrote it"
+          )
+      s"the database was written under $written ($where), and this node is configured for ${configured.describe}; nothing was changed: to keep the database, $keep; to change the build on purpose, sync the chain again under the new one: replay it from the immutable chunks (stop the node, remove <db>/snapshots and <db>/utxo, start it again with the new --reference-build) or sync a new database"
     case Missing(w)    => s"missing $w"
     case OutOfOrder(r) => s"out of order: $r"
     case NetworkMismatch(f, e) =>
