@@ -8,3 +8,7 @@
   validation took too long with the ledger's `MempoolFailure`.
 - Under the `12.0` build `GetPoolDistr2` and `GetStakeDistribution2` report the epoch a voting key was registered in,
   and `GetLeiosCommittee` the pool of each seat, as cardano-node 12.0.0 does.
+- Under the `12.0` build `--config` reads the cardano-config envelope in format 5, as cardano-node 12.0.0 reads it:
+  the Dijkstra genesis is required, and `PreparedForging` and the Leios announcement age limits are taken from it.
+  `--network` reads each network's published configuration for cardano-node 12.0.0, now built in with its Dijkstra
+  genesis. The other builds read the files they did.

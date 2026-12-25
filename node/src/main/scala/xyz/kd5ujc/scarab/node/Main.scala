@@ -1420,7 +1420,12 @@ object Main extends IOApp:
   )(run: Options => IO[A]): IO[A] =
     options.network.fold(run(options))(network =>
       open(network).use(files =>
-        run(options.copy(configFile = Some(files.config), topologyFile = Some(files.topology)))
+        run(
+          options.copy(
+            configFile = Some(files.config(options.referenceBuild)),
+            topologyFile = Some(files.topology)
+          )
+        )
       )
     )
 
@@ -1969,7 +1974,7 @@ object Main extends IOApp:
       _ <- Log[IO].emit[NodeEvent](NodeEvent.PlutusVmChosen(vmSelection))
       // which official set `--network` reads, before any of its files is
       _ <- requested.network.traverse_(network =>
-        Log[IO].emit[NodeEvent](NodeEvent.OfficialConfiguration(network))
+        Log[IO].emit[NodeEvent](NodeEvent.OfficialConfiguration(network, requested.referenceBuild))
       )
       // the configuration, then the VRF key's permissions, then the genesis and the credentials
       // (`Run.hs` 183-201)

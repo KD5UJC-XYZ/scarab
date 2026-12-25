@@ -347,7 +347,11 @@ class LogGoldenSuite extends CatsEffectSuite:
           )
         )
         _ <- xyz.kd5ujc.scarab.node.OfficialNetwork.values.toList
-          .traverse_(n => node(NodeEvent.OfficialConfiguration(n)))
+          .traverse_(n =>
+            node(
+              NodeEvent.OfficialConfiguration(n, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)
+            )
+          )
         _ <- node(
           NodeEvent.ConfigKeysIgnored(cats.data.NonEmptyList.of("MinNodeVersion", "TraceOptions"))
         )

@@ -169,7 +169,7 @@ class OfficialNetworkSuite extends FailsOnUncaught:
       admitted(OfficialNetwork.files[IO](network).use { files =>
         IO.blocking {
           val builtIn = NodeSetup
-            .fromConfigFile(ReferenceBuild.Default)(files.config)
+            .fromConfigFile(ReferenceBuild.Default)(files.config(ReferenceBuild.Default))
             .fold(e => fail(e.message), identity)
           val fixture = NodeSetup
             .fromConfigFile(ReferenceBuild.Default)(
@@ -180,6 +180,59 @@ class OfficialNetworkSuite extends FailsOnUncaught:
         }
       })
     }
+  }
+
+  test(
+    "under 12.0 each built-in set is the same network, from its envelope with the Dijkstra genesis"
+  ) {
+    val build = ReferenceBuild.Release12_0
+    OfficialNetwork.values.toList.traverse_ { network =>
+      admitted(OfficialNetwork.files[IO](network).use { files =>
+        IO.blocking {
+          val setup = NodeSetup
+            .fromConfigFile(build)(files.config(build))
+            .fold(e => fail(s"${network.label}: ${e.message}"), identity)
+          val default = NodeSetup
+            .fromConfigFile(ReferenceBuild.Default)(files.config(ReferenceBuild.Default))
+            .fold(e => fail(e.message), identity)
+          assertEquals(setup.identity.magic, default.identity.magic, network.label)
+          assertEquals(setup.config.hashes.byron, default.config.hashes.byron, network.label)
+          assertEquals(
+            setup.config.files.dijkstra,
+            Some("dijkstra-genesis.json"),
+            network.label
+          )
+          // the envelope of format 5 is 12.0's alone: 11.2's reader is of format 2
+          assertEquals(
+            NodeSetup
+              .readConfig(ReferenceBuild.Release11_2)(files.config(build))
+              .left
+              .map(_.problem match
+                case ConfigProblem.Ancillary(
+                      cardanoconfig.Envelope.EnvelopeError.Reader(
+                        cardanoconfig.ConfigFile.ConfigFileError.UnsupportedVersion(_, version, _)
+                      )
+                    ) =>
+                  Some(version)
+                case _ => None)
+              .map(_ => ()),
+            Left(Some(5L)),
+            network.label
+          )
+        }
+      })
+    }
+  }
+
+  test("the log names the revision of the configuration the build reads") {
+    assertEquals(
+      OfficialNetwork.source(ReferenceBuild.Default),
+      OfficialSource(OfficialNetwork.Revision, OfficialNetwork.Retrieved)
+    )
+    assertNotEquals(
+      OfficialNetwork.source(ReferenceBuild.Release12_0).revision,
+      OfficialNetwork.Revision
+    )
   }
 
   /** A JAR at `jar` holding the built-in sets as the node's JAR holds them. */

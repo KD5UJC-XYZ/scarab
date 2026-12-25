@@ -10,6 +10,7 @@ import java.nio.file.{FileSystem, FileSystems, Files, Path}
 import java.security.CodeSource
 import java.time.LocalDate
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A public network whose official configuration files are built into the node, for `follow
   * --network` (#1635): an Improvement under REF-4, approved by the owner on 2026-12-04.
@@ -37,8 +38,19 @@ final case class PinnedFile(name: String, sha256: String)
   * readers of the files `--config` and `--topology` name.
   */
 final case class OfficialFiles(network: OfficialNetwork, directory: Path):
-  def config: Path = directory.resolve("config.json")
+  /** The configuration `build` 's node reads: the envelope of format 5 for cardano-node 12.0.0,
+    * which names the Dijkstra genesis it requires, else the flat one.
+    */
+  def config(build: ReferenceBuild): Path = directory.resolve(build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      "config.json"
+    case ReferenceBuild.Release12_0 => "config-12.0.json")
   def topology: Path = directory.resolve("topology.json")
+
+/** The revision of [[OfficialNetwork.Repository]] a configuration is from, and the day it was
+  * fetched.
+  */
+final case class OfficialSource(revision: String, retrieved: LocalDate)
 
 object OfficialNetwork:
   /** `--network`'s values: the table of its parser (`Main.parse`, STR-2). */
@@ -57,6 +69,27 @@ object OfficialNetwork:
   val Revision: String = "219434e5926731a4d41ee1a5939842e496ad82ad"
   val Retrieved: LocalDate = LocalDate.of(2026, 12, 4)
 
+  /** The revision and day of the configuration `--network` reads under `build`. That of 12.0 is
+    * later: at [[Revision]] the pages had no configuration for cardano-node 12.0.0. It is
+    * `config.json` of `environments/preview`, and for preprod and mainnet of `environments-pre`,
+    * with the `dijkstra-genesis.json` beside it; the other files it names are those of the set,
+    * which the two revisions publish alike, and the topology and snapshot are the set's.
+    */
+  def source(build: ReferenceBuild): OfficialSource = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      OfficialSource(Revision, Retrieved)
+    case ReferenceBuild.Release12_0 =>
+      OfficialSource("64400304f0fc5cbc1784cfe4d9c06c17f2335e7a", LocalDate.of(2026, 12, 25))
+
+  /** The Dijkstra genesis of all three networks, the file cardano-node 12.0.0 ships too
+    * (`configuration/cardano/mainnet-dijkstra-genesis.json` at d9ee5c7a).
+    */
+  private val DijkstraGenesis: PinnedFile =
+    PinnedFile(
+      "dijkstra-genesis.json",
+      "3b142e393ed3baad140c35b2708341fbacc4b6d4ab33bc29f132f743f75f89dd"
+    )
+
   /** The page the network's official files are published on, which links each of them (they are
     * served from `environments/<network>/`, a directory with no page of its own).
     */
@@ -68,8 +101,9 @@ object OfficialNetwork:
 
   /** Every file of the network's built-in set, with its digest as fetched: the configuration, the
     * topology, the peer snapshot the topology names, the checkpoints where the configuration names
-    * them (Preview and mainnet), and the four genesis files. `OfficialNetworkSuite` checks the
-    * files built in against it.
+    * them (Preview and mainnet), and the four genesis files; then what only 12.0 reads, its
+    * configuration and the Dijkstra genesis. `OfficialNetworkSuite` checks the files built in
+    * against it.
     */
   def pinned(network: OfficialNetwork): NonEmptyList[PinnedFile] = network match
     case Preview =>
@@ -105,7 +139,12 @@ object OfficialNetwork:
         PinnedFile(
           "conway-genesis.json",
           "8084f642f123b534e7a728ce39a475e347edb7cf98383601d1c968df62439c97"
-        )
+        ),
+        PinnedFile(
+          "config-12.0.json",
+          "9ebf5b72c08e93ff5dac880e07b3ad4fd618f8cc3752ec2a91ac212796c9bc9c"
+        ),
+        DijkstraGenesis
       )
     case Preprod =>
       NonEmptyList.of(
@@ -136,7 +175,12 @@ object OfficialNetwork:
         PinnedFile(
           "conway-genesis.json",
           "c196814fe2e8f36ad1910e5c287184970339657729e7ad4fc354c34e149be3f8"
-        )
+        ),
+        PinnedFile(
+          "config-12.0.json",
+          "27e754ee4b8cc383bacfd5349906ca56340ee307554755a3742cb7791dd8d1c5"
+        ),
+        DijkstraGenesis
       )
     case Mainnet =>
       NonEmptyList.of(
@@ -171,7 +215,12 @@ object OfficialNetwork:
         PinnedFile(
           "conway-genesis.json",
           "0e70fc5317732e178aa2a3c6579e5123573d25525ee11af1261f3c4151fffddb"
-        )
+        ),
+        PinnedFile(
+          "config-12.0.json",
+          "1c7a162582d4db034e0b557ffe1f918d2a8b3662e463d3e9105ea11d46320788"
+        ),
+        DijkstraGenesis
       )
 
   /** The official files of `network`, open for as long as the resource is in use (a SIGHUP reads

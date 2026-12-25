@@ -219,7 +219,9 @@ unchanged. The pages publish them from `static/book.play.dev.cardano.org/environ
 copies are byte for byte the files of the revision that `OfficialNetwork.Revision`
 (`node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala`) names, fetched on the date `Retrieved` names,
 and `OfficialNetwork.pinned` holds the SHA-256 of every file, which `OfficialNetworkSuite` checks the built-in files
-against. Each release refreshes them ([the playbook](../playbooks/refresh-the-official-network-files.md)).
+against. Under the `12.0` build the configuration is `config-12.0.json`, the published `config.json` of format 5 at the
+later revision `OfficialNetwork.source` names, with the `dijkstra-genesis.json` it requires; the other files are the
+same. Each release refreshes them ([the playbook](../playbooks/refresh-the-official-network-files.md)).
 
 The published files change between releases: a new peer snapshot, a configuration a network starts to need, as
 Preview's configuration started to name `checkpoints.json`. To run on the files as they are published now, fetch them

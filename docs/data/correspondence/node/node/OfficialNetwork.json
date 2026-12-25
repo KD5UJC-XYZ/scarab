@@ -17,5 +17,14 @@
   "val node.OfficialNetwork.Revision": null,
   "val node.OfficialNetwork.byName": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.OfficialSource",
+    "def node.OfficialNetwork.source"
+   ],
+   "reason": "where a built-in copy of a network's published files is from, which the reference does not build in"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala"
 }
