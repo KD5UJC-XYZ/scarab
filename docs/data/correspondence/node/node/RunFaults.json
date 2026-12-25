@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.RunFaults",
+    "def node.RunFaults#closing",
+    "def node.RunFaults#exit",
+    "def node.RunFaults#log",
+    "def node.RunFaults.create",
+    "object node.RunFaults"
+   ],
+   "reason": "what this run said of its own faults, for one fatal line each and the process's exit code, where the reference's threads rethrow to its top-level handler"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/RunFaults.scala"
+}

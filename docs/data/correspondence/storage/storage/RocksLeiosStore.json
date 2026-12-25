@@ -695,12 +695,6 @@
   },
   {
    "definitions": [
-    "def storage.RocksLeiosStore#writerFailureReported"
-   ],
-   "reason": "the acknowledgement that the writer's failure was reported, which a thread linked to the node does not need"
-  },
-  {
-   "definitions": [
     "class storage.RocksLeiosStore",
     "class storage.RocksLeiosStore.Families",
     "def storage.RocksLeiosStore.Families#all",

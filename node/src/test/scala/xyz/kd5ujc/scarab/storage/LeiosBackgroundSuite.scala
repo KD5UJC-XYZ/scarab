@@ -305,11 +305,14 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   private val reannounced = EbPoint(word64(certifierRef.slot + 5), certified.hash)
 
   /** The Leios store of `dir`. */
-  private def leiosStore(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
+  private def leiosStore(
+      dir: Path,
+      failed: Option[LeiosStoreError => IO[Unit]] = None
+  ): Resource[IO, RocksLeiosStore[IO]] =
     LeiosStoreLocks
       .resource[IO]
       .flatMap(locks =>
-        LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+        LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks, failed))
       )
 
   /** The storage of `dir`, driving `leios` if there is one. */
@@ -596,7 +599,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   test("a failed write of the Leios store stops the background, with nobody waiting for it") {
     StorageTestKit.tempDir.use { dir =>
-      leiosStore(dir)
+      leiosStore(dir, Some(_ => IO.unit))
         .use(leios =>
           typed(
             opened(dir, Some(leios)).use(recovered =>
@@ -606,7 +609,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
                     IO.raiseError(boom)
                   )
                 )
-              ) *> recovered.backgroundStopped.timeout(60.seconds) <* recovered.stopReported
+              ) *> recovered.backgroundStopped.timeout(60.seconds)
             )
           )
         )

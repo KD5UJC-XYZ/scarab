@@ -459,12 +459,6 @@
   },
   {
    "definitions": [
-    "def storage.LeiosStore#writerFailureReported"
-   ],
-   "reason": "the acknowledgement that the writer's failure was reported, which a thread linked to the node does not need"
-  },
-  {
-   "definitions": [
     "object storage.LeiosStore"
    ],
    "reason": "the companion that holds the chain mark's type"

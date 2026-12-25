@@ -42,13 +42,13 @@ private[node] object LeiosStorage:
 
   /** The store `plan` names ([[follows]]), opened for the resource's life, or none. `locks` is the
     * process's instance ([[LeiosStoreLocks]]); a failed open raises [[StorageError.LeiosStore]]
-    * with the store's typed cause. A failed write that nobody reported is given to `canceled` where
-    * the store is released because its run was canceled ([[RocksLeiosStore.resource]]).
+    * with the store's typed cause. The failure of the store's writer is given to `failed` as the
+    * store is released ([[RocksLeiosStore.resource]]).
     */
   def resource[F[_]: Async](
       plan: Plan,
       locks: LeiosStoreLocks[F],
-      canceled: Option[StorageError => F[Unit]] = None
+      failed: Option[StorageError => F[Unit]] = None
   )(using
       Raise[F, StorageError]
   ): Resource[F, Option[LeiosStore[F]]] =
@@ -59,7 +59,7 @@ private[node] object LeiosStorage:
           .resource[F](
             directory(db),
             locks,
-            canceled.map(_.compose(StorageError.LeiosStore(_)))
+            failed.map(_.compose(StorageError.LeiosStore(_)))
           )(using Async[F], lifted[F])
           .map(Some(_))
 

@@ -440,8 +440,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
                   received,
                   IO.unit,
                   IO.unit,
-                  IO.never[ChainStorage.BackgroundStopped],
-                  IO.unit
+                  IO.never[ChainStorage.BackgroundStopped]
                 ) -> cuts
               }
             )

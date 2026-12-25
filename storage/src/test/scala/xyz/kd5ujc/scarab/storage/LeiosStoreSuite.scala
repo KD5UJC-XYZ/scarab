@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Ref, Resource}
+import cats.effect.{IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
 import cats.mtl.syntax.all.*
@@ -31,10 +31,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
   /** The highest slot a `Word64` holds. */
   private val highest: Word64 = Word64.fromUnsigned(-1L)
 
-  private def store(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
+  private def store(
+      dir: Path,
+      failed: Option[LeiosStoreError => IO[Unit]] = None
+  ): Resource[IO, RocksLeiosStore[IO]] =
     LeiosStoreLocks
       .resource[IO]
-      .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
+      .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks, failed)))
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
 
@@ -1430,52 +1433,60 @@ class LeiosStoreSuite extends CatsEffectSuite:
     )
   }
 
-  dirs.test("a failed write nobody reported is raised by the release, or told if canceled") { dir =>
+  dirs.test("the release gives the writer's failure, however the use ended, or raises it") { dir =>
     object Broken extends RuntimeException with scala.util.control.NoStackTrace
+    object Ended extends RuntimeException with scala.util.control.NoStackTrace
     val cause = LeiosStoreError.Io(Broken)
     val at = point(5, 1)
-    def failing(s: RocksLeiosStore[IO]) =
-      attempt(
-        s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(IO.raiseError(Broken))
-      ) *> s.writerFailure
-    def run(name: String, told: Ref[IO, Vector[LeiosStoreError]])(
-        use: RocksLeiosStore[IO] => IO[Unit]
-    ) =
+    def released(
+        name: String,
+        failed: Option[LeiosStoreError => IO[Unit]],
+        end: IO[Unit]
+    ): IO[Outcome[IO, Throwable, Either[LeiosStoreError, Unit]]] =
       LeiosStoreLocks
         .resource[IO]
         .use(locks =>
           attempt(
             RocksLeiosStore
-              .resource[IO](dir / name, locks, Some(e => told.update(_ :+ e)))
-              .use(use)
+              .resource[IO](dir / name, locks, failed)
+              .use(s =>
+                attempt(
+                  s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(
+                    IO.raiseError(Broken)
+                  )
+                ) *> s.writerFailure *> end
+              )
           )
         )
+        .start
+        .flatMap(_.join)
+    val ends = Vector(IO.unit, IO.raiseError(Ended), IO.canceled)
     for
       told <- Ref.of[IO, Vector[LeiosStoreError]](Vector.empty)
-      // the failure was seen and its report never came, as where the node's stop cancels it
-      ended <- run("ended", told)(failing(_).void)
-      reported <- run("reported", told)(s => failing(s) *> s.writerFailureReported)
-      none <- told.get
-      canceled <- run("canceled", told)(s => failing(s) *> IO.canceled).start.flatMap(_.join)
-      once <- told.get
+      outcomes <- ends.zipWithIndex.traverse((end, i) =>
+        released(s"given-$i", Some(e => told.update(_ :+ e)), end)
+      )
+      failures <- told.get
+      raised <- released("raised", None, IO.unit).flatMap(_.embedNever)
     yield
-      assertEquals(ended, Left(cause))
-      assertEquals(reported, Right(()))
-      assertEquals(none, Vector.empty)
-      assert(canceled.isCanceled)
-      assertEquals(once, Vector(cause))
+      assertEquals(
+        outcomes.map(o => (o.isSuccess, o.isError, o.isCanceled)),
+        Vector((true, false, false), (false, true, false), (false, false, true))
+      )
+      assertEquals(failures, Vector.fill(3)(cause))
+      assertEquals(raised, Left(cause))
   }
 
   dirs.test("a write that fails stops the store's writes and not its reads") { dir =>
     object Broken extends RuntimeException with scala.util.control.NoStackTrace
     val at = point(5, 1)
     val stopped = Left(LeiosStoreError.WriterStopped(LeiosStoreError.Io(Broken)))
-    store(dir / "leios").use(s =>
+    store(dir / "leios", Some(_ => IO.unit)).use(s =>
       for
         failed <- attempt(
           s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(IO.raiseError(Broken))
         )
-        failure <- s.writerFailure <* s.writerFailureReported
+        failure <- s.writerFailure
         later <- (
           attempt(s.writeTxs(at, txsOf(1))).map(_.void),
           attempt(s.trySubmit(LeiosWrite.Txs(at, txsOf(1)))).map(_.void),

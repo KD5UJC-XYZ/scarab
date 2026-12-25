@@ -29,7 +29,6 @@ final class LeiosCacheRetirement[F[_]: FlatMap](cache: LeiosTxCache[F], store: L
     trySubmit,
     flush,
     writerFailure,
-    writerFailureReported,
     lookupEbBody,
     lookupEbClosure,
     batchRetrieveTxs,

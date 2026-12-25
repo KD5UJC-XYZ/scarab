@@ -253,7 +253,7 @@ class LeiosWriterSuite extends FailsOnUncaught:
     )
   }
 
-  test("a shutdown raises the failure of a job accepted before it, which nobody was told of") {
+  test("a shutdown gives the failure of a job accepted before it, whoever was told of it") {
     val cause = LeiosStoreError.HashLength(3)
     def failing(r: Rig, gate: IO[Unit]) =
       IO.uncancelable(poll => ok(r.writer.submit(poll)(gate *> cause.raise[IO, Int])))
@@ -263,23 +263,22 @@ class LeiosWriterSuite extends FailsOnUncaught:
         r <- rig(2)
         _ <- failing(r, gate.get)
         queued <- r.submit(1)
-        stopping <- waits(attempt(r.writer.shutdown))
+        stopping <- waits(r.writer.shutdown)
         _ <- gate.complete(())
         during <- stopping.joinWithNever
         other <- attempt(queued.await)
-        // failed before the shutdown: raised unless someone reported it, whoever waited for it
+        // failed before the shutdown: given whether or not [[LeiosWriter.failure]] gave it to someone
         untold <- rig(2)
         _ <- failing(untold, IO.unit).flatMap(p => attempt(p.await))
-        _ <- untold.writer.failure
-        before <- attempt(untold.writer.shutdown)
+        before <- untold.writer.shutdown
         told <- rig(2)
-        _ <- failing(told, IO.unit) *> told.writer.failure *> told.writer.failureReported
-        quietly <- attempt(told.writer.shutdown)
+        _ <- failing(told, IO.unit) *> told.writer.failure
+        again <- told.writer.shutdown
       yield
-        assertEquals(during, Left(cause))
+        assertEquals(during, Some(cause))
         assertEquals(other, Left(LeiosStoreError.WriterStopped(cause)))
-        assertEquals(before, Left(cause))
-        assertEquals(quietly, Right(()))
+        assertEquals(before, Some(cause))
+        assertEquals(again, Some(cause))
     )
   }
 
@@ -297,10 +296,10 @@ class LeiosWriterSuite extends FailsOnUncaught:
         )
         queued <- (1 to 2).toVector.traverse(r.submit(_))
         waiting <- waits(attempt(r.writer.awaited(r.job(3, IO.unit))))
-        stopping <- waits(attempt(r.writer.shutdown))
+        stopping <- waits(r.writer.shutdown)
         _ <- gate.complete(())
-        // the node's supervision learns of it with nobody waiting for the job, and reports it
-        failure <- r.writer.failure <* r.writer.failureReported
+        // the node's supervision learns of it with nobody waiting for the job
+        failure <- r.writer.failure
         own <- attempt(failing.await)
         others <- queued.traverse(p => attempt(p.await))
         waited <- waiting.joinWithNever

@@ -404,9 +404,6 @@ object ChainStorage:
     *   Completes when the copy runner, a collection of the received log or the Leios store's writer
     *   has failed: that one does not run after it, and the persistence refuses the next block with
     *   the failure. The node stops on it.
-    * @param stopReported
-    *   Said by the one that reported what `backgroundStopped` gave, once it has: until then the
-    *   Leios store's release raises a failure of its writer.
     */
   final case class Recovered[F[_], S](
       anchor: Option[BlockRef],
@@ -418,8 +415,7 @@ object ChainStorage:
       received: ReceivedBlocks[F],
       snapshotsWritten: F[Unit],
       copied: F[Unit],
-      backgroundStopped: F[BackgroundStopped],
-      stopReported: F[Unit]
+      backgroundStopped: F[BackgroundStopped]
   )
 
   /** A volatile block rebuilt by [[resume]]. */
@@ -761,8 +757,7 @@ object ChainStorage:
       received,
       persistence.snapshotsWritten,
       persistence.copied,
-      stopped.get,
-      leios.traverse_(_.writerFailureReported)
+      stopped.get
     )
 
   /** Add the block at the immutable tip to the received log if the log does not hold it, as it does

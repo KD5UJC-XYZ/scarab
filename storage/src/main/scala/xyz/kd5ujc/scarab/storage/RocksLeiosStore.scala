@@ -320,8 +320,6 @@ final class RocksLeiosStore[F[_]] private (
 
   def writerFailure: F[LeiosStoreError] = writer.failure
 
-  def writerFailureReported: F[Unit] = writer.failureReported
-
   /** The point's key. A point that has none is its submitter's error, refused before the queue: the
     * failure of a job stops the writer.
     */
@@ -1051,18 +1049,18 @@ object RocksLeiosStore:
   /** Open the store in `dir`, making it if `dir` is absent or an empty directory ([[firstOpen]]). A
     * database whose column families or format record are not this build's, and a directory that
     * holds anything but a database, are refused. `locks` keeps the process's opens apart: the
-    * caller makes one for the process and gives it to every open. The release raises the failure of
-    * a write nobody reported; where the resource's use was canceled, it gives it to `canceled`
-    * instead, if there is one, as an error raised by then reaches nobody.
+    * caller makes one for the process and gives it to every open. The release gives the failure of
+    * the store's writer to `failed`, reported before or not, and raises it where there is none: an
+    * error raised as the use was canceled, or had failed, reaches nobody.
     */
   def resource[F[_]: Async](
       dir: Path,
       locks: LeiosStoreLocks[F],
-      canceled: Option[LeiosStoreError => F[Unit]] = None
+      failed: Option[LeiosStoreError => F[Unit]] = None
   )(using
       Raise[F, LeiosStoreError]
   ): Resource[F, RocksLeiosStore[F]] =
-    resourceWith(dir, locks, channel => Async[F].blocking(Option(channel.tryLock())), canceled)
+    resourceWith(dir, locks, channel => Async[F].blocking(Option(channel.tryLock())), failed)
 
   /** The directory an import of `dir` works in. It holds [[ImportMarker]] while nothing in it is
     * needed, which is all the time but for the publication: only then is it removed by the next
@@ -1184,7 +1182,7 @@ object RocksLeiosStore:
       dir: Path,
       locks: LeiosStoreLocks[F],
       attemptLock: FileChannel => F[Option[FileLock]],
-      canceled: Option[LeiosStoreError => F[Unit]] = None
+      failed: Option[LeiosStoreError => F[Unit]] = None
   )(using Raise[F, LeiosStoreError]): Resource[F, RocksLeiosStore[F]] =
     val F = Async[F]
     val nio = dir.toNioPath
@@ -1217,10 +1215,9 @@ object RocksLeiosStore:
       // released once no call runs, a promotion among them, and then the writer has served what it
       // accepted (`close`, ouroboros-consensus ee9649b0 `Storage/LeiosDB/Impl/SQLite.hs:154-173`);
       // the last writes are forced to disk before the database closes, so that a stop leaves no
-      // promotion the immutable store might outlive. A write that was accepted and failed fails the
-      // release, unless it was reported ([[RocksLeiosStore.writerFailureReported]]);
-      // one released as its run is canceled gives it to `canceled`, as nobody is left to raise it to
-      store <- Resource.makeCase(
+      // promotion the immutable store might outlive. A write that was accepted and failed is given to
+      // `failed`, or fails the release
+      store <- Resource.make(
         LeiosWriter
           .start[F](LeiosWriter.Depth)
           .map(writer =>
@@ -1235,15 +1232,14 @@ object RocksLeiosStore:
               promotedSlot
             )
           )
-      )((store, end) =>
-        val unreported: LeiosStoreError => F[Unit] = end match
-          case Resource.ExitCase.Canceled => canceled.getOrElse(_.raise[F, Unit])
-          case Resource.ExitCase.Succeeded | Resource.ExitCase.Errored(_) => _.raise[F, Unit]
+      )(store =>
         F.guarantee(
           F.guarantee(
             gate.acquireN(Permits) *> released.set(true) *>
               F.guarantee(
-                store.writer.stopped.flatMap(_.traverse_(unreported)),
+                store.writer.shutdown.flatMap(
+                  _.traverse_(failed.getOrElse(_.raise[F, Unit]))
+                ),
                 F.blocking(db.syncWal())
               ),
             F.blocking(store.closeOptions())
