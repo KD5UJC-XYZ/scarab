@@ -198,17 +198,28 @@ class Repositories:
 
 
 class ScriptTestsTest(unittest.TestCase):
-    def test_a_fixture_s_commit_does_not_see_the_caller_s_git_configuration(self):
+    def test_a_fixture_s_commit_is_neither_signed_nor_hooked_and_the_checkout_stays_trusted(self):
         with tempfile.TemporaryDirectory() as home:
-            Path(home, '.gitconfig').write_text('[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /nonexistent\n')
-            caller = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')} | {'HOME': home}
-            commit = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q',
-                      '--allow-empty', '-m', 'first']
-            for env, passes in ((caller, False), (script_tests.test_environment(caller), True)):
-                with self.subTest(passes=passes), tempfile.TemporaryDirectory() as fixture:
-                    subprocess.run(['git', 'init', '-q', fixture], env=env, check=True)
-                    done = subprocess.run(commit, cwd=fixture, env=env, capture_output=True, check=False)
-                    self.assertEqual(done.returncode == 0, passes, done.stderr)
+            hooks = Path(home, 'hooks')
+            hooks.mkdir()
+            (hooks / 'pre-commit').write_text('#!/bin/sh\nexit 1\n')
+            (hooks / 'pre-commit').chmod(0o755)
+            for setting in ('[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /nonexistent\n',
+                            f'[core]\n\thooksPath = {hooks}\n'):
+                Path(home, '.gitconfig').write_text(f'{setting}[safe]\n\tdirectory = /shared\n')
+                caller = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') and k != 'XDG_CONFIG_HOME'}
+                caller['HOME'] = home
+                commit = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q',
+                          '--allow-empty', '-m', 'first']
+                tests = script_tests.test_environment(caller)
+                for env, passes in ((caller, False), (tests, True)):
+                    with self.subTest(setting=setting, passes=passes), tempfile.TemporaryDirectory() as fixture:
+                        subprocess.run(['git', 'init', '-q', fixture], env=env, check=True)
+                        done = subprocess.run(commit, cwd=fixture, env=env, capture_output=True, check=False)
+                        self.assertEqual(done.returncode == 0, passes, done.stderr)
+                trusted = subprocess.run(['git', 'config', '--get-all', 'safe.directory'], cwd=home, env=tests,
+                                         capture_output=True, text=True, check=True).stdout
+                self.assertIn('/shared', trusted.split())
 
     def statuses(self, *codes):
         """`script_tests.main` with its commands answering `codes` in turn: its status and the commands it ran."""
