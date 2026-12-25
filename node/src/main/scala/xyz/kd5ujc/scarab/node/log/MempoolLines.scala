@@ -56,7 +56,7 @@ private[log] object MempoolLines:
     */
   private def judged(reason: Rejection): Boolean = reason match
     case Rejection.AlreadyHeld(_) | Rejection.WrongEra(_, _) | Rejection.TooSlow(_, _, _) |
-        Rejection.DijkstraRefused(_, _) | Rejection.ConwayRefused(_, _) |
+        Rejection.DijkstraRefused(_, _, _) | Rejection.ConwayRefused(_, _) |
         Rejection.EarlierRefused(_, _) =>
       true
     case Rejection.Malformed(_) | Rejection.TimedOut(_) | Rejection.InputDefect(_) |

@@ -251,8 +251,8 @@ object Mempool:
       true
     case Rejection.Malformed(_) | Rejection.AlreadyHeld(_) | Rejection.Full(_, _) |
         Rejection.WrongEra(_, _) | Rejection.NoLedger(_) | Rejection.TooSlow(_, _, _) |
-        Rejection.TimedOut(_) | Rejection.DijkstraRefused(_, _) | Rejection.EarlierRefused(_, _) |
-        Rejection.ConwayRefused(_, _) =>
+        Rejection.TimedOut(_) | Rejection.DijkstraRefused(_, _, _) |
+        Rejection.EarlierRefused(_, _) | Rejection.ConwayRefused(_, _) =>
       false
 
   final case class Ticket private (id: Bytes, number: Long)

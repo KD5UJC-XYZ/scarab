@@ -15,7 +15,12 @@ import xyz.kd5ujc.scarab.ledger.era.{
   UTxO,
   Version
 }
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraStAnnTx, DijkstraTx, DijkstraTxOut}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
+  DijkstraStAnnTx,
+  DijkstraTx,
+  DijkstraTxOut,
+  leiosPlutusContext
+}
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.{contextCases, hex, json, node, str}

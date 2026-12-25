@@ -216,11 +216,14 @@ object DijkstraTx:
   /** `decodeDijkstraTopTx` (`Tx.hs:152-169`, cardano-ledger 9df9f98c): a transaction as a client or
     * a peer submits it, valid.
     */
-  def fromSubmission(raw: Bytes): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+  def fromSubmission(
+      raw: Bytes,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
     Cbor
       .decode(raw, Cbor.Limits.Unbounded)
       .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-      .flatMap(submitted)
+      .flatMap(submittedFor(build))
 
   /** The mempool form read from its item, already read as CBOR within the reader's own bounds (the
     * node-to-node transaction submission's, `RelayedTransactions`): three items, or four with a

@@ -31,6 +31,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   TxIx
 }
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 // LEDGER of Dijkstra as the reference writes it (cardano-ledger 9df9f98c,
 // `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs`), with its failures, events,
@@ -543,9 +544,11 @@ object DijkstraLedger:
   */
 object DijkstraLedgers:
   /** `mkStAnnTx` at Dijkstra: [[DijkstraStAnnTx.mkDijkstraStAnnTopTx]] with the system start's
-    * `slotToPOSIXTime` and the environment's parameters, against a UTxO set and a cache.
+    * `slotToPOSIXTime` and the environment's parameters, against a UTxO set and a cache, its script
+    * contexts those of `build` ([[EraPlutusContext.dijkstra]]).
     */
   def mkStAnnTx(
+      build: ReferenceBuild,
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
       pp: PParams[Dijkstra]
   )(
@@ -553,7 +556,9 @@ object DijkstraLedgers:
       cache: StAnnTxCache[Dijkstra],
       tx: Tx[TxLevel.Top, Dijkstra]
   ): StAnnTx[TxLevel.Top, Dijkstra] =
-    DijkstraStAnnTx.mkDijkstraStAnnTopTx(slotToPOSIXTime, pp, utxo, cache, tx)
+    DijkstraStAnnTx.mkDijkstraStAnnTopTx(slotToPOSIXTime, pp, utxo, cache, tx)(using
+      EraPlutusContext.dijkstra(build)
+    )
 
   /** What LEDGERS threads from one transaction to the next (`foldM`, `Conway/Rules/Ledgers.hs:
     * 212-233`, cardano-ledger cf400247): the cache the last annotation left (`cacheStAnnTxG`), and
@@ -626,10 +631,15 @@ object DijkstraLedgers:
           // skip the remaining transactions once one has failed
           Sts.whenFailureFreeDefault[F, LedgersPredFailure[Dijkstra], Threaded](threaded)(
             for
+              globals <- ask.ask[Globals]
               current <- state.get
               txBody = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
               utxo <- stored.readAt(current.utxo.utxo.utxo, t.bodyOf.allInputs(txBody))
-              stAnnTx = mkStAnnTx(slotToPOSIXTime, pp)(utxo, threaded.cache, tx)
+              stAnnTx = mkStAnnTx(globals.ledger.referenceBuild, slotToPOSIXTime, pp)(
+                utxo,
+                threaded.cache,
+                tx
+              )
               _ <- judge.nest(
                 DijkstraLedger.dijkstraLedgerTransition[F](
                   LedgerEnv[Dijkstra](

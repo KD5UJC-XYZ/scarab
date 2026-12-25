@@ -796,6 +796,7 @@ object DijkstraEb:
               _ <- Sts.runTest[F, EbLedgersPredFailure[Dijkstra]](
                 validateEbTxSize(ix, txRefSize, tx)
               )
+              globals <- ask.ask[Globals]
               current <- state.get
               utxo <- ShelleyUtxo.readStored[F, Dijkstra](
                 ShelleyUtxo.restrictKeys(
@@ -804,7 +805,11 @@ object DijkstraEb:
                 )
               )
               cache = if validating then threaded.cache else Map.empty
-              stAnnTx = DijkstraLedgers.mkStAnnTx(slotToPOSIXTime, pp)(utxo, cache, tx)
+              stAnnTx = DijkstraLedgers.mkStAnnTx(
+                globals.ledger.referenceBuild,
+                slotToPOSIXTime,
+                pp
+              )(utxo, cache, tx)
               txContext =
                 if validating then context.copy(validation = TxEnv.Validation.All)
                 else context.copy(validation = TxEnv.Validation.NonStatic)

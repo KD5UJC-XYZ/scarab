@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, LedgerState}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's MEMPOOL on a transaction, run as the node's mempool applies one:
   * `ruleApplyTxValidation` of MEMPOOL
@@ -114,12 +115,13 @@ object DijkstraMempoolRun:
   /** `mkStAnnTx` of Dijkstra (`mkDijkstraStAnnTopTx`, `Dijkstra.hs:90, 111-169`, cardano-ledger
     * 9df9f98c) as `defaultApplyTxWithValidation` calls it (`Shelley/API/Mempool.hs:283-296`): the
     * transaction annotated against `utxo` with the parameters of the environment and an empty cache
-    * (`mempty`).
+    * (`mempty`), its script contexts those of `build`.
     */
   def annotate(
+      build: ReferenceBuild,
       slotToPOSIXTime: BigInt => Either[TranslationError, BigInt],
       pp: PParams[Dijkstra],
       utxo: UTxO[Dijkstra],
       tx: Tx[TxLevel.Top, Dijkstra]
   ): StAnnTx[TxLevel.Top, Dijkstra] =
-    DijkstraLedgers.mkStAnnTx(slotToPOSIXTime, pp)(utxo, Map.empty, tx)
+    DijkstraLedgers.mkStAnnTx(build, slotToPOSIXTime, pp)(utxo, Map.empty, tx)

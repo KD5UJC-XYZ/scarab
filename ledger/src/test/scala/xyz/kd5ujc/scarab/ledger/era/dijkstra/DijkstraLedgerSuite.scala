@@ -1893,7 +1893,7 @@ class DijkstraLedgerSuite extends FunSuite:
             val runnable = first.getOrElse(hash, fail("the first caches no runnable"))
             assert(second.get(hash).exists(_ eq runnable))
             val again = EraTx.dijkstra.cacheStAnnTx[TxLevel.Top](
-              DijkstraLedgers.mkStAnnTx(clock, pp)(utxo, Map.empty, txs(1))
+              DijkstraLedgers.mkStAnnTx(ReferenceBuild.Leios, clock, pp)(utxo, Map.empty, txs(1))
             )
             assert(again.get(hash).exists(r => !(r eq runnable)))
           case other => fail(s"$other")

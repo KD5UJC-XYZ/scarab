@@ -7,7 +7,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CertRbWithoutEbTxs, LeiosBlock}
 import xyz.kd5ujc.scarab.network.ChainSyncServer
-import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -46,7 +46,10 @@ private[node] object CertifiedEbTxs:
     * decode is `Undecodable`; one whose envelope or header does not decode, which a stored block's
     * cannot, is sent as stored, as a block of any other era is.
     */
-  def prepared[F[_]: Monad](closure: EbPoint => F[Option[Vector[Bytes]]])(
+  def prepared[F[_]: Monad](
+      closure: EbPoint => F[Option[Vector[Bytes]]],
+      build: ReferenceBuild
+  )(
       announced: Option[EbPoint],
       raw: Bytes
   ): F[Either[CertRbWithoutEbTxs, Sent]] =
@@ -56,14 +59,14 @@ private[node] object CertifiedEbTxs:
         announced match
           case None => Monad[F].pure(Left(CertRbWithoutEbTxs.NoAnnouncement(point)))
           case Some(eb) =>
-            LeiosBlock.decode(raw) match
+            LeiosBlock.decode(raw, build) match
               case Left(error) => Monad[F].pure(Left(CertRbWithoutEbTxs.Undecodable(point, error)))
               case Right(block) =>
                 closure(eb).map {
                   case None => Left(CertRbWithoutEbTxs.MissingEndorserBlock(point, eb))
                   case Some(txs) =>
                     LeiosBlock
-                      .withEndorserBlockTxs(block, txs)
+                      .withEndorserBlockTxs(block, txs, build)
                       .bimap(
                         (index, cause) => CertRbWithoutEbTxs.EbTxsNotInlined(point, index, cause),
                         Sent.Inlined(point, _)
@@ -82,7 +85,8 @@ private[node] object CertifiedEbTxs:
       inner: ChainSyncServer.Source[F, RawNtNBlock],
       closure: EbPoint => F[Option[Vector[Bytes]]],
       blockAt: Point.Block => F[Option[Bytes]],
-      failed: CertRbWithoutEbTxs => F[RawNtNBlock]
+      failed: CertRbWithoutEbTxs => F[RawNtNBlock],
+      build: ReferenceBuild
   ): F[ChainSyncServer.Source[F, RawNtNBlock]] =
     Ref.of[F, Option[EbPoint]](None).map { announcedVar =>
       new ChainSyncServer.Source[F, RawNtNBlock]:
@@ -100,7 +104,7 @@ private[node] object CertifiedEbTxs:
             case ChainSyncServer.Update.RollForward(at, block, tip) =>
               for
                 announced <- announcedVar.get
-                sent <- prepared(closure)(announced, block.bytes).flatMap {
+                sent <- prepared(closure, build)(announced, block.bytes).flatMap {
                   case Left(reason)         => failed(reason)
                   case Right(Sent.AsStored) => Sync[F].pure(block)
                   case Right(Sent.Inlined(point, bytes)) =>

@@ -1621,6 +1621,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               ),
               closure
             )
+          ,
+          ReferenceBuild.Leios
         )
       )
       MirrorRules.applyBlock(

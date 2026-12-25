@@ -77,9 +77,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   VRFVerKeyHash
 }
 import xyz.kd5ujc.scarab.network.LocalTxSubmissionServer
-import xyz.kd5ujc.scarab.node.ntc.DijkstraFailureCbor
+import xyz.kd5ujc.scarab.node.ntc.{ContextErrorTags, DijkstraFailureCbor}
 import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
 
 /** A Dijkstra transaction its MEMPOOL refused is answered with `MsgRejectTx` and the reason, the
@@ -106,11 +106,19 @@ class DijkstraRejectionSuite extends FunSuite:
 
   private def answer(
       failures: DijkstraMempoolPredFailure[Dijkstra]*
+  ): LocalTxSubmissionServer.Response = answerUnder(ReferenceBuild.Leios)(failures*)
+
+  private def answerUnder(build: ReferenceBuild)(
+      failures: DijkstraMempoolPredFailure[Dijkstra]*
   ): LocalTxSubmissionServer.Response =
     LocalSubmission.response(
       Refused(
         Rejection
-          .DijkstraRefused(Bytes.empty, NonEmptyChain.fromSeq(failures).getOrElse(fail("none"))),
+          .DijkstraRefused(
+            Bytes.empty,
+            NonEmptyChain.fromSeq(failures).getOrElse(fail("none")),
+            build
+          ),
         Some(Era.Dijkstra)
       )
     )
@@ -776,6 +784,60 @@ class DijkstraRejectionSuite extends FunSuite:
         label
       )
     }
+    // 12.0's refusal of starting account balance intervals, 22, moves the last three to 23 to 25
+    // (`Dijkstra/TxInfo.hs:273-289`, cardano-ledger 89d02d31), under a sub-transaction's too
+    val starting = DijkstraContextError
+      .StartingAccountBalanceIntervalsNotSupported[Dijkstra](Map(rewardAccountFlat -> abiExact))
+    def moved(ctxHex: String): String = ctxHex match
+      case s"8216$rest"   => s"8217$rest"
+      case s"8217$rest"   => s"821818$rest"
+      case s"821818$rest" => s"821819$rest"
+      case same           => same
+    val node12 = contextCases.map((label, ctx, ctxHex) => (label, ctx, moved(ctxHex))) ++ Vector(
+      (
+        "StartingAccountBalanceIntervalsNotSupported (22)",
+        starting,
+        "8216a1" + rewardAccountHex + "05"
+      ),
+      (
+        "SubTxContextError of a script not found (17 -> 25)",
+        DijkstraContextError.SubTxContextError[Dijkstra](
+          h32,
+          DijkstraContextError.ScriptHashNotFoundForPurpose[Dijkstra](
+            DijkstraPlutusPurpose.DijkstraGuarding(AsIx(w32(4)))
+          )
+        ),
+        "83115820" + h32.hex + "821819820604"
+      )
+    )
+    node12.foreach { (label, ctx, ctxHex) =>
+      assertEquals(
+        answerUnder(ReferenceBuild.Release12_0)(
+          utxos(
+            ConwayUtxosPredFailure.CollectErrors(
+              NonEmptyList.one(CollectError.BadTranslation[Dijkstra](ctx))
+            )
+          )
+        ),
+        LocalTxSubmissionServer.Response.Rejected(hex(collectPrefix + "818203" + ctxHex)),
+        label
+      )
+    }
+    // the Leios build has no such failure, nor bytes for it
+    answer(
+      utxos(
+        ConwayUtxosPredFailure.CollectErrors(
+          NonEmptyList.one(CollectError.BadTranslation[Dijkstra](starting))
+        )
+      )
+    ) match
+      case LocalTxSubmissionServer.Response.ServiceUnavailable(
+            LocalTxSubmissionServer.Unavailable.Presentation(
+              DijkstraFailureCbor.NoReferenceEncoding.StartingIntervals(_)
+            )
+          ) =>
+        ()
+      case other => fail(s"expected no encoding, got: $other")
   }
 
   test(
@@ -984,7 +1046,7 @@ class DijkstraRejectionSuite extends FunSuite:
         ConwayUtxosPredFailure.CollectErrors(
           NonEmptyList.one(CollectError.BadTranslation[Dijkstra](deep))
         )
-      )
+      )(using ContextErrorTags.Leios)
     }
     assert(encoded.isRight, s"expected Right, got $encoded")
     val bytes = encoded.fold(e => fail(e.toString), identity)

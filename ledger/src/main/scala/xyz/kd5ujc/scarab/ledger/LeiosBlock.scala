@@ -515,9 +515,14 @@ object LeiosBlock:
     * auxiliary data and sub-transactions, each with its original bytes; no ledger rule is applied.
     * The decoder's refusal is the block's, the first in the order of the items; a value its own
     * bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
-    * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]).
+    * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]). The 12.0 build reads the block as the
+    * Leios build does but for the values of its transactions' outputs
+    * ([[EraDijkstraTx.inBlockFor]]).
     */
-  def decode(raw: Bytes): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlock)
+  def decode(
+      raw: Bytes,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlockFor(build), build)
 
   /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read alone, its
     * body not read at all, as a chain database's follower reads a stored block's header from the
@@ -593,14 +598,15 @@ object LeiosBlock:
     */
   def withEndorserBlockTxs(
       block: LeiosBlock,
-      txs: Vector[Bytes]
+      txs: Vector[Bytes],
+      build: ReferenceBuild = ReferenceBuild.Leios
   ): Either[(Int, EraTxError), Bytes] =
     txs.zipWithIndex
       .traverse_((tx, index) =>
         Cbor
           .decode(tx, limits)
           .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-          .flatMap(EraDijkstraTx.inBlock)
+          .flatMap(EraDijkstraTx.inBlockFor(build))
           .leftMap(index -> _)
       )
       .as(
@@ -617,16 +623,17 @@ object LeiosBlock:
   /** [[decode]] with the transactions read by `reader`: the era's decoder, or a test's. */
   private[ledger] def decodeWith(
       raw: Bytes,
-      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]]
+      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]],
+      build: ReferenceBuild = ReferenceBuild.Leios
   ): Either[ChainError, LeiosBlock] =
-    CborRead.decode(raw, limits).leftMap(fail).flatMap(readWith(_, reader))
+    CborRead.decode(raw, limits).leftMap(fail).flatMap(readWith(_, reader, build))
 
   /** [[decode]] of a block already read as a tree of items; [[Block.decode]] reads a block of tag 8
     * with it. A Dijkstra block holds no `RecD` record at its decoder version 12
     * ([[DetachedRecords.Shapes.block]]), so the tree is the reference's reading of it.
     */
-  private[ledger] def read(root: Node): Either[ChainError, LeiosBlock] =
-    readWith(root, EraDijkstraTx.inBlock)
+  private[ledger] def read(root: Node, build: ReferenceBuild): Either[ChainError, LeiosBlock] =
+    readWith(root, EraDijkstraTx.inBlockFor(build), build)
 
   /** [[read]] with the transactions read by `reader`. The first refusal of the decoder in the order
     * of the items is the block's, and no item after it is read, as the build's decoder stops; the
@@ -636,7 +643,8 @@ object LeiosBlock:
     */
   private def readWith(
       root: Node,
-      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]]
+      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]],
+      build: ReferenceBuild
   ): Either[ChainError, LeiosBlock] =
     for
       (header, body) <- framed(root)
@@ -647,11 +655,11 @@ object LeiosBlock:
       txs = readings.collect { case Reading.Read(t) => t }
       unread = readings.collect { case Reading.Kept(u) => u }
       outsideEra = readings.collect { case Reading.Outside(o) => o }
-      cert <- nullable(xs(1))(certificate)
+      cert <- nullable(xs(1))(certificate(_, build))
       peras <- nullable(xs(2))(c =>
         CborRead
           .bytes(c, DecodeField.PerasCertificate)(using
-            ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
+            ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
           )
           .leftMap(fail)
       )

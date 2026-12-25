@@ -493,7 +493,9 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       MirrorStep
         .nesOf(state)
         .flatMap(MirrorDijkstra.announcedPoint(_, certifies))
-        .map(MirrorDijkstra.resolve[cats.Id](_, eb => stored(closure)(eb.hash))),
+        .map(
+          MirrorDijkstra.resolve[cats.Id](_, eb => stored(closure)(eb.hash), ReferenceBuild.Leios)
+        ),
       rejected
     )
 
@@ -1036,7 +1038,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
                     asked :+ eb,
                     stored(x => Option.when(x == announced.hash)(closure))(eb.hash)
                   )
-                )
+                ),
+              ReferenceBuild.Leios
             )
           )
           .run(Vector.empty)

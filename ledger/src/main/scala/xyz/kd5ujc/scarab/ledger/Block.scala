@@ -314,7 +314,10 @@ object Block:
           (header, parts) <- shelley(era, at(era), n, build)
           body <- segregated(parts, era, at(era))
         yield Shelley(era, header, body.transactions, body.size, body.hash, body.segments)
-      case Enveloped.Dijkstra => LeiosBlock.read(root).map(Dijkstra(_))
+      case Enveloped.Dijkstra =>
+        LeiosBlock
+          .read(root, explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra)))
+          .map(Dijkstra(_))
     }
 
   /** [[read]] up to the header, and the digest of the body after it, whose contents are not read.
@@ -755,7 +758,10 @@ object Block:
         // decoder reads it
         case Enveloped.Shelley(era, n) =>
           shelley(era, DecoderVersion.of(era), n, Header.defaultBuildFor(era)).map(_ => Left(era))
-        case Enveloped.Dijkstra => LeiosBlock.read(root).map(_ => Left(Era.Dijkstra))
+        case Enveloped.Dijkstra =>
+          LeiosBlock
+            .read(root, Header.defaultBuildFor(Era.Dijkstra))
+            .map(_ => Left(Era.Dijkstra))
         // no epoch slots are given, so the envelope refuses a Byron block before this
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
       }

@@ -188,7 +188,7 @@ object DijkstraLedgerRun:
     val t = EraTx.dijkstra
     cachesRun.run(globals, state, proposals, 0)(
       ShelleyLedgers.ledgersFold[cachesRun.F, Dijkstra](env, txs, Map.empty)(
-        DijkstraLedgers.mkStAnnTx(slotToPOSIXTime, env.ledgersPp)
+        DijkstraLedgers.mkStAnnTx(globals.ledger.referenceBuild, slotToPOSIXTime, env.ledgersPp)
       )((_, stAnnTx) =>
         summon[Tell[cachesRun.F, Chain[StAnnTxCache[Dijkstra]]]]
           .tell(Chain.one(t.cacheStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top)))

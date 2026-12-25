@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{TranslationError, TxIn, Unsigned}
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag, TxIx}
 import xyz.kd5ujc.scarab.plutus.PlutusData
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 // The translation of a transaction to the script context of a Plutus language
 // (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Plutus/Context.hs`, cardano-ledger 9df9f98c, whose
@@ -346,12 +347,6 @@ object EraPlutusTxInfo:
     conway.ConwayTxInfo.plutusV2
   given conwayPlutusV3: conway.ConwayEraPlutusTxInfo[Language.PlutusV3, Conway] =
     conway.ConwayTxInfo.plutusV3
-  given dijkstraPlutusV1: EraPlutusTxInfo[Language.PlutusV1, Dijkstra] =
-    dijkstra.DijkstraTxInfo.plutusV1
-  given dijkstraPlutusV2: EraPlutusTxInfo[Language.PlutusV2, Dijkstra] =
-    dijkstra.DijkstraTxInfo.plutusV2
-  given dijkstraPlutusV3: conway.ConwayEraPlutusTxInfo[Language.PlutusV3, Dijkstra] =
-    dijkstra.DijkstraTxInfo.plutusV3
   given dijkstraPlutusV4: conway.ConwayEraPlutusTxInfo[Language.PlutusV4, Dijkstra] =
     dijkstra.DijkstraTxInfo.plutusV4
 
@@ -437,8 +432,12 @@ object EraPlutusContext:
   given alonzo: EraPlutusContext[Alonzo] = AlonzoTxInfo.context
   given babbage: EraPlutusContext[Babbage] = BabbageTxInfo.context
   given conway: EraPlutusContext[Conway] = xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxInfo.context
-  given dijkstra: EraPlutusContext[Dijkstra] =
-    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxInfo.context
+
+  /** Dijkstra's, which depends on the build, so it is no given instance: a rule passes the one of
+    * the build it judges under.
+    */
+  def dijkstra(build: ReferenceBuild): EraPlutusContext[Dijkstra] =
+    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxInfo.context(build)
 
 /** The functions of `Context.hs` (cardano-ledger 9df9f98c). */
 object PlutusContext:

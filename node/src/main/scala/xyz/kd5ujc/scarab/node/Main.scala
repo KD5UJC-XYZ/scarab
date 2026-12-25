@@ -3854,7 +3854,8 @@ object Main extends IOApp:
                       .allow[LeiosStoreError](leios.lookupEbClosure(eb).map(_.map(_.map(_._2))))
                       .rescue(e => ends(Fatal.Storage(StorageError.LeiosStore(e))) *> IO.never),
                   point => StorageBoundary.run(ends)(server.blockAt(point)),
-                  reason => ends(Fatal.Internal(reason)) *> IO.never
+                  reason => ends(Fatal.Internal(reason)) *> IO.never,
+                  options.referenceBuild
                 )
               )
           }

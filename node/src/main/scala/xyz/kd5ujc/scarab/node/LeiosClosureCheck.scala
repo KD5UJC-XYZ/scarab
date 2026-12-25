@@ -585,10 +585,12 @@ object LeiosClosureCheck:
   )(using Raise[F, StorageError]): F[Ended[F, Rejection | EbRefusal]] =
     val limits = EbLimits.of(state.parameters)
     val decoded = for
-      refs <- EbReferences.decode(endorsement).leftMap(EbRefusal.UndecodableReferences(_))
+      refs <- EbReferences
+        .decode(endorsement, env.build)
+        .leftMap(EbRefusal.UndecodableReferences(_))
       closure <- transactions.traverse((txh, bytes) =>
         DijkstraClosure
-          .deserializeTxForLeios(bytes)
+          .deserializeTxForLeios(bytes, env.build)
           .bimap(EbRefusal.UndecodableTx(txh, _), txh -> _)
       )
       // the state's last tick is the announcing block's slot, the endorser block's

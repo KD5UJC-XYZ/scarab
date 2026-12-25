@@ -49,7 +49,8 @@ object LeiosCertifier:
         DijkstraClosure.resolveEndorserBlock(
           held.point.hash,
           Some(held.references),
-          Some(held.transactions)
+          Some(held.transactions),
+          env(chain, slot).globals.ledger.referenceBuild
         )
       )
       val ls = parent.es.ls
