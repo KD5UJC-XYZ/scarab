@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.effect.{IO, Outcome, Resource}
 import cats.mtl.Handle
@@ -91,6 +92,7 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
                     .allow[SnapshotTables.Error] {
                       LedgerSnapshotImport.loadTables[IO, e](
                         source,
+                        StateLayout.Node11_1,
                         store,
                         anchor.blockNo.toLong
                       )
