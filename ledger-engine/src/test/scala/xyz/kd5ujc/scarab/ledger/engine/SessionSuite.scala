@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 import cats.data.NonEmptyVector
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.{Horizon, TestGeometry, TestLedger, Utxo}
+import xyz.kd5ujc.scarab.ledger.{ByronSpan, Horizon, TestGeometry, TestLedger, Utxo}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Babbage,
@@ -169,7 +169,54 @@ class SessionSuite extends FunSuite:
       at(1000, oneEra(_.copy(end = Some(start.copy(slot = slot, epoch = epoch)))))
     assertEquals(ending(n, 11), Left(SessionError.HistoryBound(n, 11)))
     assertEquals(ending(n - 1, n), Left(SessionError.HistoryBound(n - 1, n)))
-    assertEquals(ending(n - 1, n - 1), Right(Era.Conway -> BigInt(1000)))
+    // the last epoch boundary of the era there is
+    val last = (n - 1) / 100
+    assertEquals(
+      at(1000, oneEra(e => e.copy(end = Some(e.params.boundAt(e.start, last))))),
+      Right(Era.Conway -> BigInt(1000))
+    )
+  }
+
+  test("a history whose bounds contradict its own parameters, or one another") {
+    val era = history.eras.head
+    def ending(f: Horizon.Edge => Horizon.Edge) =
+      val end = f(era.params.boundAt(era.start, 11))
+      at(1000, oneEra(_.copy(end = Some(end)))) -> Left(SessionError.HistoryEnd(era.start, end))
+    for f <- Vector[Horizon.Edge => Horizon.Edge](
+        e => e.copy(slot = 1050),
+        e => e.copy(timePs = e.timePs + 1),
+        e => e.copy(epoch = 12)
+      )
+    do
+      val (found, expected) = ending(f)
+      assertEquals(found, expected)
+    assertEquals(
+      at(1000, oneEra(_.copy(end = Some(era.start)))),
+      Left(SessionError.HistoryEnd(era.start, era.start))
+    )
+
+    val five = era.params.boundAt(era.start, 5)
+    def two(end: Option[Horizon.Edge], start: Horizon.Edge) = at(
+      1000,
+      context.copy(history =
+        Horizon(
+          history.layout,
+          NonEmptyVector.of(era.copy(end = end), Horizon.Era(start, None, era.params))
+        )
+      )
+    )
+    assertEquals(two(Some(five), five), Right(Era.Conway -> BigInt(1000)))
+    val six = era.params.boundAt(era.start, 6)
+    assertEquals(two(Some(five), six), Left(SessionError.HistoryGap(Some(five), six)))
+    assertEquals(two(None, five), Left(SessionError.HistoryGap(None, five)))
+  }
+
+  test("a slot of the Byron prefix, whose epochs the state's era does not have") {
+    def byron(span: ByronSpan) = at(1000, geometry(_.copy(byron = span)))
+    val refused = Left(SessionError.InByron(slotNo(1000)))
+    assertEquals(byron(ByronSpan(20, 100, 1000)), refused)
+    assertEquals(byron(ByronSpan.derived(100, 1000)), refused)
+    assertEquals(byron(ByronSpan(10, 100, 1000)), Right(Era.Conway -> BigInt(1000)))
   }
 
   test("a history with a bound below 0, which places the slot and the next epoch where they are") {

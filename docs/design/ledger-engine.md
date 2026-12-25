@@ -57,7 +57,7 @@ cannot come from different points. `at` refuses a slot whose epoch is not the st
 cover the slot. The epoch is the session's: a caller cannot pass another. A verdict at a later slot needs a state ticked
 to it, which this stage does not do.
 
-`at` also refuses an epoch geometry whose doubled stability window does not fit in 64 bits. The reference wraps there and
+Before Conway, `at` also refuses an epoch geometry whose doubled stability window does not fit in 64 bits. The reference wraps there and
 Scarab computes exactly, so PPUP's `PPUpdateWrongEpoch` could be a refusal the reference does not give.
 
 **What `at` cannot check** is that the outputs are the whole set, or that no account was left out: an omitted account
@@ -151,6 +151,8 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
   - a history that places the slot in another epoch than the geometry does, an epoch of no slots, and a history or state
     of another reference build's layout;
   - a history that starts the next epoch at another slot than the geometry does, by the parameters of the slot's era;
+  - a slot in the geometry's Byron prefix, and a history whose bounds contradict its parameters or one another
+    (`invariantSummary`, ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:451-498`);
   - a state whose set of outputs counts more than it holds in memory, the rest being in a backing store;
   - a history with a bound whose slot or epoch is negative or does not fit in 64 bits. The reference's wraps (`mkUpperBound`,
     ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:125-150`) and `Horizon` computes it exactly, so the two
@@ -164,9 +166,13 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 - **The context derives the Plutus evaluator and decoder from the reference build** (`LedgerContext.of`), and no caller
   gives them. The builds link different plutus releases, and at protocol version 10 the one of 11.1 decodes a script that
   the one of Leios refuses.
+- **The boundary is Scala's.** The constructors of a context and a session are private to the package, and a suite outside
+  it shows that Scala callers cannot reach them. Scala compiles such members as public ones of the JVM, so a Java program
+  could still call them; the module offers no Java API and promises nothing to one that does.
 - A library that does not load during a judgment is `Thrown`, as an exception is.
 - `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the
-  defect a rule found in the transaction's own bytes. A Dijkstra form no reader has yet is `Unreadable`.
+  defect a rule found in the transaction's own bytes. A Dijkstra form no reader has yet is `Unreadable`, and so is a list of
+  detached records of the reader's own that does not fit the bytes.
 - **Two Amaru cases differ from `LedgerRulesRun` in the failure they name.** One's input is not in the
   outputs and the other has no input, so MEMPOOL ends at `AllInputsSpent` before LEDGER; `inBlock` runs LEDGER alone,
   which names the missing input and the empty set. Both refuse.

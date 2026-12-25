@@ -44,7 +44,8 @@ private[engine] object Reading:
     * items, bytes or nesting ([[Cbor.Limits.Unbounded]]).
     */
   def limitOf(error: Cbor.Error): Option[ReaderLimit] = error match
-    case Cbor.Error.StackExhausted => Some(ReaderLimit.Stack)
+    case Cbor.Error.StackExhausted         => Some(ReaderLimit.Stack)
+    case Cbor.Error.DetachedRecord(offset) => Some(ReaderLimit.DetachedRecord(offset))
     case budget @ (Cbor.Error.InvalidLimits | Cbor.Error.InputLimitExceeded |
         Cbor.Error.ItemLimitExceeded | Cbor.Error.DepthLimitExceeded |
         Cbor.Error.OutputLimitExceeded | Cbor.Error.StringLimitExceeded |
@@ -55,7 +56,7 @@ private[engine] object Reading:
         Cbor.Error.UnmatchedMapKey | Cbor.Error.UnsupportedSimpleValue(_) |
         Cbor.Error.InvalidSimpleValue(_) | Cbor.Error.TrailingBytes |
         Cbor.Error.ArgumentOutOfRange(_) | Cbor.Error.NonNegativeNInt(_) |
-        Cbor.Error.InvalidUnicode | Cbor.Error.DetachedRecord(_) =>
+        Cbor.Error.InvalidUnicode =>
       None
 
   /** The limit of this build's reader under `error`, if there is one: a refusal of the ledger's

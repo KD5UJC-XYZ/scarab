@@ -180,6 +180,11 @@ class OutcomeMappingSuite extends FunSuite:
       Reading.unread(SubmittedTx.Unread.Syntax(Cbor.Error.ItemLimitExceeded)),
       Left(NoVerdict.Unreadable(ReaderLimit.Budget(Cbor.Error.ItemLimitExceeded)))
     )
+    val misplaced = Cbor.Error.DetachedRecord(7)
+    Vector(
+      Reading.unread(SubmittedTx.Unread.Syntax(misplaced)),
+      inEra(LedgerDecodeError.Syntax(misplaced))
+    ).foreach(assertEquals(_, Left(NoVerdict.Unreadable(ReaderLimit.DetachedRecord(7)))))
     val cut = LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd)
     assertEquals(
       inEra(cut),

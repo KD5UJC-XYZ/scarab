@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.engine
 
+import java.util.concurrent.atomic.AtomicReference
 import cats.data.{NonEmptyList, NonEmptyVector}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
@@ -48,6 +49,7 @@ import xyz.kd5ujc.scarab.plutus.{
   ScriptEvaluator
 }
 import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.uplc.PlutusData
 import xyz.kd5ujc.scarab.uplc.Program
 import xyz.kd5ujc.scarab.uplc.ProgramVersion
 import xyz.kd5ujc.scarab.uplc.cek.Terms
@@ -143,6 +145,13 @@ class LedgerEngineSuite extends FunSuite:
     // a submission has no index of its own: the reference's is the least
     assertEquals(pointers(LedgerEngine.submit(before, raw)), Vector(Slot -> BigInt(0)))
   }
+
+  private def holds(part: PlutusData)(data: PlutusData): Boolean =
+    data == part || (data match
+      case PlutusData.Constr(_, fields) => fields.exists(holds(part))
+      case PlutusData.Map(entries) => entries.exists((k, v) => holds(part)(k) || holds(part)(v))
+      case PlutusData.List(items)  => items.exists(holds(part))
+      case PlutusData.I(_) | PlutusData.B(_) => false)
 
   /** An Alonzo state, and a transaction that spends an output of it that a Plutus V1 script locks,
     * valid before `ttl`.
@@ -348,8 +357,16 @@ class LedgerEngineSuite extends FunSuite:
 
     test(s"$name: in Alonzo a script's bound past the end of the history is not refused") {
       val era = history.eras.head
+      // the bound the script is run with: the start of slot 1500, in milliseconds
+      val bound =
+        PlutusData.I(TestLedger.globals.systemStart.utc.toEpochMilli + BigInt(1500) * 1000)
+      val told = AtomicReference(Vector.empty[Boolean])
+      val passes = TestLedger.scripted(succeeds = true)
+      val evaluator: ScriptEvaluator[cats.Id] = request =>
+        val _ = told.updateAndGet(_ :+ request.args.exists(holds(bound)))
+        passes.evaluate(request)
       val short = context.copy(
-        backend = backend(TestLedger.scripted(succeeds = true)),
+        backend = backend(evaluator),
         history = Horizon(
           history.layout,
           NonEmptyVector.one(era.copy(end = Some(era.params.boundAt(era.start, 11))))
@@ -359,6 +376,7 @@ class LedgerEngineSuite extends FunSuite:
       judge(session(EngineEra.InAlonzo, before, short), raw) match
         case Right(TxVerdict.Accepted(next, IsPhase2Valid.Phase2Valid)) =>
           assertEquals(next.era, Era.Alonzo)
+          assertEquals(told.get, Vector(true))
         case other => fail(s"$other")
     }
 

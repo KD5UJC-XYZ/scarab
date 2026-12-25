@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.TestLedger.{Key, key, txIn}
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, PParams, ScriptIntegrity, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTestKit}
+import xyz.kd5ujc.scarab.ledger.rules.Globals
 import xyz.kd5ujc.scarab.ledger.state.{
   Build,
   Conway,
@@ -55,6 +56,16 @@ object EngineKit:
       .copy(ledger = TestLedger.globals.ledger.copy(referenceBuild = ReferenceBuild.Leios)),
     history.copy(layout = StateLayout.Leios)
   )
+
+  /** A context with parts of another, among them a backend that no caller outside the package
+    * gives.
+    */
+  extension (c: LedgerContext)
+    def copy(
+        globals: Globals = c.globals,
+        history: Horizon = c.history,
+        backend: PlutusBackend = c.backend
+    ): LedgerContext = LedgerContext(globals, history, c.verdicts, backend)
 
   /** A backend whose evaluator is `evaluator` and which takes any bytes for a script. */
   def backend(evaluator: ScriptEvaluator[cats.Id]): PlutusBackend =

@@ -8,6 +8,7 @@ import cats.syntax.all.*
 import java.nio.file.Path
 import munit.CatsEffectSuite
 import scala.collection.concurrent.TrieMap
+import xyz.kd5ujc.scarab.ledger.Verdicts
 import xyz.kd5ujc.scarab.ledger.{
   LedgerRulesContext,
   LedgerRulesFixture,
@@ -355,6 +356,6 @@ object LedgerEngineCorpusSuite:
         EngineEra.InConway,
         Successor.marked(empty.copy(es = empty.es.copy(chainAccount = c.account, ls = c.ledger))),
         EngineKit.slotNo(c.slot),
-        LedgerContext.of(c.judging.globals, c.judging.epochInfo).copy(backend = backend)
+        LedgerContext(c.judging.globals, c.judging.epochInfo, Verdicts.Direct, backend)
       )
     )

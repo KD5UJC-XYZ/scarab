@@ -52,18 +52,18 @@ object EngineEra:
   *   the era history as the reference forecasts it at the session's point: the times of the slots a
   *   script transaction's validity interval names, and where they stop being known. A history cut
   *   short refuses transactions the reference accepts, and [[Session.at]] cannot tell
+  * @param verdicts
+  *   the signature verifiers
   * @param backend
   *   the evaluator and the decoder of Plutus scripts, of the plutus release that the build of
   *   `globals` links: another release can decode and judge a script otherwise. So no caller gives
-  *   it
-  * @param verdicts
-  *   the signature verifiers
+  *   it, and the class has no `copy`, which would keep it for the globals of another build
   */
-final case class LedgerContext private[engine] (
-    globals: Globals,
-    history: Horizon,
-    backend: PlutusBackend,
-    verdicts: Verdicts
+final class LedgerContext private[engine] (
+    val globals: Globals,
+    val history: Horizon,
+    val verdicts: Verdicts,
+    private[engine] val backend: PlutusBackend
 )
 
 object LedgerContext:
@@ -79,8 +79,8 @@ object LedgerContext:
     LedgerContext(
       globals,
       history,
-      PlutusReleases.unsized(globals.ledger.referenceBuild),
-      verdicts
+      verdicts,
+      PlutusReleases.unsized(globals.ledger.referenceBuild)
     )
 
 /** Why a state, a slot and a context are not one point a transaction can be judged at. */
@@ -105,6 +105,22 @@ enum SessionError extends WordedError:
     * bound's time has no such limit: it is a `NominalDiffTime`.
     */
   case HistoryBound(slot: BigInt, epoch: BigInt)
+
+  /** The slot is in the Byron prefix of the geometry, where no era of the engine's is; before the
+    * chain is known to enter Shelley ([[xyz.kd5ujc.scarab.ledger.ByronSpan]]), every slot is.
+    */
+  case InByron(slot: SlotNo)
+
+  /** An era of the history that starts at `start` ends at `end`, which is not after it or not the
+    * bound of its epoch by the era's own parameters (`invariantSummary`, INV-1b and INV-2b,
+    * `HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32).
+    */
+  case HistoryEnd(start: Horizon.Edge, end: Horizon.Edge)
+
+  /** An era of the history starts elsewhere than where the one before it ends, or that one has no
+    * end (`invariantSummary`, as above).
+    */
+  case HistoryGap(end: Option[Horizon.Edge], start: Horizon.Edge)
 
   /** No era of the history covers the slot. */
   case OutsideHistory(slot: SlotNo)
@@ -152,6 +168,13 @@ enum SessionError extends WordedError:
         s"$inHistory"
     case HistoryBound(slot, epoch) =>
       s"the era history has a bound outside 64 bits: slot $slot, epoch $epoch"
+    case InByron(slot) => s"slot ${slot.toBigInt} is a Byron slot by the epoch geometry"
+    case HistoryEnd(start, end) =>
+      s"an era of the history starts at slot ${start.slot} of epoch ${start.epoch}, and its end at " +
+        s"slot ${end.slot} of epoch ${end.epoch} is not one its parameters give"
+    case HistoryGap(end, start) =>
+      s"an era of the history starts at slot ${start.slot} of epoch ${start.epoch}, and the one " +
+        s"before it ends at ${end.fold("no slot")(e => s"slot ${e.slot} of epoch ${e.epoch}")}"
     case OutsideHistory(slot) => s"the era history does not cover slot ${slot.toBigInt}"
     case StabilityWindow(slots) =>
       s"twice the stability window of $slots slots does not fit in 64 bits"
@@ -191,11 +214,11 @@ final class Session private[engine] (private[engine] val point: Point[? <: EraTa
 object Session:
   /** A session at `slot` of the state `state`.
     *
-    * Refused are a slot in another epoch than the state's, an era history that does not cover the
-    * slot or that disagrees with the geometry on the epoch or its end, and an epoch geometry or a
-    * history the reference computes otherwise than Scarab, and a state whose outputs are partly in
-    * a backing store ([[SessionError]]). Three things cannot be told from the arguments and are the
-    * caller's to hold:
+    * Refused are a Byron slot and one in another epoch than the state's, an era history that
+    * contradicts itself, that does not cover the slot or that disagrees with the geometry on the
+    * epoch or its end, an epoch geometry or a history the reference computes otherwise than Scarab,
+    * and a state whose outputs are partly in a backing store ([[SessionError]]). Three things
+    * cannot be told from the arguments and are the caller's to hold:
     *
     *   - `state` is whole: every unspent output, account, pool and representative is in it. One
     *     left out reads as one that does not exist, and its transactions are refused. Only outputs
@@ -219,6 +242,7 @@ object Session:
       _ <- nextEpoch(era, geometry, state.epoch)
       _ <- ticked(state.layout, slot)
       _ <- context.history.eras.traverse_(bounded)
+      _ <- consistent(context.history)
       _ <- covered(context.history, geometry, state.epoch, slot)
       _ <- whole(state.es.ls.utxo.utxo.utxo)
       params <- paramsOf(era, state.es.ls).leftMap(SessionError.Parameters(_))
@@ -249,10 +273,9 @@ object Session:
       state: EpochNo,
       slot: SlotNo
   ): Either[SessionError, Unit] =
-    val divides =
-      if geometry.isByronSlot(slot.toBigInt) then geometry.byron.epochSlots else geometry.epochSize
     for
-      _ <- Either.cond(divides > 0, (), SessionError.EmptyEpochs)
+      _ <- Either.cond(!geometry.isByronSlot(slot.toBigInt), (), SessionError.InByron(slot))
+      _ <- Either.cond(geometry.epochSize > 0, (), SessionError.EmptyEpochs)
       ofSlot = geometry.epochOf(slot.toBigInt)
       _ <- Either.cond(
         ofSlot == state.toBigInt,
@@ -282,6 +305,30 @@ object Session:
       .find(edge => outside64(edge.slot) || outside64(edge.epoch))
       .map(edge => SessionError.HistoryBound(edge.slot, edge.epoch))
       .toLeft(())
+
+  /** `invariantSummary` (`HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32),
+    * without its check of Peras rounds, which [[Horizon]] does not hold.
+    */
+  private def consistent(history: Horizon): Either[SessionError, Unit] =
+    val eras = history.eras.toVector
+    val ends = eras.traverse_(era =>
+      era.end.traverse_(end =>
+        Either.cond(
+          end.epoch > era.start.epoch && end == era.params.boundAt(era.start, end.epoch),
+          (),
+          SessionError.HistoryEnd(era.start, end)
+        )
+      )
+    )
+    ends *> eras
+      .zip(eras.drop(1))
+      .traverse_((before, after) =>
+        Either.cond(
+          before.end.contains(after.start),
+          (),
+          SessionError.HistoryGap(before.end, after.start)
+        )
+      )
 
   private def ticked(layout: NewEpochState.Layout, slot: SlotNo): Either[SessionError, Unit] =
     layout match

@@ -83,6 +83,11 @@ enum ReaderLimit:
   /** A budget of the CBOR reader. */
   case Budget(cause: Cbor.Error)
 
+  /** The reader's own list of detached records, which it makes by walking the bytes, does not fit
+    * them at the offset. It says nothing of the transaction.
+    */
+  case DetachedRecord(offset: Int)
+
   /** A part of the format this build does not read yet. */
   case NotYet(part: DijkstraNotYet)
 
