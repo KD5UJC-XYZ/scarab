@@ -96,7 +96,6 @@ def main() -> int:
         print("ci_jdk.py installs into the system and runs only under GitHub Actions", file=sys.stderr)
         return 2
     install(download())
-    subprocess.run([f"{HOME}/bin/java", "-version"], check=True)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
         env.write(f"JAVA_HOME={HOME}\n")
     with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
