@@ -74,17 +74,12 @@ refuse), while a volatile log holding that block resumes the chain before it and
 The blocks of a public network's chain were accepted by the reference, whose decoder reads keys
 so; the recorded mainnet and preprod Byron blocks the suites replay still decode.
 
-Dated evidence (2026-12-25): a main block whose header's protocol magic differs from the genesis one
-is refused, as cardano-ledger's `updateBlock` refuses it (29a7d656
-`Cardano/Chain/Block/Validation.hs:519-525`). A node refuses it with the first check of
-`ByronRules.update` (`ByronChainError.ProtocolMagic`), before the block's other checks, which
-`EraTransitionSuite` asserts; `ByronLedger.applyMain` tests the
-field again as an inner second check (`ByronError.ProtocolMagicMismatch`), which no suite exercises. The
-reference node applies a Byron block with `validateBlock`, which does not test the field (ouroboros-consensus
-88ae3dbc `Byron/Ledger/Ledger.hs:409-410`), and reads it only in its storage integrity check, so this
-refusal is an approved Deviation: its row of 2026-12-25 in the
-[decisions register](../decisions.md#reference-fidelity) records what the reference does with such a block
-and what was not traced. The reference's side is read from its source only; no reference node was run.
+Dated evidence (2026-12-25): a node refuses a main block whose header's protocol magic differs from the
+genesis one (`ByronChainError.ProtocolMagic`, from `ByronRules.update` before its previous-hash and
+ordering checks); `EraTransitionSuite` is the evidence for that verdict. The reference node's block
+validation does not test the field, so the refusal is an approved Deviation: its row of 2026-12-25 in the
+[decisions register](../decisions.md#reference-fidelity) holds the trace of both sides and what was not
+traced. The reference's side is read from its source only; no reference node was run.
 
 ## Explicitly unchecked or unconfirmed
 
