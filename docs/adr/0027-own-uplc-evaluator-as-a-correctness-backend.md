@@ -261,8 +261,7 @@ in which Scalus's ledger rules and its VM run together.
 - **The VM alone.** The shipping CLI refuses `--forge` with `--plutus-vm scalus`, whatever gates a Scalus artifact
   passes. The Level 4 genesis replays and the devnet `pool --plutus-load` gates no longer lead to lifting that refusal.
   The production eligibility that the amendment of 2026-12-14 tracks per artifact is for following the chain only.
-- **The full mode.** The node has no such mode today. It needs its own design and gates, and block production in it
-  needs a separate owner decision.
-- **Unchanged.** `--plutus-vm scalus` stays an opt-in evaluator for following. The devnet-only
-  `DevnetScalusForgeMain` stays test tooling. Until the full mode is designed, `scalus-cardano-ledger` stays out of
-  `node` and the production assemblies.
+- **The full mode.** The node has no such mode today. This amendment sets no conditions for it.
+- **Unchanged.** The rest of the amendment of 2026-12-14 stands: `--plutus-vm scalus` stays an opt-in evaluator, and
+  `scalus-cardano-ledger` stays out of `node` and the production assemblies. The devnet-only `DevnetScalusForgeMain`
+  stays test tooling.
