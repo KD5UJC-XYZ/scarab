@@ -16,7 +16,8 @@ cardano-node 2d43d1c5 `Tracers.hs:435-441`), so its log is read as it is. So a j
 a run kept from either is judged again alike. rc-2026w50 traces no sample of the adaptive endorsements
 (cardano-node abef1282 `Tracers.hs:492-493`, a null tracer), so no `LeiosAdaptiveEb` comes of its log; a judge that
 needs one reads whether an endorser block was certifiable from the chain (`certifiable_by_chain`), by the rules the
-sample applies.
+sample applies. rc-2026w51 (cardano-node 644be620 `Tracers.hs:395-399, 496-497`) traces the samples again, under
+their component's namespace.
 """
 
 import json
@@ -36,10 +37,12 @@ BLOCK_ACQUIRED = "LeiosFetch.Client.BlockAcquired"
 TXS_ACQUIRED = "LeiosFetch.Client.BlockTxsAcquired"
 UNKNOWN_BLOCK = "LeiosFetch.Server.UnknownBlock"
 UNKNOWN_TXS = "LeiosFetch.Server.UnknownTxs"
+# rc-2026w51's, its leaf named by ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Tracing/LeiosAdaptiveEndorsements.hs`
+ADAPTIVE_SAMPLE = "Leios.AdaptiveEndorsements.Sample"
 # each as it stands in a log line, for a reader that passes over the lines that hold none
 NAMESPACES = tuple(f'"ns":"{ns}"' for ns in (FORGED_EB, FORGED_BLOCK, CERTIFYING, CUT_SHORT, VOTED, NOT_VOTED,
                                               EB_VALIDATED, VOTE_ADDED, CERTIFIED, BLOCK_ACQUIRED, TXS_ACQUIRED,
-                                              UNKNOWN_BLOCK, UNKNOWN_TXS))
+                                              UNKNOWN_BLOCK, UNKNOWN_TXS, ADAPTIVE_SAMPLE))
 
 # Whether the reference node of a revision traces its Leios events only under rc-2026w50's namespaces, so that its
 # log is translated: rc-2026w49 and the releases before it render them as `LeiosKernelEvent`s
@@ -138,6 +141,12 @@ def translate(ns, data, certifying):
                  "tally": data.get("tally")}]
     if ns == CERTIFIED:
         return [{"kind": "LeiosCertified", "ebSlot": data.get("slot"), "rbHash": data.get("rbHash")}]
+    if ns == ADAPTIVE_SAMPLE:
+        # a sample misses its quorum where the block was certifiable and had none (`LeiosAdaptiveEndorsements.hs:22-32`
+        # at ee9649b0 traces the two apart)
+        return [{"kind": "LeiosAdaptiveEb", **_point(data), "certifiable": data.get("certifiable"),
+                 "missedQuorum": data.get("certifiable") is True and data.get("quorumReached") is False,
+                 "ebCapacityScale": data.get("capacityScale")}]
     if ns in (BLOCK_ACQUIRED, TXS_ACQUIRED):
         age = "bodyAgeSeconds" if ns == BLOCK_ACQUIRED else "closureAgeSeconds"
         kind = "LeiosBlockAcquired" if ns == BLOCK_ACQUIRED else "LeiosBlockTxsAcquired"
