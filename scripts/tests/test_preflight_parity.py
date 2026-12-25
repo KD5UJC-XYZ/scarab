@@ -198,28 +198,38 @@ class Repositories:
 
 
 class ScriptTestsTest(unittest.TestCase):
-    def test_a_fixture_s_commit_is_neither_signed_nor_hooked_and_the_checkout_stays_trusted(self):
+    def test_the_caller_s_git_configuration_does_not_reach_a_fixture_and_the_checkout_is_trusted(self):
         with tempfile.TemporaryDirectory() as home:
             hooks = Path(home, 'hooks')
             hooks.mkdir()
             (hooks / 'pre-commit').write_text('#!/bin/sh\nexit 1\n')
             (hooks / 'pre-commit').chmod(0o755)
-            for setting in ('[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /nonexistent\n',
-                            f'[core]\n\thooksPath = {hooks}\n'):
-                Path(home, '.gitconfig').write_text(f'{setting}[safe]\n\tdirectory = /shared\n')
-                caller = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') and k != 'XDG_CONFIG_HOME'}
-                caller['HOME'] = home
-                commit = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q',
-                          '--allow-empty', '-m', 'first']
-                tests = script_tests.test_environment(caller)
+            caller = {k: v for k, v in os.environ.items() if not k.startswith('GIT_') and k != 'XDG_CONFIG_HOME'}
+            caller |= {'HOME': home, 'GIT_CONFIG_NOSYSTEM': '1'}  # a machine may trust every directory
+            tests = script_tests.test_environment(caller)
+            identity = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com']
+            commit = [*identity, 'commit', '-q', '--allow-empty', '-m', 'first']
+            signer = '[gpg]\n\tprogram = /nonexistent\n'
+            for setting, commands in (
+                    (f'[commit]\n\tgpgSign = true\n{signer}', [commit]),
+                    (f'[tag]\n\tgpgSign = true\n{signer}', [commit, [*identity, 'tag', '-m', 'one', 'one']]),
+                    (f'[core]\n\thooksPath = {hooks}\n', [commit])):
+                Path(home, '.gitconfig').write_text(setting)
                 for env, passes in ((caller, False), (tests, True)):
                     with self.subTest(setting=setting, passes=passes), tempfile.TemporaryDirectory() as fixture:
                         subprocess.run(['git', 'init', '-q', fixture], env=env, check=True)
-                        done = subprocess.run(commit, cwd=fixture, env=env, capture_output=True, check=False)
-                        self.assertEqual(done.returncode == 0, passes, done.stderr)
-                trusted = subprocess.run(['git', 'config', '--get-all', 'safe.directory'], cwd=home, env=tests,
-                                         capture_output=True, text=True, check=True).stdout
-                self.assertIn('/shared', trusted.split())
+                        done = [subprocess.run(command, cwd=fixture, env=env, capture_output=True, check=False)
+                                for command in commands]
+                        self.assertEqual([run.returncode == 0 for run in done], [True] * (len(done) - 1) + [passes])
+            trusted = subprocess.run(['git', 'config', '--get-all', 'safe.directory'], cwd=home, env=tests,
+                                     capture_output=True, text=True, check=True).stdout
+            self.assertEqual(trusted.splitlines(), [str(ROOT)])
+            # Git's own test switch: every repository counts as another user's
+            read = ['git', '-C', str(ROOT), 'rev-parse', 'HEAD']
+            for env, passes in ((caller, False), (tests, True)):
+                done = subprocess.run(read, env={**env, 'GIT_TEST_ASSUME_DIFFERENT_OWNER': '1'}, capture_output=True,
+                                      check=False)
+                self.assertEqual(done.returncode == 0, passes, done.stderr)
 
     def statuses(self, *codes):
         """`script_tests.main` with its commands answering `codes` in turn: its status and the commands it ran."""

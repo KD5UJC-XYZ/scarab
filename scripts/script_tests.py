@@ -10,9 +10,9 @@ It makes a virtual environment in a temporary directory, installs the pinned cha
 
 The tests make Git repositories of their own, so the variables that name a repository, its index or its configuration
 to Git (`git rev-parse --local-env-vars`; a Git hook has them set) are not passed on: they would turn a fixture's
-`git -C <fixture>` to the caller's repository. Of the user's Git configuration, the signing and the hooks, which would
-act on a fixture's commits, are turned off (`GIT_OVERRIDES`); the rest stays, as some tests read this checkout, which
-may be trusted there (`safe.directory`).
+`git -C <fixture>` to the caller's repository. Nor do they see the user's or the system's Git configuration, whose
+signing, hooks or merge rules would act on the fixtures. Some tests read this checkout, which another user may own and
+that configuration trust, so it alone is named as trusted (`safe.directory`): its scripts are running already.
 
 Exit status: 0 when every test passed, 1 when one failed, 3 (INCOMPLETE) when the environment could not be made, as
 without a network, and no test ran.
@@ -31,7 +31,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = 'scripts/release/requirements.txt'
 INCOMPLETE = 3
-GIT_OVERRIDES = {'commit.gpgSign': 'false', 'tag.gpgSign': 'false', 'core.hooksPath': os.devnull}
+GIT_ISOLATION = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_COUNT': '1',
+                 'GIT_CONFIG_KEY_0': 'safe.directory', 'GIT_CONFIG_VALUE_0': str(ROOT)}
 
 
 def environment(directory: Path) -> list[list[str]]:
@@ -42,14 +43,12 @@ def environment(directory: Path) -> list[list[str]]:
 
 
 def test_environment(environ: Mapping[str, str]) -> dict[str, str]:
-    """`environ` without Git's repository-local variables, with `GIT_OVERRIDES`, and with no byte code written into the
+    """`environ` without Git's repository-local variables, with `GIT_ISOLATION`, and with no byte code written into the
     checkout."""
     # `rev-parse` answers from its own list, whatever these variables say
     local = subprocess.run(['git', 'rev-parse', '--local-env-vars'], check=True, capture_output=True, text=True).stdout
-    overrides = {name: text for i, (key, value) in enumerate(GIT_OVERRIDES.items())
-                 for name, text in ((f'GIT_CONFIG_KEY_{i}', key), (f'GIT_CONFIG_VALUE_{i}', value))}
     return {**{k: v for k, v in environ.items() if k not in local.split()}, 'PYTHONDONTWRITEBYTECODE': '1',
-            'GIT_CONFIG_COUNT': str(len(GIT_OVERRIDES)), **overrides}
+            **GIT_ISOLATION}
 
 
 def incomplete(why: object) -> int:
