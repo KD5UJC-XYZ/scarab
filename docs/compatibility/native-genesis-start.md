@@ -149,7 +149,7 @@ Conway, Dijkstra and then the checkpoints, each finished before the next is open
 when it exists, has the listed hash, is JSON, is read by its `FromJSON` instance (the injections' entries and extra cost
 models included) and has no input after its value. The Byron genesis differs, in both nodes: it is decoded before its
 hash is compared, and what follows its value is not looked at (`CanonicalJson`). The refusals that are Scarab's own,
-of a slot length or epoch length the reference reads (`ShelleyGenesisFields.genesis`) and of a Byron k of zero
+of a slot length, epoch length or `slotsPerKESPeriod` the reference reads (`ShelleyGenesisFields.genesis`) and of a Byron k of zero
 (`ChainStoreK`), are made after every file is read.
 `StartFilesOrderSuite` checks each fault of a file against each of every later one; `StartFileSuite` replaces each
 file after its first read.
@@ -219,7 +219,9 @@ wrap of the windows, the genesis readers), `ShelleyGenesisValidationSuite` (each
 boundary, the `Double` case `21 / 0.7`, the `3 * k` wrap, the order of several failures, and the three network configurations passing).
 
 Not the reference's and kept: `EpochGeometry.checked` refuses a slot length or epoch length that is
-not positive (an approved deviation, recorded in #474); slot lengths are whole
+not positive (an approved deviation, recorded in #474); `ShelleyGenesisFields.genesis` refuses a `slotsPerKESPeriod` of
+0 (`SlotsPerKesPeriodZero`), where the reference starts and fails on the first header it judges (an approved deviation,
+recorded in #1480); slot lengths are whole
 milliseconds (`FractionalSlotMilliseconds`) that a `Long` holds (`SlotMillisecondsOutOfRange`), not `Micro`; `networkMagic`, `epochLength`,
 `slotsPerKESPeriod`, `maxKESEvolutions` and `maxLovelaceSupply` are not read with their `Word32` or
 `Word64` instances; `NodeSetup` refuses a Byron security parameter above 2^31 - 1

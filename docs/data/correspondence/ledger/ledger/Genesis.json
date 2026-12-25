@@ -65,7 +65,7 @@
     "def ledger.Genesis.slotMilliseconds",
     "def ledger.ShelleyGenesisFields#genesis"
    ],
-   "reason": "the Shelley genesis as read, before this node's own checks of a slot and epoch length, which the reference does not make"
+   "reason": "the Shelley genesis as read, before this node's own checks of the slot length, the epoch length and the KES period's slots, which the reference does not make"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Genesis.scala"
