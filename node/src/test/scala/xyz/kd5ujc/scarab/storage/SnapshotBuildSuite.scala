@@ -18,10 +18,11 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 import StorageTestKit.*
 
-/** A database whose snapshots were written under another reference build than the configured one is
-  * refused at start, and nothing in it changes (#1969): the refusal comes before any store is
-  * opened, so every snapshot, checkpoint and UTxO file stays byte for byte as it was. A corrupt
-  * snapshot is not judged by its build: the restore's fallback keeps deleting it.
+/** A database whose newest intact snapshot was written under another reference build than the
+  * configured one is refused at start, and nothing in it changes (#1969): the refusal comes before
+  * any store is opened, so every snapshot, checkpoint and UTxO file stays byte for byte as it was.
+  * A snapshot the restore or the migration would pass over as corrupt is not judged by its build,
+  * and older snapshots do not decide.
   */
 class SnapshotBuildSuite extends CatsEffectSuite:
   private val setup = NodeSetup
@@ -53,6 +54,29 @@ class SnapshotBuildSuite extends CatsEffectSuite:
 
   private val builds = ReferenceBuild.values.toVector
   private val pairs = for recorded <- builds; configured <- builds yield (recorded, configured)
+
+  /** Names that sort after and before the fixture's, the order the restore tries them in. */
+  private val newer = "snapshot-99999999999999999999-1.bin"
+  private val older = "snapshot-00000000000000000001-1.bin"
+
+  private def put(dir: Path, file: String, bytes: Array[Byte]): IO[Unit] =
+    IO.blocking(JFiles.write((dir / "snapshots" / file).toNioPath, bytes)).void
+
+  private def changed(
+      dir: Path,
+      file: String,
+      recorded: RecordedBuild,
+      configured: ReferenceBuild,
+      older: List[RecordedBuild] = Nil
+  ): Either[StorageError, Unit] =
+    Left(
+      StorageError.ReferenceBuildChanged(
+        (dir / "snapshots" / file).toString,
+        recorded,
+        configured,
+        older
+      )
+    )
 
   /** A database: its identity, `snapshot` as its only snapshot, a UTxO store and the snapshot's
     * checkpoint, and immutable and volatile files that an open would have to repair (so that an
@@ -231,29 +255,36 @@ class SnapshotBuildSuite extends CatsEffectSuite:
 
   // ---- the start
 
-  for (recorded, configured) <- pairs if recorded != configured do
-    test(s"a database of ${recorded.name} is refused under ${configured.name}; nothing changes") {
-      tempDir.use { dir =>
-        for
-          _ <- seed(dir, underBuild(recorded))
-          before <- tree(dir)
-          (result, resets) <- open(dir, configured)
-          after <- tree(dir)
-        yield
-          assertEquals(
-            result,
-            Left(
-              StorageError.ReferenceBuildChanged(
-                (dir / "snapshots" / name).toString,
-                RecordedBuild.Known(recorded),
-                configured
-              )
-            )
-          )
-          assertEquals(after, before)
-          assertEquals(resets, 0)
+  for (recorded, configured) <- pairs do
+    if ReferenceLayout.of(configured).reads(recorded) then
+      test(
+        s"a database of ${recorded.name} passes the check under ${configured.name}, of its layout"
+      ) {
+        tempDir.use { dir =>
+          for
+            _ <- seed(dir, underBuild(recorded))
+            before <- tree(dir)
+            result <- preflight(dir, configured)
+            after <- tree(dir)
+          yield
+            assert(result.isRight, result.toString)
+            assertEquals(after, before)
+        }
       }
-    }
+    else
+      test(s"a database of ${recorded.name} is refused under ${configured.name}; nothing changes") {
+        tempDir.use { dir =>
+          for
+            _ <- seed(dir, underBuild(recorded))
+            before <- tree(dir)
+            (result, resets) <- open(dir, configured)
+            after <- tree(dir)
+          yield
+            assertEquals(result, changed(dir, name, RecordedBuild.Known(recorded), configured))
+            assertEquals(after, before)
+            assertEquals(resets, 0)
+        }
+      }
 
   test("a database recorded under a build this build does not know is refused; nothing changes") {
     tempDir.use { dir =>
@@ -265,13 +296,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       yield
         assertEquals(
           result,
-          Left(
-            StorageError.ReferenceBuildChanged(
-              (dir / "snapshots" / name).toString,
-              RecordedBuild.Unknown("leios-rc-2026w47"),
-              ReferenceBuild.Leios
-            )
-          )
+          changed(dir, name, RecordedBuild.Unknown("leios-rc-2026w47"), ReferenceBuild.Leios)
         )
         assertEquals(after, before)
         assertEquals(resets, 0)
@@ -288,31 +313,16 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       yield
         assertEquals(
           result.void,
-          Left(
-            StorageError.ReferenceBuildChanged(
-              (dir / "snapshots" / name).toString,
-              RecordedBuild.Known(ReferenceBuild.Release11_1),
-              ReferenceBuild.Release11_2
-            )
+          changed(
+            dir,
+            name,
+            RecordedBuild.Known(ReferenceBuild.Release11_1),
+            ReferenceBuild.Release11_2
           )
         )
         assertEquals(after, before)
     }
   }
-
-  for build <- builds do
-    test(s"a database of ${build.name} passes the check under ${build.name}") {
-      tempDir.use { dir =>
-        for
-          _ <- seed(dir, underBuild(build))
-          before <- tree(dir)
-          result <- preflight(dir, build)
-          after <- tree(dir)
-        yield
-          assert(result.isRight, result.toString)
-          assertEquals(after, before)
-      }
-    }
 
   test("a snapshot of another build whose checksum fails is corrupt: left to the restore") {
     tempDir.use { dir =>
@@ -324,28 +334,128 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     }
   }
 
-  test("the newest snapshot of another build is named, whatever the older ones hold") {
+  test("the newest intact snapshot decides: Leios over an older 11.2 one admits Leios alone") {
     tempDir.use { dir =>
-      val older = "snapshot-00000000000000000001-1.bin"
       for
         _ <- seed(dir, underBuild(ReferenceBuild.Leios))
-        _ <- IO.blocking(
-          JFiles.write(
-            (dir / "snapshots" / older).toNioPath,
-            underBuild(ReferenceBuild.Release11_2)
-          )
-        )
-        result <- preflight(dir, ReferenceBuild.Release11_1)
-      yield assertEquals(
-        result.void,
-        Left(
-          StorageError.ReferenceBuildChanged(
-            (dir / "snapshots" / name).toString,
+        _ <- put(dir, older, underBuild(ReferenceBuild.Release11_2))
+        before <- tree(dir)
+        underLeios <- preflight(dir, ReferenceBuild.Leios)
+        under112 <- preflight(dir, ReferenceBuild.Release11_2)
+        under111 <- preflight(dir, ReferenceBuild.Release11_1)
+        after <- tree(dir)
+      yield
+        assert(underLeios.isRight, s"the build the refusal names is admitted: $underLeios")
+        val beside = List(RecordedBuild.Known(ReferenceBuild.Release11_2))
+        assertEquals(
+          under112.void,
+          changed(
+            dir,
+            name,
             RecordedBuild.Known(ReferenceBuild.Leios),
-            ReferenceBuild.Release11_1
+            ReferenceBuild.Release11_2,
+            beside
           )
         )
+        assertEquals(
+          under111.void,
+          changed(
+            dir,
+            name,
+            RecordedBuild.Known(ReferenceBuild.Leios),
+            ReferenceBuild.Release11_1,
+            beside
+          )
+        )
+        assertEquals(after, before)
+    }
+  }
+
+  test("an intact snapshot older than one of this build does not decide, of any version") {
+    tempDir.use { dir =>
+      for
+        _ <- seed(dir, underBuild(ReferenceBuild.Release11_2))
+        _ <- put(dir, older, fixture(8))
+        _ <- put(dir, "snapshot-00000000000000000002-2.bin", underBuild(ReferenceBuild.Leios))
+        before <- tree(dir)
+        result <- preflight(dir, ReferenceBuild.Release11_2)
+        after <- tree(dir)
+      yield
+        assert(result.isRight, result.toString)
+        assertEquals(after, before)
+    }
+  }
+
+  test("a corrupt newest snapshot is passed over: the intact older one of another build refuses") {
+    tempDir.use { dir =>
+      val closed = underBuild(ReferenceBuild.Release11_1)
+      for
+        _ <- seed(dir, underBuild(ReferenceBuild.Leios))
+        _ <- put(dir, newer, closed.updated(closed.length - 1, (closed.last ^ 1).toByte))
+        before <- tree(dir)
+        result <- preflight(dir, ReferenceBuild.Release11_1)
+        after <- tree(dir)
+      yield
+        assertEquals(
+          result.void,
+          changed(dir, name, RecordedBuild.Known(ReferenceBuild.Leios), ReferenceBuild.Release11_1)
+        )
+        assertEquals(after, before)
+    }
+  }
+
+  test(
+    "a short V10 file names no build, its checksum not read as one: the older snapshot decides"
+  ) {
+    val short =
+      FileLedgerSnapshots.closed(
+        SnapshotV10.Magic ++ Array[Byte](6) ++ "leios".getBytes(StandardCharsets.US_ASCII)
       )
+    tempDir.use { dir =>
+      for
+        _ <- seed(dir, underBuild(ReferenceBuild.Release11_1))
+        _ <- put(dir, newer, short)
+        before <- tree(dir)
+        result <- preflight(dir, ReferenceBuild.Release11_1)
+        after <- tree(dir)
+      yield
+        FileLedgerSnapshots.verified(short).flatMap(SnapshotV10.recordedOf) match
+          case Left(error) =>
+            assertEquals(
+              LedgerSnapshots.Fallback.of(error),
+              LedgerSnapshots.Fallback.Delete,
+              error.toString
+            )
+          case Right(found) => fail(s"the restore reads a build from it: $found")
+        assert(result.isRight, result.toString)
+        assertEquals(after, before)
+    }
+  }
+
+  test(
+    "a previous-version file that does not convert is passed over, as the migration passes it over"
+  ) {
+    val corrupt = FileLedgerSnapshots.closed(SnapshotV8.Magic)
+    tempDir.use { dir =>
+      for
+        _ <- seed(dir, underBuild(ReferenceBuild.Release11_2))
+        _ <- put(dir, newer, corrupt)
+        before <- tree(dir)
+        result <- preflight(dir, ReferenceBuild.Release11_2)
+        after <- tree(dir)
+      yield
+        FileLedgerSnapshots
+          .verified(corrupt)
+          .flatMap(SnapshotMigration.converted(FormatVersion.V8, _)) match
+          case Left(error) =>
+            assertEquals(
+              LedgerSnapshots.Fallback.of(error),
+              LedgerSnapshots.Fallback.Delete,
+              error.toString
+            )
+          case Right(_) => fail("the migration converts it")
+        assert(result.isRight, result.toString)
+        assertEquals(after, before)
     }
   }
 
@@ -400,10 +510,9 @@ class SnapshotBuildSuite extends CatsEffectSuite:
           val (code, errors) = outcome
           assertEquals(code, cats.effect.ExitCode(1))
           assert(
-            errors.exists(
-              _.startsWith(
-                s"the database was written under the reference build ${recorded.describe}"
-              )
+            errors.exists(message =>
+              message.startsWith("the database's newest intact ledger snapshot (") &&
+                message.contains(s"was written under the reference build ${recorded.describe},")
             ),
             errors.toString
           )
@@ -415,12 +524,20 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     val known = StorageError.ReferenceBuildChanged(
       "db/snapshots/snapshot-1-1.bin",
       RecordedBuild.Known(ReferenceBuild.Release11_2),
-      ReferenceBuild.Release11_1
+      ReferenceBuild.Release11_1,
+      Nil
     )
     val unknown = StorageError.ReferenceBuildChanged(
       "db/snapshots/snapshot-1-1.bin",
       RecordedBuild.Unknown("11.9"),
-      ReferenceBuild.Release11_1
+      ReferenceBuild.Release11_1,
+      Nil
+    )
+    val mixed = StorageError.ReferenceBuildChanged(
+      "db/snapshots/snapshot-2-2.bin",
+      RecordedBuild.Known(ReferenceBuild.Leios),
+      ReferenceBuild.Release11_2,
+      List(RecordedBuild.Known(ReferenceBuild.Release11_2))
     )
     Vector(
       ReferenceBuild.Release11_2.describe,
@@ -433,4 +550,12 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     ).foreach(part => assert(known.message.contains(part), s"$part in ${known.message}"))
     Vector("'11.9'", "the Scarab build that wrote it", "remove <db>/snapshots and <db>/utxo")
       .foreach(part => assert(unknown.message.contains(part), s"$part in ${unknown.message}"))
+    Vector(known, unknown).foreach(single =>
+      assert(!single.message.contains("older snapshots"), single.message)
+    )
+    Vector(
+      s"its older snapshots, of the reference build ${ReferenceBuild.Release11_2.describe}, are not used",
+      "a start restores from the newest intact one",
+      s"start with --reference-build ${ReferenceBuild.Leios.name}"
+    ).foreach(part => assert(mixed.message.contains(part), s"$part in ${mixed.message}"))
   }
