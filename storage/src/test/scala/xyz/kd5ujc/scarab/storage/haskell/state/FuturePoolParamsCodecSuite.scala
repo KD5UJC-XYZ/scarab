@@ -282,12 +282,20 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
         )
       )
     )
-    // a name read: definite, and chunked text in the Leios layout from version 12 (`decodeString`)
+    // a name read definite; chunked text refused, as the Leios build's `decodeString` takes definite
+    // text only at every version (cardano-ledger-binary 8261c3ff `Decoding/Decoder.hs:1555-1557`)
     val definite = read(s"81 83 01 f6 $name").map(_.relays)
     assertEquals(definite.map(_.isEmpty), Right(false))
     val chunked = "7f 66" + "relay.".getBytes("UTF-8").map(b => f"$b%02x").mkString + " 67" +
       "example".getBytes("UTF-8").map(b => f"$b%02x").mkString + " ff"
-    assert(read(s"81 83 01 f6 $chunked").isRight, "a chunked DNS name at version 12")
+    assertEquals(
+      read(s"81 83 01 f6 $chunked"),
+      Left(
+        DecodeError.Kind.Domain(
+          node.LedgerDecodeError.PoolRelay(node.PoolRelayError.IndefiniteDnsName(0))
+        )
+      )
+    )
   }
 
   test("a voting key below version 12 is not written, as the reference drops it; nor in 11.1") {
