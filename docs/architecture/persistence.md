@@ -138,7 +138,7 @@ from the immutable (structurally shared) anchor state, so following does not pau
 
 **Recovery.** Snapshots are tried newest first, as the reference's `tryNewestFirst` tries them
 (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`). One that fails its checksum,
-decodes badly, names an anchor missing from the
+decodes badly, is recorded under a build of another layout, names an anchor missing from the
 immutable store, or whose checkpoint is not the one it recorded or holds keys that do not decode,
 is reported (`snapshotSkipped`), deleted with its checkpoint (`snapshotDeleted`, best effort:
 `snapshotNotDeleted` when it fails; every native snapshot is temporary in the reference's sense,
@@ -150,8 +150,9 @@ checkpoint, and an unknown or retired format version (ADR 0006). So does a datab
 another reference build (`StorageError.ReferenceBuildChanged`, `SnapshotBuild`): before any store is
 opened, `ChainStorage.preflight` reads the build each snapshot's header records (`11.1` for a file of a
 version before V10, which holds only that layout) and refuses the start for one whose layout the
-configured build's does not read and whose checksum holds; the restore stops in the same way on such a
-snapshot for an opener with no build to compare. The reference, which has no flag that selects a layout,
+configured build's does not read and whose checksum holds. Every opener that ships names its build, so
+only an opener that names none, which only tests are, still reaches the restore's deletion of such a
+snapshot (#1969). The reference, which has no flag that selects a layout,
 deletes a snapshot it cannot decode and replays; refusing instead is an approved Deviation (#1969). Checkpoints no snapshot lists are
 deleted when the database opens, each best effort (`checkpointNotDeleted` when one cannot be). The
 stored blocks after the chosen snapshot are re-applied through the same `MirrorRules` with no
