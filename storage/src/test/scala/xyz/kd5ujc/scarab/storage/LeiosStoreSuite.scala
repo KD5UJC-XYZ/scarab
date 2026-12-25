@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Ref, Resource}
+import cats.effect.{IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
 import cats.mtl.syntax.all.*
@@ -31,10 +31,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
   /** The highest slot a `Word64` holds. */
   private val highest: Word64 = Word64.fromUnsigned(-1L)
 
-  private def store(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
+  private def store(
+      dir: Path,
+      failed: Option[LeiosStoreError => IO[Unit]] = None
+  ): Resource[IO, RocksLeiosStore[IO]] =
     LeiosStoreLocks
       .resource[IO]
-      .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
+      .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks, failed)))
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
 
@@ -1430,11 +1433,55 @@ class LeiosStoreSuite extends CatsEffectSuite:
     )
   }
 
+  dirs.test("the release gives the writer's failure, however the use ended, or raises it") { dir =>
+    object Broken extends RuntimeException with scala.util.control.NoStackTrace
+    object Ended extends RuntimeException with scala.util.control.NoStackTrace
+    val cause = LeiosStoreError.Io(Broken)
+    val at = point(5, 1)
+    def released(
+        name: String,
+        failed: Option[LeiosStoreError => IO[Unit]],
+        end: IO[Unit]
+    ): IO[Outcome[IO, Throwable, Either[LeiosStoreError, Unit]]] =
+      LeiosStoreLocks
+        .resource[IO]
+        .use(locks =>
+          attempt(
+            RocksLeiosStore
+              .resource[IO](dir / name, locks, failed)
+              .use(s =>
+                attempt(
+                  s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(
+                    IO.raiseError(Broken)
+                  )
+                ) *> s.writerFailure *> end
+              )
+          )
+        )
+        .start
+        .flatMap(_.join)
+    val ends = Vector(IO.unit, IO.raiseError(Ended), IO.canceled)
+    for
+      told <- Ref.of[IO, Vector[LeiosStoreError]](Vector.empty)
+      outcomes <- ends.zipWithIndex.traverse((end, i) =>
+        released(s"given-$i", Some(e => told.update(_ :+ e)), end)
+      )
+      failures <- told.get
+      raised <- released("raised", None, IO.unit).flatMap(_.embedNever)
+    yield
+      assertEquals(
+        outcomes.map(o => (o.isSuccess, o.isError, o.isCanceled)),
+        Vector((true, false, false), (false, true, false), (false, false, true))
+      )
+      assertEquals(failures, Vector.fill(3)(cause))
+      assertEquals(raised, Left(cause))
+  }
+
   dirs.test("a write that fails stops the store's writes and not its reads") { dir =>
     object Broken extends RuntimeException with scala.util.control.NoStackTrace
     val at = point(5, 1)
     val stopped = Left(LeiosStoreError.WriterStopped(LeiosStoreError.Io(Broken)))
-    store(dir / "leios").use(s =>
+    store(dir / "leios", Some(_ => IO.unit)).use(s =>
       for
         failed <- attempt(
           s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(IO.raiseError(Broken))

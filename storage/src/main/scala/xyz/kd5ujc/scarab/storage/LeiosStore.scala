@@ -225,8 +225,8 @@ trait LeiosStore[F[_]]:
   /** Completes with the failure of the write that stopped the store's writer, whether or not anyone
     * waits for that write, and never otherwise. The node stops on it, as the reference's writer
     * thread is linked to its node (`leiosdb-writer`, ouroboros-consensus ee9649b0
-    * `Storage/LeiosDB/Impl/SQLite.hs:326-342`). A failure nobody was given here is raised as the
-    * store is released.
+    * `Storage/LeiosDB/Impl/SQLite.hs:326-342`). The store's release gives it too
+    * ([[RocksLeiosStore.resource]]).
     */
   def writerFailure: F[LeiosStoreError]
 

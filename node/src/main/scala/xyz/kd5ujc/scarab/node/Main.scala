@@ -2046,11 +2046,14 @@ object Main extends IOApp:
       Assertions[IO],
       xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
   ): IO[ExitCode] =
-    options.db
-      .traverse(db =>
-        xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
-      )
-      .flatMap { resolvedDb =>
+    (
+      options.db
+        .traverse(db =>
+          xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
+        ),
+      RunFaults.create[IO](fault => Log[IO].emit(NodeEvent.Faulted(fault)))
+    )
+      .flatMapN { (resolvedDb, faults) =>
         val resolvedOptions = resolvedDb.fold(options)(d => options.copy(db = Some(d.toNioPath)))
         val database = databaseResources(resolvedOptions, setup)
         // from here a SIGHUP is the reference's initial one until the run installs the full handler
@@ -2080,7 +2083,13 @@ object Main extends IOApp:
         // first and released last, after the chain database, as the reference closes it after the run
         val leios = LeiosStoreLocks
           .resource[IO]
-          .flatMap(LeiosStorage.resource[IO](leiosStore, _))
+          .flatMap(
+            LeiosStorage.resource[IO](
+              leiosStore,
+              _,
+              Some(error => faults.closing(stopped)(Fatal.Storage(error)))
+            )
+          )
         (
           hangup,
           database *> (
@@ -2090,37 +2099,42 @@ object Main extends IOApp:
             Scheduling.resource[IO](resolvedOptions.cpuThreads),
             Supervisor[IO](await = false)
           ).tupled
-        ).tupled.use {
-          case (
+        ).tupled
+          .use {
+            case (
+                  hup,
+                  (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
+                ) =>
+              followWith(
+                resolvedOptions,
+                cliPeers,
+                setup,
+                topology,
+                store,
+                warm,
+                leiosStore,
+                backing(store, checkpoints),
+                cache,
+                scheduling,
+                StallDiagnostics.abandoning(supervisor),
+                credentials,
+                layout,
+                listening,
                 hup,
-                (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
-              ) =>
-            followWith(
-              resolvedOptions,
-              cliPeers,
-              setup,
-              topology,
-              store,
-              warm,
-              leiosStore,
-              backing(store, checkpoints),
-              cache,
-              scheduling,
-              StallDiagnostics.abandoning(supervisor),
-              credentials,
-              layout,
-              listening,
-              hup,
-              logDropped
-            )
-        }
+                logDropped,
+                faults
+              )
+          }
+          // the stores are closed: a fault said while they closed decides too
+          .flatMap(faults.exit)
       }
 
   /** What every phase of a run reads: the completed options and setup, and what was opened before
     * the run ([[started]]). `setup` is `loaded` with the verification cache as its verdicts.
     * `plutus` is the Plutus backend, one for the run: the rules, the mempool and the forger
     * evaluate and admit scripts with it, and with nothing else (ADR 0027). `logDropped` reads the
-    * lines each log sink's full queue dropped, for their counter.
+    * lines each log sink's full queue dropped, for their counter. `faults` are the run's, from
+    * before its stores are opened until they are closed.
     */
   private final case class Startup(
       options: Options,
@@ -2139,7 +2153,8 @@ object Main extends IOApp:
       hangup: StartupHangup,
       layout: ReferenceLayout,
       plutus: PlutusBackend,
-      logDropped: IO[Map[Sink, Long]]
+      logDropped: IO[Map[Sink, Long]],
+      faults: RunFaults[IO]
   ):
     def genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis = setup.genesis
 
@@ -2299,7 +2314,8 @@ object Main extends IOApp:
       layout: ReferenceLayout,
       listening: Option[Listening],
       hangup: StartupHangup,
-      logDropped: IO[Map[Sink, Long]]
+      logDropped: IO[Map[Sink, Long]],
+      faults: RunFaults[IO]
   )(using
       handle: Handle[IO, NodeError],
       log: Log[IO],
@@ -2334,7 +2350,8 @@ object Main extends IOApp:
             hangup,
             layout,
             plutus,
-            logDropped
+            logDropped,
+            faults
           )
         instrumented(run, background)
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
@@ -2393,7 +2410,7 @@ object Main extends IOApp:
         faulted <- Deferred[IO, Fatal]
         // the tip that reached `--shutdown-on-slot-synced` or `--shutdown-on-block-synced`
         synced <- Deferred[IO, BlockRef]
-        fatalReporter <- faultReporter(faulted, fault => logged(NodeEvent.Faulted(fault)))
+        fatalReporter <- faultReporter(faulted, run.faults.log)
         watchdog <- StallWatchdog.create[IO](
           BigInt(0),
           options.stallMinutes.minutes,
