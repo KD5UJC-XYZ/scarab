@@ -52,7 +52,8 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       p: Pool,
       from: BigInt,
       ahead: Ref[IO, Long],
-      source: Option[HotKeySource[IO]]
+      source: Option[HotKeySource[IO]],
+      started: Started = Started.Before
   )(using Handle[IO, NodeError]): IO[Harness] =
     wallClock(from, ahead).flatMap(clock =>
       harness(
@@ -62,6 +63,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
         live = true,
         source = source,
         clock = Some(clock),
+        started = started,
         praos = everySlot
       )
     )
@@ -71,20 +73,28 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     Resource.make(h.forger.run.start)(_.cancel).use(body)
 
   /** What a node started again at the true time, from slot `from` with the key `onDisk` as the file
-    * holds it, forges up to slot `until`: the slots forged and the slots it gave up.
+    * holds it, forges up to slot `until`: the slots forged, the slots it gave up, and the led slots
+    * it forged nothing for because they had begun when it started (#1970).
     */
   private def restarted(p: Pool, onDisk: Sum6KesSigning.SigningKey, from: BigInt, until: BigInt)(
       using Handle[IO, NodeError]
-  ): IO[(Vector[BigInt], Vector[(BigInt, ForgeError)])] =
+  ): IO[(Vector[BigInt], Vector[(BigInt, ForgeError)], Vector[BigInt])] =
     for
       still <- Ref.of[IO, Long](0L)
       // started again, the node reads its keys again: the first run erased those it superseded
-      h <- node(p.copy(creds = p.creds.copy(vrf = p.vrfRead, kes = onDisk.copy)), from, still, None)
+      h <- node(
+        p.copy(creds = p.creds.copy(vrf = p.vrfRead, kes = onDisk.copy)),
+        from,
+        still,
+        None,
+        Started.Now
+      )
       _ <- running(h)(fiber => IO.race(h.settled(until), fiber.joinWithNever).timeout(2.minutes))
       events <- h.seen
     yield (
       events.collect { case f: ForgeEvent.Forged => f.slot },
-      events.collect { case ForgeEvent.Failed(slot, e) => slot -> e }
+      events.collect { case ForgeEvent.Failed(slot, e) => slot -> e },
+      events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot }
     )
 
   test(
@@ -139,9 +149,11 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
             case Left(Fatal.Internal(ClockProblem.SystemClockMovedBack(from, _))) =>
               assertEquals(from, slot)
             case other => fail(s"the forger ended with $other")
-          val (forged, failed) = again
+          val (forged, failed, skipped) = again
           assertEquals(failed, Vector.empty, "the restarted node gives no led slot up")
-          assertEquals(forged, (BigInt(20) to BigInt(25)).toVector, "and forges every led slot")
+          // started half a slot into slot 20, it signs nothing for that slot (#1970)
+          assertEquals(skipped, Vector(BigInt(20)), "the slot it started in is not forged")
+          assertEquals(forged, (BigInt(21) to BigInt(25)).toVector, "and forges every later one")
       }
     )
   }
@@ -187,9 +199,11 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
             events.collect { case f: ForgeEvent.Forged if f.slot > 12 => f.slot },
             Vector.empty
           )
-          val (forged, failed) = again
+          val (forged, failed, skipped) = again
           assertEquals(failed, Vector.empty, "the restarted node gives no led slot up")
-          assertEquals(forged, (BigInt(20) to BigInt(25)).toVector, "and forges every led slot")
+          // started half a slot into slot 20, it signs nothing for that slot (#1970)
+          assertEquals(skipped, Vector(BigInt(20)), "the slot it started in is not forged")
+          assertEquals(forged, (BigInt(21) to BigInt(25)).toVector, "and forges every later one")
       }
     )
   }

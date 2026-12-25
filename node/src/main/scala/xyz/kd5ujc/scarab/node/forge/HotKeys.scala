@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate}
 import xyz.kd5ujc.scarab.crypto.witness.VerificationError
 import xyz.kd5ujc.scarab.ledger.{
+  EpochGeometry,
   ForgeError,
   ForgeKeyProblem,
   Header,
@@ -29,7 +30,7 @@ import xyz.kd5ujc.scarab.ledger.{
   OCertRules,
   StorageError
 }
-import xyz.kd5ujc.scarab.node.Fatal
+import xyz.kd5ujc.scarab.node.{Fatal, StartFloor}
 import xyz.kd5ujc.scarab.network.Fibers
 
 /** Why a reload of the KES key and operational certificate was refused. The old credentials stay in
@@ -139,6 +140,21 @@ object Forecastable:
       new Forecastable(slot),
       OutsideForecastRange(at, maxFor, slot)
     )
+
+/** A slot the forger may sign a block for: one that passed the forecast check (`at`) and began
+  * after the forger started ([[StartFloor]], an approved Deviation, #1970), so that a process
+  * started again within a slot never signs a second block for it. Made only by [[Signable.of]], and
+  * the header signed takes its slot from it: no block is signed without one.
+  */
+final class Signable private (val at: Forecastable):
+  def slot: BigInt = at.slot
+
+object Signable:
+  /** `at`, if its onset as `geometry` places it came after `started`; none for a slot that had
+    * begun when the forger started.
+    */
+  def of(started: StartFloor, geometry: EpochGeometry, at: Forecastable): Option[Signable] =
+    Option.when(started.precedes(geometry.slotStart(at.slot)))(new Signable(at))
 
 /** Where the credentials rotation replaces come from and where the evolved key is written back. The
   * node reads from it at a reload (SIGHUP, as the Haskell node does); a test supplies its own.
@@ -729,7 +745,8 @@ object HotKeys:
   /** The credentials in force: `generation` moves on at every reload that switches them or disables
     * forging, and `vrf` is their VRF verification key, none while forging is disabled.
     *
-    * They sign no slot before `from`.
+    * They sign no slot before `from`, nor any slot that had begun when the forger started
+    * ([[Signable]]).
     */
   final case class Installed(generation: Long, vrf: Option[Bytes], from: From):
     def signs(slot: BigInt): Boolean = from match
@@ -747,11 +764,11 @@ object HotKeys:
     * passed may have been signed by another node while forging was disabled here.
     */
   enum From:
-    /** Credentials present at the start: no bound. The forger begins at the current slot then too,
-      * and as in the reference nothing remembers what a node signed before it was restarted. A node
-      * restarted within a slot it has forged finds its block at the tip and forges an alternative
-      * to it on the same predecessor, as on any block of the slot (`Forger`'s `blockContext`); only
-      * a slot that is immutable by then is refused.
+    /** Credentials present at the start: no bound of their own. Nothing remembers what a node
+      * signed before it was started again, so every credential, these and a reload's, signs only a
+      * slot that began after the forger started ([[Signable]], an approved Deviation, #1970): the
+      * reference's forging thread forges in the slot it starts in, an alternative to a block of the
+      * slot at the tip on the same predecessor (`Forger`'s `blockContext`).
       */
     case Start
 

@@ -718,6 +718,12 @@ object Traced:
         "reason" -> why.asJson,
         "hash" -> hash.map(_.hex).asJson
       )
+    case ForgeEvent.StartSlotSkipped(slot) =>
+      EventKind.StartSlotSkipped.line(
+        "slot" -> slot.asJson,
+        "message" -> ("the pool leads this slot, which had begun when the forger started, so no " +
+          "block is forged for it").asJson
+      )
     case ForgeEvent.Lost(slot, hash, reason) =>
       EventKind.Lost.line(
         "slot" -> slot.asJson,
@@ -939,6 +945,11 @@ object Traced:
         "ebCapacityScale" -> sample.capacityScale.asJson
       )
     case LeiosKernelEvent.NotVoted(point, reason) => notVoted(point, notVotedReason(reason))
+    case LeiosKernelEvent.WindowOpenAtStart(point) =>
+      EventKind.LeiosWindowOpenAtStart.line(
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "ebSlot" -> point.slot.toBigInt.asJson
+      )
 
   /** `show` of a `NotVotedReason` (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Leios/Voting.hs:168-198`, derived), as the reference's `NotVoted` line
