@@ -304,6 +304,10 @@ object HotKeySource:
   *   Which credentials are in force: a number that every reload that switches them or disables
   *   forging moves on, and their VRF verification key. It is set under the lock, with
   *   `generations`.
+  * @param evaluated
+  *   Each evaluation of the VRF key that [[keys]] lends, wrapped: what a test observes of them. The
+  *   wrapper runs under the evaluation's lease, as the evaluation itself does, and keeps nothing of
+  *   it beyond the lease.
   */
 final class HotKeys[F[_]: Async] private (
     failure: Ref[F, Option[Fatal]],
@@ -316,7 +320,8 @@ final class HotKeys[F[_]: Async] private (
     events: ForgeEvents[F],
     poolId: Bytes,
     renamed: Ref[F, Boolean],
-    installed: SignallingRef[F, HotKeys.Installed]
+    installed: SignallingRef[F, HotKeys.Installed],
+    evaluated: Leadership.Evaluator => Leadership.Evaluator
 ):
   private val F = Async[F]
 
@@ -343,7 +348,7 @@ final class HotKeys[F[_]: Async] private (
   private[forge] val keys: Leadership.Keys[F] = new Leadership.Keys[F]:
     def lent[A](f: (Bytes, Leadership.Evaluator) => A): F[Option[(Long, A)]] =
       generations.leasedIn((generation, c) =>
-        F.blocking(generation -> f(c.vrf.publicKey, Leadership.Evaluator.of(c.vrf)))
+        F.blocking(generation -> f(c.vrf.publicKey, evaluated(Leadership.Evaluator.of(c.vrf))))
       )
 
     def evaluating[A](vrf: Bytes)(f: Leadership.Evaluator => A): F[Option[A]] =
@@ -838,13 +843,17 @@ object HotKeys:
     *   Forge with `credentials` from the start; false for `--start-as-non-producing-node`, which
     *   reads and checks the credentials at start-up but does not forge until a reload finds them
     *   (cardano-node 11.1.3 `Run.hs` 395-398). The keys read at start-up are then erased at once.
+    * @param evaluated
+    *   Each evaluation of the VRF key in force, wrapped: what a test observes of them, under the
+    *   evaluation's lease and nothing of it kept beyond; the key's own evaluations by default.
     */
   def create[F[_]: Async](
       credentials: PoolCredentials,
       source: Option[HotKeySource[F]],
       config: PraosConfig,
       events: ForgeEvents[F],
-      enabled: Boolean = true
+      enabled: Boolean = true,
+      evaluated: Leadership.Evaluator => Leadership.Evaluator = identity
   ): F[HotKeys[F]] =
     val F = Async[F]
     for
@@ -873,7 +882,8 @@ object HotKeys:
           events,
           credentials.poolId,
           renamed,
-          installed
+          installed,
+          evaluated
         )
       }
     yield made
