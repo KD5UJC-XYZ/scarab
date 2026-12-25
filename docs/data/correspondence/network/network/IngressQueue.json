@@ -1,0 +1,168 @@
+{
+ "entries": {
+  "class network.IngressQueue": {
+   "class": "Mirror",
+   "digest": "61d49305fbd4814a",
+   "evidence": [
+    "UpstreamMuxStarvationSuite"
+   ],
+   "note": "The chunks alone: the byte counts are fields of Mux's IngressState. IngressQueueSuite tests the merging itself.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      242,
+      257
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "IngressQueueState"
+    }
+   ]
+  },
+  "def network.IngressQueue#after": {
+   "class": "Mirror",
+   "digest": "f27071e8fa0281c4",
+   "evidence": [
+    "UpstreamMuxStarvationSuite"
+   ],
+   "note": "The short chunks are merged as the queue is taken, and so are two short neighbours where the bytes put back end; the reference copies neither. The bytes and their order are the same. IngressQueueSuite tests the merging itself.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      376,
+      386
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "takeIngressQueue"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      400,
+      404
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "pushBackIngressQueue"
+    }
+   ]
+  },
+  "def network.IngressQueue#enqueue": {
+   "class": "Mirror",
+   "digest": "55d8e8673a07e2dd",
+   "evidence": [
+    "IngressQueueSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      302,
+      371
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "queueIngress"
+    }
+   ]
+  },
+  "val network.IngressQueue.ShortChunkSize": {
+   "class": "Mirror",
+   "digest": "a204e15d189d3081",
+   "evidence": [
+    "IngressQueueSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      271,
+      272
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "shortChunkSize"
+    }
+   ]
+  },
+  "val network.IngressQueue.ShortChunksMergeCount": {
+   "class": "Mirror",
+   "digest": "48cc3727629bd791",
+   "evidence": [
+    "IngressQueueSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      279,
+      280
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "shortChunksMergeCount"
+    }
+   ]
+  },
+  "val network.IngressQueue.empty": {
+   "class": "Mirror",
+   "digest": "cb78530a30ef72b6",
+   "evidence": [
+    "IngressQueueSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      262,
+      263
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "newIngressQueue"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def network.IngressQueue.Frame#bytes",
+    "def network.IngressQueue.Frame#followedBy",
+    "def network.IngressQueue.Frame#isWhole",
+    "def network.IngressQueue.Frame#seq",
+    "def network.IngressQueue.Frame.merge",
+    "enum network.IngressQueue.Frame",
+    "object network.IngressQueue.Frame"
+   ],
+   "reason": "a chunk with the number of the last SDU in it, which Mux's handshake acknowledgement and pending-frames check read; the reference's chunks are ByteStrings, joined by BS.concat"
+  },
+  {
+   "definitions": [
+    "def network.IngressQueue#chunks",
+    "def network.IngressQueue#isEmpty",
+    "def network.IngressQueue#nonEmpty",
+    "def network.IngressQueue.of",
+    "object network.IngressQueue"
+   ],
+   "reason": "accessors and the constructor of the queue's value"
+  },
+  {
+   "definitions": [
+    "def network.IngressQueue#enqueueApart",
+    "def network.IngressQueue#unconsApart"
+   ],
+   "reason": "the handshake's queue keeps each SDU apart, as it is read one SDU at a time; the reference reads the handshake from the bearer (bearerAsChannel)"
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/IngressQueue.scala"
+}

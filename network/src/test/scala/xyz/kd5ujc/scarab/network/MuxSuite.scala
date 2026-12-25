@@ -193,6 +193,30 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       case other => fail(s"unexpected $other")
     }
 
+  test("one-byte SDUs queued unread are read back as the bytes that were sent"):
+    // the bytes do not repeat every 256, so chunks read out of order would not compare equal
+    val bytes = 8000
+    val sent = Bytes(Vector.tabulate(bytes)(i => ((i * 31 + i / 256 * 101) & 0xff).toByte))
+    typed {
+      linked(
+        client = Mux.Config(sduSize = 1),
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 1,
+          ingress = IngressLimits.Ingress.symmetric(_ => bytes.toLong)
+        )
+      ).use { (client, server) =>
+        for
+          c <- client.channel(2)
+          s <- server.channel(2)
+          _ <- c.send(sent)
+          _ <- c.flush
+          first <- s.recvPrefix(bytes)(exactly(1000))
+          rest <- s.recvPrefix(bytes)(exactly(bytes - 1000))
+        yield first ++ rest
+      }
+    }.map(r => assertEquals(r, Right(sent)))
+
   test("a slow consumer slows a producer that keeps to the protocol's window"):
     // The protocol, not the queue, holds a peer back: it may have 5 messages (50 bytes, half the
     // limit) unread at a time, a credit the consumer returns as it reads. Each time the consumer

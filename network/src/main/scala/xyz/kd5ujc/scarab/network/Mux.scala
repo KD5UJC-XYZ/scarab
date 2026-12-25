@@ -266,19 +266,6 @@ object Mux:
       maxMessageBytes = xyz.kd5ujc.scarab.protocol.LocalStateQuery.MaxResultBytes
     )
 
-  private enum PendingFrame:
-    case Whole(frameSeq: BigInt, payload: Bytes)
-    case Remainder(frameSeq: BigInt, payload: Bytes)
-    def seq: BigInt = this match
-      case Whole(s, _)     => s
-      case Remainder(s, _) => s
-    def bytes: Bytes = this match
-      case Whole(_, p)     => p
-      case Remainder(_, p) => p
-    def isWhole: Boolean = this match
-      case Whole(_, _)     => true
-      case Remainder(_, _) => false
-
   private enum WaitChoice:
     case Configured, Unconfigured
     case Denied(error: NetworkError)
@@ -296,8 +283,8 @@ object Mux:
     case Held
 
   private final case class IngressState(
-      frames: Chain[PendingFrame],
-      pending: Chain[PendingFrame],
+      frames: IngressQueue,
+      pending: Chain[IngressQueue.Frame],
       pendingBytes: Long,
       bytes: Long,
       headerBytes: Long,
@@ -308,8 +295,8 @@ object Mux:
   ):
     def takeBatch: IngressState =
       copy(
-        frames = Chain.empty,
-        pending = pending ++ frames,
+        frames = IngressQueue.empty,
+        pending = frames.after(pending),
         pendingBytes = pendingBytes + bytes,
         bytes = 0L,
         headerBytes = 0L,
@@ -318,7 +305,7 @@ object Mux:
 
   private object IngressState:
     val empty: IngressState =
-      IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, 0L, BigInt(0), BigInt(0), Run.Idle)
+      IngressState(IngressQueue.empty, Chain.empty, 0L, 0L, 0L, 0L, BigInt(0), BigInt(0), Run.Idle)
 
   /** Whether an initiator is between its start and the end of its run (`StatusRunning` and
     * `StatusIdle` of network-mux 1.2.0.0); read only under [[IngressLimits.IdleInitiator.Refused]].
@@ -361,13 +348,16 @@ object Mux:
     * ouroboros-network c45735a5); a responder that ends cleanly charges what it left unread again
     * (`Network/Mux.hs:334-351`). Each queued SDU also charges `perSdu` bytes for its header, which
     * the receive that takes it releases and nothing charges again ([[IngressLimits.Accounting]]).
+    * [[IngressQueue]] says how the payloads are held; `apart` keeps each SDU of the handshake
+    * apart.
     */
   private final class Ingress[F[_]: Async](
       state: SignallingRef[F, IngressState],
       val limit: Long,
       perSdu: Long,
       val idle: IngressLimits.IdleInitiator,
-      start: Start
+      start: Start,
+      apart: Boolean
   ):
     /** Queue a payload, or refuse it: when it would take the charged bytes (queued, and an idle
       * responder's unread suffix) past [[limit]], with the size it would have had, and when it is
@@ -383,11 +373,12 @@ object Mux:
         // Native ingress counts bytes. Empty SDUs do not create unbounded queue items.
         else if payload.size == 0 then (st.copy(received = sequence), Offered.Queued)
         else
+          val frame = IngressQueue.Frame.Whole(sequence, payload)
           val grown = st.bytes + st.headerBytes + perSdu + st.idleBufferBytes + payload.size
           if grown <= limit then
             (
               st.copy(
-                frames = st.frames.append(PendingFrame.Whole(sequence, payload)),
+                frames = if apart then st.frames.enqueueApart(frame) else st.frames.enqueue(frame),
                 bytes = st.bytes + payload.size,
                 headerBytes = st.headerBytes + perSdu,
                 received = sequence,
@@ -433,7 +424,7 @@ object Mux:
         if st.pending.nonEmpty then (st, Some(Captured.Held))
         else if st.frames.isEmpty then (st, None)
         else if single then
-          st.frames.uncons match
+          st.frames.unconsApart match
             case None => (st, None)
             case Some((frame, remaining)) =>
               val size = frame.bytes.size.toLong
@@ -455,7 +446,7 @@ object Mux:
     def beginBufferedReceive: F[Unit] =
       state.update(st => if st.idleBufferBytes > 0 then st.takeBatch else st)
 
-    def headPending: F[Option[PendingFrame]] = state.get.map(_.pending.headOption)
+    def headPending: F[Option[IngressQueue.Frame]] = state.get.map(_.pending.headOption)
 
     def hasPending: F[Boolean] = state.get.map(_.pending.nonEmpty)
 
@@ -469,7 +460,8 @@ object Mux:
           case None => st
           case Some((head, tail)) =>
             val updated =
-              if rest.isEmpty then tail else tail.prepend(PendingFrame.Remainder(frameSeq, rest))
+              if rest.isEmpty then tail
+              else tail.prepend(IngressQueue.Frame.Remainder(frameSeq, rest))
             st.copy(
               pending = updated,
               pendingBytes = st.pendingBytes - (head.bytes.size - rest.size),
@@ -483,7 +475,7 @@ object Mux:
     def markIdle(bufBytes: Long): F[Unit] =
       // a responder left with bytes unread is started again at once, so it runs on
       state.update { st =>
-        val frames = st.pending ++ st.frames
+        val frames = IngressQueue.of(st.frames.after(st.pending))
         st.copy(
           frames = frames,
           bytes = st.bytes + st.pendingBytes,
@@ -509,7 +501,7 @@ object Mux:
     def clearHandshakeSuffix: F[Unit] =
       state.update { st =>
         st.pending.uncons match
-          case Some((PendingFrame.Remainder(seq, rem), tail)) =>
+          case Some((IngressQueue.Frame.Remainder(seq, rem), tail)) =>
             st.copy(
               pending = tail,
               pendingBytes = st.pendingBytes - rem.size,
@@ -805,7 +797,8 @@ object Mux:
                 else config.ingress.limit(key._1, key._2),
                 perSdu,
                 idle,
-                start
+                start,
+                apart = key._1 == Protocols.Handshake
               )
             }
           }
