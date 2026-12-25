@@ -168,8 +168,9 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
   gives them. The builds link different plutus releases, and at protocol version 10 the one of 11.1 decodes a script that
   the one of Leios refuses.
 - **The boundary is Scala's.** The constructors of a context and a session are private to the package, and a suite outside
-  it shows that Scala code of another package cannot reach them. Code that declares itself in the package can. Scala compiles such members as public ones of the JVM, so a Java program
-  could still call them; the module offers no Java API and promises nothing to one that does.
+  it shows that Scala code outside `ledger.engine` and its subpackages cannot reach them. Code that declares itself in
+  one of those can. Scala compiles such members as public ones of the JVM, so a Java program could still call them; the
+  module offers no Java API and promises nothing to one that does.
 - A library that does not load during a judgment is `Thrown`, as an exception is.
 - `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the
   defect a rule found in the transaction's own bytes. A Dijkstra form no reader has yet is `Unreadable`, and so is a list of

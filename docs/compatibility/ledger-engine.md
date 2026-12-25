@@ -15,6 +15,7 @@ implemented: `submit` runs the rule the reference's mempool runs (MEMPOOL in Con
 
 ## Explicitly unchecked or unconfirmed
 
+- Byron and Dijkstra are not covered: a session is of an era from Shelley to Conway.
 - Every Dugite environment has index 0, and its refusals record no failure names. No reference corpus covers the eras before Conway through this module.
 - The Amaru cases are not in the repository, so CI reports that test as skipped ([#294](https://github.com/KD5UJC-XYZ/scarab/issues/294)).
 - A session cannot tell that an account, pool or representative was left out of the state, that a release-layout state was not ticked to the slot, or that the history is shorter than the reference's forecast.
