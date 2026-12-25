@@ -93,7 +93,12 @@ object Horizon:
   ):
     def slotLengthPs: BigInt = slotLengthMillis * PsPerMilli
 
-    /** `mkUpperBound`: the bound at the start of `epoch` of an era that starts at `start`. */
+    /** `mkUpperBound` (`Summary.hs:125-141`, ouroboros-consensus 82ecba32): the bound at the start
+      * of `epoch` of an era that starts at `start`, exactly. The reference multiplies the epochs by
+      * the epoch length as a `Word64`, which wraps for a fork epoch configured near 2^64; Scarab
+      * does not reproduce that wrap (#1233): an approved deviation, recorded in
+      * https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-8073253124.
+      */
     def boundAt(start: Edge, epoch: BigInt): Edge =
       val epochs = epoch - start.epoch
       val slots = epochs * epochSize

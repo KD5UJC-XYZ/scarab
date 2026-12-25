@@ -88,7 +88,7 @@ object Projection:
             Json.obj(
               consensus :+ (
                 "stakeDistrib" -> Json.obj(
-                  "total" -> leaders.total.max(BigInt(1)).asJson,
+                  "total" -> leaders.total.asJson,
                   "pools" -> coinMap(leaders.stake, (b: Bytes) => b.hex)
                 )
               )*

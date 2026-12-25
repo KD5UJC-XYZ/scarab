@@ -278,6 +278,27 @@ class TPraosSuite extends FunSuite:
     )
   }
 
+  test("with no active stake a pool's share is 0 of 1 lovelace, which leads where f is 1") {
+    // `sumAllActiveStake` gives one lovelace when there is none (`State/Stake.hs:156-159`,
+    // cardano-ledger f649f975), and `checkLeaderNatValue` takes any share when f is 1
+    val h = headers.head
+    val issuer = Blake2b.hash224.hash(h.issuerVkey)
+    val pools = PoolDistribution(
+      Map(issuer -> BigInt(0)),
+      Map(issuer -> Blake2b.hash256.hash(h.vrfVkey))
+    )
+    assertEquals(pools.total, BigInt(1))
+    val unstaked = view.copy(d = Rational.zero, pools = pools)
+    val always = Leader.Fraction.checked(1, 1).fold(e => fail(e.message), identity)
+    assert(
+      TPraos.update(initialTPraos, h, unstaked, config.copy(activeSlotsCoeff = always)).isRight
+    )
+    assertEquals(
+      TPraos.update(initialTPraos, h, unstaked, config).left.toOption,
+      Some(TPraosError.LeaderValueTooBig(h.slot))
+    )
+  }
+
   test("wrong protocol state and header family fail to compile on TPraos.update") {
     val wrongStateCompile = compileErrors(
       """

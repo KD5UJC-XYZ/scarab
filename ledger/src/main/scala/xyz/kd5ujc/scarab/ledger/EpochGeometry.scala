@@ -72,6 +72,11 @@ final case class EpochGeometry(
     if slot < byron.slots then slot / byron.epochSlots
     else byron.epochs + (slot - byron.slots) / epochSize
 
+  /** The first slot of `epoch`, exactly. The reference's is a `Word64`, which wraps past 2^64, so a
+    * slot of no return taken from it does too (`Slot.hs:106-114`, cardano-ledger f649f975); Scarab
+    * does not reproduce that wrap (#1233): an approved deviation, recorded in
+    * https://github.com/KD5UJC-XYZ/scarab/issues/1233#issuecomment-8073253124.
+    */
   def firstSlot(epoch: BigInt): BigInt =
     if epoch < byron.epochs then epoch * byron.epochSlots
     else byron.slots + (epoch - byron.epochs) * epochSize
