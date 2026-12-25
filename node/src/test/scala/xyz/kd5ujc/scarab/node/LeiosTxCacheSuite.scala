@@ -7,7 +7,14 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, TxState, VersionWord16, WhetherContinue}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  EbClosureVerdict,
+  OnTxValidated,
+  TxState,
+  ValidationInfo,
+  VersionWord16,
+  WhetherContinue
+}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash
 import xyz.kd5ujc.scarab.ledger.{
   EbAnnouncement as ReferencesAnnouncement,
@@ -21,7 +28,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraLedgerPredFailure,
   DijkstraUtxowPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Tx, TxLevel, Version}
+import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Mismatch, Tx, TxLevel, Version}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, SlotNo}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraState, Rejection}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
@@ -78,8 +86,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("the cache's key is the major version: a tag under another of the same protVer is a miss") {
     val v10 = VersionWord16.toVersionWord16(Version.lit(10))
     val v12 = VersionWord16.toVersionWord16(Version.lit(12))
-    // `== SJust (TxValidated protocolVersion)`, `Leios/Voting.hs:472-474` at ouroboros-consensus
-    // a65b396b, where 2416493b compared the protVer
+    // `== SJust (TxValidated protocolVersion)`, `Leios/Voting.hs:513-515` at ouroboros-consensus
+    // ee9649b0, where 2416493b compared the protVer
     assertEquals(
       LeiosClosureCheck.Step.of(Some(TxState.Validated(v12)), v12),
       LeiosClosureCheck.Step.Reapply
@@ -137,14 +145,14 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     closure.zipWithIndex.map { case ((h, _), off) => off -> h }
 
   /** The check of `closure` with `cache`; with `witnesses`, its witness signatures verified in
-    * parallel first and handed to the rules by that cache, as the node runs it; asking
-    * `whetherContinue` before each transaction.
+    * parallel first and handed to the rules by that cache, as the node runs it; telling
+    * `onTxValidated` of each transaction that validated.
     */
   private def check(
       closure: Vector[(LeiosTxHash, Bytes)],
       cache: LeiosTxCache[IO],
       witnesses: Option[VerificationCache] = None,
-      whetherContinue: IO[WhetherContinue] = IO.pure(WhetherContinue.ContinueValidating)
+      onTxValidated: OnTxValidated[IO] = _ => IO.pure(WhetherContinue.ContinueValidating)
   ): IO[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     val refs = EbReferencesOf(closure)
     val (point, announcingState) = announced(state, refs)
@@ -157,7 +165,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       point,
       announcingState,
       witnesses.fold(r.env)(w => r.env.copy(verdicts = w)),
-      whetherContinue
+      onTxValidated
     )
 
   private def validated(cache: LeiosTxCache[IO], closure: Vector[(LeiosTxHash, Bytes)]) =
@@ -226,39 +234,86 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "a check asks before each transaction, and told to stop records what it validated, as rc-2026w49's"
+    "a check tells of each transaction once it validated, and told to stop records that one too"
   ) {
-    // ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
-    // Shelley/Leios.hs:226-258`: `whetherContinue` before each transaction, `finish` on any end
-    def counting(stopAt: Int): IO[(Ref[IO, Int], IO[WhetherContinue])] =
+    // `next` (ouroboros-consensus ee9649b0 `ouroboros-consensus-cardano/src/shelley/Ouroboros/
+    // Consensus/Shelley/Leios.hs:290-294`): `onTxValidated` after each transaction, with how it
+    // validated, the summary of a stop holding it; `recordTxCache` on any end (`Leios/Voting.hs:
+    // 455-457`)
+    def telling(stopAt: Int): IO[(Ref[IO, Vector[ValidationInfo]], OnTxValidated[IO])] =
       Ref
-        .of[IO, Int](0)
-        .map(asked =>
-          asked -> asked
-            .getAndUpdate(_ + 1)
-            .map(n =>
-              if n < stopAt then WhetherContinue.ContinueValidating
-              else WhetherContinue.StopValidating
-            )
+        .of[IO, Vector[ValidationInfo]](Vector.empty)
+        .map(told =>
+          told -> (info =>
+            told
+              .updateAndGet(_ :+ info)
+              .map(so =>
+                if so.size < stopAt then WhetherContinue.ContinueValidating
+                else WhetherContinue.StopValidating
+              )
+          )
         )
+    val hashes = r.stored.map(_._1)
     for
-      (all, goOn) <- counting(Int.MaxValue)
+      (all, goOn) <- telling(Int.MaxValue)
       whole <- cacheOf(r.stored, Vector.empty, protVer).flatMap(check(r.stored, _, None, goOn))
-      wholeAsked <- all.get
-      (asked, stop) <- counting(10)
-      // the first three held already: reapplied, then seven validated in full before the stop
-      cache <- cacheOf(r.stored, r.stored.take(3).map(_._1), protVer)
+      wholeTold <- all.get
+      (told, stop) <- telling(10)
+      // the first three held already: reapplied, then seven validated in full to the stop
+      cache <- cacheOf(r.stored, hashes.take(3), protVer)
       stopped <- check(r.stored, cache, None, stop)
-      stoppedAsked <- asked.get
+      stoppedTold <- told.get
       held <- validated(cache, r.stored)
       again <- check(r.stored, cache)
+      // told to stop after the last of a valid closure: no verdict, and all of it recorded
+      (_, atLast) <- telling(323)
+      last <- cacheOf(r.stored, Vector.empty, protVer)
+      lastStopped <- check(r.stored, last, None, atLast)
+      lastHeld <- validated(last, r.stored)
     yield
-      assertEquals((whole, wholeAsked), (EbClosureVerdict.Valid(0, 323), 323))
-      assertEquals((stopped, stoppedAsked), (EbClosureVerdict.Stopped, 11))
+      assertEquals(whole, EbClosureVerdict.Valid(0, 323))
+      assertEquals(wholeTold, hashes.map(ValidationInfo.Applied(_)))
+      assertEquals(stopped, EbClosureVerdict.Stopped)
+      assertEquals(
+        stoppedTold,
+        hashes.take(3).map(ValidationInfo.Reapplied(_)) ++
+          hashes.slice(3, 10).map(ValidationInfo.Applied(_))
+      )
       assertEquals(held.take(10), Vector.fill(10)(Some(TxState.Validated(protVer))))
       assertEquals(held.drop(10), Vector.fill(313)(None))
       // validating it again reapplies what the stopped check validated
       assertEquals(again, EbClosureVerdict.Valid(10, 313))
+      assertEquals(lastStopped, EbClosureVerdict.Stopped)
+      assertEquals(lastHeld, Vector.fill(323)(Some(TxState.Validated(protVer))))
+  }
+
+  test("a closure declared past the bytes' limit is refused where its bytes pass it, not before") {
+    // no `EbReBuilderInitError` of the declared sizes (`ReBuilder.hs:129-136`, cardano-ledger
+    // 8261c3ff): `validateBlockLimits` refuses the fourth transaction, and the three before it stay
+    // validated
+    val refs = EbReferencesOf(r.stored)
+    val (point, announcingState) = announced(state, refs)
+    val eb = DijkstraClosure
+      .resolveEndorserBlock(point.hash, Some(refs), Some(r.stored))
+      .fold(e => fail(e.toString), identity)
+    val sizes = eb.references.txRefs.toVector.map(_._2.value.toLong)
+    val limits = LeiosClosureCheck.EbLimits.of(announcingState.parameters)
+    val checked = LeiosClosureCheck.goValidate(
+      eb.transactions.map(tx => (DijkstraTx.hashAnnotated(tx), tx, LeiosClosureCheck.Step.Apply)),
+      announcingState,
+      r.env,
+      Some(
+        LeiosClosureCheck
+          .Rebuild(eb.references.txRefs.toVector, limits.copy(txs = sizes.take(3).sum))
+      )
+    )
+    assertEquals(
+      checked.verdict,
+      EbClosureVerdict.Invalid(
+        EbRefusal.TxsSizeTooBig(Mismatch(sizes.take(4).sum, sizes.take(3).sum))
+      )
+    )
+    assertEquals(checked.validated, offsets(r.stored).take(3))
   }
 
   test(
@@ -350,7 +405,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               point,
               announcingState,
               r.env.copy(verdicts = witnesses),
-              IO.pure(WhetherContinue.ContinueValidating)
+              _ => IO.pure(WhetherContinue.ContinueValidating)
             )
             .start
           _ <- IO.race(reading.get, running.joinWithNever).flatMap {
@@ -411,7 +466,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 point,
                 announcingState,
                 r.env.copy(verdicts = witnesses),
-                IO.pure(WhetherContinue.ContinueValidating)
+                _ => IO.pure(WhetherContinue.ContinueValidating)
               )
               .attempt
           )

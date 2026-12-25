@@ -119,7 +119,7 @@ Against section 74 the small-closure gap is wider: a median paired difference of
 
 ### Inside Scarab's timer
 
-The measured pool also emitted a debug trace before each transaction it applied (`leiosEbTxApplying`). That trace splits Scarab's native duration into the work before the first transaction, the transactions in order, and the work after the last one. The reference emits no comparable trace at its default severity, so only its total is shown.
+The measured pool also emitted a debug trace before each transaction it applied (`leiosEbTxApplying`, which rc-2026w51's `leiosEbTxValidated`, written after each, has replaced). That trace splits Scarab's native duration into the work before the first transaction, the transactions in order, and the work after the last one. The reference emits no comparable trace at its default severity, so only its total is shown.
 
 ![Left: median milliseconds before the first transaction and in the transaction loop for Scarab, and the reference pool's total, for both closure sizes. Right: milliseconds per transaction per EB, on a logarithmic scale against closure size.](../assets/musashi-eb-validation-w49-scarab-timer.png)
 

@@ -21,7 +21,9 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosNotVotedReason,
   LeiosPeriods,
   LeiosVotingDefect,
+  OnTxValidated,
   TipCommittee,
+  ValidationInfo,
   ValidationOutcome,
   VoteWindow,
   VoterElection,
@@ -30,7 +32,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** The voting thread (`runLeiosVoting`, ouroboros-consensus a65b396b
@@ -61,6 +63,9 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val later = EbPoint(Word64.fromUnsigned(slot + 1), EbHash.fromBytes(rbHash(34).bytes))
   private val laterAnnouncing: RbHash = rbHash(35)
 
+  /** The `n` th transaction from the last of a closure under check. */
+  private def txOf(n: Int): LeiosTxHash = LeiosTxHash.fromBytes(rbHash(40 + n).bytes)
+
   private def picos(at: FiniteDuration): BigInt = BigInt(at.toNanos) * 1000
   private def onsetOf(s: Word64): FiniteDuration = s.toBigInt.toLong.seconds
   private val opens = 103.seconds
@@ -88,7 +93,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   /** What a run is driven by and leaves to look at: its traces, the closures it validated, the vote
     * state, the acquired closures, the tip's announcement, the accepted announcements, the verdict
-    * a check reaches and how many transactions it asks about first.
+    * a check reaches and how many transactions it validates first.
     */
   private final case class Run(
       traces: Ref[IO, Vector[Event]],
@@ -146,19 +151,19 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       def validate(
           p: EbPoint,
           rb: RbHash,
-          whetherContinue: IO[WhetherContinue]
+          onTxValidated: OnTxValidated[IO]
       ): IO[ValidationOutcome[String]] =
         run.tip.get.flatMap {
           case Some(tip) if tip == (p -> rb) =>
-            // the check asks before each transaction, and each is applied once the test says so
+            // each transaction validates once the test says so, and the check tells of it then
             run.validated.update(_ + 1) *> run.txs.get.flatMap(n =>
               cats.Monad[IO].tailRecM(n) { left =>
                 if left == 0 then run.verdict.get.map(Right(_))
                 else
-                  whetherContinue.flatMap {
+                  run.applied.take *> onTxValidated(ValidationInfo.Applied(txOf(left))).map {
                     case WhetherContinue.StopValidating =>
-                      IO.pure(Right(ValidationOutcome.NoLongerCurrent))
-                    case WhetherContinue.ContinueValidating => run.applied.take.as(Left(left - 1))
+                      Right(ValidationOutcome.NoLongerCurrent)
+                    case WhetherContinue.ContinueValidating => Left(left - 1)
                   }
               }
             )
@@ -393,7 +398,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       control <- TestControl.execute(thread(run, ours))
       _ <- control.tick *> advance(control, 100500.millis)
       _ <- usual(run) *> control.tick
-      // the tip moves off during the first transaction: the next ask stops the check
+      // the tip moves off during the first transaction: once it validated the check stops
       _ <- advance(control, 500.millis) *> run.tip.set(None) *> control.tick
       _ <- run.applied.offer(()) *> control.tick
       stopped <- run.voted
@@ -414,12 +419,40 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       _ <- advance(control2, 10.seconds)
       gone <- moved.notVoted
       goneVoted <- moved.voted
+      goneTold <- moved.traces.get.map(_.collect { case LeiosKernelEvent.EbTxValidated(p, info) =>
+        p -> info
+      })
     yield
       assertEquals(stopped, Vector.empty)
       assertEquals(checks, 2, seen.mkString("\n"))
       assertEquals(voted.size, 2)
       assertEquals(gone, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
       assertEquals(goneVoted, Vector.empty)
+      // the one transaction that validated is traced, though the round was over by then
+      // (`onTxValidated`, ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Leios/Voting.hs:
+      // 484-487`)
+      assertEquals(goneTold, Vector(point -> ValidationInfo.Applied(txOf(3))))
+  }
+
+  test("the tip moving off during the last transaction: no `EbValidated`, though all validated") {
+    for
+      run <- created
+      _ <- run.txs.set(1)
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      _ <- run.tip.set(None) *> control.tick
+      _ <- run.applied.offer(()) *> control.tick
+      _ <- advance(control, 10.seconds)
+      seen <- run.traces.get
+      gone <- run.notVoted
+    yield
+      assertEquals(
+        seen.collect { case LeiosKernelEvent.EbTxValidated(p, i) => p -> i },
+        Vector(point -> ValidationInfo.Applied(txOf(1)))
+      )
+      assertEquals(seen.collect { case e: LeiosKernelEvent.EbValidated[?] => e }, Vector.empty)
+      assertEquals(gone, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
   }
 
   test(
@@ -720,7 +753,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               IO(assertEquals(p, point)) *>
                 IO(assertEquals(refs -> closure, endorsement -> txs)) *>
                 step(Did.Checked, checkCost, verdict)
-          )(point, announcing, IO.pure(WhetherContinue.ContinueValidating))(using
+          )(point, announcing, _ => IO.pure(WhetherContinue.ContinueValidating))(using
             cats.Monad[IO],
             clock
           )

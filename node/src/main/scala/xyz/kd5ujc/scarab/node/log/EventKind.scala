@@ -455,13 +455,13 @@ enum EventKind(val area: Area, val severity: Severity):
   case ReplayFinished extends EventKind(Area.Storage, Severity.Info)
   case ShutdownSnapshot extends EventKind(Area.Storage, Severity.Info)
 
-  // Leios voting, `TraceLeiosVoting` 's cases with their severities (ouroboros-consensus a65b396b
-  // `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:79-87`), and the lines Scarab keeps beside
+  // Leios voting, `TraceLeiosVoting` 's cases with their severities (ouroboros-consensus ee9649b0
+  // `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:94-99`), and the lines Scarab keeps beside
   // them
   case LeiosKernelMsg extends EventKind(Area.Chain, Severity.Info)
   case LeiosVoteScheduled extends EventKind(Area.Chain, Severity.Info)
   case LeiosEbValidating extends EventKind(Area.Chain, Severity.Info)
-  case LeiosEbTxApplying extends EventKind(Area.Chain, Severity.Debug)
+  case LeiosEbTxValidated extends EventKind(Area.Chain, Severity.Debug)
   case LeiosEbValidated extends EventKind(Area.Chain, Severity.Info)
   case LeiosTxsPrevalidated extends EventKind(Area.Chain, Severity.Info)
   case LeiosPrevalidationSkipped extends EventKind(Area.Chain, Severity.Info)

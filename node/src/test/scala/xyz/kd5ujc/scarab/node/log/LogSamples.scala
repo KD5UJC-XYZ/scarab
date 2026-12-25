@@ -916,6 +916,7 @@ object LogSamples:
     import xyz.kd5ujc.scarab.consensus.leios.{
       AddVoteResult,
       LeiosNotVotedReason,
+      ValidationInfo,
       VoteInvalid,
       VoteTally
     }
@@ -937,7 +938,8 @@ object LogSamples:
       LeiosKernelEvent.VotingDisabled,
       LeiosKernelEvent.VoteScheduled(point, 3.seconds, 7.seconds),
       LeiosKernelEvent.EbValidating(point),
-      LeiosKernelEvent.EbTxApplying(point),
+      LeiosKernelEvent.EbTxValidated(point, ValidationInfo.Applied(LeiosTxHash.fromBytes(hash))),
+      LeiosKernelEvent.EbTxValidated(point, ValidationInfo.Reapplied(LeiosTxHash.fromBytes(hash))),
       LeiosKernelEvent.EbValidated(point, 300, 23, 1500.millis),
       LeiosKernelEvent.TxsPrevalidated(point, 323, 296, 290, 700.millis),
       LeiosKernelEvent.PrevalidationSkipped(point, LeiosPrevalidation.Skip.NoDijkstraTip),
