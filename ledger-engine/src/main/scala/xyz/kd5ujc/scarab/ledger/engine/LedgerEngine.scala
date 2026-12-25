@@ -52,12 +52,20 @@ object LedgerEngine:
       )
     )
 
-  /** `body`, with an exhausted stack as `exhausted` and an exception as [[NoVerdict.Thrown]]. */
+  /** `body`, with an exhausted stack as `exhausted` and an exception as [[NoVerdict.Thrown]]. So is
+    * a library that does not load (`LinkageError`), as the native one of the curves, which is first
+    * used in a judgment and which `NonFatal` does not take.
+    */
   private def caught[A](exhausted: StackOverflowError => NoVerdict)(
       body: => A
   ): Either[NoVerdict, A] =
     Either
-      .catchOnly[StackOverflowError](Either.catchNonFatal(body).leftMap(NoVerdict.Thrown(_)))
+      .catchOnly[StackOverflowError](
+        Either
+          .catchOnly[LinkageError](Either.catchNonFatal(body).leftMap(NoVerdict.Thrown(_)))
+          .leftMap(NoVerdict.Thrown(_))
+          .flatten
+      )
       .leftMap(exhausted)
       .flatten
 

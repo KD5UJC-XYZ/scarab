@@ -27,6 +27,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyBasedEra,
   SlotNo
 }
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.plutus.{
   ExUnits,
   PlutusBackend,
@@ -46,7 +47,14 @@ object EngineKit:
   /** One era from slot 0 without an end. */
   val history: Horizon = ConwayTestKit.epochInfo(TestLedger.globals)
 
-  val context: LedgerContext = LedgerContext(TestLedger.globals, history, PlutusBackend.default)
+  val context: LedgerContext = LedgerContext.of(TestLedger.globals, history)
+
+  /** [[context]] under the Leios build, whose layout the history has. */
+  val leios: LedgerContext = LedgerContext.of(
+    TestLedger.globals
+      .copy(ledger = TestLedger.globals.ledger.copy(referenceBuild = ReferenceBuild.Leios)),
+    history.copy(layout = StateLayout.Leios)
+  )
 
   /** A backend whose evaluator is `evaluator` and which takes any bytes for a script. */
   def backend(evaluator: ScriptEvaluator[cats.Id]): PlutusBackend =
@@ -73,7 +81,11 @@ object EngineKit:
   /** A Conway transaction that spends an output a Plutus V2 script locks, refers to another and
     * offers a third as collateral, with a return: every input is used once.
     */
-  final class ScriptCase(lockedDatum: Bytes = Bytes(Vector(0x01)), ttl: Option[BigInt] = None):
+  final class ScriptCase(
+      lockedDatum: Bytes = Bytes(Vector(0x01)),
+      ttl: Option[BigInt] = None,
+      referenceScript: Option[Script] = None
+  ):
     val alice: Key = key(1)
     private val pp = TestLedger.params(9)
     private val plutus = Script.plutus(ScriptKind.PlutusV2, Bytes(Vector.fill(10)(7)))
@@ -86,7 +98,7 @@ object EngineKit:
     private val outputs = Map(
       lockedIn -> TxOut(lockedBy, Value.coin(50 * ada)).copy(datum = Datum.Inline(lockedDatum)),
       collateralIn -> TestLedger.out(alice.address(), 100 * ada),
-      referenceIn -> TestLedger.out(alice.address(), 20 * ada)
+      referenceIn -> TestLedger.out(alice.address(), 20 * ada).copy(scriptRef = referenceScript)
     )
     val before: NewEpochState[Conway] = state[Conway](
       9,

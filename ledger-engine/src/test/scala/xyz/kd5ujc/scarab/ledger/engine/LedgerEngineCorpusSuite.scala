@@ -355,6 +355,6 @@ object LedgerEngineCorpusSuite:
         EngineEra.InConway,
         Successor.marked(empty.copy(es = empty.es.copy(chainAccount = c.account, ls = c.ledger))),
         EngineKit.slotNo(c.slot),
-        LedgerContext(c.judging.globals, c.judging.epochInfo, backend)
+        LedgerContext.of(c.judging.globals, c.judging.epochInfo).copy(backend = backend)
       )
     )

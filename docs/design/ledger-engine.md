@@ -62,7 +62,9 @@ Scarab computes exactly, so PPUP's `PPUpdateWrongEpoch` could be a refusal the r
 
 **What `at` cannot check** is that the outputs are the whole set, or that no account was left out: an omitted account
 looks like an unregistered one. Nor can it tell a history cut short from the reference's own forecast horizon at the
-session's point, and a script transaction with a later bound is refused at either. Both are the caller's obligations,
+session's point, and a script transaction with a later bound is refused at either, except in Alonzo, which extends the
+history linearly from the slot (`unsafeLinearExtendEpochInfo`, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo.hs:87` at
+f649f975). Both are the caller's obligations,
 stated on the constructor: a whole state, and the reference's forecast at that point. The type is
 `NewEpochState` and not `LedgerState` because the first is what a snapshot gives.
 
@@ -70,7 +72,9 @@ stated on the constructor: a whole state, and the reference's forecast at that p
 Shelley registration stores in its pointer; a submission has none, and uses the reference's (no epoch, index 0). For
 Conway, `submit` is MEMPOOL and `inBlock` is LEDGER. From Shelley to Babbage both run LEDGER, on those different
 environments. `submit` is the ledger's judgment only: the node also measures a transaction first, and for a peer's
-transaction may correct the validity flag.
+transaction may correct the validity flag. So a Conway transaction flagged `isValid = false` whose reference scripts are
+over the limit is accepted here and refused by the node: LEDGER checks that limit only when the flag is true
+(`Conway/Rules/Ledger.hs:361-365` at f649f975).
 
 **`Refused` means the reference refuses.** The rules' failure channel does not promise that by itself, so outcomes are
 mapped by typed cause, in one total match: a missing era history or clock sample that Alonzo's UTXOS records inside
@@ -147,7 +151,8 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
   - a history that places the slot in another epoch than the geometry does, an epoch of no slots, and a history or state
     of another reference build's layout;
   - a history that starts the next epoch at another slot than the geometry does, by the parameters of the slot's era;
-  - a history with a bound whose slot or epoch does not fit in 64 bits. The reference's wraps (`mkUpperBound`,
+  - a state whose set of outputs counts more than it holds in memory, the rest being in a backing store;
+  - a history with a bound whose slot or epoch is negative or does not fit in 64 bits. The reference's wraps (`mkUpperBound`,
     ouroboros-consensus 82ecba32 `HardFork/History/Summary.hs:125-150`) and `Horizon` computes it exactly, so the two
     would end the forecast at different slots. A bound's time is a `NominalDiffTime`, which has no such limit;
   - before Conway, a state whose next epoch's first slot does not fit in 64 bits. The reference's wraps
@@ -156,6 +161,10 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
     neither this nor the bound on twice the stability window applies to it;
   - a state in the Leios layout whose recorded last tick is another slot. The release layouts record none, so there the
     tick stays the caller's obligation.
+- **The context derives the Plutus evaluator and decoder from the reference build** (`LedgerContext.of`), and no caller
+  gives them. The builds link different plutus releases, and at protocol version 10 the one of 11.1 decodes a script that
+  the one of Leios refuses.
+- A library that does not load during a judgment is `Thrown`, as an exception is.
 - `Malformed` holds a `MalformedTx`: `Undecodable` with the reader's problem, or `Inadmissible` with the id and the
   defect a rule found in the transaction's own bytes. A Dijkstra form no reader has yet is `Unreadable`.
 - **Two Amaru cases differ from `LedgerRulesRun` in the failure they name.** One's input is not in the

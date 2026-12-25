@@ -3,14 +3,31 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import cats.data.{NonEmptyList, NonEmptyVector}
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Horizon, TestLedger, TranslationError, TxIn, TxOut}
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  Datum,
+  Horizon,
+  Redeemer,
+  Script,
+  ScriptKind,
+  TestLedger,
+  TranslationError,
+  TxEnvelope,
+  TxIn,
+  TxOut,
+  Value
+}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoContextError,
   BabbageContextError,
   CollectError,
+  EraTx,
   IsPhase2Valid,
-  PreConwayPool
+  PreConwayPool,
+  ScriptIntegrity,
+  TxLevel
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.{Cb, Fails}
@@ -21,8 +38,20 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayRuleDefect,
   ConwayUtxosPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.state.{Conway, NewEpochState, Shelley, TxIx}
-import xyz.kd5ujc.scarab.plutus.{BackendFailure, EvalFailure, EvalResult, ExUnits, ScriptEvaluator}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Conway, NewEpochState, Shelley, TxIx}
+import xyz.kd5ujc.scarab.plutus.{
+  BackendFailure,
+  EvalFailure,
+  EvalResult,
+  ExUnits,
+  PlutusLanguage,
+  ScriptEvaluator
+}
+import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.uplc.Program
+import xyz.kd5ujc.scarab.uplc.ProgramVersion
+import xyz.kd5ujc.scarab.uplc.cek.Terms
+import xyz.kd5ujc.scarab.uplc.flat.FlatWriter
 
 /** What a verdict leaves in the session after it, and what this build could not decide, which is
   * never a refusal.
@@ -115,6 +144,54 @@ class LedgerEngineSuite extends FunSuite:
     assertEquals(pointers(LedgerEngine.submit(before, raw)), Vector(Slot -> BigInt(0)))
   }
 
+  /** An Alonzo state, and a transaction that spends an output of it that a Plutus V1 script locks,
+    * valid before `ttl`.
+    */
+  private def alonzoScript(ttl: BigInt): (NewEpochState[Alonzo], Bytes) =
+    val alice = TestLedger.key(1)
+    val pp = TestLedger.params(5)
+    val plutus = Script.plutus(ScriptKind.PlutusV1, Bytes(Vector.fill(10)(7)))
+    val datum = Bytes(Vector(0x01))
+    val locked = TxOut(
+      ok(Address.decode(Bytes(0x70.toByte +: plutus.hash.value))),
+      Value.coin(50 * ada)
+    ).copy(datum = Datum.Hash(Blake2b.hash256.hash(datum)))
+    val fee = BigInt(1000) + (pp.priceMem * Rational(1000) +
+      pp.priceSteps * Rational(1000000)).ceil
+    val witnesses = TestLedger.Witnesses(
+      scripts = Vector(plutus),
+      datums = Vector(datum),
+      redeemers = Vector(Redeemer(0, 0, Bytes(Vector(0x01)), ExUnits(1000, 1000000)))
+    )
+    def parts(hash: Option[Bytes]) = PreConwayPool.partsOf[Alonzo](
+      TestLedger.tx(
+        TestLedger.body(
+          "alonzo",
+          Vector(TestLedger.txIn(1)),
+          Vector(TestLedger.out(alice.address(), 50 * ada - fee)),
+          fee,
+          ttl = Some(ttl),
+          collateral = Vector(TestLedger.txIn(2)),
+          scriptDataHash = hash
+        ),
+        Vector.empty,
+        witnesses
+      ),
+      Vector(alice)
+    )
+    val hash = ScriptIntegrity
+      .mkScriptIntegrity[Alonzo, TxLevel.Top](
+        ok(PreConwayPool.alonzo.params(pp)),
+        ok(PreConwayPool.alonzo.decode(parts(None))),
+        Set(PlutusLanguage.V1)
+      )(using EraTx.alonzo, summon, summon, EraTx.alonzo.bodyOf.top)
+      .map(ScriptIntegrity.hashScriptIntegrity(_))
+    val funds = Map(
+      TestLedger.txIn(1) -> locked,
+      TestLedger.txIn(2) -> TestLedger.out(alice.address(), 100 * ada)
+    )
+    state[Alonzo](5, funds) -> TxEnvelope.envelope(parts(hash))
+
   for (name, judge) <- entries do
     test(s"$name: a transaction whose script fails as it says pays its collateral, and no more") {
       val c = ScriptCase()
@@ -188,17 +265,101 @@ class LedgerEngineSuite extends FunSuite:
       def deep(n: Int): Int = if n < 0 then 0 else 1 + deep(n + 1 - (n & 1))
       val exhausting: ScriptEvaluator[cats.Id] =
         _ => EvalResult.Success(ExUnits(deep(1).toLong, 1), Vector.empty)
-      val broken = new IllegalStateException("the evaluator's")
-      val throwing: ScriptEvaluator[cats.Id] = _ => throw broken
+      def throwing(e: Throwable): ScriptEvaluator[cats.Id] = _ => throw e
       def verdict(evaluator: ScriptEvaluator[cats.Id]) =
         val s = session(EngineEra.InConway, c.before, context.copy(backend = backend(evaluator)))
         judge(s, c.transaction(isValid = true)._1)
       verdict(exhausting) match
         case Left(NoVerdict.Thrown(_: StackOverflowError)) => ()
         case other                                         => fail(s"$other")
-      verdict(throwing) match
-        case Left(NoVerdict.Thrown(e)) => assert(e eq broken)
-        case other                     => fail(s"$other")
+      // the second as a native library that is not there gives it
+      Vector(new IllegalStateException("the evaluator's"), new UnsatisfiedLinkError("blst"))
+        .foreach(broken =>
+          verdict(throwing(broken)) match
+            case Left(NoVerdict.Thrown(e)) => assert(e eq broken)
+            case other                     => fail(s"$other")
+        )
+    }
+
+    test(s"$name: a script is judged by the plutus release of the build the rules follow") {
+      val alice = TestLedger.key(1)
+      // a constr of 1,025 fields, which the release Leios links refuses at every protocol version
+      // and the one 11.1 links does not at 10 (`PlutusReleaseSuite`)
+      val wide = FlatWriter.script(
+        Program(
+          ProgramVersion.V1_1_0,
+          Terms.lam(Terms.lam(Terms.lam(Terms.constr(0, Vector.fill(1025)(Terms.unit)*))))
+        )
+      )
+      val auxiliary = Cb.tag(259, Cb.map(Cb.uint(2) -> Cb.arr(Cb.bytes(wide))))
+      val body = TestLedger
+        .body(
+          "wide",
+          Vector(TestLedger.txIn(1)),
+          Vector(TestLedger.out(alice.address(), 90 * ada)),
+          10 * ada
+        )
+        .copy(auxDataHash = Some(Blake2b.hash256.hash(auxiliary)))
+      val raw = TxEnvelope.envelope(
+        ConwayTestKit
+          .encode(
+            TestLedger.tx(body, Vector.empty).copy(auxiliary = Some(auxiliary)),
+            Vector(alice)
+          )
+          .parts
+      )
+      val before = state[Conway](
+        10,
+        Map(TestLedger.txIn(1) -> TestLedger.out(alice.address(), 100 * ada))
+      )
+      val _ = conway(judge(session(EngineEra.InConway, before), raw))
+      val ticked = before.copy(layout = NewEpochState.Layout.Leios(slotNo(Slot)))
+      judge(session(EngineEra.InConway, ticked, leios), raw) match
+        case Right(TxVerdict.Refused(Failures.InConway(failures))) =>
+          assertEquals(
+            failures.toChain.toVector,
+            Vector(
+              ConwayLedgerPredFailure
+                .ConwayUtxowFailure[Conway](ConwayUtxowPredFailure.InvalidMetadata[Conway]())
+            )
+          )
+        case other => fail(s"$other")
+    }
+
+    test(s"$name: the limit on reference scripts is LEDGER's: a failing script's is not checked") {
+      // the node measures them before it asks the ledger, so there the second is refused too
+      val large = Script.plutus(ScriptKind.PlutusV2, Bytes(Vector.fill(200 * 1024 + 1)(7.toByte)))
+      val c = ScriptCase(referenceScript = Some(large))
+      def verdict(isValid: Boolean) =
+        val scripted = context.copy(backend = backend(TestLedger.scripted(succeeds = isValid)))
+        judge(session(EngineEra.InConway, c.before, scripted), c.transaction(isValid)._1)
+      verdict(isValid = true) match
+        case Right(TxVerdict.Refused(Failures.InConway(failures))) =>
+          assert(
+            failures.exists {
+              case ConwayLedgerPredFailure.ConwayTxRefScriptsSizeTooBig(_) => true
+              case _                                                       => false
+            },
+            s"$failures"
+          )
+        case other => fail(s"$other")
+      val _ = conway(verdict(isValid = false))
+    }
+
+    test(s"$name: in Alonzo a script's bound past the end of the history is not refused") {
+      val era = history.eras.head
+      val short = context.copy(
+        backend = backend(TestLedger.scripted(succeeds = true)),
+        history = Horizon(
+          history.layout,
+          NonEmptyVector.one(era.copy(end = Some(era.params.boundAt(era.start, 11))))
+        )
+      )
+      val (before, raw) = alonzoScript(ttl = 1500)
+      judge(session(EngineEra.InAlonzo, before, short), raw) match
+        case Right(TxVerdict.Accepted(next, IsPhase2Valid.Phase2Valid)) =>
+          assertEquals(next.era, Era.Alonzo)
+        case other => fail(s"$other")
     }
 
     test(s"$name: the end of the history is the caller's: a script's bound past it is refused") {

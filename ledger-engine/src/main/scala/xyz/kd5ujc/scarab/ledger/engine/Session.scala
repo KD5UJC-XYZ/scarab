@@ -3,7 +3,14 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.WordedError
-import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Horizon, ProtocolParams, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{
+  EpochGeometry,
+  Horizon,
+  PlutusReleases,
+  ProtocolParams,
+  Utxo,
+  Verdicts
+}
 import xyz.kd5ujc.scarab.ledger.era.{PParams, PParamsError, ShelleyGovStateRecord, SubmittedEra}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
@@ -36,7 +43,7 @@ object EngineEra:
   val InBabbage: EngineEra[Babbage] = SubmittedEra.Earlier(LedgerMempoolEra.SBabbage)
   val InConway: EngineEra[Conway] = SubmittedEra.InConway
 
-/** What the rules read besides the state and the slot.
+/** What the rules read besides the state and the slot, made by [[LedgerContext.of]].
   *
   * @param globals
   *   the reference's `Globals`: the network, the system start, the epoch geometry and the constants
@@ -46,16 +53,35 @@ object EngineEra:
   *   script transaction's validity interval names, and where they stop being known. A history cut
   *   short refuses transactions the reference accepts, and [[Session.at]] cannot tell
   * @param backend
-  *   the evaluator and the decoder of Plutus scripts
+  *   the evaluator and the decoder of Plutus scripts, of the plutus release that the build of
+  *   `globals` links: another release can decode and judge a script otherwise. So no caller gives
+  *   it
   * @param verdicts
   *   the signature verifiers
   */
-final case class LedgerContext(
+final case class LedgerContext private[engine] (
     globals: Globals,
     history: Horizon,
     backend: PlutusBackend,
-    verdicts: Verdicts = Verdicts.Direct
+    verdicts: Verdicts
 )
+
+object LedgerContext:
+  /** The context of the reference build in `globals`, with Scarab's own evaluator of the plutus
+    * release that build links ([[PlutusReleases.of]]). It holds a cache of decoded scripts: use one
+    * context for the sessions of a chain.
+    */
+  def of(
+      globals: Globals,
+      history: Horizon,
+      verdicts: Verdicts = Verdicts.Direct
+  ): LedgerContext =
+    LedgerContext(
+      globals,
+      history,
+      PlutusReleases.unsized(globals.ledger.referenceBuild),
+      verdicts
+    )
 
 /** Why a state, a slot and a context are not one point a transaction can be judged at. */
 enum SessionError extends WordedError:
@@ -72,10 +98,11 @@ enum SessionError extends WordedError:
     */
   case NextEpochDisagrees(state: EpochNo, inGeometry: BigInt, inHistory: BigInt)
 
-  /** The start or the end of an era of the history has a slot or an epoch past 64 bits. The
-    * reference's wraps (`mkUpperBound`, `HardFork/History/Summary.hs:125-150`, ouroboros-consensus
-    * 82ecba32) and [[Horizon]] computes it exactly, so the two would end the forecast at different
-    * slots. A bound's time has no such limit: it is a `NominalDiffTime`.
+  /** The start or the end of an era of the history has a slot or an epoch below 0 or past 64 bits,
+    * which the reference's `Word64` cannot hold. For one past 64 bits the reference's wraps
+    * (`mkUpperBound`, `HardFork/History/Summary.hs:125-150`, ouroboros-consensus 82ecba32) and
+    * [[Horizon]] computes it exactly, so the two would end the forecast at different slots. A
+    * bound's time has no such limit: it is a `NominalDiffTime`.
     */
   case HistoryBound(slot: BigInt, epoch: BigInt)
 
@@ -106,6 +133,11 @@ enum SessionError extends WordedError:
   /** The state and the era history are not both in the layout of the build the rules follow. */
   case OtherLayout(build: StateLayout, state: StateLayout, history: StateLayout)
 
+  /** The outputs in memory are `held` and the set counts `counted`: the rest is in a backing store,
+    * which a session does not read, so its transactions would be refused as spent.
+    */
+  case PartialOutputs(held: Long, counted: Long)
+
   /** The parameters in force do not read into the era's. */
   case Parameters(cause: PParamsError)
 
@@ -119,7 +151,7 @@ enum SessionError extends WordedError:
       s"the epoch after ${state.toBigInt} starts at slot $inGeometry and in the era history at slot " +
         s"$inHistory"
     case HistoryBound(slot, epoch) =>
-      s"the era history has a bound past 64 bits: slot $slot, epoch $epoch"
+      s"the era history has a bound outside 64 bits: slot $slot, epoch $epoch"
     case OutsideHistory(slot) => s"the era history does not cover slot ${slot.toBigInt}"
     case StabilityWindow(slots) =>
       s"twice the stability window of $slots slots does not fit in 64 bits"
@@ -130,6 +162,8 @@ enum SessionError extends WordedError:
     case EmptyEpochs => "an epoch has no slots"
     case OtherLayout(build, state, history) =>
       s"the rules follow $build, the state is $state's and the era history $history's"
+    case PartialOutputs(held, counted) =>
+      s"the state holds $held of its $counted unspent outputs"
     case Parameters(cause) => s"the parameters in force: $cause"
 
 /** What a session holds, in the types of its era. */
@@ -159,11 +193,13 @@ object Session:
     *
     * Refused are a slot in another epoch than the state's, an era history that does not cover the
     * slot or that disagrees with the geometry on the epoch or its end, and an epoch geometry or a
-    * history the reference computes otherwise than Scarab ([[SessionError]]). Three things cannot
-    * be told from the arguments and are the caller's to hold:
+    * history the reference computes otherwise than Scarab, and a state whose outputs are partly in
+    * a backing store ([[SessionError]]). Three things cannot be told from the arguments and are the
+    * caller's to hold:
     *
     *   - `state` is whole: every unspent output, account, pool and representative is in it. One
-    *     left out reads as one that does not exist, and its transactions are refused;
+    *     left out reads as one that does not exist, and its transactions are refused. Only outputs
+    *     that the set itself counts and does not hold are noticed;
     *   - `state` is already ticked to `slot` (the reference's `applyChainTick`), not only of its
     *     epoch. Only a state in the Leios layout records its last tick, which is checked;
     *   - `context.history` is the reference's own forecast at that point
@@ -184,6 +220,7 @@ object Session:
       _ <- ticked(state.layout, slot)
       _ <- context.history.eras.traverse_(bounded)
       _ <- covered(context.history, geometry, state.epoch, slot)
+      _ <- whole(state.es.ls.utxo.utxo.utxo)
       params <- paramsOf(era, state.es.ls).leftMap(SessionError.Parameters(_))
     yield Session(Point(era, state, slot, params, context))
 
@@ -232,9 +269,17 @@ object Session:
     val firstSlot = geometry.firstSlot(state.toBigInt + 1)
     forPpup(era, firstSlot, SessionError.NextEpoch(firstSlot))
 
+  /** Every output `outputs` counts is one it holds. */
+  private def whole(outputs: Utxo): Either[SessionError, Unit] =
+    val held = outputs.diff.valuesIterator.count(_.out.isDefined).toLong +
+      outputs.resident.keysIterator.count(!outputs.diff.contains(_))
+    Either.cond(held == outputs.count, (), SessionError.PartialOutputs(held, outputs.count))
+
+  private def outside64(n: BigInt): Boolean = n < 0 || n > Word64.max.toBigInt
+
   private def bounded(era: Horizon.Era): Either[SessionError, Unit] =
     (era.start +: era.end.toVector)
-      .find(edge => edge.slot > Word64.max.toBigInt || edge.epoch > Word64.max.toBigInt)
+      .find(edge => outside64(edge.slot) || outside64(edge.epoch))
       .map(edge => SessionError.HistoryBound(edge.slot, edge.epoch))
       .toLeft(())
 

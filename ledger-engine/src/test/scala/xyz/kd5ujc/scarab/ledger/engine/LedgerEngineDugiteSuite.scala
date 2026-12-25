@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   SlotNo,
   TxIx
 }
-import xyz.kd5ujc.scarab.plutus.PlutusBackend
 
 /** The reference's own Conway LEDGER transitions (`fixtures/dugite-conway`, dumped from
   * cardano-ledger a88b60bd at protocol version 11) through [[LedgerEngine.inBlock]], from the
@@ -113,10 +112,9 @@ object LedgerEngineDugiteSuite:
         EngineEra.InConway,
         state,
         ok(SlotNo.fromBigInt(v.env.slot)),
-        LedgerContext(
+        LedgerContext.of(
           DugiteVectors.globals,
-          ConwayTestKit.epochInfo(DugiteVectors.globals),
-          PlutusBackend.default
+          ConwayTestKit.epochInfo(DugiteVectors.globals)
         )
       )
     )

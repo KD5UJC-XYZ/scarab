@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 import cats.data.NonEmptyVector
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.{Horizon, TestGeometry, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{Horizon, TestGeometry, TestLedger, Utxo}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Babbage,
@@ -14,9 +14,10 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NewEpochState,
   Shelley,
   ShelleyBasedEra,
+  UtxoTables,
   Word64
 }
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** What [[Session.at]] refuses: a state, a slot and a context that are not one point. */
 class SessionSuite extends FunSuite:
@@ -171,6 +172,43 @@ class SessionSuite extends FunSuite:
     assertEquals(ending(n - 1, n - 1), Right(Era.Conway -> BigInt(1000)))
   }
 
+  test("a history with a bound below 0, which places the slot and the next epoch where they are") {
+    val before = oneEra(e => e.copy(start = e.start.copy(slot = -100, epoch = -1)))
+    assertEquals(at(1000, before), Left(SessionError.HistoryBound(-100, -1)))
+    val start = history.eras.head.start
+    def starting(slot: BigInt, epoch: BigInt) =
+      at(1000, oneEra(_.copy(start = start.copy(slot = slot, epoch = epoch))))
+    assertEquals(starting(-1, 0), Left(SessionError.HistoryBound(-1, 0)))
+    assertEquals(starting(0, -1), Left(SessionError.HistoryBound(0, -1)))
+  }
+
+  test("a state whose outputs are in a backing store, in part or all") {
+    val alice = TestLedger.key(1)
+    def funds(i: Int) = TestLedger.txIn(i) -> TestLedger.out(alice.address(), ada)
+    def holding(f: Utxo => Utxo) =
+      val s = state[Conway](9, Map(funds(1), funds(2)))
+      val held = s.es.ls.utxo
+      val outputs = UtxoTables(f(held.utxo.utxo))
+      Session
+        .at(
+          EngineEra.InConway,
+          s.copy(es = s.es.copy(ls = s.es.ls.copy(utxo = held.copy(utxo = outputs)))),
+          slotNo(1000),
+          context
+        )
+        .map(_.era)
+    assertEquals(holding(identity), Right(Era.Conway))
+    val stored = (u: Utxo) => u.settled(u.stamp, force = true)
+    assertEquals(holding(stored), Left(SessionError.PartialOutputs(0, 2)))
+    assertEquals(
+      holding(u => stored(u).withResident(Map(funds(1)))),
+      Left(SessionError.PartialOutputs(1, 2))
+    )
+    assertEquals(holding(u => stored(u).withResident(u.toMap)), Right(Era.Conway))
+    // an output both read and changed is one
+    assertEquals(holding(u => u.withResident(u.toMap)), Right(Era.Conway))
+  }
+
   test("a next epoch whose first slot is past 64 bits") {
     val half = BigInt(2).pow(63)
     val atShelley = atEpochsOf(EngineEra.InShelley, 2)
@@ -194,11 +232,6 @@ class SessionSuite extends FunSuite:
   }
 
   test("a state in the Leios layout that was last ticked to another slot") {
-    val leios = context.copy(
-      globals = context.globals
-        .copy(ledger = context.globals.ledger.copy(referenceBuild = ReferenceBuild.Leios)),
-      history = history.copy(layout = StateLayout.Leios)
-    )
     def tickedTo(slot: BigInt) = Session
       .at(
         EngineEra.InConway,
@@ -220,9 +253,9 @@ class SessionSuite extends FunSuite:
   }
 
   test("a history of another build's layout") {
-    val leios = context.copy(history = history.copy(layout = StateLayout.Leios))
+    val other = context.copy(history = history.copy(layout = StateLayout.Leios))
     assertEquals(
-      at(1000, leios),
+      at(1000, other),
       Left(SessionError.OtherLayout(StateLayout.Node11_1, StateLayout.Node11_1, StateLayout.Leios))
     )
   }
