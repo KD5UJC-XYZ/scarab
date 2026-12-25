@@ -108,6 +108,9 @@ object NativeJson:
     case ObjectAfter(fields: List[(JsonKey, JsonValue)])
     case Colon(fields: List[(JsonKey, JsonValue)], key: JsonKey)
 
+  // A failure, and where it is: the offset of the value, key or separator at fault, or the end.
+  private final case class Fault(error: Error, at: Int)
+
   private final case class State(at: Int, mode: Mode, frames: List[Frame])
   private enum Step:
     case Continue(state: State)
@@ -125,11 +128,13 @@ object NativeJson:
   private def unexpected(input: Bytes, at: Int, what: Expected): Error =
     Error.Unexpected(input.slice(at, (at + 30).min(input.size)).compact, what)
 
-  private def refuse(input: Bytes, at: Int, what: Expected): Either[Error, Step] =
-    Left(if at == input.size then Error.EndOfInput(what) else unexpected(input, at, what))
+  private def refuse(input: Bytes, at: Int, what: Expected): Either[Fault, Step] =
+    Left(
+      Fault(if at == input.size then Error.EndOfInput(what) else unexpected(input, at, what), at)
+    )
 
   // The continuation of a finished value: the enclosing container's next mode, or the end.
-  private def finish(at: Int, value: JsonValue, frames: List[Frame]): Either[Error, Step] =
+  private def finish(at: Int, value: JsonValue, frames: List[Frame]): Either[Fault, Step] =
     frames match
       case Nil => Right(Step.Done(Parsed(value, at)))
       case Frame.ArrayItems(items) :: rest =>
@@ -143,14 +148,14 @@ object NativeJson:
       text: String,
       value: JsonValue,
       frames: List[Frame]
-  ): Either[Error, Step] =
+  ): Either[Fault, Step] =
     if text.indices.forall(i => byte(input, at + i).contains(text.charAt(i).toInt)) then
       finish(at + text.length, value, frames)
-    else Left(unexpected(input, at, Expected.Value))
+    else Left(Fault(unexpected(input, at, Expected.Value), at))
 
   // `tokenCase` (`Decoding/ByteString.hs:39-57`, aeson 2.2.5.0); its callers have refused the end
   // of the input.
-  private def token(input: Bytes, at: Int, frames: List[Frame]): Either[Error, Step] =
+  private def token(input: Bytes, at: Int, frames: List[Frame]): Either[Fault, Step] =
     byte(input, at) match
       case None      => refuse(input, at, Expected.Value)
       case Some(123) => Right(Step.Continue(State(at + 1, Mode.ObjectFirst, frames)))
@@ -158,28 +163,38 @@ object NativeJson:
       case Some(34) =>
         NativeJsonString
           .read(input, at)
+          .left
+          .map(Fault(_, at))
           .flatMap((text, end) => finish(end, JsonValue.String(text), frames))
       case Some(110) => literal(input, at, "null", JsonValue.Null, frames)
       case Some(116) => literal(input, at, "true", JsonValue.Bool(true), frames)
       case Some(102) => literal(input, at, "false", JsonValue.Bool(false), frames)
       case Some(c) if c == 45 || c >= 48 && c <= 57 =>
-        NativeJsonNumber.read(input, at).flatMap((number, end) => finish(end, number, frames))
-      case Some(_) => Left(unexpected(input, at, Expected.Value))
+        NativeJsonNumber
+          .read(input, at)
+          .left
+          .map(Fault(_, at))
+          .flatMap((number, end) => finish(end, number, frames))
+      case Some(_) => Left(Fault(unexpected(input, at, Expected.Value), at))
 
   // `goRK`: a key from its opening quote. The reader refuses a lone surrogate (as an invalid UTF-8
   // stream), so `pack` keeps every accepted string as it is.
-  private def key(input: Bytes, at: Int): Either[Error, (JsonKey, Int)] =
-    NativeJsonString.read(input, at).map((text, end) => JsonKey.fromText(text) -> end)
+  private def key(input: Bytes, at: Int): Either[Fault, (JsonKey, Int)] =
+    NativeJsonString
+      .read(input, at)
+      .left
+      .map(Fault(_, at))
+      .map((text, end) => JsonKey.fromText(text) -> end)
 
-  private def advance(input: Bytes, original: State): Either[Error, Step] =
+  private def advance(input: Bytes, original: State): Either[Fault, Step] =
     val s = original.copy(at = space(input, original.at))
     def is(c: Int): Boolean = byte(input, s.at).contains(c)
     s.mode match
       case Mode.Value =>
-        if s.at == input.size then Left(Error.EndOfInput(Expected.Value))
+        if s.at == input.size then refuse(input, s.at, Expected.Value)
         else token(input, s.at, s.frames)
       case Mode.ArrayFirst =>
-        if s.at == input.size then Left(Error.EndOfInput(Expected.ValueOrArrayEnd))
+        if s.at == input.size then refuse(input, s.at, Expected.ValueOrArrayEnd)
         else if is(93) then finish(s.at + 1, JsonValue.Array(Vector.empty), s.frames)
         else token(input, s.at, Frame.ArrayItems(Nil) :: s.frames)
       case Mode.ArrayAfter(items) =>
@@ -195,12 +210,14 @@ object NativeJson:
       case Mode.ObjectAfter(fields) =>
         if is(44) then
           val next = space(input, s.at + 1)
-          if next == input.size then Left(Error.EndOfInput(Expected.KeyLiteral))
+          if next == input.size then refuse(input, next, Expected.KeyLiteral)
           else if byte(input, next).contains(34) then
             key(input, next).map((k, end) =>
               Step.Continue(State(end, Mode.Colon(fields, k), s.frames))
             )
-          else Left(unexpected(input, s.at, Expected.KeyLiteral))
+          else
+            // the bytes shown start at the comma, the fault is after it
+            Left(Fault(unexpected(input, s.at, Expected.KeyLiteral), next))
         else if is(125) then
           // The pairs are reversed and `fromList` keeps a key's last pair, so the first original
           // wins (`Decoding/Conversion.hs:81-94`, aeson 2.2.5.0).
@@ -214,9 +231,16 @@ object NativeJson:
         else refuse(input, s.at, Expected.Colon)
 
   /** One value from the start of `input`, and where it ends; what follows is not examined. */
-  def parse(input: Bytes): Either[Error, Parsed] =
-    @tailrec def loop(s: State): Either[Error, Parsed] = advance(input, s) match
-      case Left(error)                => Left(error)
+  def parse(input: Bytes): Either[Error, Parsed] = located(input).left.map(_.error)
+
+  /** Where the fault [[parse]] refuses `input` for is: the offset of the value, key or separator it
+    * is in, or of the end of the input. A refusal that may not quote the input names this instead.
+    */
+  def faultAt(input: Bytes): Option[Int] = located(input).left.toOption.map(_.at)
+
+  private def located(input: Bytes): Either[Fault, Parsed] =
+    @tailrec def loop(s: State): Either[Fault, Parsed] = advance(input, s) match
+      case Left(fault)                => Left(fault)
       case Right(Step.Done(parsed))   => Right(parsed)
       case Right(Step.Continue(next)) => loop(next)
     loop(State(0, Mode.Value, Nil))

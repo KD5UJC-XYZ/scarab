@@ -1,0 +1,507 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.OwnedWork": {
+   "class": "Gap",
+   "digest": "a3030abaa3e6b8ac",
+   "note": "WorkState and its capacity as one pure value, a part of the one Ref the fetch shares in place of a TVar of its own: each entry's TMVar is its phase and the ticket of its admission, and stopped with failure is one status, the failure itself kept by the workers' supervisor",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      27,
+      47
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "OwnedWork"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#aborted": {
+   "class": "Mirror",
+   "digest": "c31a420c57bc3890",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "the entries to abandon are returned for the caller to abandon in the same transaction",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      199,
+      210
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "abort"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#accepted": {
+   "class": "Mirror",
+   "digest": "9fe5770f413d727f",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "putTMVar accepted (), on the entry a worker took, by its ticket",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      170,
+      184
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "worker"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#answered": {
+   "class": "Mirror",
+   "digest": "06f9c77e5cea0e88",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "whether the TMVar of the admission's own entry is full: an entry gone or replaced by a later admission of its key was full before it went, unless the queue failed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      111,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "awaitResult"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#canSubmit": {
+   "class": "Mirror",
+   "digest": "914b27e67921335b",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      93,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "canSubmitWork"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#drained": {
+   "class": "Mirror",
+   "digest": "0b5994929e4d0dbb",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      155,
+      163
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withOwnedWorkN"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#draining": {
+   "class": "Mirror",
+   "digest": "693cf397ee3e0833",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "stopped = True on the normal end",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      155,
+      162
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withOwnedWorkN"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#failed": {
+   "class": "Mirror",
+   "digest": "4b7f38cd2b07ce6e",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "stopped and failed; the first cause is the supervisor's value",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      170,
+      198
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "worker"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#pruneCompleted": {
+   "class": "Mirror",
+   "digest": "2dbeeca465d3a888",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      120,
+      123
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneCompleted"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#settled": {
+   "class": "Mirror",
+   "digest": "3b239a5391116f3f",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "the entry a worker took, by its ticket, goes; a queued entry is not settled, so a queued key keeps its entry",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      170,
+      191
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "worker"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#submit": {
+   "class": "Mirror",
+   "digest": "5d040fe2ee0f17cb",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "a full queue returns None for the whole transaction to wait and run again, as check retries it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      71,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitWork"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork#take": {
+   "class": "Mirror",
+   "digest": "d11185e2d14c82db",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "the worker's dequeue, which marks the entry taken; a queued key whose entry is not queued is the reference's error, returned as QueuedWithoutOwner",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      170,
+      181
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "worker"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.OwnedWork.empty": {
+   "class": "Mirror",
+   "digest": "af7929cad14ada90",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      64,
+      69
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newOwnedWork"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.WorkAdmission#newlyOwned": {
+   "class": "Mirror",
+   "digest": "7fb639f454d42849",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      53,
+      53
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newlyOwned"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.WorkCapacity.from": {
+   "class": "Mirror",
+   "digest": "b2cd1bad425cc6fc",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "note": "a capacity that is not positive is refused as a value, where the reference calls error",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      64,
+      66
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newOwnedWork"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.WorkAdmission": {
+   "class": "Mirror",
+   "digest": "c47373889e57aca4",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "the entry owned, the entry joined, or a completed key answered at once: what newlyOwned and awaitAdmission tell",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      49,
+      55
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Admission"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.WorkStatus": {
+   "class": "Mirror",
+   "digest": "9e87f1d3fbb1f8f6",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "note": "stopped and failure: open, draining, failed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      39,
+      41
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "WorkState"
+    }
+   ]
+  },
+  "object consensus.leios.fetch.QueuedWithoutOwner": {
+   "class": "Mirror",
+   "digest": "5ee6c0ba3fea6223",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "note": "the error the worker's dequeue calls on a queued key with no owner, as a value the worker ends with",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      170,
+      181
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "worker"
+    }
+   ]
+  },
+  "object consensus.leios.fetch.WorkClosed": {
+   "class": "Mirror",
+   "digest": "9dbf2ec1c014f914",
+   "evidence": [
+    "OwnedWorkSuite",
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      57,
+      62
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "WorkClosed"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.WorkCapacity.Bodies": {
+   "class": "Mirror",
+   "digest": "30ad666a4ed4acfe",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      278,
+      285
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.WorkCapacity.Forged": {
+   "class": "Mirror",
+   "digest": "b08c0779f31b9768",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      278,
+      286
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.WorkCapacity.Metadata": {
+   "class": "Mirror",
+   "digest": "853489d3baf5aafc",
+   "evidence": [
+    "OwnedWorkSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      278,
+      284
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosFetchKernelFromState"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class consensus.leios.fetch.WorkEntry",
+    "enum consensus.leios.fetch.WorkPhase",
+    "object consensus.leios.fetch.OwnedWork"
+   ],
+   "reason": "an entry of the map (payload, ticket, phase), its places (queued, taken, its TMVar full), and the companion of the queue"
+  },
+  {
+   "definitions": [
+    "def consensus.leios.fetch.WorkCapacity.entries",
+    "given consensus.leios.fetch.WorkCapacity.given_CanEqual_WorkCapacity_WorkCapacity",
+    "object consensus.leios.fetch.WorkCapacity",
+    "type consensus.leios.fetch.WorkCapacity"
+   ],
+   "reason": "the capacity of a queue, positive by construction (the Int that newOwnedWork checks), and its reading"
+  },
+  {
+   "definitions": [
+    "class consensus.leios.fetch.WorkCapacities",
+    "object consensus.leios.fetch.WorkCapacities",
+    "val consensus.leios.fetch.WorkCapacities.default"
+   ],
+   "reason": "the kernel's three capacities, 128, 2 and 4 (Kernel.hs:284-286 at ee9649b0), as one parameter"
+  },
+  {
+   "definitions": [
+    "given consensus.leios.fetch.Ticket.given_CanEqual_Ticket_Ticket",
+    "object consensus.leios.fetch.Ticket",
+    "type consensus.leios.fetch.Ticket",
+    "val consensus.leios.fetch.Ticket.first"
+   ],
+   "reason": "which admission an entry is: the identity of the TMVar the reference creates for each"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/OwnedWork.scala"
+}

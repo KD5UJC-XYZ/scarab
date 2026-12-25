@@ -1,0 +1,180 @@
+{
+ "entries": {
+  "class node.leiosfetch.Replies": {
+   "class": "Gap",
+   "digest": "35bf5da069796fab",
+   "evidence": [
+    "RepliesOwnershipSuite",
+    "RepliesSuite"
+   ],
+   "note": "the context's fields as parameters, the detail tracer not among them, with the offer of transactions for pre-validation, an Improvement of its own (#79); nothing in the node uses it until the fetch client is switched (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      256,
+      291
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchClientContext"
+    }
+   ]
+  },
+  "def node.leiosfetch.Replies#block": {
+   "class": "Gap",
+   "digest": "81ac6469fbaae017",
+   "evidence": [
+    "RepliesOwnershipSuite",
+    "RepliesSuite",
+    "PreparationSuite"
+   ],
+   "note": "the peer's fault raised after the masked region, where the reference throws it at the region's end; the policy and detail events not told; nothing in the node uses it until the fetch client is switched (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      495,
+      528
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "processLeiosBlock"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      533,
+      597
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "processDecodedLeiosBlock"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      635,
+      682
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runUsefulBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      725,
+      803
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleBody"
+    }
+   ]
+  },
+  "def node.leiosfetch.Replies#submitForged": {
+   "class": "Mirror",
+   "digest": "cdb821644ca93fa5",
+   "evidence": [
+    "RepliesOwnershipSuite",
+    "RepliesSuite",
+    "PreparationSuite"
+   ],
+   "note": "None where closing refused the submission; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      815,
+      837
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitForgedEb"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      845,
+      938
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleForgedEb"
+    }
+   ]
+  },
+  "def node.leiosfetch.Replies#transactions": {
+   "class": "Gap",
+   "digest": "e45c5147d6d98e27",
+   "note": "the store's refusal recorded as the receipts' failure, where the reference throws it in the client's thread; a receipt's fault told to the caller's late, where the reference throws it to the client's thread; a voting node's confirmed transactions offered for pre-validation (#79); the policy and detail events not told; nothing in the node uses it until the fetch client is switched (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      970,
+      1106
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "processLeiosBlockTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1118,
+      1189
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleTxs"
+    }
+   ]
+  },
+  "def node.leiosfetch.Replies.validated": {
+   "class": "Mirror",
+   "digest": "bd86141a771de321",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      470,
+      490
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateLeiosBlock"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.Replies.references",
+    "object node.leiosfetch.Replies",
+    "type node.leiosfetch.Replies.References"
+   ],
+   "reason": "the companion, and the body's references by offset that the reference's settlements bind as refs"
+  },
+  {
+   "definitions": [
+    "enum node.leiosfetch.Replies.Handled"
+   ],
+   "reason": "whether the handler ended or was stopped by the failing receipts, which in the reference ends the client's own thread"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Replies.scala"
+}

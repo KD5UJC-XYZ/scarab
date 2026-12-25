@@ -1,0 +1,146 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.FetchDecision": {
+   "class": "Mirror",
+   "digest": "6057bdbb50b81671",
+   "evidence": [
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "note": "the runtime and the connection round trip are given by FetchTransactions; nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      770,
+      881
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "assignRequestsObserved"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.LeiosVotingHorizon": {
+   "class": "Mirror",
+   "digest": "b6efeb15349b836f",
+   "evidence": [
+    "PriorityTiersSuite"
+   ],
+   "note": "the pair of the current slot and the window, named",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      706,
+      725
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchPriorityTiers"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision#assignRequests": {
+   "class": "Mirror",
+   "digest": "e7dd3283908c8767",
+   "evidence": [
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "note": "each atomically of the reference is one FetchTransactions step; orderedOffers, admitObserved and assignJobs are private to the class",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      770,
+      881
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "assignRequestsObserved"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision.closureSources": {
+   "class": "Mirror",
+   "digest": "8cabe9befcdb9850",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1015,
+      1035
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "orderedClosureSources"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision.priorityTiers": {
+   "class": "Mirror",
+   "digest": "0924e5146470ca7a",
+   "evidence": [
+    "PriorityTiersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      706,
+      725
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchPriorityTiers"
+    }
+   ]
+  },
+  "type consensus.leios.fetch.FetchDecision.ClosureOfferTimes": {
+   "class": "Mirror",
+   "digest": "80857a2078b13d70",
+   "evidence": [
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1011,
+      1013
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ClosureOfferTimes"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.FetchTransactions#atomically",
+    "def consensus.leios.fetch.FetchTransactions#withRoundTrips",
+    "trait consensus.leios.fetch.FetchTransactions"
+   ],
+   "reason": "how the decision runs each atomically of the reference over the shared facts: the runtime's Ref is the node's"
+  },
+  {
+   "definitions": [
+    "object consensus.leios.fetch.FetchDecision"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchDecision.scala"
+}

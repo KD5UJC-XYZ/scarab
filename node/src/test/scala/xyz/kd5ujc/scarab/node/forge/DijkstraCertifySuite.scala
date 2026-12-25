@@ -1377,8 +1377,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               horizon = known.map(k => (_: VolatileChain[MirrorState], s: BigInt) => k(s)),
               chains = Some(ref),
               dijkstraSnapshots = Some(snapshots),
-              onForgedEb =
-                Some((announcing, eb) => handedOn.update(_ :+ AnnouncedEb(announcing, eb))),
+              onForgedEb = Some(new OnForgedLeiosEb[IO](eb => handedOn.update(_ :+ eb))),
               certifying = Some(certifying),
               poolEnvironment = Some(IO.pure(envOf(after, slot))),
               pause = Some(at(_, ref))

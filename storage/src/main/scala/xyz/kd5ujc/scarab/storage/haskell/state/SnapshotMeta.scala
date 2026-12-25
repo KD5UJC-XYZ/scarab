@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 import cats.{Eq, Show}
 import cats.derived.*
 import cats.syntax.all.*
-import io.circe.{Json, ParsingFailure}
+import io.circe.{Json, JsonObject}
+import xyz.kd5ujc.scarab.codec.{Bytes, WordedError}
+import xyz.kd5ujc.scarab.ledger.json.{AesonFile, FromJson, JsonPreview, NativeJson, NumberError}
 
 /** Where the UTxO of a snapshot is kept (`SnapshotBackend`, `LedgerDB/Snapshots.hs:245-262`,
   * ouroboros-consensus 82ecba32); its name is in the `meta` file.
@@ -24,16 +26,19 @@ enum MetaField(val name: String) derives Eq, Show:
   case TablesCodecVersion extends MetaField("tablesCodecVersion")
 
 /** Why a `meta` file is not read. */
-enum MetaError derives Eq, Show:
-  case JsonSyntax(cause: ParsingFailure)
+enum MetaError extends WordedError derives Eq:
+  case JsonSyntax(cause: NativeJson.DecodeError)
   case ExpectedObject(actual: Json)
   case MissingField(field: MetaField)
   case FieldTypeMismatch(field: MetaField, actual: Json)
 
+  /** A checksum that is not a `Word32`, or a tables codec version that is not a `Word8`. */
+  case Number(field: MetaField, cause: NumberError)
+
   /** A backend this reader does not know. */
   case UnknownBackend(name: String)
 
-  /** A checksum outside a `Word32`. */
+  /** A checksum to write that is outside a `Word32`. */
   case BadChecksum(value: BigInt)
 
   /** A tables codec version other than 1 (`enforceVersion`, `Snapshots.hs:215-221`,
@@ -44,9 +49,34 @@ enum MetaError derives Eq, Show:
   case UnsupportedBackend(backend: SnapshotBackend)
   case ChecksumMismatch(expected: Long, actual: Long)
 
+  /** The refusal as text for a log. What it shows of the file is cut to its first characters: a
+    * value nests as deep, and a name or a number is as long, as the file makes it, and circe's own
+    * printer recurses.
+    */
+  def message: String = this match
+    case JsonSyntax(cause)      => s"not JSON: ${cause.message}"
+    case ExpectedObject(actual) => s"expected an object, found ${JsonPreview.of(actual)}"
+    case MissingField(field)    => s"key \"${field.name}\" not found"
+    case FieldTypeMismatch(field, actual) =>
+      s"${field.name}: expected a string, found ${JsonPreview.of(actual)}"
+    case Number(field, cause) => s"${field.name}: ${cause.message.take(MetaError.NumberShown)}"
+    case UnknownBackend(name) =>
+      s"${MetaField.Backend.name}: unknown SnapshotBackend ${JsonPreview.of(Json.fromString(name))}"
+    case BadChecksum(value) => s"${MetaField.Checksum.name}: $value is not a Word32"
+    case UnknownTablesCodecVersion(version) =>
+      s"${MetaField.TablesCodecVersion.name}: Unknown or outdated tables codec version $version"
+    case UnsupportedBackend(backend) =>
+      s"${MetaField.Backend.name}: ${backend.name} is not supported"
+    case ChecksumMismatch(expected, actual) =>
+      s"${MetaField.Checksum.name}: the file has $expected, the state and the tables have $actual"
+
 object MetaError:
-  private given Eq[ParsingFailure] = Eq.fromUniversalEquals
-  private given Show[ParsingFailure] = Show.fromToString
+  // the length to which a number's refusal, which ends with the number, is shown
+  private val NumberShown = 160
+
+  private given Eq[NativeJson.DecodeError] = Eq.fromUniversalEquals
+  private given Eq[NumberError] = Eq.fromUniversalEquals
+  given Show[MetaError] = Show.show(_.message)
 
 /** The `meta` file of a ledger snapshot (`SnapshotMetadata`, `LedgerDB/Snapshots.hs:223-243`): a
   * JSON object `{"backend": ..., "checksum": <word32>, "tablesCodecVersion": 1}`. The checksum is
@@ -106,27 +136,28 @@ object SnapshotMeta:
       )
     yield ()
 
-  /** The fields of the file, or what is wrong with it. */
-  def parse(text: String): Either[MetaError, SnapshotMeta] =
+  /** The fields of the file, or what is wrong with it: aeson's `eitherDecode` at `SnapshotMetadata`
+    * (`Snapshots.hs:361`, ouroboros-consensus 82ecba32; `:367` at 88ae3dbc, `:365` at ee9649b0), so
+    * the value is read first, then its fields, then the check for input after it.
+    */
+  def parse(file: Bytes): Either[MetaError, SnapshotMeta] =
+    AesonFile.decodeStrict(file)(fields)(MetaError.JsonSyntax(_))
+
+  // `FromJSON SnapshotMetadata` (`Snapshots.hs:238-243`, ouroboros-consensus 82ecba32)
+  private def fields(json: Json): Either[MetaError, SnapshotMeta] =
     for
-      json <- io.circe.parser.parse(text).left.map(e => MetaError.JsonSyntax(e))
       obj <- json.asObject.toRight(MetaError.ExpectedObject(json))
-      name <- field(obj.apply(MetaField.Backend.name), MetaField.Backend)(_.asString)
+      written <- field(obj, MetaField.Backend)
+      name <- written.asString.toRight(MetaError.FieldTypeMismatch(MetaField.Backend, written))
       backend <- SnapshotBackend.named(name).toRight(MetaError.UnknownBackend(name))
-      crc <- field(obj.apply(MetaField.Checksum.name), MetaField.Checksum)(
-        _.asNumber.flatMap(_.toBigInt)
-      )
-      _ <- Either.cond(crc.signum >= 0 && crc.bitLength <= 32, (), MetaError.BadChecksum(crc))
-      version <- field(obj.apply(MetaField.TablesCodecVersion.name), MetaField.TablesCodecVersion)(
-        _.asNumber.flatMap(_.toBigInt)
-      )
+      crc <- word(obj, MetaField.Checksum, 32)
+      version <- word(obj, MetaField.TablesCodecVersion, 8)
       _ <- Either.cond(version == 1, (), MetaError.UnknownTablesCodecVersion(version))
     yield SnapshotMeta(backend, crc.toLong, version.toInt)
 
-  private def field[A](value: Option[Json], field: MetaField)(
-      read: Json => Option[A]
-  ): Either[MetaError, A] =
-    for
-      json <- value.toRight(MetaError.MissingField(field))
-      result <- read(json).toRight(MetaError.FieldTypeMismatch(field, json))
-    yield result
+  private def field(obj: JsonObject, field: MetaField): Either[MetaError, Json] =
+    obj(field.name).toRight(MetaError.MissingField(field))
+
+  // a `Word32` or a `Word8`, read by `parseBoundedIntegral`
+  private def word(obj: JsonObject, name: MetaField, bits: Int): Either[MetaError, BigInt] =
+    field(obj, name).flatMap(FromJson.word(bits)(_).leftMap(MetaError.Number(name, _)))

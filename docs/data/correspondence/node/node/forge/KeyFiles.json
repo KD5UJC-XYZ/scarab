@@ -2,20 +2,7 @@
  "baseline": {
   "class node.forge.HotCredentials": null,
   "class node.forge.PoolCredentials": null,
-  "def node.forge.KeyFiles.blsSigningKeys": [
-   {
-    "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
-    "lines": [
-     324,
-     339
-    ],
-    "repository": "IntersectMBO/cardano-node",
-    "revision": "b004fe0c50913dcdaa827a98e68a43d0ccce152a",
-    "symbol": "readBlsSigningKeys"
-   }
-  ],
   "def node.forge.KeyFiles.blsVotingKeys": null,
-  "def node.forge.KeyFiles.envelope": null,
   "def node.forge.KeyFiles.erasedUnless": null,
   "def node.forge.KeyFiles.kesEnvelope": null,
   "def node.forge.KeyFiles.kesSigningKey": null,
@@ -39,6 +26,37 @@
   "val node.forge.KeyFiles.VrfSigningKeyType": null,
   "val node.forge.PoolCredentials#poolId": null,
   "val node.forge.PoolCredentials#vrfKeyHash": null
+ },
+ "entries": {
+  "def node.forge.KeyFiles.blsSigningKeys": {
+   "class": "Gap",
+   "digest": "9889a4b55e16809d",
+   "note": "the file as a JSON value to its end, then one envelope or an array of them, the first bad element refused for its own fault, then each envelope's type and key; an envelope's description, which the reference requires, is not read",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+     "lines": [
+      323,
+      331
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "readBlsSigningKeys"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+     "lines": [
+      334,
+      338
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+     "symbol": "parseBlsJson"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala"
 }

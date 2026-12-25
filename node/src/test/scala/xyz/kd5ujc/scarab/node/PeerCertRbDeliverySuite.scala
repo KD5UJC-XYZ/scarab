@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Deferred, IO, Ref}
-import cats.effect.std.AtomicCell
 import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -11,6 +10,7 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{ElectionFocus, FetchOutstanding}
 import xyz.kd5ujc.scarab.consensus.{
   Anchor,
   BlockRef,
@@ -20,19 +20,12 @@ import xyz.kd5ujc.scarab.consensus.{
   VolatileChain
 }
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
-import xyz.kd5ujc.scarab.consensus.leios.{
-  CertRb,
-  ElId,
-  ElectionFocus,
-  LeiosCertification,
-  LeiosOutstanding,
-  LeiosView,
-  StdGen
-}
+import xyz.kd5ujc.scarab.consensus.leios.{CertRb, ElId, LeiosCertification, LeiosView, StdGen}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.{GenesisInternalProblem, Header, PeerError}
 import xyz.kd5ujc.scarab.network.*
+import xyz.kd5ujc.scarab.node.leiosfetch.FetchKernel
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -449,11 +442,10 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
           )
         )
       )
-      outstanding <- AtomicCell[IO].of(
-        LeiosOutstanding.empty[Long](StdGen.mk(0), Word64.clamped(0))
-      )
-      _ <- LeiosFocus.pass(claims.consume, outstanding, IO.unit)
-      out <- outstanding.get
+      batch <- claims.consume
+      out = batch.foldLeft(FetchOutstanding.empty[Long](StdGen.mk(0), Word64.clamped(0))) {
+        case (o, (claim, announcement)) => FetchKernel.focused(o, claim, announcement)
+      }
     yield assertEquals(
       out.elFocus.get(
         ElId(Word64.clamped(parentRef.slot), info.certifiedAnnouncement.election.pool)

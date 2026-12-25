@@ -30,21 +30,144 @@
   "val node.LeiosNotifyOutgoing.empty": null
  },
  "entries": {
-  "def node.ShouldRelay.ofAge": {
+  "def node.LeiosCentral#counting": {
    "class": "Mirror",
-   "digest": "be3abd70153f01a4",
-   "note": "An announcement at the exact sending-age limit can still be relayed; expiry strictly before the cutoff is pruned.",
+   "digest": "727227aedd18ac6c",
+   "note": "The verdict of onValidAnnouncement: an election pruned already, a repeat and a third are not new. The writes and the relay are LeiosCentral.announced's; a stale operational certificate is refused before (LeiosNotifyHandling).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "def node.LeiosCentral#relayPruned": {
+   "class": "Mirror",
+   "digest": "c9598cdbfc3a7921",
+   "evidence": [
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "The time of the last pruning. There is no log to take entries from: a peer's queue holds only replies to requests it has made.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
      "lines": [
-      163,
-      174
+      192,
+      199
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "pruneNotifyLog"
+    }
+   ]
+  },
+  "def node.LeiosCentral#relaying": {
+   "class": "Mirror",
+   "digest": "a1f318c90c36cd46",
+   "evidence": [
+    "LeiosAdmissionSuite",
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "The log's refusal of what it was pruned past. The queues of the peers are LeiosNotifyOutgoing's.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      129,
+      147
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "appendNotifyLog"
+    }
+   ]
+  },
+  "def node.LeiosNotifyRelay.deadlinePruner": {
+   "class": "Mirror",
+   "digest": "e6f905bb7b690581",
+   "evidence": [
+    "LeiosNotifyRelaySuite"
+   ],
+   "note": "The votes each client remembers of its peer are not pruned here.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      1075,
+      1091
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosDeadlinePruner"
+    }
+   ]
+  },
+  "def node.ShouldRelay.ofAge": {
+   "class": "Mirror",
+   "digest": "be3abd70153f01a4",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "The age condition of the append; the bound is inclusive.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      131
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "def node.ShouldRelay.until": {
+   "class": "Mirror",
+   "digest": "86afc9df1eda9977",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "What is appended and with what expiry: nothing where the announcement was too old when it was validated.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      111,
+      131
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "val node.LeiosNotifyRelay.DeadlinePrunerInterval": {
+   "class": "Mirror",
+   "digest": "6fd4701d0383d3f9",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      1096,
+      1097
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosDeadlinePrunerInterval"
     }
    ]
   }

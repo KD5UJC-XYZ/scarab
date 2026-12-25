@@ -693,6 +693,75 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
     }
   }
 
+  test("import reads the meta file as aeson does: a repeated key's first value, no invalid UTF-8") {
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, _, _) = input
+        before <- IO(fingerprint(db))
+        meta = (ledger / "meta").toNioPath
+        run = attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+        written <- IO.blocking(JFiles.readString(meta))
+        // the snapshot's own metadata after a checksum of 0
+        _ <- IO.blocking(JFiles.writeString(meta, written.replaceFirst("\\{", "{\"checksum\":0,")))
+        repeated <- run
+        _ <- IO.blocking(
+          JFiles.write(
+            meta,
+            written.replaceFirst("\\{", "{\"x\":\"\u00e9\",").getBytes("ISO-8859-1")
+          )
+        )
+        invalid <- run
+        after <- IO(fingerprint(db))
+      yield
+        assert(
+          repeated.left.exists {
+            case Error.Metadata(MetaError.ChecksumMismatch(expected, _)) => expected == 0
+            case _                                                       => false
+          },
+          s"$repeated"
+        )
+        assert(
+          invalid.left.exists {
+            case Error.Metadata(MetaError.JsonSyntax(_)) => true
+            case _                                       => false
+          },
+          s"$invalid"
+        )
+        assertEquals(after, before)
+    }
+  }
+
+  test("the import's message of a refused meta file is short and names what is wrong") {
+    tempDir.use { root =>
+      for
+        input <- source(root, Era.Conway)
+        (ledger, db, _, _) = input
+        meta = (ledger / "meta").toNioPath
+        written <- IO.blocking(JFiles.readString(meta))
+        cases = Vector(
+          s"""{"backend":"${"x" * 100000}"}""" -> "backend: unknown SnapshotBackend \"xxx",
+          s"""{"backend":"utxohd-mem","checksum":${"9" * 100000}}""" ->
+            "checksum: parsing Word32 failed",
+          """{"backend":"utxohd-mem","checksum":true}""" ->
+            "checksum: expected Number, but encountered Boolean",
+          s"$written x" -> "not JSON: Trailing garbage"
+        )
+        messages <- cases.traverse((text, _) =>
+          IO.blocking(JFiles.writeString(meta, text)) *>
+            attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
+              .map(_.fold(_.message, report => fail(s"imported: $report")))
+        )
+      yield cases.zip(messages).foreach { case ((_, expected), message) =>
+        assert(
+          message.startsWith(s"the snapshot's meta file is refused: $expected"),
+          message.take(300)
+        )
+        assert(message.length < 300, s"${message.length} characters")
+      }
+    }
+  }
+
   test(
     "SCLS file import publishes only at the exact immutable point and preserves source artifacts"
   ) {

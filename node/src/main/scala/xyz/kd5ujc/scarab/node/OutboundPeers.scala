@@ -769,7 +769,7 @@ final class OutboundPeers[F[_]: Async, A] private (
                   .startHot(
                     hot.transactions.nonEmpty,
                     leiosFetch = hot.leios.isDefined,
-                    leiosNotify = hot.notifyInitiator(link.connection.id).isDefined
+                    leiosNotify = hot.notifyInitiator(link.leiosPeer).isDefined
                   )
                 _ <- session.result.complete(results.chainSync)
                 _ <- link.phase.set(Phase.Hot(session))
@@ -958,30 +958,31 @@ final class OutboundPeers[F[_]: Async, A] private (
                 trust,
                 Some(result => session.result.complete(result).void),
                 Some(served(peer, key.activationGeneration)),
-                hot.leios.map(_.initiator(link.connection.id)),
-                hot.notifyInitiator(link.connection.id)
+                hot.leios.map(_.initiator(link.leiosPeer, link.warm.keepAliveRtt)),
+                hot.notifyInitiator(link.leiosPeer)
               )
               .map(_ -> key)
           )
           .use { (connection, sourceKey) =>
-            // Classify and publish terminal outcomes before `startHotProtocols` unwinds: its
-            // Leios client finalizers complete their protocol handles on unwind and wake the
-            // monitor, which must already see `link.terminal` for a node-fatal pre-start defect.
-            SessionEnd
-              .scoped(node) { (_, _) ?=>
-                val abort: PeerError => F[Unit] = error =>
-                  connection.mux.abort(
-                    NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(error))
-                  )
-                // an invariant of the Genesis code met on this connection ends it, uncharged
-                val invariant: GenesisInternalProblem => F[Unit] =
-                  problem => abort(PeerError.GenesisInvariant(problem))
-                // the Leios build's ChainSync client runs inside the peer's bracket, sharing its
-                // vars with the connection's LeiosFetch client (`bracketLeiosPeer`,
-                // ouroboros-consensus 2416493b `NodeToNode.hs` 1473)
-                def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
-                  hot.leios.fold(use(None))(_.chainSyncOf(link.connection.id)(l => use(Some(l))))
-                withLeios { leios =>
+            // the Leios build's ChainSync client runs inside the peer's registration, which it shares
+            // with the connection's LeiosFetch and LeiosNotify clients (`withLeiosFetchPeerIfLeios`,
+            // `Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147` at ouroboros-consensus ee9649b0)
+            def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
+              hot.leios.fold(use(None))(_.chainSyncOf(link.leiosPeer)(l => use(Some(l))))
+            withLeios { leios =>
+              // Classify and publish terminal outcomes before `startHotProtocols` unwinds: its
+              // Leios client finalizers complete their protocol handles on unwind and wake the
+              // monitor, which must already see `link.terminal` for a node-fatal pre-start defect.
+              // So must it before the peer's registration is released, which ends those clients too.
+              SessionEnd
+                .scoped(node) { (_, _) ?=>
+                  val abort: PeerError => F[Unit] = error =>
+                    connection.mux.abort(
+                      NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(error))
+                    )
+                  // an invariant of the Genesis code met on this connection ends it, uncharged
+                  val invariant: GenesisInternalProblem => F[Unit] =
+                    problem => abort(PeerError.GenesisInvariant(problem))
                   GenesisRuntime
                     .controls(
                       hot.genesis,
@@ -1055,12 +1056,12 @@ final class OutboundPeers[F[_]: Async, A] private (
                         }
                     }
                 }
-              }
-              .flatTap { end =>
-                FailurePolicy.disposition(end) match
-                  case Disposition.Settled => F.unit
-                  case _                   => link.terminal.complete(end).void
-              }
+                .flatTap { end =>
+                  FailurePolicy.disposition(end) match
+                    case Disposition.Settled => F.unit
+                    case _                   => link.terminal.complete(end).void
+                }
+            }
           }
       }
 
@@ -1535,7 +1536,7 @@ object OutboundPeers:
       muxCounters: Option[MuxCounters[F]] = None
   ):
     /** The LeiosNotify client of `connection` 's activation, where the build runs one. */
-    def notifyInitiator(connection: Long): Option[LeiosNotifyInitiator[F]] =
+    def notifyInitiator(connection: LeiosPeer): Option[LeiosNotifyInitiator[F]] =
       (leios, leiosNotify).mapN(_.notifyInitiator(connection, _))
 
   /** A connection of ours, and what its owner can do to it.
@@ -1562,6 +1563,10 @@ object OutboundPeers:
       val children: Supervisor[F],
       val demoted: Ref[F, Boolean]
   ):
+    /** The connection as a peer of the Leios fetch. */
+    def leiosPeer: LeiosPeer =
+      LeiosPeer(connection.id, warm.mux.connectionId.flatMap(_.toOption))
+
     def transition[B](body: F[B])(using F: Async[F]): F[B] =
       transitions.lock.surround(F.uncancelable(_ => body))
 

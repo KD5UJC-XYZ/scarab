@@ -1,0 +1,11 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.leiosfetch.Faults"
+   ],
+   "reason": "the caller's fault type for what the owned work and the receipts did not raise themselves, which the reference catches as SomeException: an escaped exception and the dequeue's error"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Faults.scala"
+}

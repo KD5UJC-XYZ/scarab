@@ -1,0 +1,604 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.FetchRuntime": {
+   "class": "Gap",
+   "digest": "d6dba012ac046320",
+   "note": "the transitions as programs over cats-mtl capabilities: the facts are the Stateful state, runtimeConfig and runtimeClosing the RuntimeEnv asked for, and notifyReadiness a told RuntimeNotice; FetchFacts holds them in one Ref; FetchRuntimeSuite runs the reference's cases, and no suite compares the two (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      101,
+      113
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Runtime"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#acceptReply": {
+   "class": "Mirror",
+   "digest": "52c1651f5dc601ab",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      567,
+      572
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "acceptReply"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#claimLocalForge": {
+   "class": "Mirror",
+   "digest": "ab057f7586182397",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      805,
+      810
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "claimLocalForge"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#claimUseful": {
+   "class": "Mirror",
+   "digest": "7a49d2ac1e723c4e",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      550,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "claimUseful"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#clearLocalForges": {
+   "class": "Mirror",
+   "digest": "81b35f795dd2120f",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "the kernel's direct write of localForges = mempty when its workers end; no notice",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      647,
+      656
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchWorkers"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#clearUnsubmitted": {
+   "class": "Mirror",
+   "digest": "d322936b5436ec00",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "with modifyPending",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      577,
+      583
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "clearUnsubmitted"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      599,
+      617
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "modifyPending"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#closeClient": {
+   "class": "Mirror",
+   "digest": "4acc654f21259cf8",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      789,
+      794
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closeClient"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#closePeer": {
+   "class": "Mirror",
+   "digest": "c2a5784789157076",
+   "evidence": [
+    "FetchRuntimeSuite",
+    "FetchRuntimeLawsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      256,
+      270
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closePeer"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#commitRequest": {
+   "class": "Mirror",
+   "digest": "b8afe5e5d8125afc",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      392,
+      413
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "commitRequest"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#completeWire": {
+   "class": "Mirror",
+   "digest": "c935f1fb64c44b79",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      491,
+      507
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "completeWire"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#discardAttempt": {
+   "class": "Mirror",
+   "digest": "284959134b80e6ab",
+   "evidence": [
+    "FetchRuntimeSuite",
+    "FetchRuntimeLawsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      766,
+      784
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "discardAttempt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      857,
+      858
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "commandKey"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#enqueueRequest": {
+   "class": "Gap",
+   "digest": "2c5f7e9deb845465",
+   "note": "what the session's connectionRtt reads is an argument, a function applied once the lease is reserved, as the reference reads it there; FetchFacts gives it from the facts it holds in the same step; the decisions are the reference's in its order, and FetchRuntimeSuite runs its cases (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      314,
+      366
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "enqueueRequest"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#expireHeads": {
+   "class": "Mirror",
+   "digest": "f7a9b8c75b727a98",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "workStillNeeded comes as a predicate; the cases whose fixture asks it hold TX work as needed until the outstanding state is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      670,
+      711
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "expireHeadsObserved"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#finishHandler": {
+   "class": "Mirror",
+   "digest": "af67516b31350f23",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "with retainAttempt and activateHead",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      514,
+      541
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "finishHandler"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      545,
+      548
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "retainAttempt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      741,
+      754
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "activateHead"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#installReceiver": {
+   "class": "Mirror",
+   "digest": "f9d9bea1d069bd91",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      451,
+      460
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "installReceiver"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#observeSend": {
+   "class": "Mirror",
+   "digest": "7385c3bbbc0a4af2",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "with retainAttempt, activateHead and sameInvocation",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      420,
+      446
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "observeSend"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      741,
+      754
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "activateHead"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      761,
+      762
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sameInvocation"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#openClient": {
+   "class": "Mirror",
+   "digest": "d8ce063df500b477",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "the session's queue starts empty in it, as Session's note says",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      215,
+      250
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "openClient"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#publishInput": {
+   "class": "Mirror",
+   "digest": "7f6a2ebc0cef68a8",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      476,
+      485
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "publishInput"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#receiverAttempt": {
+   "class": "Mirror",
+   "digest": "a3aee42879be615e",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      465,
+      470
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "receiverAttempt"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#releaseAttempt": {
+   "class": "Mirror",
+   "digest": "362d35460cf928f1",
+   "evidence": [
+    "FetchRuntimeSuite",
+    "FetchRuntimeLawsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      625,
+      631
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "releaseAttempt"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#releaseLocalForge": {
+   "class": "Mirror",
+   "digest": "3898b7d86f44a1ff",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      816,
+      821
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "releaseLocalForge"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#settleLocalBody": {
+   "class": "Mirror",
+   "digest": "bd86753a99ee2e00",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "note": "with isLocalOwner",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      847,
+      851
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleLocalBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      853,
+      855
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "isLocalOwner"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#settleReceipt": {
+   "class": "Mirror",
+   "digest": "91092f0751db2814",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      589,
+      594
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleReceipt"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#takeRequest": {
+   "class": "Mirror",
+   "digest": "8ba507277ab43b2d",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      372,
+      386
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "takeRequest"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchRuntime#transferBodyClaim": {
+   "class": "Mirror",
+   "digest": "8ed505ee69817804",
+   "evidence": [
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      827,
+      842
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "transferBodyClaim"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "given consensus.leios.fetch.FetchRuntime.transactFaults",
+    "type consensus.leios.fetch.FetchRuntime#Env",
+    "type consensus.leios.fetch.FetchRuntime#Facts",
+    "type consensus.leios.fetch.FetchRuntime#Faults",
+    "type consensus.leios.fetch.FetchRuntime#Notices",
+    "type consensus.leios.fetch.FetchRuntime#State",
+    "type consensus.leios.fetch.FetchRuntime.Step",
+    "type consensus.leios.fetch.FetchRuntime.Transact"
+   ],
+   "reason": "the capabilities a transition takes, and the two runs of one, with and without faults: what STM's atomically and throwSTM are to the reference"
+  },
+  {
+   "definitions": [
+    "object consensus.leios.fetch.FetchRuntime"
+   ],
+   "reason": "the companion object of a type, and an order to key clients by; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchRuntime.scala"
+}

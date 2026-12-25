@@ -528,15 +528,18 @@ final class Forger[F[_]: Async, S](
         Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
       )
 
-    // led, the slot is the driver's to settle whatever its preparation comes to
+    // the leader check of the forging fiber ([[scheduled]], decision 5): a slot the schedule leads
+    // takes the schedule's certificate, its output evaluated again, so that the preparation does not
+    // wait for a proof made once already; led, the slot is the driver's to settle whatever its
+    // preparation comes to
     def look: F[Option[PreparedForging.LookedAhead]] =
-      chain.get.flatMap { current =>
+      (chain.get, schedule.schedules.get).flatMapN { (current, schedules) =>
         if forecast(current, slot).isLeft then F.pure(None)
         else
           hot.keys
             .lent { (vrf, evaluations) =>
               inputsAt(current, slot, vrf)
-                .map(inputs => (inputs, Leadership.check(slot, inputs, evaluations)))
+                .map(inputs => (inputs, scheduled(slot, inputs, evaluations, schedules)))
             }
             .flatMap {
               case Some((generation, Right((inputs, Right(proof))))) =>
@@ -1470,9 +1473,12 @@ final class Forger[F[_]: Async, S](
         }
     }
 
-  /** The leader check of a slot the forging fiber forges (decision 5), with the evaluations `key`
-    * of the key `inputs` name: under inputs equal to those of the schedules `schedules`, the slot's
-    * output evaluated again and the schedule's certificate; otherwise [[Leadership.check]] afresh.
+  /** The leader check of a slot the forging fiber forges, or the slot driver looks ahead to
+    * (decision 5), with the evaluations `key` of the key `inputs` name: under inputs equal to those
+    * of the schedules `schedules`, a slot the schedule leads has its output evaluated again and
+    * takes the schedule's certificate, and a slot the schedule covers and does not lead is not the
+    * leader's, the key not evaluated; a slot the schedule does not cover under those inputs is
+    * [[Leadership.check]] afresh.
     */
   private def scheduled(
       slot: BigInt,
@@ -2033,12 +2039,15 @@ final class Forger[F[_]: Async, S](
     }
 
   /** The block's endorser block given to the node ([[OnForgedLeiosEb]]), then the block handed to
-    * chain selection, as the forge runs `onForgedLeiosEb` before `addBlockToChainDB`
-    * (`NodeKernel/Forge.hs:257-297` at ouroboros-consensus d6856cd1). The block does not wait for
-    * the endorser block's write: a node that stops in between keeps a valid block whose endorser
-    * block nothing will certify. The wait for chain selection's verdict has no deadline, as the
-    * reference's (`Forge.hs:657-659` at d6856cd1); a timer beside it reports a wait still pending
-    * at the onset of the next slot ([[AdoptionPending]]).
+    * chain selection, as the forge runs `onForgedLeiosEb` before `addBlockAsync`
+    * (`NodeKernel/Forge.hs:424-455`, ouroboros-consensus ee9649b0). Under the Leios build the
+    * header has passed the check of [[headerHolds]] by then, so no peer hears of an endorser block
+    * whose header it would refuse. The block does not wait for the endorser block's write: a node
+    * that stops in between keeps a valid block whose endorser block nothing will certify. It does
+    * wait, with no deadline, while the node holds four forged endorser blocks whose writes are not
+    * settled, as the reference's does ([[OnForgedLeiosEb]]). The wait for chain selection's verdict
+    * has no deadline, as the reference's (`Forge.hs:457` at ee9649b0); a timer beside it reports a
+    * wait still pending at the onset of the next slot ([[AdoptionPending]]).
     */
   private def adopted(slot: BigInt, prepared: Prepared[S], hold: Holding)(using
       Handle[F, NodeError]
@@ -3612,6 +3621,9 @@ object Forger:
     *   What a Dijkstra block's certification reads of the node
     *   ([[xyz.kd5ujc.scarab.node.LeiosCertifier]] in the node); none: it never certifies,
     *   [[LeiosCertifying.none]].
+    * @param evaluated
+    *   Each evaluation of the VRF key in force, by the leader checks and the leader schedule alike,
+    *   wrapped: what a test observes of them ([[HotKeys.create]]); none: the key's own.
     */
   def create[F[_]: Async, S](
       config: PraosConfig,
@@ -3641,7 +3653,8 @@ object Forger:
       certifying: Option[LeiosCertifying[F, S]] = None,
       earlierSnapshots: Option[EarlierSnapshots[F]] = None,
       handOver: Option[FromByron] = None,
-      poolEnvironment: Option[F[MempoolEnv]] = None
+      poolEnvironment: Option[F[MempoolEnv]] = None,
+      evaluated: Option[Leadership.Evaluator => Leadership.Evaluator] = None
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3658,7 +3671,7 @@ object Forger:
     // what is public of the credentials, taken before the hot keys own them
     (
       Async[F].delay(Pool.of(credentials)),
-      HotKeys.create[F](credentials, source, config, events, enabled)
+      HotKeys.create[F](credentials, source, config, events, enabled, evaluated.getOrElse(identity))
     ).flatMapN((pool, hot) =>
       (
         Ref.of[F, Option[Crossed]](None),

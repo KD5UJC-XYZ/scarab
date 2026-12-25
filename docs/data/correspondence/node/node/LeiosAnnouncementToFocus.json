@@ -1,0 +1,11 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.LeiosAnnouncementToFocus"
+   ],
+   "reason": "a queued announcement as a named record"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosAnnouncementToFocus.scala"
+}

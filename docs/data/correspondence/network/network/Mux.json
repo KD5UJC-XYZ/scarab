@@ -137,6 +137,45 @@
      "symbol": "esHeld"
     }
    ]
+  },
+  "def network.MuxChannel#recvObserved": {
+   "class": "Gap",
+   "digest": "4be9a97545af730a",
+   "note": "an observed receive of the mux channel, not a typed-protocol driver: a chunk is the batch the channel takes from its ingress queue at once, counted in payload bytes; input a responder's idle restart buffered before the receive is not reported as a chunk; SendReturned has no counterpart, since the caller reads its clock when its send returns. The time limit, the state's ProtocolDeadline, times the decoding only, as timeoutFn wraps runDecodeStep. The size limit is a Progress.MessageLimit, never negative; one above the largest buffer, Int.MaxValue - 8 bytes, is that buffer: a reply above it, which no ingress queue holds, fails where the reference's Word limit would admit it. Receives of one channel take turns before their scopes are acquired, where the reference leaves one reply at a time to its caller. The handshake channel refuses an observed receive",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      262,
+      298
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "RecvChunk"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Progress.hs",
+     "lines": [
+      145,
+      234
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "progressDriverWithLimits"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      369,
+      391
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "recvMessage"
+    }
+   ]
   }
  },
  "glue": [

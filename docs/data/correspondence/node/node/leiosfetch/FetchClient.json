@@ -1,0 +1,106 @@
+{
+ "entries": {
+  "class node.leiosfetch.FetchClient": {
+   "class": "Gap",
+   "digest": "50c7ff087e43d1d9",
+   "note": "the client of one connection over the shared facts; its policy events and traces are not told (#1809)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      112,
+      228
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runLeiosFetchClient"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchClient#next": {
+   "class": "Mirror",
+   "digest": "46e561638cb1e242",
+   "evidence": [
+    "FetchClientSuite"
+   ],
+   "note": "the stop first, or the next request as a job with its hooks; a fault of the runtime or of the wire ends the client",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      397,
+      466
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "nextLeiosFetchJob"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchClient#run": {
+   "class": "Mirror",
+   "digest": "ab14dc178b7ff72f",
+   "evidence": [
+    "FetchClientSuite"
+   ],
+   "note": "the client raced with the fault that only a receipt shows, which the reference throws to the client's thread; the session closes on every end",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      112,
+      228
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runLeiosFetchClient"
+    }
+   ]
+  },
+  "def node.leiosfetch.FetchClient.wanted": {
+   "class": "Mirror",
+   "digest": "10af9122ed318f25",
+   "evidence": [
+    "FetchClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      459,
+      464
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "needed"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchClient.ended"
+   ],
+   "reason": "a refusal of the runtime as the node's own ending of the connection, for the capability its owner has"
+  },
+  {
+   "definitions": [
+    "object node.leiosfetch.FetchClient"
+   ],
+   "reason": "holds the client's pure parts"
+  },
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchClient.bitmaps"
+   ],
+   "reason": "the wire bitmaps of a request's jobs"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchClient.scala"
+}

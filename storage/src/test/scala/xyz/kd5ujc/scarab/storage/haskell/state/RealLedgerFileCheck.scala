@@ -75,7 +75,9 @@ object RealLedgerFileCheck:
   def write(args: Array[String]): Unit =
     val path = Path.of(args(0))
     args.lift(1).foreach { meta =>
-      println(s"meta: ${SnapshotMeta.parse(Files.readString(Path.of(meta))).show}")
+      println(
+        s"meta: ${SnapshotMeta.parse(Bytes.fromArray(Files.readAllBytes(Path.of(meta)))).show}"
+      )
     }
     run(path) match
       case Left(message) =>

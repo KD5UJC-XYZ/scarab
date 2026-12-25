@@ -4,7 +4,6 @@
   "def storage.haskell.state.SnapshotBackend.named": null,
   "def storage.haskell.state.SnapshotMeta.encode": null,
   "def storage.haskell.state.SnapshotMeta.fromCrcs": null,
-  "def storage.haskell.state.SnapshotMeta.parse": null,
   "def storage.haskell.state.SnapshotMeta.verify": null,
   "enum storage.haskell.state.MetaError": null,
   "enum storage.haskell.state.MetaField": null,
@@ -13,5 +12,34 @@
   "object storage.haskell.state.SnapshotBackend": null,
   "object storage.haskell.state.SnapshotMeta": null
  },
+ "entries": {
+  "def storage.haskell.state.SnapshotMeta.parse": {
+   "class": "Mirror",
+   "digest": "608c7bfbbaa67177",
+   "note": "FromJSON SnapshotMetadata as eitherDecode runs it in loadSnapshotMetadata (:348-363); a checksum outside a Word32 and an unknown version have typed errors of their own",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs",
+     "lines": [
+      238,
+      243
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "SnapshotMetadata"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def storage.haskell.state.MetaError#message",
+    "given storage.haskell.state.MetaError.given_Show_MetaError"
+   ],
+   "reason": "the typed refusals of a meta file as text for a log; the reference carries aeson's text"
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotMeta.scala"
 }

@@ -263,6 +263,7 @@ description, and requiring that it covers the final head is the owner's decision
 |---|---|
 | Ledger rules, rewards, governance, Plutus, nonces, headers | `e2e` |
 | Network: mini-protocols, mux, peers, chain selection, fetch | `relay --seconds 300` |
+| Leios fetch: decision, client, endorser-block and transaction arrival | `leios-traffic --follow --follow-forge 2 --certificates 6` |
 | Storage: stores, snapshots, the UTxO set | `restart` |
 | Forging, mempool | `pool` |
 | KES key, certificates, SIGHUP reload, `scripts/pool` | `kes-rotate` |

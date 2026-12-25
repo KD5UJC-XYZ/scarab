@@ -438,14 +438,13 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
         (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
         _ => IO.pure(CertRb.Unrevealed)
       )(headers(3), certifyingBytes, BlockPool.Matched.Validated(revealed))
-      outstanding <- cats.effect.std
-        .AtomicCell[IO]
-        .of(
-          xyz.kd5ujc.scarab.consensus.leios.LeiosOutstanding
-            .empty[Long](xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(0), Word64.clamped(0))
-        )
-      _ <- LeiosFocus.pass(claims.consume, outstanding, IO.unit)
-      out <- outstanding.get
+      batch <- claims.consume
+      out = batch.foldLeft(
+        xyz.kd5ujc.scarab.consensus.leios.fetch.FetchOutstanding
+          .empty[Long](xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(0), Word64.clamped(0))
+      ) { case (o, (claim, announcement)) =>
+        leiosfetch.FetchKernel.focused(o, claim, announcement)
+      }
     yield
       assertEquals(
         outcome,
@@ -454,7 +453,10 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       val election = ElId(Word64.fromUnsigned(505468L), announced.issuer.bytes)
       assertEquals(
         out.elFocus.get(election),
-        Some(xyz.kd5ujc.scarab.consensus.leios.ElectionFocus.Certified(announced.announcement.hash))
+        Some(
+          xyz.kd5ujc.scarab.consensus.leios.fetch.ElectionFocus
+            .Certified(announced.announcement.hash)
+        )
       )
   }
 

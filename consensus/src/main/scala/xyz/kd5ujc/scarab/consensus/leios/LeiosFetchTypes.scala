@@ -2,9 +2,6 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import cats.Order
-import cats.data.NonEmptyMap
-import scala.collection.immutable.SortedMap
-import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
@@ -148,103 +145,6 @@ final case class PeerOffer(ebBounds: Option[EbBounds], offered: OfferedHalves) d
     */
   def combine(older: PeerOffer): PeerOffer =
     PeerOffer(ebBounds.orElse(older.ebBounds), offered.combine(older.offered))
-
-/** What of a peer's offer of a point can no longer help (`OfferPrune`, `Decision.hs:198-205` at
-  * d6856cd1). The offers are read in one step and pruned in a later one, and a closure offer may
-  * merge into a body offer between them, so the whole offer goes only where no closure offer could
-  * help either.
-  */
-enum OfferPrune derives CanEqual:
-  /** The whole offer. */
-  case Offer
-
-  /** Its body half, and the whole offer unless it offers the closure. */
-  case OfferedBody
-
-object OfferPrune:
-  /** `pruneOffers` (`Decision.hs:208-217` at d6856cd1). */
-  def prune(
-      prunes: collection.Map[EbPoint, OfferPrune],
-      offers: SortedMap[EbPoint, PeerOffer]
-  ): SortedMap[EbPoint, PeerOffer] =
-    prunes.foldLeft(offers) {
-      case (acc, (point, OfferPrune.Offer)) => acc - point
-      case (acc, (point, OfferPrune.OfferedBody)) =>
-        acc.updatedWith(point)(_.flatMap { offer =>
-          offer.offered match
-            case OfferedHalves.Body(_) => None
-            case OfferedHalves.Closure => Some(offer)
-            case OfferedHalves.BodyAndClosure(_) =>
-              Some(offer.copy(offered = OfferedHalves.Closure))
-        })
-    }
-
-/** Whether the node holds an endorser block's body at a point (`EbFetchState`,
-  * `Decision.hs:325-343` at d6856cd1).
-  */
-enum EbFetchState derives CanEqual:
-  /** Only announced, or named by a certificate. */
-  case NoBody
-
-  /** The body is held; the jobs of its closure whose transactions are not yet durably written. A
-    * body beyond its point's bounds is held with no job too: it is never written, and nothing more
-    * is fetched or emitted for it at this point.
-    */
-  case BodyAcquired(jobs: LeiosJobPool)
-
-/** The state of one tracked point (`EbState`, `Decision.hs:312-322` at d6856cd1): the onset of its
-  * slot if something supplied it, and its fetch state. The onset is a `RelativeTime` there,
-  * picoseconds since the system start; here a duration since it, which only the arrival's age
-  * reads.
-  */
-final case class EbState(onset: Option[FiniteDuration], fetch: EbFetchState) derives CanEqual
-
-/** A request the fetch logic decided to send (`LeiosFetchRequest`, `Decision.hs:97-124` at
-  * d6856cd1).
-  */
-enum LeiosFetchRequest derives CanEqual:
-  /** A body, the size the peer offered it at and both ledger bounds at the point's slot. Only the
-    * point is sent. The three sizes are checked when the peer answers.
-    */
-  case Block(point: EbPoint, offeredSize: BytesSize, bounds: EbBounds)
-
-  /** Transactions of a body: the jobs the request covers by id, each with its commitment. Only the
-    * union of their offsets goes on the wire ([[LeiosFetchLogic.offsetsToBitmap]]).
-    */
-  case BlockTxs(point: EbPoint, jobs: NonEmptyMap[Int, LeiosJob])
-
-/** The fetch logic's limits (`LeiosFetchStaticEnv`, `Decision.hs:731-756` at d6856cd1). The two
-  * per-peer caps are hard: a request is made only if it fits in what remains of its peer's.
-  */
-final case class LeiosFetchStaticEnv(
-    maxRequestedBytesSizePerPeer: BytesSize,
-    maxRequestBytesSize: BytesSize,
-    maxJobBytesSize: BytesSize,
-    maxJobTxCount: Int,
-    maxLeiosNotifyIngressQueue: BytesSize,
-    maxLeiosFetchIngressQueue: BytesSize
-):
-  /** `maxRequestedBytesSizePerBigLedgerPeer` (`Decision.hs:735` at d6856cd1): as many bytes as the
-    * LeiosFetch ingress queue holds.
-    */
-  def maxRequestedBytesSizePerBigLedgerPeer: BytesSize = maxLeiosFetchIngressQueue
-
-object LeiosFetchStaticEnv:
-  /** `maxLeiosTxsRequestBytesSize` (`LeiosFetch/Type.hs:218-219` at d6856cd1). */
-  val MaxLeiosTxsRequestBytesSize: BytesSize = BytesSize.wrap(500L * 1000L)
-
-  /** `defaultLeiosFetchStaticEnv` (`Decision.hs:759-772` at d6856cd1), the limits the node runs
-    * with: five million bytes per peer, the request bound, jobs of 64 KiB and at most 20,000
-    * transactions, ingress queues of 1 MiB and 60 MiB.
-    */
-  val demo: LeiosFetchStaticEnv = LeiosFetchStaticEnv(
-    maxRequestedBytesSizePerPeer = BytesSize.wrap(5L * 1000000L),
-    maxRequestBytesSize = MaxLeiosTxsRequestBytesSize,
-    maxJobBytesSize = BytesSize.wrap(64L * 1024L),
-    maxJobTxCount = 20000,
-    maxLeiosNotifyIngressQueue = BytesSize.wrap(1L << 20),
-    maxLeiosFetchIngressQueue = BytesSize.wrap(5L * 12L * (1L << 20))
-  )
 
 /** Whether a peer is a big-ledger peer (`IsBigLedgerPeer`, ouroboros-network 2f1c154f): the fetch
   * logic gives one a larger budget.

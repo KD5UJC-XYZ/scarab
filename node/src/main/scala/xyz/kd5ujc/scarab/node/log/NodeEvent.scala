@@ -18,6 +18,8 @@ import xyz.kd5ujc.scarab.node.{
   BuildInfo,
   LeiosClaimCheck,
   LeiosNotifyEvent,
+  LeiosPeer,
+  LeiosPeerLifetimeId,
   ShouldRelay,
   ShutdownOn,
   Fatal,
@@ -184,6 +186,11 @@ enum NodeEvent:
 
   /** What the Leios build's LeiosNotify client received ([[LeiosNotifyEvent]]). */
   case LeiosNotify(event: LeiosNotifyEvent)
+
+  /** What the Leios build's LeiosFetch clients did ([[LeiosFetchLines]]). */
+  case LeiosFetch(
+      event: xyz.kd5ujc.scarab.consensus.leios.fetch.FetchEvent[LeiosPeerLifetimeId[LeiosPeer]]
+  )
 
   /** A block the start leaves out: one of the selected chain that the received log lacks and that
     * fails the log's start-up check, not added to it, or one of the log whose header does not
@@ -685,6 +692,7 @@ object NodeEvent:
     case VerificationCache(summary) =>
       EventKind.VerificationCache.line("summary" -> summary.asJson)
     case LeiosNotify(event) => leiosNotify(event)
+    case LeiosFetch(event)  => LeiosFetchLines.line(event)
     case LeiosValidClaim(slot, hash, announcingSlot, announcingHash, held) =>
       EventKind.LeiosValidClaim.line(
         "blockSlot" -> slot.asJson,

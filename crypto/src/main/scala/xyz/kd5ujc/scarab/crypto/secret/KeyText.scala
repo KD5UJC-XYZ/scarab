@@ -208,7 +208,7 @@ private[scarab] object KeyText:
   /** Where the `type` and `cborHex` strings of a flat envelope lie in `t`, the index of each first
     * character and of each closing quote: a JSON object, between JSON whitespace, whose every
     * member is a string and has a key that is a string, without escapes or control characters,
-    * `type` and `cborHex` among them once each. Every such text is a JSON object circe reads with
+    * `type` and `cborHex` among them once each. Every such text is a JSON object aeson reads with
     * those two strings; any other is none.
     */
   private final case class Fields(typeAt: Int, typeEnd: Int, hexAt: Int, hexEnd: Int)

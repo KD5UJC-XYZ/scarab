@@ -187,7 +187,6 @@ object Adapter:
         (NodeConsensusMode.GenesisMode, _)
       )
       NodeConfig(
-        byronGenesisHash = Some(protocol.byron.file.hash.bytes),
         hardForkEpochs = eras.flatMap((era, at) => at.epoch.map(era -> _.toBigInt)).toMap,
         requiresNetworkMagic =
           Some(protocol.byron.requiresNetworkMagic.contains(RequiresNetworkMagic.RequiresMagic)),

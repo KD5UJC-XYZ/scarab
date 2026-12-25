@@ -1,0 +1,411 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.HeadActivation": {
+   "class": "Mirror",
+   "digest": "4977f33998e0ea57",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "the pair (Maybe Time, Maybe Time) with names",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      83,
+      94
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "clockHead"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.RequestClock": {
+   "class": "Mirror",
+   "digest": "e18874dd31f67414",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      80,
+      94
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Clock"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.RttObservation": {
+   "class": "Mirror",
+   "digest": "9ec4a097193c623d",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      33,
+      38
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "RttObservation"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.SendReturn": {
+   "class": "Mirror",
+   "digest": "b1da2b451337e6c4",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "the pair (Time, Bool) with names",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      83,
+      94
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "clockSent"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.TimingSnapshot": {
+   "class": "Mirror",
+   "digest": "1eac01ade92608d5",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      66,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Snapshot"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.InitialWindow.roundsFor": {
+   "class": "Mirror",
+   "digest": "4a105266855ba39a",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "a window of zero, which the reference refuses here, is not a value of the window's type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      56,
+      64
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "initialRounds"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock#activate": {
+   "class": "Mirror",
+   "digest": "dd437bdd20142e46",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      116,
+      124
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "activate"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock#deadline": {
+   "class": "Mirror",
+   "digest": "c2006db99fbcb173",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      129,
+      138
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "deadline"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock#expire": {
+   "class": "Mirror",
+   "digest": "96353c60efe8364e",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "None where the reference returns False with the clock it was given",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      140,
+      146
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "expire"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock#lateReply": {
+   "class": "Mirror",
+   "digest": "f25d565eaa12a1ad",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      148,
+      151
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "lateReply"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock#received": {
+   "class": "Mirror",
+   "digest": "83c00aabe8e95b53",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      126,
+      127
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "received"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock#sent": {
+   "class": "Mirror",
+   "digest": "37f1b035c264e683",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      112,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "sent"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestClock.of": {
+   "class": "Mirror",
+   "digest": "65b4611f0542d06b",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      109,
+      110
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newClock"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.TimingSnapshot.of": {
+   "class": "Mirror",
+   "digest": "0d502b5f231e8082",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "the two refusals, a service rate and a window of zero, cannot arise: both are positive by type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      96,
+      107
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "snapshot"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.TimingSnapshot.roundTripAllowance": {
+   "class": "Mirror",
+   "digest": "79d02ac05f6eb90e",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      44,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "conservativeRttWithSource"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.Expiry": {
+   "class": "Mirror",
+   "digest": "10219e74d161d678",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "the Bool clockFired",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      83,
+      94
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "clockFired"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.Pipelining": {
+   "class": "Mirror",
+   "digest": "a1e9228bce2d80cc",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "the Bool of clockSent",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      83,
+      94
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "clockSent"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.RttSource": {
+   "class": "Mirror",
+   "digest": "5edef71d9758016b",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      40,
+      42
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "RttSource"
+    }
+   ]
+  },
+  "val consensus.leios.fetch.InitialWindow.assumed": {
+   "class": "Mirror",
+   "digest": "eec732e0bfc1c045",
+   "evidence": [
+    "RequestTimingSuite"
+   ],
+   "note": "the literal 14600 of snapshot",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Timing.hs",
+     "lines": [
+      96,
+      107
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "snapshot"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.InitialWindow.from",
+    "type consensus.leios.fetch.InitialWindow"
+   ],
+   "reason": "an opaque type for the positive Word32 of initialRounds"
+  },
+  {
+   "definitions": [
+    "object consensus.leios.fetch.InitialWindow",
+    "object consensus.leios.fetch.RequestClock",
+    "object consensus.leios.fetch.TimingSnapshot"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/RequestTiming.scala"
+}

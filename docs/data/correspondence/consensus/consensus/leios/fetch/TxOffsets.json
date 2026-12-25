@@ -1,0 +1,74 @@
+{
+ "entries": {
+  "def consensus.leios.fetch.TxOffsets.bitmapOffsets": {
+   "class": "Mirror",
+   "digest": "7b7128e3cf740edc",
+   "evidence": [
+    "TxOffsetsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "lines": [
+      1339,
+      1346
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "bitmapOffsets"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.TxOffsets.offsetsToBitmap": {
+   "class": "Mirror",
+   "digest": "583be2f8d28769c7",
+   "evidence": [
+    "TxOffsetsSuite"
+   ],
+   "note": "a window and its mask as an Int and a Long's bits; the wire's Word16 and Word64 are the client's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "lines": [
+      702,
+      712
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "offsetsToBitmap"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.TxOffsets.popLeftmostOffset": {
+   "class": "Mirror",
+   "digest": "32a243b23461265d",
+   "evidence": [
+    "TxOffsetsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "lines": [
+      323,
+      329
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "popLeftmostOffset"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.TxOffsets"
+   ],
+   "reason": "the module of the wire's offsets, whose functions are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/TxOffsets.scala"
+}

@@ -343,6 +343,7 @@ class LogGoldenSuite extends CatsEffectSuite:
           NodeEvent.ConfigKeysIgnored(cats.data.NonEmptyList.of("MinNodeVersion", "TraceOptions"))
         )
         _ <- leiosNotify.traverse_(e => node(NodeEvent.LeiosNotify(e)))
+        _ <- leiosFetch.traverse_(e => node(NodeEvent.LeiosFetch(e)))
         _ <- leios.traverse_(e =>
           log.emit[
             xyz.kd5ujc.scarab.node.LeiosKernelEvent[xyz.kd5ujc.scarab.node.LeiosVoter.Invalid]
@@ -519,7 +520,31 @@ class LogGoldenSuite extends CatsEffectSuite:
     "LedgerMetrics" ->
       ("LedgerMetrics", Severity.Info, List("slot", "utxoSize", "delegMapSize", "chainDensity")),
     "Net.Mux.Counters.Remote" -> ("Mux.TraceRemoteCounters", Severity.Info, muxCountersFields),
-    "Net.Mux.Counters.Local" -> ("Mux.TraceLocalCounters", Severity.Info, muxCountersFields)
+    "Net.Mux.Counters.Local" -> ("Mux.TraceLocalCounters", Severity.Info, muxCountersFields),
+    "LeiosFetch.Client.BlockArrived" -> ("BlockArrived", Severity.Debug, leiosArrivalFields),
+    "LeiosFetch.Client.BlockTxSources" -> (
+      "BlockTxSources",
+      Severity.Info,
+      List("slot", "ebHash", "localFills", "mempool", "remaining", "txCache")
+    ),
+    "LeiosFetch.Client.TxsArrived" -> ("TxsArrived", Severity.Debug, leiosArrivalFields),
+    "LeiosFetch.Client.BlockAcquired" ->
+      ("BlockAcquired", Severity.Info, List("slot", "ebHash", "age")),
+    "LeiosFetch.Client.BlockTxsAcquired" ->
+      ("BlockTxsAcquired", Severity.Info, List("slot", "ebHash", "age")),
+    "LeiosFetch.Client.ClosureSummary" -> (
+      "ClosureSummary",
+      Severity.Info,
+      List("slot", "ebHash", "closureBytes", "localBytes", "uniqueNetworkBytes") ++
+        List("uniqueNetworkTransactions", "missingAtBodyBytes", "completedByForge")
+    ),
+    "LeiosFetch.Client.HedgeOpened" ->
+      ("HedgeOpened", Severity.Info, leiosRequestFields :+ "cause"),
+    "LeiosFetch.Client.PenaltyCharged" -> (
+      "PenaltyCharged",
+      Severity.Info,
+      leiosRequestFields ++ List("eventAt", "savedBefore", "effectiveBefore", "savedAfter")
+    )
   )
 
   /** The fields of `Net.Mux.Counters` (ouroboros-network f4bf3dd0 `tracing/Network/Mux/Tracing.hs`
@@ -542,14 +567,26 @@ class LogGoldenSuite extends CatsEffectSuite:
     "bytesReceivedByProtocol"
   )
 
-  /** The other fields some lines of a namespace have: a roll-back served in place of a block, and a
-    * switch whose reason the order of the two tips does not give.
+  /** The fields of an answer to a LeiosFetch client, and those of a request the fetch policy judged
+    * (ouroboros-consensus ee9649b0 `tracing/Ouroboros/Consensus/Tracing/LeiosFetch.hs:47-79,
+    * 212-214, 464-468`).
+    */
+  private lazy val leiosArrivalFields =
+    List("peer", "slot", "ebHash", "invalidBytes", "evictedBytes", "goodBytes", "extraBytes")
+  private lazy val leiosRequestFields =
+    List("peer", "invocation", "slot", "ebHash", "ordinal", "job", "payloadBytes")
+
+  /** The other fields some lines of a namespace have: a roll-back served in place of a block, a
+    * switch whose reason the order of the two tips does not give, and an endorser block's sources
+    * where the transaction cache did not take its body in.
     */
   private val variants: Map[String, List[String]] = Map(
     "ChainSync.ServerHeader.Update" ->
       List("peer", "tip", "rollBackTo", "blockingRead", "risingEdge"),
     "ChainDB.AddBlockEvent.SwitchedToAFork" ->
-      List("newtip", "newSuffixSelectView", "oldSuffixSelectView")
+      List("newtip", "newSuffixSelectView", "oldSuffixSelectView"),
+    "LeiosFetch.Client.BlockTxSources" ->
+      List("slot", "ebHash", "localFills", "mempool", "remaining")
   )
 
   test("a mirrored kind writes the reference's kind, severity and fields under its namespace") {
@@ -608,6 +645,18 @@ class LogGoldenSuite extends CatsEffectSuite:
     covered(ledgerPeers, cases[LedgerPeersTrace])
     covered(localRoots, cases[LocalRootsTrace])
     covered(leiosNotify, cases[xyz.kd5ujc.scarab.node.LeiosNotifyEvent])
+    covered(
+      leiosFetch,
+      cases[xyz.kd5ujc.scarab.consensus.leios.fetch.FetchEvent[
+        xyz.kd5ujc.scarab.node.LeiosPeerLifetimeId[xyz.kd5ujc.scarab.node.LeiosPeer]
+      ]]
+    )
+    covered(
+      leiosFetch.collect {
+        case xyz.kd5ujc.scarab.consensus.leios.fetch.FetchEvent.Policy(_, _, routine) => routine
+      },
+      cases[xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRoutine]
+    )
     covered(genesis, cases[xyz.kd5ujc.scarab.node.GenesisTrace])
     covered(
       genesis.collect { case xyz.kd5ujc.scarab.node.GenesisTrace.Csj(_, event) => event },

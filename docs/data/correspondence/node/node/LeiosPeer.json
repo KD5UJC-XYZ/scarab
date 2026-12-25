@@ -1,0 +1,13 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.LeiosPeer",
+    "given node.LeiosPeer.given_Order_LeiosPeer",
+    "object node.LeiosPeer"
+   ],
+   "reason": "the peer of the fetch, which the reference keys by its ConnectionId alone: here the connection's number, which orders it, with the ConnectionId that names it in the log"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosPeer.scala"
+}

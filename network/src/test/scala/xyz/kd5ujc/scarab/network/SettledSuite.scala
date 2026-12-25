@@ -54,6 +54,27 @@ class SettledSuite extends FailsOnUncaught:
       .assertEquals((1, 1.hour))
   }
 
+  test("advance moves the clock by what it is asked, and the timers on the way fire at theirs") {
+    Settled
+      .advanced((_, advance) =>
+        for
+          fired <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+          timer = (at: FiniteDuration) =>
+            IO.never[Unit]
+              .timeoutTo(at, IO.monotonic.flatMap(now => fired.update(_ :+ now)))
+              .background
+          seen <- (timer(1.second), timer(3.seconds), timer(4.seconds)).tupled.surround(
+            for
+              _ <- advance(3.seconds)
+              seen <- fired.get
+              now <- IO.monotonic
+            yield (seen, now)
+          )
+        yield seen
+      )
+      .assertEquals((Vector(1.second, 3.seconds), 3.seconds))
+  }
+
   test("a settle does not move the clock, even under timed") {
     Settled
       .timed(settle =>

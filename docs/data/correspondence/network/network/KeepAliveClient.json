@@ -11,6 +11,35 @@
   "trait network.KeepAliveClient": null
  },
  "entries": {
+  "def network.KeepAliveClient#exchange": {
+   "class": "Gap",
+   "digest": "65b597c65d457d3e",
+   "note": "one exchange, sent and answered, returning its raw round trip and the time its checked response completed it; the client is a loop over exchanges, not the continuation-passing KeepAliveClient",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive.hs",
+     "lines": [
+      105,
+      110
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "startTime"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/KeepAlive.hs",
+     "lines": [
+      140,
+      146
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "KeepAliveRtt rtt endTime"
+    }
+   ]
+  },
   "enum network.KeepAliveClient.Cookies": {
    "class": "Deviation",
    "digest": "c8b719993d68de53",

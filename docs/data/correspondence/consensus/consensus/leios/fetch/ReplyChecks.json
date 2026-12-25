@@ -1,0 +1,109 @@
+{
+ "entries": {
+  "def consensus.leios.fetch.ReplyChecks.aligned": {
+   "class": "Mirror",
+   "digest": "da0e7af954cc68fa",
+   "evidence": [
+    "LeiosJobsSuite",
+    "RepliesSuite"
+   ],
+   "note": "the count check and the alignment of the answer with the offsets asked for, as a pure function",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      970,
+      1106
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "processLeiosBlockTxs"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ReplyChecks.checkJobCommitment": {
+   "class": "Mirror",
+   "digest": "6bc28f18a372fc50",
+   "evidence": [
+    "LeiosJobsSuite",
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1232,
+      1249
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "checkJobCommitment"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.ReplyChecks.checkJobSize": {
+   "class": "Mirror",
+   "digest": "ba86dca8c102481c",
+   "evidence": [
+    "LeiosJobsSuite",
+    "RepliesSuite"
+   ],
+   "note": "the byte sum into a Word32 as the reference's fromIntegral",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1213,
+      1225
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "checkJobSize"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.LeiosTxsReplyFault": {
+   "class": "Mirror",
+   "digest": "be892ee09afeff6f",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "the refusals of a transactions answer the pure checks give; LeiosFetchFault is the whole type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      295,
+      350
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ExnLeiosFetchInvalidReply"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      370,
+      371
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "JobMismatch"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.ReplyChecks"
+   ],
+   "reason": "holds the reply checks"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/ReplyChecks.scala"
+}

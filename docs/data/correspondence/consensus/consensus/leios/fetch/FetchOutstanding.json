@@ -1,0 +1,600 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.FetchOutstanding": {
+   "class": "Mirror",
+   "digest": "42413441d8a13074",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "note": "nothing in the node uses it until the fetch client is switched (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      178,
+      229
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosOutstanding"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.TrackedEb": {
+   "class": "Mirror",
+   "digest": "02b7d5bd5ca0d97c",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      258,
+      268
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "EbState"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#abandonClosure": {
+   "class": "Mirror",
+   "digest": "d5ea9b022bfb768e",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      668,
+      682
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "abandonClosure"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#acquireEbBody": {
+   "class": "Mirror",
+   "digest": "9e4f1b4f3124853f",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      335,
+      359
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "acquireEbBody"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#beginCoverage": {
+   "class": "Mirror",
+   "digest": "fbb4a532aed879d8",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1255,
+      1262
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withInitialCoverage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#beginForgedCoverage": {
+   "class": "Mirror",
+   "digest": "9968f2a1a004f77e",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "the coverage the forge's settlement begins where a peer's body began none",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      845,
+      938
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleForgedEb"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#confirmCoverage": {
+   "class": "Mirror",
+   "digest": "b10088ed403413fe",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "note": "the coverage of the settlement's observed state",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1118,
+      1189
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleTxs"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#finishCoverage": {
+   "class": "Mirror",
+   "digest": "62816673f74f2f72",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1264,
+      1271
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "finishPointCoverage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#focusCertifiedEb": {
+   "class": "Mirror",
+   "digest": "4bad85c2e202aee1",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      484,
+      502
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "focusCertifiedEb"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#focusElection": {
+   "class": "Mirror",
+   "digest": "6803c8321f0248d7",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "note": "the focus an election has already is written again, where the reference leaves the map as it is: the same map",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      523,
+      542
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "focusElection"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#focusElectionIfUnfocused": {
+   "class": "Mirror",
+   "digest": "711dc88e1f5b0b07",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      472,
+      482
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "focusElectionIfUnfocused"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#isFocused": {
+   "class": "Mirror",
+   "digest": "924bd8a6114a26c2",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      544,
+      552
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "isFocusedPoint"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#markReceivingFromForge": {
+   "class": "Mirror",
+   "digest": "2a651b866b35db45",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      361,
+      384
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "markReceivingFromForge"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#pointFocus": {
+   "class": "Mirror",
+   "digest": "9de74b9f0748146b",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      554,
+      568
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pointFocus"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#prunedToImmTip": {
+   "class": "Mirror",
+   "digest": "90c32d706b5772a6",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      579,
+      592
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneOutstandingToImmTip"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#recordReferencedPoint": {
+   "class": "Mirror",
+   "digest": "bdb534ab8501fdd4",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      415,
+      428
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "recordReferencedPoint"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#removePeer": {
+   "class": "Mirror",
+   "digest": "736510b97e34c8e1",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      598,
+      624
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "removePeerFromOutstanding"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#retireReceivingFromForge": {
+   "class": "Mirror",
+   "digest": "b9351cc5d4b9cd07",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      403,
+      413
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "retireReceivingFromForge"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#retireUnavailable": {
+   "class": "Mirror",
+   "digest": "bd5d94cc89bc50e0",
+   "evidence": [
+    "RepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      1194,
+      1195
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "retireUnavailable"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#settleReceivingFromForge": {
+   "class": "Mirror",
+   "digest": "075e80971d7624a4",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      386,
+      401
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleReceivingFromForge"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#settleTxRequest": {
+   "class": "Mirror",
+   "digest": "80fa9e99d516edcd",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      626,
+      666
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "settleTxRequest"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#stillNeeds": {
+   "class": "Mirror",
+   "digest": "6e803eefff517290",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite",
+    "FetchRuntimeSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      727,
+      735
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "workStillNeeded"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding#trackCertifiedEb": {
+   "class": "Mirror",
+   "digest": "2a942eb100de5e3b",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      504,
+      521
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "trackCertifiedEb"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding.empty": {
+   "class": "Mirror",
+   "digest": "55706eff7b61e5a3",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      231,
+      245
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "emptyLeiosOutstanding"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding.initialized": {
+   "class": "Mirror",
+   "digest": "eaf9b3289c2e308b",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      430,
+      470
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "initializeLeiosOutstanding"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchOutstanding.jobPool": {
+   "class": "Mirror",
+   "digest": "2cf80ded9c381cf5",
+   "evidence": [
+    "FetchOutstandingSuite",
+    "FetchDecisionSuite",
+    "FetchBookkeepingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      327,
+      333
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "newLeiosJobPool"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.AlreadyEmitted": {
+   "class": "Mirror",
+   "digest": "d84b17f60345e555",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      305,
+      320
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "AlreadyEmitted"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.EbProgress": {
+   "class": "Mirror",
+   "digest": "c8b867b4b53cbefe",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      271,
+      303
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "EbFetchState"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.fetch.FetchOutstanding"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  },
+  {
+   "definitions": [
+    "def consensus.leios.fetch.FetchOutstanding#isPruned"
+   ],
+   "reason": "the comparison with outstandingPrunedSlot, written out at its uses in the reference"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchOutstanding.scala"
+}

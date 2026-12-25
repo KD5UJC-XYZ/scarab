@@ -9,7 +9,7 @@ import cats.syntax.all.*
 import fs2.io.file.{Files, Path as FsPath}
 import io.circe.Json
 import java.nio.file.{Files as JFiles, Path}
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.codec.{Bytes, WordedError}
 import xyz.kd5ujc.scarab.consensus.{BlockNoVerdict, BlockRef}
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, ExtLedgerState, MirrorState}
 import xyz.kd5ujc.scarab.ledger.{
@@ -91,7 +91,7 @@ object LeiosReplayMain extends IOApp:
   )
 
   /** Why the window was not replayed: no verdict on the rules. */
-  enum Error extends DomainError:
+  enum Error extends WordedError:
     /** An argument that is no flag of the program, or a flag given twice. */
     case UnexpectedArgument(argument: String)
     case MissingFlag(flag: String)
@@ -125,6 +125,11 @@ object LeiosReplayMain extends IOApp:
 
     /** An exported file is the reference's own (`expected` and `exported` are one file). */
     case Alias(expected: Path, exported: Path)
+
+    /** An import's refusal by its own message, which cuts what it shows of a file. */
+    def message: String = this match
+      case Start(cause) => s"the start state was not imported: ${cause.message}"
+      case other        => other.toString
 
   /** Where a `state` that differs in its bytes first differs as a state. */
   enum Located:
@@ -761,4 +766,4 @@ object LeiosReplayMain extends IOApp:
       case Right(w) =>
         Handle
           .allow[Error](window(w).flatTap(report).map(exitCode))
-          .rescue(e => log("error", "error" -> Json.fromString(e.toString)).as(ExitCode.Error))
+          .rescue(e => log("error", "error" -> Json.fromString(e.message)).as(ExitCode.Error))

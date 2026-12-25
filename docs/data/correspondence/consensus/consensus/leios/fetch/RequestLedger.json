@@ -1,0 +1,398 @@
+{
+ "entries": {
+  "class consensus.leios.fetch.AttemptKey": {
+   "class": "Mirror",
+   "digest": "06c88b7bb029b949",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "the Natural and the Word64 as types of their own",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      30,
+      33
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "AttemptKey"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.CommandKey": {
+   "class": "Mirror",
+   "digest": "14b3d44056a31b09",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      179,
+      180
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "CommandKey"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.Lease": {
+   "class": "Mirror",
+   "digest": "9322b51e841b8081",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      44,
+      49
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Lease"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.RequestLedger": {
+   "class": "Mirror",
+   "digest": "86f784d85f60f11f",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "an owner bucket is a NonEmptyMap, as the reference removes an empty one; nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      61,
+      76
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Ledger"
+    }
+   ]
+  },
+  "class consensus.leios.fetch.Usage": {
+   "class": "Mirror",
+   "digest": "795d70b7e26e943b",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "the two Word32 counts, bounded by 32767 and 150, as Ints",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      51,
+      59
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Usage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestLedger#copies": {
+   "class": "Mirror",
+   "digest": "f0698ec48b8c14b9",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      95,
+      96
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "copies"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestLedger#release": {
+   "class": "Mirror",
+   "digest": "5f3896b03117836a",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "None where the reference returns False with the ledger it was given",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      132,
+      154
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "release"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestLedger#removePeer": {
+   "class": "Mirror",
+   "digest": "04e0a724813cf0fc",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      156,
+      165
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "removePeer"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestLedger#reserve": {
+   "class": "Mirror",
+   "digest": "fe33c79062901a03",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "the reference's guards in its order, those for a body and for a job apart",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      98,
+      130
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "reserve"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestLedger#usage": {
+   "class": "Mirror",
+   "digest": "ddce95dd545c659f",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      92,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "usage"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RequestLedger.empty": {
+   "class": "Mirror",
+   "digest": "f24e4f79fceffb99",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      89,
+      90
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "emptyLedger"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.Work#point": {
+   "class": "Mirror",
+   "digest": "abc87fb8aa5380ef",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      39,
+      42
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "workPoint"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.AdmissionError": {
+   "class": "Mirror",
+   "digest": "e22f837e74451215",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      78,
+      87
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "AdmissionError"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.Work": {
+   "class": "Mirror",
+   "digest": "011d4b526c138f93",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      35,
+      37
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Work"
+    }
+   ]
+  },
+  "given consensus.leios.fetch.AttemptKey.given_Order_AttemptKey_P": {
+   "class": "Mirror",
+   "digest": "0b2f2f8c0440b3ae",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "the derived Ord",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      30,
+      33
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "AttemptKey"
+    }
+   ]
+  },
+  "given consensus.leios.fetch.CommandKey.given_Order_CommandKey": {
+   "class": "Mirror",
+   "digest": "00b5c51cf68ecf8b",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "the derived Ord",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      179,
+      180
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "CommandKey"
+    }
+   ]
+  },
+  "given consensus.leios.fetch.Work.given_Order_Work_Pt": {
+   "class": "Mirror",
+   "digest": "57b6ef05960c25fe",
+   "evidence": [
+    "RequestLedgerSuite"
+   ],
+   "note": "the derived Ord",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/RequestState.hs",
+     "lines": [
+      35,
+      37
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Work"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.Invocation.next",
+    "def consensus.leios.fetch.Invocation.toBigInt",
+    "def consensus.leios.fetch.Ordinal.apply",
+    "def consensus.leios.fetch.Ordinal.next",
+    "def consensus.leios.fetch.Ordinal.toBigInt",
+    "given consensus.leios.fetch.Invocation.given_CanEqual_Invocation_Invocation",
+    "given consensus.leios.fetch.Invocation.given_Order_Invocation",
+    "given consensus.leios.fetch.Ordinal.given_CanEqual_Ordinal_Ordinal",
+    "given consensus.leios.fetch.Ordinal.given_Order_Ordinal",
+    "object consensus.leios.fetch.Invocation",
+    "object consensus.leios.fetch.Ordinal",
+    "type consensus.leios.fetch.Invocation",
+    "type consensus.leios.fetch.Ordinal",
+    "val consensus.leios.fetch.Invocation.first",
+    "val consensus.leios.fetch.Ordinal.first",
+    "val consensus.leios.fetch.RequestLedger#totals"
+   ],
+   "reason": "opaque types for the Natural and the Word64 of AttemptKey; Ordinal.next is none where the runtime refuses the request with OrdinalExhausted (Runtime.hs)"
+  },
+  {
+   "definitions": [
+    "object consensus.leios.fetch.AttemptKey",
+    "object consensus.leios.fetch.CommandKey",
+    "object consensus.leios.fetch.RequestLedger",
+    "object consensus.leios.fetch.Usage",
+    "object consensus.leios.fetch.Work"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  },
+  {
+   "definitions": [
+    "def consensus.leios.fetch.AttemptKey#command"
+   ],
+   "reason": "the peer's own part of an attempt's key, which the reference takes by matching"
+  },
+  {
+   "definitions": [
+    "val consensus.leios.fetch.Usage.none"
+   ],
+   "reason": "the usage of a peer without a lease, which usage has as its default"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/RequestLedger.scala"
+}

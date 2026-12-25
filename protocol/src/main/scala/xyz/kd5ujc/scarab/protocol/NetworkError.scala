@@ -219,6 +219,16 @@ object NetworkError:
     case LocalStateQueryUnexpected(message: LocalStateQuery.Message)
     case LocalStateQueryEngineUnexpected(message: LocalStateQueryEngine.Message[?])
 
+    /** An observed receive's chunk of `bytes`, above the bound of one read (`ProgressInputLimit`,
+      * ouroboros-network `framework/lib/Ouroboros/Network/Driver/Progress.hs` 92-93 at b658ab88).
+      */
+    case ProgressInputLimit(bytes: Long, bound: Long)
+
+    /** An observed reply that does not end in the last chunk its decoder was given
+      * (`InvalidProgressTrailing`, `Driver/Progress.hs` 94-95 at b658ab88).
+      */
+    case InvalidProgressTrailing
+
   def violationMessage(cause: Violation): String = cause match
     case error: ProtocolError    => error.message
     case error: RuntimeViolation => error.toString

@@ -174,7 +174,7 @@ forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but 
 is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; the lines of a block's way through the
 node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
 `Resources` and so on); the lines of [transactions and the ledger](#transactions-and-the-ledger) (`Mempool.AddedTx`,
-`LedgerMetrics` and so on); the mux counters of the 11.2 build, `muxCountersRemote` and `muxCountersLocal`, under
+`LedgerMetrics` and so on); the lines of [the LeiosFetch client](#the-leiosfetch-client) (`LeiosFetch.Client.BlockArrived` and so on); the mux counters of the 11.2 build, `muxCountersRemote` and `muxCountersLocal`, under
 `Net.Mux.Counters.Remote` and `Net.Mux.Counters.Local`; and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
 `Shutdown.ArmedAt` and `Shutdown.Requesting`. Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
@@ -195,6 +195,24 @@ configuration file are ignored under `follow`, and under `run` set the least sev
 Scarab's thresholds ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
 the metrics are the Prometheus endpoint below. The JSON lines keep the node's own format, not the Haskell node's
 `{"at", "ns", "data", "sev", "thread", "host"}`.
+
+### The LeiosFetch client
+
+On the Leios build the eight lines `leiosBlockArrived` to `leiosPenaltyCharged` are the reference's traces of its
+LeiosFetch clients, `LeiosFetch.Client.<Name>` without the `leios` prefix, each with the reference's severity and
+fields (ouroboros-consensus ee9649b0, `tracing/Ouroboros/Consensus/Tracing/LeiosFetch.hs`), so that the two nodes'
+fetches of one endorser block can be compared line by line. `peer` is the connection as the reference writes it,
+`{"connectionId": "<local> <remote>"}`. `load` is the transactions the cache holds over 2^22, the capacity the
+reference reports; Scarab's cache has no table that fills up.
+
+Under `follow` all eight are written by default. Under `run` the configuration file's `TraceOptions` decide, by the
+reference's namespaces: a root at `Notice`, the usual one, lets none of them through, `"LeiosFetch.Client":
+{"severity": "Info"}` all but the two arrivals, and `Debug` all; or, on Scarab's command line,
+`--log-severity Chain.LeiosTxsArrived=Debug` and so on.
+
+Not written yet (#1809): the reference's other client lines, `UpstreamStateChanged`, `BodyWinner`, `InvocationClosed`
+and `RegistrationRemoved`; its lines under `LeiosFetch.Detail.*` and `LeiosFetch.Server.*`; and the metrics
+it derives from the two arrivals.
 
 ### Genesis traces
 
@@ -328,13 +346,21 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `headersChecked` | `Chain.HeadersChecked` | Info | `validated`, `unchecked`, `waited` |
 | `chainSyncRounds` | `Chain.ChainSyncRounds` | Info | `rounds`, `headers`, `avgMs`, `maxMs`, `maxDepth`; legacy batch facade only; production rolling sessions retain the per-reply header counter and do not emit round aggregates |
 | `slowFetch` | `Chain.SlowFetch` | Info | `millis` |
-| `leiosNotifyAnnouncement` | `Chain.LeiosNotifyAnnouncement` | Debug | `connection`, `slot`, `ebHash`, `relayed`, `ageMillis`: an announcement a peer relayed over LeiosNotify, new from that peer and processed (it may already be counted from another); `relayed` is whether its age lets the node relay it (Leios build) |
+| `leiosNotifyAnnouncement` | `Chain.LeiosNotifyAnnouncement` | Debug | `connection`, `slot`, `ebHash`, `relayed`, `ageMillis`: an announcement a peer relayed over LeiosNotify, new from that peer and processed (it may already be counted from another); `relayed` is whether its age when it was validated, `ageMillis`, lets the node relay it, as the node then does unless it had counted it already or its time to be relayed was pruned past while it waited to be accepted (Leios build) |
 | `leiosNotifyOffer` | `Chain.LeiosNotifyOffer` | Debug | `connection`, `slot`, `ebHash`, `part` (`body` or `closure`), `ebSize` (a body offer only): an offer a peer made over LeiosNotify (Leios build) |
 | `leiosVoteAcquired` | `Chain.LeiosVoteAcquired` | Info | `connection`, `rbHash`, `seat`, `weight`, `tally`, `threshold` (each a rational as `numerator/denominator`): a vote the vote state counted, a peer's or, with `connection` null, one of this node's own (Leios build) |
 | `leiosCertified` | `Chain.LeiosCertified` | Info | `rbHash`: a counted vote completed the certificate of the endorser block that block announced (Leios build) |
 | `leiosAdaptiveEb` | `Chain.LeiosAdaptiveEb` | Info | `ebHash`, `ebSlot`, `missedQuorum`, `certifiable`, `ebCapacityScale`: a sample of the adaptive-endorsement controller (`LeiosAdaptiveEndorsements`, Leios build, `Enabled` by default when the key is present), at each block that extends the last while the node is caught up: the endorser block the block before it announced, whether this block came late enough to certify it, whether it missed its quorum, and the share of the protocol's endorser-block capacity the forger forges with now (cut by `Decrease` on a miss, floor `MinScale`; back by `Increase` on a quorum), as the reference's `LeiosAdaptiveEb` line |
 | `leiosVoteArrivedTooLate` | `Chain.LeiosVoteArrivedTooLate` | Info | `connection`, `rbHash`, `seat`, `slot` (its election slot): a peer's vote the LeiosNotify client accepted that the node had only after its deadline, neither counted nor relayed (Leios build) |
 | `leiosAggregationFailed` | `Chain.LeiosAggregationFailed` | Warning | `rbHash`, `reason`: the votes for the endorser block that block announced reached the quorum, but the vote state could not assemble their certificate; the vote is counted all the same, and the next vote tries again (Leios build) |
+| `leiosBlockArrived` | `Chain.LeiosBlockArrived` | Debug | `peer`, `slot`, `ebHash`, `invalidBytes`, `evictedBytes`, `goodBytes`, `extraBytes`: an endorser block a peer sent over LeiosFetch, its bytes by what the node already had, once its write settled ([the LeiosFetch client](#the-leiosfetch-client), Leios build, as the next seven) |
+| `leiosBlockTxSources` | `Chain.LeiosBlockTxSources` | Info | `slot`, `ebHash`, `localFills`, `mempool`, `remaining`, `txCache` (`txsInEb`, `acquired`, `validated`, `txCount`, `load`; only where the transaction cache took the body in): how many of an endorser block's transactions the node copies from other points of its store, takes from its mempool, and has yet to get, as it writes the body |
+| `leiosTxsArrived` | `Chain.LeiosTxsArrived` | Debug | `peer`, `slot`, `ebHash`, `invalidBytes`, `evictedBytes`, `goodBytes`, `extraBytes`: transactions of an endorser block a peer sent, once their write, if any, landed |
+| `leiosBlockAcquired` | `Chain.LeiosBlockAcquired` | Info | `slot`, `ebHash`, `age` (seconds from the start of the slot, or null): the store holds the body of an endorser block fetched, which arrived at that age |
+| `leiosBlockTxsAcquired` | `Chain.LeiosBlockTxsAcquired` | Info | `slot`, `ebHash`, `age`: the store holds every transaction of an endorser block fetched, the last of which arrived at that age |
+| `leiosClosureSummary` | `Chain.LeiosClosureSummary` | Info | `slot`, `ebHash`, `closureBytes`, `localBytes`, `uniqueNetworkBytes`, `uniqueNetworkTransactions`, `missingAtBodyBytes` (or null), `completedByForge`: where the bytes of a complete closure came from, each transaction once: what repeated or useless answers carried is not in it |
+| `leiosHedgeOpened` | `Chain.LeiosHedgeOpened` | Info | `peer`, `invocation`, `slot`, `ebHash`, `ordinal`, `job` (null for a body), `payloadBytes`, `cause` (`FetchOwnHeadExpiry` or `FetchBlockedFollower`): work asked of one peer already is asked of `peer` too, because the request for it is overdue, or waits behind one that is |
+| `leiosPenaltyCharged` | `Chain.LeiosPenaltyCharged` | Info | `peer`, `invocation`, `slot`, `ebHash`, `ordinal`, `job`, `payloadBytes`, `eventAt`, `savedBefore`, `effectiveBefore`, `savedAfter` (each saved a `score` and `at`): `peer` let the deadline of a request for transactions pass, so other peers are preferred to it for closures until the score fades; the times are seconds of the process's monotonic clock |
 | `traceGDDEvent` | `Chain.TraceGDDEvent` | Debug | `kind` `TraceGDDDebugInfo`, with `losingPeers`, `loeHead` (the tip of the candidates' shared prefix: `kind` `Anchor` with `slot` and `headerHash`, or `AnchorGenesis`; the reference's `blockNo` is missing, a gap of #1397) and `sgen` (the Genesis window, in slots): an evaluation of the GDD whose window is known, before it disconnects the losers; or `kind` `TraceGDDDisconnected`, with `peers`: the peers it disconnected, once told. The reference's `Consensus.GDD.TraceGDDEvent` with its default (`DNormal`) fields; a peer is `{"connectionId": "<local> <remote>"}`, each address as the reference shows a socket address (`a.b.c.d:port`, `[<IPv6>]:port`). In Genesis mode while Syncing, at most one evaluation per `GDDRateLimit` (1 s by default) |
 | `becomingObjector` | `Chain.BecomingObjector` | Debug | `peer`, `previousObjector` (or null): `peer` found where it disagrees with the dynamo and becomes the ChainSync jumping objector. Like the next five, the reference's `Consensus.CSJ` trace of that name, labelled with the peer whose ChainSync client it is about |
 | `blockedOnJump` | `Chain.BlockedOnJump` | Debug | `peer`: a jumper waits for its next instruction, once per wait |

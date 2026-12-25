@@ -207,7 +207,7 @@ class SnapshotTableStreamSuite extends CatsEffectSuite:
             state <- IO.blocking(Bytes.wrap(Files.readAllBytes(path.getParent.resolve("state"))))
             meta <- IO.blocking(
               SnapshotMeta
-                .parse(Files.readString(path.getParent.resolve("meta")))
+                .parse(Bytes.fromArray(Files.readAllBytes(path.getParent.resolve("meta"))))
                 .fold(e => fail(e.toString), identity)
             )
             end <- IO.monotonic

@@ -187,7 +187,7 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
                       .toMap
                   assertEquals(decoded(written), decoded(original))
               val meta = SnapshotMeta
-                .parse(JFiles.readString((report.directory / "meta").toNioPath))
+                .parse(Bytes.fromArray(JFiles.readAllBytes((report.directory / "meta").toNioPath)))
                 .fold(e => fail(e.toString), identity)
               assertEquals(SnapshotMeta.verify(meta, SnapshotCrc.of(raw), summary.crc), Right(()))
               assertEquals(report.outputs, summary.entries)

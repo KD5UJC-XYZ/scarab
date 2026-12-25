@@ -13,18 +13,6 @@
    "issue": 1833,
    "note": "the TraceOptions of the node configuration, read with the rest of it by Data.Yaml in the reference"
   },
-  "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala": {
-   "count": 3,
-   "reason": "gap",
-   "issue": 1830,
-   "note": "the forging key files: a single text envelope (the reference reads it through cardano-api, not checked at its pin) and the Leios build's BLS key file, which the reference reads with aeson's eitherDecodeStrict'"
-  },
-  "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotMeta.scala": {
-   "count": 1,
-   "reason": "gap",
-   "issue": 1831,
-   "note": "a Haskell snapshot's meta file, which the reference reads with aeson's eitherDecode (LedgerDB/Snapshots.hs)"
-  },
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/AncillaryManifest.scala": {
    "count": 2,
    "reason": "not-reference",

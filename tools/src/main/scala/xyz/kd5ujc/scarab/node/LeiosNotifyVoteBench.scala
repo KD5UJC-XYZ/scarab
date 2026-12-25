@@ -32,6 +32,7 @@ import xyz.kd5ujc.scarab.network.{
   Protocols
 }
 import xyz.kd5ujc.scarab.ledger.LeiosHeader
+import xyz.kd5ujc.scarab.node.leiosfetch.Admission
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify}
 
 /** The cost of a vote through the LeiosNotify plumbing (#1349): `votes` signed votes from the
@@ -244,9 +245,10 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                   announcement(header, rb, n).traverse_(anc =>
                     counted.acquire *> LeiosCentral.announced(
                       central,
-                      ShouldRelay.DoRelay,
+                      Some(BigInt(10).pow(30)),
                       anc,
-                      _ => IO.unit
+                      _ => IO.pure(Admission.Admitted()),
+                      IO.unit
                     )
                   )
                 )

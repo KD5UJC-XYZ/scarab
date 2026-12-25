@@ -44,7 +44,8 @@ final class LeiosClaims[F[_]] private (cell: SignallingRef[F, LeiosClaims.State]
 
   /** `consumeNewLeiosValidClaims` (`NewValidClaims.hs` 44-46, 56): those queued since this last
     * returned, in the order queued, waiting until there is one. For its one consumer
-    * ([[LeiosFocus]]): a batch taken is no longer queued, whatever then becomes of its consumer.
+    * ([[leiosfetch.FetchKernel.focusForever]]): a batch taken is no longer queued, whatever then
+    * becomes of its consumer.
     */
   def consume: F[NonEmptyVector[(LeiosClaim, AnnouncementFields)]] =
     F.tailRecM(())(_ =>

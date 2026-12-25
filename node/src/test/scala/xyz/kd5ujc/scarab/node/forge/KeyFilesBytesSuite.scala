@@ -147,14 +147,11 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
       val body = kept.map((name, value) => s"$ws\"$name\"$ws:$ws$value").mkString(",")
       around._1 + "{" + body + ws + "}" + around._2
 
-  /** A failure as it can be compared across two reads: the typed error, its circe and I/O causes by
-    * their own fields (an exception is a new object each time), and as it is rendered.
+  /** A failure as it can be compared across two reads: the typed error, its I/O causes by their own
+    * fields (an exception is a new object each time), and as it is rendered.
     */
   private def typed(e: ForgeError): (Any, String) =
     val cause: Any = e match
-      case ForgeError.KeyFile(f, ForgeKeyProblem.Json(pf)) => ("json", f, pf.message)
-      case ForgeError.KeyFile(f, ForgeKeyProblem.Field(n, df)) =>
-        ("field", f, n, df.message, df.history)
       case ForgeError.KeyFile(f, ForgeKeyProblem.Io(t))      => ("io", f, t.getClass, t.getMessage)
       case ForgeError.KeyFile(f, ForgeKeyProblem.NotUtf8(t)) => ("not UTF-8", f, t.getInputLength)
       case ForgeError.KeyFile(f, ForgeKeyProblem.Vrf(Draft03Prover.Failure.InternalFailure(t))) =>

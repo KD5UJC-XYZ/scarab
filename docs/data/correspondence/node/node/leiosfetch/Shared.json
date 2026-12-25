@@ -1,0 +1,28 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.Shared#announce",
+    "def node.leiosfetch.Shared#attempted",
+    "def node.leiosfetch.Shared#await",
+    "def node.leiosfetch.Shared#commit",
+    "def node.leiosfetch.Shared#write"
+   ],
+   "reason": "atomically, a transaction that retries until it answers (STM retry, woken by any write), and a write that no transaction waits on; one run of such a transaction, with the wait for the next change if it had no answer, which a Masked region uses; announce is such a write with its signal"
+  },
+  {
+   "definitions": [
+    "class node.leiosfetch.Shared",
+    "class node.leiosfetch.Shared.Cell",
+    "def node.leiosfetch.Shared#get",
+    "def node.leiosfetch.Shared#watcher",
+    "def node.leiosfetch.Shared.create",
+    "object node.leiosfetch.Shared",
+    "type node.leiosfetch.Shared.Transaction",
+    "val node.leiosfetch.Shared#readiness"
+   ],
+   "reason": "the STM of the reference for the fetch: one Ref of all the state its transactions read together, the waiters to wake at its next write, and the readiness its writes publish to"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/Shared.scala"
+}

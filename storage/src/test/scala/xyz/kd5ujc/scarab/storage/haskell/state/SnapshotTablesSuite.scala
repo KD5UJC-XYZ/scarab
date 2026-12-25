@@ -54,14 +54,21 @@ class SnapshotTablesSuite extends FunSuite:
       assertEquals(framed, bytes, era)
       assertEquals(summary.crc.value, referenceCrc(bytes), era)
       val meta = SnapshotMeta
-        .parse(new String(file(era, "meta").toArray, java.nio.charset.StandardCharsets.UTF_8))
+        .parse(file(era, "meta"))
         .fold(e => fail(e.toString), identity)
       assertEquals(
         SnapshotMeta.verify(meta, SnapshotCrc.of(file(era, "state")), summary.crc),
         Right(()),
         era
       )
-      assertEquals(SnapshotMeta.encode(meta).flatMap(SnapshotMeta.parse), Right(meta), era)
+      assertEquals(
+        SnapshotMeta
+          .encode(meta)
+          .map(text => Bytes.fromArray(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+          .flatMap(SnapshotMeta.parse),
+        Right(meta),
+        era
+      )
     }
   }
 

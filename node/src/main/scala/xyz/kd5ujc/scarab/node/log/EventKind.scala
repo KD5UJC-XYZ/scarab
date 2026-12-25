@@ -214,6 +214,19 @@ enum EventKind(val area: Area, val severity: Severity):
   case LeiosVoteArrivedTooLate extends EventKind(Area.Chain, Severity.Info)
   case LeiosAggregationFailed extends EventKind(Area.Chain, Severity.Warning)
 
+  /** What the Leios build's LeiosFetch clients did, each named as the reference's trace of it with
+    * `Leios` before, and of its severity ([[LeiosFetchLines]]; ouroboros-consensus ee9649b0
+    * `tracing/Ouroboros/Consensus/Tracing/LeiosFetch.hs:146-163`).
+    */
+  case LeiosBlockArrived extends EventKind(Area.Chain, Severity.Debug)
+  case LeiosBlockTxSources extends EventKind(Area.Chain, Severity.Info)
+  case LeiosTxsArrived extends EventKind(Area.Chain, Severity.Debug)
+  case LeiosBlockAcquired extends EventKind(Area.Chain, Severity.Info)
+  case LeiosBlockTxsAcquired extends EventKind(Area.Chain, Severity.Info)
+  case LeiosClosureSummary extends EventKind(Area.Chain, Severity.Info)
+  case LeiosHedgeOpened extends EventKind(Area.Chain, Severity.Info)
+  case LeiosPenaltyCharged extends EventKind(Area.Chain, Severity.Info)
+
   /** The Genesis traces (issue 1397), under the last part of the reference's namespace and with its
     * severity (cardano-node 11.1.3, `Cardano/Node/Tracing/Tracers/Consensus.hs`): the GDD's
     * evaluations and disconnections (`Consensus.GDD.TraceGDDEvent`, Debug, 946-953), ChainSync

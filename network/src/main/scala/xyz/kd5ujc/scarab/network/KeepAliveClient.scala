@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.{Async, Clock, Ref, Resource, Sync, Temporal}
 import cats.effect.std.SecureRandom
+import cats.effect.syntax.all.*
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -14,6 +15,11 @@ import scala.concurrent.duration.*
 trait KeepAliveClient[F[_]]:
   /** One request/response round trip; returns its duration. */
   def ping(using Raise[F, NetworkError]): F[FiniteDuration]
+
+  /** One request/response round trip: its duration and the monotonic time its checked response
+    * completed it, the clock read the duration ends at (`go`, `KeepAlive.hs` 140-146 at b658ab88).
+    */
+  def exchange(using Raise[F, NetworkError]): F[KeepAliveRtt]
 
   /** End at the client-agency boundary. */
   def done(using Raise[F, NetworkError]): F[Unit]
@@ -73,15 +79,18 @@ object KeepAliveClient:
               settings.limits
             )
             .fold(illegal[Unit], bytes => channel.send(bytes) *> channel.drain(channel.flush))
-        def ping(using Raise[F, NetworkError]): F[FiniteDuration] =
+        def ping(using Raise[F, NetworkError]): F[FiniteDuration] = exchange.map(_.duration)
+        def exchange(using Raise[F, NetworkError]): F[KeepAliveRtt] =
           for
+            // the round trip starts before the request is made, as the reference's client reads
+            // its start before it builds `SendMsgKeepAlive` (`KeepAlive.hs` 108-110 at b658ab88)
+            started <- Clock[F].monotonic
             n <- generator.modify(word16)
             cookie <- KeepAlive.Cookie.from(n).fold(illegal(_), F.pure)
             request = KeepAlive.Message.Request(cookie)
             bytes <- KeepAlive
               .encode(KeepAlive.State.Client, KeepAlive.Role.Client, request, settings.limits)
               .fold(illegal(_), F.pure)
-            started <- Clock[F].monotonic
             _ <- channel.send(bytes)
             response <- Timed.within(settings.responseTimeout, id, "server")(
               channel.recv(settings.limits.maxMessageBytes)(
@@ -94,7 +103,7 @@ object KeepAliveClient:
             )
             _ <- KeepAlive.matchResponse(Some(cookie), response).fold(illegal(_), F.pure)
             finished <- Clock[F].monotonic
-          yield finished - started
+          yield KeepAliveRtt(finished - started, finished)
     }
 
   /** The generator a new client starts from. */
@@ -114,19 +123,23 @@ object KeepAliveClient:
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings = Settings(),
-      sample: Option[FiniteDuration => F[Unit]] = None
+      sample: Option[KeepAliveRtt => F[Unit]] = None
   ): Resource[F, Unit] =
     Temporal[F].background(pinger(channel, mux, settings, sample)).void
 
   /** The established application accepts Terminate, sends MsgDone after its current ping, and
     * publishes its result before mux failure can cancel its resource. PeerStateActions owns the
-    * result handle (c45735a5 PeerSelection/PeerStateActions.hs:1055–1077).
+    * result handle (c45735a5 PeerSelection/PeerStateActions.hs:1055–1077). `exited` runs as the
+    * client's action ends, however it ends, before the connection hears of its failure, as the
+    * reference's registration bracket retires the round trip when the client returns
+    * (`bracketRegistration`, `KeepAlive/Registry.hs` 126-151 at b658ab88).
     */
   def controlled[F[_]: Async](
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings,
-      sample: Option[FiniteDuration => F[Unit]],
+      sample: Option[KeepAliveRtt => F[Unit]],
+      exited: F[Unit],
       completed: Either[NetworkError, Unit] => F[Unit],
       control: F[ProtocolResults.Control],
       terminated: F[Unit]
@@ -140,7 +153,7 @@ object KeepAliveClient:
                 control.flatMap {
                   case ProtocolResults.Control.Terminate => client.done.as(Right(()))
                   case _ =>
-                    client.ping.flatMap(duration => sample.traverse_(_(duration))) *>
+                    client.exchange.flatMap(rtt => sample.traverse_(_(rtt))) *>
                       Temporal[F]
                         .race(terminated, Temporal[F].sleep(settings.interval))
                         .as(Left(()))
@@ -148,6 +161,7 @@ object KeepAliveClient:
               }
             }
           )
+          .guarantee(exited)
           // the connection ends, counted as this client's failure, before its result is published:
           // whoever the result releases then finds the connection ended by it
           .flatTap(
@@ -169,13 +183,13 @@ object KeepAliveClient:
       channel: MuxChannel[F],
       mux: Mux[F],
       settings: Settings,
-      sample: Option[FiniteDuration => F[Unit]] = None
+      sample: Option[KeepAliveRtt => F[Unit]] = None
   ): F[Unit] =
     Fibers
       .scoped[F, NetworkError, Unit](t => NetworkError.fromThrowable("keep-alive", t)) {
         apply[F](channel, settings)
           .flatMap(client =>
-            (client.ping.flatMap(duration => sample.traverse_(_(duration))) *> Temporal[F]
+            (client.exchange.flatMap(rtt => sample.traverse_(_(rtt))) *> Temporal[F]
               .sleep(settings.interval)).foreverM[Unit]
           )
       }

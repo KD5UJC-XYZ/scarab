@@ -1,13 +1,117 @@
 {
  "entries": {
-  "def network.LeiosFetchPipelined.run": {
+  "def network.LeiosFetchJobActions#beforeDispatch": {
    "class": "Mirror",
-   "digest": "2d91edc88d64d490",
+   "digest": "f5b46f83d0f34f74",
    "evidence": [
     "LeiosFetchPipelinedSuite",
-    "LeiosFetchProtocolSuite"
+    "FetchClientSuite"
    ],
-   "note": "Collects the replies already handled, then waits for a stop or a job, the stop first, and sends at once; at the depth one reply is collected first. A FIFO receiver beside it hands each reply to its job, ignores it while draining, and MsgDone follows the last outstanding reply. The job hooks of e77b540d (LeiosFetchJobActions) are not here (#1809).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
+     "lines": [
+      52,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "beforeDispatch"
+    }
+   ]
+  },
+  "def network.LeiosFetchJobActions#beforeReceive": {
+   "class": "Mirror",
+   "digest": "b5068606645c08c3",
+   "evidence": [
+    "LeiosFetchPipelinedSuite",
+    "FetchClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
+     "lines": [
+      52,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "beforeReceive"
+    }
+   ]
+  },
+  "def network.LeiosFetchJobActions#withReplyHandler": {
+   "class": "Mirror",
+   "digest": "044f104ce42333f2",
+   "evidence": [
+    "LeiosFetchPipelinedSuite",
+    "FetchClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
+     "lines": [
+      52,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withReplyHandler"
+    }
+   ]
+  },
+  "def network.LeiosFetchObserver#receiving": {
+   "class": "Mirror",
+   "digest": "a838c0dd3d693c49",
+   "evidence": [
+    "FetchClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      112,
+      212
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runLeiosFetchClient"
+    }
+   ]
+  },
+  "def network.LeiosFetchObserver#sent": {
+   "class": "Mirror",
+   "digest": "bbcdb7024b9e6965",
+   "evidence": [
+    "FetchClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      112,
+      157
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runLeiosFetchClient"
+    }
+   ]
+  },
+  "def network.LeiosFetchPipelined.run": {
+   "class": "Mirror",
+   "digest": "c3f09e46c0f46dc1",
+   "evidence": [
+    "LeiosFetchPipelinedSuite",
+    "LeiosFetchProtocolSuite",
+    "FetchClientSuite"
+   ],
+   "note": "Collects the replies already handled, then waits for a stop or a job, the stop first; a job is asked with its place free whether it is still to be sent; at the depth one reply is collected first. A FIFO receiver beside it has each request before it is sent, hands each reply to its job inside the job's clean-up, ignores it while draining, and MsgDone follows the last outstanding reply. Its receives are observed and its sends told of, as the progress driver does.",
    "structure": "same",
    "upstream": [
     {
@@ -29,6 +133,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "SomeLeiosFetchJob"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      136,
+      225
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runLeiosFetchClient"
     }
    ]
   },
@@ -126,7 +240,7 @@
   },
   "enum network.LeiosFetchJob": {
    "class": "Mirror",
-   "digest": "a1f2e55b29a82141",
+   "digest": "b9154b848fb34419",
    "evidence": [
     "LeiosFetchProtocolSuite"
    ],
@@ -152,6 +266,48 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "nextLeiosFetchJob"
+    }
+   ]
+  },
+  "trait network.LeiosFetchJobActions": {
+   "class": "Mirror",
+   "digest": "91fb089de5783e68",
+   "evidence": [
+    "LeiosFetchPipelinedSuite",
+    "FetchClientSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client.hs",
+     "lines": [
+      52,
+      56
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchJobActions"
+    }
+   ]
+  },
+  "trait network.LeiosFetchObserver": {
+   "class": "Mirror",
+   "digest": "d98b6ba793c5b778",
+   "evidence": [
+    "FetchClientSuite"
+   ],
+   "note": "the callbacks the client gives the progress driver, as a value",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      136,
+      212
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "runLeiosFetchClient"
     }
    ]
   },
@@ -249,6 +405,13 @@
     "type network.LeiosFetchPipelined.Instruction"
    ],
    "reason": "the LeiosFetch runtime's Scala plumbing with no counterpart of its own: the client's settings record and instruction alias, the message tag a refusal names, the companions, the refusal's rendering, and the decoder the multiplexer receives a LeiosFetch message with, the codec resumed on each longer prefix from the step its last prefix stopped in, as the driver feeds cborg's decoder each chunk (#54)"
+  },
+  {
+   "definitions": [
+    "def network.LeiosFetchJobActions.none",
+    "object network.LeiosFetchJobActions"
+   ],
+   "reason": "the hooks of a request sent whatever happens, for the client the node still runs and for tests"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/LeiosFetchRuntime.scala"

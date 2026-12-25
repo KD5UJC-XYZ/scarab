@@ -21,7 +21,6 @@
   "def node.NodeSetup.fromDirectory": null,
   "def node.NodeSetup.fromFiles": null,
   "def node.NodeSetup.readConfig": null,
-  "def node.NodeSetup.verifyHashes": null,
   "object node.ChainStoreK": null,
   "object node.NodeSetup": null,
   "type node.ChainStoreK": null,

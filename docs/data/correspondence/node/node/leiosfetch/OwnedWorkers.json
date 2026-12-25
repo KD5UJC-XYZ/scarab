@@ -1,0 +1,332 @@
+{
+ "entries": {
+  "def node.leiosfetch.OwnedWorkers#admitted": {
+   "class": "Mirror",
+   "digest": "c22aac3849cdded4",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "awaitAdmission as a transaction, the STM value of the reference's Admission",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      111,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "awaitResult"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#awaitAdmission": {
+   "class": "Mirror",
+   "digest": "2ec4eb5da98b8a65",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "atomically (awaitAdmission ...); for a caller that is not masked",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      111,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "awaitResult"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#awaitCapacity": {
+   "class": "Mirror",
+   "digest": "dea9d66f88170cd7",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "atomically (canSubmitWork ... >>= check), as the reference's tests wait; for a caller that is not masked",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      93,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "canSubmitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#canSubmit": {
+   "class": "Mirror",
+   "digest": "4f36fbc25aca85cd",
+   "evidence": [
+    "OwnershipSuite",
+    "FetchFactsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      93,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "canSubmitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#canSubmitIn": {
+   "class": "Mirror",
+   "digest": "af2f2e6159e60ceb",
+   "evidence": [
+    "OwnershipSuite",
+    "FetchFactsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      93,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "canSubmitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#capacity": {
+   "class": "Mirror",
+   "digest": "82f5b12784a70e32",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "canSubmitWork ... >>= check as a transaction, as the reference's tests and waitForBodyCapacity wait",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      93,
+      109
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "canSubmitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#pruneCompleted": {
+   "class": "Mirror",
+   "digest": "591feea9a16b6735",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      120,
+      123
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneCompleted"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#pruneIn": {
+   "class": "Mirror",
+   "digest": "e2f24b123add3c68",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      120,
+      123
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneCompleted"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#submission": {
+   "class": "Mirror",
+   "digest": "dbd9aba9e4a92167",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "submitWork as a transaction, which waits while the queue is full",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      71,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#submit": {
+   "class": "Mirror",
+   "digest": "e83485303c336e35",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "atomically (submitWork ...), waiting while the queue is full; for a caller that is not masked",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      71,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#submitIn": {
+   "class": "Mirror",
+   "digest": "6cac89e1fc1c15b8",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "submitWork as part of a transaction over the shared state",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      71,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "submitWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#withOwnedWork": {
+   "class": "Mirror",
+   "digest": "22a311b1f4e40835",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      125,
+      138
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withOwnedWork"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers#withOwnedWorkN": {
+   "class": "Gap",
+   "digest": "09a2d61672e61ede",
+   "note": "the workers end with their fault as a value (FIB-2) and the first one is raced against the action and the drain, where the reference links the worker group so that its exception interrupts the owner; each entry runs on a fiber joined at once, so that its cancellation while the scope is live is a fault (Faults.cancelled), where the reference's worker catches the asynchronous exception; an action that catches the linked exception to look at the failed queue before its abort is held in its cancellation's finalizer here (Ownership.hs failureSignals, failedDependency); the workers, their drain and the abort are the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      140,
+      210
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withOwnedWorkN"
+    }
+   ]
+  },
+  "def node.leiosfetch.OwnedWorkers.Workers.from": {
+   "class": "Mirror",
+   "digest": "4dcf053d9f5fd8d4",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "note": "a count that is not positive is refused as a value, where the reference calls error",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/OwnedWork.hs",
+     "lines": [
+      155,
+      156
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withOwnedWorkN"
+    }
+   ]
+  },
+  "val node.leiosfetch.OwnedWorkers.Workers.Bodies": {
+   "class": "Mirror",
+   "digest": "dd8de21328a4dced",
+   "evidence": [
+    "OwnershipSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      627,
+      633
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withBodyWorkers"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.OwnedWorkers.Workers.count",
+    "object node.leiosfetch.OwnedWorkers.Workers",
+    "type node.leiosfetch.OwnedWorkers.Workers",
+    "val node.leiosfetch.OwnedWorkers.Workers.One"
+   ],
+   "reason": "a positive count of workers and its reading; one is withOwnedWork's"
+  },
+  {
+   "definitions": [
+    "class node.leiosfetch.OwnedWorkers",
+    "object node.leiosfetch.OwnedWorkers"
+   ],
+   "reason": "a queue of OwnedWork in the shared state, read through a lens, with the closing it reads (externallyClosing): the OwnedWork record of the reference"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosfetch/OwnedWorkers.scala"
+}

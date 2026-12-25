@@ -1,0 +1,54 @@
+{
+ "entries": {
+  "def consensus.leios.fetch.ElectionFocus.of": {
+   "class": "Mirror",
+   "digest": "347a0d64a15881b9",
+   "evidence": [
+    "FetchOutstandingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      554,
+      568
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pointFocus"
+    }
+   ]
+  },
+  "enum consensus.leios.fetch.ElectionFocus": {
+   "class": "Mirror",
+   "digest": "312c8bb400ab6ca8",
+   "evidence": [
+    "PriorityTiersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      253,
+      256
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ElectionFocus"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.ElectionFocus#ebHash",
+    "object consensus.leios.fetch.ElectionFocus"
+   ],
+   "reason": "the hash either focus holds, and the companion of the type"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/ElectionFocus.scala"
+}

@@ -65,7 +65,7 @@
    ]
   },
   "IntersectMBO/cardano-keys": {
-   "citedCommits": {"6100179a": "the cardano-keys that rc-2026w49's node links (its cabal.project), whose Leios.hs the BLS key generation of MinSig.scala cites: the build's keys slot at the w49 pins, derived from the node, not a registered pin"},
+   "citedCommits": {"0250d360": "the tag cardano-keys-11.0.0.0, within the bound (^>= 11.0) of the cardano-api that cardano-node 11.2.4 takes, whose TextEnvelope.hs KeyFiles.scala cites", "112953f2": "the cardano-keys that rc-2026w51's node links (its cabal.project), whose TextEnvelope.hs KeyFiles.scala cites; the same reader at both", "6100179a": "the cardano-keys that rc-2026w49's node links (its cabal.project), whose Leios.hs the BLS key generation of MinSig.scala cites: the build's keys slot at the w49 pins, derived from the node, not a registered pin"},
    "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/golden/**"],
    "tests": ["**/test/**"],
    "rules": []

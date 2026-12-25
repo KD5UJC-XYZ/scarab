@@ -100,6 +100,27 @@ class LeiosStoreSuite extends CatsEffectSuite:
     assertEquals(LeiosEb.decode(result.encoded), Right(result))
   }
 
+  test("hashes a producer chose with one hashCode, one of them twice, are refused by the decoder") {
+    // `Bytes.hashCode` is the polynomial of base 31 over the signed bytes, so a pair of adjacent bytes
+    // `(k, 124 - 31 k)` contributes the same for every `k` in `0..7`; sixteen pairs give `8^16`
+    // hashes. The ledger's decoder finds a repeat by sorting (`Unique.repeats`), whatever the
+    // hashes' codes, so such a body is refused as `decodeListLikeEnforceNoDuplicates` refuses it
+    val n = 17142
+    val distinct = Vector.tabulate(n) { i =>
+      val digits = Vector.tabulate(16)(p => (i >> (3 * p)) & 7)
+      LeiosTxHash.fromBytes(Bytes(digits.flatMap(k => Vector(k.toByte, (124 - 31 * k).toByte))))
+    }
+    assertEquals(distinct.map(_.bytes.hashCode).distinct.size, 1)
+    val listed = (distinct :+ distinct(n / 2)).map(_ -> Word32.wrap(1L))
+    val encoded = LeiosEb.encode(listed)
+    assertEquals(LeiosEb.decode(encoded), Left(LeiosEb.Error.TooLarge(encoded.size)))
+    assert(xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences.decode(encoded).left.exists {
+      case _: xyz.kd5ujc.scarab.ledger.LedgerDecodeError.DuplicateKey => true
+      case _                                                          => false
+    })
+    assert(LeiosEb.decode(LeiosEb.encode(listed.dropRight(1))).isRight)
+  }
+
   test("a body's encoding is the map MsgLeiosBlock carries inside tag 24, at every head width") {
     // 300 entries: a two-byte map head; sizes of every integer width
     val sizes = Vector(1L, 30L, 300L, 70000L)

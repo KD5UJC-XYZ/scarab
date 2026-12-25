@@ -5,5 +5,25 @@
   "enum node.CheckpointsFile.Problem": null,
   "object node.CheckpointsFile": null
  },
+ "entries": {
+  "def node.CheckpointsFile.read": {
+   "class": "Mirror",
+   "digest": "c04630944c887218",
+   "note": "the checkpoints of the content whose hash was checked",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Checkpoints.hs",
+     "lines": [
+      56,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "readCheckpointsMap"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/CheckpointsFile.scala"
 }

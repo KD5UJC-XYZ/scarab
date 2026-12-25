@@ -105,7 +105,7 @@
    "digest": "42ab1af54051e9e4",
    "evidence": [
     "LeiosStoreSuite",
-    "LeiosFetchArrivalSuite"
+    "RepliesSuite"
    ],
    "note": "Check the serialized byte count before ledger decoding. Keep the original accepted bytes for storage and hashing.",
    "structure": "same",
@@ -147,7 +147,7 @@
    "class": "Mirror",
    "digest": "494d211e3fdda7ac",
    "evidence": [
-    "LeiosFetchArrivalSuite"
+    "RepliesSuite"
    ],
    "note": "of any listed transactions, so that a body sent is hashed before it is taken for a body",
    "structure": "same",
@@ -188,7 +188,7 @@
    "class": "Mirror",
    "digest": "2893819e7048f29a",
    "evidence": [
-    "LeiosFetchArrivalSuite"
+    "RepliesSuite"
    ],
    "structure": "same",
    "upstream": [

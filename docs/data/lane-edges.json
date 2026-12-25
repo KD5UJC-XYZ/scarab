@@ -53,7 +53,23 @@
    ]
   }
  ],
- "edges": [],
+ "edges": [
+  {
+   "type": "xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb",
+   "kind": "must-deliver",
+   "decision": "Mirror of ouroboros-consensus ee9649b0 (onForgedLeiosEb, MiniProtocol/LeiosFetch/Kernel.hs:593-636): the forge waits, before it submits its ranking block and with no deadline, while four forged endorser blocks are unsettled or 128 announcements queued; closing the node's fetch ends the wait, and so does cancelling the forge",
+   "suites": [
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchKernelSuite.scala",
+     "test": "full forged admission rolls back acceptance, metadata and forge claims"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosAdmissionSuite.scala",
+     "test": "a node that stops while the forge waits for room lets it go on, and writes what it queued"
+    }
+   ]
+  }
+ ],
  "locks": [
   {
    "id": "log-offers",

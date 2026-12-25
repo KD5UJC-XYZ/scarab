@@ -680,7 +680,7 @@
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
    "role": "Leios testnet reference: the consensus of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5), the consensus pin of the reference build `leios-rc-2026w49` until the re-pin to rc-2026w50 (#1799), which the Leios code still cites where it mirrors it: the re-cut's 34a515b8 with cardano-ledger pinned at 7e72138b (ledger#6310) and its goldens regenerated (#1573).",
    "dependents": [
-    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosFetchLogic.scala",
+    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchDecision.scala",
     "docs/compatibility/persistence-leios-state-layout.md"
    ]
   },

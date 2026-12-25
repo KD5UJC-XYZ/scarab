@@ -106,37 +106,59 @@ final class ProtocolResults[F[_]: Async, A] private (
         )
       )
 
-  /** Run `stop` when the hot protocols are told to terminate, before the control message says so
-    * ([[terminateHot]], [[terminateAll]]), for the life of the resource; at once if they are told
-    * already. A client whose own stop must come no later than the control message's registers it
-    * here: the Leios build's LeiosFetch client, whose stop and next request are one decision
+  /** Run `stop`, that of the activation's `client`, when the hot protocols are told to terminate,
+    * before the control message says so ([[terminateHot]], [[terminateAll]]), for the life of the
+    * resource. Whichever registered first, the stops run in the order of [[LeiosClient]]: one
+    * registered while they are being told runs in its client's turn, and at once if that turn has
+    * come. A client whose own stop must come no later than the control message's registers it here:
+    * the Leios build's LeiosFetch client, whose stop and next request are one decision
     * (`nextLeiosFetchClientCommand`, `LeiosDemoLogic.hs` 716-794 of ouroboros-consensus 2416493b).
     */
-  def onHotStop(stop: F[Unit]): Resource[F, Unit] =
+  def onHotStop(client: LeiosClient, stop: F[Unit]): Resource[F, Unit] =
     Resource
       .make(
         F.uncancelable(_ =>
           stops
             .modify(s =>
-              if s.terminated then (s, (None, stop))
+              if s.phase.reached(client) then (s, (None, stop))
               else
                 (
-                  s.copy(hooks = s.hooks.updated(s.next, stop), next = s.next + 1),
+                  s.copy(
+                    hooks = s.hooks.updated(client)(_.updated(s.next, stop)),
+                    next = s.next + 1
+                  ),
                   (Some(s.next), F.unit)
                 )
             )
             .flatMap((id, now) => now.as(id))
         )
-      )(id => id.traverse_(key => stops.update(s => s.copy(hooks = s.hooks - key))))
+      )(id =>
+        id.traverse_(key => stops.update(s => s.copy(hooks = s.hooks.updated(client)(_ - key))))
+      )
       .void
 
-  /** The hot protocols' registered stops, once each, then the stop recorded for later ones. */
-  private def stopHot: F[Unit] =
-    stops
-      .modify(s => (s.copy(terminated = true, hooks = Map.empty), s.hooks.values.toVector))
-      .flatMap(_.sequence_)
+  /** Tell the hot protocols to stop: each client's registered stops in its turn, once, also where
+    * one fails, then the control message `told`. A call that finds them being told, or told
+    * already, leaves the stops to the call that tells them.
+    */
+  private def stopHot(told: F[Unit]): F[Unit] =
+    def advance(from: StopPhase): F[Unit] = stops
+      .modify(s =>
+        if s.phase != from then (s, F.unit)
+        else
+          val next = s.copy(phase = from.next)
+          next.phase match
+            case StopPhase.Telling(client) =>
+              (
+                next.copy(hooks = s.hooks.updated(client)(_ => Map.empty)),
+                s.hooks(client).values.foldRight(advance(next.phase))(F.guarantee(_, _))
+              )
+            case StopPhase.Active | StopPhase.Told => (next, F.unit)
+      )
+      .flatten
+    F.uncancelable(_ => F.guarantee(advance(StopPhase.Active), told))
 
-  def activateHot: F[Unit] = stops.update(_.copy(terminated = false)) *> update(s =>
+  def activateHot: F[Unit] = stops.update(_.copy(phase = StopPhase.Active)) *> update(s =>
     s.copy(controls =
       s.controls ++ Map(Temperature.Hot -> Control.Continue, Temperature.Warm -> Control.Quiesce)
     )
@@ -151,16 +173,19 @@ final class ProtocolResults[F[_]: Async, A] private (
     }
   }
 
-  def terminateHot: F[Unit] = F.uncancelable(_ => stopHot) *> update(s =>
-    s.copy(controls =
-      s.controls ++ Map(Temperature.Hot -> Control.Terminate, Temperature.Warm -> Control.Continue)
+  def terminateHot: F[Unit] = stopHot(
+    update(s =>
+      s.copy(controls =
+        s.controls ++ Map(
+          Temperature.Hot -> Control.Terminate,
+          Temperature.Warm -> Control.Continue
+        )
+      )
     )
   )
 
   def terminateAll: F[Unit] =
-    F.uncancelable(_ => stopHot) *> update(s =>
-      s.copy(controls = Temperature.values.map(_ -> Control.Terminate).toMap)
-    )
+    stopHot(update(s => s.copy(controls = Temperature.values.map(_ -> Control.Terminate).toMap)))
 
   /** Retain the bearer failure before releasing protocol resources. Already returned values and
     * inactive handles keep their results; the mux API currently exposes one terminal cause.
@@ -274,10 +299,35 @@ object ProtocolResults:
           }
       }.headOption
 
-  /** The stops registered for the hot protocols ([[ProtocolResults.onHotStop]]), and whether they
-    * were told to terminate since the last activation.
+  /** Whether the hot protocols were told to terminate since the last activation: not yet, being
+    * told, with the client whose turn it is, or told.
     */
-  private final case class Stops[F[_]](terminated: Boolean, hooks: Map[Long, F[Unit]], next: Long)
+  private enum StopPhase derives CanEqual:
+    case Active
+    case Telling(client: LeiosClient)
+    case Told
+
+    def next: StopPhase = this match
+      case Active                      => Telling(LeiosClient.Fetch)
+      case Telling(LeiosClient.Fetch)  => Telling(LeiosClient.Notify)
+      case Telling(LeiosClient.Notify) => Told
+      case Told                        => Told
+
+    /** Whether the turn of `client` has come. */
+    def reached(client: LeiosClient): Boolean = this match
+      case Active      => false
+      case Telling(at) => client.ordinal <= at.ordinal
+      case Told        => true
+
+  /** The stops registered for the hot protocols ([[ProtocolResults.onHotStop]]) and not run. */
+  private final case class Stops[F[_]](
+      phase: StopPhase,
+      hooks: LeiosClients[Map[Long, F[Unit]]],
+      next: Long
+  )
+
+  private object Stops:
+    val none: LeiosClients[Map[Long, Nothing]] = LeiosClients(Map.empty, Map.empty)
 
   private final case class State[F[_], A](
       entries: Map[Int, Entry[A]],
@@ -305,7 +355,7 @@ object ProtocolResults:
         )
         .flatMap(state =>
           Ref
-            .of[F, Stops[F]](Stops(terminated = true, Map.empty, 0L))
+            .of[F, Stops[F]](Stops(StopPhase.Told, Stops.none, 0L))
             .map(new ProtocolResults(state, _))
         )
     )

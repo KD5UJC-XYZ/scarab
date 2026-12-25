@@ -22,7 +22,8 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 class CheckpointsSuite extends FunSuite:
   private def bytes(text: String): Array[Byte] =
     text.getBytes(java.nio.charset.StandardCharsets.UTF_8)
-  private def parsed(text: String) = CheckpointsFile.parse("checkpoints.json", bytes(text))
+  private def parsed(text: String) =
+    CheckpointsFile.parse("checkpoints.json", Bytes.fromArray(bytes(text)))
   private val zero = "00" * 32
 
   test("the complete pinned mainnet checkpoint file is accepted without changing its hashes") {
@@ -31,7 +32,7 @@ class CheckpointsSuite extends FunSuite:
       Bytes.fromArray(java.security.MessageDigest.getInstance("SHA-256").digest(data)).hex
     assertEquals(digest, "59f85d337372f398b0e49a58716d028bed5f123b04b07377c1322bcb6134fcb1")
     val checkpoints = CheckpointsFile
-      .parse("mainnet-checkpoints.json", data)
+      .parse("mainnet-checkpoints.json", Bytes.fromArray(data))
       .fold(e => fail(e.message), identity)
     assertEquals(checkpoints.entries.size, 2767)
     assertEquals(
@@ -63,8 +64,12 @@ class CheckpointsSuite extends FunSuite:
     val invalidJson = bytes("not JSON")
     val actual = Blake2b.hash256.hash(Bytes.fromArray(invalidJson))
     val wrong = Bytes.fromArray(Array.fill[Byte](32)(0))
+    def read(expected: Bytes) =
+      StartFile
+        .read(_ => Some(invalidJson))("Checkpoints", "checkpoints.json", Some(expected))
+        .flatMap(CheckpointsFile.read)
     assertEquals(
-      CheckpointsFile.parse("checkpoints.json", invalidJson, Some(wrong)),
+      read(wrong),
       Left(
         ConfigError(
           ConfigProblem.GenesisHashMismatch(
@@ -76,7 +81,7 @@ class CheckpointsSuite extends FunSuite:
         )
       )
     )
-    assert(CheckpointsFile.parse("checkpoints.json", invalidJson, Some(actual)) match {
+    assert(read(actual) match {
       case Left(ConfigError(ConfigProblem.AesonSyntax(_, _: NativeJson.DecodeError.Syntax))) => true
       case _ => false
     })

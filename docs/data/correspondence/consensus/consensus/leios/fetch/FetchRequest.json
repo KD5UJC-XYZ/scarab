@@ -1,0 +1,31 @@
+{
+ "entries": {
+  "enum consensus.leios.fetch.FetchRequest": {
+   "class": "Mirror",
+   "digest": "8ceb898f6cc632a1",
+   "note": "LeiosBlockRequest and LeiosBlockTxsRequest as the cases, not records inside them; the non-empty IntMap of jobs a NonEmptyMap; a job's offsets are a NonEmptySet in LeiosJob, where the reference's IntSet may be empty: mkJobPool (Jobs.hs:136-158) never builds such a job, but the Assignment test \"body and shared-count pressure come from the reservation decision\" queues requests of one job with no offsets and no bytes, which cannot be built here; admission reads a job's bytes and id and not its offsets (Runtime.hs:276-284), so a port of that case uses one offset and no bytes (#1809); nothing in the node uses it until the fetch runtime is ported (#1809)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Request.hs",
+     "lines": [
+      14,
+      41
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "LeiosFetchRequest"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.FetchRequest#point"
+   ],
+   "reason": "the point either kind of request names, which the reference matches out of each"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/fetch/FetchRequest.scala"
+}
