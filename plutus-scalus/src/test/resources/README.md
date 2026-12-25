@@ -26,7 +26,8 @@ differs on exactly these rows. They are recorded defects of the library under ev
 ## Changes and reproduction
 
 When a Scalus release changes a row, the suite fails and leaves the rows of its run in
-`plutus-scalus/target/genesis-cost-models-diffs.jsonl`. Replace the file with that one, correct the counts the suite
-pins, and run `python3 scripts/check_test_coverage.py --refresh-fixtures` for its recorded SHA-256. Say in the pull
-request which change of Scalus explains the difference, under the
-[project evidence process](../../../../docs/process.md).
+`plutus-scalus/target/genesis-cost-models-diffs.jsonl`. Both lanes, the release and the snapshot, read this one file, so
+run the suite on both first and keep the two results: if they differ, give each lane its own file and counts. Otherwise
+replace the file, correct the counts the suite pins, and run
+`python3 scripts/check_test_coverage.py --refresh-fixtures` for its recorded SHA-256. Say in the pull request which
+change of Scalus explains the difference, under the [project evidence process](../../../../docs/process.md).
