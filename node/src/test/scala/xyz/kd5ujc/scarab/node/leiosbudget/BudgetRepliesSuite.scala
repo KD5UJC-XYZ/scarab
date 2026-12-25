@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.leiosbudget
 
 import cats.data.NonEmptyMap
 import cats.data.NonEmptyVector
-import cats.effect.IO
+import cats.effect.{IO, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
@@ -781,9 +781,10 @@ class BudgetRepliesSuite extends FailsOnUncaught:
   dirs.test(
     "a client cancelled while its write is under way settles nothing, and the write lands"
   )(dir =>
-    stored(dir / "leios").use(store =>
+    // the gate opens before the store closes, however the case ends: closing waits for the writer
+    val held = Resource.make(IO.deferred[Unit])(_.complete(()).void)
+    (stored(dir / "leios"), held).tupled.use((store, gate) =>
       for
-        gate <- IO.deferred[Unit]
         accepted <- IO.deferred[Unit]
         // the store's writer is held at another write, behind which the client's is queued
         busy = InterruptedLeiosStore(store, committed = gate.get)
@@ -800,6 +801,7 @@ class BudgetRepliesSuite extends FailsOnUncaught:
         client <- ctx.receive(peer, fixture).start
         _ <- accepted.get.soon
         _ <- client.cancel.soon
+        ended <- client.join.soon
         before <- LeiosStoreSuite.ok(store.lookupEbBody(point))
         _ <- gate.complete(())
         _ <- LeiosStoreSuite.ok(store.flush).soon
@@ -808,6 +810,7 @@ class BudgetRepliesSuite extends FailsOnUncaught:
         fetching <- ctx.fetching(point)
         asked <- ctx.requests(otherPeer, OfferedHalves.Body(fixture.size), point)
       yield
+        assert(ended.isCanceled, s"$ended")
         assertEquals(before, None)
         assertEquals(after, Some(fixture.eb.encoded))
         assertEquals(notes, Vector.empty)
