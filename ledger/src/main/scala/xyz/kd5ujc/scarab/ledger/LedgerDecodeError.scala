@@ -148,6 +148,7 @@ enum LedgerDecodeError extends DomainError:
     case NativeScript(cause)         => cause.message
     case PlutusData(site, cause)     => s"${site.show}: not Plutus Data ($cause)"
     case Voting(cause)               => cause.message
+    case TransactionCount(n, limit)  => s"Number of transactions $n exceeded $limit"
     case Version(cause)              => cause.message
     case Delegation(cause)           => cause.message
     case _                           => this.show

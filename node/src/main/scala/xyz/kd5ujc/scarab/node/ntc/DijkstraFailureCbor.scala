@@ -806,6 +806,11 @@ object DijkstraFailureCbor:
       k.array(2); coin(k, c); interval(k, i)
     })
 
+  private def mismatches[R <: Relation](
+      ms: NonEmptyMap[AccountAddress, Mismatch[R, Coin]]
+  ): Fields =
+    Fields.one(accountMap(_, ms.toSortedMap.toMap)((k, m) => mismatch(m)(coin)(k)))
+
   /** `EncCBOR (EntitiesPredFailure era)` (`Dijkstra/Rules/Entities.hs:148-169`, cardano-ledger
     * 8261c3ff): tags 0 to 13; each network the node's, each account set a set, each map by its
     * account, a mismatch `To mm` and a balance with its interval a pair.
@@ -817,14 +822,9 @@ object DijkstraFailureCbor:
       case WithdrawalAddressesWithWrongNetwork(n, as) => Right(sum(1, wrongAccounts(n, as)))
       case WithdrawalAccountsMissing(ws)              => Right(sum(2, coins(ws)))
       case WithdrawalAccountsMissingFromOriginal(ws)  => Right(sum(3, coins(ws)))
-      case WithdrawalAmountsInexactInLegacyMode(ms) =>
-        Right(
-          sum(4, Fields.one(accountMap(_, ms.toSortedMap.toMap)((k, m) => mismatch(m)(coin)(k))))
-        )
-      case WithdrawalAmountsExceedingOriginalBalance(ms) =>
-        Right(
-          sum(5, Fields.one(accountMap(_, ms.toSortedMap.toMap)((k, m) => mismatch(m)(coin)(k))))
-        )
+      case WithdrawalAmountsInexactInLegacyMode(ms)   => Right(sum(4, mismatches(ms)))
+      case WithdrawalPositiveNonDrainingAmountsInLegacyMode(ms) => Right(sum(4, mismatches(ms)))
+      case WithdrawalAmountsExceedingOriginalBalance(ms)        => Right(sum(5, mismatches(ms)))
       case DirectDepositAddressesWithWrongNetwork(n, as) => Right(sum(6, wrongAccounts(n, as)))
       case DirectDepositAccountsMissing(ds)              => Right(sum(7, coins(ds)))
       case WrongNetworkInAccountBalanceIntervals(n, as)  => Right(sum(8, wrongAccounts(n, as)))

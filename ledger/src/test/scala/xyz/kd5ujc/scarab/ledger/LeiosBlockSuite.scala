@@ -523,6 +523,11 @@ class LeiosBlockSuite extends munit.FunSuite:
     )
     assertEquals(read(ReferenceBuild.Release12_0, 65535, "f6f6"), Right(65535))
     assertEquals(read(ReferenceBuild.Release12_0, 65536, "f6f6"), tooMany)
+    // the text of `guardMaxTxsPerBlock` (`BlockBody/Internal.hs:221-230`, cardano-ledger 89d02d31)
+    assertEquals(
+      LedgerDecodeError.TransactionCount(65536, 65535).message,
+      "Number of transactions 65536 exceeded 65535"
+    )
     // the certificate, no list, is not read
     assertEquals(read(ReferenceBuild.Release12_0, 65536, "00f6"), tooMany)
     assertEquals(read(ReferenceBuild.Leios, 65536, "f6f6"), Right(65536))

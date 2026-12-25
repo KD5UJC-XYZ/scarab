@@ -166,11 +166,18 @@ enum EntitiesPredFailure[E <: EraTag]:
   case WithdrawalAccountsMissing(withdrawals: Map[AccountAddress, Coin])
   case WithdrawalAccountsMissingFromOriginal(withdrawals: Map[AccountAddress, Coin])
 
-  /** Each withdrawal (supplied) and its account's balance (expected). The 12.0 build's is named
-    * `WithdrawalPositiveNonDrainingAmountsInLegacyMode` (`Dijkstra/Rules/Entities.hs:116`,
-    * cardano-ledger 89d02d31), with the same tag and fields (`:160`).
+  /** Each withdrawal (supplied) and its account's balance (expected). The builds before 12.0 report
+    * it.
     */
   case WithdrawalAmountsInexactInLegacyMode(
+      mismatches: NonEmptyMap[AccountAddress, Mismatch[RelEQ, Coin]]
+  )
+
+  /** [[WithdrawalAmountsInexactInLegacyMode]] as the 12.0 build names it, where a withdrawal of
+    * zero is not one (`Dijkstra/Rules/Entities.hs:116`, cardano-ledger 89d02d31), with the same tag
+    * and fields (`:160`).
+    */
+  case WithdrawalPositiveNonDrainingAmountsInLegacyMode(
       mismatches: NonEmptyMap[AccountAddress, Mismatch[RelEQ, Coin]]
   )
 

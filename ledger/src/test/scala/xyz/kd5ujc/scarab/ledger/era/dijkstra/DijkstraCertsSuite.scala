@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, MinSig, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.{TestLedger, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.*
+import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.*
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals, Test as RuleTest, Translate}
@@ -1156,21 +1157,25 @@ class DijkstraCertsSuite extends FunSuite:
         )
         .fold(_.toChain.toVector, _ => Vector.empty)
     val zero = address(1) -> Coin.zero
-    def inexact(amount: Coin) =
-      EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](
-        NonEmptyMap.one(address(1), Mismatch(amount, Coin(10)))
-      )
+    // each build's own name of the failure (`Entities.hs:116` at 89d02d31)
+    def inexact(rule: LegacyModeWithdrawals, amount: Coin): EntitiesPredFailure[Dijkstra] =
+      val held = NonEmptyMap.one(address(1), Mismatch[RelEQ, Coin](amount, Coin(10)))
+      rule match
+        case LegacyModeWithdrawals.Draining =>
+          EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(held)
+        case LegacyModeWithdrawals.DrainingOrZero =>
+          EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode(held)
     val leios = LegacyModeWithdrawals.of(ReferenceBuild.Leios)
     val node12 = LegacyModeWithdrawals.of(ReferenceBuild.Release12_0)
     // the account holds 10
-    assertEquals(judged(leios, PlutusLegacyMode.Legacy, zero), Vector(inexact(Coin.zero)))
+    assertEquals(judged(leios, PlutusLegacyMode.Legacy, zero), Vector(inexact(leios, Coin.zero)))
     assertEquals(judged(node12, PlutusLegacyMode.Legacy, zero), Vector.empty)
     List(leios, node12).foreach { rule =>
       assertEquals(judged(rule, PlutusLegacyMode.Legacy, address(1) -> Coin(10)), Vector.empty)
       List(1, 9, 11).foreach(n =>
         assertEquals(
           judged(rule, PlutusLegacyMode.Legacy, address(1) -> Coin(n)),
-          Vector(inexact(Coin(n)))
+          Vector(inexact(rule, Coin(n)))
         )
       )
       assertEquals(judged(rule, PlutusLegacyMode.NotLegacy, address(1) -> Coin(9)), Vector.empty)

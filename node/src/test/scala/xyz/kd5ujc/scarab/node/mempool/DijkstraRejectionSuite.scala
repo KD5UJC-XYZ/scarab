@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import cats.data.{NonEmptyChain, NonEmptyList, NonEmptySet, NonEmptyVector}
+import cats.data.{NonEmptyChain, NonEmptyList, NonEmptyMap, NonEmptySet, NonEmptyVector}
 import munit.FunSuite
 import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational}
@@ -284,6 +284,43 @@ class DijkstraRejectionSuite extends FunSuite:
       answer(subEntities(SubEntitiesPredFailure.SubWithdrawalAccountsMissing[Dijkstra](Map.empty))),
       LocalTxSubmissionServer.Response.Rejected(hex("818207818201820682028202a0"))
     )
+  }
+
+  test("an undrained withdrawal in the legacy mode is ENTITIES' 4, named as each build names it") {
+    // `WithdrawalAmountsInexactInLegacyMode` before 12.0 and, there, the name and the tag of
+    // `Dijkstra/Rules/Entities.hs:116,160`, cardano-ledger 89d02d31
+    val held = NonEmptyMap.one(
+      accountAddr,
+      Mismatch[xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ, Coin](Coin(1), Coin(2))
+    )
+    def refused(f: EntitiesPredFailure[Dijkstra], build: ReferenceBuild) =
+      Rejection.DijkstraRefused(
+        Bytes.empty,
+        NonEmptyChain.one(
+          DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
+            DijkstraLedgerPredFailure.DijkstraEntitiesFailure[Dijkstra](f)
+          )
+        ),
+        build
+      )
+    val before =
+      refused(EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(held), ReferenceBuild.Leios)
+    val node12 = refused(
+      EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode(held),
+      ReferenceBuild.Release12_0
+    )
+    assert(before.message.contains("WithdrawalAmountsInexactInLegacyMode"), before.message)
+    assert(
+      node12.message.contains("WithdrawalPositiveNonDrainingAmountsInLegacyMode"),
+      node12.message
+    )
+    val written =
+      Vector(before, node12).map(r => LocalSubmission.response(Refused(r, Some(Era.Dijkstra))))
+    assertEquals(written(0), written(1))
+    written(0) match
+      case LocalTxSubmissionServer.Response.Rejected(reason) =>
+        assert(reason.hex.contains("8204a1581d"), reason.hex)
+      case other => fail(s"$other")
   }
 
   test("a SUBCERTS failure adds no tag, SUBCERT's 1 around DELEG's") {

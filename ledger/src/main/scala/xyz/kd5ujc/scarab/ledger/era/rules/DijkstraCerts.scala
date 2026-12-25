@@ -645,7 +645,13 @@ object ENTITIES:
           legacyMode match
             case PlutusLegacyMode.Legacy =>
               failMismatches(inexact)(
-                EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](_)
+                rule match
+                  case LegacyModeWithdrawals.Draining =>
+                    EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](_)
+                  case LegacyModeWithdrawals.DrainingOrZero =>
+                    EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode[Dijkstra](
+                      _
+                    )
               )
             case PlutusLegacyMode.NotLegacy => Test.pass
         )
