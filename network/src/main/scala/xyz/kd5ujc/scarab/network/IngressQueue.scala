@@ -11,8 +11,9 @@ import xyz.kd5ujc.scarab.network.IngressQueue.{Frame, ShortChunkSize, ShortChunk
   * joins the large ones once it has [[ShortChunkSize]] bytes. What a mini-protocol reads is a
   * stream, so neither its bytes nor their order depend on where the chunks end.
   *
-  * No two neighbours among the large chunks are both short, so a queue of `n` bytes holds at most
-  * `2 * n / ShortChunkSize + 1` of them, and fewer than [[ShortChunksMergeCount]] short ones.
+  * No two neighbours among the large chunks are both short, but for the first, which may have been
+  * read in part. So a queue of `n` bytes holds at most `2 * n / ShortChunkSize + 2` of them, and
+  * fewer than [[ShortChunksMergeCount]] short ones, however often bytes are put back.
   *
   * @param large
   *   the chunks read first, oldest first
@@ -32,7 +33,7 @@ private[network] final case class IngressQueue private (
   def isEmpty: Boolean = large.isEmpty && short.isEmpty
   def nonEmpty: Boolean = !isEmpty
 
-  /** Queue an SDU's payload (`queueIngress`, `Types.hs:302-338`). */
+  /** Queue an SDU's payload (`queueIngress`, `Types.hs:302-338` at f4bf3dd0). */
   def enqueue(frame: Frame): IngressQueue =
     if frame.bytes.size >= ShortChunkSize then
       val moved = moveShort
@@ -47,43 +48,40 @@ private[network] final case class IngressQueue private (
       else if queued.shortBytes >= ShortChunkSize then queued.moveShort
       else queued.copy(short = Frame.merge(queued.short).toList, shortCount = 1)
 
-  /** Queue an SDU's payload as a chunk of its own, for the handshake, which is read one SDU at a
-    * time.
-    */
-  def enqueueApart(frame: Frame): IngressQueue = copy(large = large.append(frame))
+  /** Queue an SDU's payload as a chunk of its own. */
+  def enqueueApart(frame: Frame): IngressQueue =
+    val moved = moveShort
+    moved.copy(large = moved.large.append(frame))
 
   /** Every chunk, oldest first, after `earlier` (`takeIngressQueue` and `pushBackIngressQueue`,
-    * `Types.hs:376-404`). The short chunks are merged here, and so are two short neighbours where
-    * `earlier` ends, which the reference leaves apart.
+    * `Types.hs:376-404` at f4bf3dd0). The short chunks are merged here, and so are two short
+    * neighbours where `earlier` ends, which the reference leaves apart.
     */
   def after(earlier: Chain[Frame]): Chain[Frame] =
-    val queued = moveShort.large
-    (earlier.initLast, queued.uncons) match
-      case (Some((init, last)), Some((first, rest)))
-          if last.bytes.size < ShortChunkSize && first.bytes.size < ShortChunkSize =>
-        init ++ (last.followedBy(first) +: rest)
-      case _ => earlier ++ queued
+    moveShort.large.uncons.fold(earlier)((first, rest) => Frame.append(earlier, first) ++ rest)
 
-  /** The first chunk and the queue without it; the handshake's, whose chunks are all apart. */
-  def unconsApart: Option[(Frame, IngressQueue)] =
-    large.uncons.map((frame, rest) => (frame, copy(large = rest)))
+  /** The first chunk, and the queue without it. */
+  def uncons: Option[(Frame, IngressQueue)] =
+    moveShort.large.uncons.map((frame, rest) => (frame, IngressQueue.of(rest)))
 
   /** The number of chunks held. */
   def chunks: Long = large.size + shortCount
 
   private def moveShort: IngressQueue =
-    Frame.merge(short).fold(this)(merged => IngressQueue.of(large.append(merged)))
+    Frame.merge(short).fold(this)(merged => IngressQueue.of(Frame.append(large, merged)))
 
 private[network] object IngressQueue:
-  /** Chunks below this size are short (`shortChunkSize`, `Types.hs:271-272`). */
+  /** Chunks below this size are short (`shortChunkSize`, `Types.hs:271-272` at f4bf3dd0). */
   val ShortChunkSize: Int = 3300
 
-  /** How many short chunks are merged at once (`shortChunksMergeCount`, `Types.hs:279-280`). */
+  /** How many short chunks are merged at once (`shortChunksMergeCount`, `Types.hs:279-280` at
+    * f4bf3dd0).
+    */
   val ShortChunksMergeCount: Int = 16
 
   val empty: IngressQueue = of(Chain.empty)
 
-  /** The queue of chunks no two neighbours of which are short. */
+  /** The queue of the chunks `IngressQueue.after` gave, or of what is left of them. */
   def of(large: Chain[Frame]): IngressQueue = IngressQueue(large, Nil, 0, 0)
 
   /** Consecutive bytes of the stream, and the number of the last SDU they came in. `Remainder` is
@@ -109,6 +107,13 @@ private[network] object IngressQueue:
       case Remainder(_, p) => Remainder(next.seq, p ++ next.bytes)
 
   object Frame:
+    /** `frame` after `chunks`, as one with their last if both are short. */
+    def append(chunks: Chain[Frame], frame: Frame): Chain[Frame] = chunks.initLast match
+      case Some((init, last))
+          if last.bytes.size < ShortChunkSize && frame.bytes.size < ShortChunkSize =>
+        init.append(last.followedBy(frame))
+      case _ => chunks.append(frame)
+
     /** Consecutive whole payloads, newest first, as one chunk; a single one as it is. */
     def merge(newestFirst: List[Frame]): Option[Frame] = newestFirst match
       case Nil         => None

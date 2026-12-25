@@ -69,7 +69,7 @@ On overrun, the connection ends with `NetworkError.IngressLimit`. Zero-byte SDUs
 the framing codec, so counting positive payload bytes also bounds the number of queued SDUs.
 
 `IngressQueue` holds a queue's payloads as network-mux 1.2.0.0 does (`network-mux/src/Network/Mux/Types.hs:242-371` at
-ouroboros-network `f4bf3dd0`), under every reference build: payloads below 3,300 bytes are merged 16 at a time, and join
+ouroboros-network `f4bf3dd0`), whichever reference build is chosen: payloads below 3,300 bytes are merged 16 at a time, and join
 the large chunks once they make 3,300 bytes together. What a mini-protocol reads is a stream, so the bytes it reads,
 their order and the queue's limit do not depend on the merging. The handshake is read one SDU at a time, so its queue
 keeps each SDU apart.

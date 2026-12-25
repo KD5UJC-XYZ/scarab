@@ -98,6 +98,8 @@ class IngressQueueSuite extends ScalaCheckSuite:
             // reads `read` bytes of the first chunk
             val taken = queued(IngressQueue.of(unread), arrived, seq).after(Chain.empty)
             val all = bytes ++ sent(arrived, seq)
+            // the first chunk may have been read in part, so it may have a short neighbour
+            assert(!neighbouringShorts(taken.uncons.fold(taken)(_._2)), s"${sizesOf(taken)}")
             val rest = taken.uncons.fold(Chain.empty[Frame]) { (head, tail) =>
               val remaining = head.bytes.drop(read)
               if remaining.isEmpty then tail
@@ -108,6 +110,13 @@ class IngressQueueSuite extends ScalaCheckSuite:
         }
       assertEquals(bytesOf(left), expected)
     }
+
+  test("one byte that arrives between each of many restarts does not add a chunk each time"):
+    val left = (1 to 10000).foldLeft(Chain.empty[Frame]) { (unread, seq) =>
+      queued(IngressQueue.of(unread), List(1), seq).after(Chain.empty)
+    }
+    assertEquals(sizesOf(left), List(3300, 3300, 3300, 100))
+    assertEquals(bytesOf(left), sent(List.fill(10000)(1)))
 
   property("a batch taken after an unread one merges the short chunks where they meet"):
     forAll(sizes, sizes) { (earlier, later) =>
@@ -121,5 +130,5 @@ class IngressQueueSuite extends ScalaCheckSuite:
     forAll(sizes) { arrived =>
       val frames = arrived.zipWithIndex.map((n, i) => Frame.Whole(BigInt(i), payload(n, i)))
       val queue = frames.foldLeft(IngressQueue.empty)(_.enqueueApart(_))
-      assertEquals(List.unfold(queue)(_.unconsApart), frames)
+      assertEquals(List.unfold(queue)(_.uncons), frames)
     }

@@ -2,11 +2,11 @@
  "entries": {
   "class network.IngressQueue": {
    "class": "Mirror",
-   "digest": "61d49305fbd4814a",
+   "digest": "fb6532015fbe0aeb",
    "evidence": [
     "UpstreamMuxStarvationSuite"
    ],
-   "note": "The chunks alone: the byte counts are fields of Mux's IngressState. IngressQueueSuite tests the merging itself.",
+   "note": "The chunks alone. The bytes charged against the limit are fields of Mux's IngressState, and the bytes read since the start are MuxCounters' cells. IngressQueueSuite tests the merging itself.",
    "structure": "differs",
    "upstream": [
     {
@@ -22,12 +22,10 @@
    ]
   },
   "def network.IngressQueue#after": {
-   "class": "Mirror",
-   "digest": "f27071e8fa0281c4",
-   "evidence": [
-    "UpstreamMuxStarvationSuite"
-   ],
-   "note": "The short chunks are merged as the queue is taken, and so are two short neighbours where the bytes put back end; the reference copies neither. The bytes and their order are the same. IngressQueueSuite tests the merging itself.",
+   "class": "Gap",
+   "digest": "b2148023f8bc2ded",
+   "note": "The short chunks are merged as the queue is taken or bytes are put back, and so are two short neighbours where the bytes put back end; the reference leaves both as they are. IngressQueueSuite tests that the bytes and their order are the same; no differential comparison of bytes put back yet.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",
    "upstream": [
     {
@@ -140,6 +138,7 @@
     "def network.IngressQueue.Frame#followedBy",
     "def network.IngressQueue.Frame#isWhole",
     "def network.IngressQueue.Frame#seq",
+    "def network.IngressQueue.Frame.append",
     "def network.IngressQueue.Frame.merge",
     "enum network.IngressQueue.Frame",
     "object network.IngressQueue.Frame"
@@ -159,7 +158,7 @@
   {
    "definitions": [
     "def network.IngressQueue#enqueueApart",
-    "def network.IngressQueue#unconsApart"
+    "def network.IngressQueue#uncons"
    ],
    "reason": "the handshake's queue keeps each SDU apart, as it is read one SDU at a time; the reference reads the handshake from the bearer (bearerAsChannel)"
   }

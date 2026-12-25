@@ -322,6 +322,12 @@ object Mux:
   private enum Start:
     case OnData, OnChannel, Never
 
+  /** What a receive takes from an ingress queue: all that is queued, a stream in which the ends of
+    * SDUs mean nothing, or the raw handshake's next SDU, as `bearerAsChannel` reads it.
+    */
+  private enum Reads:
+    case Stream, OneSdu
+
   /** What became of an SDU offered to an ingress queue. */
   private enum Offered:
     case Queued
@@ -348,8 +354,7 @@ object Mux:
     * ouroboros-network c45735a5); a responder that ends cleanly charges what it left unread again
     * (`Network/Mux.hs:334-351`). Each queued SDU also charges `perSdu` bytes for its header, which
     * the receive that takes it releases and nothing charges again ([[IngressLimits.Accounting]]).
-    * [[IngressQueue]] says how the payloads are held; `apart` keeps each SDU of the handshake
-    * apart.
+    * [[IngressQueue]] says how the payloads are held.
     */
   private final class Ingress[F[_]: Async](
       state: SignallingRef[F, IngressState],
@@ -357,7 +362,7 @@ object Mux:
       perSdu: Long,
       val idle: IngressLimits.IdleInitiator,
       start: Start,
-      apart: Boolean
+      reads: Reads
   ):
     /** Queue a payload, or refuse it: when it would take the charged bytes (queued, and an idle
       * responder's unread suffix) past [[limit]], with the size it would have had, and when it is
@@ -378,7 +383,9 @@ object Mux:
           if grown <= limit then
             (
               st.copy(
-                frames = if apart then st.frames.enqueueApart(frame) else st.frames.enqueue(frame),
+                frames = reads match
+                  case Reads.Stream => st.frames.enqueue(frame)
+                  case Reads.OneSdu => st.frames.enqueueApart(frame),
                 bytes = st.bytes + payload.size,
                 headerBytes = st.headerBytes + perSdu,
                 received = sequence,
@@ -419,26 +426,28 @@ object Mux:
           else (st, false)
         }
 
-    def capturePending(single: Boolean): F[Option[Captured]] =
+    def capturePending: F[Option[Captured]] =
       state.modify { st =>
         if st.pending.nonEmpty then (st, Some(Captured.Held))
         else if st.frames.isEmpty then (st, None)
-        else if single then
-          st.frames.unconsApart match
-            case None => (st, None)
-            case Some((frame, remaining)) =>
-              val size = frame.bytes.size.toLong
-              (
-                st.copy(
-                  frames = remaining,
-                  pending = Chain.one(frame),
-                  pendingBytes = size,
-                  bytes = st.bytes - size,
-                  headerBytes = st.headerBytes - perSdu
-                ),
-                Some(Captured.Batch(size))
-              )
-        else (st.takeBatch, Some(Captured.Batch(st.bytes)))
+        else
+          reads match
+            case Reads.Stream => (st.takeBatch, Some(Captured.Batch(st.bytes)))
+            case Reads.OneSdu =>
+              st.frames.uncons match
+                case None => (st, None)
+                case Some((frame, remaining)) =>
+                  val size = frame.bytes.size.toLong
+                  (
+                    st.copy(
+                      frames = remaining,
+                      pending = Chain.one(frame),
+                      pendingBytes = size,
+                      bytes = st.bytes - size,
+                      headerBytes = st.headerBytes - perSdu
+                    ),
+                    Some(Captured.Batch(size))
+                  )
       }
 
     // A clean restart may decode immediately from the old buffer. Its first recv takes the
@@ -798,7 +807,7 @@ object Mux:
                 perSdu,
                 idle,
                 start,
-                apart = key._1 == Protocols.Handshake
+                if handshake && rawHandshake then Reads.OneSdu else Reads.Stream
               )
             }
           }
@@ -1608,7 +1617,7 @@ object Mux:
         def takeOrWait: F[Captured] =
           permitted *> F
             .uncancelable { _ =>
-              queuedOrClosed(ingress.capturePending(handshakeInput.isDefined), closed.tryGet)
+              queuedOrClosed(ingress.capturePending, closed.tryGet)
                 .flatMap {
                   case Some(Right(captured)) => F.pure(Some(captured))
                   case Some(Left(reason))    => reason.raise[F, Option[Captured]]
