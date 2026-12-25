@@ -166,7 +166,7 @@ private[node] object W49PoolRelays:
       failed: PoolResolverFailure => F[Unit]
   ): F[FiniteDuration] =
     def retry(failure: PoolResolverFailure): F[FiniteDuration] =
-      failed(failure) *> known.update(_.prune(pools)).as(61.seconds)
+      failed(failure).as(61.seconds)
     for
       previous <- known.get
       _ <- pa.rebuild(
@@ -269,54 +269,57 @@ private[node] object W49PoolRelays:
                     val gone = affected(before.ips)
                     val added = affected(ips)
                     val touched = (gone.iterator ++ added.iterator).map(_._1).toSet
-                    for
-                      old <- table.get
-                      next = old.removed(gone).added(added)
-                      _ <- pa.patchIndex(
-                        next.changes(old, touched, gone.size + added.size, indexLimit)
-                      )
-                      _ <- table.set(next)
-                      _ <- known.set(before.copy(ips = ips))
-                    yield ()
+                    // one step for a change of the setting, as the reference's one transaction: the
+                    // index never shows what `known` does not
+                    F.uncancelable(_ =>
+                      for
+                        old <- table.get
+                        next = old.removed(gone).added(added)
+                        _ <- pa.patchIndex(
+                          next.changes(old, touched, gone.size + added.size, indexLimit)
+                        )
+                        _ <- table.set(next)
+                        _ <- known.set(before.copy(ips = ips))
+                      yield ()
+                    )
                   }
                 yield ()
               }
             }
           }
       }
-      _ <- OptionT.liftF(
-        known.update(k =>
-          Known(
-            k.targets.view.filterKeys(names.toSet).toMap,
-            k.ips.filter((key, _) => refs.contains(key._1))
-          )
-        )
-      )
       got <- OptionT.liftF(answered.get)
     yield
       if pools.isEmpty || ((names.nonEmpty || refs.nonEmpty) && !got) then 61.seconds
       else 4019.seconds).value
 
-  /** The setting is another than `use`. */
+  /** The setting once it is another than `use`. */
   private def changed[F[_]: Async](
       setting: SignallingRef[F, UseLedgerPeers],
       use: UseLedgerPeers
-  ): F[Unit] = setting.discrete.find(_ != use).compile.drain
+  ): F[UseLedgerPeers] = setting.discrete.find(_ != use).compile.lastOrError
 
   /** `poll` under the setting `use` it began with, and when to poll again. A change of the setting
-    * ends the poll, its lookups canceled and ended, and the next follows at once: none
-    * (`Diffusion/PoolRelays.hs:328-351` at ouroboros-network b658ab88).
+    * ends the poll, its lookups canceled and ended, and the next follows at once: none. Ledger
+    * peers disabled, `clear` takes the pools' credit before the lookups have ended. Only a poll
+    * that ran its course forgets the names its list has not (`Diffusion/PoolRelays.hs:328-370` at
+    * ouroboros-network b658ab88).
     */
   private[node] def pollUnder[F[_]: Async](
       use: UseLedgerPeers,
       setting: SignallingRef[F, UseLedgerPeers],
       known: Ref[F, Known],
       settled: Known,
-      pools: Pools
+      pools: Pools,
+      clear: F[Unit]
   )(poll: F[FiniteDuration]): F[Option[FiniteDuration]] =
-    Async[F].race(changed(setting, use), poll).flatMap {
+    val ended = changed(setting, use).flatMap {
+      case UseLedgerPeers.Disabled => clear
+      case UseLedgerPeers.Use(_)   => Async[F].unit
+    }
+    Async[F].race(ended, poll).flatMap {
       case Left(_)      => known.update(_.retain(pools, settled)).as(None)
-      case Right(delay) => Async[F].pure(Some(delay))
+      case Right(delay) => known.update(_.prune(pools)).as(Some(delay))
     }
 
   def run[F[_]: Async](
@@ -328,6 +331,7 @@ private[node] object W49PoolRelays:
       failed: PoolResolverFailure => F[Unit]
   ): F[Nothing] =
     val F = Async[F]
+    val clear = pa.rebuild(Vector.empty, Map.empty).void
     Ref.of[F, Known](Known.empty).flatMap { known =>
       F.tailRecM((LedgerPeersCache.empty[LedgerRelay], false, Known.empty)) {
         (cache, cleared, settled) =>
@@ -335,14 +339,13 @@ private[node] object W49PoolRelays:
             val use = current.roots.ledger
             val next = use match
               case UseLedgerPeers.Disabled =>
-                pa.rebuild(Vector.empty, Map.empty)
-                  .void
+                clear
                   .unlessA(cleared)
                   .as((cache, true, settled, Some(4019.seconds)))
               case UseLedgerPeers.Use(_) =>
                 current.worker.egressPools(cache).flatMap { selected =>
                   val pools = selected.maps.big.entries.map(_._2.relays)
-                  pollUnder(use, setting, known, settled, pools)(
+                  pollUnder(use, setting, known, settled, pools, clear)(
                     poll(pools, known, dns, own, pa, failed)
                   ).flatMap {
                     case None  => F.pure((selected, false, settled, None))

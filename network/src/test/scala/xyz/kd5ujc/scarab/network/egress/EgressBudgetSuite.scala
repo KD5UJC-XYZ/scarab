@@ -187,10 +187,23 @@ class EgressBudgetSuite extends FailsOnUncaught:
 
   test("a slice that waits for the budget's bytes asks again when the budget's rate changes"):
     // the same rate again changes nothing: the slice waits for its 1,000 bytes until 2 s
-    TestControl.executeEmbed(grantsAfterRate(10000)).assertEquals(Vector(zero, 1100.millis)) *>
-      TestControl.executeEmbed(grantsAfterRate(1000)).assertEquals(Vector(zero, 2.seconds))
+    atOneSecond(grantsAfterRate(10000)).assertEquals(Vector(zero, 1100.millis)) *>
+      atOneSecond(grantsAfterRate(1000)).assertEquals(Vector(zero, 2.seconds))
 
-  private def grantsAfterRate(rate: Double): IO[Vector[FiniteDuration]] =
+  /** `body` on the virtual clock, given what to wait for until one second has passed there. */
+  private def atOneSecond[A](body: IO[Unit] => IO[A]): IO[A] =
+    for
+      second <- Deferred[IO, Unit]
+      control <- TestControl.execute(body(second.get))
+      _ <- control.tick *> control.advanceAndTick(1.second) *> second.complete(())
+      _ <- control.tickAll
+      ended <- control.results
+      result <- ended.fold(IO.raiseError(new AssertionError("still waiting")))(
+        _.fold(IO.raiseError(new AssertionError("canceled")), IO.raiseError, IO.pure)
+      )
+    yield result
+
+  private def grantsAfterRate(rate: Double)(second: IO[Unit]): IO[Vector[FiniteDuration]] =
     for
       budget <- W49EgressBudget.create[IO](config.copy(sliceShare = 0.001))
       events <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
@@ -202,21 +215,21 @@ class EgressBudgetSuite extends FailsOnUncaught:
             IO.monotonic.flatMap(handle.afterWrite(EgressLane.Direct, 1000, _)) *>
             IO.both(
               request(handle, EgressLane.Slice, 1000),
-              IO.sleep(1.second) *> budget.setRate(rate)
+              second *> budget.setRate(rate)
             )
         }
       at <- events.get
     yield at
 
   test("a write counts at the tier its own batch was granted at, and is no grant there"):
-    TestControl.executeEmbed {
+    atOneSecond { second =>
       for
         budget <- W49EgressBudget.create[IO](config)
         tier <- Ref.of[IO, Int](1)
         served <- budget.register(_ => tier.get, (_, _, _) => IO.unit).use { handle =>
           def batch(wrote: FiniteDuration) =
             handle.beforeWrite(EgressLane.Scheduled, 1, Map(2 -> 1), zero, wrote)
-          batch(zero) *> tier.set(2) *> IO.sleep(1.second) *> batch(300.millis) *>
+          batch(zero) *> tier.set(2) *> second *> batch(300.millis) *>
             budget.snapshot.map(_.served.values.toVector.sortBy(_.last))
         }
       yield assertEquals(
@@ -226,7 +239,7 @@ class EgressBudgetSuite extends FailsOnUncaught:
     }
 
   test("no lane writes after a write that did not complete, and the mux ends"):
-    def after(cut: IO[Unit]) =
+    def after(cut: IO[Unit])(second: IO[Unit]) =
       for
         failing <- Deferred[IO, Unit]
         writes <- Ref.of[IO, Int](0)
@@ -263,15 +276,14 @@ class EgressBudgetSuite extends FailsOnUncaught:
                 def sent(protocol: Int) =
                   mux.channel(protocol).flatMap(_.send(Bytes.fromArray(new Array[Byte](8))))
                 // one lane writes and the other waits for it as the write fails
-                sent(2) *> sent(3) *> IO.sleep(1.second) *> failing.complete(()) *>
+                sent(2) *> sent(3) *> second *> failing.complete(()) *>
                   mux.closed.timeout(1.second)
               }
           )
         count <- writes.get
       yield assertEquals(count, 1)
-    TestControl.executeEmbed(
-      after(IO.raiseError(new java.io.IOException("cut"))) *> after(IO.canceled)
-    )
+    atOneSecond(after(IO.raiseError(new java.io.IOException("cut")))) *>
+      atOneSecond(after(IO.canceled))
 
   test("cancelling a queued bearer releases its budget and floor tickets"):
     for

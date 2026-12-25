@@ -155,27 +155,45 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
     // learned by a poll ended before, and of neither list
     val before = settled.copy(ips = settled.ips + at("stray.example", "192.0.2.2"))
     val use = UseLedgerPeers.Use(AfterSlot.Always)
-    TestControl.executeEmbed {
+    def polls(second: IO[Unit]) =
       for
         setting <- SignallingRef[IO, UseLedgerPeers](use)
         known <- Ref.of[IO, W49PoolRelays.Known](before)
         ended <- Ref.of[IO, Boolean](false)
+        cleared <- Ref.of[IO, Vector[Boolean]](Vector.empty)
+        // the pools' credit goes first, and not only once the lookups have ended
+        clear = ended.get.flatMap(e => cleared.update(_ :+ e))
         learn = known.update(k => k.copy(ips = k.ips + at("new.example", "192.0.2.3")))
         poll = (learn *> IO.never[FiniteDuration]).onCancel(ended.set(true))
         (wait, took) <- (
-          W49PoolRelays.pollUnder(use, setting, known, settled, pools)(poll),
-          IO.sleep(1.second) *> setting.set(UseLedgerPeers.Disabled)
+          W49PoolRelays.pollUnder(use, setting, known, settled, pools, clear)(poll),
+          second *> setting.set(UseLedgerPeers.Disabled)
         ).parMapN((wait, _) => wait).timed.map(_.swap)
         kept <- known.get
         stopped <- ended.get
-        whole <- W49PoolRelays.pollUnder(UseLedgerPeers.Disabled, setting, known, settled, pools)(
-          IO.pure(61.seconds)
-        )
+        whole <- W49PoolRelays
+          .pollUnder(UseLedgerPeers.Disabled, setting, known, settled, pools, clear)(
+            IO.pure(61.seconds)
+          )
+        pruned <- known.get
+        clears <- cleared.get
       yield
         assertEquals((wait, took, stopped), (None, 1.second, true))
         assertEquals(kept.ips, settled.ips + at("new.example", "192.0.2.3"))
+        assertEquals(clears, Vector(false))
+        // a whole poll keeps the names of its list only
         assertEquals(whole, Some(61.seconds))
-    }
+        assertEquals(pruned.ips, Map(at("new.example", "192.0.2.3")))
+    for
+      second <- Deferred[IO, Unit]
+      control <- TestControl.execute(polls(second.get))
+      _ <- control.tick *> control.advanceAndTick(1.second) *> second.complete(())
+      _ <- control.tickAll
+      ended <- control.results
+      _ <- ended.fold(IO(fail("the poll did not end")))(
+        _.fold(IO(fail("canceled")), IO.raiseError, IO.pure)
+      )
+    yield ()
   }
 
   test("a name error of one record type drops what the other type kept") {
