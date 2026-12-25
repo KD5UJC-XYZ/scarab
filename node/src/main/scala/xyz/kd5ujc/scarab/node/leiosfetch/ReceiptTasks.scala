@@ -244,13 +244,16 @@ final class ReceiptTasks[F[_], S <: AnyRef, E](
             ()
           )
         )
-      F.start(action)
+      // the action's failure is its fiber's value: raised there, it would escape to the runtime where
+      // the action fails before anyone joins it (FIB-1)
+      F.start(action.attempt)
         .flatMap(running =>
           val supervised: F[Either[E, A]] =
             poll(F.race(failure, running.join.flatMap(_.embed(poll(F.canceled) >> F.never))))
               .flatMap {
-                case Left(fault) => F.pure(fault.asLeft[A])
-                case Right(result) =>
+                case Left(fault)        => F.pure(fault.asLeft[A])
+                case Right(Left(cause)) => F.raiseError(cause)
+                case Right(Right(result)) =>
                   closed >> poll(F.race(failure, joined)).map(_.as(result))
               }
           // The action's own handlers run first, as the reference's `onException abort` follows

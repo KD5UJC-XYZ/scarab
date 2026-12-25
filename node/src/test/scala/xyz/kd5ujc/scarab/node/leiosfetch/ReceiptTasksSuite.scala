@@ -96,6 +96,16 @@ class ReceiptTasksSuite extends FailsOnUncaught:
       assert(closing)
   }
 
+  test("an action that fails before anyone joins it is raised, and never escapes to the runtime") {
+    // FailsOnUncaught judges the escape; the race is lost now and then only, hence the repetition
+    office
+      .flatMap(office =>
+        caught[Fault, Unit](office.tasks.withReceiptTasks(IO.raiseError[Unit](Startup))).attempt
+      )
+      .replicateA(2000)
+      .map(results => assert(results.forall(_ == Left(Startup)), results.toSet.toString))
+  }
+
   test("failure during normal drain is supervised") {
     for
       office <- office
