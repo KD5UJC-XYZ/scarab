@@ -293,6 +293,42 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     assert(read(s"81 83 01 f6 $chunked").isRight, "a chunked DNS name at version 12")
   }
 
+  test("the 12.0 layout reads no chunked string of a pool's parameters, the Leios layout does") {
+    // `decodeBytes`, `decodeByteArray` and `decodeString` are definite at every version
+    // (cardano-ledger 89d02d31 `Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`)
+    def split(b: Bytes): String =
+      val (x, y) = (b.take(40), b.drop(40))
+      f"5f 5828${x.hex} 58${y.size}%02x${y.hex} ff"
+    val vk = s"58c0${key.key.hex}"
+    val pop = s"5860${key.proofOfPossession.hex}"
+    val definite = Vector(vk, pop, "8400 f6 4401020304 f6", "82 6161", s"5820${"07" * 32}")
+    val chunked = Vector(
+      split(key.key),
+      split(key.proofOfPossession),
+      "8400 f6 5f 420102 420304 ff f6",
+      "82 7f 6161 6162 ff",
+      s"5f 50${"07" * 16} 50${"07" * 16} ff"
+    )
+    def item(parts: Vector[String]): Bytes = parts match
+      case Vector(k, p, relay, url, hash) =>
+        hex(
+          s"8a 581c$key28 5820${"02" * 32} 82 $k $p 00 00 d81e820102 581de0$key28 d9010280 " +
+            s"81 $relay $url $hash"
+        )
+      case other => fail(other.toString)
+    val leios = Vector(codecs(LeiosStateCodecs, 12), codecs(NativeLeiosStateCodecs, 12))
+    val node12 = Vector(codecs(Node12StateCodecs, 12), codecs(NativeNode12StateCodecs, 12))
+    def reads(c: Codecs, bytes: Bytes) = c.params.decodeBytes(bytes, HaskellState.limits)
+    (leios ++ node12).foreach(c =>
+      assert(reads(c, item(definite)).isRight, s"${c.layout}: ${reads(c, item(definite))}")
+    )
+    chunked.indices.foreach { at =>
+      val bytes = item(definite.updated(at, chunked(at)))
+      leios.foreach(c => assert(reads(c, bytes).isRight, s"${c.layout} at $at"))
+      node12.foreach(c => assert(reads(c, bytes).isLeft, s"${c.layout} at $at"))
+    }
+  }
+
   test("a voting key below version 12 is not written, as the reference drops it; nor in 11.1") {
     val keyed = keyedParams.copy(blsKey = PoolParamsBlsKey.Leios(Some(key)))
     val c = codecs(LeiosStateCodecs, 9)

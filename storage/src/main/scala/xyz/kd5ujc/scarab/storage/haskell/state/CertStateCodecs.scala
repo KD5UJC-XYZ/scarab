@@ -103,8 +103,9 @@ trait CertStateCodecs extends NodeTypeCodecs:
   // ---- the Leios voting keys (cardano-ledger cf400247 `State/StakePool.hs:522-617`)
 
   /** A byte string `decodeFixedSized` reads (cardano-ledger 9df9f98c `Binary/Decoding/Decoder.hs:
-    * 355-367`): definite below version 12, either form from it (`decodeBytes`), `size` bytes that
-    * `valid` accepts (`rawDecodeFixedSized`), kept as `valid` re-encodes them; written definite
+    * 355-367`): definite below version 12, either form from it (`decodeBytes`), in the 12.0 layout
+    * definite at every version (89d02d31 `Decoder.hs:354-362`), `size` bytes that `valid` accepts
+    * (`rawDecodeFixedSized`), kept as `valid` re-encodes them; written definite
     * (`encodeFixedSized`).
     */
   private def fixedSized(size: Int, valid: Bytes => Either[BlsError, Bytes])(using
@@ -113,7 +114,10 @@ trait CertStateCodecs extends NodeTypeCodecs:
     new Codec[Bytes]:
       private val sized = Codec.bytesSized(size, size)
       def decode(n: Node): Decoded[Bytes] =
-        if n.isIndefinite && !v.atLeast(12) then Left(Codec.mismatch("definite byte string", n))
+        val chunked = stateLayout match
+          case StateLayout.Node12                                              => false
+          case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 => v.atLeast(12)
+        if n.isIndefinite && !chunked then Left(Codec.mismatch("definite byte string", n))
         else
           sized
             .decode(n)

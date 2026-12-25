@@ -59,6 +59,15 @@ object ByteStrings:
   def forLayout(version: DecoderVersion, layout: StateLayout): ByteStrings =
     forBuild(version, buildOf(layout))
 
+  /** The policy a pool's stored parameters are read under at `version` in `layout`. The 12.0
+    * layout's is its build's, definite at every version (`decodeBytes` and `decodeByteArray`,
+    * cardano-ledger 89d02d31 `Binary/Decoding/Decoder.hs:354-362, 1383-1384`); the other layouts
+    * read what [[of]] takes.
+    */
+  def ofState(version: DecoderVersion, layout: StateLayout): ByteStrings = layout match
+    case StateLayout.Node12 => forLayout(version, layout)
+    case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => of(version)
+
   /** The reference build corresponding to `layout`. */
   private[ledger] def buildOf(layout: StateLayout): ReferenceBuild = layout match
     case StateLayout.Node11_1 => ReferenceBuild.Release11_1
