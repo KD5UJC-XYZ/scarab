@@ -70,16 +70,17 @@ class ForgedProtocolVersionSuite extends FunSuite:
     ConfigSettings(experimentalHardForksEnabled = experimental).protocolVersion(build)
 
   test(
-    "12.0 with ExperimentalHardForksEnabled; without it 11.2 under 11.1, 11.6 under 11.2 and Leios"
+    "12.0 with ExperimentalHardForksEnabled; without it 11.2 under 11.1, 11.6 under 11.2 and Leios, 12.0 under 12.0"
   ) {
     val v12 = (BigInt(12), BigInt(0))
-    // each build its node's value: 11.1.3's, 11.2.4's and 644be620's
+    // each build its node's value: 11.1.3's, 11.2.4's, 644be620's and 12.0.0's
     assertEquals(
       ReferenceBuild.values.toVector.map(b => b -> (forged(b, true), forged(b, false))),
       Vector(
         ReferenceBuild.Release11_1 -> (v12, (BigInt(11), BigInt(2))),
         ReferenceBuild.Release11_2 -> (v12, (BigInt(11), BigInt(6))),
-        ReferenceBuild.Leios -> (v12, (BigInt(11), BigInt(6)))
+        ReferenceBuild.Leios -> (v12, (BigInt(11), BigInt(6))),
+        ReferenceBuild.Release12_0 -> (v12, v12)
       )
     )
   }

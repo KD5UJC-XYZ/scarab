@@ -9,6 +9,7 @@ import monocle.{Getter, Lens}
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{
@@ -363,7 +364,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     assertEquals(es.cert, fs.cert, s"$what: certificate state")
     assertEquals(es, fs, s"$what: ledger state")
 
-  protected val builds: Vector[ReferenceBuild] = ReferenceBuild.values.toVector
+  protected val builds: Vector[ReferenceBuild] = FlatRecording.Builds
   protected val policies: Vector[TxEnv.Validation] =
     Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
