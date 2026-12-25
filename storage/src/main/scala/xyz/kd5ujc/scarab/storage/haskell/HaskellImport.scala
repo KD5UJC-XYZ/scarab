@@ -241,7 +241,7 @@ object HaskellImport:
           _.traverse(source =>
             // a new store, as stored, in place of the previous one once both files are read
             RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
-              LeiosReferenceDb.importInto[F](source, _)
+              LeiosReferenceDb.importInto[F](source, _, config.build)
             )
           )
         )

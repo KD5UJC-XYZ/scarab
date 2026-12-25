@@ -13,7 +13,7 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{point as _, *}
 
@@ -198,6 +198,49 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
       case other => fail(s"expected invalid W49 body, got $other")
   }
 
+  dirs.test("a 12.0 import refuses a body of more references than a block has transactions") {
+    dir =>
+      // `guardMaxTxsPerBlock` after the references (`Dijkstra/Block/Endorser.hs:75-79`,
+      // cardano-ledger 89d02d31)
+      def of(count: Int): LeiosEb =
+        val refs = Vector.tabulate(count)(i =>
+          LeiosEb.hashTx(Bytes(Vector((i >> 16).toByte, (i >> 8).toByte, i.toByte)))
+            -> word32(0)
+        )
+        LeiosEb
+          .from(NonEmptyVector.fromVector(refs).getOrElse(fail("no references")))
+          .fold(e => fail(e.toString), identity)
+      def attempt(count: Int, build: ReferenceBuild) =
+        val from = dir / s"$count-$build"
+        IO.blocking {
+          Using.resource(open(from / "leios.vol.db")) { c =>
+            w49Schema(c)
+            insertMarked(c, 1L, of(count), new Array[Byte](count), Array.emptyByteArray)
+          }
+          Using.resource(open(from / "leios.imm.db"))(w49Schema)
+        } *> store(from / "result").use(attemptImport(from, _, build))
+      for
+        most <- attempt(65535, ReferenceBuild.Release12_0)
+        over <- attempt(65536, ReferenceBuild.Release12_0)
+        leios <- attempt(65536, ReferenceBuild.Leios)
+      yield
+        assertEquals(most, Right(LeiosReferenceDb.Counts(1, 1, 0)))
+        assertEquals(leios, Right(LeiosReferenceDb.Counts(1, 1, 0)))
+        over match
+          case Left(
+                LeiosReferenceDb.Error.BadBody(
+                  LeiosReferenceDb.Partition.Volatile,
+                  _,
+                  LeiosEb.Error.Undecodable(cause)
+                )
+              ) =>
+            assertEquals(
+              cause,
+              xyz.kd5ujc.scarab.ledger.LedgerDecodeError.TransactionCount(65536, 65535)
+            )
+          case other => fail(s"expected the count's refusal, got $other")
+  }
+
   dirs.test("a database without W49's written-transaction markers is refused when it is found") {
     dir =>
       import LeiosReferenceDb.{Error, Partition}
@@ -239,7 +282,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
             IO.blocking {
               java.nio.file.Files.delete((from / "leios.imm.db").toNioPath)
               Using.resource(open(from / "leios.imm.db"))(w47Schema(_, volatile = false))
-            } *> LeiosReferenceDb.importInto(found, s)
+            } *> LeiosReferenceDb.importInto(found, s, ReferenceBuild.Leios)
           }).product(RocksLeiosStore.Partition.values.toVector.flatTraverse(pointsIn(s, _)))
         }
       yield
@@ -345,7 +388,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
             source(from).flatMap(found =>
               ok(
                 RocksLeiosStore.replacing[IO, LeiosReferenceDb.Counts](leios, locks)(
-                  LeiosReferenceDb.importInto(found, _)
+                  LeiosReferenceDb.importInto(found, _, ReferenceBuild.Leios)
                 )
               )
             )
@@ -463,9 +506,10 @@ object LeiosReferenceDbSuite:
 
   def attemptImport(
       dir: Path,
-      s: RocksLeiosStore[IO]
+      s: RocksLeiosStore[IO],
+      build: ReferenceBuild = ReferenceBuild.Leios
   ): IO[Either[LeiosReferenceDb.Error, LeiosReferenceDb.Counts]] =
-    attemptRaise(source(dir).flatMap(LeiosReferenceDb.importInto(_, s)))
+    attemptRaise(source(dir).flatMap(LeiosReferenceDb.importInto(_, s, build)))
 
   def imported(dir: Path, s: RocksLeiosStore[IO]): IO[LeiosReferenceDb.Counts] =
     attemptImport(dir, s).flatMap(

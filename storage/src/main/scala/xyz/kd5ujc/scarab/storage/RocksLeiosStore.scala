@@ -30,7 +30,7 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** The Leios store in RocksDB, at `leios/` in the node's database directory, beside the chain and
@@ -243,9 +243,13 @@ final class RocksLeiosStore[F[_]] private (
   ): Either[LeiosStoreError, Option[LeiosEb]] =
     get(within.ebs, key).traverse(references(point, _))
 
-  /** The references of the stored body `raw` of a point. */
+  /** The references of the stored body `raw` of a point: what the store holds was admitted under
+    * its node's build, so it is read by the decoder without the count's bound.
+    */
   private def references(point: EbPoint, raw: Array[Byte]): Either[LeiosStoreError, LeiosEb] =
-    LeiosEb.decodeReferences(Bytes.wrap(raw)).leftMap(LeiosStoreError.CorruptBody(point.hash, _))
+    LeiosEb
+      .decodeReferences(Bytes.wrap(raw), ReferenceBuild.Leios)
+      .leftMap(LeiosStoreError.CorruptBody(point.hash, _))
 
   /** The offsets of the transactions written at a point. */
   private def offsets(within: Partition, key: PointKey)(using

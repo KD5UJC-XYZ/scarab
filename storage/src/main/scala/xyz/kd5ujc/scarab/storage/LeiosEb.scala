@@ -132,11 +132,13 @@ object LeiosEb:
     * stored body directly, SQLite/Read.hs:141-143): the ledger's decoder, which refuses a repeated
     * hash, without the size ceiling only the LeiosFetch client applies ([[decode]]), and with the
     * original bytes kept. The native store also needs these references for closure offsets when a
-    * local producer used a large ledger budget.
+    * local producer used a large ledger budget. `build` is the one whose decoder reads them: 12.0's
+    * refuses more than a block has transactions
+    * ([[xyz.kd5ujc.scarab.ledger.era.dijkstra.TransactionCount]]).
     */
   private[storage] def decodeReferences(
       bytes: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[Error, LeiosEb] =
     EbReferences
       .decode(bytes, build)
