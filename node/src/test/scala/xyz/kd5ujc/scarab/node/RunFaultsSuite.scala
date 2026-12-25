@@ -41,6 +41,14 @@ class RunFaultsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .assertEquals((Vector(write), Vector.empty, Main.FaultExitCode(write)))
   }
 
+  test("a failed write reported by one that it stopped is not said again") {
+    val stopped = Fatal.Storage(
+      StorageError.LeiosStore(LeiosStoreError.WriterStopped(LeiosStoreError.Io(Broken)))
+    )
+    run((faults, closing) => faults.log(stopped) *> closing(write))
+      .assertEquals((Vector(stopped), Vector.empty, Main.FaultExitCode(write)))
+  }
+
   test("a write that fails after another fault is said too, and the first decides the exit") {
     run((faults, closing) => faults.log(other) *> closing(write))
       .assertEquals((Vector(other, write), Vector(write), Main.FaultExitCode(other)))

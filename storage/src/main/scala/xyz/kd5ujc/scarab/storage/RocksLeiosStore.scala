@@ -1052,6 +1052,7 @@ object RocksLeiosStore:
     * caller makes one for the process and gives it to every open. The release gives the failure of
     * the store's writer to `failed`, reported before or not, and raises it where there is none: an
     * error raised as the use was canceled, or had failed, reaches nobody.
+    * `failed` is not to use the store, whose release waits for it.
     */
   def resource[F[_]: Async](
       dir: Path,
