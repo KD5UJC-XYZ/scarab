@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.storage.haskell.state
+
+import cats.effect.{Ref, SyncIO}
+import cats.mtl.Handle
+import fs2.{Chunk, Stream}
+import java.nio.file.{Files, Path}
+import munit.ScalaCheckSuite
+import org.scalacheck.{Arbitrary, Gen}
+import org.scalacheck.Prop.forAll
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.state.{Bound, EraLedgerState}
+import xyz.kd5ujc.scarab.ledger.{TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
+import xyz.kd5ujc.scarab.models.runtime.DecodeError.Kind
+import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
+import xyz.kd5ujc.scarab.protocol.StateLayout
+
+/** The `state` layout of the cardano-node 12.0 line and the tables beside it
+  * ([[StateLayout.Node12]], #1979): snapshots a 12.0.0 node wrote in Conway and in Dijkstra, with
+  * outputs that hold several assets (`fixtures/haskell-state-12.0`), read and written byte for byte
+  * and refused by every other layout; the records of the Leios layout on generated values, which
+  * the two layouts write alike and neither writes for the other; and the version of the file, 3.
+  */
+class Node12LayoutSuite extends ScalaCheckSuite:
+  private given ProtVer = Versions.eraLow(ShelleyBasedEra.SConway)
+
+  private def file(name: String, part: String): Bytes =
+    Bytes.wrap(Files.readAllBytes(Path.of("fixtures", "haskell-state-12.0", name, part)))
+
+  /** The directories of the fixture, each with whether its state is Dijkstra's. */
+  private val captures: Vector[(String, Boolean)] =
+    Vector(
+      "conway-43" -> false,
+      "conway-239" -> false,
+      "dijkstra-341" -> true,
+      "dijkstra-1259" -> true
+    )
+
+  private val others: Vector[StateLayout] =
+    StateLayout.values.toVector.filterNot(_ == StateLayout.Node12)
+
+  private def decoded(name: String): HaskellLedgerFile =
+    HaskellLedgerFile
+      .decode(file(name, "state"), StateLayout.Node12)
+      .fold(e => fail(e.render), identity)
+
+  /** The tables' outputs, and the bytes they are written back as, both in `layout` 's form. */
+  private def tables[E <: EraTag: ShelleyBasedEra](
+      raw: Bytes,
+      layout: StateLayout
+  ): Either[SnapshotTables.Error, (Vector[(TxIn, TxOut)], Bytes)] =
+    Handle
+      .allow[SnapshotTables.Error] {
+        for
+          held <- Ref.of[SyncIO, Vector[(TxIn, TxOut)]](Vector.empty)
+          sink = new SnapshotTableStream.SemanticSink[SyncIO, E]:
+            def insert(key: TxIn, value: TxOut): SyncIO[Unit] = held.update(_ :+ (key -> value))
+          _ <- SnapshotTableStream.readInto[SyncIO, E](
+            Stream.chunk(Chunk.array(raw.toArray)),
+            layout,
+            sink
+          )
+          outputs <- held.get
+          back <- Ref.of[SyncIO, Bytes](Bytes.empty)
+          _ <- SnapshotTableStream.writeOutputs[SyncIO, E](
+            outputs.size.toLong,
+            Stream.emits(outputs),
+            layout
+          )(b => back.update(_ ++ b))
+          bytes <- back.get
+        yield Right((outputs, bytes)): Either[SnapshotTables.Error, (Vector[(TxIn, TxOut)], Bytes)]
+      }
+      .rescue(e => SyncIO.pure(Left(e)))
+      .unsafeRunSync()
+
+  private def tablesOf(
+      name: String,
+      dijkstra: Boolean,
+      layout: StateLayout
+  ): Either[SnapshotTables.Error, (Vector[(TxIn, TxOut)], Bytes)] =
+    if dijkstra then tables[Dijkstra](file(name, "tables"), layout)
+    else tables[Conway](file(name, "tables"), layout)
+
+  captures.foreach { (name, dijkstra) =>
+    test(s"$name (12.0.0): the state is read and written byte for byte") {
+      assertEquals(
+        HaskellLedgerFile.encode(decoded(name), StateLayout.Node12),
+        Right(file(name, "state"))
+      )
+    }
+
+    test(s"$name (12.0.0): the tables are read and written byte for byte, with their assets") {
+      val raw = file(name, "tables")
+      val (outputs, back) =
+        tablesOf(name, dijkstra, StateLayout.Node12).fold(e => fail(e.toString), identity)
+      assertEquals(back, raw)
+      val assets = outputs.map(_._2.value.assets).filter(_.nonEmpty)
+      assertEquals(assets.size, 5)
+      assertEquals(assets.map(_.size).max, 4, "policies in one output")
+      val quantities = assets.flatMap(_.values.flatMap(_.values)).toSet
+      Vector(BigInt(255), BigInt(256), BigInt(65535), BigInt(65536), (BigInt(1) << 32) - 1)
+        .appendedAll(Vector(BigInt(1) << 32, (BigInt(1) << 63) - 1))
+        .foreach(q => assert(quantities.contains(q), s"no asset of quantity $q"))
+      val lengths = assets.flatMap(_.values.flatMap(_.keys.map(_.size))).toSet
+      assert(Set(0, 1, 2, 5, 31, 32).subsetOf(lengths), s"names of $lengths bytes")
+    }
+
+    test(s"$name (12.0.0): no other layout reads the state or the tables") {
+      others.foreach { layout =>
+        val version = if layout == StateLayout.Leios then "2" else "1"
+        assertEquals(
+          HaskellLedgerFile.decode(file(name, "state"), layout).left.map(_.kind),
+          Left(Kind.LiteralMismatch(version, "3")),
+          s"$layout"
+        )
+        assert(tablesOf(name, dijkstra, layout).isLeft, s"$layout")
+      }
+    }
+  }
+
+  private def snapshots(name: String): SnapShots =
+    decoded(name).ledger.state match
+      case LedgerFileEra.Mirrored(EraLedgerState.InShelleyEra(_, s)) => s.nes.es.snapshots
+      case other                                                     => fail(s"$name: $other")
+
+  test("dijkstra-1259 (12.0.0): two pools have voting keys, and the set's committee seats them") {
+    val held = snapshots("dijkstra-1259")
+    Vector(held.mark, held.set).foreach(s =>
+      assertEquals(s.pools.values.flatMap(_.blsKey.held).size, 2)
+    )
+    held.layout match
+      case SnapShots.Layout.Node12(_, size, _, committee) =>
+        assertEquals(size, BigInt(900))
+        assertEquals(committee.seats.flatMap(_.verificationKey).size, 2)
+      case other => fail(s"not the 12.0 layout: $other")
+  }
+
+  test("the captures at slots 43 and 341 (12.0.0) hold a reward update in progress") {
+    Vector("conway-43", "dijkstra-341").foreach { name =>
+      decoded(name).ledger.state match
+        case LedgerFileEra.Mirrored(EraLedgerState.InShelleyEra(_, s)) =>
+          s.nes.ru match
+            case Some(PulsingRewUpdate.Pulsing(_, pulser)) =>
+              assert(pulser.free.minimums.isInstanceOf[RewardFreeVars.Minimums.Node12], name)
+            case other => fail(s"$name: no pulsing reward update: $other")
+        case other => fail(s"$name: $other")
+    }
+  }
+
+  test("the captures of the other builds are refused by the 12.0 layout, by their version") {
+    Vector(
+      "fixtures/haskell-state/conway-4593/state" -> "1",
+      "fixtures/haskell-state-11.2/conway-3184/state" -> "1",
+      "fixtures/leios/state-w49/conway-197/state" -> "2",
+      "fixtures/leios/state-w49/dijkstra-207/state" -> "2"
+    ).foreach((path, version) =>
+      assertEquals(
+        HaskellLedgerFile
+          .decode(Bytes.wrap(Files.readAllBytes(Path.of(path))), StateLayout.Node12)
+          .left
+          .map(_.kind),
+        Left(Kind.LiteralMismatch("3", version)),
+        path
+      )
+    )
+  }
+
+  // ---- the records, on the Leios layout's generated values
+
+  private def pool(k: PoolBlsKey): PoolBlsKey = PoolBlsKey.Node12(k.held)
+
+  private def snapShot(s: SnapShot): SnapShot =
+    s.copy(pools = s.pools.transform((_, p) => p.copy(blsKey = pool(p.blsKey))))
+
+  private def snapShots(s: SnapShots): SnapShots =
+    val layout = s.layout match
+      case l: SnapShots.CommitteeLayout =>
+        SnapShots.Layout.Node12(l.markEpoch, l.markCommitteeSize, l.markMaxKeyAge, l.setCommittee)
+      case other => fail(s"not a Leios layout: $other")
+    SnapShots(snapShot(s.mark), snapShot(s.set), snapShot(s.go), s.fee, layout)
+
+  private def update(ru: PulsingRewUpdate): PulsingRewUpdate = ru match
+    case PulsingRewUpdate.Pulsing(snapshot, pulser) =>
+      val free = pulser.free
+      val minimums = free.minimums match
+        case RewardFreeVars.Minimums.Leios(c, m) => RewardFreeVars.Minimums.Node12(c, m)
+        case other                               => fail(s"not a Leios layout: $other")
+      PulsingRewUpdate.Pulsing(
+        snapshot,
+        pulser.copy(free =
+          free.copy(
+            pools = free.pools.transform((_, i) =>
+              i.copy(snapshot = i.snapshot.copy(blsKey = pool(i.snapshot.blsKey)))
+            ),
+            minimums = minimums
+          )
+        )
+      )
+    case complete => complete
+
+  private def state[E <: EraTag: ShelleyBasedEra](nes: NewEpochState[E]): NewEpochState[E] =
+    nes.copy(
+      es = nes.es.copy(
+        snapshots = snapShots(nes.es.snapshots),
+        ls = LedgerState
+          .pState[E]
+          .modify(ps =>
+            ps.copy(
+              stakePools = ps.stakePools.transform((_, p) => p.copy(blsKey = pool(p.blsKey))),
+              future = ps.future
+                .transform((_, p) => p.copy(blsKey = PoolParamsBlsKey.Node12(p.blsKey.named)))
+            )
+          )(nes.es.ls)
+      ),
+      ru = nes.ru.map(update),
+      layout = NewEpochState.Layout.empty(StateLayout.Node12)
+    )
+
+  /** What the 12.0 codec writes of `there(a)` is what the Leios codec writes of `a`, it reads back
+    * as written, and neither codec writes the other's value.
+    */
+  private def alike[A](
+      name: String,
+      gen: Gen[A],
+      leios: Codec[A],
+      node12: Codec[A],
+      same: (A, A) => Unit = (back: A, a: A) => assertEquals(back, a)
+  )(there: A => A): Unit =
+    property(s"$name: the 12.0 layout writes what the Leios layout writes, each only its own") {
+      forAll(gen) { a =>
+        val b = there(a)
+        val bytes = node12.write(b).fold(v => fail(v.render), identity)
+        assertEquals(bytes, leios.encodeUnchecked(a))
+        same(node12.decodeBytes(bytes, HaskellState.limits).fold(e => fail(e.render), identity), b)
+        assert(refused(node12, a), "the Leios value in the 12.0 layout")
+        assert(refused(leios, b), "the 12.0 value in the Leios layout")
+      }
+    }
+
+  private def refused[A](codec: Codec[A], a: A): Boolean = codec.write(a) match
+    case Left(ConstraintViolation(_, _, _, _)) => true
+    case Right(_)                              => false
+
+  private def records(family: String, leios: LedgerFileCodecs, node12: LedgerFileCodecs): Unit =
+    alike(
+      s"$family, StakePoolState",
+      LeiosGen.stakePoolState,
+      leios.stakePoolState,
+      node12.stakePoolState
+    )(p => p.copy(blsKey = pool(p.blsKey)))
+    alike(
+      s"$family, StakePoolSnapShot",
+      LeiosGen.stakePoolSnapShot,
+      leios.stakePoolSnapShot,
+      node12.stakePoolSnapShot
+    )(p => p.copy(blsKey = pool(p.blsKey)))
+    alike(s"$family, SnapShots", LeiosGen.snapShots, leios.snapShots, node12.snapShots)(snapShots)
+    alike(
+      s"$family, NewEpochState[Mary]",
+      LeiosGen.newEpochState[Mary],
+      leios.newEpochState[Mary],
+      node12.newEpochState[Mary],
+      assertSame(_, _)
+    )(state)
+    alike(
+      s"$family, NewEpochState[Conway]",
+      LeiosGen.newEpochState[Conway],
+      leios.newEpochState[Conway],
+      node12.newEpochState[Conway],
+      assertSame(_, _)
+    )(state)
+
+  records("a state file's codecs", LeiosStateCodecs, Node12StateCodecs)
+  records("a snapshot's codecs", NativeLeiosStateCodecs, NativeNode12StateCodecs)
+
+  alike(
+    "Bound",
+    LeiosGen.leiosBound,
+    Envelope.bound(StateLayout.Leios),
+    Envelope.bound(StateLayout.Node12)
+  )(b =>
+    b.layout match
+      case Bound.Layout.Leios(round) => b.copy(layout = Bound.Layout.Node12(round))
+      case other                     => fail(s"not a Leios layout: $other")
+  )
+
+  test("a pool's stake with a voting key is no record of a 12.0 state: refused both ways") {
+    val stake = Arbitrary.arbitrary[IndividualPoolStake].sample.getOrElse(fail("no sample"))
+    val keyed = stake.copy(blsKey = Some(LeiosGen.keys(0).key))
+    assert(refused(Node12StateCodecs.individualPoolStake, keyed))
+    val bytes = LeiosStateCodecs.individualPoolStake.encodeUnchecked(keyed)
+    assert(Node12StateCodecs.individualPoolStake.decodeBytes(bytes, HaskellState.limits).isLeft)
+  }
