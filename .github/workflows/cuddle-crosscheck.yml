@@ -70,12 +70,7 @@ jobs:
           persist-credentials: false
       - name: Set up tested JDK
         if: needs.changes.outputs.run == 'true'
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '25.0.4+101.0.LTS'
-          check-latest: false
-          overwrite-settings: false
+        run: python3 scripts/ci_jdk.py
       - name: Cache sbt launcher, boot, ivy and coursier
         if: needs.changes.outputs.run == 'true'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
