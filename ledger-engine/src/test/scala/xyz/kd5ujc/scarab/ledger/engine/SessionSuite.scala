@@ -5,7 +5,17 @@ import cats.data.NonEmptyVector
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.{Horizon, TestGeometry, TestLedger}
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, Build, Conway, NewEpochState, Shelley, Word64}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Babbage,
+  Build,
+  Conway,
+  EraTag,
+  NewEpochState,
+  Shelley,
+  ShelleyBasedEra,
+  Word64
+}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** What [[Session.at]] refuses: a state, a slot and a context that are not one point. */
@@ -89,6 +99,68 @@ class SessionSuite extends FunSuite:
         )
       )
       .map(s => s.era -> s.slot.toBigInt)
+
+  /** A session of `era` in an epoch 0 of 100 slots by the geometry, with a history of one era that
+    * has epochs of `inHistory` slots and ends with epoch 0.
+    */
+  private def inFirstEpoch[E <: EraTag: ShelleyBasedEra](
+      era: EngineEra[E],
+      major: Int,
+      slot: BigInt,
+      inHistory: BigInt
+  ): Either[SessionError, (Era, BigInt)] =
+    val ended = oneEra { e =>
+      val params = e.params.copy(epochSize = inHistory)
+      e.copy(end = Some(params.boundAt(e.start, 1)), params = params)
+    }
+    Session
+      .at(era, Build.nes[E](0, TestLedger.params(major)), slotNo(slot), ended)
+      .map(s => s.era -> s.slot.toBigInt)
+
+  test("a history whose next epoch starts at another slot than the geometry's") {
+    val epoch = Build.nes[Shelley](0, TestLedger.params(2)).epoch
+    def differs(inHistory: BigInt) =
+      Left(SessionError.NextEpochDisagrees(epoch, 100, inHistory))
+    assertEquals(inFirstEpoch(EngineEra.InShelley, 2, 95, 120), differs(120))
+    assertEquals(inFirstEpoch(EngineEra.InConway, 9, 95, 120), differs(120))
+    assertEquals(inFirstEpoch(EngineEra.InShelley, 2, 95, 99), differs(99))
+    // the next epoch starts at the slot the forecast ends at, which it does not cover
+    assertEquals(inFirstEpoch(EngineEra.InShelley, 2, 95, 100), Right(Era.Shelley -> BigInt(95)))
+    assertEquals(inFirstEpoch(EngineEra.InShelley, 2, 99, 100), Right(Era.Shelley -> BigInt(99)))
+  }
+
+  test("a history with a bound past 64 bits") {
+    val n = BigInt(2).pow(64)
+
+    /** The forecast at the tip `n - 22`, in epoch 0 of `epochLength` slots, with a safe zone of 15:
+      * it ends at the first epoch boundary at or after `n - 6`.
+      */
+    def forecast(epochLength: BigInt): Either[SessionError, (Era, BigInt)] =
+      val params = history.eras.head.params.copy(epochSize = epochLength, safeZone = 15)
+      val tip = Horizon.Transition.Unknown(Some(n - 22))
+      Session
+        .at(
+          EngineEra.InBabbage,
+          Build.nes[Babbage](0, TestLedger.params(8)),
+          slotNo(n - 22),
+          context.copy(
+            globals = context.globals.copy(geometry =
+              context.globals.geometry.copy(epochLength = Word64.fromUnsigned(epochLength.toLong))
+            ),
+            history = Horizon.single(history.layout, params).at(tip)
+          )
+        )
+        .map(s => s.era -> s.slot.toBigInt)
+    assertEquals(forecast(n - 10), Left(SessionError.HistoryBound(n * 2 - 20, 2)))
+    assertEquals(forecast(n - 1), Right(Era.Babbage -> (n - 22)))
+
+    val start = history.eras.head.start
+    def ending(slot: BigInt, epoch: BigInt) =
+      at(1000, oneEra(_.copy(end = Some(start.copy(slot = slot, epoch = epoch)))))
+    assertEquals(ending(n, 11), Left(SessionError.HistoryBound(n, 11)))
+    assertEquals(ending(n - 1, n), Left(SessionError.HistoryBound(n - 1, n)))
+    assertEquals(ending(n - 1, n - 1), Right(Era.Conway -> BigInt(1000)))
+  }
 
   test("a next epoch whose first slot is past 64 bits") {
     val half = BigInt(2).pow(63)

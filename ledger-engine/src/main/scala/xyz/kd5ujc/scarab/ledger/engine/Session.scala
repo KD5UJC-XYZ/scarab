@@ -67,6 +67,18 @@ enum SessionError extends WordedError:
   /** The era history places the slot in another epoch than the state's. */
   case HistoryDisagrees(slot: SlotNo, state: EpochNo, inHistory: BigInt)
 
+  /** The state's next epoch starts at another slot by the geometry than by the era history: PPUP
+    * and the certificates' deadlines would count to another epoch boundary than the reference's.
+    */
+  case NextEpochDisagrees(state: EpochNo, inGeometry: BigInt, inHistory: BigInt)
+
+  /** The start or the end of an era of the history has a slot or an epoch past 64 bits. The
+    * reference's wraps (`mkUpperBound`, `HardFork/History/Summary.hs:125-150`, ouroboros-consensus
+    * 82ecba32) and [[Horizon]] computes it exactly, so the two would end the forecast at different
+    * slots. A bound's time has no such limit: it is a `NominalDiffTime`.
+    */
+  case HistoryBound(slot: BigInt, epoch: BigInt)
+
   /** No era of the history covers the slot. */
   case OutsideHistory(slot: SlotNo)
 
@@ -103,6 +115,11 @@ enum SessionError extends WordedError:
     case HistoryDisagrees(slot, state, inHistory) =>
       s"the era history has slot ${slot.toBigInt} in epoch $inHistory and the state is in epoch " +
         s"${state.toBigInt}"
+    case NextEpochDisagrees(state, inGeometry, inHistory) =>
+      s"the epoch after ${state.toBigInt} starts at slot $inGeometry and in the era history at slot " +
+        s"$inHistory"
+    case HistoryBound(slot, epoch) =>
+      s"the era history has a bound past 64 bits: slot $slot, epoch $epoch"
     case OutsideHistory(slot) => s"the era history does not cover slot ${slot.toBigInt}"
     case StabilityWindow(slots) =>
       s"twice the stability window of $slots slots does not fit in 64 bits"
@@ -141,8 +158,9 @@ object Session:
   /** A session at `slot` of the state `state`.
     *
     * Refused are a slot in another epoch than the state's, an era history that does not cover the
-    * slot, and an epoch geometry the reference computes otherwise than Scarab ([[SessionError]]).
-    * Three things cannot be told from the arguments and are the caller's to hold:
+    * slot or that disagrees with the geometry on the epoch or its end, and an epoch geometry or a
+    * history the reference computes otherwise than Scarab ([[SessionError]]). Three things cannot
+    * be told from the arguments and are the caller's to hold:
     *
     *   - `state` is whole: every unspent output, account, pool and representative is in it. One
     *     left out reads as one that does not exist, and its transactions are refused;
@@ -164,7 +182,8 @@ object Session:
       _ <- epoch(geometry, state.epoch, slot)
       _ <- nextEpoch(geometry, state.epoch)
       _ <- ticked(state.layout, slot)
-      _ <- covered(context.history, state.epoch, slot)
+      _ <- context.history.eras.traverse_(bounded)
+      _ <- covered(context.history, geometry, state.epoch, slot)
       params <- paramsOf(era, state.es.ls).leftMap(SessionError.Parameters(_))
     yield Session(Point(era, state, slot, params, context))
 
@@ -202,6 +221,12 @@ object Session:
     val firstSlot = geometry.firstSlot(state.toBigInt + 1)
     Either.cond(firstSlot <= Word64.max.toBigInt, (), SessionError.NextEpoch(firstSlot))
 
+  private def bounded(era: Horizon.Era): Either[SessionError, Unit] =
+    (era.start +: era.end.toVector)
+      .find(edge => edge.slot > Word64.max.toBigInt || edge.epoch > Word64.max.toBigInt)
+      .map(edge => SessionError.HistoryBound(edge.slot, edge.epoch))
+      .toLeft(())
+
   private def ticked(layout: NewEpochState.Layout, slot: SlotNo): Either[SessionError, Unit] =
     layout match
       case NewEpochState.Layout.Leios(last) =>
@@ -210,9 +235,11 @@ object Session:
 
   private def covered(
       history: Horizon,
+      geometry: EpochGeometry,
       state: EpochNo,
       slot: SlotNo
   ): Either[SessionError, Unit] =
+    val next = state.toBigInt + 1
     for
       era <- history.eras.toVector
         .find(_.covers(slot.toBigInt))
@@ -223,6 +250,14 @@ object Session:
         inHistory == state.toBigInt,
         (),
         SessionError.HistoryDisagrees(slot, state, inHistory)
+      )
+      // by the parameters of the slot's era, which may end where the next epoch starts
+      nextInHistory = era.start.slot + (next - era.start.epoch) * era.params.epochSize
+      nextInGeometry = geometry.firstSlot(next)
+      _ <- Either.cond(
+        nextInHistory == nextInGeometry,
+        (),
+        SessionError.NextEpochDisagrees(state, nextInGeometry, nextInHistory)
       )
     yield ()
 
