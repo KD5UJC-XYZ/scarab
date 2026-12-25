@@ -52,9 +52,9 @@ dependency cache there. The command above asks `scripts/devnet.py`'s own choice 
 `scripts/devnet/util.py`, run from the checkout's root): `SCARAB_CACHE_DIR` if set (made absolute),
 else the checkout's own `.cache` if it holds anything, else (in a linked git worktree, whose `.cache`
 is only an empty mount point) the populated `.cache` of the main checkout. A linked worktree is refused while
-neither cache is populated, and so is a cache you cannot write, with the reason and the fix; the `&&` then stops
-the command. A main checkout's first build fills its own `.cache`, which the command says. A build takes the cache
-that `SCARAB_CACHE_DIR` names as it is; a devnet, which only reads the cache, refuses an empty one however it was
+neither cache is populated, and so is any cache you cannot write, with the reason and the fix; the `&&` then stops
+the command. A main checkout's first build fills its own `.cache`, which the command says, and a build fills an empty
+cache that `SCARAB_CACHE_DIR` names; a devnet, which only reads the cache, refuses an empty one however it was
 chosen. The `mkdir` is there because a directory that Docker creates for the mount would be root's. Never copy jars
 into a worktree.
 

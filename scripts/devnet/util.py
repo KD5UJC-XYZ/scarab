@@ -200,10 +200,9 @@ def unwritable(cache, access=os.access):
 
 
 def build_refusal(cache, access=os.access):
-    """Why a build cannot use `cache`, with the fix, or None. One that `SCARAB_CACHE_DIR` names is taken as given."""
-    if cache.given:
-        return None
-    if not cache.populated and cache.shared is not None:
+    """Why a build cannot use `cache`, with the fix, or None. One that `SCARAB_CACHE_DIR` names may be empty or absent:
+    the build fills it."""
+    if not cache.given and not cache.populated and cache.shared is not None:
         return (f"no dependency cache: {cache.path} and the main checkout's {cache.shared} are empty or absent; build "
                 f"once in the main checkout, or {CACHE_FIX}")
     blocked = unwritable(cache.path, access)
@@ -215,7 +214,7 @@ def cache_dir(repo=REPO, env=None, common_dir=None, access=os.access,
               notice=lambda text: print(text, file=sys.stderr)):
     """The shared dependency cache the classpath file points into (`/work/.cache/...`), for a build, which writes it.
 
-    `SCARAB_CACHE_DIR` wins, as given; else the checkout's own `.cache` if it holds anything; else, in a
+    `SCARAB_CACHE_DIR` wins; else the checkout's own `.cache` if it holds anything; else, in a
     linked worktree (whose `.cache` is only the empty mount point the build container leaves), the
     `.cache` of the main checkout. Jars are never copied into a worktree. The directory is the
     parent of the cache proper, which is `.cache/scarab` (formerly `.cache/cardano-scala-lab`, kept
@@ -223,7 +222,7 @@ def cache_dir(repo=REPO, env=None, common_dir=None, access=os.access,
     classpath files' `/work/.cache/...` paths work with either name.
 
     A linked worktree with no populated cache, its own or the main checkout's, is refused, and so is a cache this
-    user cannot write: either would fail later, inside a container and far from its cause. A main checkout with an
+    user cannot write, however it was chosen: either would fail later, inside a container and far from its cause. A main checkout with an
     empty cache is a first build, on a fresh clone or a CI runner, which fills it: its `.cache` is returned, with one
     line on stderr. `runtime_cache` is for a run, which only reads the cache, and `dependency_cache` for its place.
     """

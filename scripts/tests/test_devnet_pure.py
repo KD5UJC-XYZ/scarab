@@ -2357,6 +2357,9 @@ class CacheDirTest(unittest.TestCase):
                     message = self.refusal(repo, common, access=access)
                     self.assertIn("SCARAB_CACHE_DIR", message)
                     self.assertIn(f"cannot write {blocked}", message)
+            with self.subTest(blocked=blocked, given=True), self.assertRaises(util.CacheRefused) as refused:
+                util.cache_dir(self.tree, {"SCARAB_CACHE_DIR": str(self.main / ".cache")}, self.common, access=access)
+            self.assertIn(f"cannot write {blocked}", str(refused.exception))
 
     @unittest.skipIf(os.geteuid() == 0, "root may write any directory")
     def test_a_read_only_directory_is_refused_by_the_real_check(self):
