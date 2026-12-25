@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{IO, Ref}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
+import fs2.io.file.Files
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import scala.collection.immutable.{SortedMap, SortedSet}
@@ -12,16 +13,39 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchConfig, TxOffsets}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NetworkError}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchRefusal, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStoreError, UnexpectedLeiosStore}
+import xyz.kd5ujc.scarab.storage.{
+  ForwardingLeiosStore,
+  LeiosStore,
+  LeiosStoreError,
+  LeiosStoreLocks,
+  LeiosStoreSuite,
+  RocksLeiosStore,
+  UnexpectedLeiosStore,
+  writeEbBody
+}
 
 /** The LeiosFetch server's reads of transactions (#1968, an approved deviation): a request within
-  * the bound is answered as one read of every offset answered it, and one beyond it is refused once
-  * the reads pass it, having read at most the bound and one window more.
+  * the bound is answered as one read of every offset answered it, also when the store changes
+  * between its windows, and one beyond it is refused once the reads pass it, having read at most
+  * the bound and one window more.
   */
 class LeiosFetchStoreHandlerSuite extends FailsOnUncaught:
   import LeiosFetchStoreHandlerSuite.*
 
   private val bound = FetchConfig.MaxLeiosTxsRequestBytesSize.toLong
+
+  private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
+
+  /** The handler's answer over `store`. */
+  private def answered(
+      store: LeiosStore[IO],
+      bitmaps: TxBitmaps
+  ): IO[Either[NetworkError, Vector[Bytes]]] =
+    Handle
+      .allow[NetworkError](
+        LeiosFetchStoreHandler(store).blockTxs(point, bitmaps).map(_.asRight[NetworkError])
+      )
+      .rescue(e => IO.pure(e.asLeft[Vector[Bytes]]))
 
   /** The handler over a store holding `txs` at the point: its answer, and the offsets of each read.
     */
@@ -31,18 +55,14 @@ class LeiosFetchStoreHandlerSuite extends FailsOnUncaught:
   ): IO[(Either[NetworkError, Vector[Bytes]], Vector[SortedSet[Int]])] =
     Ref[IO].of(Vector.empty[SortedSet[Int]]).flatMap { reads =>
       val store = new UnexpectedLeiosStore("only transactions are read"):
-        override def batchRetrieveTxs(at: EbPoint, offsets: SortedSet[Int])(using
-            Raise[IO, LeiosStoreError]
-        ): IO[SortedMap[Int, Bytes]] =
-          reads
-            .update(_ :+ offsets)
-            .as(if at == point then txs.filter(t => offsets(t._1)) else SortedMap.empty)
-      Handle
-        .allow[NetworkError](
-          LeiosFetchStoreHandler(store).blockTxs(point, bitmaps).map(_.asRight[NetworkError])
-        )
-        .rescue(e => IO.pure(e.asLeft[Vector[Bytes]]))
-        .product(reads.get)
+        override def foldTxBatches[S](at: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+            step: (S, SortedMap[Int, Bytes]) => IO[S]
+        )(using Raise[IO, LeiosStoreError]): IO[S] =
+          batches.foldM(zero)((s, offsets) =>
+            reads.update(_ :+ offsets) *>
+              step(s, if at == point then txs.filter(t => offsets(t._1)) else SortedMap.empty)
+          )
+      answered(store, bitmaps).product(reads.get)
     }
 
   /** What the handler answered before the bound: every offset read at once. */
@@ -121,6 +141,48 @@ class LeiosFetchStoreHandlerSuite extends FailsOnUncaught:
       // 32 transactions pass the bound: the first window is the only one read
       assertEquals(reads.map(_.size), Vector(64))
     }
+  }
+
+  dirs.test("a promotion that passes the point between two windows leaves the answer as it was") {
+    dir =>
+      // 65 transactions held at the point: two windows, the second of one offset
+      val held = SortedMap.from((0 until 65).map(i => i -> LeiosStoreSuite.tx(i)))
+      val asked = bitmapsOf((0 until 65)*)
+      LeiosStoreLocks
+        .resource[IO]
+        .flatMap(locks =>
+          LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+        )
+        .use { rocks =>
+          Ref[IO].of(0).flatMap { windows =>
+            // once the first window is read, a promotion past the point that leaves it out: a read
+            // of the point from then on goes to the immutable partition, which does not hold it
+            val promoting = new ForwardingLeiosStore(rocks):
+              override def foldTxBatches[S](at: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+                  step: (S, SortedMap[Int, Bytes]) => IO[S]
+              )(using Raise[IO, LeiosStoreError]): IO[S] =
+                rocks.foldTxBatches(at, batches, zero)((s, read) =>
+                  step(s, read) <* windows
+                    .getAndUpdate(_ + 1)
+                    .flatMap(n =>
+                      rocks.promoteToImmutable(Word64.fromUnsigned(8L), Vector.empty).whenA(n == 0)
+                    )
+                )
+            for
+              _ <- LeiosStoreSuite.ok(
+                rocks.writeEbBody(point, LeiosStoreSuite.body(65), Vector.empty, held)
+              )
+              before <- LeiosStoreSuite.ok(rocks.batchRetrieveTxs(point, offsetsOf(asked)))
+              answer <- answered(promoting, asked)
+              read <- windows.get
+              after <- LeiosStoreSuite.ok(rocks.batchRetrieveTxs(point, offsetsOf(asked)))
+            yield
+              assertEquals(before, held, "one read before the promotion")
+              assertEquals(read, 2, "the windows read")
+              assertEquals(answer, Right(before.values.toVector), "the answer of one read before")
+              assertEquals(after, SortedMap.empty[Int, Bytes], "one read after the promotion")
+          }
+        }
   }
 
 object LeiosFetchStoreHandlerSuite:

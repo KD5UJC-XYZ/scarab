@@ -29,6 +29,9 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
       Raise[IO, LeiosStoreError]
   ): IO[SortedMap[Int, Bytes]] = underlying.batchRetrieveTxs(point, offsets)
+  def foldTxBatches[S](point: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+      step: (S, SortedMap[Int, Bytes]) => IO[S]
+  )(using Raise[IO, LeiosStoreError]): IO[S] = underlying.foldTxBatches(point, batches, zero)(step)
   def scanEbPoints(using Raise[IO, LeiosStoreError]): IO[Vector[EbPoint]] = underlying.scanEbPoints
   def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using
       Raise[IO, LeiosStoreError]
@@ -92,6 +95,9 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
   def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
       Raise[IO, LeiosStoreError]
   ): IO[SortedMap[Int, Bytes]] = unexpected
+  def foldTxBatches[S](point: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+      step: (S, SortedMap[Int, Bytes]) => IO[S]
+  )(using Raise[IO, LeiosStoreError]): IO[S] = unexpected
   def scanEbPoints(using Raise[IO, LeiosStoreError]): IO[Vector[EbPoint]] = unexpected
   def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using
       Raise[IO, LeiosStoreError]

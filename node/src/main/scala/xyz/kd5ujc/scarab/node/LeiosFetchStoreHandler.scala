@@ -18,11 +18,12 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
   * are answered ascending by offset; the store must hold every offset asked for, or the request
   * named what this node never offered, and the refusal names the ones it lacks.
   *
-  * Transactions are read [[LeiosFetchStoreHandler.ReadWindow]] offsets at a time, and a request
-  * whose transactions pass [[FetchConfig.MaxLeiosTxsRequestBytesSize]], the most the reference's
-  * client asks for in one request, is refused once the reads pass it: a request holds at most that
-  * many bytes and one window in memory. The reference's server reads and answers any request whole
-  * (approved deviation, decisions register, 2026-12-25, #1968).
+  * Transactions are read [[LeiosFetchStoreHandler.ReadWindow]] offsets at a time, all through one
+  * read of the store ([[LeiosStore.foldTxBatches]]), and a request whose transactions pass
+  * [[FetchConfig.MaxLeiosTxsRequestBytesSize]], the most the reference's client asks for in one
+  * request, is refused once the reads pass it: a request holds at most that many bytes and one
+  * window in memory. The reference's server reads and answers any request whole (approved
+  * deviation, decisions register, 2026-12-25, #1968).
   */
 object LeiosFetchStoreHandler:
   /** The offsets read at once: one bitmap window's. */
@@ -45,17 +46,15 @@ object LeiosFetchStoreHandler:
           )
         )
         val bound = FetchConfig.MaxLeiosTxsRequestBytesSize.toLong
-        offsets
-          .grouped(ReadWindow)
-          .toVector
-          .foldM(Held.empty) { (held, window) =>
-            stored(store.batchRetrieveTxs(point, window)).flatMap { read =>
+        stored(
+          store.foldTxBatches(point, offsets.grouped(ReadWindow).toVector, Held.empty) {
+            (held, read) =>
               val following = held.add(read)
               if following.bytes > bound then
                 refused[F, Held](LeiosFetchRefusal.TxsRequestTooLarge(point, bound))
               else F.pure(following)
-            }
           }
+        )
           .flatMap { held =>
             val missing = offsets.diff(held.txs.keySet)
             if missing.isEmpty then F.pure(held.txs.values.toVector)

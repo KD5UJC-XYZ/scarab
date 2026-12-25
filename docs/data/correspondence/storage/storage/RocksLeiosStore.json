@@ -33,7 +33,7 @@
   },
   "def storage.RocksLeiosStore#batchRetrieveTxsIn": {
    "class": "Mirror",
-   "digest": "646ed1f6bef3d8e2",
+   "digest": "1160a327ce0b7cee",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -692,6 +692,12 @@
     "val storage.RocksLeiosStore.Staged#value"
    ],
    "reason": "how an import of the reference's SQLite files keeps them whole, which the reference, having no import, does not have: the source stopped or frozen atomically with its WALs, each file read in one transaction (immutable-mode SQLite reads require unchanging files), and the store it fills built apart and published in place of the previous one once both files are read (by `import-haskell-db` only once the blocks are imported, so a source the target's chain is not in leaves the target's store), so an import again never merges into what an earlier one left"
+  },
+  {
+   "definitions": [
+    "def storage.RocksLeiosStore#foldTxBatches"
+   ],
+   "reason": "the reads of one LeiosFetch transactions request a window at a time, all through one read of the store and the one partition readPartition decides for it, so that the server stops part way, the approved deviation of #1968; serveTxs reads a request's offsets in one batchRetrieveTxs"
   },
   {
    "definitions": [

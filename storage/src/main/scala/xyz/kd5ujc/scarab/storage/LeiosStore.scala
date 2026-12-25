@@ -248,6 +248,19 @@ trait LeiosStore[F[_]]:
       Raise[F, LeiosStoreError]
   ): F[SortedMap[Int, Bytes]]
 
+  /** [[batchRetrieveTxs]] of each of `batches` in turn, all through one read of the store: the
+    * store at one moment and the one partition that read goes to, so each batch gives what one
+    * [[batchRetrieveTxs]] of every offset of `batches` gives of its own, whatever is written,
+    * promoted or collected meanwhile. `step` takes each batch's transactions as it is read, from
+    * `zero`, while the read holds the store open, whose release waits for it; the batches after one
+    * whose step fails are not read. The reference reads a request's offsets in one
+    * [[batchRetrieveTxs]] (`serveTxs`); this lets the LeiosFetch server stop part way (approved
+    * deviation, #1968).
+    */
+  def foldTxBatches[S](point: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+      step: (S, SortedMap[Int, Bytes]) => F[S]
+  )(using Raise[F, LeiosStoreError]): F[S]
+
   /** Every point of the volatile partition, by slot (`testScanEbPoints`). */
   def scanEbPoints(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]]
 
