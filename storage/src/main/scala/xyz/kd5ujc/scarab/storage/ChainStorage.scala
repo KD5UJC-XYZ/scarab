@@ -465,6 +465,8 @@ object ChainStorage:
           identity.traverse_(validateFirstPredecessor)
         case _ => F.unit
       _ <- SnapshotMigration.preflight[F](dir / "snapshots")
+      // a database written under another build is refused here, before any store is opened (#1969)
+      _ <- referenceBuild.traverse_(SnapshotBuild.admit[F](dir / "snapshots", _))
       _ <- F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
         FileImmutableStore.preflightReadOnly[F](dir / "immutable", chunkSlots)
       )
@@ -630,21 +632,31 @@ object ChainStorage:
       supervisor <- Supervisor[F](await = false)
       // a snapshot is used once its anchor is stored and its checkpoint is admitted and restored
       // into the store: a checkpoint whose keys do not decode or whose backend does not match is
-      // refused there, inside the fallback
+      // refused there, inside the fallback; a snapshot of another build stops the start, as the
+      // preflight's check does (#1969)
       restored <- Resource.eval(
-        snapshots.restore(snapshot =>
-          snapshot.anchor
-            .fold(F.pure(true))(a => store.get(a.point).map(_.isDefined))
-            .flatMap {
-              case false =>
-                F.pure(Left(StorageError.Missing("snapshot anchor in the immutable store")))
-              case true =>
-                backing.admit(snapshot.anchor, snapshot.checkpoint).flatMap {
-                  case Left(error) => F.pure(Left(error))
-                  case Right(())   => restoredInto(backing, snapshot.anchor)
+        Handle
+          .allow[StorageError](
+            snapshots.restore(snapshot =>
+              snapshot.anchor
+                .fold(F.pure(true))(a => store.get(a.point).map(_.isDefined))
+                .flatMap {
+                  case false =>
+                    F.pure(Left(StorageError.Missing("snapshot anchor in the immutable store")))
+                  case true =>
+                    backing.admit(snapshot.anchor, snapshot.checkpoint).flatMap {
+                      case Left(error) => F.pure(Left(error))
+                      case Right(())   => restoredInto(backing, snapshot.anchor)
+                    }
                 }
-            }
-        )
+            )
+          )
+          .rescue(error =>
+            SnapshotBuild
+              .changed(error, (dir / "snapshots").toString)
+              .getOrElse(error)
+              .raise[F, LedgerSnapshots.Restored[S]]
+          )
       )
       _ <- Resource.eval(restored.skipped.traverse_(skippedEvents(events, _)))
       _ <- Resource.eval(restored.snapshot.fold(backing.reset)(_ => F.unit))

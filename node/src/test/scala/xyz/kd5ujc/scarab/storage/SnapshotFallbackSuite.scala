@@ -41,7 +41,8 @@ import StorageTestKit.*
 /** The restore's fallback mirrors the reference's `tryNewestFirst` (ouroboros-consensus 82ecba32
   * `Storage/LedgerDB/API.hs:599-646`): a snapshot it does not use is reported and the next older
   * one tried, down to genesis; one too recent, or failing for any reason but the reference's three
-  * kept ones, is deleted, every native snapshot being temporary (`Snapshots.hs:288-297`).
+  * kept ones, is deleted, every native snapshot being temporary (`Snapshots.hs:288-297`). One
+  * recorded under another build stops the start instead, a Deviation (#1969).
   */
 class SnapshotFallbackSuite extends CatsEffectSuite:
   private val env: ConsensusMirrorEnv = NodeSetup
@@ -296,23 +297,22 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
     refusedAt(file, malformed)
   }
 
-  test("a snapshot recorded under a build of another layout is deleted (:628-631)") {
-    falls(
-      FileLedgerSnapshots.closed(framed(ReferenceBuild.Leios)),
-      StorageError.ReferenceBuildMismatch(
+  // a Deviation (#1969): the reference deletes a snapshot it cannot decode (:628-631)
+  test("a snapshot recorded under a build of another layout stops the start; nothing deleted") {
+    stops(
+      Some(FileLedgerSnapshots.closed(framed(ReferenceBuild.Leios))),
+      _ == StorageError.ReferenceBuildMismatch(
         "snapshot",
         ReferenceBuild.Leios,
         ReferenceBuild.Release11_1
-      ),
-      Unused.Deleted
+      )
     )
   }
 
-  test("a snapshot recorded under an unknown build is deleted (:628-631)") {
-    falls(
-      FileLedgerSnapshots.closed(unknownBuild),
-      StorageError.UnknownReferenceBuild("snapshot", "11.9", ReferenceBuild.Release11_1),
-      Unused.Deleted
+  test("a snapshot recorded under an unknown build stops the start; nothing deleted") {
+    stops(
+      Some(FileLedgerSnapshots.closed(unknownBuild)),
+      _ == StorageError.UnknownReferenceBuild("snapshot", "11.9", ReferenceBuild.Release11_1)
     )
   }
 
@@ -460,9 +460,16 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
 
   test("with nothing usable left the restore takes none: the blocks replay from genesis") {
     tempDir.use { dir =>
+      val damaged = FileLedgerSnapshots.closed(olderContent)
       for
-        _ <- write(dir, newer, FileLedgerSnapshots.closed(framed(ReferenceBuild.Leios)))
-        _ <- write(dir, older, FileLedgerSnapshots.closed(unknownBuild))
+        _ <- write(
+          dir,
+          newer,
+          FileLedgerSnapshots.closed(
+            framed(ReferenceBuild.Release11_1, Some(Bytes.wrap(Array(0x83.toByte, 0x01.toByte))))
+          )
+        )
+        _ <- write(dir, older, damaged.updated(damaged.length - 1, (damaged.last ^ 1).toByte))
         restored <- restore(dir).map(_.fold(e => fail(e.message), identity))
         left <- IO.blocking(JFiles.list(dir.toNioPath)).map { listing =>
           try listing.toArray.length
@@ -485,12 +492,6 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
     val deleted = Vector(
       corrupt,
       StorageError.Missing("snapshot anchor in the immutable store"),
-      StorageError.ReferenceBuildMismatch(
-        "snapshot",
-        ReferenceBuild.Leios,
-        ReferenceBuild.Release11_1
-      ),
-      StorageError.UnknownReferenceBuild("snapshot", "x", ReferenceBuild.Release11_1),
       StorageError.UtxoCheckpoint("c", CheckpointProblem.DigestMismatch(Bytes.empty, Bytes.empty)),
       StorageError.UtxoCheckpoint(
         "c",
@@ -520,6 +521,18 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
         xyz.kd5ujc.scarab.ledger.LedgerStateSource.Snapshot(None),
         ReferenceBuild.Release11_1,
         xyz.kd5ujc.scarab.ledger.UnreachableStateProblem.VRFKeyHashesBeforeVersion11(BigInt(10), 1)
+      ),
+      // a Deviation (#1969): the reference deletes a snapshot it cannot decode
+      StorageError.ReferenceBuildMismatch(
+        "snapshot",
+        ReferenceBuild.Leios,
+        ReferenceBuild.Release11_1
+      ),
+      StorageError.UnknownReferenceBuild("snapshot", "x", ReferenceBuild.Release11_1),
+      StorageError.ReferenceBuildChanged(
+        "snapshot",
+        xyz.kd5ujc.scarab.ledger.RecordedBuild.Known(ReferenceBuild.Leios),
+        ReferenceBuild.Release11_1
       )
     )
     deleted.foreach(e => assertEquals(Fallback.of(e), Fallback.Delete, e.message))
