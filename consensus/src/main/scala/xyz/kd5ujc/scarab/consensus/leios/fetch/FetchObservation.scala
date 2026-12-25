@@ -17,10 +17,12 @@ object FetchLimit:
   given Ordering[FetchLimit] = Order[FetchLimit].toOrdering
 
 /** Why work got a further copy: each owner's own request is overdue, or one waits behind another
-  * that is (`FetchHedgeCause`, `Trace.hs:210-211` at ee9649b0).
+  * that is (`FetchHedgeCause`, `Trace.hs:210-211` at ee9649b0); or, Scarab's own, a body's owner
+  * that is not blocked has a body score (approved deviation, decisions register, 2026-12-25,
+  * #1968).
   */
 enum HedgeCause derives CanEqual:
-  case OwnHeadExpiry, BlockedFollower
+  case OwnHeadExpiry, BlockedFollower, ChargedBodySource
 
 /** What a closure's source was chosen on: when, its score then, and when it first offered the
   * closure (`FetchSelection`, `Trace.hs:205-208` at ee9649b0).

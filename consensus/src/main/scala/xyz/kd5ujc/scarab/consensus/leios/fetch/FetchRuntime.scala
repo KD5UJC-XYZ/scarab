@@ -120,8 +120,9 @@ final class FetchRuntime[R, P: Order]:
       case (_, FetchRequest.Transactions(_, _))
           if bytes > FetchConfig.MaxLeiosTxsRequestBytesSize =>
         refuse[G](AdmissionRejection.ProtocolInvalid)
-      case _ if st.blocked(peer)       => refuse[G](AdmissionRejection.SourceBlocked)
-      case _ if !st.workEligible(work) => refuse[G](AdmissionRejection.WorkIneligible)
+      case _ if st.blocked(peer) => refuse[G](AdmissionRejection.SourceBlocked)
+      case _ if !st.workEligibleFor(session, work, now) =>
+        refuse[G](AdmissionRejection.WorkIneligible)
       case (Some(following), _) =>
         st.ledger.reserve(config, session.peerSize, key, Lease(work, bytes)) match
           case Left(reason) => refuse[G](AdmissionRejection.ReservationRejected(reason))
@@ -448,7 +449,9 @@ final class FetchRuntime[R, P: Order]:
 
   /** `expireHeadsObserved` (`Runtime.hs:670-711` at ee9649b0): every head overdue at `now` is
     * marked so, once, and a still `needed` transaction job of nobody else's charges its peer's
-    * closure score; the charges, in peer order.
+    * closure score; the charges, in peer order. A body head on the same conditions charges its
+    * peer's body score, where the reference charges nothing (approved deviation, decisions
+    * register, 2026-12-25, #1968).
     */
   def expireHeads[G[_]: Monad: Facts](
       now: MonotonicTime,
@@ -465,15 +468,14 @@ final class FetchRuntime[R, P: Order]:
               case Some((key, attempt)) =>
                 val (fired, clock) =
                   attempt.clock.expire(now).fold((false, attempt.clock))(fired => (true, fired))
-                val charged = fired && (attempt.work match
-                  case work @ Work.Job(point, _) =>
-                    needed(work) && !acc.localForges.contains(point) && !acc.pending.contains(work)
-                  case Work.Body(_) => false)
+                val work = attempt.work
+                val charged = fired && needed(work) && !acc.localForges.contains(work.point) &&
+                  !acc.pending.contains(work)
                 val clocked =
                   acc.copy(attempts = acc.attempts.updated(key, attempt.copy(clock = clock)))
                 // The charge and its report are worked out only for a head that earns one.
                 if charged then
-                  val previous = session.closurePenalty
+                  val previous = session.penaltyOf(work)
                   val following = previous.charge(now)
                   val captured = PenaltyCharge(
                     key,
@@ -486,7 +488,7 @@ final class FetchRuntime[R, P: Order]:
                   )
                   (
                     clocked.copy(sessions =
-                      clocked.sessions.updatedWith(peer)(_.map(_.copy(closurePenalty = following)))
+                      clocked.sessions.updatedWith(peer)(_.map(_.withPenaltyOf(work, following)))
                     ),
                     captured :: reports
                   )

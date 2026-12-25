@@ -1105,6 +1105,78 @@ class FetchRuntimeSuite extends munit.FunSuite:
     )
   }
 
+  // #1968, an approved deviation: a body request's stall is charged to its peer's body score.
+
+  test("an overdue body head charges the body score, once, on a job's own conditions") {
+    val wanted: Work[EbPoint] => Boolean = _ => true
+    withClient(client =>
+      for
+        key <- admit(client, 0)
+        _ <- need(commitTx(client, key) >> rt.observeSend[Tx](client, at(0)))
+        before <- facts
+      yield
+        val (expired, charges) = expireHeadsObserved(at(10000), wanted)(before)
+        val session = expired.sessions(0)
+        assertEquals(charges.map(_.attempt), List(key))
+        assertEquals(charges.map(_.work), List(bodyWork(0)))
+        assertEquals(charges.map(_.after.savedScore.toDouble), List(1.0))
+        assertEquals(session.bodyScore(at(10000)).toDouble, 1.0)
+        assertEquals(session.bodyStanding(at(10000)), BodyStanding.Charged)
+        assertEquals(session.closureScore(at(10000)), Score.zero, "the closure score is a job's")
+        assertEquals(expireHeadsObserved(at(20000), wanted)(expired)._2, Nil, "charged once")
+        assertEquals(session.bodyStanding(at(610000)), BodyStanding.Clear, "faded")
+        List(
+          "not needed" -> (noWork, before),
+          "forged here" -> (wanted, before.copy(localForges = before.localForges + point(0))),
+          "pending" -> (
+            wanted,
+            before.copy(pending =
+              before.pending.updated(
+                bodyWork(0),
+                PendingClaim(PendingOwner.Network(keyOf(1, 99, 0)), Acceptance.Accepted)
+              )
+            )
+          )
+        ).foreach { case (label, (rule, st)) =>
+          val (after, none) = expireHeadsObserved(at(10000), rule)(st)
+          assertEquals(none, Nil, label)
+          assertEquals(after.sessions(0).bodyScore(at(10000)), Score.zero, label)
+          assert(after.blocked(0), s"$label: the head is overdue all the same")
+        }
+    )
+  }
+
+  test("a peer without a body score may copy a body beside a charged peer's live request") {
+    withProgressiveWork(body = true)((clients, req) =>
+      val work = RuntimeState.workOf(req)
+      val wanted: Work[EbPoint] => Boolean = _ => true
+      for
+        slow <- enqueue(clients(0), at(0), req).map(admitted)
+        _ <- need(commitTx(clients(0), slow) >> rt.observeSend[Tx](clients(0), at(0)))
+        _ <- need(rt.expireHeads[Tx](at(10000), wanted))
+        late <- facts.map(_.attempts(slow))
+        _ <- need(
+          rt.completeWire[Tx](clients(0), slow, at(11000)) >>
+            rt.finishHandler[Tx](clients(0), slow, late.work, at(11000))
+        )
+        // peer 0, charged and not blocked, holds the next copy
+        again <- enqueue(clients(0), at(12000), req).map(admitted)
+        held <- facts
+        clear <- enqueue(clients(1), at(12000), req)
+        doubled <- facts
+        charged <- enqueue(clients(2), at(12000), req)
+      yield
+        assert(!held.blocked(0), "peer 0 is not blocked")
+        assert(!held.workEligible(work), "the reference's rule refuses the copy")
+        assert(held.workEligibleFor(held.sessions(1), work, at(12000)), "Scarab's admits it")
+        assert(clear.isRight, s"a peer without a body score is admitted: $clear")
+        assertEquals(doubled.workOwners(work).map(_.peer), List(0, 1))
+        // peer 1 is neither blocked nor charged, so no further copy goes beside it
+        assertEquals(charged, Left(AdmissionRejection.WorkIneligible))
+        assertEquals(again.peer, 0)
+    )
+  }
+
 object FetchRuntimeSuite:
   /** Which round-trip sample a session reads: a key of the world's samples. */
   type Reader = Int

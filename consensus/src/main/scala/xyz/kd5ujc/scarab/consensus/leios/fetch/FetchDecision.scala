@@ -59,10 +59,11 @@ final class FetchDecision[R, P: Order]:
 
   /** `assignRequestsObserved` (`Decision.hs:770-881` at ee9649b0): one pass over the focused
     * points, the most urgent first ([[FetchDecision.priorityTiers]]). Each body is asked of the
-    * peers that offer it, in their order, and each closure's jobs of the peers that offer it, the
-    * best first ([[FetchDecision.closureSources]]); the admission refuses a copy unless every
-    * earlier one is stalled. A refusal for want of room at a peer keeps that peer, for the rest of
-    * the pass, from being given less urgent work in its place.
+    * peers that offer it, those that stalled bodies least first ([[FetchDecision.bodySources]]),
+    * and each closure's jobs of the peers that offer it, the best first
+    * ([[FetchDecision.closureSources]]); the admission refuses a copy unless every earlier one is
+    * stalled. A refusal for want of room at a peer keeps that peer, for the rest of the pass, from
+    * being given less urgent work in its place.
     *
     * @param forecast
     *   the ledger's bounds at a slot, for an offer that brought none; an offer beyond the forecast
@@ -87,7 +88,7 @@ final class FetchDecision[R, P: Order]:
     def visitPoint(sessions: Sessions)(pass: Pass[P], point: EbPoint): F[Pass[P]] =
       pass.outstanding.ebState.get(point).map(_.progress) match
         case Some(EbProgress.NoBody) =>
-          sessions.toVector.foldM(pass) { case (acc, (peer, session)) =>
+          bodySources(sessions, now).foldM(pass) { case (acc, (peer, session)) =>
             visitBody(ClientRef(peer, session.invocation), point, acc)
           }
         case Some(EbProgress.BodyAcquired(jobs)) if !jobs.isEmpty =>
@@ -232,15 +233,17 @@ final class FetchDecision[R, P: Order]:
     )
 
   /** Why the work, which the facts before its admission hold copies of, got another: none for its
-    * first (`Decision.hs:908-925` at ee9649b0).
+    * first (`Decision.hs:908-925` at ee9649b0). A copy beside one of a peer that is not blocked was
+    * admitted for that peer's body score alone (approved deviation, #1968).
     */
   private def hedgeCause(before: RuntimeState[R, P], work: Work[EbPoint]): Option[HedgeCause] =
     before.workOwners(work) match
       case Nil => None
-      case owners =>
+      case owners if owners.forall(key => before.blocked(key.peer)) =>
         val allExpired =
           owners.forall(before.attempts.get(_).exists(_.clock.expiry == Expiry.Fired))
         Some(if allExpired then HedgeCause.OwnHeadExpiry else HedgeCause.BlockedFollower)
+      case _ => Some(HedgeCause.ChargedBodySource)
 
   /** The end of a pass (`Decision.hs:791-804` at ee9649b0), one transaction: the coordinator is
     * woken once if work a client was kept free for needs it no more, as another source took it, so
@@ -343,6 +346,18 @@ object FetchDecision:
         Order[(Score, Boolean, Option[MonotonicTime], P)].toOrdering
       )
       .map((score, _, peer) => (peer, score))
+
+  /** The sessions a body is asked of, in order: the least body score first, then by peer. The
+    * reference asks them by peer alone (`Decision.hs:808-815` at ee9649b0), which is this order
+    * while no peer has a body score (approved deviation, decisions register, 2026-12-25, #1968).
+    */
+  def bodySources[R, P: Order](
+      sessions: SortedMap[P, Session[R, P]],
+      now: MonotonicTime
+  ): Vector[(P, Session[R, P])] =
+    sessions.toVector.sortBy((peer, session) => (session.bodyScore(now), peer))(using
+      Order[(Score, P)].toOrdering
+    )
 
   /** `orderedOffers` (`Decision.hs:883-892` at ee9649b0): the tracked points some election focuses,
     * one tier after the other.

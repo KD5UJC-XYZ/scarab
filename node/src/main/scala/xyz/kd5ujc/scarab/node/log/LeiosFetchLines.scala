@@ -113,10 +113,13 @@ private[log] object LeiosFetchLines:
       "payloadBytes" -> request.bytes.toLong.asJson
     )
 
-  /** `showT` of a `FetchHedgeCause`. */
+  /** `showT` of a `FetchHedgeCause`; `ChargedBodySource` is Scarab's own (approved deviation,
+    * decisions register, 2026-12-25, #1968).
+    */
   private def shown(cause: HedgeCause): String = cause match
-    case HedgeCause.OwnHeadExpiry   => "FetchOwnHeadExpiry"
-    case HedgeCause.BlockedFollower => "FetchBlockedFollower"
+    case HedgeCause.OwnHeadExpiry     => "FetchOwnHeadExpiry"
+    case HedgeCause.BlockedFollower   => "FetchBlockedFollower"
+    case HedgeCause.ChargedBodySource => "ChargedBodySource"
 
   /** `penaltyFields`. */
   private def saved(score: PenaltySnapshot): Json = Json.obj(

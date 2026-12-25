@@ -152,6 +152,9 @@ enum InputPublication derives CanEqual:
   *   when the handler of the last reply finished
   * @param pressure
   *   the limits that refused this peer's work in the last pass of the decision, as last reported
+  * @param bodyPenalty
+  *   the stalls of body requests, kept as the closure's are: Scarab's own, an approved deviation
+  *   (decisions register, 2026-12-25, #1968), as the reference charges no body request
   */
 final case class Session[R, P](
     invocation: Invocation,
@@ -167,7 +170,8 @@ final case class Session[R, P](
     localHandler: LocalHandler,
     input: InputPublication,
     pressure: SortedSet[FetchLimit],
-    closurePenalty: PeerPenalty
+    closurePenalty: PeerPenalty,
+    bodyPenalty: PeerPenalty
 ):
   /** `localHandler || publishingInput`: the head's time is not the peer's. */
   def protectsHead: Boolean = (localHandler, input) match
@@ -178,6 +182,31 @@ final case class Session[R, P](
     * renews nothing.
     */
   def closureScore(now: MonotonicTime): Score = closurePenalty.effectiveScore(now)
+
+  /** The body score at `now`, read as the closure score is (approved deviation, #1968). */
+  def bodyScore(now: MonotonicTime): Score = bodyPenalty.effectiveScore(now)
+
+  /** Whether the peer has let a body request's deadline pass lately: a body score above zero. */
+  def bodyStanding(now: MonotonicTime): BodyStanding =
+    if bodyScore(now) > Score.zero then BodyStanding.Charged else BodyStanding.Clear
+
+  /** The evidence a stall of the work is charged to: a job's to the closure score, as the
+    * reference's; a body's to the body score.
+    */
+  def penaltyOf(work: Work[EbPoint]): PeerPenalty = work match
+    case Work.Job(_, _) => closurePenalty
+    case Work.Body(_)   => bodyPenalty
+
+  /** The session with the evidence a stall of the work is charged to replaced. */
+  def withPenaltyOf(work: Work[EbPoint], penalty: PeerPenalty): Session[R, P] = work match
+    case Work.Job(_, _) => copy(closurePenalty = penalty)
+    case Work.Body(_)   => copy(bodyPenalty = penalty)
+
+/** Whether a session's body score is above zero (approved deviation, decisions register,
+  * 2026-12-25, #1968). A charged peer's body requests hold back no peer without a charge.
+  */
+enum BodyStanding derives CanEqual:
+  case Clear, Charged
 
 object Session:
   def opened[R, P](
@@ -199,6 +228,7 @@ object Session:
       LocalHandler.Free,
       InputPublication.Waiting,
       SortedSet.empty,
+      PeerPenalty.Clear,
       PeerPenalty.Clear
     )
 
@@ -211,7 +241,7 @@ object ClientRef:
   given [P: Order]: Order[ClientRef[P]] = Order.by(c => (c.peer, c.invocation))
 
 /** What a charge of a peer's closure score saw, taken when it was charged (`PenaltyCharge`,
-  * `Runtime.hs:647-662` at ee9649b0).
+  * `Runtime.hs:647-662` at ee9649b0); for a body, of its body score (#1968).
   */
 final case class PenaltyCharge[P](
     attempt: AttemptKey[P],
@@ -265,11 +295,28 @@ final case class RuntimeState[R, P](
   /** A first copy of the work, or a further one when every copy is stalled (`workEligible`,
     * `Runtime.hs:299-307` at ee9649b0).
     */
-  def workEligible(work: Work[EbPoint]): Boolean =
+  def workEligible(work: Work[EbPoint]): Boolean = copyable(work)(blocked)
+
+  /** Whether the work may be asked of `candidate` at `now`: [[workEligible]], and beside it, for a
+    * candidate without a body score, a copy of a body whose every copy is held by a peer that is
+    * blocked or has one (approved deviation, decisions register, 2026-12-25, #1968). Where no owner
+    * has a body score, it is [[workEligible]].
+    */
+  def workEligibleFor(candidate: Session[R, P], work: Work[EbPoint], now: MonotonicTime): Boolean =
+    (work, candidate.bodyStanding(now)) match
+      case (Work.Body(_), BodyStanding.Clear) =>
+        copyable(work)(peer =>
+          blocked(peer) ||
+            sessions.get(peer).exists(_.bodyStanding(now) == BodyStanding.Charged)
+        )
+      case (Work.Body(_), BodyStanding.Charged) | (Work.Job(_, _), _) => workEligible(work)
+
+  /** Not forged here, not pending, and every copy live and `stalled`. */
+  private def copyable(work: Work[EbPoint])(stalled: P => Boolean): Boolean =
     !localForges.contains(work.point) && !pending.contains(work) &&
       workOwners(work).forall(key =>
         sessions.get(key.peer).exists(_.invocation === key.invocation) &&
-          attempts.contains(key) && blocked(key.peer)
+          attempts.contains(key) && stalled(key.peer)
       )
 
   /** The earliest deadline of a head the coordinator is to wait for (`nextDeadline`,

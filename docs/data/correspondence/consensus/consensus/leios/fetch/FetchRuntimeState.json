@@ -83,7 +83,7 @@
   },
   "class consensus.leios.fetch.RuntimeState": {
    "class": "Mirror",
-   "digest": "5a14fa5b65443db2",
+   "digest": "f4b318a7053bd951",
    "evidence": [
     "FetchRuntimeSuite",
     "FetchRuntimeLawsSuite"
@@ -105,8 +105,8 @@
   },
   "class consensus.leios.fetch.Session": {
    "class": "Gap",
-   "digest": "8820f3a7a099fefe",
-   "note": "the command queue is a value of the session, not the TVar of the kernel's peer registration, whose keys of an earlier invocation takeRequest skips; connectionRtt is a reader of any type, which the transitions keep and enqueueRequest alone reads by; reportedBlocked, which only traces read, waits for the traces (#1809)",
+   "digest": "dad6380f2ffaa297",
+   "note": "the command queue is a value of the session, not the TVar of the kernel's peer registration, whose keys of an earlier invocation takeRequest skips; connectionRtt is a reader of any type, which the transitions keep and enqueueRequest alone reads by; reportedBlocked, which only traces read, waits for the traces (#1809); bodyPenalty, the body score, is Scarab's own beside closurePenalty, an approved deviation (#1968)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -204,11 +204,31 @@
   },
   "def consensus.leios.fetch.RuntimeState#workEligible": {
    "class": "Mirror",
-   "digest": "c23af2fd7053c513",
+   "digest": "526c2a16ebe7450a",
    "evidence": [
     "FetchRuntimeSuite"
    ],
    "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      299,
+      307
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "workEligible"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.RuntimeState#workEligibleFor": {
+   "class": "Deviation",
+   "digest": "b84763464e4010d1",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1973",
+   "note": "workEligible for a candidate: a candidate without a body score may copy a body whose every copy is blocked or held by a peer with one; otherwise workEligible (#1968); FetchRuntimeLawsSuite checks that it refuses nothing workEligible admits",
+   "record": "docs/decisions/networking-and-local-clients.md",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
@@ -280,6 +300,25 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "workOf"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.Session#bodyScore": {
+   "class": "Deviation",
+   "digest": "b8094b21650f2ec5",
+   "note": "closureScore over the body score (#1968)",
+   "record": "docs/decisions/networking-and-local-clients.md",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",
+     "lines": [
+      716,
+      717
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "closureScore"
     }
    ]
   },
@@ -490,6 +529,15 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.fetch.Session#bodyStanding",
+    "def consensus.leios.fetch.Session#penaltyOf",
+    "def consensus.leios.fetch.Session#withPenaltyOf",
+    "enum consensus.leios.fetch.BodyStanding"
+   ],
+   "reason": "Scarab's own reading and update of the body score of the approved deviation of #1968, which has no counterpart: whether a session's body score is above zero, and which score a stall of a work is charged to"
+  },
   {
    "definitions": [
     "def consensus.leios.fetch.LocalToken.next",

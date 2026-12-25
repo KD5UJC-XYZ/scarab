@@ -1,14 +1,12 @@
 {
  "entries": {
   "class consensus.leios.fetch.FetchDecision": {
-   "class": "Mirror",
-   "digest": "6057bdbb50b81671",
-   "evidence": [
-    "FetchDecisionSuite",
-    "FetchBookkeepingSuite"
-   ],
-   "note": "the runtime and the connection round trip are given by FetchTransactions; nothing in the node uses it until the fetch client is switched (#1809)",
-   "structure": "same",
+   "class": "Deviation",
+   "digest": "212ecfb2b17abd56",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1973",
+   "note": "the runtime and the connection round trip are given by FetchTransactions; nothing in the node uses it until the fetch client is switched (#1809); a body is asked of its sources by body score, then peer (bodySources), and a copy opened beside a charged peer's request is reported as ChargedBodySource, an approved deviation (#1968); FetchDecisionSuite runs the reference's cases whole and Scarab's own",
+   "record": "docs/decisions/networking-and-local-clients.md",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
@@ -44,14 +42,12 @@
    ]
   },
   "def consensus.leios.fetch.FetchDecision#assignRequests": {
-   "class": "Mirror",
-   "digest": "e7dd3283908c8767",
-   "evidence": [
-    "FetchDecisionSuite",
-    "FetchBookkeepingSuite"
-   ],
-   "note": "each atomically of the reference is one FetchTransactions step; orderedOffers, admitObserved and assignJobs are private to the class",
-   "structure": "same",
+   "class": "Deviation",
+   "digest": "edcffe6a1c0e4476",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1973",
+   "note": "each atomically of the reference is one FetchTransactions step; orderedOffers, admitObserved and assignJobs are private to the class; a body's sources are visited by body score, then peer (bodySources), not by peer alone, an approved deviation (#1968); with no body score the order is the reference's (FetchDecisionSuite)",
+   "record": "docs/decisions/networking-and-local-clients.md",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
@@ -62,6 +58,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "assignRequestsObserved"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision.bodySources": {
+   "class": "Deviation",
+   "digest": "db15d81909cc6c1f",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1973",
+   "note": "the sessions a body is asked of: Map.toAscList clients sorted by body score, a stable sort, so with no body score it is the reference's peer order (#1968)",
+   "record": "docs/decisions/networking-and-local-clients.md",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      808,
+      815
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "visitPoint"
     }
    ]
   },

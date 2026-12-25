@@ -1080,3 +1080,91 @@ class FetchDecisionSuite extends munit.FunSuite:
         )
     )
   }
+
+  // #1968, an approved deviation: a peer that lets a body request's deadline pass is charged a
+  // body score, and its body requests hold back no peer without one.
+
+  /** `peer`'s request for the body, if it holds one. */
+  private def bodyLease(peer: Int, p: EbPoint): Script[Option[Key]] =
+    ownersOf(Work.Body(p)).map(_.find(_.peer == peer))
+
+  private def sent(key: Key, now: Int): Script[Unit] =
+    val client = ClientRef(key.peer, key.invocation)
+    commit(client, key) >> need(rt.observeSend[Tx](client, at(now)))
+
+  private def replied(key: Key, p: EbPoint, now: Int): Script[Unit] =
+    val client = ClientRef(key.peer, key.invocation)
+    need(
+      rt.completeWire[Tx](client, key, at(now)) >>
+        rt.finishHandler[Tx](client, key, Work.Body(p), at(now))
+    )
+
+  /** The body at `t`: peer 0 offers it alone and is asked; a second later peer 1 offers it too and
+    * answers as soon as it is asked; peer 0 answers a second after its deadline. Whether peer 1 was
+    * asked a second after its offer, not only once peer 0's deadline passed.
+    */
+  private def bodyRound(p: EbPoint, t: Int)(out: Outstanding): Script[(Outstanding, Boolean)] =
+    for
+      first <- assign(at(t), bodies(p, 0), out)
+      slow <- bodyLease(0, p).map(_.getOrElse(fail(s"peer 0 not asked for $p")))
+      _ <- sent(slow, t)
+      offered <- assign(at(t + 1), bodies(p, 0, 1), first)
+      early <- bodyLease(1, p)
+      _ <- early.traverse_(key => sent(key, t + 1) >> replied(key, p, t + 1))
+      answered = early.fold(offered)(_ => offered.acquireEbBody(p, LeiosJobPool.empty))
+      _ <- expire(at(t + 10), answered)
+      later <- assign(at(t + 10), bodies(p, 0, 1), answered)
+      rescue <- bodyLease(1, p)
+      _ <- rescue.traverse_(key => sent(key, t + 10) >> replied(key, p, t + 10))
+      _ <- replied(slow, p, t + 11)
+    yield (later.acquireEbBody(p, LeiosJobPool.empty), early.isDefined)
+
+  test("a peer that lets every body deadline pass holds back another's body once in ten minutes") {
+    // ten endorser blocks twenty seconds apart, and one more once the score has faded
+    val times = (0 until 10).map(_ * 20).toVector :+ 880
+    val points = times.indices.toList.map(i => pointOf(10L + i, ('a' + i).toChar))
+    val out = points.foldLeft(nothing)((o, p) => announced(p)(o))
+    val asked = connected(FetchConfig.default)(
+      points
+        .zip(times)
+        .foldM((out, Vector.empty[Boolean])) { case ((current, seen), (p, t)) =>
+          bodyRound(p, t)(current).map((next, early) => (next, seen :+ early))
+        }
+        .map(_._2)
+    )
+    // the reference asks peer 1 for each only once peer 0's deadline has passed
+    assertEquals(asked, Vector(false) ++ Vector.fill(9)(true) :+ false)
+  }
+
+  test("offered at once, a body is asked of a peer without a body score before one with") {
+    val (p, q) = (pointOf(10, 'a'), pointOf(11, 'b'))
+    val out = announced(q)(announced(p)(nothing))
+    connected(FetchConfig.default)(
+      for
+        charged <- bodyRound(p, 0)(out).map(_._1)
+        _ <- assign(at(20), bodies(q, 0, 1), charged)
+        owners <- peersOf(Work.Body(q))
+      yield
+        // the reference asks peer 0, the first in peer order
+        assertEquals(owners, List(1))
+    )
+  }
+
+  test("a copy opened beside a charged peer's live request says so") {
+    val (p, q) = (pointOf(10, 'a'), pointOf(11, 'b'))
+    val out = announced(q)(announced(p)(nothing))
+    connected(FetchConfig.default)(
+      for
+        charged <- bodyRound(p, 0)(out).map(_._1)
+        first <- assign(at(20), bodies(q, 0), charged)
+        slow <- bodyLease(0, q).map(_.getOrElse(fail("peer 0 not asked")))
+        _ <- sent(slow, 20)
+        result <- observed(at(21), bodies(q, 0, 1), first)
+      yield assertEquals(
+        result._2.collect { case FetchObservation.HedgeOpened(key, summary, cause) =>
+          (key.peer, summary.work, cause)
+        },
+        Vector((1, Work.Body(q), HedgeCause.ChargedBodySource))
+      )
+    )
+  }

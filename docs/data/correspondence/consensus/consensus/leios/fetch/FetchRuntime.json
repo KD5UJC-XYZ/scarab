@@ -2,8 +2,8 @@
  "entries": {
   "class consensus.leios.fetch.FetchRuntime": {
    "class": "Gap",
-   "digest": "d6dba012ac046320",
-   "note": "the transitions as programs over cats-mtl capabilities: the facts are the Stateful state, runtimeConfig and runtimeClosing the RuntimeEnv asked for, and notifyReadiness a told RuntimeNotice; FetchFacts holds them in one Ref; FetchRuntimeSuite runs the reference's cases, and no suite compares the two (#1809)",
+   "digest": "9b40d0d264ad22a6",
+   "note": "the transitions as programs over cats-mtl capabilities: the facts are the Stateful state, runtimeConfig and runtimeClosing the RuntimeEnv asked for, and notifyReadiness a told RuntimeNotice; FetchFacts holds them in one Ref; FetchRuntimeSuite runs the reference's cases, and no suite compares the two (#1809); admission's copy rule is RuntimeState.workEligibleFor and a body head's stall charges the body score, an approved deviation (#1968)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [
@@ -263,13 +263,12 @@
    ]
   },
   "def consensus.leios.fetch.FetchRuntime#expireHeads": {
-   "class": "Mirror",
-   "digest": "f7a9b8c75b727a98",
-   "evidence": [
-    "FetchRuntimeSuite"
-   ],
-   "note": "workStillNeeded comes as a predicate; the cases whose fixture asks it hold TX work as needed until the outstanding state is ported (#1809)",
-   "structure": "same",
+   "class": "Deviation",
+   "digest": "767c1b96b8888734",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1973",
+   "note": "workStillNeeded comes as a predicate; the cases whose fixture asks it hold TX work as needed until the outstanding state is ported (#1809); a body head on a job's own conditions charges the session's body score, where the reference charges only L.Job work, an approved deviation (#1968); FetchRuntimeSuite runs the reference's cases and Scarab's own",
+   "record": "docs/decisions/networking-and-local-clients.md",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Runtime.hs",

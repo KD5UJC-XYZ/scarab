@@ -24,6 +24,52 @@ class FetchRuntimeLawsSuite extends ScalaCheckSuite:
     Prop.forAllNoShrink(commandsGen)(commands => run(commands))
   }
 
+  // #1968, an approved deviation: Scarab refuses no copy for its eligibility that the reference's
+  // rule admits, and admits one the reference refuses only for a body, a candidate without a body
+  // score, and live copies each blocked or held by a peer with one.
+  property("a copy refused as ineligible is one the reference's rule refuses too, after any") {
+    Prop.forAllNoShrink(commandsGen)(commands =>
+      commands.zipWithIndex.foldLeft(Trace.initial) { case (trace, (command, step)) =>
+        command match
+          case Command.Enqueue(i, request, _) =>
+            trace.clientAt(i).foreach(c => assertCopyRule(trace, c, request, s"step $step"))
+          case _ => ()
+        trace.step(command)
+      }: Unit
+    )
+  }
+
+  private def assertCopyRule(
+      trace: Trace,
+      client: ClientRef[Int],
+      request: FetchRequest,
+      clue: String
+  ): Unit =
+    val before = trace.state
+    val now = at(trace.now)
+    val work = RuntimeState.workOf(request)
+    val reference = before.workEligible(work)
+    rt.enqueueRequest[Tx](client, now, _ => None, request).run(env(trace.admission), before) match
+      case Right((_, _, Left(AdmissionRejection.WorkIneligible))) =>
+        assert(!reference, s"$clue: refused a copy the reference's rule admits")
+      case Right((_, _, Right(_))) if !reference =>
+        val standing = before.sessions.get(client.peer).map(_.bodyStanding(now))
+        val body = work match
+          case Work.Body(_)   => true
+          case Work.Job(_, _) => false
+        assert(body, s"$clue: widened for $work")
+        assertEquals(standing, Some(BodyStanding.Clear), s"$clue: candidate standing")
+        before
+          .workOwners(work)
+          .foreach(key =>
+            assert(
+              before.blocked(key.peer) ||
+                before.sessions.get(key.peer).exists(_.bodyStanding(now) == BodyStanding.Charged),
+              s"$clue: a copy beside $key, neither blocked nor charged"
+            )
+          )
+      case _ => ()
+
   /** Runs the commands, checking after each; the failure names the step. */
   private def run(commands: List[Command]): Unit =
     commands.zipWithIndex.foldLeft(Trace.initial) { case (trace, (command, step)) =>
@@ -113,6 +159,9 @@ object FetchRuntimeLawsSuite:
       now: Long
   ):
     private def client(i: Int): Option[ClientRef[Int]] = recent(clients, i)
+
+    /** The client an `Enqueue` of this index runs on. */
+    def clientAt(i: Int): Option[ClientRef[Int]] = client(i)
 
     private def clientOf(i: Option[Int], k: Key): ClientRef[Int] =
       i.flatMap(client).getOrElse(ClientRef(k.peer, k.invocation))
