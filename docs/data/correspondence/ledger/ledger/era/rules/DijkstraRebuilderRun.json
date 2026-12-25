@@ -9,11 +9,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      340,
-      360
+      352,
+      371
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "runLedgerRule"
     }
    ]
