@@ -42,16 +42,25 @@ object ShouldRelay:
   def ofAge(age: FiniteDuration): ShouldRelay =
     if age <= LeiosNotifyHandling.MaxAnnouncementAgeSend then DoRelay else DoNotRelay
 
-/** One downstream peer's LeiosNotify queue, its credits and what it has been announced
-  * (`OutgoingLeiosNotify` and the credit counter, `NodeToNode.hs` 408-428 and 769-785 at
-  * ouroboros-consensus 2416493b): `credits` the requests no reply is queued for yet, `messages` the
-  * replies queued, served first in first out, `announced` the points whose announcement was queued
-  * to this peer with the parts since offered, and `announcingBlocks` the hashes of the announcing
-  * blocks queued to it with their slots, each kept to the immutable tip.
+/** One downstream peer's LeiosNotify queue, its requests and what it has been announced
+  * (`OutgoingLeiosNotify`, `NodeToNode.hs` 408-428 at ouroboros-consensus 2416493b, read as
+  * rc-2026w50's notify log, `Ouroboros/Consensus/Leios/NotifyLog.hs` at ouroboros-consensus
+  * e77b540d): `credits` the requests the peer holds that no reply has answered yet (`requests` of
+  * `leiosNotifyServer`, `Network/NodeToNode/LeiosNotify.hs:191-217`), `messages` the replies
+  * queued, each with the election slot it concerns, served first in first out, `announced` the
+  * points whose announcement was queued to this peer with the parts since offered, and
+  * `announcingBlocks` the hashes of the announcing blocks queued to it with their slots, each kept
+  * to the immutable tip.
+  *
+  * As in the log, nothing is dropped for want of a request: a peer that requests one notification
+  * at a time is sent every one, in order, as it asks (`nextNotifyLog` waits for the next entry,
+  * `NotifyLog.hs:144-157`). The log prunes what is no longer worth relaying by time
+  * (`pruneNotifyLog`); this queue prunes what concerns a slot below the immutable tip. Not
+  * mirrored: one log for all peers, which a peer that connects late reads from its oldest entry.
   */
 final case class LeiosNotifyOutgoing(
     credits: Int,
-    messages: Fifo[Reply],
+    messages: Fifo[LeiosNotifyOutgoing.Queued],
     announced: SortedMap[EbPoint, Set[OfferedPart]],
     announcingBlocks: Map[Bytes, Word64]
 ):
@@ -59,28 +68,29 @@ final case class LeiosNotifyOutgoing(
   def requested(depth: Int): Option[LeiosNotifyOutgoing] =
     Option.unless(credits == depth)(copy(credits = credits + 1))
 
-  /** `tryEnqueue` through the peer's `QueueAnnouncementView` (`Announcements.hs` 404-414 and
-    * `NodeToNode.hs` 797-813): the announcement queued and its point recorded, keeping what was
-    * offered for it; none where the peer has no credit, which drops it and records nothing.
+  /** The announcement appended (`appendNotifyLog` of `NotifyAnnouncement`, `NotifyLog.hs:124-142`
+    * at e77b540d): queued and its point recorded, keeping what was offered for it.
     */
-  def announcing(anc: AnnouncingHeader): Option[LeiosNotifyOutgoing] =
-    Option.when(credits > 0)(
-      LeiosNotifyOutgoing(
-        credits - 1,
-        messages.enqueue(Reply.Announcement(HfcHeader.Dijkstra(anc.header.raw))),
-        announced.updatedWith(anc.fields.point)(_.orElse(Some(Set.empty))),
-        announcingBlocks.updated(anc.headerHash, anc.fields.election.slot)
-      )
+  def announcing(anc: AnnouncingHeader): LeiosNotifyOutgoing =
+    LeiosNotifyOutgoing(
+      credits,
+      messages.enqueue(
+        LeiosNotifyOutgoing.Queued(
+          Reply.Announcement(HfcHeader.Dijkstra(anc.header.raw)),
+          anc.fields.election.slot
+        )
+      ),
+      announced.updatedWith(anc.fields.point)(_.orElse(Some(Set.empty))),
+      announcingBlocks.updated(anc.headerHash, anc.fields.election.slot)
     )
 
-  /** `offer` and the pump's enqueue (`NodeToNode.hs` 885-933 at ouroboros-consensus 2416493b): the
-    * offer of `part` of `point`, `reply`, is queued and recorded where the announcement at the
-    * point is still relayed (`relay`, [[ShouldRelay.ofAge]]), this peer was announced the point,
-    * the part was not offered to it, and it has a credit; otherwise it is dropped. rc-2026w49
-    * offers what the node acquires wherever the notify log still holds the announcement of its
-    * point, and only there, so that a peer was sent the announcement before the offer, with no lead
-    * from the immutable tip (`leiosOfferRelay`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`): its node reads no `LeiosMinOfferLead`.
+  /** `leiosOfferRelay` (ouroboros-consensus e77b540d
+    * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`): the offer of `part` of `point`, `reply`, is
+    * queued and recorded where the announcement at the point is still relayed (`relay`,
+    * [[ShouldRelay.ofAge]]), this peer was announced the point, and the part was not offered to it;
+    * otherwise it is dropped. The log offers what the node acquires wherever it still holds the
+    * announcement of its point, and only there, so that a peer was sent the announcement before the
+    * offer, with no lead from the immutable tip: its node reads no `LeiosMinOfferLead`.
     */
   def offering(
       point: EbPoint,
@@ -92,25 +102,22 @@ final case class LeiosNotifyOutgoing(
       case ShouldRelay.DoNotRelay => this
       case ShouldRelay.DoRelay =>
         announced.get(point) match
-          case Some(offered) if !offered.contains(part) && credits > 0 =>
-            LeiosNotifyOutgoing(
-              credits - 1,
-              messages.enqueue(reply),
-              announced.updated(point, offered + part),
-              announcingBlocks
+          case Some(offered) if !offered.contains(part) =>
+            copy(
+              messages = messages.enqueue(LeiosNotifyOutgoing.Queued(reply, point.slot)),
+              announced = announced.updated(point, offered + part)
             )
           case Some(_) | None => this
 
   /** The pump's enqueue of a vote of the vote state's subscription (`pumpNext`'s `getNextVote`,
     * `NodeToNode.hs` 859 and 915-933): `MsgLeiosVotes` of the one vote, queued where this peer was
-    * sent the vote's announcing block and has a credit, dropped otherwise. The reference relays one
-    * ordered log to each peer, in which a vote comes only after its announcement
-    * (`leiosNotifyServer`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:191-223`), and its client disconnects a
-    * peer that sends a vote for an announcing block it did not send (`checkLeiosVotes`,
-    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a queue that dropped
-    * the announcement for want of a credit must not send the vote. The vote goes only while it is
-    * still relayed (`relay`): rc-2026w49 relays a vote until its deadline, the end of its window
+    * sent the vote's announcing block, dropped otherwise. The reference relays one ordered log to
+    * each peer, in which a vote comes only after its announcement (`leiosNotifyServer`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:191-223`),
+    * and its client disconnects a peer that sends a vote for an announcing block it did not send
+    * (`checkLeiosVotes`, `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a
+    * queue that was not sent the announcement must not send the vote. The vote goes only while it
+    * is still relayed (`relay`): rc-2026w49 relays a vote until its deadline, the end of its window
     * (`recordVote` appends it to the log until `voteValidUntil`, ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Leios/VoteState.hs:349-364`, `voteUntil` of `leiosVoteWindow`,
     * `Client/State.hs:434-447`), and its client disconnects a peer whose vote arrives more than
@@ -120,13 +127,19 @@ final case class LeiosNotifyOutgoing(
     relay match
       case ShouldRelay.DoNotRelay => this
       case ShouldRelay.DoRelay =>
-        if credits > 0 && announcingBlocks.contains(vote.announcingRbHash.bytes) then
-          copy(credits = credits - 1, messages = messages.enqueue(Reply.Vote(vote)))
-        else this
+        announcingBlocks
+          .get(vote.announcingRbHash.bytes)
+          .fold(this)(slot =>
+            copy(messages = messages.enqueue(LeiosNotifyOutgoing.Queued(Reply.Vote(vote), slot)))
+          )
 
-  /** `next`: the first queued reply, and the queue without it. */
+  /** `serveNext` (`Network/NodeToNode/LeiosNotify.hs:205-217` at e77b540d): the first queued reply,
+    * and the queue without it and with one request fewer held.
+    */
   def next: Option[(Reply, LeiosNotifyOutgoing)] =
-    messages.dequeueOption.map((reply, rest) => (reply, copy(messages = rest)))
+    messages.dequeueOption.map((queued, rest) =>
+      (queued.reply, copy(credits = (credits - 1).max(0), messages = rest))
+    )
 
   /** `pruneAnnounced` (`NodeToNode.hs` 857-882): without the points below the immutable tip's slot,
     * the origin's 0.
@@ -134,12 +147,16 @@ final case class LeiosNotifyOutgoing(
   def prunedTo(immTip: Option[Word64]): LeiosNotifyOutgoing =
     val tip = immTip.fold(BigInt(0))(_.toBigInt)
     copy(
+      messages = messages.filter(_.slot.toBigInt >= tip),
       announced = announced.dropWhile((point, _) => point.slot.toBigInt < tip),
       announcingBlocks = announcingBlocks.filter((_, slot) => slot.toBigInt >= tip)
     )
 
 object LeiosNotifyOutgoing:
-  /** `emptyOutgoingLeiosNotify`, with no credit. */
+  /** A reply queued for a peer, with the election slot it concerns, by which it is pruned. */
+  final case class Queued(reply: Reply, slot: Word64)
+
+  /** `emptyOutgoingLeiosNotify`, with no request held. */
   val empty: LeiosNotifyOutgoing = LeiosNotifyOutgoing(0, Fifo.empty, SortedMap.empty, Map.empty)
 
   /** One peer's queue, the `TVar` of `OutgoingLeiosNotify` (`NodeToNode.hs` 408-428): a reply is
@@ -218,8 +235,8 @@ object LeiosCentral:
     * not counted is counted, relayed at once where `relay` says so, then published locally
     * (`publishLocally`, given the election's announcements with this one); a repeat, or a third for
     * its election, changes nothing. An election's first announcement goes to every peer whose
-    * server runs and has a credit, which the gate records; its second, the equivocation, only to
-    * the peers the first went to.
+    * server runs, which the gate records, whether or not it holds a request (the notify log of
+    * rc-2026w50); its second, the equivocation, only to the peers the first went to.
     */
   def announced[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
@@ -228,20 +245,17 @@ object LeiosCentral:
       publishLocally: ElState[AnnouncingHeader] => F[Unit]
   )(using F: Async[F]): F[Unit] =
     val el = anc.fields.election
-    def tryEnqueue(queue: LeiosNotifyOutgoing.Cell[F]): F[Boolean] =
-      queue.modify(o => o.announcing(anc).fold((o, false))((_, true)))
+    def enqueue(queue: LeiosNotifyOutgoing.Cell[F]): F[Unit] = queue.update(_.announcing(anc))
     def send(st: LeiosCentral[F], elSt: ElState[AnnouncingHeader]): F[Set[Unique.Token]] =
       elSt match
         case ElState.OneAnnouncement(_) =>
-          st.queues.toVector
-            .traverseFilter((peer, queue) => tryEnqueue(queue).map(Option.when(_)(peer)))
-            .map(_.toSet)
+          st.queues.toVector.traverse((peer, queue) => enqueue(queue).as(peer)).map(_.toSet)
         case ElState.TwoAnnouncements(_, _) =>
           st.gate
             .getOrElse(el, Set.empty)
             .toVector
             .flatMap(st.queues.get)
-            .traverse_(tryEnqueue)
+            .traverse_(enqueue)
             .as(Set.empty)
     central.evalUpdate(st =>
       st.selfPeer.extendLive(el, anc) match
@@ -267,16 +281,17 @@ private[node] object LeiosNotifyRelay:
   /** One run of a peer's server: the node's acquisitions and the vote state's votes subscribed to
     * (`subscribeEbNotifications`, `subscribeVotes`) and an empty queue made, which is registered
     * with the central state for the run's life (`insertPeerCentral`, and `deletePeerCentral` in the
-    * pump's `finally`). Its replies count requests into credits (`incr`) and take the queue's next
-    * reply (`next`); its pump takes whichever of an acquisition and a vote comes first
-    * (`pumpNext`), pruning first what the peer was announced to the immutable tip: an acquisition
-    * becomes an offer, dropped where the announcement at its point is relayed no more, as old by
-    * the clock from the onset of its slot, `slotOnset`, in picoseconds since the Unix epoch, as
-    * `maxAnnouncementAgeSend` ([[ShouldRelay.ofAge]]), where it was not announced to the peer, was
-    * offered to it already, or finds it with no credit; a vote becomes `MsgLeiosVotes` of it,
-    * dropped where the clock is past its deadline, `voteDeadline` of the election slot of the
-    * announcing block it is for, as this peer was sent it (none where the immutable tip cannot
-    * place that slot's window), where the peer was not sent that block, or has no credit.
+    * pump's `finally`). Its replies count requests (`increment`) and take the queue's next reply,
+    * one request fewer held (`serveNext`); its pump takes whichever of an acquisition and a vote
+    * comes first (`pumpNext`), pruning first what the peer was announced to the immutable tip: an
+    * acquisition becomes an offer, dropped where the announcement at its point is relayed no more,
+    * as old by the clock from the onset of its slot, `slotOnset`, in picoseconds since the Unix
+    * epoch, as `maxAnnouncementAgeSend` ([[ShouldRelay.ofAge]]), where it was not announced to the
+    * peer or was offered to it already; a vote becomes `MsgLeiosVotes` of it, dropped where the
+    * clock is past its deadline, `voteDeadline` of the election slot of the announcing block it is
+    * for, as this peer was sent it (none where the immutable tip cannot place that slot's window),
+    * or where the peer was not sent that block. Neither waits for, nor is dropped for want of, a
+    * request.
     */
   def server[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
@@ -314,8 +329,7 @@ private[node] object LeiosNotifyRelay:
         * acquisition ready is moved first and the vote kept; with none, the held vote, or a vote
         * ready, is moved. With neither source ready, the pump waits for either; a vote the wait
         * takes is held, so that the acquisitions ready by then go before it, as the reference's
-        * left-biased choice, read again in each transaction, has them. No item is dropped here:
-        * only a peer without a credit drops one (the pump's `when (c > 0)`).
+        * left-biased choice, read again in each transaction, has them. No item is dropped here.
         */
       private def step(held: Option[Vote]): F[Option[Vote]] =
         subscription.tryTake.flatMap {

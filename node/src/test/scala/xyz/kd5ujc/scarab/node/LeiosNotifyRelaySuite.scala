@@ -59,6 +59,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 import Peers.*
+import LeiosNotifyOutgoing.Queued
 
 /** The Leios build's LeiosNotify servers and their relay ([[LeiosNotifyRelay]], [[LeiosCentral]],
   * [[LeiosNotifyOutgoing]]) against `hLeiosNotifyServer` (`NodeToNode.hs` 769-936 at
@@ -121,18 +122,21 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     assertEquals(full.requested(2), None)
   }
 
-  test("an announcement takes a credit and is recorded; with none it is dropped unrecorded") {
-    assertEquals(LeiosNotifyOutgoing.empty.announcing(first), None)
+  test("an announcement is queued and recorded, whether or not the peer holds a request") {
+    // rc-2026w50's notify log (`appendNotifyLog`, ouroboros-consensus e77b540d
+    // `Ouroboros/Consensus/Leios/NotifyLog.hs:124-142`) holds it for every peer, which reads it as it
+    // requests; serving it takes the request (`serveNext`)
+    val queued = LeiosNotifyOutgoing(
+      0,
+      Fifo(Queued(announcementOf(first), first.fields.election.slot)),
+      SortedMap(first.fields.point -> Set.empty[OfferedPart]),
+      Map(first.headerHash -> first.fields.election.slot)
+    )
+    assertEquals(LeiosNotifyOutgoing.empty.announcing(first), queued)
+    assertEquals(one.announcing(first), queued.copy(credits = 1))
     assertEquals(
-      one.announcing(first),
-      Some(
-        LeiosNotifyOutgoing(
-          0,
-          Fifo(announcementOf(first)),
-          SortedMap(first.fields.point -> Set.empty[OfferedPart]),
-          Map(first.headerHash -> first.fields.election.slot)
-        )
-      )
+      one.announcing(first).next,
+      Some((announcementOf(first), queued.copy(messages = Fifo.empty)))
     )
   }
 
@@ -144,12 +148,12 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
       Map.empty
     )
     assertEquals(
-      offered.announcing(first).map(_.announced),
-      Some(SortedMap(first.fields.point -> Set[OfferedPart](OfferedPart.Body)))
+      offered.announcing(first).announced,
+      SortedMap(first.fields.point -> Set[OfferedPart](OfferedPart.Body))
     )
   }
 
-  test("an offer goes out once per part, only for an announced point, on a credit") {
+  test("an offer goes out once per part, only for an announced point, with or without a request") {
     val p = first.fields.point
     val offer = Reply.BlockOffer(p, word32(5))
     val announced =
@@ -158,15 +162,15 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     assertEquals(
       once,
       LeiosNotifyOutgoing(
-        1,
-        Fifo(offer),
+        2,
+        Fifo(Queued(offer, p.slot)),
         SortedMap(p -> Set[OfferedPart](OfferedPart.Body)),
         Map.empty
       )
     )
     // the announcement at the point relayed no more (`leiosOfferRelay`, ouroboros-consensus
-    // a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`), the same part again, the point not
-    // announced, or no credit
+    // a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`), the same part again, or the point
+    // not announced
     assertEquals(announced.offering(p, OfferedPart.Body, offer, ShouldRelay.DoNotRelay), announced)
     assertEquals(once.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), once)
     assertEquals(
@@ -175,8 +179,12 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         .offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay),
       LeiosNotifyOutgoing.empty.copy(credits = 1)
     )
+    // a peer holding no request is still offered it, as it reads the log on its next request
     val spent = announced.copy(credits = 0)
-    assertEquals(spent.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay), spent)
+    assertEquals(
+      spent.offering(p, OfferedPart.Body, offer, ShouldRelay.DoRelay),
+      once.copy(credits = 0)
+    )
     // the closure is independent of the body
     assertEquals(
       once.offering(p, OfferedPart.Closure, Reply.BlockTxsOffer(p), ShouldRelay.DoRelay).announced,
@@ -188,10 +196,12 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     val p = first.fields.point
     val held = LeiosNotifyOutgoing(
       0,
-      Fifo.empty,
+      Fifo(Queued(announcementOf(first), p.slot)),
       SortedMap(p -> Set.empty[OfferedPart]),
       Map(first.headerHash -> first.fields.election.slot)
     )
+    assertEquals(held.prunedTo(Some(p.slot)).messages.size, 1)
+    assertEquals(held.prunedTo(Some(w64(p.slot.toBigInt + 1))).messages.isEmpty, true)
     assertEquals(held.prunedTo(Some(p.slot)).announced.keySet, Set(p))
     assertEquals(held.prunedTo(Some(p.slot)).announcingBlocks.keySet, Set(first.headerHash))
     assertEquals(held.prunedTo(Some(w64(p.slot.toBigInt + 1))).announced.isEmpty, true)
@@ -206,7 +216,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     // a w49 client disconnects a peer whose vote's announcing block it never sent
     // (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
     // `MiniProtocol/LeiosNotify/Client/State.hs:474-477`): a queue that dropped the announcement
-    // for want of a credit drops the vote too
+    // for want of a credit, or never had it, drops the vote too
     val vote = xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.right(
       xyz.kd5ujc.scarab.crypto.bls.Vote.sign(
         xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.key(967)._1,
@@ -218,10 +228,10 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     )
     val credited = LeiosNotifyOutgoing.empty.copy(credits = 2)
     assertEquals(credited.voting(vote, ShouldRelay.DoRelay), credited)
-    val sent = credited.announcing(first).getOrElse(fail("no credit"))
+    val sent = credited.announcing(first)
     assertEquals(
       sent.voting(vote, ShouldRelay.DoRelay).messages.toList.lastOption,
-      Some(Reply.Vote(vote))
+      Some(Queued(Reply.Vote(vote), first.fields.election.slot))
     )
     // nor past its deadline (`recordVote`, a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:349-364`)
     assertEquals(sent.voting(vote, ShouldRelay.DoNotRelay), sent)
@@ -236,7 +246,8 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     // queue empty, takes that wake, looks again and waits, and the second reply still reaches it
     val p = first.fields.point
     val queued =
-      (o: LeiosNotifyOutgoing, r: Reply) => (o.copy(messages = o.messages.enqueue(r)), ())
+      (o: LeiosNotifyOutgoing, r: Reply) =>
+        (o.copy(messages = o.messages.enqueue(Queued(r, p.slot))), ())
     for
       release <- Deferred[IO, Unit]
       program = for
@@ -268,30 +279,35 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
   private def queue(credits: Int): IO[LeiosNotifyOutgoing.Cell[IO]] =
     LeiosNotifyOutgoing.Cell.of[IO](LeiosNotifyOutgoing.empty.copy(credits = credits))
 
-  test("an election's first announcement goes to every peer with a credit, its second to those") {
+  test("an election's first announcement goes to every peer, its second to those") {
     for
-      (a, b) <- (queue(2), queue(0)).tupled
-      (ta, tb) <- (IO.unique, IO.unique).tupled
+      (a, b, c) <- (queue(2), queue(0), queue(1)).tupled
+      (ta, tb, tc) <- (IO.unique, IO.unique, IO.unique).tupled
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO].inserted(ta, a).inserted(tb, b))
       published <- SignallingRef.of[IO, Int](0)
       // the relay comes first, then what is published locally
       seen <- SignallingRef.of[IO, Vector[Reply]](Vector.empty)
-      local = a.get.flatMap(o => seen.set(o.messages.toVector)) *> published.update(_ + 1)
+      local = a.get.flatMap(o => seen.set(o.messages.toVector.map(_.reply))) *>
+        published.update(_ + 1)
       _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => local)
-      // a peer with no credit missed the first; given one now, it is not sent the equivocation
-      _ <- b.update(_.copy(credits = 1))
+      // a peer with no request held is sent the first too; one that came after it is not sent the
+      // equivocation
+      _ <- central.update(_.inserted(tc, c))
       _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, rival, _ => local)
       // a repeat and a third change nothing, and publish nothing
       _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => local)
       third = rival.copy(header = rival.header.copy(hash = Bytes(Vector.fill(32)(8.toByte))))
       _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, third, _ => local)
-      (sa, sb, count, before, st) <- (a.get, b.get, published.get, seen.get, central.get).tupled
+      (sa, sb, sc, count, before, st) <-
+        (a.get, b.get, c.get, published.get, seen.get, central.get).tupled
     yield
-      assertEquals(sa.messages.toVector, Vector(announcementOf(first), announcementOf(rival)))
-      assertEquals(sb.messages.toVector, Vector.empty)
+      val both = Vector(announcementOf(first), announcementOf(rival))
+      assertEquals(sa.messages.toVector.map(_.reply), both)
+      assertEquals(sb.messages.toVector.map(_.reply), both)
+      assertEquals(sc.messages.toVector, Vector.empty)
       assertEquals(count, 2)
-      assertEquals(before, Vector(announcementOf(first), announcementOf(rival)))
-      assertEquals(st.gate, SortedMap(first.fields.election -> Set(ta)))
+      assertEquals(before, both)
+      assertEquals(st.gate, SortedMap(first.fields.election -> Set(ta, tb)))
   }
 
   test("an announcement not to be relayed is counted and published, and sent to nobody") {
@@ -762,6 +778,55 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           )
         case other => fail(s"the replies are not all in: $other")
     }
+  }
+
+  test("a peer that holds one request at a time is sent the announcement and both offers") {
+    // a client that pipelines a single request (Dingo's) asks for the next only after it handled the
+    // announcement; the offers acquired meanwhile wait in the queue for its requests, as they wait in
+    // rc-2026w50's notify log (`nextNotifyLog`, ouroboros-consensus e77b540d
+    // `Ouroboros/Consensus/Leios/NotifyLog.hs:144-157`), and are not dropped for want of one
+    val p = first.fields.point
+    val program =
+      for
+        central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+        notified <- cats.effect.std.Queue.unbounded[IO, LeiosAcquisition]
+        voted <- cats.effect.std.Queue.unbounded[IO, xyz.kd5ujc.scarab.crypto.bls.Vote]
+        replies <- LeiosNotifyRelay
+          .server(
+            central,
+            Resource.pure(notified),
+            Resource.pure(voted),
+            IO.pure(None),
+            LeiosNotifyRelaySuite.justBegun,
+            LeiosNotifyRelaySuite.neverDue
+          )
+          .use { b =>
+            b.pump.background.surround(
+              for
+                _ <- credited(b, 1)
+                _ <- LeiosCentral.announced(central, ShouldRelay.DoRelay, first, _ => IO.unit)
+                _ <- notified.offer(acquiredBody(p, body(1)))
+                _ <- notified.offer(LeiosAcquisition.EbTxs(p))
+                announcement <- b.next
+                rest <- (credited(b, 1) *> b.next).replicateA(2)
+                held <- central.get.flatMap(_.queues.values.toList.traverse(_.get.map(_.credits)))
+              yield (announcement :: rest, held)
+            )
+          }
+      yield replies
+    cats.effect.testkit.TestControl
+      .executeEmbed(program)
+      .map((replies, held) =>
+        assertEquals(
+          replies,
+          List(
+            announcementOf(first),
+            Reply.BlockOffer(p, word32(body(1).encoded.size.toLong)),
+            Reply.BlockTxsOffer(p)
+          )
+        )
+        assertEquals(held, List(0))
+      )
   }
 
   test("a server's run registers it with the central state for the run's life") {
