@@ -82,6 +82,10 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser.parse as base\nif ok then`base`(t) else x\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.parse as`base`\nbase(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.`parse`as base\nbase(t)\n'), 1)
+        # a letter outside ASCII, quoted in one place and bare in the other
+        self.assertEqual(readers.count('import io.circe.parser.parse as `décoder`\ndécoder(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.parse as décoder\n`décoder`(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.{parse => décoder}\ndécoder(t)\n'), 1)
         # names that exist only between backticks
         self.assertEqual(readers.count('import io.circe.parser.parse as `my; parser`\n`my; parser`(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.parse as `import`\n`import`(t)\n'), 1)

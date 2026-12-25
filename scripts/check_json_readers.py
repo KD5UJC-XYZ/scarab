@@ -56,11 +56,11 @@ from check_imperative import code  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = 'docs/data/json-readers.json'
 REASONS = ('yaml', 'not-reference', 'gap')
-IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
+IDENT = r'[^\W\d]\w*'  # letters of any alphabet, as Scala's
 MODULES = ('parser', 'jawn')
 # the names a wildcard import of `io.circe.parser` or `io.circe.jawn` brings in that read text: every reader's name
 # starts with one of these prefixes, or is one of these names
-WILDCARD = r'(?:parse|decode|finishDecode)[A-Za-z0-9_]*|parser|JawnParser|CirceSupportParser'
+WILDCARD = r'(?:parse|decode|finishDecode)\w*|parser|JawnParser|CirceSupportParser'
 # an import ends at a line break or a `;` outside selector braces
 IMPORT = re.compile(r'\bimport\s+((?:[^\n;{]|\{[^}]*\})+)')
 RENAME = re.compile(rf'^({IDENT})=>({IDENT})$')
