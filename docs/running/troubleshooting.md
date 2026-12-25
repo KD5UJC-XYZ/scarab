@@ -87,6 +87,28 @@ it; each original transaction is still limited to 65,536 bytes. The
 [network-limit matrix](../design/network-limits.md) gives every protocol state, the reference pin, queue
 budgets and the remaining explicit local limits.
 
+## The node stops at start: the database was written under another reference build
+
+The node exits with status 1 and logs an `error` with `kind` `ReferenceBuildChanged` and a message that begins
+`the database was written under the reference build`. One of the database's ledger snapshots holds the layout
+of another `--reference-build` than the one the node was started with ([flags](flags.md)), or of a build this
+build does not know. The usual cause is a restart without the flag: the default is `11.1`, so an `11.2` or Leios
+node started without `--reference-build` stops here. The message names the snapshot, the build it was written
+under and the configured one.
+
+Nothing was changed: the check runs before any store is opened, and no snapshot, checkpoint or UTxO file is
+deleted. There are two ways on:
+
+- **Keep the database:** start again with the build the message names (`--reference-build 11.2`, for example).
+- **Change the build on purpose:** sync the chain again under the new build. Stop the node, remove
+  `<db>/snapshots` and `<db>/utxo`, and start it with the new `--reference-build`: it replays the immutable
+  chunks under the new build's rules. Or sync a new database.
+
+A snapshot whose checksum fails is not judged by its build: it is corrupt, and the restore deletes it and tries
+the next older one, as before. The reference has no such flag, and deletes a snapshot it cannot decode, then
+replays from genesis; Scarab refuses the start instead, an approved Deviation
+([decisions register](../decisions/genesis-storage-and-keys.md), #1969).
+
 ## The JVM does not take an option
 
 On the release image and the Nix apps the node's JVM starts through a launcher, which reads its settings from
