@@ -1,0 +1,10 @@
+{
+  "schema": "scarab-w51-native-floor-v1",
+  "network": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+  "haskellCompiler": "9.10.3",
+  "floorSha256": "7b1b88e2ab8a0d43ba6630db1ef64a2f7c636b6604898cc1d474190bb52019f5",
+  "typesSha256": "d7d92e7ee4990d0c79dada90d1a73743bd3e75a82fded1e7a78de8f569fb9b10",
+  "observerSha256": "b6d74724fb1386569e0931a96b183dc67e77b00dc6d16f994fcf461961e5cdc9",
+  "rows": 24,
+  "sha256": "8953cdb8059ccc055dd4d894cfe2f2504c1147c79a6de8548fdf9a1c2abfc7be"
+}

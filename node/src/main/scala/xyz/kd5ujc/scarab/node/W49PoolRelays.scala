@@ -15,9 +15,9 @@ import xyz.kd5ujc.scarab.network.{NodeAddresses, SocketFamily}
 import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
 import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, LedgerPeersCache, UseLedgerPeers}
 
-/** W49 ouroboros-network 7732e7ec, Diffusion/PoolRelays.hs:137-530. This index is independent of
-  * the governor's random relay sample. Two DNS workers populate every big pool's bounded relay
-  * list, and publish each address answer while the remaining lookups are in flight.
+/** ouroboros-network b658ab88, Diffusion/PoolRelays.hs:137-640. This index is independent of the
+  * governor's random relay sample. Two DNS workers populate every big pool's bounded relay list,
+  * and publish each address answer while the remaining lookups are in flight.
   */
 private[node] object W49PoolRelays:
   final case class Worker[F[_]](
@@ -125,16 +125,27 @@ private[node] object W49PoolRelays:
     Routes.empty.added(es.zipWithIndex.flatMap((pool, n) => routes(n, pool, ips)))
 
   private[node] final case class Known(targets: Targets, ips: Addrs):
-    def prune(pools: Pools): Known =
+    def prune(pools: Pools): Known = retain(pools, Known.empty)
+
+    /** What the names of `pools` have here, and those of `settled`, what was known as the last poll
+      * to run its course ended: a poll ended early forgets nothing for a list whose names it did
+      * not get to (`retain`, `Diffusion/PoolRelays.hs:575-583` at ouroboros-network b658ab88).
+      */
+    def retain(pools: Pools, settled: Known): Known =
       val names = pools.iterator
         .flatMap(_.toVector.take(relayLimit))
         .collect { case LedgerRelay.Srv(n) =>
           service(n)
         }
-        .toSet
+        .toSet ++ settled.targets.keySet
       val retained = targets.view.filterKeys(names).toMap
-      val domains = entries(pools, retained).iterator.flatten.collect { case Right(n) => n }.toSet
+      val domains =
+        entries(pools, retained).iterator.flatten.collect { case Right(n) => n }.toSet ++
+          settled.ips.keySet.map(_._1)
       Known(retained, ips.filter((key, _) => domains.contains(key._1)))
+
+  private[node] object Known:
+    val empty: Known = Known(Map.empty, Map.empty)
 
   private def definitive(failure: DnsLookupFailure): Boolean =
     failure.cause match
@@ -155,7 +166,7 @@ private[node] object W49PoolRelays:
       failed: PoolResolverFailure => F[Unit]
   ): F[FiniteDuration] =
     def retry(failure: PoolResolverFailure): F[FiniteDuration] =
-      failed(failure) *> known.update(_.prune(pools)).as(61.seconds)
+      failed(failure).as(61.seconds)
     for
       previous <- known.get
       _ <- pa.rebuild(
@@ -233,6 +244,10 @@ private[node] object W49PoolRelays:
               lock.lock.surround {
                 for
                   before <- known.get
+                  // a name error is the name's, not the record type's: with one, a type that failed
+                  // otherwise keeps nothing either
+                  gone = answers
+                    .exists((_, r) => r.failures.nonEmpty && r.failures.forall(definitive))
                   ips = answers.foldLeft(before.ips) { case (m, (f, result)) =>
                     if result.failures.isEmpty then
                       m.updated(
@@ -244,7 +259,7 @@ private[node] object W49PoolRelays:
                           .sorted
                           .take(addressLimit)
                       )
-                    else if result.failures.forall(definitive) then m.removed(d -> f)
+                    else if gone then m.removed(d -> f)
                     else m
                   }
                   _ <- answered
@@ -254,33 +269,66 @@ private[node] object W49PoolRelays:
                     val gone = affected(before.ips)
                     val added = affected(ips)
                     val touched = (gone.iterator ++ added.iterator).map(_._1).toSet
-                    for
-                      old <- table.get
-                      next = old.removed(gone).added(added)
-                      _ <- pa.patchIndex(
-                        next.changes(old, touched, gone.size + added.size, indexLimit)
-                      )
-                      _ <- table.set(next)
-                      _ <- known.set(before.copy(ips = ips))
-                    yield ()
+                    // one step for a change of the setting, as the reference's one transaction: the
+                    // index never shows what `known` does not
+                    F.uncancelable(_ =>
+                      for
+                        old <- table.get
+                        next = old.removed(gone).added(added)
+                        _ <- pa.patchIndex(
+                          next.changes(old, touched, gone.size + added.size, indexLimit)
+                        )
+                        _ <- table.set(next)
+                        _ <- known.set(before.copy(ips = ips))
+                      yield ()
+                    )
                   }
                 yield ()
               }
             }
           }
       }
-      _ <- OptionT.liftF(
-        known.update(k =>
-          Known(
-            k.targets.view.filterKeys(names.toSet).toMap,
-            k.ips.filter((key, _) => refs.contains(key._1))
-          )
-        )
-      )
       got <- OptionT.liftF(answered.get)
     yield
       if pools.isEmpty || ((names.nonEmpty || refs.nonEmpty) && !got) then 61.seconds
       else 4019.seconds).value
+
+  /** The setting once it is another than `use`. */
+  private def changed[F[_]: Async](
+      setting: SignallingRef[F, UseLedgerPeers],
+      use: UseLedgerPeers
+  ): F[UseLedgerPeers] = setting.discrete.find(_ != use).compile.lastOrError
+
+  /** `poll` under the setting `use` it began with, and when to poll again. A change of the setting
+    * ends the poll, its lookups canceled and ended, and the next follows at once: none. Ledger
+    * peers disabled, `clear` takes the pools' credit before the lookups have ended. Only a poll
+    * that ran its course forgets the names its list has not (`Diffusion/PoolRelays.hs:328-370` at
+    * ouroboros-network b658ab88).
+    */
+  private[node] def pollUnder[F[_]: Async](
+      use: UseLedgerPeers,
+      setting: SignallingRef[F, UseLedgerPeers],
+      known: Ref[F, Known],
+      settled: Known,
+      pools: Pools,
+      clear: F[Unit]
+  )(poll: F[FiniteDuration]): F[Option[FiniteDuration]] =
+    val F = Async[F]
+    F.ref(false).flatMap { seen =>
+      // a change once seen has ended the poll, and the credit goes whole, also where the poll's last
+      // lookup comes back meanwhile: the reference sees the change and clears in one transaction
+      val ended = changed(setting, use).flatMap { now =>
+        F.uncancelable(_ => seen.set(true) *> clear.whenA(now == UseLedgerPeers.Disabled))
+      }
+      F.race(ended, poll)
+        .flatMap(first =>
+          seen.get.flatMap(ended =>
+            first.toOption.filterNot(_ => ended) match
+              case None        => known.update(_.retain(pools, settled)).as(None)
+              case Some(delay) => known.update(_.prune(pools)).as(Some(delay))
+          )
+        )
+    }
 
   def run[F[_]: Async](
       runtime: F[PeerNetwork.Runtime[F]],
@@ -291,26 +339,32 @@ private[node] object W49PoolRelays:
       failed: PoolResolverFailure => F[Unit]
   ): F[Nothing] =
     val F = Async[F]
-    Ref.of[F, Known](Known(Map.empty, Map.empty)).flatMap { known =>
-      F.tailRecM((LedgerPeersCache.empty[LedgerRelay], false)) { (cache, cleared) =>
-        runtime.flatMap { current =>
-          val use = current.roots.ledger
-          val next = use match
-            case UseLedgerPeers.Disabled =>
-              pa.rebuild(Vector.empty, Map.empty)
-                .void
-                .unlessA(cleared)
-                .as((cache, true, 4019.seconds))
-            case UseLedgerPeers.Use(_) =>
-              current.worker.egressPools(cache).flatMap { selected =>
-                val pools = selected.maps.big.entries.map(_._2.relays)
-                poll(pools, known, dns, own, pa, failed)
-                  .map((selected, false, _))
-              }
-          next.flatMap { (selected, empty, delay) =>
-            F.race(F.sleep(delay), setting.discrete.find(_ != use).compile.drain)
-              .as(Left((selected, empty)))
+    val clear = pa.rebuild(Vector.empty, Map.empty).void
+    Ref.of[F, Known](Known.empty).flatMap { known =>
+      F.tailRecM((LedgerPeersCache.empty[LedgerRelay], false, Known.empty)) {
+        (cache, cleared, settled) =>
+          runtime.flatMap { current =>
+            val use = current.roots.ledger
+            val next = use match
+              case UseLedgerPeers.Disabled =>
+                clear
+                  .unlessA(cleared)
+                  .as((cache, true, settled, Some(4019.seconds)))
+              case UseLedgerPeers.Use(_) =>
+                current.worker.egressPools(cache).flatMap { selected =>
+                  val pools = selected.maps.big.entries.map(_._2.relays)
+                  pollUnder(use, setting, known, settled, pools, clear)(
+                    poll(pools, known, dns, own, pa, failed)
+                  ).flatMap {
+                    case None  => F.pure((selected, false, settled, None))
+                    case delay => known.get.map((selected, false, _, delay))
+                  }
+                }
+            next.flatMap { (selected, empty, held, wait) =>
+              wait
+                .traverse_(delay => F.race(F.sleep(delay), changed(setting, use)).void)
+                .as(Left((selected, empty, held)))
+            }
           }
-        }
       }
     }

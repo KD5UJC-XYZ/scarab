@@ -28,6 +28,20 @@ node's actual startup override and its protocol numbers from their definitions.
 The [preparer](../../../../../../scripts/oracle/network-mux/w49-egress/prepare.py) checks the
 source hashes before projecting those definitions. The IOSim traces cover node policy and bucket scheduling.
 
+## The floor of rc-2026w51
+
+ouroboros-network `b658ab887dc2f852b71521b53a3aa92d2c8ff3b6` lets a class of the floor that was
+idle come back up to one capacity behind the latest grant. The
+[floor observer](../../../../../../scripts/oracle/network-mux/w49-egress/FloorCases.hs) runs that
+revision's complete `Egress/Floor.hs` on 24 generated workloads of 40 grants, with banks of 0, 1,
+65,536 and 262,144 bytes, and records each pick and the virtual time after it. Only the tier
+definitions it imports are cut out of `Mux/Types.hs`, verbatim.
+[Its preparer](../../../../../../scripts/oracle/network-mux/w49-egress/floor.py) checks both source
+hashes and says how to build it with GHC 9.10.3 and `containers` alone.
+[Native results](floor-w51.tsv) · [Input hashes](floor-w51.tsv.manifest.json)
+
+The workloads of `cases.tsv`, recorded at `7732e7ec`, have no class that returns from being idle.
+
 ## Pool credit, eligibility and reindexing
 
 The [pool-rule observer](../../../../../../scripts/oracle/network-mux/w49-egress/PoolRule.hs) compiled
