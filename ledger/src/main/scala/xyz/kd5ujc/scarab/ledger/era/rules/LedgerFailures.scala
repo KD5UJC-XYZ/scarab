@@ -161,9 +161,10 @@ enum ConwayLedgersPredFailure[E <: EraTag]:
 /** `EraRuleFailure "LEDGERS" era`: Shelley's (`Shelley/Rules/Ledgers.hs:97`, cardano-ledger
   * f649f975), which Allegra, Mary, Alonzo, Babbage and Conway take (`Allegra/Rules/Ledgers.hs:13`,
   * `Mary/Rules/Ledgers.hs:13`, `Alonzo/Rules/Ledgers.hs:46`, `Babbage/Rules/Ledgers.hs:44`,
-  * `Conway/Rules/Ledgers.hs:24`, cardano-ledger f649f975), and Dijkstra's Conway's own of the Leios
-  * build, the only build with Dijkstra blocks (`Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger
-  * cf400247).
+  * `Conway/Rules/Ledgers.hs:24`, cardano-ledger f649f975), and Dijkstra's Conway's own, of the
+  * builds with Dijkstra blocks (`Dijkstra/Rules/Ledgers.hs:21`, cardano-ledger cf400247). Conway's
+  * is Shelley's before 12.0 and Conway's own in 12.0 (`Conway/Rules/Ledgers.hs:109`, cardano-ledger
+  * 89d02d31; [[ConwayBlockLimits]]): each build's rule makes only its own.
   */
 type LedgersPredFailure[E <: EraTag] = E match
   case Shelley  => ShelleyLedgersPredFailure[Shelley]
@@ -171,7 +172,7 @@ type LedgersPredFailure[E <: EraTag] = E match
   case Mary     => ShelleyLedgersPredFailure[Mary]
   case Alonzo   => ShelleyLedgersPredFailure[Alonzo]
   case Babbage  => ShelleyLedgersPredFailure[Babbage]
-  case Conway   => ShelleyLedgersPredFailure[Conway]
+  case Conway   => ShelleyLedgersPredFailure[Conway] | ConwayLedgersPredFailure[Conway]
   case Dijkstra => ConwayLedgersPredFailure[Dijkstra]
 
 /** `newtype ShelleyLedgersEvent era` (`Shelley/Rules/Ledgers.hs:127-129`, cardano-ledger f649f975).
@@ -878,6 +879,16 @@ object EmbedLedgerInLedgers:
   given conway: EmbedLedgerInLedgers[Conway] with
     def wrapFailed(failure: LedgerPredFailure[Conway]): LedgersPredFailure[Conway] =
       ShelleyLedgersPredFailure.LedgerFailure(failure)
+    def wrapEvent(event: LedgerEvent[Conway]): LedgersEvent[Conway] =
+      ShelleyLedgersEvent.LedgerEvent(event)
+
+  /** `Embed (LEDGER era) (LEDGERS era)` of Conway's own LEDGERS (`Conway/Rules/Ledgers.hs:236-244`,
+    * cardano-ledger 89d02d31), which Conway runs in 12.0 ([[ConwayLedgers.ledgersTransition]]):
+    * `LedgerFailureInLedgers` and Shelley's `LedgerEvent`.
+    */
+  val conwayOwn: EmbedLedgerInLedgers[Conway] = new EmbedLedgerInLedgers[Conway]:
+    def wrapFailed(failure: LedgerPredFailure[Conway]): LedgersPredFailure[Conway] =
+      ConwayLedgersPredFailure.LedgerFailureInLedgers(failure)
     def wrapEvent(event: LedgerEvent[Conway]): LedgersEvent[Conway] =
       ShelleyLedgersEvent.LedgerEvent(event)
 

@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Hash32, LedgerState}
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, EvalResult, ExUnits, PlutusLanguage, ScarabEvaluator}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.uplc.ledger.EvaluationError
 
 /** The reference's BBODY cases that run for Conway, each with its exact expectation, at each of
@@ -56,6 +57,11 @@ import xyz.kd5ujc.scarab.uplc.ledger.EvaluationError
   * (`Conway/Rules/Bbody.hs:294-312`, f649f975), and the Imp's network is a testnet (`sgNetworkId =
   * Testnet`, `Shelley/ImpTest.hs:823`): it has no oracle case here.
   *
+  * Under 12.0 the block's limits are LEDGERS's ([[ConwayBlockLimits]]), and its specs of them are
+  * `Conway/Imp/LedgersSpec.hs:32, 76` (cardano-ledger 89d02d31), which are Conway's two above with
+  * LEDGERS's failure, the second at every version, and Alonzo's `:91` with LEDGERS's: the same
+  * blocks, judged under that build too.
+  *
   * Incomplete (CNF-2):
   *   - the draws, each fixed: as [[ConwayImp]] fixes its own; of `:46`, the minted token's name and
   *     one token (`mkTokenMintingTx`, `Mary/ImpTest.hs:44-54`), and the certificates' forms, the
@@ -88,9 +94,10 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       raw: Bytes,
       ls: LedgerState[Conway],
       params: PParams[Conway],
-      evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[Id] = ScarabEvaluator.default
+      build: ReferenceBuild
   ): F[ConwayPlanned.Checked] =
-    ConwayPlanned.check[F](name, evaluator, clock, runner)(program(raw, ls, params))
+    ConwayPlanned
+      .check[F](name, ScarabEvaluator.default, clock, runner)(program(raw, ls, params, build))
 
   /** The failures the node's run refuses the block `raw` for, the rules having run to its end
     * (`Refusal.Failed`): a defect, a stopped run or an admitted block fails the test.
@@ -99,9 +106,10 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       name: String,
       raw: Bytes,
       ls: LedgerState[Conway],
-      params: PParams[Conway]
+      params: PParams[Conway],
+      build: ReferenceBuild = ReferenceBuild.Release11_1
   ): F[Vector[BbodyPredFailure[Conway]]] =
-    checked(name, raw, ls, params).map(_.serial match
+    checked(s"$name, ${build.name}", raw, ls, params, build).map(_.serial match
       case Right(Left(ConwayBlockRun.Refusal.Failed(fs))) => fs.toChain.toVector
       case other => fail(s"$name: not refused by the rules alone: $other"))
 
@@ -110,9 +118,10 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       name: String,
       raw: Bytes,
       ls: LedgerState[Conway],
-      params: PParams[Conway]
+      params: PParams[Conway],
+      build: ReferenceBuild = ReferenceBuild.Release11_1
   ): F[ConwayPlanned.Checked] =
-    checked(name, raw, ls, params).map { c =>
+    checked(s"$name, ${build.name}", raw, ls, params, build).map { c =>
       c.serial match
         case Right(Right(_)) => c
         case other           => fail(s"$name: not admitted: $other")
@@ -120,6 +129,12 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
 
   private def into[A](f: A)(using i: InjectBbodyFailure[A, Conway]): BbodyPredFailure[Conway] =
     i.injectFailure(f)
+
+  /** Conway's own LEDGERS' failure in BBODY's, as 12.0's rules make it (`LedgersFailure`,
+    * `Conway/Rules/Bbody.hs:323`, cardano-ledger 89d02d31).
+    */
+  private def inLedgers(f: ConwayLedgersPredFailure[Conway]): BbodyPredFailure[Conway] =
+    EmbedLedgersInBbody.conway.wrapFailed(f)
 
   /** `impRecordSubmittedTxs` of `act` in `withTxsInBlockEither` (`Shelley/ImpTest.hs:1455-1477`,
     * cardano-ledger f649f975): the state before `act`, the transactions it submitted, in order, and
@@ -349,6 +364,18 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
             fs,
             Vector(into(new AlonzoBbodyPredFailure.TooManyExUnits[Conway](mismatch)))
           )
+          // the same spec at 12.0's pin (`Alonzo/Imp/BbodySpec.hs`, cardano-ledger 89d02d31): LEDGERS's
+          own <- refused(
+            s"ppMaxBlockExUnits at $v, $lang",
+            raw,
+            before.ls,
+            at.params,
+            ReferenceBuild.Release12_0
+          )
+          _ = assertEquals(
+            own,
+            Vector(inLedgers(new ConwayLedgersPredFailure.TooManyExUnits[Conway](mismatch)))
+          )
           _ <- ConwayPlanned.workers.traverse_ { n =>
             val runs = CountingEvaluator()
             runner(program(raw, before.ls, at.params)(runs, None), n)
@@ -516,8 +543,20 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       )
     )
 
+  /** 12.0's (`Conway/Imp/LedgersSpec.hs:62-70, 98-106`, cardano-ledger 89d02d31). */
+  private def tooBigInLedgers(scriptSize: Long, counts: Vector[Long], limit: Long) =
+    Vector(
+      inLedgers(
+        new ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Conway](
+          Mismatch(scriptSize * counts.sum, limit)
+        )
+      )
+    )
+
   versions.foreach { v =>
-    register(s"version $v: BodyRefScriptsSizeTooBig (Conway/Imp/BbodySpec.hs:43)") {
+    register(
+      s"version $v: BodyRefScriptsSizeTooBig (Conway/Imp/BbodySpec.hs:43; 12.0: Conway/Imp/LedgersSpec.hs:32)"
+    ) {
       // for each count, 100 ada sent to a fresh address and as many reference scripts produced
       // (`produceRefScript`), before the block; the block of the transactions spending each sent
       // output and referencing its scripts (`mkTxWithRefInputs`), each submitted with its fixups
@@ -535,34 +574,157 @@ trait ConwayBbodyImpCases[F[_]](using F: Monad[F]) extends munit.Assertions:
       val (before, txs, _) =
         run(at)(prepare.flatMap(specs => recorded(specs.traverse(at.submitTx))))
       assertEquals(txs.size, counts.size)
-      refused(s"BodyRefScriptsSizeTooBig at $v", blockOf(v, txs), before.ls, at.params).map(fs =>
-        assertEquals(fs, tooBig(scriptSize, counts, limit))
-      )
+      val raw = blockOf(v, txs)
+      for
+        fs <- refused(s"BodyRefScriptsSizeTooBig at $v", raw, before.ls, at.params)
+        _ = assertEquals(fs, tooBig(scriptSize, counts, limit))
+        own <- refused(
+          s"BodyRefScriptsSizeTooBig at $v",
+          raw,
+          before.ls,
+          at.params,
+          ReferenceBuild.Release12_0
+        )
+      yield assertEquals(own, tooBigInLedgers(scriptSize, counts, limit))
     }
   }
 
-  register(
-    "version 11: BodyRefScriptsSizeTooBig with reference scripts in the same block (Conway/Imp/BbodySpec.hs:86)"
-  ) {
-    // `whenMajorVersionAtLeast @11`: at 9 and 10 the case runs nothing. In the block, for each
-    // count, as many reference scripts produced (`produceRefScript`), then the transaction
-    // referencing them (`mkBasicTx mkBasicTxBody & referenceInputsTxBodyL .~ refIns`)
-    val v = 11
-    val at = At(v)
-    val (scriptSize, limit, counts) = scriptCounts(at.params)
-    val (before, txs, _) = run(at)(recorded(counts.traverse_ { n =>
-      (0 until n.toInt).toVector
-        .traverse(_ => at.produceRefScriptsTx(2, refScript).map(_.in(0)))
-        .flatMap(refIns => at.submitTx(Spec(refInputs = SortedSet.from(refIns))))
-    }))
-    assertEquals(txs.size, counts.size + counts.sum.toInt)
-    refused(
-      "BodyRefScriptsSizeTooBig in the same block at 11",
-      blockOf(v, txs),
-      before.ls,
-      at.params
-    )
-      .map(fs => assertEquals(fs, tooBig(scriptSize, counts, limit)))
+  Vector(10, 11).foreach { v =>
+    register(
+      s"version $v: BodyRefScriptsSizeTooBig with reference scripts in the same block (Conway/Imp/BbodySpec.hs:86; 12.0: Conway/Imp/LedgersSpec.hs:76)"
+    ) {
+      // `whenMajorVersionAtLeast @11`: at 9 and 10 the reference's case of f649f975 runs nothing,
+      // and the block is admitted there, its scripts measured against the UTxO set before it. 12.0's
+      // case runs at every version. In the block, for each count, as many reference scripts
+      // produced (`produceRefScript`), then the transaction referencing them (`mkBasicTx
+      // mkBasicTxBody & referenceInputsTxBodyL .~ refIns`)
+      val at = At(v)
+      val (scriptSize, limit, counts) = scriptCounts(at.params)
+      val (before, txs, _) = run(at)(recorded(counts.traverse_ { n =>
+        (0 until n.toInt).toVector
+          .traverse(_ => at.produceRefScriptsTx(2, refScript).map(_.in(0)))
+          .flatMap(refIns => at.submitTx(Spec(refInputs = SortedSet.from(refIns))))
+      }))
+      assertEquals(txs.size, counts.size + counts.sum.toInt)
+      val name = s"BodyRefScriptsSizeTooBig in the same block at $v"
+      val raw = blockOf(v, txs)
+      for
+        _ <-
+          if v >= 11 then
+            refused(name, raw, before.ls, at.params)
+              .map(fs => assertEquals(fs, tooBig(scriptSize, counts, limit)))
+          else admitted(name, raw, before.ls, at.params).void
+        own <- refused(name, raw, before.ls, at.params, ReferenceBuild.Release12_0)
+      yield assertEquals(own, tooBigInLedgers(scriptSize, counts, limit))
+    }
+  }
+
+  // ---- what 12.0's LEDGERS judges after a failure -------------------------------------------------
+
+  versions.foreach { v =>
+    register(s"version $v: 12.0's LEDGERS judges no transaction after the first failure") {
+      // `whenFailureFreeDefault` (`Conway/Rules/Ledgers.hs:217`, cardano-ledger 89d02d31), the
+      // failures of BBODY's checks before LEDGERS among them
+      val at = At(v)
+      val (before, txs, _) = run(at)(recorded(at.submitTx(Spec())))
+      val badInputs = NonEmptySet
+        .fromSet(
+          SortedSet.from(txs.flatMap(t => bodies.inputs[TxLevel.Top](tx.body[TxLevel.Top](t.era))))
+        )
+        .getOrElse(fail("no input"))
+      val bad = ConwayLedgerPredFailure.ConwayUtxowFailure[Conway](
+        ConwayUtxowPredFailure.UtxoFailure(ConwayUtxoPredFailure.BadInputsUTxO(badInputs))
+      )
+      val badIn = Set(
+        EmbedLedgersInBbody.conway.wrapFailed(EmbedLedgerInLedgers.conway.wrapFailed(bad)),
+        EmbedLedgersInBbody.conway.wrapFailed(EmbedLedgerInLedgers.conwayOwn.wrapFailed(bad))
+      )
+      // the transaction three times: its second and third application spend nothing there is
+      val thrice = blockOf(v, txs ++ txs ++ txs)
+      val size = EraBlockBody.conway.blockBodySize(
+        EraPParams.conway.ppProtocolVersionL.get(at.params),
+        decoded(thrice).blockBody
+      )
+      val missized = blockOf(
+        v,
+        txs ++ txs ++ txs,
+        _.updated(6, encoded(Value.UInt(BigInt(size) + 1)))
+      )
+      val wrongSize: BbodyPredFailure[Conway] = into(
+        new ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY[Conway](Mismatch(size, size + 1))
+      )
+      def judged(raw: Bytes, build: ReferenceBuild) =
+        refused(s"after the first failure at $v", raw, before.ls, at.params, build)
+      for
+        every <- judged(thrice, ReferenceBuild.Release11_2)
+        _ = assertEquals(every.count(badIn), 2)
+        first <- judged(thrice, ReferenceBuild.Release12_0)
+        _ = assertEquals(first.count(badIn), 1)
+        // 11.2 judges all three, and its list has the later failure first (`FailureOrder.Inverted`)
+        both <- judged(missized, ReferenceBuild.Release11_2)
+        _ = assertEquals(both, every :+ wrongSize)
+        size <- judged(missized, ReferenceBuild.Release12_0)
+      yield assertEquals(size, Vector(wrongSize))
+    }
+  }
+
+  versions.foreach { v =>
+    register(s"version $v: 12.0's LEDGERS stops at the transaction that passes the block's units") {
+      // as `Dijkstra/Imp/LedgersSpec.hs:83, 104, 114` (cardano-ledger 89d02d31) of the LEDGERS both
+      // eras run: three transactions of the most units one may declare
+      val at = At(v)
+      val succeeds = example(Example.AlwaysSucceedsWithDatum, PlutusLanguage.V3)
+      val unit = AlonzoEraPParams.ppMaxTxExUnitsL.get(at.params).units
+      def times(n: Int) = ExUnits(unit.mem * n, unit.steps * n)
+      def limited(n: Int) =
+        AlonzoEraPParams
+          .ppMaxBlockExUnitsL[Conway]
+          .replace(
+            xyz.kd5ujc.scarab.ledger.era.ExUnits.from(times(n)).getOrElse(fail("negative units"))
+          )(at.params)
+      val (before, txs, _) = run(at)(
+        Vector
+          .fill(3)(at.produceScript(succeeds.hash))
+          .sequence
+          .flatMap(txIns =>
+            recorded(
+              txIns.traverse(in =>
+                at.submitTx(
+                  Spec(
+                    inputs = SortedSet(in),
+                    redeemers = Map(Purpose.Spending(in) -> (B.uint(0), unit))
+                  )
+                )
+              )
+            )
+          )
+      )
+      val raw = blockOf(v, txs)
+      def ran(build: ReferenceBuild): Int =
+        val counting = CountingEvaluator()
+        val _ = program(raw, before.ls, limited(1), build)(counting, None).serial
+        counting.count
+      val name = s"the block's units at $v"
+      for
+        all <- refused(name, raw, before.ls, limited(1), ReferenceBuild.Release11_2)
+        _ = assertEquals(
+          all,
+          Vector(into(new AlonzoBbodyPredFailure.TooManyExUnits[Conway](Mismatch(times(3), unit))))
+        )
+        two <- refused(name, raw, before.ls, limited(1), ReferenceBuild.Release12_0)
+        _ = assertEquals(
+          two,
+          Vector(
+            inLedgers(new ConwayLedgersPredFailure.TooManyExUnits[Conway](Mismatch(times(2), unit)))
+          )
+        )
+        _ = assertEquals(
+          (ran(ReferenceBuild.Release11_2), ran(ReferenceBuild.Release12_0)),
+          (3, 2)
+        )
+        _ <- admitted(name, raw, before.ls, limited(3), ReferenceBuild.Release12_0)
+      yield ()
+    }
   }
 
   // ---- `totalRefScriptSizeInBlock` on transactions as they are applied --------------------------

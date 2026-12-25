@@ -16,6 +16,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   UTxO
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayUTxO}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayLedgerPredFailure,
   ConwayUtxo,
@@ -27,7 +28,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LedgersEvent,
   LedgersPredFailure,
   ShelleyLedgersEvent,
-  ShelleyLedgersPredFailure,
   UtxoContext,
   UtxoEnv,
   UtxoPredFailure,
@@ -263,7 +263,7 @@ private[node] object UpstreamEraLedger:
 
   /** LEDGERS's failures as LEDGER's, which the reference encodes as they are. */
   def unwrapped(failures: Vector[LedgersPredFailure[Conway]]): Vector[LedgerPredFailure[Conway]] =
-    failures.map { case ShelleyLedgersPredFailure.LedgerFailure(f) => f }
+    failures.map(ConwayTestKit.ledgerFailure)
 
   /** What an era-typed judgment made of the inputs: LEDGER's failures in the reference's order, or
     * the state after with LEDGER's events.

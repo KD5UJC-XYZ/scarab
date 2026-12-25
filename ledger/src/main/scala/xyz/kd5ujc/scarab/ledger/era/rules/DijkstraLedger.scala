@@ -27,8 +27,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Hash32,
   LedgerState,
-  ScriptHash,
-  TxIx
+  ScriptHash
 }
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -560,37 +559,12 @@ object DijkstraLedgers:
       EraPlutusContext.dijkstra(build)
     )
 
-  /** What LEDGERS threads from one transaction to the next (`foldM`, `Conway/Rules/Ledgers.hs:
-    * 212-233`, cardano-ledger cf400247): the cache the last annotation left (`cacheStAnnTxG`), and
-    * the block's limits so far (`ConwayBlockBodyLimits`, which LEDGER adds each transaction's to,
-    * `Dijkstra/Rules/Ledger.hs:494-501`): its execution units (`exUnitsStAnnTx`, `dsattExUnits`,
-    * `getTotalExUnits` of the transaction, its sub-transactions' included, `Dijkstra.hs:193`) and
-    * its reference scripts (`refScriptsSizeStAnnTx`, `dsattRefScriptsSize`,
-    * `batchNonDistinctRefScriptsSize` against the UTxO set it is annotated against, `:192`). The
-    * transactions' bytes, the third limit, LEDGERS does not check.
-    */
-  private final case class Threaded(
-      cache: StAnnTxCache[Dijkstra],
-      exUnits: xyz.kd5ujc.scarab.plutus.ExUnits,
-      refScriptsSize: Long
-  )
-
-  /** Conway's `ledgersTransition` (`Conway/Rules/Ledgers.hs:193-234`, cardano-ledger cf400247;
-    * e2fc929733, e818d77ecb, 84ffad3686 and 24a556573b), which Dijkstra's LEDGERS is: each
-    * transaction, in order, with its index, only while nothing failed so far in the judgment
-    * (`whenFailureFreeDefault`, `:216`: LEDGERS stops at the first failing transaction, and at a
-    * failure its caller recorded before it, which BBODY's checks before LEDGERS are), as
-    * [[ShelleyLedgers.ledgersFold]] folds it:
-    *   - annotated by [[mkStAnnTx]] against the UTxO set the rule then judges it on and the cache
-    *     the annotation before left, the first's empty (`:217-219`), and judged by Dijkstra's
-    *     LEDGER with its index (`:220-222`);
-    *   - then the block's limits so far ([[Threaded]]), this transaction's added, against the
-    *     parameters: the execution units within `maxBlockExUnits`, point-wise (`TooManyExUnits`,
-    *     `Alonzo.validateExUnits`, `Alonzo/Rules/Bbody.hs:148-160`), and the reference scripts
-    *     within `maxRefScriptSizePerBlock`, compared as the reference's 64-bit `Int`
-    *     (`BodyRefScriptsSizeTooBig`, `validateBodyRefScriptsSizeTooBig`, `:247-259`), each
-    *     recorded as LEDGERS's own failure (`validateTrans`, `:223-228`), after LEDGER's failures
-    *     of the transaction, if any.
+  /** Conway's `ledgersTransition` ([[ConwayLedgers.ledgersFold]];
+    * `Conway/Rules/Ledgers.hs:193-234`, cardano-ledger cf400247), which Dijkstra's LEDGERS is: each
+    * transaction annotated by [[mkStAnnTx]] and judged by Dijkstra's LEDGER, its reference scripts
+    * those of its batch (`dsattRefScriptsSize`, `batchNonDistinctRefScriptsSize` against the UTxO
+    * set it is annotated against, `Dijkstra.hs:192`) and its units its sub-transactions' included
+    * (`dsattExUnits`, `:193`).
     */
   def ledgersTransition[F[_]: Monad](
       env: LedgersEnv[Dijkstra],
@@ -614,72 +588,13 @@ object DijkstraLedgers:
       deferral: Phase2Deferral[F, Dijkstra]
   ): F[Unit] =
     val embedLedger = EmbedLedgerInLedgers.dijkstra
-    val t = EraTx.dijkstra
-    val stored = summon[StoredOutputs[F, Dijkstra]]
-    val pp = env.ledgersPp
-    val maxBlockExUnits = AlonzoEraPParams.ppMaxBlockExUnitsL[Dijkstra].get(pp).units
-    val maxRefScriptSizePerBlock =
-      EraPParams.dijkstra.ppMaxRefScriptSizePerBlockG.get(pp).value.toLong
-    def test(check: Test[LedgersPredFailure[Dijkstra]]): F[Unit] =
-      Sts.runTest[F, LedgersPredFailure[Dijkstra]](check)
     given Judge[F, LedgerPredFailure[Dijkstra]] = judge.contramap(embedLedger.wrapFailed)
     given Tell[F, Chain[LedgerEvent[Dijkstra]]] = told(events)(embedLedger.wrapEvent)
-    TxIx
-      .enumerate(txs)
-      .foldLeftM(Threaded(Map.empty, xyz.kd5ujc.scarab.plutus.ExUnits.zero, 0L)) {
-        case (threaded, (tx, ix)) =>
-          // skip the remaining transactions once one has failed
-          Sts.whenFailureFreeDefault[F, LedgersPredFailure[Dijkstra], Threaded](threaded)(
-            for
-              globals <- ask.ask[Globals]
-              current <- state.get
-              txBody = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
-              utxo <- stored.readAt(current.utxo.utxo.utxo, t.bodyOf.allInputs(txBody))
-              stAnnTx = mkStAnnTx(globals.ledger.referenceBuild, slotToPOSIXTime, pp)(
-                utxo,
-                threaded.cache,
-                tx
-              )
-              _ <- judge.nest(
-                DijkstraLedger.dijkstraLedgerTransition[F](
-                  LedgerEnv[Dijkstra](
-                    env.ledgersSlotNo,
-                    Some(env.ledgersEpochNo),
-                    ix,
-                    pp,
-                    env.ledgersAccount
-                  ),
-                  stAnnTx,
-                  context,
-                  verdicts,
-                  decoder
-                )
-              )
-              exUnits = threaded.exUnits +
-                t.getTotalExUnits[TxLevel.Top](tx)(using BothLevels.Top)
-              refScriptsSize = threaded.refScriptsSize +
-                DijkstraUTxO.batchNonDistinctRefScriptsSize(utxo, tx)
-              _ <- test(
-                Test.failureUnless(
-                  exUnits.fits(maxBlockExUnits),
-                  new ConwayLedgersPredFailure.TooManyExUnits[Dijkstra](
-                    Mismatch(exUnits, maxBlockExUnits)
-                  )
-                )
-              )
-              _ <- test(
-                Test.failureUnless(
-                  refScriptsSize <= maxRefScriptSizePerBlock,
-                  new ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig[Dijkstra](
-                    Mismatch(refScriptsSize, maxRefScriptSizePerBlock)
-                  )
-                )
-              )
-            yield Threaded(
-              t.cacheStAnnTx[TxLevel.Top](stAnnTx)(using t.bodyOf.top),
-              exUnits,
-              refScriptsSize
-            )
-          )
-      }
-      .void
+    ask.ask[Globals].flatMap { globals =>
+      ConwayLedgers.ledgersFold[F, Dijkstra](env, txs, Map.empty)(
+        mkStAnnTx(globals.ledger.referenceBuild, slotToPOSIXTime, env.ledgersPp)
+      )(DijkstraUTxO.batchNonDistinctRefScriptsSize)((ledgerEnv, stAnnTx) =>
+        DijkstraLedger
+          .dijkstraLedgerTransition[F](ledgerEnv, stAnnTx, context, verdicts, decoder)
+      )
+    }

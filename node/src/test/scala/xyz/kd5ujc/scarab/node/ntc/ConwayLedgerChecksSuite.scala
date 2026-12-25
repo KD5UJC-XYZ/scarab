@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   UTxO
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayUTxO}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayGovPredFailure,
   ConwayLedgerPredFailure,
@@ -26,7 +27,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LedgerEnv,
   LedgerPredFailure,
   LedgersEnv,
-  ShelleyLedgersPredFailure,
   UtxoContext
 }
 import xyz.kd5ujc.scarab.ledger.rules.Globals
@@ -475,9 +475,7 @@ class ConwayLedgerChecksSuite extends FunSuite:
           // by their bytes: a script's failure holds terms, equal only as one object
           assertEquals(
             ConwayFailureCborCheck
-              .direct(fs.toChain.toVector.map { case ShelleyLedgersPredFailure.LedgerFailure(f) =>
-                f
-              })
+              .direct(fs.toChain.toVector.map(ConwayTestKit.ledgerFailure))
               .hex,
             ConwayFailureCborCheck.direct(gs.toChain.toVector).hex,
             s.label

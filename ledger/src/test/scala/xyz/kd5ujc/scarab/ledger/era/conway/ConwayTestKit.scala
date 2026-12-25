@@ -498,9 +498,7 @@ object ConwayTestKit extends munit.Assertions:
     ) match
       case Left(defect) => fail(s"the era LEDGERS: $defect")
       case Right(Left(failures)) =>
-        Left(failures.toChain.toVector.map {
-          case xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgersPredFailure.LedgerFailure(f) => f
-        })
+        Left(failures.toChain.toVector.map(ledgerFailure))
       case Right(Right((after, events))) =>
         val valid = EraTx.conway.isValid(built.typed) == IsPhase2Valid.Phase2Valid
         val (succeeded, failed, scripts) = EraLedgerRun
@@ -607,11 +605,24 @@ object ConwayTestKit extends munit.Assertions:
   ): Vector[xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[Conway]] =
     failures.map {
       case xyz.kd5ujc.scarab.ledger.era.rules.ConwayBbodyPredFailure.LedgersFailure(ledgers) =>
-        val conway: xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgersPredFailure[Conway] = ledgers
-        conway match
-          case xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgersPredFailure.LedgerFailure(f) => f
+        ledgerFailure(ledgers)
       case other => fail(s"a failure of the block's own: $other")
     }
+
+  /** LEDGER's failure in Conway's LEDGERS' `ledgers`, whichever build's LEDGERS made it
+    * ([[xyz.kd5ujc.scarab.ledger.era.rules.LedgersPredFailure]]); one of the block's limits fails
+    * the test.
+    */
+  def ledgerFailure(
+      ledgers: xyz.kd5ujc.scarab.ledger.era.rules.LedgersPredFailure[Conway]
+  ): xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[Conway] =
+    import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgersPredFailure, ShelleyLedgersPredFailure}
+    ledgers match
+      case ShelleyLedgersPredFailure.LedgerFailure(f)         => f
+      case ConwayLedgersPredFailure.LedgerFailureInLedgers(f) => f
+      case ConwayLedgersPredFailure.TooManyExUnits(_) |
+          ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig(_) =>
+        fail(s"a limit of the block's: $ledgers")
 
   /** What Conway's LEDGER on the era types made of a transaction it admitted: the state after it,
     * and the counters of the scripts it ran, as its events give them ([[EraLedgerRun.counters]]):
