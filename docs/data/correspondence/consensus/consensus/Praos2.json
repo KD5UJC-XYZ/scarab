@@ -263,7 +263,7 @@
   },
   "enum consensus.Praos2.CommitteeSeats": {
    "class": "Mirror",
-   "digest": "bb4d519f686b5d1b",
+   "digest": "f6eec884c2a7ea89",
    "evidence": [
     "DijkstraCrossingSuite",
     "LeiosClaimCheckSuite"

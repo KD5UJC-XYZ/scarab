@@ -6,7 +6,7 @@
  "entries": {
   "def consensus.state.GenesisMirror.originExt": {
    "class": "Mirror",
-   "digest": "34796ad04b22d167",
+   "digest": "150c32e0d135074c",
    "evidence": [
     "LeiosBoundsEvidenceSuite",
     "LeiosLayoutSuite"

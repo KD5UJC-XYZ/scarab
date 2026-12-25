@@ -36,7 +36,7 @@
  "entries": {
   "def storage.haskell.state.Params.codecIn": {
    "class": "Gap",
-   "digest": "3642f6626618e7df",
+   "digest": "74b5668c6994633c",
    "evidence": [
     "DijkstraPParamsStateSuite"
    ],

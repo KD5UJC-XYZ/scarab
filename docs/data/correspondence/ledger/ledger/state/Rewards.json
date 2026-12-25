@@ -79,7 +79,7 @@
  "entries": {
   "def ledger.state.RewardFreeVars.Minimums#effective": {
    "class": "Mirror",
-   "digest": "05d0897c55488efd",
+   "digest": "26d7c691a2abac59",
    "note": "From protocol major 12 W49 clamps member and leader cost and margin to the pool minima; otherwise the pool’s own values are used. The 11.2 layout uses the pool's own values, as 11.1.",
    "structure": "same",
    "upstream": [
@@ -107,7 +107,7 @@
   },
   "enum ledger.state.RewardFreeVars.Minimums": {
    "class": "Mirror",
-   "digest": "ca8b94e94ae28a48",
+   "digest": "d916c42be801d404",
    "note": "W49’s pulser FreeVars capture minimum pool cost and margin; the release 11.1 layout omits both. The 11.2 layout omits both as 11.1 (cardano-ledger 29a7d656 RewardUpdate.hs:210-215).",
    "structure": "same",
    "upstream": [
