@@ -2080,7 +2080,14 @@ object Main extends IOApp:
         // first and released last, after the chain database, as the reference closes it after the run
         val leios = LeiosStoreLocks
           .resource[IO]
-          .flatMap(LeiosStorage.resource[IO](leiosStore, _))
+          .flatMap(
+            // on SIGTERM the run is canceled, and what the release raised would reach nobody
+            LeiosStorage.resource[IO](
+              leiosStore,
+              _,
+              Some(error => Log[IO].emit(NodeEvent.Faulted(Fatal.Storage(error))))
+            )
+          )
         (
           hangup,
           database *> (
@@ -2585,14 +2592,17 @@ object Main extends IOApp:
         // as the failure of the reference's copy runner or collection ends the thread it is linked
         // to (consensus 82ecba329 Storage/ChainDB/Impl/Background.hs:116-125,140-142)
         .flatTap(r =>
-          r.backgroundStopped.flatMap {
-            case ChainStorage.BackgroundStopped.Failed(error) =>
-              instruments.fatalSink(Fatal.Storage(error))
-            case ChainStorage.BackgroundStopped.Undecodable(problem) =>
-              instruments.fatalSink(Fatal.of(problem))
-            case ChainStorage.BackgroundStopped.Defect(cause) =>
-              instruments.fatalSink(Fatal.Defect(cause))
-          }.background
+          // the store's release raises what is not reported by the time the run ends
+          IO.uncancelable(poll =>
+            poll(r.backgroundStopped).flatMap {
+              case ChainStorage.BackgroundStopped.Failed(error) =>
+                instruments.fatalSink(Fatal.Storage(error))
+              case ChainStorage.BackgroundStopped.Undecodable(problem) =>
+                instruments.fatalSink(Fatal.of(problem))
+              case ChainStorage.BackgroundStopped.Defect(cause) =>
+                instruments.fatalSink(Fatal.Defect(cause))
+            } *> r.stopReported
+          ).background
         )
         .evalMap { r =>
           // the acquired endorser blocks at the open, before the volatile chain is replayed, as the

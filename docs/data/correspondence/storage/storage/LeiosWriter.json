@@ -64,11 +64,11 @@
   },
   "def storage.LeiosWriter#failure": {
    "class": "Mirror",
-   "digest": "e0c1c0f0573d6f63",
+   "digest": "e0c568cfc60b4a12",
    "evidence": [
     "LeiosWriterSuite"
    ],
-   "note": "a value that completes in place of the link's exception; whoever takes it answers for it, which shutdown reads",
+   "note": "a value that completes in place of the link's exception; the one that reports it says so (failureReported), which shutdown reads",
    "structure": "same",
    "upstream": [
     {
@@ -85,11 +85,42 @@
   },
   "def storage.LeiosWriter#shutdown": {
    "class": "Mirror",
-   "digest": "7d0aa80539e7d2bf",
+   "digest": "f17cb74c27283194",
    "evidence": [
     "LeiosWriterSuite"
    ],
-   "note": "The reference raises the failure of a job ahead of its Shutdown and leaves an earlier one to the link; here shutdown raises either, unless failure gave it to someone. A submission after the stop took its place is answered Closed at once, where the reference queues it and its promise gives that the writer is closed; the stop waits for no room.",
+   "note": "stopped, raising the failure it gives",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite.hs",
+     "lines": [
+      154,
+      173
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "close"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/WriteQueue.hs",
+     "lines": [
+      90,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Shutdown"
+    }
+   ]
+  },
+  "def storage.LeiosWriter#stopped": {
+   "class": "Mirror",
+   "digest": "d20bb79fa3aab01e",
+   "evidence": [
+    "LeiosWriterSuite"
+   ],
+   "note": "The reference raises the failure of a job ahead of its Shutdown and leaves an earlier one to the link; here it gives either, unless it was reported. A submission after the stop took its place is answered Closed at once, where the reference queues it and its promise gives that the writer is closed; the stop waits for no room.",
    "structure": "same",
    "upstream": [
     {
@@ -184,6 +215,12 @@
     "def storage.LeiosWriter#trySubmit"
    ],
    "reason": "a submission that does not wait, for a caller that must know whether it would: the reference's submitJob takes this step first and always goes on to wait"
+  },
+  {
+   "definitions": [
+    "def storage.LeiosWriter#failureReported"
+   ],
+   "reason": "the acknowledgement that the writer's failure was reported, which a thread linked to the node does not need"
   },
   {
    "definitions": [

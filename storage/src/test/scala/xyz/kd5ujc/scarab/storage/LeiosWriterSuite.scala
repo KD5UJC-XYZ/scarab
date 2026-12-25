@@ -267,12 +267,13 @@ class LeiosWriterSuite extends FailsOnUncaught:
         _ <- gate.complete(())
         during <- stopping.joinWithNever
         other <- attempt(queued.await)
-        // failed before the shutdown: raised unless [[LeiosWriter.failure]] gave it to someone
+        // failed before the shutdown: raised unless someone reported it, whoever waited for it
         untold <- rig(2)
         _ <- failing(untold, IO.unit).flatMap(p => attempt(p.await))
+        _ <- untold.writer.failure
         before <- attempt(untold.writer.shutdown)
         told <- rig(2)
-        _ <- failing(told, IO.unit) *> told.writer.failure
+        _ <- failing(told, IO.unit) *> told.writer.failure *> told.writer.failureReported
         quietly <- attempt(told.writer.shutdown)
       yield
         assertEquals(during, Left(cause))
@@ -298,8 +299,8 @@ class LeiosWriterSuite extends FailsOnUncaught:
         waiting <- waits(attempt(r.writer.awaited(r.job(3, IO.unit))))
         stopping <- waits(attempt(r.writer.shutdown))
         _ <- gate.complete(())
-        // the node's supervision learns of it with nobody waiting for the job
-        failure <- r.writer.failure
+        // the node's supervision learns of it with nobody waiting for the job, and reports it
+        failure <- r.writer.failure <* r.writer.failureReported
         own <- attempt(failing.await)
         others <- queued.traverse(p => attempt(p.await))
         waited <- waiting.joinWithNever

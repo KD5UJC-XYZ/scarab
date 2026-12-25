@@ -21,6 +21,7 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   ): IO[LeiosSubmission[IO, R]] = underlying.trySubmit(write)
   def flush(using Raise[IO, LeiosStoreError]): IO[Unit] = underlying.flush
   def writerFailure: IO[LeiosStoreError] = underlying.writerFailure
+  def writerFailureReported: IO[Unit] = underlying.writerFailureReported
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     underlying.lookupEbBody(point)
   def lookupEbClosure(point: EbPoint)(using
@@ -84,6 +85,7 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
   def flush(using Raise[IO, LeiosStoreError]): IO[Unit] = unexpected
   // waited for from the open on, and nothing is ever written
   def writerFailure: IO[LeiosStoreError] = IO.never
+  def writerFailureReported: IO[Unit] = IO.unit
   def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]): IO[Option[Bytes]] =
     unexpected
   def lookupEbClosure(point: EbPoint)(using

@@ -69,32 +69,40 @@ private[storage] final class LeiosWriter[F[_]] private (
   def awaited[A](work: Raise[F, LeiosStoreError] ?=> F[A])(using Raise[F, LeiosStoreError]): F[A] =
     F.uncancelable(poll => submit(poll)(work).flatMap(promise => poll(promise.await)))
 
-  /** Completes with the failure that stopped the writer; never if none does. Whoever is given it
-    * here answers for it, and [[shutdown]] does not raise it again.
+  /** Completes with the failure that stopped the writer; never if none does. */
+  def failure: F[LeiosStoreError] = failed.get
+
+  /** The [[failure]] was reported: [[stopped]] and [[shutdown]] do not give it again. Said by the
+    * one that reported it, once it has: a wait for the failure that is canceled as the node stops
+    * leaves it to them.
     */
-  def failure: F[LeiosStoreError] =
-    F.uncancelable(poll => poll(failed.get) <* told.set(true))
+  def failureReported: F[Unit] = told.set(true)
 
   /** Stop the writer once it has served every job accepted before and every submission that waits
-    * now, wait for its end, and raise the failure it ended with if [[failure]] gave it to nobody
-    * (`close`, `Impl/SQLite.hs:161-173` at ouroboros-consensus ee9649b0). The reference raises the
-    * failure of a job ahead of its `Shutdown`, and is silent about an earlier one, which the link
-    * of its writer's thread raises, also while the node stops; nothing here is linked by then.
+    * now, wait for its end, and give the failure it ended with if nobody reported it
+    * ([[failureReported]]) (`close`, `Impl/SQLite.hs:161-173` at ouroboros-consensus ee9649b0). The
+    * reference raises the failure of a job ahead of its `Shutdown`, and is silent about an earlier
+    * one, which the link of its writer's thread raises, also while the node stops; nothing here is
+    * linked by then.
     *
     * The stop takes its place at once and waits for no room, as nothing is let in behind it. The
     * reference still queues a job behind its `Shutdown`, whose promise then gives that the writer
     * is closed.
     */
-  def shutdown(using Raise[F, LeiosStoreError]): F[Unit] =
+  def stopped: F[Option[LeiosStoreError]] =
     state.flatModify {
       case State.Idle(next) =>
         State.Open[F](Queue.empty, Queue.empty, Admission.Closed) -> next.complete(stop).void
       case open: State.Open[F] => open.copy(admission = Admission.Closed) -> F.unit
       case s: State.Sealed[F]  => s -> F.unit
     } *> ended.get *> (told.get, failed.tryGet).flatMapN {
-      case (false, Some(untold)) => untold.raise[F, Unit]
-      case _                     => F.unit
+      case (false, unreported) => F.pure(unreported)
+      case (true, _)           => F.pure(None)
     }
+
+  /** [[stopped]], raising the failure it gives. */
+  def shutdown(using Raise[F, LeiosStoreError]): F[Unit] =
+    stopped.flatMap(_.traverse_(_.raise[F, Unit]))
 
   private def stop: Entry[F] = Entry(Job.Stop(), F.pure(Claim.Taken))
 

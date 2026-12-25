@@ -1430,6 +1430,42 @@ class LeiosStoreSuite extends CatsEffectSuite:
     )
   }
 
+  dirs.test("a failed write nobody reported is raised by the release, or told if canceled") { dir =>
+    object Broken extends RuntimeException with scala.util.control.NoStackTrace
+    val cause = LeiosStoreError.Io(Broken)
+    val at = point(5, 1)
+    def failing(s: RocksLeiosStore[IO]) =
+      attempt(
+        s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(IO.raiseError(Broken))
+      ) *> s.writerFailure
+    def run(name: String, told: Ref[IO, Vector[LeiosStoreError]])(
+        use: RocksLeiosStore[IO] => IO[Unit]
+    ) =
+      LeiosStoreLocks
+        .resource[IO]
+        .use(locks =>
+          attempt(
+            RocksLeiosStore
+              .resource[IO](dir / name, locks, Some(e => told.update(_ :+ e)))
+              .use(use)
+          )
+        )
+    for
+      told <- Ref.of[IO, Vector[LeiosStoreError]](Vector.empty)
+      // the failure was seen and its report never came, as where the node's stop cancels it
+      ended <- run("ended", told)(failing(_).void)
+      reported <- run("reported", told)(s => failing(s) *> s.writerFailureReported)
+      none <- told.get
+      canceled <- run("canceled", told)(s => failing(s) *> IO.canceled).start.flatMap(_.join)
+      once <- told.get
+    yield
+      assertEquals(ended, Left(cause))
+      assertEquals(reported, Right(()))
+      assertEquals(none, Vector.empty)
+      assert(canceled.isCanceled)
+      assertEquals(once, Vector(cause))
+  }
+
   dirs.test("a write that fails stops the store's writes and not its reads") { dir =>
     object Broken extends RuntimeException with scala.util.control.NoStackTrace
     val at = point(5, 1)
@@ -1439,7 +1475,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         failed <- attempt(
           s.writeThen(LeiosWrite.EbBody(at, body(1), Vector.empty, txsOf(1)))(IO.raiseError(Broken))
         )
-        failure <- s.writerFailure
+        failure <- s.writerFailure <* s.writerFailureReported
         later <- (
           attempt(s.writeTxs(at, txsOf(1))).map(_.void),
           attempt(s.trySubmit(LeiosWrite.Txs(at, txsOf(1)))).map(_.void),

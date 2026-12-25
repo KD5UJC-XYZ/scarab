@@ -606,7 +606,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
                     IO.raiseError(boom)
                   )
                 )
-              ) *> recovered.backgroundStopped.timeout(60.seconds)
+              ) *> recovered.backgroundStopped.timeout(60.seconds) <* recovered.stopReported
             )
           )
         )
