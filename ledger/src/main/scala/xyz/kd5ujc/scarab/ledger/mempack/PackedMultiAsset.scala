@@ -93,10 +93,10 @@ private[ledger] object PackedMultiAsset:
 
   /** The assets of a representation (`unpackMultiAssetM`, `Value.hs:887-921`, cardano-ledger
     * 48bf9494), which nothing may follow. A quantity in more bytes than it needs is read, as the
-    * reference reads it, and a zero one is dropped. Policies or names that do not descend are
-    * refused: the reference builds its maps in the order read without a look at it
-    * (`replicateDistinctDescM`, `libs/cardano-data/src/Data/MapExtras.hs:363-368`), so of such
-    * bytes, which it never writes, it makes a map that does not find its own keys.
+    * reference reads it, but a zero one is dropped, where the reference keeps it. Policies or names
+    * that do not descend are refused: the reference builds its maps in the order read without a
+    * look at it (`replicateDistinctDescM`, `libs/cardano-data/src/Data/MapExtras.hs:363-368`), so
+    * of such bytes, which it never writes, it makes a map that does not find its own keys.
     */
   def read(rep: Bytes): Result[Map[Bytes, Map[Bytes, BigInt]]] =
     val in = Unpacker.of(rep)
