@@ -232,8 +232,8 @@ class ShelleyEraBlockSuite extends FunSuite:
         r.era.toString
       )
       r.read(block, StateLayout.Leios).map(_ => ()) match
-        case Left(AlonzoBlockError.Decode(e)) =>
-          assert(e.message.contains("1489"), e.message)
+        case Left(AlonzoBlockError.Decode(ChainError.Decode(_, cause))) =>
+          assertEquals(cause, LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1))
         case other => fail(s"${r.era}: $other")
     }
   }
