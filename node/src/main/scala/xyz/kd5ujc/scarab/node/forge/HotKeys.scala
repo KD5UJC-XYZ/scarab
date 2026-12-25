@@ -435,7 +435,7 @@ final class HotKeys[F[_]: Async] private (
   private def write(confirmed: HotKeys.Confirmed)(using Raise[F, Fatal]): F[Unit] =
     val kesPeriod = confirmed.kesPeriod
     source.traverse_ { s =>
-      s.persist(confirmed.credentials.kes).flatMap {
+      s.persist(confirmed.credentials.kes.key).flatMap {
         case Persisted.Failed(e) =>
           remember(HotKeys.persistenceFailure(e)).flatMap { fatal =>
             events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e)) *> fatal.raise[F, Unit]
@@ -493,7 +493,7 @@ final class HotKeys[F[_]: Async] private (
   ): F[(Either[ForgeError, Unit], Option[ForgeEvent])] =
     val relative = kesPeriod - c.opCert.kesPeriod
     healthy *> F.delay(c.kes.period).flatMap { before =>
-      F.blocking(c.kes.evolveTo(relative).leftMap(ForgeError.KesEvolution(_)))
+      F.blocking(c.kes.key.evolveTo(relative).leftMap(ForgeError.KesEvolution(_)))
         .flatMap {
           case Left(error) if relative >= Sum6KesSigning.Periods =>
             Fatal.Internal(error).raise[F, (Either[ForgeError, Unit], Option[ForgeEvent])]
@@ -573,7 +573,7 @@ final class HotKeys[F[_]: Async] private (
         F.pure(Right(Left(KesEvolutionError.KeyAlreadyPoisoned(stale, kesPeriod))))
       case None if kesPeriod < now.start => F.pure(Right(Right(now)))
       case None if kesPeriod >= now.end =>
-        F.delay(c.kes.forget()) *> poisoned
+        F.delay(c.kes.key.forget()) *> poisoned
           .set(Some(now))
           .as(Right(Left(KesEvolutionError.CouldNotEvolve(now, kesPeriod))))
       case None if kesPeriod - now.start <= c.kes.period => F.pure(Right(Right(now)))
@@ -783,19 +783,47 @@ object HotKeys:
   /** The credentials in use as the key's lock lends them ([[HotKeys.locked]]): the KES key, the
     * certificate that names it and the cold key that issued it, the VRF verification key, and the
     * voting keys read with them. The VRF signing key is not among them: only an evaluation under a
-    * lease uses it ([[HotKeys.keys]]).
+    * lease uses it ([[HotKeys.keys]]). The KES key signs only through [[signed]], a block header
+    * for the slot of a [[Signable]].
     */
   final case class Signer(
-      kes: Sum6KesSigning.SigningKey,
+      kes: Kes,
       opCert: Header.OpCert,
       coldVkey: Bytes,
       vrf: Bytes,
       voting: Vector[VotingKey]
-  )
+  ):
+    /** The header `header` makes for the slot of `signable`, a slot that began after the node
+      * started, and the KES key's signature of it: the only signature the lent key makes (a key
+      * erased meanwhile refuses to sign).
+      */
+    def signed(signable: Signable)(
+        header: BigInt => Bytes
+    ): Either[Sum6KesSigning.Failure, (Bytes, Bytes)] =
+      val body = header(signable.slot)
+      kes.key.sign(body).map(body -> _)
 
   object Signer:
     private[forge] def of(c: PoolCredentials): Signer =
-      Signer(c.kes, c.opCert, c.coldVkey, c.vrf.publicKey, c.voting)
+      Signer(new Kes(c.kes), c.opCert, c.coldVkey, c.vrf.publicKey, c.voting)
+
+  /** The KES key in use, as the lock lends it ([[Signer]]): its period, its verification key and
+    * whether it was erased can be read; it signs only through [[Signer.signed]], and only the hot
+    * keys evolve, write back or erase it. Two are equal when they hold the same key.
+    */
+  final class Kes private[HotKeys] (private[HotKeys] val key: Sum6KesSigning.SigningKey):
+    def period: Int = key.period
+    def verificationKey: Bytes = key.verificationKey
+    def isForgotten: Boolean = key.isForgotten
+
+    /** Whether this is `other` itself, not a copy of it. */
+    def holds(other: Sum6KesSigning.SigningKey): Boolean = key eq other
+
+    override def equals(other: Any): Boolean = other match
+      case that: Kes => key.equals(that.key)
+      case _         => false
+
+    override def hashCode: Int = key.hashCode
 
   /** What the credentials a reload installs are made of, and so which keys move to them and which
     * are erased (#1418): the files' keys ([[FromFiles]]), or the files' VRF key and the KES key in

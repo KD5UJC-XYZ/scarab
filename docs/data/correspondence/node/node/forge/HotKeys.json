@@ -77,7 +77,20 @@
     "def node.forge.Signable.of",
     "object node.forge.Signable"
    ],
-   "reason": "Local policy, an approved deviation (#1970): the instant the forger or the voting thread started, read once, and the permits to sign a block only for a slot that began after it and a vote only in a window that opened after it; upstream the forging thread forges in the slot it starts in and the voter votes in a window already open."
+   "reason": "Local policy, an approved deviation (#1970): the instant the node started, read once, and the permits to sign a block only for a slot that began after it and a vote only in a window that opened after it; upstream the forging thread forges in the slot it starts in and the voter votes in a window already open."
+  },
+  {
+   "definitions": [
+    "class node.forge.HotKeys.Kes",
+    "def node.forge.HotKeys.Kes#equals",
+    "def node.forge.HotKeys.Kes#hashCode",
+    "def node.forge.HotKeys.Kes#holds",
+    "def node.forge.HotKeys.Kes#isForgotten",
+    "def node.forge.HotKeys.Kes#period",
+    "def node.forge.HotKeys.Kes#verificationKey",
+    "def node.forge.HotKeys.Signer#signed"
+   ],
+   "reason": "Local policy, an approved deviation (#1970): the lent KES key signs only through the operation that takes the permit of a slot that began after the node started, and builds the header for that slot; upstream the forging thread holds the key itself."
   },
   {
    "definitions": [

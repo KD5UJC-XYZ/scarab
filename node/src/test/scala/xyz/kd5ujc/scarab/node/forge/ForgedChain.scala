@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.consensus.state.{
   MirrorState
 }
 import xyz.kd5ujc.scarab.ledger.state.MirrorEnv
-import xyz.kd5ujc.scarab.node.{MirrorRules, NodeHeaderRules}
+import xyz.kd5ujc.scarab.node.{MirrorRules, NodeHeaderRules, StartFloor}
 import xyz.kd5ujc.scarab.node.RefStateful
 import xyz.kd5ujc.scarab.node.mempool.ConwayPools
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -369,6 +369,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
                   cats.mtl.Raise[IO, xyz.kd5ujc.scarab.ledger.ChainError]
               ) = IO.unit)
           )
+          started <- StartFloor.read(IO.pure(Instant.EPOCH))
           forger <- Forger.create[IO, MirrorState](
             config,
             globals,
@@ -379,6 +380,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
             mempool,
             NodeHeaderRules[MirrorState](config, globals),
             _ => IO.unit,
+            started,
             PreparationLeadSlots.OneSlotBefore,
             forecastWindow = Some(BigInt(1000000)),
             now = Some(IO.pure(Instant.EPOCH)),

@@ -71,6 +71,7 @@ import xyz.kd5ujc.scarab.node.{
   NodeHeaderState,
   NodeSetup,
   RefStateful,
+  StartFloor,
   WorkerTesting
 }
 import xyz.kd5ujc.scarab.node.assertions.Assertions
@@ -1363,6 +1364,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 cold.vkey
               )
             )
+            // the node started as the forger is made, on the test's clock
+            clock = IO.realTimeInstant.map(t => start.plusMillis(t.toEpochMilli))
+            started <- StartFloor.read(clock)
             forger <- Forger.create[IO, MirrorState](
               setup.praos,
               setup.globals.copy(referenceBuild = build),
@@ -1373,8 +1377,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               mempool,
               rules,
               e => events.update(_ :+ e) *> onEvent(e),
+              started,
               PreparationLeadSlots.OneSlotBefore,
-              now = Some(IO.realTimeInstant.map(t => start.plusMillis(t.toEpochMilli))),
+              now = Some(clock),
               horizon = known.map(k => (_: VolatileChain[MirrorState], s: BigInt) => k(s)),
               chains = Some(ref),
               dijkstraSnapshots = Some(snapshots),

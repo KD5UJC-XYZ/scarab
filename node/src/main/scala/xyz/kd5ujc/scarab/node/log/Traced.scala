@@ -721,8 +721,16 @@ object Traced:
     case ForgeEvent.StartSlotSkipped(slot) =>
       EventKind.StartSlotSkipped.line(
         "slot" -> slot.asJson,
-        "message" -> ("the pool leads this slot, which had begun when the forger started, so no " +
+        "message" -> ("the pool leads this slot, which had begun when the node started, so no " +
           "block is forged for it").asJson
+      )
+    case ForgeEvent.ClockBehindStart(started, now) =>
+      EventKind.ClockBehindStart.line(
+        "started" -> started.toString.asJson,
+        "now" -> now.toString.asJson,
+        "message" -> ("the clock reads earlier than it did when the node started: no block is " +
+          "forged for a slot that had begun by then; moved back further than the rewind limit, " +
+          "the node stops, and a restart on the right clock reads the start again").asJson
       )
     case ForgeEvent.Lost(slot, hash, reason) =>
       EventKind.Lost.line(

@@ -144,7 +144,7 @@ final class EventMetrics[F[_]: Sync] private (
           ForgeEvent.KeyFileGroupAccess(_, _) | ForgeEvent.Scheduled(_, _, _, _) |
           ForgeEvent.Discarded(_, _, _) | ForgeEvent.KesFileAbsent(_, _) |
           ForgeEvent.KesWrittenByRename(_) | ForgeEvent.KesKeyAhead(_, _) |
-          ForgeEvent.StartSlotSkipped(_) =>
+          ForgeEvent.StartSlotSkipped(_) | ForgeEvent.ClockBehindStart(_, _) =>
         // counted from the forger's own statistics at every scrape ([[Collectors.forging]])
         Sync[F].unit
 
