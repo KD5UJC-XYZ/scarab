@@ -3,7 +3,11 @@ import hashlib
 import http.client
 import io
 from pathlib import Path
+import re
+import subprocess
 import sys
+import tarfile
+import tempfile
 import unittest
 from unittest import mock
 import urllib.error
@@ -81,11 +85,38 @@ class DownloadTest(unittest.TestCase):
             ci_jdk.install(b"x" * len(BODY), run)
         run.assert_not_called()
 
-    def test_the_checked_bytes_are_the_extracted_bytes(self):
-        run = mock.Mock()
-        ci_jdk.install(BODY, run)
-        self.assertEqual([call.kwargs.get("input") for call in run.call_args_list], [None, None, BODY])
-        self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+
+class InstallTest(unittest.TestCase):
+    def test_the_checked_bytes_are_extracted_under_a_parent_secured_first(self):
+        """The commands run for real in a temporary directory, without `sudo` and a change of owner."""
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+            java = tarfile.TarInfo("jdk-1/bin/java")
+            java.size, java.mode = len(BODY), 0o777
+            archive.addfile(java, io.BytesIO(BODY))
+        data, modes = packed.getvalue(), []
+        with tempfile.TemporaryDirectory() as scratch:
+            parent = Path(scratch) / "jvm"
+            home = parent / "temurin"
+            home.mkdir(parents=True)
+            (home / "stale").touch()
+            parent.chmod(0o777)
+
+            def run(argv, **kwargs):
+                self.assertEqual(argv[0], "sudo")
+                self.assertTrue(kwargs["check"])
+                if "rm" in argv:
+                    modes.append(parent.stat().st_mode & 0o777)
+                owner = {"-o", "-g", "root"} if "install" in argv else set()
+                return subprocess.run([arg for arg in argv[1:] if arg not in owner], **kwargs)
+
+            with mock.patch.multiple(ci_jdk, HOME=str(home), ARCHIVE_SIZE=len(data),
+                                     ARCHIVE_SHA256=hashlib.sha256(data).hexdigest()):
+                ci_jdk.install(data, run)
+            self.assertEqual(modes, [0o755], "the parent is closed to others before HOME is removed")
+            self.assertEqual([p.relative_to(home).as_posix() for p in sorted(home.rglob("*"))], ["bin", "bin/java"])
+            self.assertEqual((home / "bin/java").read_bytes(), BODY)
+            self.assertEqual((home / "bin/java").stat().st_mode & 0o022, 0)
 
 
 class PinTest(unittest.TestCase):
@@ -93,10 +124,21 @@ class PinTest(unittest.TestCase):
         pin = preflight_doctor.jdk_pin((ROOT / preflight_doctor.DOCKERFILE).read_text(encoding="utf-8"))
         self.assertEqual(pin.release, f"{ci_jdk.VERSION}+{ci_jdk.BUILD}")
 
-    def test_no_workflow_gets_its_jdk_elsewhere(self):
-        texts = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual([name for name, text in texts.items() if "actions/setup-java" in text], [])
-        self.assertTrue(any("scripts/ci_jdk.py" in text for text in texts.values()))
+    def test_each_job_that_runs_sbt_on_the_runner_installs_it(self):
+        jobs = []
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("actions/setup-java", text, path.name)
+            for name, job in re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", text.partition("\njobs:\n")[2]):
+                if re.search(r"(?m)^        run: python3 scripts/ci_jdk\.py$", job):
+                    jobs.append((path.name, name))
+        self.assertEqual(jobs, [("ci.yml", "scala-build"), ("ci.yml", "scala-shards"),
+                                ("cuddle-crosscheck.yml", "crosscheck"), ("fuzz-gate.yml", "seeds"), ("fuzz.yml", "fuzz")])
+
+    def test_the_fuzz_gate_runs_when_the_jdk_changes(self):
+        gate = (ROOT / ".github/workflows/fuzz-gate.yml").read_text(encoding="utf-8")
+        paths = re.search(r"(?s)paths=\((.*?)\)", gate)[1].split()
+        self.assertIn("scripts/ci_jdk.py", paths)
 
     def test_it_runs_only_under_github_actions(self):
         with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": ""}), mock.patch("sys.stderr", io.StringIO()), \

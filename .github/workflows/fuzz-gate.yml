@@ -54,7 +54,7 @@ jobs:
       # that the differential targets check, storage for persisted formats, consensus for the mirrored chain state, and
       # node for configuration, topology, node-to-client queries and mempool messages); the
       # CDDL schemas and overrides it samples (models, models-gen); every committed fixture and fuzz seed (fixtures);
-      # the upstream codec vectors it reads from network's test resources; and the build, the launcher and this workflow.
+      # the upstream codec vectors it reads from network's test resources; and the build, the launcher, the JDK and this workflow.
       # Deliberately broad: a decoder missed here escapes the gate.
       - name: Decide whether decoders or fuzz inputs changed
         id: detect
@@ -70,7 +70,7 @@ jobs:
           paths=(
             fuzz codec crypto protocol ledger uplc plutus storage consensus node models models-gen fixtures
             network/src/test/resources/upstream/ouroboros-network-protocol-codecs
-            build.sbt project scripts/sbtw
+            build.sbt project scripts/sbtw scripts/ci_jdk.py
             scripts/ci_changes.py .github/workflows/fuzz-gate.yml
             scripts/sodium_oracle.py scripts/check_differential_fuzz.py
           )

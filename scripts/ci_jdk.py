@@ -80,10 +80,13 @@ def download(opener: urllib.request.OpenerDirector | None = None, pause: Callabl
 
 def install(data: bytes, run: Callable[..., object] = subprocess.run) -> None:
     """Extract the archive into an empty `HOME` as root: its files belong to root, and the umask takes the write
-    permission of everyone else."""
+    permission of everyone else. The parent, which the runner's image leaves writable by all, becomes root's first, so
+    that nobody else can put anything at `HOME` between its removal and its creation."""
     verify(data)
+    directory = ["sudo", "install", "-d", "-o", "root", "-g", "root", "-m", "0755"]
+    run([*directory, str(Path(HOME).parent)], check=True)
     run(["sudo", "rm", "-rf", HOME], check=True)
-    run(["sudo", "install", "-d", "-o", "root", "-g", "root", "-m", "0755", str(Path(HOME).parent), HOME], check=True)
+    run([*directory, HOME], check=True)
     run(["sudo", "sh", "-c", 'umask 022 && exec tar -xz --strip-components=1 --no-same-owner --no-same-permissions '
          '-f - -C "$1"', "sh", HOME], input=data, check=True)
 
