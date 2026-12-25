@@ -607,7 +607,15 @@ class DijkstraCertsSuite extends FunSuite:
     )
     val current =
       if wrongNetwork.isEmpty && checks.isEmpty then
-        failuresOf(ENTITIES.validateWithdrawalsAgainstCurrentAccounts(legacy, top, network, none))
+        failuresOf(
+          ENTITIES.validateWithdrawalsAgainstCurrentAccounts(
+            LegacyModeWithdrawals.Draining,
+            legacy,
+            top,
+            network,
+            none
+          )
+        )
       else Vector.empty
     val certs = ok(
       EraCertsRun.dijkstraCerts(leios, certsEnv, empty, b.certs[TxLevel.Top](body), depth = 1)
@@ -1114,6 +1122,7 @@ class DijkstraCertsSuite extends FunSuite:
     assertEquals(
       ENTITIES
         .validateWithdrawalsAgainstCurrentAccounts(
+          LegacyModeWithdrawals.Draining,
           PlutusLegacyMode.Legacy,
           top,
           Network.Testnet,
@@ -1131,6 +1140,48 @@ class DijkstraCertsSuite extends FunSuite:
         )
       )
     )
+  }
+
+  test("12.0: a zero withdrawal in the legacy mode is accepted, a positive one must drain") {
+    // `Entities.hs:388-409` and `State/Account.hs:42-60`, cardano-ledger 89d02d31; the cases of
+    // `EntitiesSpec.hs:153-177, 619`
+    def judged(rule: LegacyModeWithdrawals, mode: PlutusLegacyMode, top: (AccountAddress, Coin)*) =
+      ENTITIES
+        .validateWithdrawalsAgainstCurrentAccounts(
+          rule,
+          mode,
+          Withdrawals(SortedMap.from(top)),
+          Network.Testnet,
+          two
+        )
+        .fold(_.toChain.toVector, _ => Vector.empty)
+    val zero = address(1) -> Coin.zero
+    def inexact(amount: Coin) =
+      EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](
+        NonEmptyMap.one(address(1), Mismatch(amount, Coin(10)))
+      )
+    val leios = LegacyModeWithdrawals.of(ReferenceBuild.Leios)
+    val node12 = LegacyModeWithdrawals.of(ReferenceBuild.Release12_0)
+    // the account holds 10
+    assertEquals(judged(leios, PlutusLegacyMode.Legacy, zero), Vector(inexact(Coin.zero)))
+    assertEquals(judged(node12, PlutusLegacyMode.Legacy, zero), Vector.empty)
+    List(leios, node12).foreach { rule =>
+      assertEquals(judged(rule, PlutusLegacyMode.Legacy, address(1) -> Coin(10)), Vector.empty)
+      List(1, 9, 11).foreach(n =>
+        assertEquals(
+          judged(rule, PlutusLegacyMode.Legacy, address(1) -> Coin(n)),
+          Vector(inexact(Coin(n)))
+        )
+      )
+      assertEquals(judged(rule, PlutusLegacyMode.NotLegacy, address(1) -> Coin(9)), Vector.empty)
+      // a zero withdrawal of an account not registered, or on another network, is still refused
+      List(address(3), address(1, Network.Mainnet)).foreach(missing =>
+        assertEquals(
+          judged(rule, PlutusLegacyMode.Legacy, missing -> Coin.zero),
+          Vector(EntitiesPredFailure.WithdrawalAccountsMissing[Dijkstra](Map(missing -> Coin.zero)))
+        )
+      )
+    }
   }
 
   // ---- a sub-transaction's certificates and SUBENTITIES ---------------------------------------
