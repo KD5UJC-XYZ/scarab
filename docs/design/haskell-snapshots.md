@@ -954,12 +954,14 @@ Each layout part has a `Node12` case of its own with the Leios fields, so that n
 and a `12.0` node cannot take up a Leios node's snapshot. The snapshot format stays V10, whose header records `12.0`; the
 UTxO store does not hold the packed form. There is no migration.
 
-On bytes the reference never writes, the reader of the packed form differs from the reference's in two points: the
-reference does not check the order and builds a broken map from keys out of order, which Scarab refuses, typed; and it
-keeps an asset of quantity zero, which Scarab drops. The strings of a pool's parameters and its voting key are read only
-in definite form, as 12.0.0 reads them at every version (`Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`,
-cardano-ledger 89d02d31), where the readers of the other layouts still take chunked ones from version 12. A governance action id
-that occurs twice among a state's proposals is refused as 12.0.0 refuses it (`Conway/Governance/Proposals.hs:404-412`,
+On bytes the reference never writes, the reader of the packed form differs from the reference's in three points: the
+reference does not check the order and builds a broken map from keys out of order, which Scarab refuses, typed; it keeps
+an asset of quantity zero, which Scarab drops; and it keeps a policy without assets, which Scarab drops. 12.0.0 reads
+only definite strings, at every version (`Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`, cardano-ledger
+89d02d31). The layout requires that of a voting key and its proof of possession, of a pool's metadata URL and hash, and
+of the addresses and names of the relays of parameters that hold a voting key. The relays of parameters without a key
+and of a registered pool, and hashes, credentials, reward accounts and an anchor's URL, are still read in chunks too, as
+in the other layouts. A governance action id that occurs twice among a state's proposals is refused as 12.0.0 refuses it (`Conway/Governance/Proposals.hs:404-412`,
 cardano-ledger 89d02d31). The readers of the other layouts keep the first, as 11.1.3 and 11.2.4 do; rc-2026w51 refuses it
 too (cardano-ledger 8261c3ff), which the Leios layout's reader does not yet.
 
