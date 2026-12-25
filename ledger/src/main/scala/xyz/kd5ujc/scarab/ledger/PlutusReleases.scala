@@ -25,9 +25,9 @@ object PlutusReleases:
     *     is pinned at (#1573).
     */
   def of(build: ReferenceBuild): PlutusRelease = build match
-    case ReferenceBuild.Release11_1 => PlutusRelease.Plutus1_71
-    case ReferenceBuild.Release11_2 => PlutusRelease.Plutus1_71
-    case ReferenceBuild.Leios       => PlutusRelease.Plutus1_73
+    case ReferenceBuild.Release11_1                        => PlutusRelease.Plutus1_71
+    case ReferenceBuild.Release11_2                        => PlutusRelease.Plutus1_71
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => PlutusRelease.Plutus1_73
 
   /** The node's backend for `build` and a maximum heap of `maxHeap` bytes
     * ([[PlutusBackend.forHeap]]).

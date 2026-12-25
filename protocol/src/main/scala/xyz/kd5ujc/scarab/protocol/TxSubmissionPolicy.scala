@@ -132,9 +132,9 @@ object TxSubmissionPolicy:
       * (`TxSubmission/Outbound.hs:267-294`; #1813).
       */
     def of(build: ReferenceBuild): BodiesRule = build match
-      case ReferenceBuild.Release11_1 => Advertisement
-      case ReferenceBuild.Release11_2 => Entries
-      case ReferenceBuild.Leios       => Entries
+      case ReferenceBuild.Release11_1                        => Advertisement
+      case ReferenceBuild.Release11_2                        => Entries
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => Entries
 
   /** One advertisement of the unacknowledged window, oldest first: the id offered and whether a
     * `MsgRequestTxs` has asked for it.

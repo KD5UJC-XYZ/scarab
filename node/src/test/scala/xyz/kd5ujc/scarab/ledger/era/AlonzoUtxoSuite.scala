@@ -1009,7 +1009,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       builds.map {
         case b @ ReferenceBuild.Release11_1 =>
           b -> AlonzoUtxoPredFailure.OutputTooBigUTxO[Alonzo](outs.map((0, 0, _)))
-        case b @ (ReferenceBuild.Release11_2 | ReferenceBuild.Leios) =>
+        case b @ (ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0) =>
           b -> AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig[Alonzo](outs)
       }
     )

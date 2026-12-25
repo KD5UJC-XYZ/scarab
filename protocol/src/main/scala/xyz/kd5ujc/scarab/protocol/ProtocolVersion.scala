@@ -216,7 +216,7 @@ object NtcVersionTable:
   /** The table of `build`: the Leios build's from rc-2026w50, the release builds' otherwise. */
   def of(build: ReferenceBuild): NtcVersionTable = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Release
-    case ReferenceBuild.Leios                                    => Leios
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Leios
 
 object NtcVersionOffer:
   /** The offer of a node of the build whose table is `table`. */

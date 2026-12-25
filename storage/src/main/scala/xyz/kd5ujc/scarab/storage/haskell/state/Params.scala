@@ -660,7 +660,7 @@ object Params:
     case ShelleyBasedEra.SDijkstra =>
       layout match
         case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(DijkstraNotYet.LedgerState)
-        case StateLayout.Leios                           => Right(dijkstraList)
+        case StateLayout.Leios | StateLayout.Node12      => Right(dijkstraList)
 
   /** The `PParams` codec of an era in the 11.1 layout ([[codecIn]]). */
   def codec[E <: EraTag](era: ShelleyBasedEra[E]): Codec[ProtocolParams] =
@@ -678,7 +678,7 @@ object Params:
       case ShelleyBasedEra.SDijkstra =>
         layout match
           case StateLayout.Node11_1 | StateLayout.Node11_2 => Versions.notYet("PParams")
-          case StateLayout.Leios                           => dijkstraLeios
+          case StateLayout.Leios | StateLayout.Node12      => dijkstraLeios
 
   /** [[completeIn]] in the 11.1 layout. */
   def complete[E <: EraTag](

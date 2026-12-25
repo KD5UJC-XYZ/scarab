@@ -97,7 +97,7 @@ object DijkstraBbody:
     */
   def setCommittee(nes: NewEpochState[Dijkstra]): Either[LeiosCertificationDefect, LeiosCommittee] =
     nes.es.snapshots.layout match
-      case SnapShots.Layout.Leios(_, _, _, set) => Right(set)
+      case l: SnapShots.CommitteeLayout => Right(l.setCommittee)
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
         Left(LeiosCertificationDefect.CommitteeOfNode11_1)
 

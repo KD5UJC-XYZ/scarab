@@ -205,6 +205,10 @@ final case class ConfigSettings(
       build match
         case ReferenceBuild.Release11_1                        => (BigInt(11), BigInt(2))
         case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => (BigInt(11), BigInt(6))
+        // `ProtVer (natVersion @12) softwareTag`, whatever the setting says (cardano-node d9ee5c7a
+        // `Cardano/Node/Protocol/Cardano.hs:186`); the minor is the node's own tag, which Scarab's
+        // headers replace by the producer signal
+        case ReferenceBuild.Release12_0 => (BigInt(12), BigInt(0))
 
   /** POM.hs:899-905 (cardano-node 11.1.3): relays default on, producers off; an explicit setting
     * wins.
@@ -442,8 +446,9 @@ object NodeConfig:
       if !strict then ByConfigurationKey
       else
         build match
-          case ReferenceBuild.Release11_1                        => FlatOnly
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => ByConfigurationKey
+          case ReferenceBuild.Release11_1 => FlatOnly
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+            ByConfigurationKey
 
   /** The flat dialect, the one this parser reads: an envelope, where `dialects` tells it apart, is
     * refused ([[ConfigProblem.CardanoConfigEnvelope]]). Under 11.2 a `--config` envelope is
@@ -688,6 +693,12 @@ object NodeConfig:
       val recognised = build match
         case ReferenceBuild.Leios =>
           topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
+        // 12.0 reads no adaptive setting; the three keys it adds, `PerasEnabled`,
+        // `TxSubmissionMaxUnacknowledgedTxIds` and `TxSubmissionMaxTxIdsToRequest` (cardano-node
+        // d9ee5c7a `Configuration/POM.hs:375,460-463`), are still to come (#1979)
+        case ReferenceBuild.Release12_0 =>
+          topLevelKeys(build) --
+            Set("LeiosDbConfig", "LeiosMinOfferLead", "LeiosAdaptiveEndorsements")
         case ReferenceBuild.Release11_1 =>
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
             RpcListenerKeys

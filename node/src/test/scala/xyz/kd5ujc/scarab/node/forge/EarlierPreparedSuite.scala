@@ -156,7 +156,8 @@ class EarlierPreparedSuite extends FailsOnUncaught:
           assertEquals(silent, Vector.empty)
           assertEquals(whole.transactions.map(_.id), Vector(parent.id, child.id))
           build match
-            case ReferenceBuild.Leios => assertEquals(limits, Vector(100.millis))
+            case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+              assertEquals(limits, Vector(100.millis))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
               assertEquals(limits, Vector.empty)
               assertEquals(block, whole)

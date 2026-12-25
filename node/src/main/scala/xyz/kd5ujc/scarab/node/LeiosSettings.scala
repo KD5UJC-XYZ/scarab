@@ -50,10 +50,11 @@ object LeiosSettings:
       poll <- pollInterval(k, build, build.egress)
       egress <- k.realFloat("EgressBudgetMbps")
       database <- build match
-        case ReferenceBuild.Leios                                    => Right(None)
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Right(None)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => readReleaseBackend(k)
       prepared <- build match
-        case ReferenceBuild.Leios => k.optional[Boolean]("PreparedForging")
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          k.optional[Boolean]("PreparedForging")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           k.word64("LeiosMinOfferLead").as(None)
       adaptive <- k
@@ -62,17 +63,19 @@ object LeiosSettings:
           _.traverse(fields =>
             build match
               case ReferenceBuild.Leios => readAdaptive(fields)
+              // a key 12.0 does not read (none in cardano-node d9ee5c7a or ouroboros-consensus ea09ca5b)
+              case ReferenceBuild.Release12_0 => Right(None)
               case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
                 validateReleaseAdaptive(fields).as(None)
           )
         )
         .map(_.flatten)
       ages <- build match
-        case ReferenceBuild.Leios                                    => announcementAges(k, build)
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => announcementAges(k, build)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
     yield
       val unused = build match
-        case ReferenceBuild.Leios => List.empty[NodeConfig.TopLevelKey]
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => List.empty[NodeConfig.TopLevelKey]
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => keys
       LeiosSettings(
         egress.getOrElse(250),

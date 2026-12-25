@@ -1084,7 +1084,8 @@ class EraMempoolSuite
               LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
             )
           )
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Right(body)
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          Right(body)
       assertEquals(reader.read(withV4, Era.Dijkstra), expected, build.name)
     }
   }

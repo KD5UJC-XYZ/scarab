@@ -39,7 +39,7 @@ object EraHistory:
     */
   def answered(table: QueryTable, eras: NonEmptyVector[EraSummary]): NonEmptyVector[EraSummary] =
     table match
-      case QueryTable.Node11_2 | QueryTable.Leios => eras
+      case QueryTable.Node11_2 | QueryTable.Leios | QueryTable.Node12 => eras
       case QueryTable.Node11_1 =>
         eras.map(e =>
           e.copy(
@@ -51,7 +51,7 @@ object EraHistory:
 
   private def release11_1(b: Bound): Bound = b.layout match
     case Bound.Layout.Node11_1(_) => b
-    case Bound.Layout.Leios(_) | Bound.Layout.Node11_2(_) =>
+    case Bound.Layout.Leios(_) | Bound.Layout.Node11_2(_) | Bound.Layout.Node12(_) =>
       b.copy(layout = Bound.Layout.Node11_1(None))
 
   /** `Serialise Bound` of the bound's layout: `[time in picoseconds, slot, epoch]` and the Peras
@@ -71,6 +71,7 @@ object EraHistory:
       case Bound.Layout.Node11_1(Some(round)) => numbers(4).uint(round.word.toBigInt)
       case Bound.Layout.Leios(next)           => numbers(4).uint(next.word.toBigInt)
       case Bound.Layout.Node11_2(next)        => numbers(4).uint(next.word.toBigInt)
+      case Bound.Layout.Node12(next)          => numbers(4).uint(next.word.toBigInt)
 
   /** `Serialise EraParams` (`HardFork/History/EraParams.hs:293-306` at ouroboros-consensus
     * 82ecba32, `:253-266` at 2416493b): `[size, slot length in milliseconds (an ` Integer`), safe

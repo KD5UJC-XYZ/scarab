@@ -116,7 +116,7 @@ object PoolParams:
       layout: StateLayout
   ): Either[LedgerDecodeError, String] =
     val text = layout match
-      case StateLayout.Leios | StateLayout.Node11_2 if version.atLeast(12) =>
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 if version.atLeast(12) =>
         CborRead
           .indefinite(n)
           .map(_._1)
@@ -124,7 +124,7 @@ object PoolParams:
             LedgerDecodeError
               .Expected(DecodeField.PoolMetadataURL, LedgerDecodeError.Shape.Text, n.value)
           )
-      case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_1 | StateLayout.Node11_2 =>
         CborRead.text(n, DecodeField.PoolMetadataURL)
     text.flatMap { s =>
       val limit = if version.atLeast(9) then 128 else 64

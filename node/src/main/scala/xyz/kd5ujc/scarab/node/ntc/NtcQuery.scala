@@ -878,7 +878,7 @@ object NtcQuery:
           case 2 => withOneArgument(tag)
           case 4 => tag == 27
           case _ => false
-      case QueryTable.Leios =>
+      case QueryTable.Leios | QueryTable.Node12 =>
         size match
           case 1 => withoutArguments(tag) && !removedInLeios(tag) && tag != 34 || tag == 41
           case 2 => withOneArgument(tag) && !removedInLeios(tag)
@@ -929,9 +929,9 @@ object NtcQuery:
                 governance11_1[E](tag, xs)
           else
             table match
-              case QueryTable.Node11_1 => ledger11_1[E](tag, xs)
-              case QueryTable.Leios    => leios[E](tag, xs)
-              case QueryTable.Node11_2 => node11_2[E](tag, xs)
+              case QueryTable.Node11_1                  => ledger11_1[E](tag, xs)
+              case QueryTable.Leios | QueryTable.Node12 => leios[E](tag, xs)
+              case QueryTable.Node11_2                  => node11_2[E](tag, xs)
         }
     }
 

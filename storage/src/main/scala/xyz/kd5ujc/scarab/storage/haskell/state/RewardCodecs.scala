@@ -118,8 +118,9 @@ trait RewardCodecs extends SnapshotCodecs:
       // cardano-ledger 29a7d656 `Shelley/RewardUpdate.hs`: FreeVars as 11.1's (four fields)
       case StateLayout.Node11_1 | StateLayout.Node11_2 =>
         val none = stateLayout match
-          case StateLayout.Node11_2                     => RewardFreeVars.Minimums.Node11_2
-          case StateLayout.Node11_1 | StateLayout.Leios => RewardFreeVars.Minimums.Node11_1
+          case StateLayout.Node11_2 => RewardFreeVars.Minimums.Node11_2
+          case StateLayout.Node11_1 | StateLayout.Leios | StateLayout.Node12 =>
+            RewardFreeVars.Minimums.Node11_1
         val record = Record
           .of[FreeVarsFields]((registered, coin, protVer, pools))
           .imap(f =>
@@ -136,7 +137,7 @@ trait RewardCodecs extends SnapshotCodecs:
           def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(a, out)
           override def check(a: RewardFreeVars): Option[ConstraintViolation] =
             ofThisLayout("FreeVars", a.minimums).orElse(record.check(a))
-      case StateLayout.Leios =>
+      case StateLayout.Leios | StateLayout.Node12 =>
         val record =
           Record.of[FreeVarsFieldsLeios]((registered, coin, protVer, coin, unitIntervalAt, pools))
         new Codec[RewardFreeVars]:
@@ -145,13 +146,19 @@ trait RewardCodecs extends SnapshotCodecs:
               f.registered,
               f.totalStake,
               f.protocolVersion,
-              RewardFreeVars.Minimums.Leios(f.minPoolCost, f.minPoolMargin),
+              stateLayout match
+                case StateLayout.Node12 =>
+                  RewardFreeVars.Minimums.Node12(f.minPoolCost, f.minPoolMargin)
+                case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+                  RewardFreeVars.Minimums.Leios(f.minPoolCost, f.minPoolMargin)
+              ,
               f.pools
             )
           }
           private def view(f: RewardFreeVars): FreeVarsFieldsLeios =
             val (cost, margin) = f.minimums match
-              case RewardFreeVars.Minimums.Leios(c, m) => (c, m)
+              case RewardFreeVars.Minimums.Leios(c, m)  => (c, m)
+              case RewardFreeVars.Minimums.Node12(c, m) => (c, m)
               case RewardFreeVars.Minimums.Node11_1 | RewardFreeVars.Minimums.Node11_2 =>
                 (Coin(0), Rational.zero) // refused by `check`
             FreeVarsFieldsLeios(

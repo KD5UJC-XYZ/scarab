@@ -141,7 +141,8 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
       case verdict @ Left(Cbor.Error.InvalidStringChunk) =>
         build match
           case ReferenceBuild.Release11_1 => DijkstraMetadata11.prefix(original, limits)
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => verdict
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+            verdict
       case verdict => verdict
     root
       .leftMap(ProtocolError.Codec(_))

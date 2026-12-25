@@ -748,7 +748,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       builds.map {
         case b @ ReferenceBuild.Release11_1 =>
           b -> babbage(AlonzoUtxoPredFailure.OutputTooBigUTxO(outs.map((0, 0, _))))
-        case b @ (ReferenceBuild.Release11_2 | ReferenceBuild.Leios) =>
+        case b @ (ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0) =>
           b -> babbage(AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(outs))
       }
     )

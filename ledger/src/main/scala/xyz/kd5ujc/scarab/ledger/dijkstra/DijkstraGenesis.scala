@@ -229,7 +229,8 @@ object DijkstraGenesis:
       build: ReferenceBuild
   ): Either[ConfigError, BigInt] =
     build match
-      case ReferenceBuild.Leios => req(o, "refInputsCostPerMultiAssetByte")(perByte)
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        req(o, "refInputsCostPerMultiAssetByte")(perByte)
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
         req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
 

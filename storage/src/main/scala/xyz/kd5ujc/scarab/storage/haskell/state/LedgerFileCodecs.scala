@@ -71,7 +71,8 @@ trait LedgerFileCodecs extends ConsensusCodecs:
           // is read; the 11.1 line's is not
           case Era.Dijkstra =>
             stateLayout match
-              case StateLayout.Leios => shelleyTipIn(Era.Dijkstra, xs(0))(xs(1)).at("tip")
+              case StateLayout.Leios | StateLayout.Node12 =>
+                shelleyTipIn(Era.Dijkstra, xs(0))(xs(1)).at("tip")
               case StateLayout.Node11_1 | StateLayout.Node11_2 =>
                 Left(DecodeError.at(xs(0), Kind.Domain(DijkstraNotYet.LedgerState)))
         }
@@ -95,7 +96,7 @@ trait LedgerFileCodecs extends ConsensusCodecs:
     override def check(a: AnnTip): Option[ConstraintViolation] = a.info match
       case TipInfo.ShelleyBasedTip(ShelleyBasedEra.SDijkstra, _) =>
         stateLayout match
-          case StateLayout.Leios => None
+          case StateLayout.Leios | StateLayout.Node12 => None
           case StateLayout.Node11_1 | StateLayout.Node11_2 =>
             Some(
               ConstraintViolation(
@@ -209,12 +210,15 @@ trait LedgerFileCodecs extends ConsensusCodecs:
     def leiosPeras(a: HaskellLedgerFile): Option[PerasState] = a.layout match
       case ExtLedgerState.Layout.Leios(peras)    => Some(peras)
       case ExtLedgerState.Layout.Node11_2(peras) => Some(peras)
+      case ExtLedgerState.Layout.Node12(peras)   => Some(peras)
       case ExtLedgerState.Layout.Node11_1        => None
     // ouroboros-consensus 88ae3dbc `Storage/LedgerDB/Snapshots.hs:462-470`: version 1, as 11.1
     val snapshotVersion = stateLayout match
       case StateLayout.Node11_1 => 1
       case StateLayout.Leios    => 2
       case StateLayout.Node11_2 => 1
+      // ouroboros-consensus ea09ca5b `Storage/LedgerDB/Snapshots.hs:463-478`: 3, and only 3 is read
+      case StateLayout.Node12 => 3
     versionedIn(stateLayout)(
       snapshotVersion,
       new Codec[HaskellLedgerFile]:
@@ -226,7 +230,7 @@ trait LedgerFileCodecs extends ConsensusCodecs:
                 h <- headerState.decode(xs(1)).at("headerState")
               yield HaskellLedgerFile(l, h, ExtLedgerState.Layout.Node11_1)
             }
-          case StateLayout.Leios | StateLayout.Node11_2 =>
+          case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 =>
             // 88ae3dbc `Ledger/Extended.hs:455-500`, as Leios: two parts read with the default
             arrayNode(stateLayout, n).flatMap(Arr.between(_, 2, 3)).flatMap { xs =>
               for
@@ -242,6 +246,7 @@ trait LedgerFileCodecs extends ConsensusCodecs:
                 h,
                 stateLayout match
                   case StateLayout.Node11_2                     => ExtLedgerState.Layout.Node11_2(p)
+                  case StateLayout.Node12                       => ExtLedgerState.Layout.Node12(p)
                   case StateLayout.Leios | StateLayout.Node11_1 => ExtLedgerState.Layout.Leios(p)
               )
             }

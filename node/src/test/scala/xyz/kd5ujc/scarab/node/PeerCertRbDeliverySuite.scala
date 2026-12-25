@@ -486,7 +486,7 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       )
       Era.values.foreach(era =>
         settings.read(era) match
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             assertEquals(settings.build, ReferenceBuild.Leios, s"$build, $era")
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => ()
       )

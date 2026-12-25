@@ -5,8 +5,13 @@ import io.circe.parser
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout, UnknownReferenceBuild}
+import xyz.kd5ujc.scarab.node.tools.{LedgerSnapshotExportCommand, LedgerSnapshotImportCommand}
+import xyz.kd5ujc.scarab.protocol.{
+  ReferenceBuild,
+  ReferenceBuildNotYet,
+  StateLayout,
+  UnknownReferenceBuild
+}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** `--reference-build` (#826): the closed list of builds, the flag strings, the pins and the
@@ -69,7 +74,7 @@ class ReferenceBuildSuite extends FunSuite:
     ReferenceBuild.values.foreach(b => assertEquals(ReferenceBuild.parse(b.name), Right(b)))
     assertEquals(
       ReferenceBuild.values.map(_.name).toVector,
-      Vector("11.1", "11.2", "leios-rc-2026w51")
+      Vector("11.1", "11.2", "leios-rc-2026w51", "12.0")
     )
     // none of these is a flag value; nor are the Leios build's former names: leios-rc-2026w49 and
     // leios-rc-2026w50, read from files as the build they became (#1799, #1865), and leios-b004fe0c
@@ -137,6 +142,8 @@ class ReferenceBuildSuite extends FunSuite:
     assertEquals(ReferenceBuild.Release11_1.stability, ReferenceBuild.Stability.Stable)
     assertEquals(ReferenceBuild.Release11_2.stability, ReferenceBuild.Stability.PreRelease)
     assert(!ReferenceBuildFlag.warns(ReferenceBuild.Release11_2, false))
+    assertEquals(ReferenceBuild.Release12_0.stability, ReferenceBuild.Stability.PreRelease)
+    assert(!ReferenceBuildFlag.warns(ReferenceBuild.Release12_0, false))
     assertEquals(ReferenceBuild.Leios.stability, ReferenceBuild.Stability.Unstable)
     assert(!ReferenceBuildFlag.warns(ReferenceBuild.Release11_1, false))
     assert(!ReferenceBuildFlag.warns(ReferenceBuild.Release11_1, true))
@@ -154,6 +161,10 @@ class ReferenceBuildSuite extends FunSuite:
       ReferenceBuild.Leios.describe,
       "leios-rc-2026w51 (unstable, cardano-node 644be620)"
     )
+    assertEquals(
+      ReferenceBuild.Release12_0.describe,
+      "12.0 (pre-release, cardano-node 12.0.0)"
+    )
   }
 
   test(
@@ -162,6 +173,7 @@ class ReferenceBuildSuite extends FunSuite:
     assertEquals(ReferenceBuild.Leios.egress, ReferenceBuild.Egress.W49)
     assertEquals(ReferenceBuild.Release11_1.egress, ReferenceBuild.Egress.Ordinary)
     assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Ordinary)
+    assertEquals(ReferenceBuild.Release12_0.egress, ReferenceBuild.Egress.Ordinary)
   }
 
   test("each build's pins are registered in docs/data/reference-pins.json, naming this source") {
@@ -192,6 +204,11 @@ class ReferenceBuildSuite extends FunSuite:
     registered("IntersectMBO/cardano-ledger", "revision", next.ledger)
     registered("IntersectMBO/cardano-ledger", "revision", next.binary)
     registered("IntersectMBO/ouroboros-consensus", "revision", next.consensus)
+    val latest = ReferenceBuild.Release12_0.pins
+    registered("IntersectMBO/cardano-node", "version", latest.node)
+    registered("IntersectMBO/cardano-ledger", "revision", latest.ledger)
+    registered("IntersectMBO/cardano-ledger", "revision", latest.binary)
+    registered("IntersectMBO/ouroboros-consensus", "revision", latest.consensus)
     val leios = ReferenceBuild.Leios.pins
     registered("IntersectMBO/cardano-node", "revision", leios.node)
     registered("IntersectMBO/cardano-ledger", "revision", leios.ledger)
@@ -231,8 +248,15 @@ class ReferenceBuildSuite extends FunSuite:
       Vector(
         ReferenceBuild.Release11_1 -> false,
         ReferenceBuild.Release11_2 -> true,
-        ReferenceBuild.Leios -> false
+        ReferenceBuild.Leios -> false,
+        ReferenceBuild.Release12_0 -> false
       )
+    )
+    assertEquals(StateLayout.of(ReferenceBuild.Release12_0), StateLayout.Node12)
+    assertEquals(
+      ReferenceBuild.values.toVector
+        .filter(ReferenceLayout.of(ReferenceBuild.Release12_0).reads),
+      Vector(ReferenceBuild.Release12_0)
     )
   }
 
@@ -261,9 +285,39 @@ class ReferenceBuildSuite extends FunSuite:
     )
   }
 
+  /** The builds a command runs under: every one but those whose rules are not followed yet. */
+  private val admitted: Vector[ReferenceBuild] =
+    ReferenceBuild.values.toVector.filter(ReferenceBuildNotYet.admitted(_).isRight)
+
+  test("a build whose rules are not followed yet is refused by every command, by type (#1979)") {
+    assertEquals(
+      ReferenceBuild.values.toVector.filterNot(admitted.contains),
+      Vector(ReferenceBuild.Release12_0)
+    )
+    val build = List("--reference-build", "12.0")
+    val importing =
+      List("--haskell-ledger", "/l", "--db", "/d", "--genesis-dir", "/g", "--no-verify-ancillary")
+    List(
+      "run" -> Main.parse("run" :: follow.drop(1) ++ build).map(_ => ()),
+      "follow" -> Main.parse(follow ++ build).map(_ => ()),
+      "import-ledger-snapshot" ->
+        LedgerSnapshotImportCommand.parse(importing ++ build).map(_ => ()),
+      "export-ledger-snapshot" ->
+        LedgerSnapshotExportCommand
+          .parse(List("--db", "/d", "--out", "/o") ++ build)
+          .map(_ => ())
+    ).foreach { (command, parsed) =>
+      parsed match
+        case Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(e))) =>
+          assertEquals(e, ReferenceBuildNotYet.Rules(ReferenceBuild.Release12_0), command)
+        case other => fail(s"$command: not refused as a build not followed yet: $other")
+    }
+    assert(ReferenceBuildFlag.Help.contains("refused: not implemented yet"))
+  }
+
   test("the ledger of every setup follows the rules of the build it is given (#832)") {
     val config = Path.of("fixtures", "preview", "genesis", "config.json").toString
-    ReferenceBuild.values.foreach { build =>
+    admitted.foreach { build =>
       val options = Main
         .parse(
           List(

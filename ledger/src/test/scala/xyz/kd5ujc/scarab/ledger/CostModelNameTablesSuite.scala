@@ -64,7 +64,7 @@ class CostModelNameTablesSuite extends FunSuite:
 
   /** The languages whose genesis model the build reads by the first 251 names. */
   private def firstNames(build: ReferenceBuild): Vector[CostModelLanguage] = build match
-    case ReferenceBuild.Leios => Vector(CostModelLanguage.PlutusV3)
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => Vector(CostModelLanguage.PlutusV3)
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
       Vector(CostModelLanguage.PlutusV3, CostModelLanguage.PlutusV4)
 

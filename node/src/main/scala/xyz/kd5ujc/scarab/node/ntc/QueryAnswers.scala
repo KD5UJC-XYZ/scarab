@@ -869,7 +869,8 @@ object QueryAnswers:
     def dijkstraGov: Either[Unanswered, Read[EraConwayGovState[Dijkstra]]] =
       env.layout match
         case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
-        case StateLayout.Leios => eraFactsFor(ShelleyBasedEra.SDijkstra).map(_.govState)
+        case StateLayout.Leios | StateLayout.Node12 =>
+          eraFactsFor(ShelleyBasedEra.SDijkstra).map(_.govState)
     def throughConway[B](
         f: (EraFacts[E], ProtVer) => Either[Unanswered, B]
     ): Either[Unanswered, B] =
@@ -961,7 +962,7 @@ object QueryAnswers:
           case ConwayEraGov.DijkstraGov =>
             table match
               case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
-              case QueryTable.Leios =>
+              case QueryTable.Leios | QueryTable.Node12 =>
                 eraFactsFor(ShelleyBasedEra.SDijkstra).flatMap { fx =>
                   fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
                     cert.dState.accounts.states.iterator.flatMap { (key, account) =>
@@ -1040,7 +1041,7 @@ object QueryAnswers:
             case ShelleyBasedEra.SDijkstra =>
               table match
                 case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
-                case QueryTable.Leios =>
+                case QueryTable.Leios | QueryTable.Node12 =>
                   fx.snapshots.leftMap(Unanswered.Refused(_)).map(_.set.poolDistr)
             case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
                 ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
@@ -1060,7 +1061,7 @@ object QueryAnswers:
         throughConway((fx, _) => PeerSnapshotQueries.evaluateSnapshot(env, fx, view.point, kind))
       case GetMaxMajorProtocolVersion() =>
         Right(QueryTable.of(env.layout, version) match
-          case QueryTable.Leios => BigInt(env.forks.maxMajorProtVer)
+          case QueryTable.Leios | QueryTable.Node12 => BigInt(env.forks.maxMajorProtVer)
           case QueryTable.Node11_1 | QueryTable.Node11_2 =>
             BigInt(
               env.forks.maxMajorProtVer.min(
@@ -1176,7 +1177,7 @@ object QueryAnswers:
         given ProtVer = Versions.eraLow(era)
         table match
           case QueryTable.Node11_1 | QueryTable.Node11_2 => poolDistribution.answer(shares(result))
-          case QueryTable.Leios                          => leiosPoolDistr.answer(result)
+          case QueryTable.Leios | QueryTable.Node12      => leiosPoolDistr.answer(result)
       case GetMaxMajorProtocolVersion() => coin.answer(result)
       case GetDRepDelegations(_) =>
         Wire.sortedMapOf(nodeDRep, Wire.sortedSetOf(nodeCredential)).answer(result)
@@ -1225,7 +1226,7 @@ object QueryAnswers:
               case ChainDepState.Praos(p) => Right(DijkstraChainDepState.Praos(p))
               case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos2(_) =>
                 Left(Unanswered.Unsupported)
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             dep match
               case ChainDepState.Praos2(p) => Right(DijkstraChainDepState.Praos2(p))
               case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos(_) =>
@@ -1255,7 +1256,7 @@ object QueryAnswers:
             dep match
               case DijkstraChainDepState.Praos(p)  => codecs.praosState.answer(p)
               case DijkstraChainDepState.Praos2(_) => Left(Unanswered.Unsupported)
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             dep match
               case DijkstraChainDepState.Praos(_)  => Left(Unanswered.Unsupported)
               case DijkstraChainDepState.Praos2(p) => codecs.praos2State.answer(p)
@@ -1264,11 +1265,12 @@ object QueryAnswers:
     * version around each state and Praos's last slot by its constructor
     * (`Protocol/Praos.hs:310-321`, `Protocol/TPraos.hs:283-288`, ouroboros-consensus 82ecba32 and
     * 88ae3dbc). rc-2026w51 writes neither, in every era (`Protocol/PolyPraos.hs:385-415`,
-    * `Protocol/TPraos.hs:318-324`, ee9649b0), and its `cardano-cli` reads no other form.
+    * `Protocol/TPraos.hs:318-324`, ee9649b0), and its `cardano-cli` reads no other form; nor does
+    * 12.0.0 (`Protocol/PolyPraos.hs:385-415`, `Protocol/TPraos.hs:317-327`, ea09ca5b).
     */
   private def chainDepCodecs(build: ReferenceBuild): LedgerFileCodecs = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HaskellStateCodecs
-    case ReferenceBuild.Leios                                    => LeiosStateCodecs
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => LeiosStateCodecs
 
   /** The default vote of a pool: DefaultNo (0), DefaultAbstain (1) or DefaultNoConfidence (2), by
     * the DRep the pool's reward account delegates to.

@@ -3294,8 +3294,10 @@ object Targets:
             (withoutFlag, withFlag) =>
               val reads = ReferenceBuild.values.toVector.flatMap { build =>
                 val form = build match
-                  case ReferenceBuild.Release11_1                        => withoutFlag
-                  case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => withFlag
+                  case ReferenceBuild.Release11_1 => withoutFlag
+                  case ReferenceBuild.Release11_2 | ReferenceBuild.Leios |
+                      ReferenceBuild.Release12_0 =>
+                    withFlag
                 val decoded = Cbor.decode(form, Cbor.Limits.Unbounded)
                 req(decoded.isRight, s"$name ($build): the build's form ${form.hex} is no item")
                 decoded.toOption.map(n => build -> DijkstraCorpus.blockTransactionReader(build)(n))
