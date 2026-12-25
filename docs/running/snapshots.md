@@ -334,7 +334,8 @@ restores that checkpoint and replays local blocks after the snapshot. Use the sa
 incompatible snapshot and its checkpoint, then tries an older snapshot or replays from genesis.
 The default is `11.1`; `--reference-build leios` imports, exports and follows the layout of the
 public Leios testnet's build ([Leios](../leios.md)). `--reference-build 11.2` imports, exports
-and follows the layout of cardano-node 11.2.4's `state` files (#1002). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
+and follows the layout of cardano-node 11.2.4's `state` files (#1002). `--reference-build 12.0` is refused by every
+command until the build's rules are in (#1979). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
 [the accepted design](../design/haskell-snapshots.md#10-stage-3-as-built-offline-import); export and
 cross-node acceptance are recorded in Step D S4/S5 (#140).
 
