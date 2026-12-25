@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.mempack
 
 import cats.syntax.all.*
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
@@ -64,12 +65,14 @@ private[ledger] object PackedMultiAsset:
     held.toVector.sortBy(_._1)(using Ordering[Bytes].reverse)
 
   /** The representation of `assets`, none when they hold nothing (zero quantities and empty
-    * policies are dropped first, as the ledger's value never holds them).
+    * policies are dropped first, as the ledger's value never holds them). A policy id that is not
+    * of 28 bytes is refused before anything is sized.
     */
   def build(assets: Map[Bytes, Map[Bytes, BigInt]]): Result[Option[Bytes]] =
     descending(assets)
       .traverse((policy, names) =>
-        descending(names.filter(_._2.signum != 0)).traverse(asset.tupled).map(policy -> _)
+        if policy.size != PolicySize then Left(Failure.BadMultiAsset(MultiAssetFault.PolicySize))
+        else descending(names.filter(_._2.signum != 0)).traverse(asset.tupled).map(policy -> _)
       )
       .map(_.filter(_._2.nonEmpty))
       .map(policies => Option.when(policies.nonEmpty)(packed(policies)))
@@ -120,13 +123,14 @@ private[ledger] object PackedMultiAsset:
     yield name -> (if quantity >= 0 then BigInt(quantity) else BigInt(quantity) + TwoTo64)
 
   /** A `Length` and that many entries, each key below the one before it. Every entry takes bytes,
-    * so a count beyond the input ends at the first entry it does not hold.
+    * so a count beyond the input ends at the first entry it does not hold. The map is sorted, so
+    * that keys of one hash code cost no more than others.
     */
   private def entries[A](in: Unpacker, fault: MultiAssetFault)(
       entry: => Result[(Bytes, A)]
   ): Result[Map[Bytes, A]] =
     in.length.flatMap(count =>
-      (0, Option.empty[Bytes], Map.empty[Bytes, A]).tailRecM[Result, Map[Bytes, A]] {
+      (0, Option.empty[Bytes], SortedMap.empty[Bytes, A]).tailRecM[Result, Map[Bytes, A]] {
         case (at, _, held) if at >= count => Right(Right(held))
         case (at, previous, held) =>
           entry.flatMap { (key, value) =>
