@@ -144,7 +144,7 @@
   },
   "def ledger.era.rules.DijkstraBbody.setCommittee": {
    "class": "Mirror",
-   "digest": "dba3377eb8091bab",
+   "digest": "df2741c6e293e636",
    "evidence": [
     "DijkstraBbodySuite"
    ],

@@ -134,7 +134,7 @@
   },
   "def ledger.GenesisCostModels.initialNames": {
    "class": "Mirror",
-   "digest": "0631d319c0426c4d",
+   "digest": "d00ccab90d92e64e",
    "note": "Build-selected initial parameter names in Plutus parameter order, truncated at the initial count.",
    "structure": "same",
    "upstream": [
@@ -172,7 +172,7 @@
   },
   "def ledger.GenesisCostModels.plutusV4InitialCount": {
    "class": "Mirror",
-   "digest": "964be3ad5ec61fad",
+   "digest": "c8b6bff5cba1ecc2",
    "note": "costModelInitParamCount PlutusV4 of the build's ledger: 369 at fa5547e6 (the Leios build), 251 before",
    "structure": "same",
    "upstream": [

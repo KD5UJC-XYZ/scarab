@@ -2,7 +2,7 @@
  "entries": {
   "def node.AppliedBlockTotals.traced": {
    "class": "Mirror",
-   "digest": "c466b704586f7283",
+   "digest": "2e649b9ff6d08991",
    "note": "each block chain selection applied is told with its totals once it applied, whatever follows of its candidate; the release builds have no such trace",
    "structure": "same",
    "upstream": [

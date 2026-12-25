@@ -89,7 +89,7 @@
   },
   "given storage.haskell.state.CertStateCodecs#stakePoolParams": {
    "class": "Mirror",
-   "digest": "5c268da057b9175b",
+   "digest": "c7f7e3d11aa7f21a",
    "evidence": [
     "FuturePoolParamsCodecSuite",
     "HaskellStateCodecSuite",

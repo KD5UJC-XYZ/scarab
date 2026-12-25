@@ -128,7 +128,7 @@
   },
   "object node.log.TraceOptions": {
    "class": "Gap",
-   "digest": "9b029f1e889baefa",
+   "digest": "4f4f73d9a6ac7ff6",
    "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",

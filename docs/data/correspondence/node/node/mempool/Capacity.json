@@ -191,7 +191,7 @@
   },
   "def node.mempool.Capacity.epochCommittee": {
    "class": "Mirror",
-   "digest": "9c6384428bdf2fec",
+   "digest": "830384b0274c56d4",
    "evidence": [
     "DijkstraMempoolSuite"
    ],

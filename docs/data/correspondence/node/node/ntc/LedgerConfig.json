@@ -30,7 +30,7 @@
  "entries": {
   "def node.ntc.LedgerConfig.encode": {
    "class": "Mirror",
-   "digest": "1f46322be0e9acb6",
+   "digest": "5aafe6cc3588aa02",
    "evidence": [
     "W49ConsensusGoldenSuite",
     "LedgerConfigSuite",

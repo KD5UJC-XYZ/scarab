@@ -104,7 +104,7 @@
   },
   "def storage.haskell.state.NodeTypeCodecs#dijkstraPParams": {
    "class": "Mirror",
-   "digest": "6baa951251e78de9",
+   "digest": "0b3486b4afd2ea41",
    "evidence": [
     "V10BodyGoldenSuite",
     "DijkstraParamProposalSuite",

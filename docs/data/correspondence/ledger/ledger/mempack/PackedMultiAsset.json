@@ -1,0 +1,67 @@
+{
+ "entries": {
+  "def ledger.mempack.PackedMultiAsset.build": {
+   "class": "Mirror",
+   "digest": "85c12596804bdbba",
+   "note": "the size first, then the policies and names in descending order, each quantity in the least of 1, 2, 4 or 8 bytes; a name longer than the header's six bits hold is refused, typed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      838,
+      851
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "packedByteCountMultiAsset"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      853,
+      887
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "packMultiAssetM"
+    }
+   ]
+  },
+  "def ledger.mempack.PackedMultiAsset.read": {
+   "class": "Mirror",
+   "digest": "d73dd60b981bb44b",
+   "note": "keys out of order, of which the reference makes a broken map without a look at them, are refused, typed, and a zero quantity is dropped: neither is in bytes the reference writes",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs",
+     "lines": [
+      889,
+      916
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "unpackMultiAssetM"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.mempack.PackedMultiAsset"
+   ],
+   "reason": "the namespace of the form's writer and reader"
+  },
+  {
+   "definitions": [
+    "def ledger.mempack.MultiAssetForm.of",
+    "enum ledger.mempack.MultiAssetForm",
+    "object ledger.mempack.MultiAssetForm"
+   ],
+   "reason": "which of the two packed forms a build's tables have, by its layout (#1979): each release of the reference has one"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/mempack/PackedMultiAsset.scala"
+}

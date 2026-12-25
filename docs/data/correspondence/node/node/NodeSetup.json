@@ -94,7 +94,7 @@
   },
   "def node.NodeSetup.readConfigFile": {
    "class": "Gap",
-   "digest": "b28c2584483f13b4",
+   "digest": "d6602d13898ab8ad",
    "note": "under 11.2 the dialect by the Configuration key, an envelope resolved; the flat path is not cross-checked",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907219551",
    "structure": "differs",
