@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.metrics
 
+import cats.Monoid
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, FollowerEvents}
+import xyz.kd5ujc.scarab.ledger.TxsTotals
 import xyz.kd5ujc.scarab.network.{ConnectionEvent, ConnectionEvents}
 import xyz.kd5ujc.scarab.network.selection.{
   Churn,
@@ -39,11 +41,12 @@ import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
   * value of a closed event type; this is the one place where those values become metrics, so the
   * call sites know nothing of them (the JSON log listens to the same events, see [[EventSink]]).
   *
-  * It keeps the one fact an event does not carry on its own: how many blocks the immutable chain
-  * holds.
+  * It keeps the facts an event does not carry on its own: how many blocks the immutable chain
+  * holds, and the sums of the applied blocks' totals, exact where a metric's value would round.
   */
 final class EventMetrics[F[_]: Sync] private (
     immutableCount: Ref[F, Long],
+    appliedTotals: Ref[F, TxsTotals],
     demotions: HotDemotionGauges.Rule
 )(using metrics: Metrics[F]):
   import Catalogue.*
@@ -85,6 +88,17 @@ final class EventMetrics[F[_]: Sync] private (
       case FollowerEvent.NoVerdict(_, _, attempt, _) =>
         metrics.inc(blockNoVerdict).whenA(attempt == 1)
       case FollowerEvent.NoVerdictRetried(_, _) => metrics.inc(blockNoVerdictRetries)
+      // the reference adds each total to its counter (ouroboros-consensus ee9649b0
+      // `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:1599-1604`)
+      case FollowerEvent.AppliedBlockTotals(_, totals) =>
+        appliedTotals
+          .updateAndGet(_ |+| totals)
+          .flatMap(sum =>
+            metrics.advance(cumulativeTxs, (), number(sum.txs.toBigInt)) *>
+              metrics.advance(cumulativeTxBytes, (), number(sum.bytes.toBigInt)) *>
+              metrics.advance(cumulativeTxExUnitsMem, (), number(sum.exUnitsMem.toBigInt)) *>
+              metrics.advance(cumulativeTxExUnitsSteps, (), number(sum.exUnitsSteps.toBigInt))
+          )
       case FollowerEvent.Connected(_) | FollowerEvent.EpochEntered(_, _) |
           FollowerEvent.EraEntered(_, _, _, _) | FollowerEvent.EpochValidated(_, _, _, _, _) |
           FollowerEvent.ByronEpochValidated(_, _, _, _, _) |
@@ -361,7 +375,6 @@ object EventMetrics:
     *   ([[HotDemotionGauges.Rule.of]]).
     */
   def create[F[_]: Sync](demotions: HotDemotionGauges.Rule)(using Metrics[F]): F[EventMetrics[F]] =
-    Ref
-      .of[F, Long](0L)
-      .map(new EventMetrics(_, demotions))
+    (Ref.of[F, Long](0L), Ref.of[F, TxsTotals](Monoid[TxsTotals].empty))
+      .mapN(new EventMetrics(_, _, demotions))
       .flatTap(_.phase(PhaseLabel.Restoring))

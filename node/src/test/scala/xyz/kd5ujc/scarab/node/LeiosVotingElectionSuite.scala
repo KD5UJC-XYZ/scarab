@@ -23,7 +23,9 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosNotVotedReason,
   LeiosPeriods,
   LeiosVotingDefect,
+  OnTxValidated,
   TipCommittee,
+  ValidationInfo,
   ValidationOutcome,
   VoteTally,
   VoterElection,
@@ -32,7 +34,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** Elections that compete, on the virtual clock: two ranking blocks of slot 100 on competing forks
@@ -62,6 +64,9 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
 
   /** Our keys: the first two seats'. */
   private lazy val ours = keys.take(2).map(k => right(VotingKey.of(k._1)))
+
+  /** The one transaction each endorser block holds here. */
+  private val tx = LeiosTxHash.fromBytes(rbHash(60).bytes)
 
   private val periods = LeiosPeriods(Word32.wrap(1000L), Word32.wrap(4000L), Word32.wrap(7000L))
 
@@ -475,15 +480,16 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       def validate(
           p: EbPoint,
           rb: RbHash,
-          whetherContinue: IO[WhetherContinue]
+          onTxValidated: OnTxValidated[IO]
       ): IO[ValidationOutcome[String]] =
         w.tip.get.flatMap {
           case Some(t) if t == (p -> rb) =>
-            w.validated.update(_ :+ (n.index -> p)) *> whetherContinue.map {
-              case WhetherContinue.StopValidating => ValidationOutcome.NoLongerCurrent
-              case WhetherContinue.ContinueValidating =>
-                ValidationOutcome.Valid(0, 1, Duration.Zero)
-            }
+            w.validated.update(_ :+ (n.index -> p)) *> onTxValidated(ValidationInfo.Applied(tx))
+              .map {
+                case WhetherContinue.StopValidating => ValidationOutcome.NoLongerCurrent
+                case WhetherContinue.ContinueValidating =>
+                  ValidationOutcome.Valid(0, 1, Duration.Zero)
+              }
           case _ => IO.pure(ValidationOutcome.NoLongerCurrent)
         }
       def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] =

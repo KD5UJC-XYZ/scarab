@@ -473,7 +473,7 @@ object ClosureBench extends IOApp:
                       clock = setup.txClock.at(mirror, Era.Dijkstra, slot),
                       verdicts = witnesses
                     ),
-                  IO.pure(WhetherContinue.ContinueValidating)
+                  _ => IO.pure(WhetherContinue.ContinueValidating)
                 )
               )
               .rescue(e => Raise[IO, Problem].raise(Problem.Storage(e)))

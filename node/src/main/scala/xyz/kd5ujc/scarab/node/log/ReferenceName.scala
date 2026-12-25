@@ -45,6 +45,12 @@ object ReferenceName:
       Mirrored("ChainDB.AddBlockEvent.AddedToCurrentChain", "AddedToCurrentChain")
     case EventKind.SwitchedToAFork =>
       Mirrored("ChainDB.AddBlockEvent.SwitchedToAFork", "TraceAddBlockEvent.SwitchedToAFork")
+    // ouroboros-consensus ee9649b0 `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:1587-1615`
+    case EventKind.AppliedBlockTotals =>
+      Mirrored(
+        "ChainDB.AddBlockEvent.AddBlockValidation.AppliedBlockTotals",
+        "AppliedBlockTotals"
+      )
     case EventKind.DownloadedHeader =>
       Mirrored("ChainSync.Client.DownloadedHeader", "DownloadedHeader")
     case EventKind.SendFetchRequest =>
@@ -153,7 +159,7 @@ object ReferenceName:
         EventKind.LeiosVoteArrivedTooLate | EventKind.LeiosAggregationFailed |
         EventKind.GetSnapshotFor | EventKind.ForgePrepared | EventKind.ForgePreparedPartial |
         EventKind.ForgeUnprepared | EventKind.ForgeNoLeiosCert | EventKind.LeiosEbValidating |
-        EventKind.LeiosEbTxApplying | EventKind.LeiosClaimNotRecorded | EventKind.NoEndorserBlock |
+        EventKind.LeiosEbTxValidated | EventKind.LeiosClaimNotRecorded | EventKind.NoEndorserBlock |
         EventKind.EndorserBlockNotApplicable | EventKind.EndorserBlockCutShort =>
       Own
 

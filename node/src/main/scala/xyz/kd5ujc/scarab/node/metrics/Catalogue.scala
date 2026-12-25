@@ -228,6 +228,26 @@ object Catalogue:
     "Start of the node, in seconds since the epoch of 1970."
   )
 
+  // the transactions applied through each block chain selection applies, of the Leios build only
+  // (`metricsDocFor`, ouroboros-consensus ee9649b0
+  // `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:1623-1634`)
+  val cumulativeTxs = CounterDef(
+    MetricName("cardano_node_metrics_cumulativeTxs_counter"),
+    "Transactions applied by the blocks pushed to the ledger"
+  )
+  val cumulativeTxBytes = CounterDef(
+    MetricName("cardano_node_metrics_cumulativeTxBytes_counter"),
+    "Bytes of the transactions applied by the blocks pushed to the ledger"
+  )
+  val cumulativeTxExUnitsMem = CounterDef(
+    MetricName("cardano_node_metrics_cumulativeTxExUnitsMem_counter"),
+    "Memory units of the transactions applied by the blocks pushed to the ledger"
+  )
+  val cumulativeTxExUnitsSteps = CounterDef(
+    MetricName("cardano_node_metrics_cumulativeTxExUnitsSteps_counter"),
+    "Step units of the transactions applied by the blocks pushed to the ledger"
+  )
+
   // ---- the mempool
 
   val txsInMempool = GaugeDef(
@@ -1340,10 +1360,13 @@ object Catalogue:
   /** The definitions the node's registry holds from its start: every one but the mux counters'
     * gauges, which the reference writes only from its first snapshot and only under the 11.2 build
     * (with a local socket for `localMux_*`), and the gauges of a hot demotion, which it writes only
-    * from the first decision and only under that build, so they are registered when first set.
+    * from the first decision and only under that build, so they are registered when first set. So
+    * are the counters of the applied transactions' totals, which only the Leios build's reference
+    * has.
     */
   lazy val registered: List[MetricDef] =
-    val later: Set[MetricDef] = (MuxCountersGauges.all ++ HotDemotionGauges.all).toSet
+    val later: Set[MetricDef] = (MuxCountersGauges.all ++ HotDemotionGauges.all).toSet ++
+      List(cumulativeTxs, cumulativeTxBytes, cumulativeTxExUnitsMem, cumulativeTxExUnitsSteps)
     all.filterNot(later)
 
   /** Every definition above; the registry creates their counters and histograms at zero. A test
@@ -1357,6 +1380,10 @@ object Catalogue:
     density,
     forks,
     nodeStartTime,
+    cumulativeTxs,
+    cumulativeTxBytes,
+    cumulativeTxExUnitsMem,
+    cumulativeTxExUnitsSteps,
     txsInMempool,
     mempoolBytes,
     txsProcessed,

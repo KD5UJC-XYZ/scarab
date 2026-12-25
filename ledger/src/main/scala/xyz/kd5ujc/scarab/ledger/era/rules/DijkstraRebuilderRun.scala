@@ -21,15 +21,15 @@ import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
 /** Dijkstra's LEDGER on a transaction of an endorser block, run as the ledger's endorser-block
   * re-builder runs it for a voter (`runLedgerRule` of `snocTxEbReBuilderDijkstra`,
-  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:340-360`,
-  * cardano-ledger cf400247): `applySTSOptsEither @(EraRule "LEDGER" era)` with
+  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:352-371`,
+  * cardano-ledger 8261c3ff): `applySTSOptsEither @(EraRule "LEDGER" era)` with
   * `asoEvents = EPDiscard`, one judgment, every failure accumulated (`RuleT.Policy.Accumulate`),
   * LEDGER's own, with no MEMPOOL around it, so no `AllInputsAreSpent` check first. The validation
   * is the context's ([[DijkstraUtxoContext.validation]]): every check for a transaction supplied as
-  * it is (`ValidateAll`, `:310-312`), the static ones skipped for one the transaction cache holds
+  * it is (`ValidateAll`, `:326`), the static ones skipped for one the transaction cache holds
   * validated under the state's major protocol version (`ValidateSuchThat (notElem lblStatic)`,
-  * `:304-306`). The proposals are their own state beside the ledger's, as [[DijkstraMempoolRun]]
-  * keeps them, and the defects its ([[DijkstraRuleDefect]]).
+  * `:316`). The proposals are their own state beside the ledger's, as [[DijkstraMempoolRun]] keeps
+  * them, and the defects its ([[DijkstraRuleDefect]]).
   */
 object DijkstraRebuilderRun:
   private type After = (LedgerState[Dijkstra], Proposals[Dijkstra])
@@ -43,7 +43,7 @@ object DijkstraRebuilderRun:
   private given Stateful[F, Proposals[Dijkstra]] =
     summon[Stateful[F, After]].focus(Lens[After, Proposals[Dijkstra]](_._2)(p => s => (s._1, p)))
 
-  // `asoEvents = EPDiscard` (`ReBuilder.hs:350`, cardano-ledger cf400247)
+  // `asoEvents = EPDiscard` (`ReBuilder.hs:361`, cardano-ledger 8261c3ff)
   private given Tell[F, Chain[LedgerEvent[Dijkstra]]] = new Tell[F, Chain[LedgerEvent[Dijkstra]]]:
     val functor: Functor[F] = summon[Monad[F]]
     def tell(events: Chain[LedgerEvent[Dijkstra]]): F[Unit] = Monad[F].unit
@@ -68,9 +68,9 @@ object DijkstraRebuilderRun:
   /** LEDGER on `stAnnTx` with `env` from `state` and `proposals`, judged against `utxo`, the stored
     * outputs of the transaction's every input read from `state` into the era, which the caller
     * annotated it against, as the re-builder annotates the transaction against the state's UTxO set
-    * and LEDGER judges it on that set (`unsafeMakeValidatedTx`, `ReBuilder.hs:308-312`;
-    * `originalUtxo`, `Dijkstra/Rules/Ledger.hs:404`, cardano-ledger cf400247): a defect, the
-    * refusal's failures, or the ledger state and the proposals after.
+    * and LEDGER judges it on that set (`mkStAnnTx`, `ReBuilder.hs:318-326`; `originalUtxo`,
+    * `Dijkstra/Rules/Ledger.hs:404`, cardano-ledger 8261c3ff): a defect, the refusal's failures, or
+    * the ledger state and the proposals after.
     */
   def ledger(
       globals: Globals,

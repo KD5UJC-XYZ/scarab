@@ -7,7 +7,14 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import cats.{Id, Monad}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, TxState, VersionWord16, WhetherContinue}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  EbClosureVerdict,
+  OnTxValidated,
+  TxState,
+  ValidationInfo,
+  VersionWord16,
+  WhetherContinue
+}
 import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, Unsigned, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{
@@ -45,14 +52,13 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
 
-/** Why rc-2026w49's voter refuses an endorser block whose transactions apply: the checks of the
-  * ledger's re-builder that consensus validates it with (`validateEraEndorserBlock`,
-  * ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
-  * Shelley/Leios.hs:178-272`; `EbReBuilderInitError`, `EbReBuilderError`,
-  * `EbReBuilderFinalizerError`, `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/
-  * ReBuilder.hs:113-150`, cardano-ledger cf400247), and a transaction's own refusal by LEDGER
-  * ([[TxInvalid]]). A transaction the node gives no verdict on is its own
-  * [[Rejection.DijkstraUnjudged]].
+/** Why rc-2026w51's voter refuses an endorser block: the checks of the ledger's re-builder that
+  * consensus validates it with (`validateEraEndorserBlock`, ouroboros-consensus ee9649b0
+  * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:221-307`;
+  * `EbReBuilderInitError`, `EbReBuilderError`, `EbReBuilderFinalizerError`,
+  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:129-176`,
+  * cardano-ledger 8261c3ff), and a transaction's own refusal by LEDGER ([[TxInvalid]]). A
+  * transaction the node gives no verdict on is its own [[Rejection.DijkstraUnjudged]].
   */
 enum EbRefusal:
   /** The references against the state's announcement and `maxEndorserBlockReferencesSize`
@@ -63,17 +69,13 @@ enum EbRefusal:
     */
   case Announcement(failure: EbPredFailure[Dijkstra])
 
-  /** The declared sizes' sum, saturated at a `Word32` (supplied), past `maxEndorserBlockTxsSize`
-    * (expected).
-    */
-  case DeclaredTxsSizeTooBig(mismatch: Mismatch[RelLTEQ, Long])
-
   /** The transaction at `index` does not apply: LEDGER's failures on it, in the order the judgment
     * reports them (`EbReBuilderTxError txIx (DijkstraEbReBuilderTxError failures)`,
-    * `ReBuilder.hs:144, 187-190, 357-359`, which consensus reports as `EndorsedTxInvalid ix err`,
-    * ouroboros-consensus a65b396b `Shelley/Leios.hs:252, 279-281`). The index is the transaction's
-    * position in the endorser block (`Map.size ebrbsTxs`, `ReBuilder.hs:300-301`), which LEDGER's
-    * environment does not carry (`ledgerIx = minBound`, `:397`).
+    * `ReBuilder.hs:163, 215-216, 368-370`, cardano-ledger 8261c3ff, which consensus reports as
+    * `EndorsedTxInvalid ix err`, ouroboros-consensus ee9649b0 `Shelley/Leios.hs:289, 315-317`). The
+    * index is the transaction's position in the endorser block (`Map.size ebrbsTxs`,
+    * `ReBuilder.hs:342`), which LEDGER's environment does not carry (`ledgerIx = minBound`,
+    * `:393`).
     */
   case TxInvalid(index: Int, failures: NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]])
 
@@ -99,9 +101,9 @@ enum EbRefusal:
   case MissingTxs(hashes: NonEmptyVector[LeiosTxHash])
 
   /** The endorser block's references do not decode (`InvalidEndorserBlock` of the `DecoderError` of
-    * `decodeEndorserBlock`, ouroboros-consensus a65b396b
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:116-130,
-    * 196-198`).
+    * `decodeEndorserBlock`, ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:137-149,
+    * 243-244`).
     */
   case UndecodableReferences(cause: xyz.kd5ujc.scarab.ledger.LedgerDecodeError)
 
@@ -112,8 +114,6 @@ enum EbRefusal:
 
   def message: String = this match
     case Announcement(f) => s"not the announced endorser block: $f"
-    case DeclaredTxsSizeTooBig(m) =>
-      s"declared transactions of ${m.supplied} bytes, at most ${m.expected}"
     case TxHashMismatch(i, m) =>
       s"transaction $i is ${m.supplied.bytes.hex}, its reference ${m.expected.bytes.hex}"
     case TxSizeMismatch(i, m) =>
@@ -131,24 +131,21 @@ enum EbRefusal:
     case UndecodableReferences(cause) => s"the endorser block does not decode: $cause"
     case UndecodableTx(tx, cause)     => s"transaction ${tx.bytes.hex} does not decode: $cause"
 
-/** The check a voter runs on an endorser block's closure before it votes (`validateEbClosure`,
-  * `ouroboros-consensus/src/ouroboros-consensus/LeiosVoting.hs:446-565`, ouroboros-consensus
-  * 2416493b): the closure's transactions, read back from the store and decoded as an endorser block
-  * holds them, applied in order with `Intervene` to the announcing block's ledger state, at the
-  * endorser block's slot, which is its announcer's: the state they meet if a later block certifies
-  * the endorser block. A transaction the node's [[LeiosTxCache]] holds as validated under the major
-  * protocol version of that state is reapplied, only its state-dependent checks run again
-  * (`reapplyTx`, `:511-518`); every other one is applied in full (`applyTx`, `:519-542`), and those
-  * that apply are recorded in the cache as validated under that version, also when a later one
-  * sinks the closure (`recordValidated`, `abandon`, `:544-565`). The cache's key is the full major
-  * version at rc-2026w49 (`protocolVersion`, ouroboros-consensus a65b396b `Shelley/Leios.hs:212,
-  * 221-223, 257`), where 2416493b keyed it on the version modulo 2.
+/** The check a voter runs on an endorser block's closure before it votes (`validateEndorserBlock`,
+  * ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Block/SupportsLeios.hs:68-82`, of a
+  * Shelley-based era `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/
+  * Leios.hs:221-307`): the endorser block re-built by the ledger's re-builder on the announcing
+  * block's ledger state, at the endorser block's slot, which is its announcer's: the state its
+  * transactions meet if a later block certifies it. A transaction the node's [[LeiosTxCache]] holds
+  * as validated under the major protocol version of that state is reapplied, only its
+  * state-dependent checks run again; every other one is applied in full, and those that pass the
+  * re-builder are recorded in the cache as validated under that version, also when a later one
+  * sinks the closure or the check is stopped (`recordTxCache`, `Leios/Voting.hs:455-457, 489-497`).
   */
 object LeiosClosureCheck:
 
-  /** How a closure's transaction is taken (`decide`, `LeiosVoting.hs:495-502` at 2416493b; the
-    * cached flag of `validateEraEndorserBlock`, ouroboros-consensus a65b396b
-    * `Shelley/Leios.hs:212-214, 264-268`).
+  /** How a closure's transaction is taken (the cached flag of `validateEraEndorserBlock` and
+    * `supply`, ouroboros-consensus ee9649b0 `Shelley/Leios.hs:256-260, 296-304`).
     */
   enum Step derives CanEqual:
     /** The cache holds it as validated under the state's major version: supplied as validated,
@@ -159,29 +156,45 @@ object LeiosClosureCheck:
     /** Anything else: supplied as it is, LEDGER with every check. */
     case Apply
 
-    /** The validation LEDGER runs the transaction with (`ReBuilder.hs:302-312`, cardano-ledger
-      * cf400247).
+    /** The validation LEDGER runs the transaction with (`ReBuilder.hs:310-326`, cardano-ledger
+      * 8261c3ff).
       */
     def validation: TxEnv.Validation = this match
       case Reapply => TxEnv.Validation.NonStatic
       case Apply   => TxEnv.Validation.All
 
+    /** What `OnTxValidated` is told of `tx` taken so, once it validated (`next`,
+      * ouroboros-consensus ee9649b0 `Shelley/Leios.hs:280-294`).
+      */
+    def info(tx: LeiosTxHash): ValidationInfo = this match
+      case Reapply => ValidationInfo.Reapplied(tx)
+      case Apply   => ValidationInfo.Applied(tx)
+
   object Step:
-    /** `decide` of a transaction against the cache's `cached` under `protVer` (`== SJust
-      * (TxValidated protocolVersion)`, `Leios/Voting.hs:472-474` at ouroboros-consensus a65b396b).
+    /** The step of a transaction the cache holds as `cached`, under `protVer` (`lookupTxCache`, `==
+      * SJust (TxValidated protocolVersion)`, `Leios/Voting.hs:513-515` at ouroboros-consensus
+      * ee9649b0).
       */
     def of(cached: Option[LeiosTxCache.State], protVer: VersionWord16): Step =
       if cached == Some(TxState.Validated(protVer)) then Reapply else Apply
 
   /** What [[goValidate]] reached: the verdict, and the transactions it validated in full that
-    * applied, each with its offset in the body, which the cache records (`newly`).
+    * applied, each with its offset in the body, which the cache records (`summaryApplied`,
+    * ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Block/SupportsLeios.hs:138-139`).
     */
   final case class Checked(
       verdict: EbClosureVerdict[Rejection | EbRefusal, Nothing],
       validated: Vector[(Int, LeiosTxHash)]
   )
 
-  /** What the re-builder holds a closure to (`EbReBuilderState`, `ReBuilder.hs:97-111`,
+  /** What a closure check ended with (`ValidationResult`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Block/SupportsLeios.hs`): the verdict, and what records the transactions
+    * it validated in full in the cache, which its caller runs however the check ended
+    * (`recordTxCache`, `Ouroboros/Consensus/Leios/Voting.hs:455-457`), once it read the clock.
+    */
+  final case class Ended[F[_], +I](verdict: EbClosureVerdict[I, Nothing], record: F[Unit])
+
+  /** What the re-builder holds a closure to (`EbReBuilderState`, `ReBuilder.hs:102-118`,
     * cardano-ledger 8261c3ff): the references, each transaction's hash and declared size in order,
     * and the endorser block's limits of the state's parameters.
     */
@@ -192,7 +205,7 @@ object LeiosClosureCheck:
 
   /** The endorser block's limits (`ppMaxEndorserBlockReferencesSizeL`,
     * `ppMaxEndorserBlockTxsSizeL`, `ppMaxEndorserBlockExUnitsL`,
-    * `ppMaxRefScriptSizePerEndorserBlockL`, `Dijkstra/PParams.hs`, cardano-ledger cf400247).
+    * `ppMaxRefScriptSizePerEndorserBlockL`, `Dijkstra/PParams.hs`, cardano-ledger 8261c3ff).
     */
   final case class EbLimits(references: Long, txs: Long, units: ExUnits, refScripts: Long)
 
@@ -209,23 +222,20 @@ object LeiosClosureCheck:
         param(dp.hkdMaxRefScriptSizePerEndorserBlockL[Id])(pp).value.toLong
       )
 
-  /** `mkInitEbReBuilderStateDijkstra` 's checks (`ReBuilder.hs:204-252`, cardano-ledger cf400247),
+  /** `mkInitEbReBuilderStateDijkstra` 's checks (`ReBuilder.hs:231-270`, cardano-ledger 8261c3ff),
     * the first failure the refusal: an announcement in the state (`EbReBuilderInitNoAnnouncement`),
     * the references' size at most `maxEndorserBlockReferencesSize`, their hash and size the
-    * announced ones, the announced endorser block not applied, the announcement's slot the state's
-    * last tick (`lastTickSlot`), then the declared sizes' sum, saturated at a `Word32`
-    * (`:246-252`), at most `maxEndorserBlockTxsSize`.
+    * announced ones, the announced endorser block not applied, and the announcement's slot the
+    * state's last tick (`lastTickSlot`). The sizes the references declare are not summed here: each
+    * is checked against its transaction, and the transactions' own bytes against
+    * `maxEndorserBlockTxsSize` as they apply ([[checkLimits]]).
     */
   def initChecks(
       announced: Option[EbAnnouncement],
       lastTickSlot: SlotNo,
       references: EbReferences,
-      pp: PParams[Dijkstra],
-      limits: EbLimits
+      pp: PParams[Dijkstra]
   ): Either[EbRefusal, Unit] =
-    val word32 = (BigInt(1) << 32) - 1
-    val declared =
-      references.txRefs.toVector.foldLeft(BigInt(0))((sum, ref) => sum + ref._2.value).min(word32)
     def first(check: Test[EbPredFailure[Dijkstra]]): Either[EbRefusal, Unit] =
       Test.failures(check).fold(Right(()))(fs => Left(EbRefusal.Announcement(fs.head)))
     for
@@ -237,18 +247,13 @@ object LeiosClosureCheck:
       _ <- first(DijkstraEb.validateEbAnnouncementSize(ebA.announcement, references))
       _ <- first(DijkstraEb.validateEbNotApplied(ebA))
       _ <- first(DijkstraEb.validateEbAnnouncementSlot(ebA, lastTickSlot))
-      _ <- Either.cond(
-        declared <= BigInt(limits.txs),
-        (),
-        EbRefusal.DeclaredTxsSizeTooBig(Mismatch(declared.toLong, limits.txs))
-      )
     yield ()
 
   /** The state `nes` ticked to `slot` by Dijkstra's TICK: the base [[LeiosPrevalidation]] checks a
     * closure's transactions on before the block that announces it is selected. The voter ticks
     * nothing: it checks a closure on the announcing block's own state, the endorser block's slot
-    * being its announcer's (`validateEraEndorserBlock`, ouroboros-consensus d6856cd1
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:200-219`).
+    * being its announcer's (`validateEraEndorserBlock`, ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:251-265`).
     */
   def ticked(
       rules: Globals,
@@ -259,24 +264,23 @@ object LeiosClosureCheck:
       .map(DijkstraState.of)
 
   /** `protocolVersion = toVersionWord16 . pvMajor` of the state's parameters
-    * (`Shelley/Leios.hs:221-223` at ouroboros-consensus a65b396b).
+    * (`Shelley/Leios.hs:267-269` at ouroboros-consensus ee9649b0).
     */
   def protVerOf(state: DijkstraState): VersionWord16 =
     VersionWord16.toVersionWord16(state.protocolMajor)
 
-  /** `goValidate` (`LeiosVoting.hs:504-542` at 2416493b): each transaction of the closure, in its
-    * order, on the state the ones before it left, at the slot and in the context of `env`, by
-    * Dijkstra's LEDGER as rc-2026w49's re-builder applies it (`snocTxEbReBuilderDijkstra`,
-    * `ReBuilder.hs:298-315`, cardano-ledger cf400247; [[DijkstraState.rebuild]]) with its step's
-    * validation ([[Step.validation]]). The first that does not apply ends the check, LEDGER's
-    * failures and its position the verdict ([[EbRefusal.TxInvalid]]; `abandon`, `:555-557` at
-    * 2416493b); one the node gives no verdict on ([[Rejection.DijkstraUnjudged]]) ends it as well,
-    * and no vote is cast for the block. A valid closure counts the transactions reapplied and those
-    * applied (`EbClosureValid`).
+  /** `go` over `snocTxEbReBuilder` (ouroboros-consensus ee9649b0 `Shelley/Leios.hs:273-294`), never
+    * told to stop: each transaction of the closure, in its order, on the state the ones before it
+    * left, at the slot and in the context of `env`, by Dijkstra's LEDGER as the re-builder applies
+    * it (`snocTxEbReBuilderDijkstra`, `ReBuilder.hs:290-397`, cardano-ledger 8261c3ff;
+    * [[DijkstraState.rebuild]]) with its step's validation ([[Step.validation]]). The first that
+    * does not apply ends the check, LEDGER's failures and its position the verdict
+    * ([[EbRefusal.TxInvalid]]); one the node gives no verdict on ([[Rejection.DijkstraUnjudged]])
+    * ends it as well, and no vote is cast for the block. A valid closure counts the transactions
+    * reapplied and those applied (`ValidationSummary`).
     *
-    * With a [[Rebuild]], as rc-2026w49's `go` over `snocTxEbReBuilder` (ouroboros-consensus
-    * a65b396b `Shelley/Leios.hs:227-252`): after each transaction applies, its reference and the
-    * endorser block's limits ([[snoc]]), and after the last, a reference with no transaction
+    * With a [[Rebuild]], each transaction's reference and the endorser block's limits are checked
+    * with it ([[applied]]), and after the last, a reference with no transaction
     * (`finalizeEbReBuilder`, `EbReBuilderMissingTxsError`). A transaction refused there is not
     * recorded as validated, as one refused by the rules is not.
     */
@@ -295,56 +299,57 @@ object LeiosClosureCheck:
       }
     )
 
-  /** [[goValidate]] that asks `whetherContinue` before each transaction, as rc-2026w49's `go` does
-    * ([[walk]]): once it answers [[WhetherContinue.StopValidating]] the check ends with
-    * [[EbClosureVerdict.Stopped]] and the transactions validated in full so far, which the cache
-    * records as on any other end (`finish`, ouroboros-consensus a65b396b
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:254-258`).
+  /** [[goValidate]] that tells `onTxValidated` of each transaction once it validated and goes on
+    * only if told so, as `go` does ([[walk]]): once it answers [[WhetherContinue.StopValidating]]
+    * the check ends with [[EbClosureVerdict.Stopped]], after the last transaction too, and the
+    * transactions validated in full so far, that one among them, which the cache records as on any
+    * other end (`next`, ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:290-294`).
     */
   def goValidateWhile[F[_]: Sync](
       closure: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra], Step)],
       state: DijkstraState,
       env: DijkstraPoolEnv,
       rebuild: Option[Rebuild],
-      whetherContinue: F[WhetherContinue]
+      onTxValidated: OnTxValidated[F]
   ): F[Checked] =
-    walk(closure, At.start(state), whetherContinue)((at, entry, index) =>
-      // each transaction on the blocking pool, as the whole check is where nothing asks
-      Sync[F].blocking(applied(env, rebuild, at, entry, index))
+    walk(closure, At.start(state))((_, entry) => onTxValidated(entry._3.info(entry._1)))(
+      (at, entry, index) =>
+        // each transaction on the blocking pool, as the whole check is where nothing asks
+        Sync[F].blocking(applied(env, rebuild, at, entry, index))
     ).map {
-      case Walked.Through(at)    => finished(closure, rebuild, Right(at))
-      case Walked.Refused(stop)  => finished(closure, rebuild, Left(stop))
-      case Walked.Stopped(at, _) => Checked(EbClosureVerdict.Stopped, at.validated)
+      case Walked.Through(at)   => finished(closure, rebuild, Right(at))
+      case Walked.Refused(stop) => finished(closure, rebuild, Left(stop))
+      case Walked.Stopped(at)   => Checked(EbClosureVerdict.Stopped, at.validated)
     }
 
-  /** How a [[walk]] ended: past its last item at `at`, at an item `step` refused, or stopped before
-    * the `next` th item at `at`.
+  /** How a [[walk]] ended: past its last item at `at`, at an item `step` refused, or told to stop
+    * after the item that reached `at`.
     */
   enum Walked[+E, +A]:
     case Through(at: A)
     case Refused(refusal: E)
-    case Stopped(at: A, next: Int)
+    case Stopped(at: A)
 
-  /** `go` 's walk over a closure (ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/
-    * shelley/Ouroboros/Consensus/Shelley/Leios.hs:226-252`): before each item, and not after the
-    * last, `whetherContinue` is asked, and the walk stops where it answers
-    * [[WhetherContinue.StopValidating]]; otherwise the item is taken by `step` on what the ones
-    * before it reached, until the first refusal.
+  /** `go` 's walk over a closure (ouroboros-consensus ee9649b0 `ouroboros-consensus-cardano/src/
+    * shelley/Ouroboros/Consensus/Shelley/Leios.hs:273-294`): each item taken by `step` on what the
+    * ones before it reached, until the first refusal, of which `taken` is not told; after each item
+    * taken, the last too, `taken` is told of it with what it reached, and the walk stops where it
+    * answers [[WhetherContinue.StopValidating]].
     */
-  def walk[F[_]: Monad, X, E, A](items: Vector[X], start: A, whetherContinue: F[WhetherContinue])(
-      step: (A, X, Int) => F[Either[E, A]]
-  ): F[Walked[E, A]] =
+  def walk[F[_]: Monad, X, E, A](items: Vector[X], start: A)(
+      taken: (A, X) => F[WhetherContinue]
+  )(step: (A, X, Int) => F[Either[E, A]]): F[Walked[E, A]] =
     Monad[F].tailRecM((start, 0)) { (at, index) =>
       items.lift(index) match
         case None => Monad[F].pure(Right(Walked.Through(at)))
         case Some(item) =>
-          whetherContinue.flatMap {
-            case WhetherContinue.StopValidating =>
-              Monad[F].pure(Right(Walked.Stopped(at, index)))
-            case WhetherContinue.ContinueValidating =>
-              step(at, item, index).map {
-                case Left(refusal) => Right(Walked.Refused(refusal))
-                case Right(next)   => Left((next, index + 1))
+          step(at, item, index).flatMap {
+            case Left(refusal) => Monad[F].pure(Right(Walked.Refused(refusal)))
+            case Right(next) =>
+              taken(next, item).map {
+                case WhetherContinue.StopValidating     => Right(Walked.Stopped(next))
+                case WhetherContinue.ContinueValidating => Left((next, index + 1))
               }
           }
     }
@@ -370,7 +375,7 @@ object LeiosClosureCheck:
   private type Stop = (Rejection | EbRefusal, Vector[(Int, LeiosTxHash)])
 
   /** One transaction of [[goValidate]], the `index` th, on what the ones before it reached
-    * (`snocTxEbReBuilderDijkstra`, `ReBuilder.hs:309-330`, cardano-ledger 8261c3ff): a cached
+    * (`snocTxEbReBuilderDijkstra`, `ReBuilder.hs:308-330`, cardano-ledger 8261c3ff): a cached
     * transaction (`Step.Reapply`) has its reference checked before LEDGER reapplication, whereas an
     * uncached transaction (`Step.Apply`) runs LEDGER first and checks its reference after; both
     * check the cumulative block limits after LEDGER.
@@ -438,7 +443,7 @@ object LeiosClosureCheck:
         at => Checked(EbClosureVerdict.Valid(at.reapplied, at.validated.size), at.validated)
       )
 
-  /** `lookupEbReference` and `validateClaimedSizeAndHash` (`ReBuilder.hs:330-338, 381-387`,
+  /** `lookupEbReference` and `validateClaimedSizeAndHash` (`ReBuilder.hs:343-351, 381-387`,
     * cardano-ledger 8261c3ff): the reference at `index` names `tx` 's hash
     * ([[DijkstraEb.validateEbTxHash]]) and declares its original size
     * ([[DijkstraEb.validateEbTxSize]]).
@@ -470,8 +475,8 @@ object LeiosClosureCheck:
         )
     yield ()
 
-  /** `validateBlockLimits` (`ReBuilder.hs:373-380`, `Conway/BlockBody.hs:39-50`,
-    * `Dijkstra/Rules/EbLedgers.hs:284-315`, cardano-ledger 8261c3ff): wrapping `Word32` transaction
+  /** `validateBlockLimits` (`ReBuilder.hs:372-380`, `Conway/BlockBody.hs:39-50`,
+    * `Dijkstra/Rules/EbLedgers.hs:281-312`, cardano-ledger 8261c3ff): wrapping `Word32` transaction
     * bytes, cumulative execution units, and cumulative reference scripts' bytes.
     */
   private[node] def checkLimits(
@@ -503,7 +508,7 @@ object LeiosClosureCheck:
       )
     yield (totalSize, totalUnits, refScripts)
 
-  /** `snocTxEbReBuilderDijkstra` 's reference and block-limit checks (`ReBuilder.hs:317-328`,
+  /** `snocTxEbReBuilderDijkstra` 's reference and block-limit checks (`ReBuilder.hs:310-330`,
     * cardano-ledger 8261c3ff): [[checkReference]] followed by [[checkLimits]].
     */
   private[node] def snoc(
@@ -539,23 +544,25 @@ object LeiosClosureCheck:
           ShelleyUtxow.verifiedWitsAsked[Dijkstra, TxLevel.Sub](sub)(using t, BothLevels.Sub)
         )
 
-  /** `validateEraEndorserBlock` (ouroboros-consensus d6856cd1
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:200-214`) of the
+  /** `validateEraEndorserBlock` (ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:221-307`) of the
     * endorser block at `point` as the store holds it: the bytes of its references, `endorsement`,
     * and of the transactions they name, in order, each with the hash of the reference it is stored
     * under, `transactions`. It is checked on `state`, the announcing block's own, which no tick
-    * moves since the endorser block's slot is its announcer's (`:218-219`): the references, then
-    * each transaction, decoded (`decodeEndorserBlock`, `:117-129`), the first that does not decode
-    * an [[EbRefusal]] (`InvalidEndorserBlock`, `:202`); the re-builder's first checks
-    * ([[initChecks]], `mkInitEbReBuilderState`, `:207-208`); then the stored outputs every
-    * transaction's inputs name read from `utxoStore` (`readTables` of `endorserBlockKeys`, `:205`);
-    * then each transaction's step decided against one read of `cache` under the state's major
-    * version (`lookupTxCache`, `:210-212`), [[goValidate]] asking `whetherContinue` before each
-    * transaction ([[goValidateWhile]]), and the transactions it validated in full recorded in
-    * `cache` in one update, whatever the verdict, also when it stopped (`finish`, `:254-258`).
+    * moves since the endorser block's slot is its announcer's (`:264-265`): the references, then
+    * each transaction, decoded (`decodeEndorserBlock`, `:137-149`), the first that does not decode
+    * an [[EbRefusal]] (`InvalidEndorserBlock`, `:244`); the re-builder's first checks
+    * ([[initChecks]], `mkInitEbReBuilderState`, `:253-254`); then the stored outputs every
+    * transaction's inputs name read from `utxoStore` (`readTables` of `endorserBlockKeys`, `:251`,
+    * which reads them before those checks, to the same verdict); then each transaction's step
+    * decided against one read of `cache` under the state's major version (`lookupTxCache`,
+    * `:256-260`), [[goValidate]] telling `onTxValidated` of each transaction that validated and
+    * going on only if told so ([[goValidateWhile]]). The transactions it validated in full are for
+    * the caller to record in `cache` in one update, whatever the verdict, also when it stopped
+    * ([[Ended]]; `recordTxCache`, `Ouroboros/Consensus/Leios/Voting.hs:455-457, 489-497`).
     *
     * The body and closure are read before it, as the reference's voter reads them before it times
-    * the check (`Ouroboros/Consensus/Leios/Voting.hs:427-433`), so the check reads only the stored
+    * the check (`Ouroboros/Consensus/Leios/Voting.hs:437-443`), so the check reads only the stored
     * outputs and the cache, and no verdict of it is [[EbClosureVerdict.Unreadable]].
     *
     * While the outputs are read, `warm` is given the witness signature checks ([[witnessChecks]])
@@ -565,7 +572,7 @@ object LeiosClosureCheck:
     * same: the order of the application, the first refusal and the transactions validated do not
     * depend on `warm`, only how long the check takes.
     */
-  def validateEbClosure[F[_]: Async](
+  def checkEbClosure[F[_]: Async](
       endorsement: Bytes,
       transactions: Vector[(LeiosTxHash, Bytes)],
       utxoStore: Option[UtxoReadView[F]],
@@ -574,8 +581,8 @@ object LeiosClosureCheck:
       point: EbPoint,
       state: DijkstraState,
       env: DijkstraPoolEnv,
-      whetherContinue: F[WhetherContinue]
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+      onTxValidated: OnTxValidated[F]
+  )(using Raise[F, StorageError]): F[Ended[F, Rejection | EbRefusal]] =
     val limits = EbLimits.of(state.parameters)
     val decoded = for
       refs <- EbReferences.decode(endorsement).leftMap(EbRefusal.UndecodableReferences(_))
@@ -589,12 +596,11 @@ object LeiosClosureCheck:
         state.ls.lastEbAnnouncement,
         SlotNo.fromUnsigned(point.slot.toBigInt.longValue),
         refs,
-        state.parameters,
-        limits
+        state.parameters
       )
     yield (refs, closure)
     decoded.fold(
-      refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
+      refusal => Async[F].pure(Ended(EbClosureVerdict.Invalid(refusal), Async[F].unit)),
       (refs, closure) =>
         rebuilt(
           refs,
@@ -606,9 +612,33 @@ object LeiosClosureCheck:
           point,
           state,
           env,
-          whetherContinue
+          onTxValidated
         )
     )
+
+  /** [[checkEbClosure]], with what it validated recorded. */
+  def validateEbClosure[F[_]: Async](
+      endorsement: Bytes,
+      transactions: Vector[(LeiosTxHash, Bytes)],
+      utxoStore: Option[UtxoReadView[F]],
+      cache: LeiosTxCache[F],
+      warm: Vector[WitnessCheck] => F[Unit],
+      point: EbPoint,
+      state: DijkstraState,
+      env: DijkstraPoolEnv,
+      onTxValidated: OnTxValidated[F]
+  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+    checkEbClosure(
+      endorsement,
+      transactions,
+      utxoStore,
+      cache,
+      warm,
+      point,
+      state,
+      env,
+      onTxValidated
+    ).flatMap(ended => ended.record.as(ended.verdict))
 
   /** The closure re-built after [[initChecks]]: its transactions applied in order, each checked
     * against its reference and the limits ([[goValidate]] with a [[Rebuild]]).
@@ -623,20 +653,26 @@ object LeiosClosureCheck:
       point: EbPoint,
       state: DijkstraState,
       env: DijkstraPoolEnv,
-      whetherContinue: F[WhetherContinue]
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+      onTxValidated: OnTxValidated[F]
+  )(using Raise[F, StorageError]): F[Ended[F, Rejection | EbRefusal]] =
     val protVer = protVerOf(state)
     val rebuild = Rebuild(refs.txRefs.toVector, limits)
+    val applied = closure.map(_._2)
+    // the keys less those a transaction of this endorser block produces (`endorserBlockKeys`,
+    // `Shelley/Leios.hs:151-163`, ouroboros-consensus ee9649b0): an output of one that is on the
+    // chain already is not there for the transactions before it
+    val keys = MirrorDijkstra.blockInputs(applied)
+    val own = MirrorDijkstra.inputs(applied) -- keys
     for
       // only which signatures to verify ahead: the steps are decided on the read after the
-      // outputs, as the reference reads its cache (`LeiosVoting.hs:483-489`,
-      // ouroboros-consensus 2416493b). A transaction tagged in between is reapplied and its
+      // outputs, as the reference reads its cache (`Shelley/Leios.hs:251-258`,
+      // ouroboros-consensus ee9649b0). A transaction tagged in between is reapplied and its
       // warmed verdicts go unused; one untagged in between is applied in full and its
       // signatures verified in place
       early <- cache.lookup
       // the spent outputs and the witnesses' verdicts need nothing of each other: both at once
       (utxo, _) <- Async[F].both(
-        UtxoStore.complete(utxoStore, state.utxo, MirrorDijkstra.inputs(closure.map(_._2))),
+        UtxoStore.complete(utxoStore, state.utxo -- own, keys),
         warm(closure.collect {
           case (h, tx) if Step.of(early(h), protVer) == Step.Apply => witnessChecks(tx)
         }.flatten)
@@ -648,9 +684,11 @@ object LeiosClosureCheck:
         state.withUtxo(utxo),
         env,
         Some(rebuild),
-        whetherContinue
+        onTxValidated
       )
-      _ <- cache
+    yield Ended(
+      checked.verdict,
+      cache
         .insertLandedTxs(point, checked.validated, TxState.Validated(protVer))
         .whenA(checked.validated.nonEmpty)
-    yield checked.verdict
+    )

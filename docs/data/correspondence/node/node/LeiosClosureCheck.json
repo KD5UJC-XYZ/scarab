@@ -21,12 +21,30 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      272,
-      338
+      290,
+      397
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "snocTxEbReBuilderDijkstra"
+    }
+   ]
+  },
+  "class node.LeiosClosureCheck.Ended": {
+   "class": "Mirror",
+   "digest": "d6052886b7b8ecec",
+   "note": "The verdict with what records the validated transactions, where the reference's result carries their summary and the voter records it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      125,
+      146
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ValidationResult"
     }
    ]
   },
@@ -57,22 +75,40 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      204,
-      252
+      231,
+      270
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "mkInitEbReBuilderStateDijkstra"
     },
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      272,
-      338
+      290,
+      397
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "snocTxEbReBuilderDijkstra"
+    }
+   ]
+  },
+  "def node.LeiosClosureCheck.Step#info": {
+   "class": "Mirror",
+   "digest": "41a30be736cab15f",
+   "note": "A transaction reapplied is told as Reapplied, one validated in full as Applied, each with its hash.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      279,
+      287
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "Reapplied"
     }
    ]
   },
@@ -85,12 +121,30 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      299,
-      314
+      310,
+      329
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "ValidateAll"
+    }
+   ]
+  },
+  "def node.LeiosClosureCheck.checkEbClosure": {
+   "class": "Mirror",
+   "digest": "4b1f4d632f318e3a",
+   "note": "The references and transactions decoded, the re-builder's first checks, the stored outputs read, then each transaction in order; what it validated is given to the caller to record, as in the summary of the reference's result. Witness signatures are verified in parallel ahead of the application, to the same verdict.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      221,
+      307
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateEraEndorserBlock"
     }
    ]
   },
@@ -139,36 +193,36 @@
   },
   "def node.LeiosClosureCheck.goValidateWhile": {
    "class": "Mirror",
-   "digest": "b81bd21781d0e65a",
-   "note": "Apply or reapply transactions in order, observing stop requests and accumulating completed validations for the transaction cache.",
+   "digest": "347e0218e02d21c6",
+   "note": "Apply or reapply the transactions in order, asking whether to go on after each that validated, the last included; a stop keeps the transactions validated until then for the transaction cache.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
      "lines": [
-      185,
-      269
+      273,
+      294
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "validateEraEndorserBlock"
     }
    ]
   },
   "def node.LeiosClosureCheck.initChecks": {
    "class": "Mirror",
-   "digest": "747c875eb6035149",
-   "note": "Check the parent announcement, referenced body and its declared transaction sizes before processing the closure.",
+   "digest": "2c3a0308af632209",
+   "note": "Check the parent announcement and the referenced body before processing the closure; the declared transaction sizes are not checked, their limit being the running total's.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      204,
-      252
+      231,
+      270
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "mkInitEbReBuilderStateDijkstra"
     }
    ]
@@ -182,11 +236,11 @@
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
      "lines": [
-      216,
-      224
+      267,
+      269
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "protocolVersion"
     }
    ]
@@ -200,8 +254,8 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      275,
-      395
+      290,
+      397
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
@@ -211,65 +265,65 @@
   },
   "def node.LeiosClosureCheck.walk": {
    "class": "Mirror",
-   "digest": "4170e5b38788060f",
-   "note": "Check cancellation before the next transaction, preserve the first validation refusal, and complete an empty tail without polling.",
+   "digest": "63b1beda9cea72a8",
+   "note": "After each transaction that validated ask whether to go on, stop with it counted, keep the first refusal, and complete an empty closure without asking.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
      "lines": [
-      225,
-      248
+      273,
+      294
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "whetherContinue"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateEraEndorserBlock"
     }
    ]
   },
   "enum node.EbRefusal": {
    "class": "Mirror",
-   "digest": "d996d5e787bbf4a0",
+   "digest": "f313fbff0cecaff4",
    "note": "Classify EB announcement, referenced transaction hash and size, aggregate limits and finalization errors in addition to decoding failures.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
      "lines": [
-      113,
-      150
+      129,
+      175
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "EbReBuilderInitError"
     },
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
      "lines": [
-      199,
-      215
+      306,
+      320
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "InvalidEndorserBlock"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "EndorsedTxInvalid"
     }
    ]
   },
   "enum node.LeiosClosureCheck.Walked": {
    "class": "Mirror",
-   "digest": "63ff4eaa684d10b3",
-   "note": "Distinguish completed validation, explicit cancellation, and an invalid transaction with its position.",
+   "digest": "f842148ff12eae55",
+   "note": "Distinguish completed validation, a stop with what validated until then, and an invalid transaction with its position.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
      "lines": [
-      225,
-      248
+      273,
+      294
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "whetherContinue"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateEraEndorserBlock"
     }
    ]
   }

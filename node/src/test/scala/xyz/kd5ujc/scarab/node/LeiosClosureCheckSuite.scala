@@ -157,7 +157,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** `nes` with the last announcement the announcing block, the tip, made of the endorser block of
     * `closure`, unapplied, as BBODY records one (cardano-ledger 2db03976 `Bbody.hs:490-502`): the
     * state a voter's closure check starts from, whose announcement the rebuilder's first checks
-    * read (`mkInitEbReBuilderStateDijkstra`, cardano-ledger cf400247 `ReBuilder.hs:203-251`).
+    * read (`mkInitEbReBuilderStateDijkstra`, cardano-ledger 8261c3ff `ReBuilder.hs:231-270`).
     */
   private def announced(
       nes: NewEpochState[Dijkstra],
@@ -183,7 +183,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** A closure of the transactions `txs` as an endorser block holds them, each under its own hash,
     * the Blake2b-256 of its bytes, which the rebuilder checks each reference against
     * (`validateClaimedSizeAndHash`: `hashAnnotated tx` against the claimed hash,
-    * `ReBuilder.hs:370-389`, cardano-ledger cf400247; [[LeiosClosureCheck.snoc]]).
+    * `ReBuilder.hs:381-387`, cardano-ledger 8261c3ff; [[LeiosClosureCheck.snoc]]).
     */
   private def closureOf(txs: Bytes*): Vector[(LeiosTxHash, Bytes)] =
     txs.toVector.map(b => xyz.kd5ujc.scarab.storage.LeiosEb.hashTx(b) -> b)
@@ -338,7 +338,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               p,
               from,
               envOf(s),
-              IO.pure(WhetherContinue.ContinueValidating)
+              _ => IO.pure(WhetherContinue.ContinueValidating)
             )
           )
       val p = pointOf(stored)
@@ -353,7 +353,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             assertEquals(txh, garbled.head._1)
           case other => fail(s"not undecodable: $other")
         // a state that announced no endorser block: the rebuilder's first check refuses it
-        // (`EbReBuilderInitNoAnnouncement`, `ReBuilder.hs:214-217`, cardano-ledger cf400247)
+        // (`EbReBuilderInitNoAnnouncement`, `ReBuilder.hs:242-244`, cardano-ledger 8261c3ff)
         assertEquals(
           unannounced,
           EbClosureVerdict.Invalid(
@@ -433,7 +433,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           p,
           state.withUtxo(stripped),
           envOf(s),
-          IO.pure(WhetherContinue.ContinueValidating)
+          _ => IO.pure(WhetherContinue.ContinueValidating)
         )
         fresh <- LeiosTxCache.create[IO]
         without <- LeiosClosureCheck.validateEbClosure[IO](
@@ -445,7 +445,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           p,
           state.withUtxo(stripped),
           envOf(s),
-          IO.pure(WhetherContinue.ContinueValidating)
+          _ => IO.pure(WhetherContinue.ContinueValidating)
         )
       yield
         assertEquals(withStore, EbClosureVerdict.Valid(0, 1))
@@ -456,34 +456,83 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  // ---- the walk that asks whether to go on (ouroboros-consensus a65b396b
-  // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:226-258`) ------
+  test("an output on the chain of a transaction the endorser block holds is not there to spend") {
+    // the recorded transaction, on the chain already, behind one that spends its output
+    announcing.flatMap { s =>
+      val input = MirrorDijkstra.inputs(Vector(tx)).head
+      val produced = input.copy(id = tx.id)
+      val spending =
+        hex(inBlock(valid = true).hex.replace(input.id.hex, tx.id.hex))
+      val stored = closureOf(spending, inBlock(valid = true))
+      val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
+      val state = LeiosClosureCheck
+        .ticked(envOf(s).rules, announced(nesOf(s), stored), at)
+        .fold(e => fail(e.toString), identity)
+      val output = state.utxo.get(input).getOrElse(fail("the input is in the state"))
+      def verdict(held: Utxo, store: Option[MemoryUtxoStore[IO]]) =
+        LeiosTxCache
+          .create[IO]
+          .flatMap(cache =>
+            LeiosClosureCheck.validateEbClosure[IO](
+              EbReferencesOf(stored),
+              stored,
+              store,
+              cache,
+              (_: Vector[WitnessCheck]) => IO.unit,
+              pointOf(stored),
+              state.withUtxo(held),
+              envOf(s),
+              _ => IO.pure(WhetherContinue.ContinueValidating)
+            )
+          )
+      for
+        store <- MemoryUtxoStore[IO]
+        _ <- store.write(Map(produced -> Some(output)), 0L)
+        inStore <- verdict(state.utxo, Some(store))
+        inState <- verdict(state.utxo.updated(produced, output), None)
+      yield Vector(inStore, inState).foreach { v =>
+        val (index, failures) = refused(v)
+        assertEquals(index, 0)
+        assert(failures.exists(spendsMissing), s"$failures")
+      }
+    }
+  }
 
-  /** The walk over `items`, summing them and refusing a negative one with its index, asked whether
-    * to go on by a counter that stops it at the `stopAt` th ask: how it ended and the asks.
+  // ---- the walk that is told whether to go on (`go`, ouroboros-consensus ee9649b0
+  // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:273-294`) ------
+
+  /** The walk over `items`, summing them and refusing a negative one with its index, told to stop
+    * after the `stopAt` th item it took: how many it told of, and how it ended.
     */
   private def walked(items: Vector[Int], stopAt: Int): (Int, LeiosClosureCheck.Walked[Int, Int]) =
     type S[A] = cats.data.State[Int, A]
-    val ask: S[WhetherContinue] = cats.data.State(asked =>
+    val taken: S[WhetherContinue] = cats.data.State(before =>
       (
-        asked + 1,
-        if asked < stopAt then WhetherContinue.ContinueValidating
+        before + 1,
+        if before + 1 < stopAt then WhetherContinue.ContinueValidating
         else WhetherContinue.StopValidating
       )
     )
     LeiosClosureCheck
-      .walk[S, Int, Int, Int](items, 0, ask)((sum, x, i) =>
+      .walk[S, Int, Int, Int](items, 0)((_, _) => taken)((sum, x, i) =>
         cats.data.State.pure(Either.cond(x >= 0, sum + x, i))
       )
       .run(0)
       .value
 
-  test("the walk asks before each transaction, not after the last, and stops where it is told") {
+  test(
+    "the walk tells of each transaction it took, the last too, and stops after it where it is told"
+  ) {
     import LeiosClosureCheck.Walked
     assertEquals(walked(Vector(1, 2, 3), Int.MaxValue), (3, Walked.Through(6)))
-    assertEquals(walked(Vector(1, 2, 3), 2), (3, Walked.Stopped(3, 2)))
-    assertEquals(walked(Vector(1, 2, 3), 0), (1, Walked.Stopped(0, 0)))
-    assertEquals(walked(Vector(1, -1, 3), Int.MaxValue), (2, Walked.Refused(1)))
+    // the item told of is among those it stopped with
+    assertEquals(walked(Vector(1, 2, 3), 1), (1, Walked.Stopped(1)))
+    assertEquals(walked(Vector(1, 2, 3), 2), (2, Walked.Stopped(3)))
+    // stopped after the last it is stopped, not through
+    assertEquals(walked(Vector(1, 2, 3), 3), (3, Walked.Stopped(6)))
+    // a refused one is not told of, whatever the answer would be
+    assertEquals(walked(Vector(1, -1, 3), Int.MaxValue), (1, Walked.Refused(1)))
+    assertEquals(walked(Vector(-1), 1), (0, Walked.Refused(0)))
     assertEquals(walked(Vector.empty, 0), (0, Walked.Through(0)))
   }
 
@@ -844,7 +893,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             p,
             proposalState,
             proposalEnv,
-            IO.pure(WhetherContinue.ContinueValidating)
+            _ => IO.pure(WhetherContinue.ContinueValidating)
           )
         )
     (

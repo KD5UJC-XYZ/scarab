@@ -1,0 +1,77 @@
+{
+ "entries": {
+  "class ledger.TxsTotals": {
+   "class": "Mirror",
+   "digest": "2b14a0901331b202",
+   "note": "the four totals in Word64",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      102,
+      122
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TxsTotals"
+    }
+   ]
+  },
+  "def ledger.TxsTotals.of": {
+   "class": "Mirror",
+   "digest": "7415992f022973f2",
+   "note": "count, sizeTxF and getTotalExUnits summed, each natural modulo 2^64",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      203,
+      219
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "txsTotals"
+    }
+   ]
+  },
+  "given ledger.TxsTotals.given_Monoid_TxsTotals": {
+   "class": "Mirror",
+   "digest": "3143a0472787a1fa",
+   "note": "the wrapping sum of each field",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      102,
+      122
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TxsTotals"
+    }
+   ]
+  },
+  "object ledger.TxsTotals": {
+   "class": "Mirror",
+   "digest": "6b968eb37a091a61",
+   "note": "its companion: the monoid and the totals of transactions",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      102,
+      122
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "TxsTotals"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/TxsTotals.scala"
+}

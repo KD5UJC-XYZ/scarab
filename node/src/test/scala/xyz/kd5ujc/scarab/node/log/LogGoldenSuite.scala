@@ -437,14 +437,15 @@ class LogGoldenSuite extends CatsEffectSuite:
     * and the fields it writes after `kind`, in its order (the same file, 1501-1675, `forMachine` at
     * `DNormal`). The traces of block diffusion are `forMachine` of the same file (270-279, 515-527,
     * 766-800, 902-914) after the `peer` of the connection, and those of the ChainDB of `ChainDB.hs`
-    * (735-785). `Resources` is `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`)
-    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`); those of
-    * cardano-node's `Shutdown` tracer (cardano-node 11.1.3,
-    * `Cardano/Node/Tracing/Tracers/Shutdown.hs` 28-41 and 64-73). The mempool's lines are of the
-    * same `Consensus.hs` (1194-1226), the inbound transactions' of ouroboros-network c45735a5
-    * `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs` (19-33), and those of the ledger
-    * of cardano-node 11.1.3 `Tracers/ChainDB.hs` (1862-1867) and `Tracers/LedgerMetrics.hs`. The
-    * mux counters' are of ouroboros-network f4bf3dd0 `tracing/Network/Mux/Tracing.hs` (667-750).
+    * (735-785), `AppliedBlockTotals` at ee9649b0 (1587-1620). `Resources` is `forMachine` of
+    * `ResourceStats` (trace-resources 0.2.4 `Types.hs`) under the namespace cardano-node 11.1.3
+    * gives it (`Cardano/Node/Tracing/Tracers.hs`); those of cardano-node's `Shutdown` tracer
+    * (cardano-node 11.1.3, `Cardano/Node/Tracing/Tracers/Shutdown.hs` 28-41 and 64-73). The
+    * mempool's lines are of the same `Consensus.hs` (1194-1226), the inbound transactions' of
+    * ouroboros-network c45735a5 `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs`
+    * (19-33), and those of the ledger of cardano-node 11.1.3 `Tracers/ChainDB.hs` (1862-1867) and
+    * `Tracers/LedgerMetrics.hs`. The mux counters' are of ouroboros-network f4bf3dd0
+    * `tracing/Network/Mux/Tracing.hs` (667-750).
     */
   private val reference: Map[String, (String, Severity, List[String])] = Map(
     "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
@@ -487,6 +488,11 @@ class LogGoldenSuite extends CatsEffectSuite:
       "TraceAddBlockEvent.SwitchedToAFork",
       Severity.Notice,
       List("newtip", "newSuffixSelectView", "oldSuffixSelectView", "reason")
+    ),
+    "ChainDB.AddBlockEvent.AddBlockValidation.AppliedBlockTotals" -> (
+      "AppliedBlockTotals",
+      Severity.Info,
+      List("block", "txs", "txsBytes", "txsExUnitsMem", "txsExUnitsSteps")
     ),
     "ChainSync.Client.DownloadedHeader" ->
       ("DownloadedHeader", Severity.Info, List("peer", "block", "blockNo", "slot")),

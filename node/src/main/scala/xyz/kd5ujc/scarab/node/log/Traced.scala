@@ -23,7 +23,12 @@ import xyz.kd5ujc.scarab.node.forge.{
 }
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
 import xyz.kd5ujc.scarab.node.{LeiosKernelEvent, LeiosVoter}
-import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason, VoteInvalid}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AddVoteResult,
+  LeiosNotVotedReason,
+  ValidationInfo,
+  VoteInvalid
+}
 import xyz.kd5ujc.scarab.crypto.bls.Weight
 import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
 import xyz.kd5ujc.scarab.protocol.EbPoint
@@ -85,7 +90,7 @@ object Traced:
     FollowerEvent.EpochEntered | FollowerEvent.Reconnecting | FollowerEvent.EraEntered |
     FollowerEvent.EpochValidated | FollowerEvent.ByronEpochValidated | FollowerEvent.LedgerEpoch |
     FollowerEvent.NoVerdict | FollowerEvent.NoVerdictRetried | FollowerEvent.AddedToCurrentChain |
-    FollowerEvent.SwitchedToAFork
+    FollowerEvent.SwitchedToAFork | FollowerEvent.AppliedBlockTotals
 
   given Traced[FollowerLine] =
     case FollowerEvent.Connected(p) => EventKind.Connected.line("intersection" -> point(p))
@@ -101,6 +106,14 @@ object Traced:
     case FollowerEvent.AddedToCurrentChain(tip, view) => DiffusionLines.added(tip, view)
     case FollowerEvent.SwitchedToAFork(tip, view, ours, reason) =>
       DiffusionLines.switched(tip, view, ours, reason)
+    case FollowerEvent.AppliedBlockTotals(block, totals) =>
+      EventKind.AppliedBlockTotals.line(
+        "block" -> pointForDetails(block).asJson,
+        "txs" -> totals.txs.toBigInt.asJson,
+        "txsBytes" -> totals.bytes.toBigInt.asJson,
+        "txsExUnitsMem" -> totals.exUnitsMem.toBigInt.asJson,
+        "txsExUnitsSteps" -> totals.exUnitsSteps.toBigInt.asJson
+      )
     case FollowerEvent.EpochEntered(epoch, first) =>
       EventKind.Epoch.line("epoch" -> epoch.asJson, "first" -> block(first))
     case FollowerEvent.EraEntered(from, to, first, epoch) =>
@@ -837,8 +850,8 @@ object Traced:
         "rbHash" -> rbHash.hex.asJson
       )
 
-  /** The voting thread's lines (`TraceLeiosVoting`'s `LogFormatting`, ouroboros-consensus a65b396b
-    * `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:24-48`, and the lines Scarab keeps beside
+  /** The voting thread's lines (`TraceLeiosVoting`'s `LogFormatting`, ouroboros-consensus ee9649b0
+    * `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:22-59`, and the lines Scarab keeps beside
     * it): hashes in hex, durations in seconds, a vote by its block's hash and its seat and a weight
     * as a rational, as the node's LeiosNotify client's lines write them, and the reason a vote was
     * not cast as the reference renders it, `showT reason` ([[notVotedReason]]).
@@ -860,10 +873,13 @@ object Traced:
         "ebHash" -> point.hash.bytes.hex.asJson,
         "ebSlot" -> point.slot.toBigInt.asJson
       )
-    case LeiosKernelEvent.EbTxApplying(point) =>
-      EventKind.LeiosEbTxApplying.line(
+    case LeiosKernelEvent.EbTxValidated(point, info) =>
+      EventKind.LeiosEbTxValidated.line(
         "ebHash" -> point.hash.bytes.hex.asJson,
-        "ebSlot" -> point.slot.toBigInt.asJson
+        "ebSlot" -> point.slot.toBigInt.asJson,
+        info match
+          case ValidationInfo.Applied(tx)   => "applied" -> tx.bytes.hex.asJson
+          case ValidationInfo.Reapplied(tx) => "reapplied" -> tx.bytes.hex.asJson
       )
     case LeiosKernelEvent.EbValidated(point, reapplied, applied, duration) =>
       EventKind.LeiosEbValidated.line(

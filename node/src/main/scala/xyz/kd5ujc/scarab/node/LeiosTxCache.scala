@@ -27,8 +27,8 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * Its sites, as the reference's: a body under the fetch logic's lock, or the forge's before its
   * write, and the transactions of each write once it landed (`MiniProtocol/LeiosFetch/Client/
   * Replies.hs`); the transactions the voting thread validated in full (`recordTxCache`,
-  * `Leios/Voting.hs:457-466`); and it is evicted as the fetch state is pruned to the ledger's
-  * immutable tip (`pruneLeiosFetchToImmTip`, `MiniProtocol/LeiosFetch/Kernel.hs:643-670`).
+  * `Leios/Voting.hs:489-497` at ee9649b0); and it is evicted as the fetch state is pruned to the
+  * ledger's immutable tip (`pruneLeiosFetchToImmTip`, `MiniProtocol/LeiosFetch/Kernel.hs:643-670`).
   */
 final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index]):
   /** `evictOlderThan` `slot`; what it evicts is dropped. */

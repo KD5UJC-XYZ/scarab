@@ -717,20 +717,20 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       DijkstraValidated(stAnnTx, EraPParams.dijkstra.ppProtocolVersionL.get(r.pp), env.slot)
     )
 
-  /** Dijkstra's LEDGER on `tx`, a transaction of an endorser block's closure, as rc-2026w49's
+  /** Dijkstra's LEDGER on `tx`, a transaction of an endorser block's closure, as rc-2026w51's
     * re-builder resolves it (`snocTxEbReBuilderDijkstra`,
-    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:298-315`,
-    * cardano-ledger cf400247; [[DijkstraRebuilderRun.ledger]]): annotated against the state's UTxO
-    * set with an empty cache at the state's parameters (`unsafeMakeValidatedTx`,
-    * `Shelley/API/Mempool.hs:140-159`), then LEDGER, with no MEMPOOL check before it, in the
-    * re-builder's environment (`ledgerEnv`, `ReBuilder.hs:393-400`: the slot of the state's last
-    * tick, the caller's slot (the voter's is the announcing block's, which is the endorser
-    * block's), no epoch, the least index; [[DijkstraClosure.mkMempoolEnv]] of the slot), with
-    * `validation`: every check for a transaction supplied as it is ([[TxEnv.Validation.All]],
-    * `ValidateAll`, `:310-312`), the static ones skipped for one the transaction cache holds
-    * validated ([[TxEnv.Validation.NonStatic]], `ValidateSuchThat (notElem lblStatic)`, `:304-306`,
-    * whose protocol version is the state's own, as `supply` makes its token from this state,
-    * ouroboros-consensus a65b396b `Shelley/Leios.hs:264-268`). The transaction's validity flag is
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:310-326`,
+    * cardano-ledger 8261c3ff; [[DijkstraRebuilderRun.ledger]]): annotated against the state's UTxO
+    * set with an empty cache at the state's parameters (`mkStAnnTx`, `:318-325`; the cache the
+    * reference carries from one transaction to the next only saves work), then LEDGER, with no
+    * MEMPOOL check before it, in the re-builder's environment (`ledgerEnv`, `:389-396`: the slot of
+    * the state's last tick, the caller's slot (the voter's is the announcing block's, which is the
+    * endorser block's), no epoch, the least index; [[DijkstraClosure.mkMempoolEnv]] of the slot),
+    * with `validation`: every check for a transaction supplied as it is ([[TxEnv.Validation.All]],
+    * `ValidateAll`, `:326`), the static ones skipped for one the transaction cache holds validated
+    * ([[TxEnv.Validation.NonStatic]], `ValidateSuchThat (notElem lblStatic)`, `:316`, whose
+    * protocol version is the state's own, as `supply` makes its token from this state,
+    * ouroboros-consensus ee9649b0 `Shelley/Leios.hs:296-304`). The transaction's validity flag is
     * the block's. No verdict ([[Rejection.DijkstraUnjudged]]), LEDGER's failures, or the state
     * after.
     */
@@ -790,8 +790,8 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
         _.map((after, proposals) => withProposals(after, proposals))
       )
 
-  /** The major protocol version of the state's parameters (`pvMajor`, `Shelley/Leios.hs:221-223`,
-    * ouroboros-consensus a65b396b).
+  /** The major protocol version of the state's parameters (`pvMajor`, `Shelley/Leios.hs:267-269`,
+    * ouroboros-consensus ee9649b0).
     */
   def protocolMajor: Version =
     EraPParams.dijkstra.ppProtocolVersionL.get(readable.pp).pvMajor

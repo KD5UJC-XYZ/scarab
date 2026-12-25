@@ -46,6 +46,7 @@ class LogRouterSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     EventKind.ResourceStats,
     EventKind.AddedToCurrentChain,
     EventKind.SwitchedToAFork,
+    EventKind.AppliedBlockTotals,
     EventKind.DownloadedHeader,
     EventKind.SendFetchRequest,
     EventKind.CompletedBlockFetch,

@@ -38,9 +38,18 @@ import xyz.kd5ujc.scarab.ledger.{
   Praos2Error,
   ProviderDefect,
   TxEnv,
-  TxIn
+  TxIn,
+  TxsTotals
 }
-import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, PParams, Proposals, Tx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.{
+  BothLevels,
+  EraBlockBody,
+  EraTx,
+  PParams,
+  Proposals,
+  Tx,
+  TxLevel
+}
 import xyz.kd5ujc.scarab.ledger.era.Block as EraBlockOf
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
   DijkstraBlock,
@@ -154,6 +163,19 @@ private[node] object MirrorDijkstra:
       certified: Option[Certified],
       rejected: Option[LeiosCertRejection]
   )
+
+  /** The totals of the transactions a Dijkstra block brings to the ledger (`foldMap snd eb <>
+    * blockTxsTotals blk`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Storage/LedgerDB/Forker.hs:515`; `Shelley/Leios.hs:82-85, 184-188`):
+    * those of the endorser block it certifies, then its own.
+    */
+  def txsTotals(read: Read): TxsTotals =
+    read.certified
+      .flatMap(_.endorserBlock.toOption)
+      .foldMap(eb => TxsTotals.of[Dijkstra](eb.transactions)) |+|
+      read.block
+        .flatMap(_.toOption)
+        .foldMap(b => TxsTotals.of[Dijkstra](EraBlockBody.dijkstra.txSeqBlockBody(b.blockBody)))
 
   /** `ledgerAnnouncedLeiosPoint (ledgerState st) <* blockLeiosCert blk` (`Forker.hs:532`,
     * ouroboros-consensus e22007791; `Shelley/Leios.hs:65-71`): the point of the parent ledger

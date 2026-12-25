@@ -58,20 +58,20 @@
   },
   "def node.LeiosVoter.validate": {
    "class": "Gap",
-   "digest": "3528bc3f51d73779",
-   "note": "Read the body (else BodyUnavailable), then the closure (else TxsUnavailable), each asked by the endorser block's point as the reference asks, where Scarab's store still answers by the point's hash (#1690), then the announcing block's state (else NoLongerCurrent), then time only the check of the block on that state and map its verdict: stopped NoLongerCurrent, refused NotValid (EbInvalid), valid Valid with the counts and the duration. It differs in structure in that the EbValidating trace the reference's validate writes first is its caller's (LeiosVotingRun). The state is the selection's while its tip is the announcing block, where the reference's forker at that point (withForkerAt, :466-470) also finds it after a successor is selected. In that race Scarab ends NoLongerCurrent at once; the reference may still refuse the block (EbInvalid, from its decoding or the re-builder's first checks, both before its first whetherContinue) or complete the check before the round ends, and in neither case votes while the successor stays selected.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1677#issuecomment-7563251388",
+   "digest": "f5481a1cb2589fe2",
+   "note": "Read the body (else BodyUnavailable), then the closure (else TxsUnavailable), then take the announcing block's state (else NoLongerCurrent) and check the block on it, the two timed together; record what validated however it ended; map the verdict: stopped NoLongerCurrent, refused NotValid (EbInvalid), valid Valid with the counts and the duration. The steps and their order are attemptToVote's; the EbValidating trace before them is written by the caller (LeiosVotingRun). The state is the selection's while its tip is the announcing block, where the reference's forker at that point (withForkerOnCurrent, :499-511) also finds it after a successor is selected: Scarab then ends NoLongerCurrent at once, while the reference may still refuse the block or validate a transaction for its cache before the round ends, and in neither case votes while the successor stays selected.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1812#issuecomment-8052556137",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
      "lines": [
-      423,
-      447
+      432,
+      465
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "validate"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "validateEndorserBlock"
     }
    ]
   },

@@ -208,6 +208,80 @@
   "val node.metrics.Catalogue.validationErrors": null,
   "val node.metrics.Catalogue.volatileBlocks": null
  },
+ "entries": {
+  "val node.metrics.Catalogue.cumulativeTxBytes": {
+   "class": "Mirror",
+   "digest": "096a2b6c8e30973f",
+   "note": "the counter cumulativeTxBytes, with the reference's help text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      1623,
+      1634
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "metricsDocFor"
+    }
+   ]
+  },
+  "val node.metrics.Catalogue.cumulativeTxExUnitsMem": {
+   "class": "Mirror",
+   "digest": "009aa9b512dcd247",
+   "note": "the counter cumulativeTxExUnitsMem, with the reference's help text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      1623,
+      1634
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "metricsDocFor"
+    }
+   ]
+  },
+  "val node.metrics.Catalogue.cumulativeTxExUnitsSteps": {
+   "class": "Mirror",
+   "digest": "b66dcf1c7f475f9e",
+   "note": "the counter cumulativeTxExUnitsSteps, with the reference's help text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      1623,
+      1634
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "metricsDocFor"
+    }
+   ]
+  },
+  "val node.metrics.Catalogue.cumulativeTxs": {
+   "class": "Mirror",
+   "digest": "7d839a6efd1dc949",
+   "note": "the counter cumulativeTxs, with the reference's help text",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      1623,
+      1634
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "metricsDocFor"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

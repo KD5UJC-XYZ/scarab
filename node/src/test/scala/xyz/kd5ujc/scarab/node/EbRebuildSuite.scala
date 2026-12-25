@@ -17,14 +17,13 @@ import xyz.kd5ujc.scarab.node.mempool.DijkstraRead
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.LeiosTxHash
 
-/** The re-builder's checks of an endorser block that rc-2026w49's voter adds to its transactions'
-  * own (`validateEraEndorserBlock`, ouroboros-consensus a65b396b `ouroboros-consensus-cardano/src/
-  * shelley/Ouroboros/Consensus/Shelley/Leios.hs:178-272`; `mkInitEbReBuilderStateDijkstra`,
+/** The re-builder's checks of an endorser block that rc-2026w51's voter adds to its transactions'
+  * own (`validateEraEndorserBlock`, ouroboros-consensus ee9649b0 `ouroboros-consensus-cardano/src/
+  * shelley/Ouroboros/Consensus/Shelley/Leios.hs:221-307`; `mkInitEbReBuilderStateDijkstra`,
   * `snocTxEbReBuilderDijkstra`, `finalizeEbReBuilderDijkstra`, `eras/dijkstra/impl/src/Cardano/
-  * Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:203-403`, cardano-ledger cf400247): the references'
-  * size and their declared sizes' sum, saturated at a `Word32`; each transaction's hash and size
-  * against its reference; the transactions' bytes, units and reference scripts within the endorser
-  * block's limits.
+  * Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:231-397`, cardano-ledger 8261c3ff): the references'
+  * size against the announcement; each transaction's hash and size against its reference; the
+  * transactions' bytes, units and reference scripts within the endorser block's limits.
   */
 class EbRebuildSuite extends FunSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
@@ -52,23 +51,22 @@ class EbRebuildSuite extends FunSuite:
   private def announcing(refs: EbReferences): EbAnnouncement =
     EbAnnouncement(LedgerEbAnnouncement(refs.hash, refs.originalBytesSize), slot, header, false)
 
-  private def init(announced: Option[EbAnnouncement], refs: EbReferences, limits: EbLimits) =
-    LeiosClosureCheck.initChecks(announced, slot, refs, pp, limits)
+  private def init(announced: Option[EbAnnouncement], refs: EbReferences) =
+    LeiosClosureCheck.initChecks(announced, slot, refs, pp)
 
   test("the references are the state's announcement's, in the re-builder's order") {
     val refs = declaring(10, 20)
     val ebA = announcing(refs)
-    assertEquals(init(Some(ebA), refs, roomy), Right(()))
+    assertEquals(init(Some(ebA), refs), Right(()))
     assertEquals(
-      init(None, refs, roomy),
+      init(None, refs),
       Left(EbRefusal.Announcement(EbPredFailure.EbWasNotAnnouncedInEB(refs.hash)))
     )
     val other = declaring(10, 21)
     assertEquals(
       init(
         Some(ebA.copy(announcement = LedgerEbAnnouncement(other.hash, refs.originalBytesSize))),
-        refs,
-        roomy
+        refs
       ),
       Left(
         EbRefusal.Announcement(
@@ -79,8 +77,7 @@ class EbRebuildSuite extends FunSuite:
     assertEquals(
       init(
         Some(ebA.copy(announcement = LedgerEbAnnouncement(refs.hash, refs.originalBytesSize + 1))),
-        refs,
-        roomy
+        refs
       ),
       Left(
         EbRefusal.Announcement(
@@ -91,27 +88,25 @@ class EbRebuildSuite extends FunSuite:
       )
     )
     assertEquals(
-      init(Some(ebA.copy(isApplied = true)), refs, roomy),
+      init(Some(ebA.copy(isApplied = true)), refs),
       Left(EbRefusal.Announcement(EbPredFailure.EbAlreadyAppliedInEB(refs.hash)))
     )
     val later = SlotNo.fromUnsigned(8L)
     assertEquals(
-      init(Some(ebA.copy(slotNo = later)), refs, roomy),
+      init(Some(ebA.copy(slotNo = later)), refs),
       Left(
         EbRefusal.Announcement(EbPredFailure.EbAnnouncementSlotMismatchInEB(Mismatch(slot, later)))
       )
     )
   }
 
-  test("the declared sizes are summed saturated at a Word32 against maxEndorserBlockTxsSize") {
-    // two of 2^32 - 1: their sum saturates at 2^32 - 1 (`ReBuilder.hs:246-251`, cardano-ledger
-    // cf400247)
+  test(
+    "sizes declared past maxEndorserBlockTxsSize do not refuse the endorser block at the start"
+  ) {
+    // `EbReBuilderInitError` has no case for them (`ReBuilder.hs:129-136`, cardano-ledger
+    // 8261c3ff): each is checked against its transaction, whose own bytes the limit is on
     val refs = declaring(word32, word32)
-    assertEquals(
-      init(Some(announcing(refs)), refs, roomy.copy(txs = word32 - 1)),
-      Left(EbRefusal.DeclaredTxsSizeTooBig(Mismatch(word32, word32 - 1)))
-    )
-    assertEquals(init(Some(announcing(refs)), refs, roomy.copy(txs = word32)), Right(()))
+    assertEquals(init(Some(announcing(refs)), refs), Right(()))
   }
 
   /** The devnet wallet's transaction, the only one these checks need a value of. */

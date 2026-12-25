@@ -137,6 +137,24 @@
     }
    ]
   },
+  "enum consensus.leios.ValidationInfo": {
+   "class": "Mirror",
+   "digest": "f7005a2d9d0b7cef",
+   "note": "Applied and Reapplied, each with the transaction hash",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      149,
+      155
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "ValidationInfo"
+    }
+   ]
+  },
   "enum consensus.leios.ValidationOutcome": {
    "class": "Mirror",
    "digest": "fe1b44b0ef0875e6",
@@ -164,12 +182,30 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
      "lines": [
-      99,
-      101
+      157,
+      159
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "WhetherContinue"
+    }
+   ]
+  },
+  "type consensus.leios.OnTxValidated": {
+   "class": "Mirror",
+   "digest": "b5bc88fd0bb331bb",
+   "note": "the callback told of each validated transaction, answering whether to go on",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      145,
+      147
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "OnTxValidated"
     }
    ]
   }

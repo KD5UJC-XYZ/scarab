@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   SecretKey,
   VerificationKey
 }
-import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** A voting key of the node: a `LeiosSigningKey` of `--shelley-bls-key` with the verification key
@@ -27,9 +27,10 @@ object VotingKey:
   def of(secret: SecretKey): Either[BlsError, VotingKey] =
     VerificationKey.derive(secret).map(VotingKey(secret, _))
 
-/** `NotVotedReason` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:168-198`):
-  * why the node did not vote for an endorser block, case for case and in the reference's order. The
-  * ledger's verdict on a block not to vote for stays typed: `E`.
+/** `NotVotedReason` (ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Leios/Voting.hs:171-201`):
+  * why the node did not vote for an endorser block, case for case and in the reference's order; but
+  * [[VoteNotAdded]] is of one seat's vote, and the node's other seats may have voted for the block.
+  * The ledger's verdict on a block not to vote for stays typed: `E`.
   */
 enum LeiosNotVotedReason[+E]:
   /** The node has no ledger view of the election slot, or it has no Leios (`NoLeiosLedgerView`). */
@@ -105,19 +106,36 @@ enum EbClosureVerdict[+I, +U]:
   case Invalid(cause: I)
   case Unreadable(cause: U)
 
-  /** The check stopped before a transaction, as its caller asked ([[WhetherContinue]]): no verdict
-    * on the block (`ValidationStopped`, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Block/SupportsLeios.hs:117`).
+  /** The check stopped after a transaction validated, as its caller asked ([[WhetherContinue]]): no
+    * verdict on the block (`ValidationStopped`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Block/SupportsLeios.hs:174-175`).
     */
   case Stopped
 
-/** `WhetherContinue` (ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/Block/SupportsLeios.hs:100`): what the closure check asks of its caller
-  * before each transaction, whether to go on.
+/** `WhetherContinue` (ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:157-158`): what the closure check's caller answers
+  * once told of a transaction that validated, whether to go on.
   */
 enum WhetherContinue derives CanEqual:
   case StopValidating
   case ContinueValidating
+
+/** `ValidationInfo` (ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:149-154`): how a transaction of an endorser block
+  * validated.
+  */
+enum ValidationInfo derives CanEqual:
+  /** In full, as not validated before. */
+  case Applied(tx: LeiosTxHash)
+
+  /** Only reapplied, as validated before. */
+  case Reapplied(tx: LeiosTxHash)
+
+/** `OnTxValidated` (ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:145-147`): told of each transaction of an endorser
+  * block once it validated, it says whether to go on validating.
+  */
+type OnTxValidated[F[_]] = ValidationInfo => F[WhetherContinue]
 
 /** The Leios ledger view of an election slot as the immutable tip forecasts it, and when the slot
   * begins (`forecastElectionView`'s `(LeiosLedgerView, RelativeTime)`, ouroboros-consensus a65b396b

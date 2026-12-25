@@ -107,6 +107,56 @@ class EventMetricsSuite extends CatsEffectSuite:
     }
   }
 
+  test("the totals of the applied blocks add up, and are not served before the first of them") {
+    import xyz.kd5ujc.scarab.ledger.TxsTotals
+    import xyz.kd5ujc.scarab.ledger.state.Word64
+    def applied(n: Int) = FollowerEvent.AppliedBlockTotals(
+      ChainSync.Point.Block(ChainSync.UInt64.saturating(n), hash),
+      TxsTotals(
+        Word64.fromUnsigned(n.toLong),
+        Word64.fromUnsigned(n * 10L),
+        Word64.fromUnsigned(n * 100L),
+        Word64.fromUnsigned(n * 1000L)
+      )
+    )
+    val counters = List(
+      Catalogue.cumulativeTxs,
+      Catalogue.cumulativeTxBytes,
+      Catalogue.cumulativeTxExUnitsMem,
+      Catalogue.cumulativeTxExUnitsSteps
+    )
+    for
+      metrics <- Metrics.create[IO](Catalogue.registered)
+      em <- EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported)(using summon, metrics)
+      before <- metrics.snapshot
+      _ <- em.follower.emit(applied(3))
+      _ <- em.follower.emit(applied(4))
+      s <- metrics.snapshot
+    yield
+      assertEquals(counters.flatMap(counter(before, _, ())), Nil)
+      assertEquals(counters.flatMap(counter(s, _, ())), List(7.0, 70.0, 700.0, 7000.0))
+  }
+
+  test("the totals' sum is exact past the whole numbers a metric's value holds") {
+    import xyz.kd5ujc.scarab.ledger.TxsTotals
+    import xyz.kd5ujc.scarab.ledger.state.Word64
+    def steps(n: Long) = FollowerEvent.AppliedBlockTotals(
+      ChainSync.Point.Origin,
+      TxsTotals(Word64.zero, Word64.zero, Word64.zero, Word64.fromUnsigned(n))
+    )
+    for
+      metrics <- Metrics.create[IO](Catalogue.registered)
+      em <- EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported)(using summon, metrics)
+      // each odd addition alone would round away: 2^53, then 1,000,001 twice
+      _ <- em.follower.emit(steps(1L << 53))
+      _ <- em.follower.emit(steps(1_000_001L)).replicateA_(2)
+      s <- metrics.snapshot
+    yield assertEquals(
+      counter(s, Catalogue.cumulativeTxExUnitsSteps, ()),
+      Some(((1L << 53) + 2_000_002L).toDouble)
+    )
+  }
+
   test("a rollback counts as a fork and its depth is observed") {
     fixture.flatMap { (metrics, em) =>
       for

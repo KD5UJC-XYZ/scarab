@@ -2810,7 +2810,13 @@ object Main extends IOApp:
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
       follower <- Follower.create[IO, MirrorState](
-        MeteredRules[IO, MirrorState](rules.rules),
+        MeteredRules[IO, MirrorState](
+          AppliedBlockTotals.traced(
+            options.referenceBuild,
+            rules.rules,
+            instruments.followerEvents
+          )
+        ),
         instruments.followerEvents,
         genesis.geometry,
         NodeRules.observe(genesis.geometry),

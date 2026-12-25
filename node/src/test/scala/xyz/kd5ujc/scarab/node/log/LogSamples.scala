@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.crypto.bls.{BlstReport, CpuFeature, CpuSupport, LibraryBuild, Platform}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingReport, SelectView}
+import xyz.kd5ujc.scarab.ledger.state.Word64 as TotalsWord
 import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
 import xyz.kd5ujc.scarab.consensus.state.StateMirrorError
 import xyz.kd5ujc.scarab.ledger.{
@@ -721,6 +722,15 @@ object LogSamples:
     FollowerEvent.AddedToCurrentChain(point, praosView),
     FollowerEvent.AddedToCurrentChain(point, byronView),
     FollowerEvent.SwitchedToAFork(point, praosView, praosView.copy(blockNo = BigInt(16)), None),
+    FollowerEvent.AppliedBlockTotals(
+      point,
+      xyz.kd5ujc.scarab.ledger.TxsTotals(
+        TotalsWord.fromUnsigned(323L),
+        TotalsWord.fromUnsigned(98765L),
+        TotalsWord.fromUnsigned(1400000L),
+        TotalsWord.fromUnsigned(-1L)
+      )
+    ),
     FollowerEvent.EpochEntered(BigInt(4), block),
     FollowerEvent.Immutable(block),
     FollowerEvent.Reconnecting(
@@ -1000,6 +1010,7 @@ object LogSamples:
     import xyz.kd5ujc.scarab.consensus.leios.{
       AddVoteResult,
       LeiosNotVotedReason,
+      ValidationInfo,
       VoteInvalid,
       VoteTally
     }
@@ -1021,7 +1032,8 @@ object LogSamples:
       LeiosKernelEvent.VotingDisabled,
       LeiosKernelEvent.VoteScheduled(point, 3.seconds, 7.seconds),
       LeiosKernelEvent.EbValidating(point),
-      LeiosKernelEvent.EbTxApplying(point),
+      LeiosKernelEvent.EbTxValidated(point, ValidationInfo.Applied(LeiosTxHash.fromBytes(hash))),
+      LeiosKernelEvent.EbTxValidated(point, ValidationInfo.Reapplied(LeiosTxHash.fromBytes(hash))),
       LeiosKernelEvent.EbValidated(point, 300, 23, 1500.millis),
       LeiosKernelEvent.TxsPrevalidated(point, 323, 296, 290, 700.millis),
       LeiosKernelEvent.PrevalidationSkipped(point, LeiosPrevalidation.Skip.NoDijkstraTip),

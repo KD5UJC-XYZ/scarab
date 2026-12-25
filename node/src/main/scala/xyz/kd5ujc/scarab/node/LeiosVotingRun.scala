@@ -19,7 +19,9 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosNotVotedReason,
   LeiosVoteRounds,
   LeiosVotingDefect,
+  OnTxValidated,
   TipCommittee,
+  ValidationInfo,
   VoteRound,
   VoteTally,
   VoterElection,
@@ -55,10 +57,11 @@ enum LeiosKernelEvent[+E]:
     */
   case EbValidating(point: EbPoint)
 
-  /** The node is about to apply the next transaction of the endorser block it validates
-    * (`TraceLeiosEbTxApplying`, `Voting.hs:160-162, 450-454` at a65b396b).
+  /** A transaction of the endorser block the node validates validated, in full or reapplied
+    * (`TraceLeiosEbTxValidated`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Leios/Voting.hs:163-165, 485`).
     */
-  case EbTxApplying(point: EbPoint)
+  case EbTxValidated(point: EbPoint, info: ValidationInfo)
 
   /** The node applied the transactions of an endorser block, and may vote for it: the transactions
     * reapplied and those validated in full, and how long it took (`TraceLeiosEbValidated`,
@@ -105,8 +108,10 @@ enum LeiosKernelEvent[+E]:
     */
   case AdaptiveEb(sample: LeiosAdaptiveEndorsements.Sample)
 
-  /** No vote was cast for the endorser block, and why (`TraceLeiosNotVoted`, ouroboros-consensus
-    * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:165, 408-410, 514-517`).
+  /** The node did not vote for the endorser block, and why (`TraceLeiosNotVoted`,
+    * ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Leios/Voting.hs:168, 517-520`). With
+    * [[LeiosNotVotedReason.VoteNotAdded]] it is one seat's vote that was refused, after its
+    * [[Voted]]: another seat's vote for the same block may have been added.
     */
   case NotVoted(point: EbPoint, reason: LeiosNotVotedReason[E])
 
@@ -116,10 +121,11 @@ enum LeiosKernelEvent[+E]:
   * (`forecastElectionView`, `:531-546`), none where it has no Leios view of it; the endorser block
   * the tip of the selection announces, with the tip's hash (`tipAnnouncement`, `:580-594`), and
   * each change of that tip; the announcements the node accepted (`AnnounceState`); the closure
-  * check of an endorser block on the ledger state of the block that announced it, asking whether to
-  * go on before each transaction, none where the selection is no longer at that block
-  * (`withForkerAt`, `:423-447`), a valid one with how long the check took from after the block was
-  * read (`:433-447`); and the vote state's `addVote` (`:490-503`).
+  * check of an endorser block on the ledger state of the block that announced it, telling
+  * `onTxValidated` of each transaction that validated and going on only if told so, none where the
+  * selection is no longer at that block (`attemptToVote`, `withForkerOnCurrent`,
+  * ouroboros-consensus ee9649b0 `Voting.hs:437-463, 499-511`), a valid one with how long the check
+  * took from after the block was read; and the vote state's `addVote` (`:490-503`).
   */
 trait LeiosVoterEnv[F[_], E]:
   def now: F[BigInt]
@@ -130,7 +136,7 @@ trait LeiosVoterEnv[F[_], E]:
   def validate(
       point: EbPoint,
       announcing: RbHash,
-      whetherContinue: F[WhetherContinue]
+      onTxValidated: OnTxValidated[F]
   ): F[ValidationOutcome[E]]
   def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult]
 
@@ -339,7 +345,8 @@ object LeiosVotingRun:
     * unless the round is current no longer before. Each wait that the round's end races is looked
     * at again once it is over, as the reference's alternatives prefer the round's end. The votes
     * are cast as ouroboros-consensus e77b540d casts them (`attemptToVote`, `castVote`,
-    * `Voting.hs:389-406, 471-482`); how the block is validated is still a65b396b's (#1812).
+    * `Voting.hs:389-406, 471-482`), and the block validated as ee9649b0 validates it
+    * (`attemptToVote`, `onTxValidated`, `Voting.hs:432-463, 483-487`).
     */
   private def voter[F[_], E](
       env: LeiosVoterEnv[F, E],
@@ -367,12 +374,13 @@ object LeiosVotingRun:
         .head
         .compile
         .last
-    // `whetherContinue` (`:450-454`)
-    def whetherContinue(c: CurrentRound): F[WhetherContinue] =
-      isCurrent(c).ifM(
-        trace(LeiosKernelEvent.EbTxApplying(c.point)).as(WhetherContinue.ContinueValidating),
-        F.pure(WhetherContinue.StopValidating)
-      )
+    // `onTxValidated` (ouroboros-consensus ee9649b0 `Voting.hs:483-487`): the transaction traced,
+    // whether or not the round is still current
+    def onTxValidated(c: CurrentRound): OnTxValidated[F] = info =>
+      trace(LeiosKernelEvent.EbTxValidated(c.point, info)) *>
+        isCurrent(c).map(
+          if _ then WhetherContinue.ContinueValidating else WhetherContinue.StopValidating
+        )
     // once the window opened (ouroboros-consensus e77b540d `Voting.hs:471-482`): a last look for an
     // equivocation; then the votes of every seat decided on while the round is still current, which
     // concludes it, so the keeper raises the floor past its slot whatever the vote state answers;
@@ -412,10 +420,11 @@ object LeiosVotingRun:
             F.unit
           )
       }
-    // `validate` (`:423-447`), timed by itself, then the window (`:396-406`)
+    // the endorser block validated, timed by itself, then the window (ouroboros-consensus ee9649b0
+    // `Voting.hs:432-469`)
     def validated(c: CurrentRound): F[Unit] =
       trace(LeiosKernelEvent.EbValidating(c.point)) *>
-        env.validate(c.point, c.announcing, whetherContinue(c)).flatMap {
+        env.validate(c.point, c.announcing, onTxValidated(c)).flatMap {
           case ValidationOutcome.NoLongerCurrent  => F.unit
           case ValidationOutcome.NotValid(reason) => notVoted(c, reason)
           case ValidationOutcome.Valid(reapplied, applied, took) =>

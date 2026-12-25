@@ -95,6 +95,24 @@
      "symbol": "doResolveEb"
     }
    ]
+  },
+  "def node.MirrorDijkstra.txsTotals": {
+   "class": "Mirror",
+   "digest": "5442debea17a4851",
+   "note": "those of the certified endorser block, then the block's own",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      507,
+      516
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withValues"
+    }
+   ]
   }
  },
  "glue": [

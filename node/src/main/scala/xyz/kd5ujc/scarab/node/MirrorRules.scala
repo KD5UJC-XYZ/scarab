@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import cats.Monad
+import cats.{Eval, Monad, Monoid}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -39,6 +39,7 @@ import xyz.kd5ujc.scarab.ledger.{
   PlutusStats,
   PosixClock,
   Prepared,
+  TxsTotals,
   ValidationError
 }
 import xyz.kd5ujc.scarab.ledger.era.{
@@ -46,6 +47,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoBlockError,
   Block as EraBlockOf,
   ContextsAhead,
+  EraBlockBody,
   EraBlockHeader,
   EraTxError,
   PParams,
@@ -183,7 +185,17 @@ final class MirrorRules[F[_]: Monad](
       Raise[F, ValidationError],
       Raise[F, xyz.kd5ujc.scarab.ledger.StorageError],
       Raise[F, xyz.kd5ujc.scarab.ledger.ChainError]
-  ): F[MirrorState] =
+  ): F[MirrorState] = totalled(state, header, raw).map(_._1)
+
+  /** [[apply]], with the totals of the transactions the block brought to the ledger, its own and
+    * those of the endorser block it certifies, summed only if they are asked for (`applyBlock`,
+    * ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Storage/LedgerDB/Forker.hs:477-516`).
+    */
+  private[node] def totalled(state: MirrorState, header: Header, raw: Bytes)(using
+      Raise[F, ValidationError],
+      Raise[F, xyz.kd5ujc.scarab.ledger.StorageError],
+      Raise[F, xyz.kd5ujc.scarab.ledger.ChainError]
+  ): F[(MirrorState, Eval[TxsTotals])] =
     def run(
         s: MirrorState,
         prepared: Option[Prepared],
@@ -277,20 +289,33 @@ final class MirrorRules[F[_]: Monad](
     header match
       case h: Header.Shelley if MirrorRules.runsDijkstra(globals, h) =>
         dijkstraRead(state, h, raw).flatMap { (read, inputs) =>
-          utxoStore.fold(run(state, None, read))(backed(_, inputs, None, read))
+          utxoStore
+            .fold(run(state, None, read))(backed(_, inputs, None, read))
+            .tupleRight(Eval.later(MirrorDijkstra.txsTotals(read)))
         }
       case h: Header.Shelley =>
-        utxoStore.fold(run(state, None, MirrorDijkstra.Read.none)) { store =>
-          val prepared =
-            NodeRules.prepare(h, raw, config.verdicts, state.ext.layout.stateLayout)
-          backed(
-            store,
-            prepared.fold(Set.empty[xyz.kd5ujc.scarab.ledger.TxIn])(_.inputs),
-            prepared,
-            MirrorDijkstra.Read.none
+        val layout = state.ext.layout.stateLayout
+        val prepared =
+          utxoStore.flatMap(_ => NodeRules.prepare(h, raw, config.verdicts, layout))
+        utxoStore
+          .fold(run(state, None, MirrorDijkstra.Read.none))(store =>
+            backed(
+              store,
+              prepared.fold(Set.empty[xyz.kd5ujc.scarab.ledger.TxIn])(_.inputs),
+              prepared,
+              MirrorDijkstra.Read.none
+            )
           )
-        }
-      case _ => run(state, None, MirrorDijkstra.Read.none)
+          .tupleRight(
+            Eval.later(
+              prepared
+                .orElse(NodeRules.decodeShelley(raw, layout))
+                .foldMap(MirrorRules.txsTotals)
+            )
+          )
+      case _ =>
+        run(state, None, MirrorDijkstra.Read.none)
+          .tupleRight(Eval.now(Monoid[TxsTotals].empty))
 
   /** Before the node stops for a certified endorser block that the store does not hold whole, the
     * store's mark that the chain was checked against it is removed, on disk
@@ -458,6 +483,18 @@ final class MirrorRules[F[_]: Monad](
     }
 
 object MirrorRules:
+
+  /** `blockTxsTotals` of a block before Dijkstra (ouroboros-consensus ee9649b0
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:80-85`): none
+    * before Conway, whose throughput the reference does not gather, and a Conway block's own
+    * transactions.
+    */
+  private[node] def txsTotals(block: Prepared): TxsTotals = block match
+    case Prepared.Shelley(_) | Prepared.Allegra(_) | Prepared.Mary(_) | Prepared.Alonzo(_) |
+        Prepared.Babbage(_) =>
+      Monoid[TxsTotals].empty
+    case Prepared.Conway(read) =>
+      read.block.foldMap(b => TxsTotals.of[Conway](EraBlockBody.conway.txSeqBlockBody(b.blockBody)))
 
   /** What the node made ahead of the rules for its blocks' scripts (#1499, [[ScriptsAhead]]): the
     * contexts of Alonzo's, Babbage's and Conway's transactions, which the rules take only where one
