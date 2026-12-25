@@ -5,9 +5,9 @@ import cats.effect.Async
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.fetch.TxOffsets
+import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchConfig, TxOffsets}
 import xyz.kd5ujc.scarab.network.{LeiosFetchRequestHandler, NetworkError}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchRefusal, TxBitmaps}
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
@@ -17,8 +17,17 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
   * A body is answered with the bytes the store holds, as they arrived, never decoded. Transactions
   * are answered ascending by offset; the store must hold every offset asked for, or the request
   * named what this node never offered, and the refusal names the ones it lacks.
+  *
+  * Transactions are read [[LeiosFetchStoreHandler.ReadWindow]] offsets at a time, and a request
+  * whose transactions pass [[FetchConfig.MaxLeiosTxsRequestBytesSize]], the most the reference's
+  * client asks for in one request, is refused once the reads pass it: a request holds at most that
+  * many bytes and one window in memory. The reference's server reads and answers any request whole
+  * (approved deviation, decisions register, 2026-12-25, #1968).
   */
 object LeiosFetchStoreHandler:
+  /** The offsets read at once: one bitmap window's. */
+  val ReadWindow: Int = 64
+
   def apply[F[_]](store: LeiosStore[F])(using F: Async[F]): LeiosFetchRequestHandler[F] =
     new LeiosFetchRequestHandler[F]:
       def block(point: EbPoint)(using Raise[F, NetworkError]): F[Bytes] =
@@ -35,11 +44,23 @@ object LeiosFetchStoreHandler:
             bitmaps.windows.map((w, m) => (w.toInt, m.toBigInt.longValue))
           )
         )
-        stored(store.batchRetrieveTxs(point, offsets)).flatMap { held =>
-          val missing = offsets.diff(held.keySet)
-          if missing.isEmpty then F.pure(held.values.toVector)
-          else refused(LeiosFetchRefusal.UnknownTxsRequested(point, missing.toVector))
-        }
+        val bound = FetchConfig.MaxLeiosTxsRequestBytesSize.toLong
+        offsets
+          .grouped(ReadWindow)
+          .toVector
+          .foldM(Held.empty) { (held, window) =>
+            stored(store.batchRetrieveTxs(point, window)).flatMap { read =>
+              val following = held.add(read)
+              if following.bytes > bound then
+                refused[F, Held](LeiosFetchRefusal.TxsRequestTooLarge(point, bound))
+              else F.pure(following)
+            }
+          }
+          .flatMap { held =>
+            val missing = offsets.diff(held.txs.keySet)
+            if missing.isEmpty then F.pure(held.txs.values.toVector)
+            else refused(LeiosFetchRefusal.UnknownTxsRequested(point, missing.toVector))
+          }
 
       private def stored[A](
           read: Raise[F, LeiosStoreError] ?=> F[A]
@@ -47,6 +68,14 @@ object LeiosFetchStoreHandler:
         Handle
           .allow[LeiosStoreError](read)
           .rescue(e => refused[F, A](LeiosFetchRefusal.Store(e)))
+
+  /** The transactions read so far and their bytes. */
+  private final case class Held(txs: SortedMap[Int, Bytes], bytes: Long):
+    def add(read: SortedMap[Int, Bytes]): Held =
+      Held(txs ++ read, bytes + read.values.foldLeft(0L)(_ + _.size))
+
+  private object Held:
+    val empty: Held = Held(SortedMap.empty, 0L)
 
   private def refused[F[_], A](refusal: LeiosFetchRefusal)(using Raise[F, NetworkError]): F[A] =
     NetworkError.LeiosFetchRefused(refusal).raise[F, A]

@@ -118,12 +118,14 @@ object FailurePolicy:
       FailureClass.Transient
 
   /** A request for a body or transactions this node does not hold is the peer's, and the peer is
-    * tried again after the error delay, as `ShutdownPeer` has it. A store that failed is the node's
-    * own: the connection ends as the reference's does, and nothing is counted against the peer,
-    * which asked for nothing wrong (owner decision 2026-10-28, issue 567, `docs/decisions.md`).
+    * tried again after the error delay, as `ShutdownPeer` has it; so is one for more transactions
+    * than a request may name (#1968). A store that failed is the node's own: the connection ends as
+    * the reference's does, and nothing is counted against the peer, which asked for nothing wrong
+    * (owner decision 2026-10-28, issue 567, `docs/decisions.md`).
     */
   private def leiosFetchRefused(refusal: LeiosFetchRefusal): FailureClass = refusal match
-    case _: LeiosFetchRefusal.UnknownBlockRequested | _: LeiosFetchRefusal.UnknownTxsRequested =>
+    case _: LeiosFetchRefusal.UnknownBlockRequested | _: LeiosFetchRefusal.UnknownTxsRequested |
+        _: LeiosFetchRefusal.TxsRequestTooLarge =>
       FailureClass.Transient
     case _: LeiosFetchRefusal.Store => FailureClass.NotThePeers
 
