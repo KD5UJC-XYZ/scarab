@@ -3,7 +3,7 @@
 
 Part of the [compatibility matrix](../compatibility.md#evidence-kinds).
 
-- **Unit/property**: munit, ScalaCheck and cats-laws suites under `*/src/test`.
+- **Unit/property**: munit, ScalaCheck and cats-laws suites under every module's `src/test`.
 - **Golden/oracle**: fixtures under `fixtures/` (see their READMEs).
 - **Devnet**: `scripts/devnet.py` scenarios against a Haskell cluster, see [running.md](../running.md).
 - **Preview sync**: following the public Preview testnet from genesis (every block checked against

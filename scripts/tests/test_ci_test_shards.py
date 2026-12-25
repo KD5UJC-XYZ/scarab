@@ -9,6 +9,7 @@ from xml.sax.saxutils import quoteattr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_test_shards as shards
+import scala_modules
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -430,7 +431,7 @@ class CommittedWeightsTests(unittest.TestCase):
         self.assertEqual(sorted(self.weights.modules), sorted(modules))
 
     def test_every_named_suite_is_a_test_class_of_its_module(self):
-        directories = {name: re.search(rf'lazy val {name} = scarab\("{name}"(?:, "([\w-]+)")?\)', self.build)
+        directories = {name: re.search(rf'lazy val {name} = scarab\("{name}"(?:, "([\w/-]+)")?\)', self.build)
                        for name in self.weights.split}
         for module, named in self.weights.split.items():
             directory = (directories[module].group(1) if directories[module] else None) or module
@@ -481,10 +482,11 @@ class CommittedSkipsTests(unittest.TestCase):
     """The committed allowlist: every entry names a test of its module's sources, and the variables it waits on."""
     allowed = shards.load_skips(ROOT)
     build = (ROOT / "build.sbt").read_text()
-    tests = {path: path.read_text(encoding="utf-8") for path in ROOT.glob("*/src/test/scala/**/*.scala")}
+    tests = {path: path.read_text(encoding="utf-8") 
+             for path in scala_modules.glob(ROOT, "src/test/scala/**/*.scala")}
 
     def sources(self, module):
-        declared = re.search(rf'lazy val {module} = scarab\("{module}"(?:, "([\w-]+)")?\)', self.build)
+        declared = re.search(rf'lazy val {module} = scarab\("{module}"(?:, "([\w/-]+)")?\)', self.build)
         self.assertIsNotNone(declared, f"build.sbt declares module {module}")
         directory = declared.group(1) or module
         return list((ROOT / directory / "src" / "test" / "scala").rglob("*.scala"))

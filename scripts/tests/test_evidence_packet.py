@@ -211,6 +211,18 @@ class PacketTest(unittest.TestCase):
             corpora=json.loads(committed)["corpora"], files=len(json.loads(committed)["files"])))
         self.assertNotIn(committed, contents.values())
 
+    def test_a_file_belongs_to_the_deepest_module_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "build.sbt").write_text('lazy val tools = scarab("tools")\n\n'
+                                            'lazy val nested = scarab("nested", "tools/nested")\n')
+            records = [dict(path=path, sha256="0" * 64, size=0, mode="100644") for path in
+                       ("tools/src/main/scala/A.scala", "tools/nested/src/main/scala/B.scala",
+                        "tools/nested/src/test/scala/BSuite.scala")]
+            modules = packet.source_map(root, records, [])["modules"]
+        self.assertEqual([(m["id"], m["files"], m["mainFiles"], m["testFiles"]) for m in modules],
+                         [("nested", 2, 1, 1), ("tools", 1, 1, 0)])
+
     def test_recorded_evidence_includes_committed_registers_and_pages(self):
         evidence = {
             "docs/data/compatibility.json": '{"schemaVersion": 1}\n',

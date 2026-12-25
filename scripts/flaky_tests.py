@@ -101,8 +101,10 @@ def flaky_runs(runs: Sequence[dict]) -> list[dict]:
 
 
 def suite_modules(test_files: Sequence[str]) -> dict[str, str]:
-    """Suite name -> module, from the tracked test sources (`<module>/src/test/.../<Suite>.scala`)."""
-    return {Path(f).stem: f.split("/src/test/")[0] for f in test_files if "/src/test/" in f and f.endswith("Suite.scala")}
+    """Suite name -> the last part of its module's directory, which names its `area:` label, from the tracked test
+    sources (`<module>/src/test/.../<Suite>.scala`)."""
+    return {Path(f).stem: Path(f.split("/src/test/")[0]).name for f in test_files
+            if "/src/test/" in f and f.endswith("Suite.scala")}
 
 
 def fixed_since(flake: Flake, run_at: str, closed_issues: Sequence[dict]) -> bool:

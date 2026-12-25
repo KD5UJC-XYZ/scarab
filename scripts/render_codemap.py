@@ -42,7 +42,7 @@ GENERATED = (
 )
 PROJECT = re.compile(r'^lazy val (\w+) = scarab\("(\w+)"(?:,\s*"([\w/-]+)")?\)', re.M)
 # A module that is not made by `scarab(...)`, such as the build tooling of `warts`: `project.in(file("<dir>"))`.
-PLAIN_PROJECT = re.compile(r'^lazy val (\w+) = project\s*\.in\(file\("([\w-]+)"\)\)', re.M)
+PLAIN_PROJECT = re.compile(r'^lazy val (\w+) = project\s*\.in\(file\("([\w/-]+)"\)\)', re.M)
 DEFINITION = r"\b(?:class|trait|object|enum|type|def|val|given)\s+{name}\b"
 
 

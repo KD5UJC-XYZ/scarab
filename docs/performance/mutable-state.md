@@ -30,8 +30,8 @@ that count (#1418).
 The inventory, so that this page can be re-derived rather than trusted:
 
 ```
-grep -rn --include=*.scala 'warts.Var' */src/main          # the suppressions that keep a var
-grep -rn --include=*.scala -E '(^|\s)var\s+\w+' */src/main # the declarations themselves
+grep -rn --include=*.scala 'warts.Var' */src/main tools/*/src/main          # the suppressions that keep a var
+grep -rn --include=*.scala -E '(^|\s)var\s+\w+' */src/main tools/*/src/main # the declarations themselves
 ```
 
 A row's count is the declarations in that cluster. A cluster may keep several suppressions — one per

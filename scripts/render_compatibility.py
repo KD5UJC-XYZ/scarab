@@ -10,7 +10,7 @@ is generated, and `--check` fails when the committed file differs from the rende
 
 Validation (always run, also by `--check`): the status enum holds, ids are unique and file-name safe, an `implemented`
 component names at least one evidence pointer (a `partial` or `not implemented` one may name none; its limitations say
-why), every suite name is a `class`/`object`/`trait` of some Scala file under `*/src/test`, every referenced path and
+why), every suite name is a `class`/`object`/`trait` of some Scala file under a module's `src/test`, every referenced path and
 documentation anchor exists, every page exists and is referenced exactly once, and no rendered table cell exceeds the per-cell budget of
 `check_docs` (an oversized cell is an error, never truncated silently: evidence lists are cut at their own, smaller
 budget with an explicit count of the remainder).
@@ -102,7 +102,7 @@ def read_json(path: Path) -> object:
 
 
 def suite_names(root: Path) -> frozenset[str]:
-    """Names of every class, object and trait of the Scala sources under `*/src/test`."""
+    """Names of every class, object and trait of the Scala sources under every module's `src/test`."""
     names: set[str] = set()
     for source in scala_modules.glob(root, "src/test/**/*.scala"):
         names.update(re.findall(r"\b(?:class|object|trait)\s+(\w+)", source.read_text(encoding="utf-8", errors="replace")))
