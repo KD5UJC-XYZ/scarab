@@ -3,5 +3,14 @@
   "class ledger.PoolDistribution": null,
   "val ledger.PoolDistribution#total": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.PoolDistribution",
+    "val ledger.PoolDistribution.empty"
+   ],
+   "reason": "the leader check's own reading of `PoolDistr`, whose mirror is `ledger.state.PoolDistr`: the companion and its value without a pool"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolDistribution.scala"
 }
