@@ -1386,10 +1386,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     the node's record: RATIFY and ENACT read it at the reference's `Committee` (`Committee.fromStored`). That read,
     and the reading of a withdrawal's account, is a `VocabError` where it cannot be made. No state the node's codec
     reads holds such a committee: the codec bounds its credentials, epochs and threshold as the reference's types do.
-    An imported state can hold such an account. The node's stored codec of an account takes the header's low nibble,
-    0 to 15, as its network, where the reference's decoder takes 0 and 1 only (`Address.hs:930-946`, 9df9f98c). So
-    ENACT of a withdrawal to network 2 is `VocabError.OutOfRange` of the network (`EraRatifyStoredSuite`); the
-    codec is frozen (FMT-1), and its bound is a separate decision.
+    Nor does it hold such an account: the node's stored codec of an account refuses a network above 1, as the
+    reference's decoder does (`Address.hs:930-955`, f649f975; #1967). ENACT given a withdrawal to network 2 is still
+    `VocabError.OutOfRange` of the network (`EraRatifyStoredSuite`).
   - Evidence (`EraRatifySuite`, `EraRatifyConformanceSuite`, `EraRatifyStoredSuite`, `DijkstraRulesOracleSuite`):
     - The upstream Conway cases the flat rules run reach the reference implementation's state through the era
       rules, and the flat record of it: the four RATIFY transitions and six approval cases of `conway-ratify`, the
