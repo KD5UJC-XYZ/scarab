@@ -2,7 +2,7 @@
  "entries": {
   "class network.egress.W49EgressBudget": {
    "class": "Mirror",
-   "digest": "fa0341cb125bb890",
+   "digest": "7ca2a4df778eef51",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
@@ -82,7 +82,7 @@
   },
   "def network.egress.W49EgressBudget#setRate": {
    "class": "Mirror",
-   "digest": "580ee11d7747abb4",
+   "digest": "4dfb86c55b7d75eb",
    "note": "Change main rate preserving debt, update its floor and wake the slice that waits for the budget's bytes; the independent slice keeps its rate.",
    "structure": "same",
    "upstream": [

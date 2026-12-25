@@ -95,7 +95,7 @@ final class W49EgressBudget[F[_]] private (
           budget = s.budget.atRate(t, rateBytesPerSecond),
           floor = s.floor.atRate(t, rateBytesPerSecond * config.floorShare)
         ),
-        rateChanged = true
+        rateSet = true
       )
     }
   })
@@ -125,16 +125,18 @@ final class W49EgressBudget[F[_]] private (
     * rate, only. Other ranked peers retain their own refresh timers, independent of traffic on the
     * other bearers.
     */
-  private def publish(old: State[F], next: State[F], rateChanged: Boolean = false): F[Unit] =
+  private def publish(old: State[F], next: State[F], rateSet: Boolean = false): F[Unit] =
     if next.sleepers.isEmpty then ref.set(next)
     else
       def changed(prior: Option[Long], current: Option[Long], force: Boolean): Option[Long] =
         current.filter(_ => force || prior != current)
       val idle = old.waiters.order.nonEmpty && next.waiters.order.isEmpty
+      // the borrower reckons with the budget's rate, and asks again at another only (`bRateSet`)
+      val rateChanged = old.budget.rate != next.budget.rate
       val heads = List(
-        changed(old.waiters.head, next.waiters.head, rateChanged),
+        changed(old.waiters.head, next.waiters.head, rateSet),
         changed(old.borrowers.head, next.borrowers.head, idle || rateChanged),
-        changed(old.floorPick, next.floorPick, rateChanged)
+        changed(old.floorPick, next.floorPick, rateSet)
       ).flatten.distinct
       ref.set(next) *> heads.traverse_(ticket =>
         next.sleepers.get(ticket).traverse_(_.complete(()).void)

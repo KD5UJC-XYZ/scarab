@@ -38,18 +38,40 @@
   },
   "def node.W49PoolRelays.Known#prune": {
    "class": "Mirror",
-   "digest": "8d3c0179bf7cd771",
+   "digest": "daa6acb2adbcdd5f",
+   "note": "retain with nothing settled",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
      "lines": [
-      487,
-      512
+      569,
+      575
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "prune"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.Known#retain": {
+   "class": "Mirror",
+   "digest": "754ef505a3e898f0",
+   "evidence": [
+    "W49PoolRelaysSuite"
+   ],
+   "note": "what a poll ended early keeps: its list's names and those of the last whole poll",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      577,
+      582
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "retain"
     }
    ]
   },
@@ -154,11 +176,11 @@
     {
      "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
      "lines": [
-      309,
-      419
+      386,
+      487
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "resolvePools"
     },
     {
@@ -173,9 +195,30 @@
     }
    ]
   },
+  "def node.W49PoolRelays.pollUnder": {
+   "class": "Mirror",
+   "digest": "259f87fccf92bcb5",
+   "evidence": [
+    "W49PoolRelaysSuite"
+   ],
+   "note": "a poll raced against a change of its setting; the canceled lookups have ended before the setting is read again, and a disabled setting empties the buckets in the next round",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      331,
+      353
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "poolRelaysThread"
+    }
+   ]
+  },
   "def node.W49PoolRelays.run": {
    "class": "Gap",
-   "digest": "46fced8bca2d4193",
+   "digest": "1ac44a44bbb297c9",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
@@ -183,11 +226,11 @@
     {
      "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
      "lines": [
-      265,
-      339
+      264,
+      381
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "poolRelaysThread"
     }
    ]
@@ -214,7 +257,9 @@
   {
    "definitions": [
     "object node.W49PoolRelays",
-    "object node.W49PoolRelays.Routes"
+    "object node.W49PoolRelays.Known",
+    "object node.W49PoolRelays.Routes",
+    "val node.W49PoolRelays.Known.empty"
    ],
    "reason": "Scarab companion namespaces group the pinned functions and carry no additional runtime behavior."
   },
