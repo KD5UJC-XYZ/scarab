@@ -105,12 +105,12 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       )
     )
 
-  /** Open the database in `dir` under `build` (none: the configuration names no build, and the
-    * snapshot format's layout is `layout` 's): the result, and how many times the backing was
-    * reset.
+  /** Open the database in `dir` under `build`, as the node does: the result, and how many times the
+    * backing was reset.
     */
-  private def open(dir: Path, build: Option[ReferenceBuild], layout: ReferenceLayout) =
-    given SnapshotFormat[IO, MirrorState] = SnapshotV10.format[IO](SnapshotCheck.Full, layout)
+  private def open(dir: Path, build: ReferenceBuild) =
+    given SnapshotFormat[IO, MirrorState] =
+      SnapshotV10.format[IO](SnapshotCheck.Full, ReferenceLayout.of(build))
     for
       resets <- Ref.of[IO, Int](0)
       backing = new StateBacking[IO, MirrorState]:
@@ -136,7 +136,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
                 byronEpochSlots = setup.geometry.byron.epochSlots,
                 chunkSlots = 100,
                 identity = Some(setup.identity),
-                referenceBuild = build
+                referenceBuild = Some(build)
               ),
               MirrorRules[IO](
                 setup.praos,
@@ -237,7 +237,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
         for
           _ <- seed(dir, underBuild(recorded))
           before <- tree(dir)
-          (result, resets) <- open(dir, Some(configured), ReferenceLayout.of(configured))
+          (result, resets) <- open(dir, configured)
           after <- tree(dir)
         yield
           assertEquals(
@@ -260,11 +260,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       for
         _ <- seed(dir, FileLedgerSnapshots.closed(recordedAs("leios-rc-2026w47")))
         before <- tree(dir)
-        (result, resets) <- open(
-          dir,
-          Some(ReferenceBuild.Leios),
-          ReferenceLayout.of(ReferenceBuild.Leios)
-        )
+        (result, resets) <- open(dir, ReferenceBuild.Leios)
         after <- tree(dir)
       yield
         assertEquals(
@@ -353,46 +349,13 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     }
   }
 
-  test(
-    "with no build configured, the restore stops on a snapshot of another layout; nothing deleted"
-  ) {
-    tempDir.use { dir =>
-      val snapshot = dir / "snapshots" / name
-      for
-        _ <- IO.blocking {
-          JFiles.createDirectories(snapshot.toNioPath.getParent)
-          JFiles.write(
-            (dir / NetworkIdentityFile.FileName).toNioPath,
-            setup.identity.renderAs(FormatVersion.V6).getBytes(StandardCharsets.UTF_8)
-          )
-          JFiles.write(snapshot.toNioPath, underBuild(ReferenceBuild.Release11_1))
-        }
-        (result, resets) <- open(dir, None, ReferenceLayout.of(ReferenceBuild.Leios))
-        kept <- IO.blocking(JFiles.readAllBytes(snapshot.toNioPath).toVector)
-      yield
-        assertEquals(
-          result,
-          Left(
-            StorageError.ReferenceBuildChanged(
-              (dir / "snapshots").toString,
-              RecordedBuild.Known(ReferenceBuild.Release11_1),
-              ReferenceBuild.Leios
-            )
-          )
-        )
-        assertEquals(kept, underBuild(ReferenceBuild.Release11_1).toVector)
-        assertEquals(resets, 0)
-    }
-  }
-
-  test(
-    "Main refuses an 11.1 database under --reference-build 11.2, exit status 1; nothing changes"
-  ) {
-    (tempDir, tempDir).tupled.use { (dir, logs) =>
+  /** `follow` on the database in `dir`, through the node's own entry point, with `flags` added: its
+    * exit status and the messages of its `error` lines.
+    */
+  private def follow(dir: Path, flags: List[String]) =
+    tempDir.use { logs =>
       val log = logs / "node.log"
       for
-        _ <- seed(dir, underBuild(ReferenceBuild.Release11_1))
-        before <- tree(dir)
         code <- Main.run(
           List(
             "follow",
@@ -400,38 +363,53 @@ class SnapshotBuildSuite extends CatsEffectSuite:
             "fixtures/eras/genesis",
             "--db",
             dir.toString,
-            "--reference-build",
-            ReferenceBuild.Release11_2.name,
             "--peer",
             "127.0.0.1:1",
             "--log-stdout",
             "off",
             "--log-file",
             log.toString
-          )
+          ) ++ flags
         )
-        after <- tree(dir)
         lines <- IO.blocking(
           if JFiles.exists(log.toNioPath) then JFiles.readAllLines(log.toNioPath).asScala.toList
           else Nil
         )
-      yield
-        val errors = lines
-          .flatMap(io.circe.parser.parse(_).toOption)
-          .filter(_.hcursor.get[String]("event").toOption.contains("error"))
-          .flatMap(_.hcursor.get[String]("message").toOption)
-        assertEquals(code, cats.effect.ExitCode(1))
-        assert(
-          errors.exists(
-            _.contains(
-              s"the database was written under the reference build ${ReferenceBuild.Release11_1.describe}"
-            )
-          ),
-          errors.toString
-        )
-        assertEquals(after, before)
+      yield code -> lines
+        .flatMap(io.circe.parser.parse(_).toOption)
+        .filter(_.hcursor.get[String]("event").toOption.contains("error"))
+        .flatMap(_.hcursor.get[String]("message").toOption)
     }
-  }
+
+  for (recorded, flags) <- Vector(
+      ReferenceBuild.Release11_1 -> List("--reference-build", ReferenceBuild.Release11_2.name),
+      ReferenceBuild.Release11_2 -> Nil
+    )
+  do
+    val started = flags.lastOption.fold("no --reference-build (11.1)")(b => s"--reference-build $b")
+    test(
+      s"the node refuses a ${recorded.name} database started with $started: exit 1, nothing changes"
+    ) {
+      tempDir.use { dir =>
+        for
+          _ <- seed(dir, underBuild(recorded))
+          before <- tree(dir)
+          outcome <- follow(dir, flags)
+          after <- tree(dir)
+        yield
+          val (code, errors) = outcome
+          assertEquals(code, cats.effect.ExitCode(1))
+          assert(
+            errors.exists(
+              _.startsWith(
+                s"the database was written under the reference build ${recorded.describe}"
+              )
+            ),
+            errors.toString
+          )
+          assertEquals(after, before)
+      }
+    }
 
   test("the refusal names both builds and the two ways out") {
     val known = StorageError.ReferenceBuildChanged(

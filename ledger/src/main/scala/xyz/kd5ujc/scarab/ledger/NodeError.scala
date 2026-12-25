@@ -819,11 +819,11 @@ enum StorageError extends NodeError:
   case UnknownReferenceBuild(what: String, recorded: String, configured: ReferenceBuild)
 
   /** The database was written under another reference build than the `configured` one: its ledger
-    * snapshot `where` (the file, or the snapshot directory when the restore finds it) holds the
-    * layout of `recorded`, which the configured build's does not read. The start is refused before
-    * any store is opened, and nothing is deleted or replayed: an approved Deviation (#1969), where
-    * the reference deletes a snapshot it cannot decode and replays the chain from genesis
-    * (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`).
+    * snapshot file `where` holds the layout of `recorded`, which the configured build's does not
+    * read. The start is refused before any store is opened (`ChainStorage.preflight`), and nothing
+    * is deleted or replayed: an approved Deviation (#1969), where the reference deletes a snapshot
+    * it cannot decode and replays the chain from genesis (ouroboros-consensus 82ecba32
+    * `Storage/LedgerDB/API.hs:599-646`).
     */
   case ReferenceBuildChanged(where: String, recorded: RecordedBuild, configured: ReferenceBuild)
 

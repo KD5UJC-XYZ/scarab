@@ -60,8 +60,7 @@ object LedgerSnapshots:
     case Kept
 
   /** What the restore does with a snapshot it refuses with an error: what the reference's
-    * `tryNewestFirst` does (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`), but
-    * for a state recorded under another build, which stops the start ([[Fallback.of]], #1969). A
+    * `tryNewestFirst` does (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`). A
     * snapshot ahead of the immutable tip, or one whose loading returns a failure other than three,
     * is deleted if it is temporary (`deleteSnapshotIfTemporary`, `:600-604, 625-631`) and the next
     * older one is tried; one without its metadata file, of another backend or of the legacy layout
@@ -92,12 +91,9 @@ object LedgerSnapshots:
       *
       *   - An anchor missing from the immutable store is the reference's too-recent snapshot:
       *     deleted (`:600-604`).
-      *   - A checksum, a framing, a sidecar or a state that does not decode are
-      *     `ReadSnapshotDataCorruption` and `ReadSnapshotFailed`: deleted (`:625-631`).
-      *   - A state recorded under a build of another layout or an unknown one stops the start, and
-      *     the database is kept as it is ([[StorageError.ReferenceBuildChanged]],
-      *     [[SnapshotBuild]]): an approved Deviation (#1969), where the reference, which has no
-      *     flag that selects a layout, deletes a snapshot it cannot decode (`:625-631`).
+      *   - A checksum, a framing, a sidecar or a state that does not decode, and a state recorded
+      *     under a build of another layout or an unknown one, are `ReadSnapshotDataCorruption` and
+      *     `ReadSnapshotFailed`: deleted (`:625-631`).
       *   - A checkpoint whose digest is not the recorded one, whose table files fail checksum
       *     verification, or that holds keys no layout has, is a tables file that fails its check or
       *     does not decode: deleted. A checkpoint of another backend, another key layout, or none
@@ -112,8 +108,9 @@ object LedgerSnapshots:
       *     operator syncs the chain again.
       */
     def of(error: StorageError): Fallback = error match
-      case _: StorageError.Corrupt[?] | _: StorageError.Missing                           => Delete
-      case _: StorageError.ReferenceBuildMismatch | _: StorageError.UnknownReferenceBuild => Stop
+      case _: StorageError.Corrupt[?] | _: StorageError.Missing |
+          _: StorageError.ReferenceBuildMismatch | _: StorageError.UnknownReferenceBuild =>
+        Delete
       case StorageError.UtxoCheckpoint(_, problem) =>
         problem match
           case CheckpointProblem.DigestMismatch(_, _) | CheckpointProblem.ChecksumFailed(_) |
