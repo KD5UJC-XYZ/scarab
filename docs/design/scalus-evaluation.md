@@ -53,12 +53,12 @@ Quiet-host `uplc-conformance` and `uplc-turbo` measurements are recorded in
 | `uplc-generated` (3,000 PV 5–11 scripts) | 3,000 / 3,000 | 2,970 / 3,000 stage; 1,200 / 1,218 exact budget; 5 `Unsupported` (`Data.Constr` negative-tag `AssertionError`) | 2,975 / 3,000 stage; 1,204 / 1,218 exact budget; 0 `Unsupported` |
 | `plutus-unlifting-bounds` (F20, 426) / `plutus-writebits-limit` (F21, 8) | 426 / 426; 8 / 8 | 426 / 426 admission, 286 / 426 exact (140 PV 11 diffs); F21 open on `1.5.0` | 426 / 426 exact; 8 / 8 |
 | `leios-testnet-chain-scripts` (273 PV 12) | 273 / 273 | Typed `ReleaseUnsupported` (expected on `1.5.0`) | 273 / 273 verdict and exact budget (0 diffs) |
-| `genesis-cost-models` (F22, 5,661 extreme & varied-length models) | 5,661 / 5,661 | 5,155 / 5,661 exact; 506 stage diffs (`391` `success->budget`, `115` `evaluation->budget`); 0 `Unsupported` | 5,155 / 5,661 exact; 506 stage diffs; 0 `Unsupported` |
+| `genesis-cost-models` (F22, 5,661 observations: 111 scripts under 51 extreme and varied-length models) | 5,661 / 5,661 | 5,155 / 5,661 exact; 506 stage diffs (`391` `success->budget`, `115` `evaluation->budget`); 0 `Unsupported` | 5,155 / 5,661 exact; 506 stage diffs; 0 `Unsupported` |
 | `plutus-text` (F23, 9 parse, 12 pack, 5 strict UTF-8 decode) | 9 / 9; 12 / 12; 5 / 5 | parse 1 / 9, packParse 4 / 12, packVm 12 / 12, strictDecodeUtf8 5 / 5 | parse 6 / 9, packParse 8 / 12, packVm 12 / 12, strictDecodeUtf8 5 / 5 |
 
 Key takeaways:
 
-- **Snapshot closes the `1.5.0` NDC and `uplc-generated` defects:** `1.5.0` failed 4 NDC vectors
+- **Snapshot closes the `1.5.0` NDC and `uplc-generated` defects:** `1.5.0` failed 4 NDC vectors that the snapshot passes
   (F13 `constrData` negative and `> Word64` tags, F21 two 4,097-byte `writeBits` cases) and
   surfaced 5 `Data.Constr` negative-tag `AssertionError` defects on `uplc-generated`.
   `1.5.0+339-86b3bfa6-SNAPSHOT` resolves all of those (0 `Unsupported` on `uplc-generated`, 0
@@ -117,11 +117,12 @@ The observed differences fall into three distinct categories:
    where Haskell updates the credential-stake map from empty to one credential holding
    `100,000,000` lovelace), `CardanoMutator.transitAll` leaves `state.stakeDistribution` unchanged,
    yielding `287 / 836` full `rules.State` equality.
-2. **Rule-level refusal predicate naming (50 / 161 Amaru refusals reaching rules):** All 236
+2. **Rule-level refusal predicates (50 / 161 Amaru refusals reaching rules):** All 236
    transactions that reach `CardanoMutator.transitAll` match Haskell's accept/reject verdict
    (`75 / 75` accepted, `161 / 161` refused); `111 / 161` refusals contain Amaru's expected
-   predicate name verbatim, while `50 / 161` return a refusal under a differing predicate name
-   (for example `00171` returns `UnelectedCommitteeVoters` where Amaru expects `VotersDoNotExist`).
+   predicate name, while `50 / 161` return a refusal without that name, which can be another name for
+   the same failure or another failure (on `00171` both voter checks fail: Scalus returns
+   `UnelectedCommitteeVoters` where Amaru expects `VotersDoNotExist`).
 3. **Four narrow Borer CBOR decoder gaps (4 Dugite `LEDGER` + 129 Amaru unbridged/unexpected-decode
    fixtures):**
    - **Indefinite-length CBOR maps (`0xbf`) on `TransactionOutput` (118 / 368 Amaru fixtures):**

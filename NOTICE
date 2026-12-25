@@ -97,6 +97,11 @@ Apache-2.0 license; the row keys in alonzo-types.jsonl also copy public-chain ou
 fixtures/preview/alonzo-txs.hex and fixtures/preview/alonzo-first-20.hex (see Captured chain data below
 and fixtures/preview/README.md). No key is included.
 
+plutus-scalus/src/test/resources/genesis-cost-models-diffs.jsonl contains the names, stages and budgets
+of the observations of fixtures/reference/genesis-cost-models on which Scalus (Apache-2.0) differs from
+Plutus (Apache-2.0), recorded by this project's tests. It holds no program and no source of either, and
+is distributed under this project's Apache-2.0 license. No key is included.
+
 This source distribution includes test fixtures derived from Cardano Ledger,
 Cardano Base, Ouroboros Network, Ouroboros Consensus, Amaru and Scalus-node.
 Original upstream licenses and notices are retained under fixtures/licenses and

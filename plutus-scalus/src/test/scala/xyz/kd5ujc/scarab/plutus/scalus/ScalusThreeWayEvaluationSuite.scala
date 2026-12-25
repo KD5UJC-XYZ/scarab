@@ -456,8 +456,8 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
       (SemanticsVariant.G, MajorProtocolVersion.dijkstraPV, Vector.empty)
     )
 
-    // Each entry pins the size of the corpus, its cases with a result, and the only cases that may
-    // differ; a release with a difference is reported as incomplete under CNF-2.
+    // Each entry pins the size of the corpus, its cases with a result, and exactly the cases that
+    // differ, each with its reason; a release with a difference is reported as incomplete under CNF-2.
     val releases: Vector[
       (
           DefaultCostModelsOf,
@@ -480,7 +480,7 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
         )
 
     assertEquals(evaluateDeclaredVersion.isDefined, ScalusSupport.supportsPlutus1_73)
-    for (models, (variant, pv, mayDiffer), cases, withResult) <- releases do
+    for (models, (variant, pv, differ), cases, withResult) <- releases do
       val tag = models.tag
       val (total, _, budgetMatches, evalTotal, diffs) = runRelease(models, variant, pv)
       if diffs.nonEmpty then
@@ -489,7 +489,7 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
             s"first 10: " + diffs.take(10).map((name, why) => s"$name: $why").mkString("; ")
         )
       assertEquals((total, evalTotal), (cases, withResult), tag)
-      assertEquals(diffs.diff(mayDiffer), Vector.empty, tag)
+      assertEquals(diffs.sorted, differ, tag)
   }
 
   // ---------------------------------------------------------------------------
@@ -730,6 +730,15 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
           )
           .noSpaces
 
+    // The rows of this run, to replace the pinned file with when a Scalus release changes them.
+    val differing = stageDiffs.result()
+    val _ = Files.write(
+      Files
+        .createDirectories(Path.of("plutus-scalus/target"))
+        .resolve("genesis-cost-models-diffs.jsonl"),
+      differing.asJava
+    )
+
     val stageMismatchTotal = stageTransitions.values.sum
     println(
       s"[$lane] F22 genesis-cost-models (5,661): exact=$exactMatches, " +
@@ -750,7 +759,7 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
     assertEquals(stageMismatchTotal, 506)
     // Every row that differs, so a change of one case for another fails as well.
     assertEquals(
-      stageDiffs.result(),
+      differing,
       Files
         .readAllLines(Path.of("plutus-scalus/src/test/resources/genesis-cost-models-diffs.jsonl"))
         .asScala

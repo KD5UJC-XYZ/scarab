@@ -14,6 +14,10 @@ Scalus's side is the output of the consuming suite; the reference's side is copi
 Repository-wide fixture names and SHA-256 identities are pinned by `scripts/check_test_coverage.py`; those identities
 detect changes and do not independently certify the expected outcomes.
 
+The corpus records what unchanged Plutus 1.70.0.0 gave, and the suite runs Scalus; both are Apache-2.0. The rows hold
+names, stages and budgets only, no program and no source of either, and are distributed under this project's Apache-2.0
+license.
+
 ## Assertions and limits
 
 [The consuming code](../scala/xyz/kd5ujc/scarab/plutus/scalus/ScalusThreeWayEvaluationSuite.scala) requires that Scalus
@@ -21,5 +25,6 @@ differs on exactly these rows. They are recorded defects of the library under ev
 
 ## Changes and reproduction
 
-When a Scalus release changes a row, replace the file with the rows the suite reports and say in the pull request which
-change of Scalus explains them, under the [project evidence process](../../../../docs/process.md).
+When a Scalus release changes a row, the suite fails and leaves the rows of its run in
+`plutus-scalus/target/genesis-cost-models-diffs.jsonl`. Replace the file with that one, correct the counts the suite pins,
+and say in the pull request which change of Scalus explains the difference, under the [project evidence process](../../../../docs/process.md).
