@@ -87,7 +87,7 @@ object LedgerSnapshotExport:
       case State(build, cause) =>
         s"the snapshot's ledger state does not decode in the layout of the reference build ${build.describe}: ${cause.render}"
       case Tables(cause)               => cause.toString
-      case Metadata(cause)             => cause.toString
+      case Metadata(cause)             => cause.message
       case MissingSnapshot(Some(slot)) => "no stored snapshot at slot " + slot.toBigInt.toString
       case MissingSnapshot(None)       => "no stored snapshot"
       case EvaluationDatabase(path) =>

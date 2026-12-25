@@ -94,10 +94,14 @@ class ConfigSuite extends FunSuite:
     assertEquals(mainnet.hashes.conway.map(_.hex).map(_.take(8)), Some("15a199f8"))
   }
 
+  /** The files' read, their hashes checked, at a start. */
+  private def startFiles(config: NodeConfig, read: String => Option[Array[Byte]]) =
+    StartFiles.read(ReferenceBuild.Default)(config, read).map(_ => ())
+
   test("every hash of every public configuration equals the file it names") {
     networks.foreach { network =>
       val config = parsed(network)
-      val result = NodeSetup.verifyHashes(config, read(network))
+      val result = startFiles(config, read(network))
       assertEquals(result, Right(()), network)
       List(
         config.files.shelley -> config.hashes.shelley,
@@ -111,7 +115,7 @@ class ConfigSuite extends FunSuite:
   }
 
   test("the mainnet Byron hash is verified against the complete pinned public file") {
-    assertEquals(NodeSetup.verifyHashes(parsed("mainnet"), read("mainnet")), Right(()))
+    assertEquals(startFiles(parsed("mainnet"), read("mainnet")), Right(()))
   }
 
   test("a genesis file that differs from its listed hash is a typed GenesisHashMismatch") {
@@ -135,7 +139,7 @@ class ConfigSuite extends FunSuite:
                   .getBytes("UTF-8")
               else b :+ ' '.toByte
             )
-          NodeSetup.verifyHashes(config, altered) match
+          startFiles(config, altered) match
             case Left(ConfigError(ConfigProblem.GenesisHashMismatch(r, f, expected, actual))) =>
               assertEquals((r, f), (role, file))
               assertNotEquals(expected, actual)
@@ -152,7 +156,7 @@ class ConfigSuite extends FunSuite:
           parser.parse(new String(b, "UTF-8")).toOption.get.spaces4.getBytes("UTF-8")
         else b
       )
-    assertEquals(NodeSetup.verifyHashes(config, reformatted), Right(()))
+    assertEquals(startFiles(config, reformatted), Right(()))
   }
 
   test("a missing genesis file is a typed FileMissing, and a hash of the wrong shape is invalid") {
@@ -160,7 +164,7 @@ class ConfigSuite extends FunSuite:
     val without: String => Option[Array[Byte]] =
       name => if name == config.files.alonzo then None else read("preview")(name)
     assertEquals(
-      NodeSetup.verifyHashes(config, without).left.map(_.problem),
+      startFiles(config, without).left.map(_.problem),
       Left(ConfigProblem.FileMissing("Alonzo", "alonzo-genesis.json"))
     )
     val short = text("preview", "config.json").replace(config.hashes.shelley.get.hex, "abcd")

@@ -1,19 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import io.circe.{ParsingFailure, DecodingFailure}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor as BinaryCbor, Value}
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
+import xyz.kd5ujc.scarab.ledger.json.{JsonKind, NativeJson}
 import xyz.kd5ujc.scarab.ledger.state.{MirrorError, VocabError}
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
 import xyz.kd5ujc.scarab.protocol.Era
 
+/** Why a key file, or the content of one, is refused.
+  *
+  * The cases for a file's content (`Json` to `ExpectedByteString`, and `CertificateEnvelope` to
+  * `NotUtf8`) can hold none of it, since any part of a key file can be a key's: only categories,
+  * fields, positions, lengths and the names of known envelope types. The causes of the JSON, hex
+  * and CBOR readers, which quote what they refuse, are therefore turned into [[KeyJsonProblem]],
+  * [[KeyHexProblem]] and [[KeyCborProblem]]. `Vrf` and `Bls` keep the crypto's typed cause, which
+  * names lengths and checks and no bytes. `Io`, `OtherPermissions` and `InstanceLocked` are about
+  * the file and not its content, and `Io` keeps its cause, by which a reload is decided.
+  */
 enum ForgeKeyProblem:
-  case Json(cause: ParsingFailure)
-  case Field(name: String, cause: DecodingFailure)
-  case Hex(cause: Bytes.HexError)
-  case EnvelopeType(expected: String, actual: String)
-  case Cbor(cause: BinaryCbor.Error)
+  case Json(cause: KeyJsonProblem)
+  case Field(field: EnvelopeField, cause: KeyFieldProblem)
+  case Hex(cause: KeyHexProblem)
+
+  /** The envelope is of another type: `actual`, if that is a type the tools write. */
+  case EnvelopeType(expected: KeyEnvelopeType, actual: Option[KeyEnvelopeType])
+  case Cbor(cause: KeyCborProblem)
   case ExpectedByteString(actual: KeyShape)
   case Vrf(cause: Draft03Prover.Failure)
 
@@ -40,6 +52,12 @@ enum ForgeKeyProblem:
   case InstanceLocked(lock: String)
 
   def message: String = this match
+    case Json(cause)         => cause.message
+    case Field(field, cause) => s"${field.key}: ${cause.message}"
+    case Hex(cause)          => s"${EnvelopeField.CborHex.key}: ${cause.message}"
+    case EnvelopeType(expected, actual) =>
+      s"expected an envelope of type ${expected.text}, found ${actual.fold("another type")(_.text)}"
+    case Cbor(cause) => s"${EnvelopeField.CborHex.key} is not one CBOR item: ${cause.text}"
     case OtherPermissions(mode) =>
       s"has \"other\" file permissions (mode ${ForgeKeyProblem.octal(mode)}); remove all \"other\" file permissions"
     case InstanceLocked(lock) =>
@@ -49,6 +67,144 @@ enum ForgeKeyProblem:
 object ForgeKeyProblem:
   /** The permission bits of a mode as three octal digits. */
   def octal(mode: Int): String = "%03o".format(mode & 0x1ff)
+
+/** The members of a text envelope that are read. */
+enum EnvelopeField(val key: String):
+  case Type extends EnvelopeField("type")
+  case CborHex extends EnvelopeField("cborHex")
+
+/** The envelope types a pool's operator meets, as the tools write them (cardano-keys 112953f2
+  * `cardano-keys/test/Test/Cardano/Keys/Serialisation.hs:114-163`): the four the node reads, and
+  * those most easily given in their place, which a refusal can name because it matched the whole
+  * name.
+  */
+enum KeyEnvelopeType(val text: String):
+  case VrfSigningKey extends KeyEnvelopeType("VrfSigningKey_PraosVRF")
+  case KesSigningKey extends KeyEnvelopeType("KesSigningKey_ed25519_kes_2^6")
+  case OperationalCertificate extends KeyEnvelopeType("NodeOperationalCertificate")
+  case BlsSigningKey
+      extends KeyEnvelopeType("BlsSigningKey_bls12-381-BLS-Signature-Minimal-Signature-Size")
+
+  /** The BLS signing key's type as the releases before the Leios testnet's spell it (cardano-base
+    * 060819b5 and c42ce806
+    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:138`): not read, as the
+    * Leios testnet's node does not read it.
+    */
+  case BlsSigningKeyMisspelt
+      extends KeyEnvelopeType("BlsSigningKey_bls12-381-BLS-Signature-Mininimal-Signature-Size")
+  case VrfVerificationKey extends KeyEnvelopeType("VrfVerificationKey_PraosVRF")
+  case KesVerificationKey extends KeyEnvelopeType("KesVerificationKey_ed25519_kes_2^6")
+  case BlsVerificationKey
+      extends KeyEnvelopeType("BlsVerificationKey_bls12-381-BLS-Signature-Minimal-Signature-Size")
+  case StakePoolSigningKey extends KeyEnvelopeType("StakePoolSigningKey_ed25519")
+  case StakePoolVerificationKey extends KeyEnvelopeType("StakePoolVerificationKey_ed25519")
+  case IssueCounter extends KeyEnvelopeType("NodeOperationalCertificateIssueCounter")
+
+/** Why a key file is not the JSON of an envelope, without any of its text. */
+enum KeyJsonProblem:
+  /** Not JSON from the offset `at` on, in bytes. */
+  case Syntax(fault: KeyJsonFault, at: Int)
+
+  /** Input other than white space after the value. */
+  case TrailingInput
+
+  /** JSON, but no object where an envelope is. */
+  case NotAnEnvelope(found: JsonKind)
+
+  /** JSON, but neither an envelope nor an array of them, the two forms of a BLS key file. */
+  case NotEnvelopes(found: JsonKind)
+
+  def message: String = this match
+    case Syntax(fault, at)    => s"not JSON: ${fault.message}, at byte $at"
+    case TrailingInput        => "not JSON: input after the value"
+    case NotAnEnvelope(found) => s"expected a text envelope, a JSON object, found $found"
+    case NotEnvelopes(found) =>
+      s"expected a text envelope, a JSON object, or an array of them, found $found"
+
+/** The faults of [[NativeJson.Error]] without the bytes that error shows. */
+enum KeyJsonFault:
+  case EndOfInput(expected: NativeJson.Expected)
+  case Unexpected(expected: NativeJson.Expected)
+  case StringEnd, StringControl, InvalidUtf8, NumberEnd, NumberCharacter, LeadingZero
+
+  def message: String = this match
+    case EndOfInput(expected) => s"the input ends, expecting ${expected.text}"
+    case Unexpected(expected) => s"expecting ${expected.text}"
+    case StringEnd            => "the input ends in a string"
+    case StringControl        => "a control character in a string"
+    case InvalidUtf8          => "invalid UTF-8 in a string"
+    case NumberEnd            => "the input ends in a number"
+    case NumberCharacter      => "an unexpected character in a number"
+    case LeadingZero          => "a number with a leading zero"
+
+object KeyJsonFault:
+  def of(error: NativeJson.Error): KeyJsonFault = error match
+    case NativeJson.Error.EndOfInput(expected)    => EndOfInput(expected)
+    case NativeJson.Error.Unexpected(_, expected) => Unexpected(expected)
+    case NativeJson.Error.StringEnd               => StringEnd
+    case NativeJson.Error.StringControl           => StringControl
+    case NativeJson.Error.InvalidUtf8Stream       => InvalidUtf8
+    case NativeJson.Error.NumberEnd               => NumberEnd
+    case NativeJson.Error.NumberByte(_)           => NumberCharacter
+    case NativeJson.Error.NumberChar(_)           => NumberCharacter
+    case NativeJson.Error.LeadingZero             => LeadingZero
+
+/** Why a member of an envelope is not read. */
+enum KeyFieldProblem:
+  case Missing
+  case NotString(found: JsonKind)
+
+  def message: String = this match
+    case Missing          => "missing"
+    case NotString(found) => s"expected a string, found $found"
+
+/** Why an envelope's `cborHex` is not hex, without the character at fault. */
+enum KeyHexProblem:
+  case OddLength(length: Int)
+  case InvalidCharacter(index: Int)
+
+  def message: String = this match
+    case OddLength(length)       => s"hex of an odd number of characters ($length)"
+    case InvalidCharacter(index) => s"not hex at character $index"
+
+object KeyHexProblem:
+  def of(error: Bytes.HexError): KeyHexProblem = error match
+    case Bytes.HexError.OddLength(length)          => OddLength(length)
+    case Bytes.HexError.InvalidCharacter(index, _) => InvalidCharacter(index)
+
+/** The failures of the CBOR codec ([[BinaryCbor.Error]]) without the values some of them carry. */
+enum KeyCborProblem(val text: String):
+  case Truncated extends KeyCborProblem("unexpected end of input")
+  case TrailingBytes extends KeyCborProblem("trailing bytes after the item")
+  case ReservedInformation
+      extends KeyCborProblem("reserved additional information or invalid indefinite item")
+  case StringChunk
+      extends KeyCborProblem("indefinite strings require definite chunks of the same type")
+  case InvalidText extends KeyCborProblem("invalid text")
+  case UnmatchedMapKey extends KeyCborProblem("a map has an unmatched key")
+  case SimpleValue extends KeyCborProblem("invalid or unsupported simple value")
+  case ArgumentRange extends KeyCborProblem("an argument out of its range")
+  case LimitExceeded extends KeyCborProblem("larger or deeper than the codec's limits")
+  case DetachedRecord extends KeyCborProblem("a detached record out of place")
+
+object KeyCborProblem:
+  def of(error: BinaryCbor.Error): KeyCborProblem = error match
+    case BinaryCbor.Error.UnexpectedEnd | BinaryCbor.Error.TruncatedString => Truncated
+    case BinaryCbor.Error.TrailingBytes                                    => TrailingBytes
+    case BinaryCbor.Error.InvalidAdditionalInformation(_)                  => ReservedInformation
+    case BinaryCbor.Error.InvalidStringChunk                               => StringChunk
+    case BinaryCbor.Error.InvalidUtf8 | BinaryCbor.Error.InvalidUnicode    => InvalidText
+    case BinaryCbor.Error.UnmatchedMapKey                                  => UnmatchedMapKey
+    case BinaryCbor.Error.UnsupportedSimpleValue(_) | BinaryCbor.Error.InvalidSimpleValue(_) =>
+      SimpleValue
+    case BinaryCbor.Error.ArgumentOutOfRange(_) | BinaryCbor.Error.NonNegativeNInt(_) =>
+      ArgumentRange
+    case BinaryCbor.Error.InvalidLimits | BinaryCbor.Error.InputLimitExceeded |
+        BinaryCbor.Error.ItemLimitExceeded | BinaryCbor.Error.DepthLimitExceeded |
+        BinaryCbor.Error.OutputLimitExceeded | BinaryCbor.Error.StringLimitExceeded |
+        BinaryCbor.Error.MapPairLimitExceeded | BinaryCbor.Error.StackExhausted =>
+      LimitExceeded
+    case BinaryCbor.Error.DetachedRecord(_) => DetachedRecord
 
 enum ForgeAssemblyProblem:
   case Cbor(cause: BinaryCbor.Error)
@@ -140,14 +296,14 @@ enum ForgeProtocolProblem:
   case EarlierParams(era: Era, cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
   case ConwayParams(cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
 
-/** Describe malformed key fields without retaining their contents. */
+/** Describe malformed key fields without retaining their contents: a simple value's number and a
+  * tag's are content too.
+  */
 enum KeyShape:
-  case Unsigned, Negative, Text, Boolean, Float, Null
-  case Simple(value: Int)
+  case Unsigned, Negative, Text, Boolean, Float, Null, Simple, Tag
   case Bytes(length: Int)
   case Array(length: Int)
   case Map(length: Int)
-  case Tag(number: BigInt)
 
 object KeyShape:
   def of(value: Value): KeyShape = value match
@@ -158,7 +314,7 @@ object KeyShape:
     case Value.Bool(_)           => KeyShape.Boolean
     case Value.Float(_, _)       => KeyShape.Float
     case Value.Null              => KeyShape.Null
-    case Value.Simple(n)         => KeyShape.Simple(n)
+    case Value.Simple(_)         => KeyShape.Simple
     case Value.Arr(items)        => KeyShape.Array(items.size)
     case Value.Map(items)        => KeyShape.Map(items.size)
-    case Value.Tag(number, _)    => KeyShape.Tag(number)
+    case Value.Tag(_, _)         => KeyShape.Tag

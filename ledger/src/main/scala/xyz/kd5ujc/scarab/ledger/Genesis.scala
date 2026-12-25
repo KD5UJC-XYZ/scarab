@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.ledger.json.{
   Scientific,
   StrictBase64
 }
-import xyz.kd5ujc.scarab.ledger.state.{PositiveUnitInterval, Word64}
+import xyz.kd5ujc.scarab.ledger.state.{NonZero, PositiveUnitInterval, Word64}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Network configuration read from the Shelley genesis file.
@@ -44,13 +44,57 @@ final case class ShelleyGenesis(
   def slotsPerKesPeriod: BigInt = kes.slotsPerPeriod.toBigInt
   def maxKesEvolutions: BigInt = kes.maxEvolutions.toBigInt
 
+/** The Shelley genesis file's fields as `FromJSON ShelleyGenesis` reads them, before the checks of
+  * this node's own that the geometry makes ([[genesis]]), which the reference does not make.
+  */
+final case class ShelleyGenesisFields(
+    systemStart: Instant,
+    networkMagic: Long,
+    networkId: xyz.kd5ujc.scarab.ledger.state.Network,
+    activeSlotsCoeff: PositiveUnitInterval,
+    securityParam: NonZero[Word64],
+    epochLength: Word64,
+    kes: KesParameters,
+    slotLength: Scientific,
+    maxLovelaceSupply: Word64,
+    raw: Json
+):
+  /** The genesis, or the refusal of a value the reference reads: a slot length that is not whole
+    * milliseconds a `Long` holds, or a slot or epoch length that is not positive.
+    */
+  def genesis: Either[ConfigError, ShelleyGenesis] =
+    for
+      millis <- Genesis.slotMilliseconds(slotLength)
+      geometry <- EpochGeometry.checked(
+        systemStart,
+        millis,
+        epochLength,
+        securityParam,
+        activeSlotsCoeff
+      )
+    yield ShelleyGenesis(
+      SystemStart(systemStart),
+      networkMagic,
+      networkId,
+      geometry,
+      kes,
+      maxLovelaceSupply,
+      raw
+    )
+
 object Genesis:
+  /** The genesis of the file's value: its fields ([[shelleyFields]]), then this node's own checks
+    * of them ([[ShelleyGenesisFields.genesis]]).
+    */
+  def shelley(json: Json)(using ReferenceBuild): Either[ConfigError, ShelleyGenesis] =
+    shelleyFields(json).flatMap(_.genesis)
+
   /** The fields are read in the order of the reference's `FromJSON ShelleyGenesis` (cardano-ledger
     * f649f975, `eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs:494-512`), so that of
     * several malformed fields the same one is reported. `activeSlotsCoeff` and `securityParam` are
     * read as that instance reads them: a `PositiveUnitInterval` and a `NonZero Word64`.
     */
-  def shelley(json: Json)(using ReferenceBuild): Either[ConfigError, ShelleyGenesis] =
+  def shelleyFields(json: Json)(using ReferenceBuild): Either[ConfigError, ShelleyGenesisFields] =
     val c = json.hcursor
     for
       start <- GenesisSchema
@@ -77,14 +121,15 @@ object Genesis:
       slotLength <- number(c, GenesisNumberField.SlotLength)(FromJson.boundedScientific)
       // a `Word64` (`sgMaxLovelaceSupply`, `Shelley/Genesis.hs:318, 508`, cardano-ledger f649f975)
       supply <- number(c, GenesisNumberField.MaxLovelaceSupply)(FromJson.word64)
-      millis <- slotMilliseconds(slotLength)
-      geometry <- EpochGeometry.checked(start, millis, epochLength, k, f)
-    yield ShelleyGenesis(
-      SystemStart(start),
+    yield ShelleyGenesisFields(
+      start,
       magic,
       networkId,
-      geometry,
+      f,
+      k,
+      epochLength,
       KesParameters(kesEvolutions, kesPeriod),
+      slotLength,
       supply,
       json
     )
@@ -94,7 +139,7 @@ object Genesis:
     * refused (a difference kept, listed in `docs/compatibility/native-genesis-start.md`: the
     * reference holds a `Micro`).
     */
-  private def slotMilliseconds(seconds: Scientific): Either[ConfigError, Long] =
+  private[ledger] def slotMilliseconds(seconds: Scientific): Either[ConfigError, Long] =
     val n = seconds.normalize
     val exponent = n.base10Exponent + 3
     if n.coefficient == 0 then Right(0L)

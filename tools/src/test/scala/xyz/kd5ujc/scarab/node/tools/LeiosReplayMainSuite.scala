@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{SnapshotCrc, SnapshotMeta}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.ParallelPlutus
 import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet}
-import xyz.kd5ujc.scarab.storage.LeiosStateFixture
+import xyz.kd5ujc.scarab.storage.{LedgerSnapshotImport, LeiosStateFixture}
 import xyz.kd5ujc.scarab.storage.StorageTestKit.tempDir
 import xyz.kd5ujc.scarab.storage.haskell.{BlockPosition, ChunkSlots}
 import xyz.kd5ujc.scarab.storage.haskell.HaskellDbKit.{Item, write}
@@ -220,6 +220,20 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
         outcome <- run(window)
       yield assertEquals(outcome, Left(Error.NotFresh(window.db)))
     }
+  }
+
+  test("a start state refused for a deeply nested meta file is reported on a small stack") {
+    val deep = "[" * 200000 + "]" * 200000
+    val refused = SnapshotMeta
+      .parse(Bytes.fromArray(deep.getBytes("UTF-8")))
+      .fold(LedgerSnapshotImport.Error.Metadata(_), meta => fail(s"accepted: $meta"))
+    var shown = ""
+    val thread =
+      new Thread(null, () => shown = Error.Start(refused).message, "small-stack", 256L * 1024)
+    thread.start()
+    thread.join()
+    assert(shown.contains("expected an object, found [[["), shown.take(300))
+    assert(shown.length < 300, s"${shown.length} characters")
   }
 
   test("an end directory not named after a slot is refused") {

@@ -1,0 +1,99 @@
+{
+ "entries": {
+  "def node.StartFile#decoded": {
+   "class": "Mirror",
+   "digest": "376caad1f4bacf31",
+   "note": "the decoding half of readGenesisAny, eitherDecodeStrict' of the content whose hash was checked: the value, its FromJSON instance, then the check for trailing input",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+     "lines": [
+      122,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "readGenesisAny"
+    }
+   ]
+  },
+  "def node.StartFile.byron": {
+   "class": "Mirror",
+   "digest": "280c97c3f8d3625a",
+   "note": "the genesis read whole, then its hash compared",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Byron.hs",
+     "lines": [
+      84,
+      112
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "readGenesis"
+    }
+   ]
+  },
+  "def node.StartFile.read": {
+   "class": "Mirror",
+   "digest": "a889bf6723c40414",
+   "note": "the content read once and its hash checked, before it is decoded; the hash kept",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Shelley.hs",
+     "lines": [
+      118,
+      150
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "checkExpectedGenesisHash"
+    }
+   ]
+  },
+  "def node.StartFiles.read": {
+   "class": "Gap",
+   "digest": "226ac84c0201ca43",
+   "note": "the reading of the files only: the five genesis files and the checkpoints file in the same order, each read, checked and decoded before the next; the leader credentials, which the reference reads between them, are read elsewhere and later",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Cardano.hs",
+     "lines": [
+      73,
+      152
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "mkSomeConsensusProtocolCardano"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.StartFile",
+    "class node.StartFile.Byron",
+    "object node.StartFile",
+    "type node.StartFile.Source"
+   ],
+   "reason": "a start file read once and found to have its configured hash, as a type a reader takes, where the reference passes the content itself; and the function that gives a name's bytes"
+  },
+  {
+   "definitions": [
+    "class node.StartFile.Decoded",
+    "class node.StartFiles",
+    "class node.StartFiles.Shelley",
+    "def node.StartFiles#injections",
+    "object node.StartFiles"
+   ],
+   "reason": "the start files' decoded values and hashes, held together for the start; the reference binds each to a name"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StartFile.scala"
+}

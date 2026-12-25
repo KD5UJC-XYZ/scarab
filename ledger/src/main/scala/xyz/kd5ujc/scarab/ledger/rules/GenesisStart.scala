@@ -5,7 +5,7 @@ import cats.Show
 import cats.derived.*
 import scala.annotation.tailrec
 import cats.syntax.all.*
-import io.circe.{Decoder, Json}
+import io.circe.Json
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
@@ -188,6 +188,8 @@ object GenesisInjections:
           GenesisState
             .get[String](a.hcursor, "dataHash")
             .flatMap(h => Bytes.fromHex(h).leftMap(e => ConfigError(ConfigProblem.Hex(e))))
+            // a `SafeHash AnchorData`, of 32 bytes (`BaseTypes.hs:1013-1017`, cardano-ledger f649f975)
+            .flatMap(h => vocab(Hash32.fromBytes(h)).map(_.bytes))
         ).mapN(node.Anchor(_, _))
       }
       deposit <- word(c, "deposit")
@@ -205,18 +207,61 @@ object GenesisInjections:
     case Credential.KeyHashObj(h)    => s"keyHash-${h.bytes.hex}"
     case Credential.ScriptHashObj(h) => s"scriptHash-${h.bytes.hex}"
 
-  /** Parse every supplied source before era selection, including sources a Byron start ignores.
-    * Legacy and extra objects retain the native parse order (`Shelley/Genesis.hs:511-513,526-531`,
-    * `Conway/Genesis.hs:156-164`); resolving conflicting sources is a later transition operation.
-    * The pools are read as the build of `layout` reads them ([[GenesisPoolFields.blsKey]]).
+  /** The injections of the Shelley genesis file, and the network they are refused on. */
+  final case class OfShelley(
+      mainnet: Boolean,
+      initialFunds: InjectionSource[(FundAddress, Coin)],
+      stakePools: InjectionSource[(KeyHash[StakePool], GenesisPool)],
+      stakeCredentials: InjectionSource[(KeyHash[Staking], KeyHash[StakePool])]
+  )
+
+  /** The injections of the Conway genesis file. */
+  final case class OfConway(
+      initialDReps: InjectionSource[(Credential[DRepRole], DRepState)],
+      delegs: InjectionSource[(Credential[Staking], Delegatee)]
+  )
+
+  /** The injections of the files, the cost models those of the Alonzo genesis file
+    * ([[node.ProtocolParams.injectedCostModels]]).
+    */
+  def of(
+      shelley: OfShelley,
+      costModels: Map[Int, Vector[BigInt]],
+      conway: OfConway
+  ): GenesisInjections =
+    GenesisInjections(
+      shelley.mainnet,
+      shelley.initialFunds,
+      shelley.stakePools,
+      shelley.stakeCredentials,
+      conway.initialDReps,
+      conway.delegs,
+      costModels
+    )
+
+  /** Parse every supplied source before era selection, including sources a Byron start ignores,
+    * file by file in the reference's order ([[shelley]], the Alonzo cost models, [[conway]]).
     */
   def read(layout: StateLayout)(files: GenesisState.Files)(using
       ReferenceBuild
   ): Either[ConfigError, GenesisInjections] =
-    def decoded[A: Decoder](name: String)(j: Json): Either[ConfigError, A] =
-      j.as[A].leftMap(field("genesis injection", name))
-    def poolKey(k: String) =
-      GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[StakePool](b)))
+    for
+      fromShelley <- shelley(layout)(files.shelley)
+      costModels <- node.ProtocolParams.injectedCostModels(files.alonzo)
+      fromConway <- conway(files.conway)
+    yield of(fromShelley, costModels, fromConway)
+
+  private def poolKey(k: String): Either[ConfigError, KeyHash[StakePool]] =
+    GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[StakePool](b)))
+
+  /** The Shelley genesis file's sources. Legacy and extra objects retain the native parse order
+    * (`Shelley/Genesis.hs:511-513,526-531`, cardano-ledger f649f975); resolving conflicting sources
+    * is a later transition operation. The pools are read as the build of `layout` reads them
+    * ([[GenesisPoolFields.blsKey]]).
+    */
+  def shelley(layout: StateLayout)(json: Json)(using
+      ReferenceBuild
+  ): Either[ConfigError, OfShelley] =
     def stakeKey(k: String) =
       GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[Staking](b)))
     def poolValue(key: KeyHash[StakePool], j: Json) =
@@ -226,21 +271,10 @@ object GenesisInjections:
       coin(at :+ key.canonicalBytes.hex)(j)
     def stakeValue(key: KeyHash[Staking], j: Json) =
       val _ = key
-      decoded[String]("stakeCredentials")(j).flatMap(poolKey)
-    def drepValue(at: Vector[String])(key: Credential[DRepRole], j: Json) =
-      drepState(at :+ drepKeyText(key))(j)
-    def delegValue(key: Credential[Staking], j: Json) =
-      val _ = key
-      delegatee(j)
-    def drepKey(k: String) =
-      GenesisState.credential(k).flatMap(n => vocab(Convert.credential[DRepRole](n)))
-    def delegKey(k: String) =
-      GenesisState.credential(k).flatMap(n => vocab(Convert.credential[Staking](n)))
-    val s = files.shelley.hcursor
-    val c = files.conway.hcursor
+      j.as[String].leftMap(field("genesis injection", "stakeCredentials")).flatMap(poolKey)
+    val s = json.hcursor
     for
       network <- GenesisState.networkId(s)
-      mainnet = network == Network.Mainnet
       funds <- GenesisState.entries(
         s.downField("initialFunds"),
         "initialFunds",
@@ -272,6 +306,28 @@ object GenesisInjections:
       )
       poolsExtra <- GenesisState.injection(extra, "stakePools", poolKey, poolValue)
       stakeExtra <- GenesisState.injection(extra, "stakeCredentials", stakeKey, stakeValue)
+    yield OfShelley(
+      network == Network.Mainnet,
+      InjectionSource(funds, fundsExtra),
+      InjectionSource(poolEntries, poolsExtra),
+      InjectionSource(stake, stakeExtra)
+    )
+
+  /** The Conway genesis file's sources, in the native parse order (`Conway/Genesis.hs:156-164`,
+    * cardano-ledger f649f975).
+    */
+  def conway(json: Json): Either[ConfigError, OfConway] =
+    def drepValue(at: Vector[String])(key: Credential[DRepRole], j: Json) =
+      drepState(at :+ drepKeyText(key))(j)
+    def delegValue(key: Credential[Staking], j: Json) =
+      val _ = key
+      delegatee(j)
+    def drepKey(k: String) =
+      GenesisState.credential(k).flatMap(n => vocab(Convert.credential[DRepRole](n)))
+    def delegKey(k: String) =
+      GenesisState.credential(k).flatMap(n => vocab(Convert.credential[Staking](n)))
+    val c = json.hcursor
+    for
       delegs <- GenesisState.entries(
         c.downField("delegs"),
         "delegs",
@@ -286,24 +342,15 @@ object GenesisInjections:
         drepValue(Vector("initialDReps")),
         optional = true
       )
-      conwayExtra <- GenesisState.optionalObject(c.downField("extraConfig"), "extraConfig")
-      delegsExtra <- GenesisState.injection(conwayExtra, "delegs", delegKey, delegValue)
+      extra <- GenesisState.optionalObject(c.downField("extraConfig"), "extraConfig")
+      delegsExtra <- GenesisState.injection(extra, "delegs", delegKey, delegValue)
       drepsExtra <- GenesisState.injection(
-        conwayExtra,
+        extra,
         "initialDReps",
         drepKey,
         drepValue(Vector("extraConfig", "initialDReps", "data"))
       )
-      costModels <- node.ProtocolParams.injectedCostModels(files.alonzo)
-    yield GenesisInjections(
-      mainnet,
-      InjectionSource(funds, fundsExtra),
-      InjectionSource(poolEntries, poolsExtra),
-      InjectionSource(stake, stakeExtra),
-      InjectionSource(dreps, drepsExtra),
-      InjectionSource(delegs, delegsExtra),
-      costModels
-    )
+    yield OfConway(InjectionSource(dreps, drepsExtra), InjectionSource(delegs, delegsExtra))
 
 /** The ledger state of a chain whose first era is Shelley-based, made from the genesis as the
   * reference makes it (ouroboros-consensus 82ecba32, `mkInitExtLedgerStateCardano`,

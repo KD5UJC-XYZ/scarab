@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState, HeaderCheckpoints}
+import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
 import xyz.kd5ujc.scarab.consensus.state.{
   ByronMirror,
   ConsensusMirrorEnv,
@@ -31,9 +31,8 @@ import cats.{Applicative, Monad}
 import cats.mtl.Ask
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.json.{AesonFile, NativeJson}
+import xyz.kd5ujc.scarab.ledger.json.NativeJson
 import xyz.kd5ujc.scarab.consensus.{
   ByronRules,
   ByronRulesConfig,
@@ -41,15 +40,8 @@ import xyz.kd5ujc.scarab.consensus.{
   HardForkConfig,
   PraosConfig
 }
-import xyz.kd5ujc.scarab.ledger.{
-  GenesisSchema,
-  GenesisState,
-  LedgerDecodeError,
-  LedgerGlobals,
-  ProviderDefect
-}
+import xyz.kd5ujc.scarab.ledger.{GenesisState, LedgerDecodeError, LedgerGlobals, ProviderDefect}
 import xyz.kd5ujc.scarab.ledger.byron.ByronLedger
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
 import xyz.kd5ujc.scarab.storage.SnapshotPolicy
 import xyz.kd5ujc.scarab.storage.haskell.ChunkSlots
@@ -370,61 +362,6 @@ object NodeSetup:
       .flatMap(assemble(build)(_, read))
       .map(_.mirroring(build))
 
-  /** Check every hash the configuration lists against the genesis file it names: the Byron one is
-    * the hash of the canonical JSON, the Shelley, Alonzo, Conway, Dijkstra and checkpoints ones the
-    * blake2b-256 of the file's bytes. A mismatch is a `GenesisHashMismatch`. The four genesis files
-    * the node needs must exist. A configured checkpoints file is also required; an optional
-    * Dijkstra file is hash-checked when present.
-    */
-  def verifyHashes(
-      config: NodeConfig,
-      read: String => Option[Array[Byte]]
-  ): Either[ConfigError, Unit] =
-    def hashOf(bytes: Array[Byte]) = Blake2b.hash256.hash(Bytes.fromArray(bytes))
-    def check(
-        role: String,
-        file: String,
-        expected: Option[Bytes],
-        required: Boolean,
-        actual: Array[Byte] => Either[ConfigError, Bytes]
-    ): Either[ConfigError, Unit] =
-      read(file) match
-        case None =>
-          Either.cond(
-            !required,
-            (),
-            ConfigError(ConfigProblem.FileMissing(role, file))
-          )
-        case Some(bytes) =>
-          expected.traverse_ { want =>
-            actual(bytes).flatMap { got =>
-              Either.cond(
-                got == want,
-                (),
-                ConfigError(ConfigProblem.GenesisHashMismatch(role, file, want.hex, got.hex))
-              )
-            }
-          }
-    // `readGenesis` reads the Byron genesis whole before it compares its hash (cardano-node 11.1.3
-    // `Cardano/Node/Protocol/Byron.hs:91-95`), so a genesis the schema refuses is refused for that
-    val byron = (bytes: Array[Byte]) =>
-      ByronGenesisFile.parse(Bytes.fromArray(bytes), None).map(_.hash)
-    val plain = (bytes: Array[Byte]) => Right(hashOf(bytes))
-    val files = config.files
-    val hashes = config.hashes
-    for
-      _ <- check("Byron", files.byron, hashes.byron, required = true, byron)
-      _ <- check("Shelley", files.shelley, hashes.shelley, required = true, plain)
-      _ <- check("Alonzo", files.alonzo, hashes.alonzo, required = true, plain)
-      _ <- check("Conway", files.conway, hashes.conway, required = true, plain)
-      _ <- files.dijkstra.traverse_(f =>
-        check("Dijkstra", f, hashes.dijkstra, required = false, plain)
-      )
-      _ <- files.checkpoints.traverse_(f =>
-        check("Checkpoints", f, hashes.checkpoints, required = true, plain)
-      )
-    yield ()
-
   /** The setup from a configuration and the genesis files it names (read by name), its genesis read
     * and its ledger started as `build` reads and starts them.
     */
@@ -434,39 +371,14 @@ object NodeSetup:
   ): Either[ConfigError, NodeSetup] =
     // the genesis files' numbers are read as `build`'s aeson reads them (`ExponentBounds`)
     given ReferenceBuild = build
-    val names = config.files
-    def required(role: String, name: String): Either[ConfigError, Array[Byte]] =
-      read(name).toRight(
-        ConfigError(ConfigProblem.FileMissing(role, name))
-      )
-    // A genesis file is read as `readGenesisAny` reads it, with aeson's `eitherDecodeStrict'`
-    // (cardano-node 11.1.3 `Cardano/Node/Protocol/Shelley.hs:141`, 11.2.4 `:137`, 2d43d1c5
-    // `:139`), from its bytes: its value first, the check for input after it once the file's
-    // typed readers have read it (`finished`), as the reference checks after `ifromJSON`.
-    def syntax(name: String)(e: NativeJson.DecodeError) = ConfigError(
-      ConfigProblem.AesonSyntax(name, e)
-    )
-    def json(name: String, bytes: Array[Byte]): Either[ConfigError, AesonFile.Read] =
-      AesonFile.read(Bytes.fromArray(bytes)).leftMap(syntax(name))
-    def finished(name: String, file: AesonFile.Read): Either[ConfigError, Unit] =
-      file.finish(()).leftMap(syntax(name))
     for
-      _ <- verifyHashes(config, read)
-      checkpoints <- names.checkpoints
-        .traverse(file =>
-          required("Checkpoints", file)
-            .flatMap(CheckpointsFile.parse(file, _, config.hashes.checkpoints))
-        )
-        .map(_.getOrElse(HeaderCheckpoints.empty))
-      shelleyBytes <- required("Shelley", names.shelley)
-      shelleyRead <- json(names.shelley, shelleyBytes)
-      shelleyBase <- Genesis.shelley(shelleyRead.json)
+      // every file is read and decoded here, in the reference's order; what follows opens none
+      start <- StartFiles.read(build)(config, read)
+      shelleyBase <- start.shelley.value.fields.genesis
       firstShelley = config.firstShelleyEpoch
-      byronBytes <- required("Byron", names.byron)
       // The reference reads the whole Byron genesis whichever era the chain starts in
       // (cardano-node 11.1.3, `Cardano/Node/Protocol/Cardano.hs:113-124`).
-      byronFile <- ByronGenesisFile.read(Bytes.fromArray(byronBytes))
-      byronGenesis <- ByronGenesisFile.fromJson(byronFile._1, byronFile._2, config.byronGenesisHash)
+      byronGenesis = start.byron.genesis
       // Mirror the release node: Byron's k configures the HFC consensus and storage even when
       // Byron is skipped (ouroboros-consensus 82ecba32, `Cardano/Node.hs:669-670,847-869,920-929`).
       // Its equality assertion is compiled out unless enabled (`ouroboros-consensus.cabal:34-37,
@@ -476,11 +388,8 @@ object NodeSetup:
       // remains the approved deviation recorded in #474.
       chainStoreK <- ChainStoreK.from(byronGenesis.securityParam)
       byron = Option.unless(firstShelley.contains(BigInt(0)))(byronGenesis)
-      alonzoBytes <- required("Alonzo", names.alonzo)
-      conwayBytes <- required("Conway", names.conway)
       prefixed <- Genesis.withByronPrefix(shelleyBase, byron, firstShelley)
       genesis = Genesis.withSystemStart(prefixed, Some(byronGenesis))
-      byronJson = byronFile._1
       // The network magic Byron addresses carry: the configuration says whether the network
       // requires one; without it, mainnet does not and the test networks do.
       requiresMagic = config.requiresNetworkMagic.getOrElse(
@@ -489,37 +398,18 @@ object NodeSetup:
       addressMagic = Option.when(requiresMagic)(
         byron.map(_.protocolMagic).getOrElse(genesis.networkMagic)
       )
-      alonzoRead <- json(names.alonzo, alonzoBytes)
-      conwayRead <- json(names.conway, conwayBytes)
       files = GenesisState.Files(
-        shelleyRead.json,
-        alonzoRead.json,
-        conwayRead.json,
-        byronJson,
+        start.shelley.json,
+        start.alonzo.json,
+        start.conway.json,
+        start.byron.canonical,
         addressMagic
       )
-      // each file as the reference node reads it at start-up, before any reader of ours
-      _ <- GenesisSchema.shelley(files.shelley)
-      _ <- GenesisSchema.alonzo(files.alonzo)
-      _ <- GenesisSchema.conway(files.conway)
-      // the Dijkstra genesis, read after the others as the reference reads it (cardano-node
-      // b004fe0c `Protocol/Cardano.hs:137-144`); its hash was checked with theirs
-      dijkstraBytes <- names.dijkstra.traverse(required("Dijkstra", _))
-      dijkstra <- names.dijkstra
-        .zip(dijkstraBytes)
-        .traverse((name, bytes) =>
-          AesonFile.decodeStrict(Bytes.fromArray(bytes))(DijkstraGenesis.read)(syntax(name))
-        )
       // the genesis state is built in the build's layout, 11.2's with its seeding of a chain that
       // starts after Byron ([[InitialStakeSnapshots]])
       layout = StateLayout.of(build)
-      injections <- GenesisInjections.read(layout)(files)
-      // the injections' entries and the extra cost models are read by the files' `FromJSON`
-      // instances too (`extraConfig`, Shelley's `staking`, Conway's `delegs` and `initialDReps`),
-      // so the check for input after each value follows them
-      _ <- finished(names.shelley, shelleyRead)
-      _ <- finished(names.alonzo, alonzoRead)
-      _ <- finished(names.conway, conwayRead)
+      injections = start.injections
+      dijkstra = start.dijkstra.map(_.value)
       globals <- GenesisState
         .globals(files, genesis)
         .map(_.copy(dijkstra = dijkstra, referenceBuild = build))
@@ -563,7 +453,7 @@ object NodeSetup:
         genesis.maxKesEvolutions,
         active,
         forks,
-        checkpoints = checkpoints
+        checkpoints = start.checkpoints
       )
       byronRules <- byron.traverse { b =>
         val ledgerConfig = ByronLedger.Config(b, requiresMagic)
@@ -584,7 +474,7 @@ object NodeSetup:
       genDelegs <- GenesisState.genDelegs(files.shelley)
       fromByron = FromByron(genDelegs, params, globals.maxSupply)
       env = mirrorEnvOf(genesis, globals, praos, Some(byronGenesis), layout)
-      shelleyHash = Blake2b.hash256.hash(Bytes.fromArray(shelleyBytes))
+      shelleyHash = start.shelley.hash
       // what `DebugLedgerConfig` answers with, written once from the configuration as the reference
       // reads it, whose `RequiresNetworkMagic` is `RequiresNoMagic` when absent (cardano-node 11.1.3
       // `Configuration/POM.hs:598-599`); only the answer is kept, as the reference keeps no more of
@@ -612,7 +502,7 @@ object NodeSetup:
         .fold[ForkTrigger](ForkTrigger.AtVersion(HardForkConfig.eraProtVerLow(startEra)))(
           ForkTrigger.AtEpoch(_)
         )
-      start <- byronRules match
+      mirrorStart <- byronRules match
         case Some((ledger, _)) => byronStart(env, shelleyHash, ByronState.starting(ledger))
         case None =>
           shelleyStart(
@@ -631,19 +521,15 @@ object NodeSetup:
       byron,
       globals,
       praos,
-      start,
+      mirrorStart,
       byronRules.map(_ => fromByron),
       identity = NetworkIdentity(
         genesis.networkMagic,
-        Blake2b.hash256.hash(Bytes.fromArray(shelleyBytes)),
+        shelleyHash,
         byron.map(_.hash),
-        GenesisFileHash(
-          Blake2b.hash256.hash(Bytes.fromArray(alonzoBytes))
-        ),
-        GenesisFileHash(
-          Blake2b.hash256.hash(Bytes.fromArray(conwayBytes))
-        ),
-        dijkstraBytes.map(bytes => GenesisFileHash(Blake2b.hash256.hash(Bytes.fromArray(bytes))))
+        GenesisFileHash(start.alonzo.hash),
+        GenesisFileHash(start.conway.hash),
+        start.dijkstra.map(file => GenesisFileHash(file.hash))
       ),
       chainStoreK = chainStoreK,
       byronParams = Some(byronGenesis),

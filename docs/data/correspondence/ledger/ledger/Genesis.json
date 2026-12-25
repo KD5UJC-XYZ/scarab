@@ -30,6 +30,27 @@
   "object ledger.ByronGenesisFile": null,
   "object ledger.Genesis": null
  },
+ "entries": {
+  "def ledger.Genesis.shelleyFields": {
+   "class": "Gap",
+   "digest": "ae215517de3b107e",
+   "note": "the fields of FromJSON ShelleyGenesis this node keeps; updateQuorum, the parameters and the rest are GenesisSchema's, read after maxLovelaceSupply; systemStart as Instant.parse reads it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs",
+     "lines": [
+      494,
+      513
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ShelleyGenesis"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
@@ -37,6 +58,14 @@
     "def ledger.ShelleyGenesis#slotsPerKesPeriod"
    ],
    "reason": "mainnet's KES constants for tests and tools whose state comes from no genesis file, and the genesis's KES constants as numbers for their existing readers; the reference reads them from the genesis record and has no counterpart"
+  },
+  {
+   "definitions": [
+    "class ledger.ShelleyGenesisFields",
+    "def ledger.Genesis.slotMilliseconds",
+    "def ledger.ShelleyGenesisFields#genesis"
+   ],
+   "reason": "the Shelley genesis as read, before this node's own checks of a slot and epoch length, which the reference does not make"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Genesis.scala"

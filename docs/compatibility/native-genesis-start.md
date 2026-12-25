@@ -43,7 +43,7 @@ Native Value comparisons include ordered object traversal and unnormalized Scien
 
 ## Explicitly unchecked or unconfirmed
 
-Genesis stake pools follow the reference `StakePoolParams` reader in every field ([#283](https://github.com/KD5UJC-XYZ/scarab/issues/283), [#763](https://github.com/KD5UJC-XYZ/scarab/issues/763); the native corpus `fixtures/reference/genesis-pool-fields` and `GenesisPoolFieldsSuite`, which compare every decision and accepted field); malformed UTF-8 in the raw file is refused before them, as the reference refuses it ([below](#json-files-read-as-aeson-reads-them-497-1572)). Hash-checked `InjectionFromFile` support remains [#499](https://github.com/KD5UJC-XYZ/scarab/issues/499), approved for a separate reference-alignment change. The genesis entries of staking, delegs, initialDReps and the injections are not yet compared with the reference's parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)), and when several start files are faulty the one reported first can differ from the reference's ([#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Preserving validation of the tested malformed extra cost model does not establish complete genesis-parser conformance. #496 is a required predecessor of the legacy deletion. Signed reserve arithmetic depends on [#492](https://github.com/KD5UJC-XYZ/scarab/issues/492). Focused boundary tests pass on the integrated arithmetic implementation; final predecessor integration, independent review and complete stage gates remain required. The twelve-case native API corpus covers Addr/Coin serialization and compaction; source-selection ordering is checked against the cited source with Scala regressions, not a claimed whole-transition native oracle. File loading is still unimplemented.
+Genesis stake pools follow the reference `StakePoolParams` reader in every field ([#283](https://github.com/KD5UJC-XYZ/scarab/issues/283), [#763](https://github.com/KD5UJC-XYZ/scarab/issues/763); the native corpus `fixtures/reference/genesis-pool-fields` and `GenesisPoolFieldsSuite`, which compare every decision and accepted field); malformed UTF-8 in the raw file is refused before them, as the reference refuses it ([below](#json-files-read-as-aeson-reads-them-497-1572)). Hash-checked `InjectionFromFile` support remains [#499](https://github.com/KD5UJC-XYZ/scarab/issues/499), approved for a separate reference-alignment change. The genesis entries of staking, delegs, initialDReps and the injections are not yet compared with the reference's parsers ([#563](https://github.com/KD5UJC-XYZ/scarab/issues/563)), and of several faults in the one Shelley, Alonzo or Conway file the one reported can differ from the reference's ([#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233); [below](#order-of-the-start-files-1832-1845)). Preserving validation of the tested malformed extra cost model does not establish complete genesis-parser conformance. #496 is a required predecessor of the legacy deletion. Signed reserve arithmetic depends on [#492](https://github.com/KD5UJC-XYZ/scarab/issues/492). Focused boundary tests pass on the integrated arithmetic implementation; final predecessor integration, independent review and complete stage gates remain required. The twelve-case native API corpus covers Addr/Coin serialization and compaction; source-selection ordering is checked against the cited source with Scala regressions, not a claimed whole-transition native oracle. File loading is still unimplemented.
 
 ## JSON files read as aeson reads them (#497, #1572)
 
@@ -78,21 +78,40 @@ pinned reference image. JVM hash values are consistent with equality but are not
 values, an owner decision recorded in [#474](https://github.com/KD5UJC-XYZ/scarab/issues/474#issuecomment-6452723958)
 (2026-10-27).
 
-Seven of the JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` are read from
+The JSON files the reference reads with aeson's `eitherDecodeStrict` or `eitherDecode` are read from
 their bytes through `AesonFile` (ledger): `NativeJson`'s value, handed to the typed readers as a circe `Json`, then the
 check for input after the value once the file's typed readers have read it, as the reference checks after
-`ifromJSON` (for the genesis files, after the injections' entries and extra cost models too; Scarab's own refusals
-of a value the reference reads, such as a slot length that is not whole milliseconds, still come before it,
-[#1832](https://github.com/KD5UJC-XYZ/scarab/issues/1832)). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
+`ifromJSON` (for the genesis files, after the injections' entries and extra cost models too). Those files are the Shelley, Alonzo, Conway and Dijkstra genesis (`readGenesisAny`,
 `Cardano/Node/Protocol/Shelley.hs:141` at cardano-node 11.1.3, `:137` at 11.2.4, `:139` at 2d43d1c5), the
 checkpoints file (`Checkpoints.hs:73-75`), the topology (`TopologyP2P.hs:58-61`, `eitherDecode`, the same grammar
 over a lazy `ByteString`) and the peer snapshot (`TopologyP2P.hs:153-156`), the last three at the same lines in the
-three builds. A refusal is `ConfigProblem.AesonSyntax` (`PeerSnapshotError.NotJson` for the snapshot) and keeps
+three builds, and a Haskell snapshot's `meta` file (`loadSnapshotMetadata`, `LedgerDB/Snapshots.hs:361` at
+ouroboros-consensus 82ecba32, `:367` at 88ae3dbc, `:365` at ee9649b0, `eitherDecode`; #1831). A refusal is
+`ConfigProblem.AesonSyntax` (`PeerSnapshotError.NotJson` for the peer snapshot, `MetaError.JsonSyntax` for the
+`meta` file) and keeps
 `NativeJson`'s typed error, whose text is the reference's. The value handed to circe keeps each number's coefficient
 and exponent (`AesonFile.numberText` writes a text that reads back to both), and its objects' keys are in the
 `KeyMap`'s key order, so a reader that walks an object meets its keys in the reference's order. Such a value may nest
 without a limit, so a diagnostic that shows one shows its first 80 characters, written with an explicit stack
 (`JsonPreview`), never with circe's printers, which recurse once per level.
+
+The forging key files are read the same way (#1830): the VRF and KES keys and the operational certificate as text
+envelopes (`decodeTextEnvelopeJSON`, `cardano-keys/src/Cardano/Keys/Serialise/TextEnvelope.hs:268-270` at cardano-keys
+112953f2 and 0250d360, and the same reader in cardano-api 11.6.0.0, which cardano-node 11.1.3 links), where input after
+the envelope is refused once its fields are read and before its type is checked; and the BLS key file as a JSON value to
+the end of the file first, and then as an envelope or an array of them, the first bad element refused for its own fault
+(`readBlsSigningKeys` and `parseBlsJson`, `Cardano/Node/Protocol/Shelley.hs:326-338` at cardano-node 644be620). A VRF or
+KES key file as the tools write it is still read in place, so no `String` or `Json` holds its key (`KeyText`): a flat
+object whose values are all strings, with no escape in a name or a value, one `type` and one
+`cborHex`, even hex whose CBOR is one byte string the codec accepts. Such an envelope of another type is refused there,
+and any other text goes through `AesonFile`, as a `String`. A refusal (`ForgeKeyProblem`) holds none of the
+file, since any of it can be a part of a key: it names the fault, its field or offset, a length, the envelope type
+expected and, when it is one the tools write, the type found. aeson's own message quotes the file.
+
+These differences remain ([#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233)): the reference requires an envelope's
+`description` and that it is a string, which Scarab does not read, so an envelope with none, or with one of another
+type, starts Scarab only; and a VRF, KES or certificate file with bytes that are not UTF-8 is refused as `NotUtf8` before
+it is parsed, where the reference gives aeson's error.
 
 circe's parser is not used for those files because it reads them otherwise. Its differences, each shown on
 circe's parser by `AesonFileSuite` and found by running both over the [native JSON corpus](../../fixtures/reference/native-json/README.md):
@@ -111,9 +130,7 @@ circe's parser by `AesonFileSuite` and found by running both over the [native JS
 `scripts/check_json_readers.py` fails on a use of circe's text parser in a main source outside its allowlist
 `docs/data/json-readers.json`, and on an allowlisted count that changed ([REF-10](../design-rules.md#ref-10)). What
 remains on the list: the node configuration, which the reference reads with the `yaml` package, not aeson's parser
-(whether the two read it alike is [#1833](https://github.com/KD5UJC-XYZ/scarab/issues/1833)); the forging key files
-([#1830](https://github.com/KD5UJC-XYZ/scarab/issues/1830)) and a Haskell snapshot's `meta` file
-([#1831](https://github.com/KD5UJC-XYZ/scarab/issues/1831)), which the reference reads with aeson; and Mithril's
+(whether the two read it alike is [#1833](https://github.com/KD5UJC-XYZ/scarab/issues/1833)); and Mithril's
 documents, which no reference node reads. The Byron genesis is canonical JSON, read by its own parser
 (`CanonicalJson`). The separate permissive json-stream mechanism for injection files must not reuse this strict
 grammar.
@@ -122,6 +139,42 @@ An `Unknown` cost-model key of the Alonzo genesis is read as aeson's `FromJSONKe
 (`parseBoundedIntegralText`: `scanScientific`, whose grammar allows a sign and leading zeros and wraps the exponent
 as a machine `Int`, then `toBoundedInteger`), so `0e-3000000000` is the key 0; of two keys that read as one
 `Word8`, the first in key order is kept, as the map instance's `M.insert` into the map of the later keys does.
+
+## Order of the start files (#1832, #1845)
+
+`StartFiles.read` opens the file of each role once and hashes and decodes that one content (`StartFile`), as
+`readGenesisAny` and `readCheckpointsMap` do. It takes the files in the reference's order, Byron, Shelley, Alonzo,
+Conway, Dijkstra and then the checkpoints, each finished before the next is opened: `mkSomeConsensusProtocolCardano`,
+`Cardano/Node/Protocol/Cardano.hs:112-152` at cardano-node 11.1.3, 11.2.4, 2d43d1c5 and 644be620. A file is finished
+when it exists, has the listed hash, is JSON, is read by its `FromJSON` instance (the injections' entries and extra cost
+models included) and has no input after its value. The Byron genesis differs, in both nodes: it is decoded before its
+hash is compared, and what follows its value is not looked at (`CanonicalJson`). The refusals that are Scarab's own,
+of a slot length or epoch length the reference reads (`ShelleyGenesisFields.genesis`) and of a Byron k of zero
+(`ChainStoreK`), are made after every file is read.
+`StartFilesOrderSuite` checks each fault of a file against each of every later one; `StartFileSuite` replaces each
+file after its first read.
+
+Not aligned ([#1233](https://github.com/KD5UJC-XYZ/scarab/issues/1233)); in each case both nodes refuse the start or
+Scarab alone does, and the file or field named can differ:
+
+- Leader credentials: the reference reads the Byron ones after the Byron genesis and the Shelley ones between the
+  Dijkstra genesis and the checkpoints (`Cardano.hs:118-120, 146-148` at the four revisions above). Scarab reads a
+  pool's keys after all of these files, so of a malformed VRF key and a missing checkpoints file it names the
+  checkpoints.
+- A pool's `blsKey` under the 11.2 build: Scarab, whose 11.2 layout does not hold one, refuses any non-null `blsKey`
+  while it reads the Shelley genesis. With a valid key and a missing Alonzo file it names the key, the reference
+  the file.
+- The Dijkstra genesis under the 11.1 build: Scarab requires `minPoolMargin` and a Plutus V4 cost model, which
+  11.1.3 does not. With a file of only 11.1.3's four fields and a missing checkpoints file it names the Dijkstra
+  field, the reference the checkpoints.
+- `systemStart`: aeson reads spellings of a time that `Instant.parse` does not, such as `2015-01-03 12:13:00.125Z`.
+  With that value and a missing Alonzo file Scarab names the time, the reference the file.
+- Within a genesis file: `GenesisSchema` checks every field before the entries of `staking`, `delegs`, `initialDReps`,
+  the injections and the cost models are read, and `updateQuorum` is read after `maxLovelaceSupply`. With a malformed
+  `updateQuorum` and a malformed `maxLovelaceSupply` Scarab names the second, the reference the first.
+- Within the checkpoints file: the reference requires every row to be an object before it reads one
+  (`Checkpoints.hs:81-89` at cardano-node 11.2.4), Scarab reads row by row. For `{"checkpoints": [{}, 0]}` it names the
+  first row's missing `blockNo`, the reference the second row.
 
 ## Shelley genesis numbers and validation (#399)
 

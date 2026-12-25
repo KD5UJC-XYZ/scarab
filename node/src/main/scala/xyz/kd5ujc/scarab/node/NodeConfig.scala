@@ -263,7 +263,6 @@ object ConfigSettings:
   *   11.1.3 does, and 11.1.3 reports none.
   */
 final case class NodeConfig(
-    byronGenesisHash: Option[Bytes],
     hardForkEpochs: Map[Era, BigInt],
     requiresNetworkMagic: Option[Boolean] = None,
     pbftSignatureThreshold: Option[Double] = None,
@@ -281,7 +280,7 @@ final case class NodeConfig(
   def fileNames: List[String] = files.all ++ settings.socketPath ++ settings.databasePath
 
 object NodeConfig:
-  val empty: NodeConfig = NodeConfig(None, Map.empty)
+  val empty: NodeConfig = NodeConfig(Map.empty)
 
   /** The ouroboros-consensus default (`defaultPBftSignatureThreshold`), taken when the key is
     * absent or null (82ecba32 `Ouroboros/Consensus/Byron/Node.hs:176-177, 239`).
@@ -867,7 +866,6 @@ object NodeConfig:
       val standard = GenesisFiles.standard
       val (shelleyHash, alonzoHash, conwayHash, dijkstraHash, checkpointsHash) = hashes
       NodeConfig(
-        byronHash,
         forks.flatten.toMap,
         magic,
         threshold,

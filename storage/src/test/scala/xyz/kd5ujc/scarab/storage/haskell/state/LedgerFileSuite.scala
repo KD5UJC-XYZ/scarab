@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{StateGen as _, *}
 import xyz.kd5ujc.scarab.consensus.state.StateGen as ConsensusGen
 import xyz.kd5ujc.scarab.consensus.state.StateGen.given
+import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
@@ -393,34 +394,37 @@ class LedgerFileSuite extends ScalaCheckSuite:
   // ---- the meta file
 
   test("meta: the fields of a real file, and the refusals") {
+    def parsed(text: String) =
+      SnapshotMeta.parse(Bytes.fromArray(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
     val real = """{"backend":"utxohd-mem","checksum":3851921054,"tablesCodecVersion":1}"""
     assertEquals(
-      SnapshotMeta.parse(real),
+      parsed(real),
       Right(SnapshotMeta(SnapshotBackend.InMemory, 3851921054L, 1))
     )
     assertEquals(
-      SnapshotMeta
-        .parse("""{"backend":"utxohd-lsm","checksum":1,"tablesCodecVersion":1}""")
+      parsed("""{"backend":"utxohd-lsm","checksum":1,"tablesCodecVersion":1}""")
         .map(_.backend),
       Right(SnapshotBackend.Lsm)
     )
     assertEquals(
-      SnapshotMeta.parse("""{"backend":"rocks","checksum":1,"tablesCodecVersion":1}"""),
+      parsed("""{"backend":"rocks","checksum":1,"tablesCodecVersion":1}"""),
       Left(MetaError.UnknownBackend("rocks"))
     )
     assertEquals(
-      SnapshotMeta.parse(
+      parsed(
         """{"backend":"utxohd-mem","checksum":4294967296,"tablesCodecVersion":1}"""
       ),
-      Left(MetaError.BadChecksum(BigInt(4294967296L)))
+      Left(
+        MetaError.Number(MetaField.Checksum, NumberError.NotWord(32, Scientific(4294967296L, 0)))
+      )
     )
     assertEquals(
-      SnapshotMeta.parse("""{"backend":"utxohd-mem","checksum":1,"tablesCodecVersion":2}"""),
+      parsed("""{"backend":"utxohd-mem","checksum":1,"tablesCodecVersion":2}"""),
       Left(MetaError.UnknownTablesCodecVersion(BigInt(2)))
     )
-    assert(SnapshotMeta.parse("not json").left.exists(_.isInstanceOf[MetaError.JsonSyntax]))
+    assert(parsed("not json").left.exists(_.isInstanceOf[MetaError.JsonSyntax]))
     assertEquals(
-      SnapshotMeta.parse("""{"backend":"utxohd-mem"}"""),
+      parsed("""{"backend":"utxohd-mem"}"""),
       Left(MetaError.MissingField(MetaField.Checksum))
     )
   }
@@ -458,7 +462,9 @@ class LedgerFileSuite extends ScalaCheckSuite:
     }
     test(s"fixture $name: the meta file is the reference's") {
       val meta =
-        SnapshotMeta.parse(Files.readString(dir.resolve("meta"))).fold(e => fail(e.show), identity)
+        SnapshotMeta
+          .parse(Bytes.fromArray(Files.readAllBytes(dir.resolve("meta"))))
+          .fold(e => fail(e.show), identity)
       assertEquals(meta.backend, SnapshotBackend.InMemory)
       assertEquals(meta.tablesCodecVersion, 1)
     }

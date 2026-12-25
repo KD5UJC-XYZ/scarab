@@ -5,7 +5,6 @@ import cats.syntax.all.*
 import io.circe.Json
 import xyz.kd5ujc.scarab.codec.{Bytes, WordedError}
 import xyz.kd5ujc.scarab.consensus.HeaderCheckpoints
-import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{AesonFile, FromJson, NumberError}
 
@@ -22,28 +21,15 @@ object CheckpointsFile:
         s"duplicate checkpoints for block numbers ${numbers.toVector.sorted.mkString(", ")}"
       case BlockNumber(index, cause) => s"checkpoints[$index].blockNo: ${cause.message}"
 
-  def parse(
-      file: String,
-      bytes: Array[Byte],
-      expectedHash: Option[Bytes] = None
-  ): Either[ConfigError, HeaderCheckpoints] =
-    for
-      _ <- expectedHash.traverse_ { expected =>
-        val actual = Blake2b.hash256.hash(Bytes.fromArray(bytes))
-        Either.cond(
-          actual == expected,
-          (),
-          ConfigError(
-            ConfigProblem.GenesisHashMismatch("Checkpoints", file, expected.hex, actual.hex)
-          )
-        )
-      }
-      // `Aeson.eitherDecodeStrict' content` (`Checkpoints.hs:73-75` at cardano-node 11.1.3, 11.2.4
-      // and 2d43d1c5): aeson's grammar, the instance below, then the check for input after the value
-      checkpoints <- AesonFile.decodeStrict(Bytes.fromArray(bytes))(checkpointsMap(file))(e =>
-        ConfigError(ConfigProblem.AesonSyntax(file, e))
-      )
-    yield checkpoints
+  /** The checkpoints of the file, whose hash was checked when it was read ([[StartFile]]). */
+  def read(file: StartFile): Either[ConfigError, HeaderCheckpoints] = parse(file.name, file.bytes)
+
+  // `Aeson.eitherDecodeStrict' content` (`Checkpoints.hs:73-75` at cardano-node 11.1.3, 11.2.4
+  // and 2d43d1c5): aeson's grammar, the instance below, then the check for input after the value
+  private[node] def parse(file: String, bytes: Bytes): Either[ConfigError, HeaderCheckpoints] =
+    AesonFile.decodeStrict(bytes)(checkpointsMap(file))(e =>
+      ConfigError(ConfigProblem.AesonSyntax(file, e))
+    )
 
   // `instance FromJSON WrapCheckpointsMap` (`Checkpoints.hs:81-98` at cardano-node 11.1.3, 11.2.4 and 2d43d1c5)
   private def checkpointsMap(file: String)(json: Json): Either[ConfigError, HeaderCheckpoints] =
