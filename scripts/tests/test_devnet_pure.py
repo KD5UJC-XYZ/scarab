@@ -6,6 +6,7 @@ Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 import contextlib
 import io
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -2308,9 +2309,108 @@ class CacheDirTest(unittest.TestCase):
         (self.tree / ".cache" / "scarab").mkdir()
         self.assertEqual(util.cache_dir(self.tree, {}, self.common), self.main / ".cache")
 
-    def test_no_shared_cache_falls_back_to_own(self):
+    def refusal(self, repo, common, **options):
+        with self.assertRaises(SystemExit) as refused:
+            util.cache_dir(repo, {}, common, **options)
+        return str(refused.exception)
+
+    def test_a_worktree_with_no_populated_cache_is_refused(self):
         shutil.rmtree(self.main / ".cache" / "tools")
-        self.assertEqual(util.cache_dir(self.tree, {}, self.common), self.tree / ".cache")
+        message = self.refusal(self.tree, self.common)
+        for part in ("SCARAB_CACHE_DIR", str(self.tree / ".cache"), str(self.main / ".cache")):
+            self.assertIn(part, message)
+        # the main checkout's cache absent, as before its first build, is the same case
+        (self.main / ".cache").rmdir()
+        self.assertIn("SCARAB_CACHE_DIR", self.refusal(self.tree, self.common))
+        self.assertEqual(util.cache_dir(self.tree, {"SCARAB_CACHE_DIR": str(self.tmp / "new")}, self.common),
+                         (self.tmp / "new").resolve())
+
+    def test_a_main_checkout_before_its_first_build_uses_its_own_cache_and_says_so(self):
+        shutil.rmtree(self.main / ".cache" / "tools")
+        for present in (True, False):  # a CI runner's `mkdir -p .cache`, then a fresh clone
+            with self.subTest(present=present):
+                if not present:
+                    (self.main / ".cache").rmdir()
+                said = []
+                self.assertEqual(util.cache_dir(self.main, {}, ".git", notice=said.append), self.main / ".cache")
+                self.assertEqual(len(said), 1)
+                self.assertIn(str(self.main / ".cache"), said[0])
+                self.assertIn("SCARAB_CACHE_DIR", said[0])
+
+    def test_a_populated_writable_cache_is_used_silently(self):
+        said = []
+        util.cache_dir(self.main, {}, ".git", notice=said.append)
+        util.cache_dir(self.tree, {}, self.common, notice=said.append)
+        self.assertEqual(said, [])
+
+    def test_a_cache_this_user_cannot_write_is_refused(self):
+        proper = self.main / ".cache" / "scarab"
+        written = [proper / name for name in ("boot", "coursier", "ivy")]
+        for directory in written:
+            directory.mkdir(parents=True)
+        for blocked in (self.main / ".cache", proper, *written):
+            def access(path, mode, blocked=blocked):
+                return path.resolve() != blocked.resolve()
+
+            for repo, common in ((self.main, ".git"), (self.tree, self.common)):
+                with self.subTest(blocked=blocked, repo=repo):
+                    message = self.refusal(repo, common, access=access)
+                    self.assertIn("SCARAB_CACHE_DIR", message)
+                    self.assertIn(f"cannot write {blocked}", message)
+            with self.subTest(blocked=blocked, given=True), self.assertRaises(util.CacheRefused) as refused:
+                util.cache_dir(self.tree, {"SCARAB_CACHE_DIR": str(self.main / ".cache")}, self.common, access=access)
+            self.assertIn(f"cannot write {blocked}", str(refused.exception))
+
+    @unittest.skipIf(os.geteuid() == 0, "root may write any directory")
+    def test_a_read_only_directory_is_refused_by_the_real_check(self):
+        cache = self.main / ".cache"
+        cache.chmod(0o555)
+        self.addCleanup(cache.chmod, 0o755)
+        self.assertIn("SCARAB_CACHE_DIR", self.refusal(self.main, ".git"))
+
+    def test_a_run_needs_a_populated_cache_and_not_a_writable_one(self):
+        cache = self.main / ".cache"
+        cache.chmod(0o555)
+        self.addCleanup(cache.chmod, 0o755)
+        for repo, common in ((self.main, ".git"), (self.tree, self.common)):
+            self.assertEqual(util.runtime_cache(repo, {}, common), cache)
+        cache.chmod(0o755)
+        shutil.rmtree(cache / "tools")
+        for repo, common in ((self.main, ".git"), (self.tree, self.common)):
+            with self.subTest(repo=repo), self.assertRaises(util.CacheRefused) as refused:
+                util.runtime_cache(repo, {}, common)
+            self.assertIn("SCARAB_CACHE_DIR", str(refused.exception))
+
+    def test_a_run_refuses_an_empty_cache_that_is_given_too(self):
+        given = self.tmp / "given"
+        env = {"SCARAB_CACHE_DIR": str(given)}
+        for present in (False, True):
+            if present:
+                given.mkdir()
+            with self.subTest(present=present), self.assertRaises(util.CacheRefused):
+                util.runtime_cache(self.main, env, ".git")
+        (given / "jar").write_text("")
+        given.chmod(0o555)
+        self.addCleanup(given.chmod, 0o755)
+        self.assertEqual(util.runtime_cache(self.main, env, ".git"), given.resolve())
+
+    def test_the_devnet_mounts_the_cache_it_runs_from(self):
+        import argparse
+        with patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c")), \
+                patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"):
+            command = cluster.scala_container(argparse.Namespace(name="n"), pathlib.Path("/r"), "cp", "M", [])
+        self.assertIn("/c:/work/.cache:ro", command)
+
+    def test_the_place_of_the_cache_is_never_refused(self):
+        shutil.rmtree(self.main / ".cache" / "tools")
+        self.assertEqual(util.dependency_cache(self.tree, {}, self.common),
+                         util.DependencyCache(self.tree / ".cache", False, False, self.main / ".cache"))
+
+    def test_an_unwritable_mount_point_of_a_worktree_does_not_matter_when_the_main_cache_is_used(self):
+        def access(path, mode):
+            return self.tree not in path.parents
+
+        self.assertEqual(util.cache_dir(self.tree, {}, self.common, access=access), self.main / ".cache")
 
     def test_both_cache_layouts_resolve_to_the_parent(self):
         # `.cache/scarab` (new), or `.cache/cardano-scala-lab` (old, or the symlink to the new): either way
@@ -2318,7 +2418,7 @@ class CacheDirTest(unittest.TestCase):
         shutil.rmtree(self.main / ".cache" / "tools")
         for name in ("cardano-scala-lab", "scarab"):
             (self.main / ".cache" / name).mkdir()
-            self.assertEqual(util.cache_dir(self.main, {}, ".git"), self.main / ".cache")
+            self.assertEqual(util.cache_dir(self.main, {}, ".git", notice=lambda text: None), self.main / ".cache")
             (self.main / ".cache" / name).rmdir()
 
     def test_main_checkout_from_relative_absolute_and_absent_common_dir(self):
@@ -2525,6 +2625,10 @@ class SchedulingSummaryTest(unittest.TestCase):
         import argparse
         args = argparse.Namespace(name="n", scala_cpus=1.0)
         root = pathlib.Path("/r")
+        for name, value in (("runtime_cache", pathlib.Path("/c")), ("jdk_image", "scarab-jdk:test")):
+            stub = patch.object(cluster, name, return_value=value)  # a fresh checkout has no cache, nor CI's job Docker
+            stub.start()
+            self.addCleanup(stub.stop)
         self.assertIn("--cpus=1.0", cluster.scala_container(args, root, "cp", "M", []))
         self.assertIn("--cpus=2", cluster.scala_container(argparse.Namespace(name="n"), root, "cp", "M", []))
         self.assertIn("--cpus=3", cluster.scala_container(args, root, "cp", "M", [], cpus=3))

@@ -14,7 +14,7 @@ or error.
 2. Register it in [scripts/devnet/cli.py](../../scripts/devnet/cli.py): import it, describe it in
    the module docstring, and add a sub-command with `set_defaults(run=<name>)`, as `restart` is.
 3. Test the helpers in `scripts/tests/test_devnet_<name>.py`, following
-   `scripts/tests/test_devnet_restart.py`, and run `python3 -m unittest discover -s scripts/tests`.
+   `scripts/tests/test_devnet_restart.py`, and run `python3 scripts/script_tests.py`.
 4. Run it under your own name and take it down:
 
    ```sh

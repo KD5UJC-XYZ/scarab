@@ -2,6 +2,7 @@
 """The node-diversity-conformance runner (`scripts/conformance`): the schema checker, the pins and fetching, the
 report names against the site's own selection rule, the scenario checks and the finishing of a report. Offline:
 no network, no Docker."""
+import dataclasses
 import gzip
 import io
 import json
@@ -19,6 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from devnet import util  # noqa: E402
 from conformance import inputs, provenance, publish, run, scenarios  # noqa: E402
 from conformance_site import SECOND, second_evaluator  # noqa: E402
 from conformance.schema import NonStandardJson, UnsupportedSchema, date_time, loads, validate  # noqa: E402
@@ -517,15 +519,34 @@ class RunTest(unittest.TestCase):
 
     def test_the_cache_is_created_before_docker_mounts_it(self):
         with tempfile.TemporaryDirectory() as tmp:
+            facts = checkout(tmp)
             cache = Path(tmp, "fresh", "cache")
-            run.prepare_cache(cache)
+            run.prepare_cache(dataclasses.replace(facts, cache=cache))
             self.assertTrue(cache.is_dir())
             if os.geteuid() != 0:
                 locked = Path(tmp, "locked")
                 locked.mkdir(mode=0o500)
                 with self.assertRaises(run.RunError):
-                    run.prepare_cache(locked)
+                    run.prepare_cache(dataclasses.replace(facts, cache=locked))
                 locked.chmod(0o700)
+
+    def test_a_plan_is_printed_whatever_the_cache(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("sys.stdout", new=out), \
+                mock.patch.object(util, "build_refusal", return_value="no usable cache"):
+            self.assertEqual(run.main(["cbor-decoding", "--dry-run", "--out", str(Path(tmp, "out"))]), 0)
+        self.assertIn("cbor-decoding", out.getvalue())
+
+    def test_a_cache_a_build_cannot_use_fails_the_scenarios_with_the_reason(self):
+        scenario = scenarios.SCENARIOS["ledger-rules"]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("sys.stderr", new=io.StringIO()), \
+                mock.patch.object(util, "build_refusal", return_value="no usable cache"), \
+                mock.patch.object(run, "environment", return_value={}), \
+                mock.patch.object(run, "off_reference", side_effect=lambda runnable, *_: (runnable, [])), \
+                mock.patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            args = run.arguments(["ledger-rules", "--out", tmp])
+            outcomes = run.run_scenarios(args, checkout(run.ROOT), [scenario], {})
+        self.assertEqual([(o.status, o.detail) for o in outcomes], [("failed", "no usable cache")] * len(scenario.eras))
 
     def test_turbo_runs_on_ci_as_any_scenario_does(self):
         with tempfile.TemporaryDirectory() as tmp, \

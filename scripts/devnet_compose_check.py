@@ -545,8 +545,11 @@ def newest(paths: Iterable[Path], since: float) -> Path:
 def build(tag: str) -> None:
     """`node/assembly` in the JDK image, then the release image's recipe over that JAR, tagged `tag`."""
     sys.path.insert(0, str(ROOT / "scripts"))
-    from devnet.util import cache_dir  # noqa: E402 (the dependency cache CONTRIBUTING.md mounts)
-    cache = cache_dir()
+    from devnet.util import CacheRefused, cache_dir  # noqa: E402 (the dependency cache CONTRIBUTING.md mounts)
+    try:
+        cache = cache_dir()
+    except CacheRefused as refused:
+        raise Failed(str(refused)) from refused
     (cache / "home").mkdir(parents=True, exist_ok=True)
     common = run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout.strip()
     commit = run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).stdout.strip()

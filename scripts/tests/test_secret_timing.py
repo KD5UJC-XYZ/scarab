@@ -19,6 +19,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import secret_timing as timing  # noqa: E402
 from conformance.scenarios import TURBO_REFERENCE_CPU  # noqa: E402
+from devnet import util  # noqa: E402
 
 CLEAN = {ident: 2.0 for ident in timing.ROSTER}
 CLEAN.update({"control-random": 1.5, "control-field": 4.0, "control-vartime": 2500.0})
@@ -498,6 +499,20 @@ class ProgramTest(unittest.TestCase):
             self.assertEqual(status, timing.ERROR, "a stale record could pass for a run that wrote none")
             self.assertIn("already holds reports", err.getvalue(), "and it says so")
             self.assertEqual(docker.call_args_list, [], "no container is started")
+
+    def test_a_cache_a_build_cannot_use_stops_the_build_and_not_the_plan(self):
+        with tempfile.TemporaryDirectory() as scratch, \
+                mock.patch.object(util, "build_refusal", return_value="no usable cache"):
+            args = timing.arguments(["--out", scratch])
+            checkout = timing.runner.Checkout(timing.ROOT, COMMIT, False, timing.ROOT / ".git", Path(scratch) / "cache")
+            with mock.patch.object(timing.subprocess, "run") as build, \
+                    self.assertRaisesRegex(timing.runner.RunError, "no usable cache"):
+                timing.classpath_of(args, checkout)
+            self.assertNotIn("docker", [call.args[0][0] for call in build.call_args_list], "no container is started")
+            self.assertFalse(checkout.cache.exists(), "nor is the cache made")
+            with redirect_stdout(io.StringIO()) as plan:
+                self.assertEqual(timing.main(["--out", scratch, "--dry-run"]), 0)
+            self.assertIn("scripts/sbtw tools/compile", plan.getvalue())
 
     def test_usage_errors_exit_3_not_2(self):
         for argv in (["--out", "x", "--repetitions", "1"], ["--out", "x", "--measurements", "5000"], [],

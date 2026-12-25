@@ -23,8 +23,9 @@ comments and the text of string literals removed first (`check_imperative.code`)
   `Channel` forms of each (`JawnParser.scala` and the JVM's `JawnParserPlatform.scala` at circe v0.14.16), and
   `io.circe.parser`'s are `parse`, `decode`, `decodeAccumulating` and `parser`.
 
-A use matched by more than one of these counts once. The guard reads imports, not scopes: a local name that shadows
-an imported `parser`, or a name of a wildcard import's prefixes, still counts. That errs towards a failure, which the
+An import ends at a line break or a `;` outside selector braces, and a backticked identifier is the name it holds. A
+use matched by more than one of these counts once. The guard reads imports, not scopes: a local name that shadows an
+imported `parser`, or a name of a wildcard import's prefixes, still counts. That errs towards a failure, which the
 change resolves by renaming the local name.
 
 The counts are compared with the allowlist `docs/data/json-readers.json`, where each file that may use circe's parser
@@ -48,6 +49,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_imperative import code  # noqa: E402
@@ -55,13 +57,33 @@ from check_imperative import code  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = 'docs/data/json-readers.json'
 REASONS = ('yaml', 'not-reference', 'gap')
-IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
+IDENT = r'[^\W\d]\w*'  # letters of any alphabet, as Scala's
 MODULES = ('parser', 'jawn')
 # the names a wildcard import of `io.circe.parser` or `io.circe.jawn` brings in that read text: every reader's name
 # starts with one of these prefixes, or is one of these names
-WILDCARD = r'(?:parse|decode|finishDecode)[A-Za-z0-9_]*|parser|JawnParser|CirceSupportParser'
-IMPORT = re.compile(r'\bimport\s+((?:[^\n{]|\{[^}]*\})+)')
+WILDCARD = r'(?:parse|decode|finishDecode)\w*|parser|JawnParser|CirceSupportParser'
+# an import ends at a line break or a `;` outside selector braces
+IMPORT = re.compile(r'\bimport\s+((?:[^\n;{]|\{[^}]*\})+)')
 RENAME = re.compile(rf'^({IDENT})=>({IDENT})$')
+BACKTICKED = re.compile(r'`([^`\n]+)`')
+WORD = re.compile(r'\w')
+# words the patterns of this guard read as syntax, which between backticks are names
+SYNTAX = ('import', 'as', 'def', 'val', 'var', '_')
+
+
+def bare(source: str) -> str:
+    """`source` with each backticked identifier as the bare one that names the same thing (`` `base` `` is `base`). One
+    that has no bare form (`` `my parser` ``, `` `import` ``) becomes a made-up name, the same at each of its uses. A
+    backtick ends the word it touches (``then`base` ``), so a space takes its place there. A combining mark, which Scala
+    takes within a name and `\\w` does not, becomes letters."""
+    source = ''.join(f'u{ord(c):x}' if unicodedata.category(c) in ('Mn', 'Mc') else c for c in source)
+
+    def name(match: re.Match[str]) -> str:
+        text = match.group(1)
+        held = text if re.fullmatch(IDENT, text) and text not in SYNTAX else f'backticked_{text.encode().hex()}'
+        before, after = source[match.start() - 1:match.start()], source[match.end():match.end() + 1]
+        return (' ' if WORD.fullmatch(before) else '') + held + (' ' if WORD.fullmatch(after) else '')
+    return BACKTICKED.sub(name, source)
 
 
 def dotted(path: str) -> str:
@@ -104,7 +126,7 @@ def clauses(source: str) -> list[tuple[str, list[tuple[str, str]]]]:
 def count(text: str) -> int:
     """The uses of circe's text parsers in a Scala source."""
     # `_root_.io.circe` names the package `io.circe` names, in an import and in a qualified call alike
-    source = re.sub(r'(?<![\w.])_root_\s*\.\s*', '', code(text))
+    source = re.sub(r'(?<![\w.])_root_\s*\.\s*', '', bare(code(text)))
     imports = clauses(source)
     # the names `io.circe` goes by: written out, or as imported (`import io.circe as c`, `import io.{circe as c}`)
     circe = {'io.circe'} | {bound for path, sel in imports if path == 'io' for name, bound in sel

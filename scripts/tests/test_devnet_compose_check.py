@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The newcomer devnet's Compose file as published, and what its end-to-end check reads (`devnet_compose_check`)."""
+import argparse
 import contextlib
 import io
 import itertools
@@ -15,6 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import devnet_compose_check as c  # noqa: E402
+from devnet import util  # noqa: E402
 
 
 class ComposeFileCase(unittest.TestCase):
@@ -257,6 +259,18 @@ class PublishedCase(unittest.TestCase):
                   'WARN[0000] a real warning\n')
         self.assertEqual(c.warnings(stderr), "WARN[0000] a real warning")
         self.assertEqual(c.warnings('time="x" level=info msg="y"\n\n'), "")
+
+
+class CacheCase(unittest.TestCase):
+    def test_a_refused_dependency_cache_is_a_failure_of_the_run_with_its_summary(self):
+        with tempfile.TemporaryDirectory() as logs, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(util, "build_refusal", return_value="no usable cache"), \
+                mock.patch.object(c.signal, "signal"):
+            args = argparse.Namespace(project="p", build=True, keep_image=False, image=None, logs=Path(logs))
+            self.assertEqual(c.owned(args, []), 1)
+            summary = json.loads((Path(logs) / "summary.json").read_text())
+        self.assertFalse(summary["passed"])
+        self.assertIn("no usable cache", summary["failures"][0])
 
 
 class UsageCase(unittest.TestCase):

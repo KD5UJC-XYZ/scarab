@@ -19,9 +19,9 @@ run it in the JDK image:
 docker build -f docker/jdk.Dockerfile -t scarab-jdk:local .
 scarab_git_metadata="$(git rev-parse --path-format=absolute --git-common-dir)"
 scarab_cache="$(python3 -I -c 'import sys; sys.path.insert(0, "scripts")
-from devnet.util import cache_dir; print(cache_dir())')"
-mkdir -p "$scarab_cache"    # a directory Docker creates for the mount would be root's
-docker run --rm -v "$PWD":/work -v "$scarab_cache":/work/.cache \
+from devnet.util import cache_dir; print(cache_dir())')" &&
+  mkdir -p "$scarab_cache" &&
+  docker run --rm -v "$PWD":/work -v "$scarab_cache":/work/.cache \
   -v "$scarab_git_metadata:$scarab_git_metadata:ro" \
   -w /work --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home \
   scarab-jdk:local bash scripts/sbtw check
@@ -51,8 +51,12 @@ The classpath file names jars as `/work/.cache/...`, so sbt and the scenarios mu
 dependency cache there. The command above asks `scripts/devnet.py`'s own choice (`cache_dir` in
 `scripts/devnet/util.py`, run from the checkout's root): `SCARAB_CACHE_DIR` if set (made absolute),
 else the checkout's own `.cache` if it holds anything, else (in a linked git worktree, whose `.cache`
-is only an empty mount point) the populated `.cache` of the main checkout. Never copy jars into a
-worktree.
+is only an empty mount point) the populated `.cache` of the main checkout. A linked worktree is refused while
+neither cache is populated, and so is any cache you cannot write, with the reason and the fix; the `&&` then stops
+the command. A main checkout's first build fills its own `.cache`, which the command says, and a build fills an empty
+cache that `SCARAB_CACHE_DIR` names; a devnet, which only reads the cache, refuses an empty one however it was
+chosen. The `mkdir` is there because a directory that Docker creates for the mount would be root's. Never copy jars
+into a worktree.
 
 ### Reproducible runtime artifacts
 
@@ -156,7 +160,10 @@ everything else is caught within a day by CI. Land in minutes, not hours.
 | **4. Stage boundary** | the jump gates of a design (all Preview epochs, preprod from genesis), a release | the long runs the design names, once per stage, not per commit | an evidence-log entry under `docs/compatibility/` with commit, date and command |
 
 For documentation-only changes (level 0), run `scripts/preflight` without `--check`: it runs the
-repository-wide non-sbt checks. Do not build or run the Scala test suite for those changes. For level 1
+repository-wide non-sbt checks, the unit tests of the scripts among them; `NOT_RUN` in
+`scripts/tests/test_preflight_parity.py` lists the CI steps and jobs it leaves out, with the reasons. The unit tests
+install wheels pinned for Linux on x86_64 with CPython 3.12 or 3.14 as `python3`; elsewhere that step ends INCOMPLETE.
+Do not build or run the Scala test suite for those changes. For level 1
 and above, run `scripts/preflight --check`, which includes `scripts/sbtw check` in the JDK image.
 Mixed changes use the highest applicable level. Design documents and ADRs still require the reference
 claim review described below.
@@ -269,7 +276,7 @@ description, and requiring that it covers the final head is the owner's decision
 | KES key, certificates, SIGHUP reload, `scripts/pool` | `kes-rotate` |
 | Node-to-client: queries, submission, rejections | `ntc` |
 | A decoder | none beyond `check`; a new entry point gets a fuzz target; a decoder change also runs `scripts/sbtw "fuzz 100000 1 4"`, which `fuzz-gate.yml` now runs in CI on a pull request that touches a decoder, the fuzz project, the CDDL schemas or the fixtures (running it locally first saves a round trip) |
-| `scripts/devnet/**` | `python3 -m unittest discover -s scripts/tests` and the scenario the change touches |
+| `scripts/devnet/**` | `python3 scripts/script_tests.py` and the scenario the change touches |
 | `docker/devnet/**`, the release image's recipe or launcher | `python3 scripts/devnet_compose_check.py --build` ([the devnet Compose file](docs/running/devnet-compose.md#the-check)) |
 
 Two areas, two scenarios: run them at the same time (distinct `--name`s), at most two devnets at

@@ -335,7 +335,8 @@ class FollowerProcessTest(unittest.TestCase):
 
     def test_every_scenario_gives_its_node_the_reference_build_and_no_other_program(self):
         args = types.SimpleNamespace(name="n", reference_build="11.2")
-        with patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"):
+        with patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"), \
+                patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c")):  # a fresh checkout has none
             def command(program):
                 return cluster.scala_container(args, pathlib.Path("/run"), "/run/classes/node", "Main", program)
             self.assertEqual(command(["follow", "--db", "/db"])[-5:],
@@ -590,7 +591,8 @@ class FollowerProcessTest(unittest.TestCase):
 class PlutusVmOptionsTest(unittest.TestCase):
     def test_scala_container_opens_jdk_internal_util_for_scalus(self):
         args = types.SimpleNamespace(name="n", scala_cpus=2)
-        with patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"):
+        with patch.object(cluster, "jdk_image", return_value="scarab-jdk:test"), \
+                patch.object(cluster, "runtime_cache", return_value=pathlib.Path("/c")):  # a fresh checkout has none
             cmd = cluster.scala_container(args, pathlib.Path("/run"), "/run/classes/node",
                                           "xyz.kd5ujc.scarab.node.Main", ["follow"])
         self.assertIn("--add-opens=java.base/jdk.internal.util=ALL-UNNAMED", cmd)
@@ -2265,6 +2267,7 @@ class PlutusVmOptionsTest(unittest.TestCase):
                     self.assertIn("before removal", str(raised.exception))
                     self.assertTrue((root_err / "ref.cid").exists())
 
+    @patch.object(cluster, "runtime_cache", new=lambda: pathlib.Path("/c"))  # a fresh checkout has none
     def test_pool_shipping_cli_refusal_check(self):
         args = types.SimpleNamespace(name="n", scala_cpus=2)
         calls = []

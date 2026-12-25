@@ -352,13 +352,9 @@ jobs:
       # and this that the lists are what upstream holds. HEAD^1 is the target branch on a pull request.
       - name: Reference inventories as upstream holds them
         run: python3 scripts/reference_inventory.py verify --changed-since HEAD^1
-      - name: Install pinned changelog tool in an isolated environment
-        run: |
-          python3 -m venv "$RUNNER_TEMP/scarab-python-tests"
-          "$RUNNER_TEMP/scarab-python-tests/bin/pip" install --require-hashes -r scripts/release/requirements.txt
+      # In an environment of its own with the pinned changelog tool; scripts/preflight runs the same script.
       - name: Unit tests (no Docker)
-        run: |
-          "$RUNNER_TEMP/scarab-python-tests/bin/python" -m unittest discover -s scripts/tests -v
+        run: python3 scripts/script_tests.py -v
       - name: Validate public verification schema with pinned JSON Schema controls
         run: |
           python3 -m venv "$RUNNER_TEMP/scarab-publication-schema"

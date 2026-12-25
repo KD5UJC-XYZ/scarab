@@ -45,12 +45,12 @@ every container that runs the node mounts the same cache there):
 docker build -f docker/jdk.Dockerfile -t scarab-jdk:local .
 GITDIR="$(git rev-parse --path-format=absolute --git-common-dir)"
 CACHE="$(python3 -I -c 'import sys; sys.path.insert(0, "scripts")
-from devnet.util import cache_dir; print(cache_dir())')"
-mkdir -p "$CACHE"    # yours: a directory Docker creates for the mount would be root's
-docker run --rm -v "$PWD":/work -v "$CACHE":/work/.cache -v "$GITDIR:$GITDIR:ro" -w /work \
+from devnet.util import cache_dir; print(cache_dir())')" &&
+  mkdir -p "$CACHE" &&
+  docker run --rm -v "$PWD":/work -v "$CACHE":/work/.cache -v "$GITDIR:$GITDIR:ro" -w /work \
   --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home \
-  scarab-jdk:local bash scripts/sbtw node/compile node/runtimeClasspathFile
-test -s node/target/runtime-classpath.txt && echo classpath written
+  scarab-jdk:local bash scripts/sbtw node/compile node/runtimeClasspathFile &&
+  test -s node/target/runtime-classpath.txt && echo classpath written
 ```
 
 Then build the Haskell reference image from the checksum-pinned official release

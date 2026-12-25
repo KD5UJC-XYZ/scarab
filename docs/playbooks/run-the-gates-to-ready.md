@@ -17,7 +17,8 @@
    of your own.
 3. Run the repository-wide checks on the same head, choosing the command by level:
 
-   - Documentation-only (level 0): `scripts/preflight` (non-sbt checks only).
+   - Documentation-only (level 0): `scripts/preflight` (non-sbt checks only; `NOT_RUN` in
+     [test_preflight_parity.py](../../scripts/tests/test_preflight_parity.py) lists what it leaves to CI).
    - Level 1 and above: `scripts/preflight --check` (also runs the Scala build and tests).
 
    Mixed changes follow the highest applicable level. Do not add `--check` for documentation-only changes.

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The repository-wide checks CI runs, locally, before a change is reported ready: the full-history secret
-# scan with the pinned gitleaks image, the workflow lint, and the Python guards of the scripts job.
+# scan with the pinned gitleaks image, the workflow lint, and the scripts job's Python guards and unit tests of the
+# scripts. scripts/tests/test_preflight_parity.py names, with its reason, each CI step that is not run here.
 # `--check` also runs the sbt `check` (formatting, -Werror, every module's tests, scalafix) in the JDK image.
 # Works from the main checkout and from a linked worktree (the shared Git directory is mounted read-only).
 # Every step runs; the exit status is non-zero if any failed, and the failed steps are listed at the end.
@@ -12,6 +13,10 @@
 # before any step runs. SCARAB_PREFLIGHT_DOCKER replaces the `docker` command.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+# A Git hook has the variables set that name a repository, its index and its configuration to Git. No step may get
+# them: the controls and the unit tests make repositories of their own, and would write to the caller's instead.
+mapfile -t git_local < <(git rev-parse --local-env-vars)
+unset "${git_local[@]}"
 root=$PWD
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 gitleaks=ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
@@ -44,6 +49,22 @@ step() {
   if "$@"; then printf '   ok\n'; else printf '   FAILED: %s\n' "$name"; failed+=("$name"); fi
 }
 
+# As `step`, for a command whose exit status 3 says that it could not run.
+step_or_incomplete() {
+  local name=$1 status=0; shift
+  printf '== %s\n' "$name"
+  "$@" || status=$?
+  if [ "$status" -eq 0 ]; then
+    printf '   ok\n'
+  elif [ "$status" -eq "$incomplete" ]; then
+    printf '   INCOMPLETE: %s\n' "$name"
+    incomplete_steps+=("$name")
+  else
+    printf '   FAILED: %s\n' "$name"
+    failed+=("$name")
+  fi
+}
+
 step "secret scan (gitleaks, full history)" \
   "$docker" run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$common":"$common":ro -v "$root":/repo:ro -w /repo "$gitleaks" \
@@ -72,6 +93,7 @@ else
   printf '== guard registry\n   FAILED: guard registry\n'
   failed+=("guard registry")
 fi
+step_or_incomplete "unit tests of the scripts" python3 scripts/script_tests.py
 
 # The triage check reads the live issue list, which is a property of the repository, not of the change under
 # test, so its result is shown but never fails preflight; the nightly triage workflow keeps the report.
@@ -107,21 +129,18 @@ if [ "${1:-}" = "--check" ]; then
   if [ "$run_sbt" -eq 1 ]; then
     [ -n "${SCARAB_RELEASE_BUILD+x}" ] && sbt_env+=(-e SCARAB_RELEASE_BUILD)
     [ -n "${GITHUB_REF+x}" ] && sbt_env+=(-e GITHUB_REF)
-    cache=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from devnet.util import cache_dir; print(cache_dir())')
-    printf '== %s\n' "sbt check (JDK image)"
-    sbt_rc=0
-    "$docker" run --rm -v "$root":/work -v "$common":"$common":ro -v "$cache":/work/.cache -w /work \
-      --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home -e SBT_GLOBAL_BASE=/tmp/sbt-global \
-      "${sbt_env[@]}" \
-      scarab-jdk:local bash scripts/sbtw check || sbt_rc=$?
-    if [ "$sbt_rc" -eq 0 ]; then
-      printf '   ok\n'
-    elif [ "$sbt_rc" -eq "$incomplete" ]; then
-      printf '   INCOMPLETE: sbt check (JDK image)\n'
+    # an unusable dependency cache is refused with its reason on stderr (`cache_dir`): sbt is not started. The directory
+    # is made here, since one that Docker creates for the mount would be root's.
+    if ! cache=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from devnet.util import cache_dir; print(cache_dir())') \
+        || ! mkdir -p "$cache"; then
+      printf '== sbt check (JDK image)\n   INCOMPLETE: sbt check (JDK image): no usable dependency cache\n'
       incomplete_steps+=("sbt check (JDK image)")
     else
-      printf '   FAILED: sbt check (JDK image)\n'
-      failed+=("sbt check (JDK image)")
+      step_or_incomplete "sbt check (JDK image)" \
+        "$docker" run --rm -v "$root":/work -v "$common":"$common":ro -v "$cache":/work/.cache -w /work \
+        --user "$(id -u):$(id -g)" -e HOME=/work/.cache/home -e SBT_GLOBAL_BASE=/tmp/sbt-global \
+        "${sbt_env[@]}" \
+        scarab-jdk:local bash scripts/sbtw check
     fi
   fi
 fi

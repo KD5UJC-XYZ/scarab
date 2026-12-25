@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_reference_inventory as check
 import reference_inventory as ri
+from devnet import util
 
 OLD = 'a' * 40
 NEW = 'b' * 40
@@ -148,6 +149,12 @@ class Fixture(unittest.TestCase):
     def inventory(self, decisions: dict | None = None, units: ri.Units | None = None) -> ri.Inventory:
         document = {'schema': ri.DECISIONS_SCHEMA, 'build': 'Leios', 'decisions': decisions or {}}
         return ri.Inventory('Leios-aaaaaaaa-bbbbbbbb', units or self.units(), document, ri.decisions_text(document))
+
+
+class CacheTest(unittest.TestCase):
+    def test_the_archives_place_needs_no_cache_a_build_could_use(self):
+        with mock.patch.object(util, "build_refusal", return_value="no usable cache"):
+            self.assertEqual(ri.cache_directory().name, "reference-inventory")
 
 
 class GlobsAndProjectTest(unittest.TestCase):
