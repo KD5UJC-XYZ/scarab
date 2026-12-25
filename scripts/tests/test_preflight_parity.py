@@ -45,7 +45,8 @@ RUN_HERE = (
     (CI, 'scripts', 'Every devnet subcommand parses its flags'),
     (CI, 'scripts', 'SPDX header on every script and workflow'),
 )
-SBT = "sbt's `check`, which `scripts/preflight --check` runs in the JDK image"
+SBT = ("sbt's `check`, which `scripts/preflight --check` runs in the JDK image; `scripts/ci_jdk.py` gives CI's "
+       "runner the image's JDK")
 SEPARATE = 'not repository-wide: for the changes its paths or its classification select'
 # (workflow, job) or (workflow, job, step) -> why preflight does not run it
 NOT_RUN = {
@@ -197,6 +198,18 @@ class Repositories:
 
 
 class ScriptTestsTest(unittest.TestCase):
+    def test_a_fixture_s_commit_does_not_see_the_caller_s_git_configuration(self):
+        with tempfile.TemporaryDirectory() as home:
+            Path(home, '.gitconfig').write_text('[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = /nonexistent\n')
+            caller = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')} | {'HOME': home}
+            commit = ['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q',
+                      '--allow-empty', '-m', 'first']
+            for env, passes in ((caller, False), (script_tests.test_environment(caller), True)):
+                with self.subTest(passes=passes), tempfile.TemporaryDirectory() as fixture:
+                    subprocess.run(['git', 'init', '-q', fixture], env=env, check=True)
+                    done = subprocess.run(commit, cwd=fixture, env=env, capture_output=True, check=False)
+                    self.assertEqual(done.returncode == 0, passes, done.stderr)
+
     def statuses(self, *codes):
         """`script_tests.main` with its commands answering `codes` in turn: its status and the commands it ran."""
         ran = []

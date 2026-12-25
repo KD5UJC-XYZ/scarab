@@ -10,7 +10,8 @@ It makes a virtual environment in a temporary directory, installs the pinned cha
 
 The tests make Git repositories of their own, so the variables that name a repository, its index or its configuration
 to Git (`git rev-parse --local-env-vars`; a Git hook has them set) are not passed on: they would turn a fixture's
-`git -C <fixture>` to the caller's repository.
+`git -C <fixture>` to the caller's repository. Nor do they see the user's or the system's Git configuration, whose
+commit signing or hooks would act on a fixture's commits.
 
 Exit status: 0 when every test passed, 1 when one failed, 3 (INCOMPLETE) when the environment could not be made, as
 without a network, and no test ran.
@@ -39,10 +40,12 @@ def environment(directory: Path) -> list[list[str]]:
 
 
 def test_environment(environ: Mapping[str, str]) -> dict[str, str]:
-    """`environ` without Git's repository-local variables, and with no byte code written into the checkout."""
+    """`environ` without Git's repository-local variables and its configuration outside a repository, and with no byte
+    code written into the checkout."""
     # `rev-parse` answers from its own list, whatever these variables say
     local = subprocess.run(['git', 'rev-parse', '--local-env-vars'], check=True, capture_output=True, text=True).stdout
-    return {**{k: v for k, v in environ.items() if k not in local.split()}, 'PYTHONDONTWRITEBYTECODE': '1'}
+    return {**{k: v for k, v in environ.items() if k not in local.split()}, 'PYTHONDONTWRITEBYTECODE': '1',
+            'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
 
 
 def incomplete(why: object) -> int:
