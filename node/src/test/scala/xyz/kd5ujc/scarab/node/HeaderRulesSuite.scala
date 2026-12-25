@@ -578,7 +578,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
         .getOrElse(fail(s"not Conway Praos header: ${sh.era}"))
     val pool = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
-    val known = PoolDistribution(Map(pool -> BigInt(1)), Map(pool -> vrf))
+    val known = PoolDistribution.empty.copy(Map(pool -> BigInt(1)), Map(pool -> vrf))
     def validate(
         header: Header.Shelley = h,
         pools: PoolDistribution = known,
@@ -650,7 +650,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     )
     assertEquals(
       validate(pools = known.copy(stake = Map(pool -> BigInt(-1)))),
-      Left(PraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, -1)))
+      Left(PraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, 1)))
     )
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(

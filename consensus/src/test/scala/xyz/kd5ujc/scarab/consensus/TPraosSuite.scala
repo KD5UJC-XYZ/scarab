@@ -47,7 +47,7 @@ class TPraosSuite extends FunSuite:
       .fold(e => fail(e.message), identity),
     Nonce.Neutral,
     genDelegs,
-    PoolDistribution(Map.empty, Map.empty)
+    PoolDistribution.empty
   )
   private val config = PraosConfig(
     genesis.geometry,
@@ -264,7 +264,7 @@ class TPraosSuite extends FunSuite:
     val h = headers.head
     val issuer = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
-    val pools = PoolDistribution(Map(issuer -> BigInt(1)), Map(issuer -> vrf))
+    val pools = PoolDistribution.empty.copy(Map(issuer -> BigInt(1)), Map(issuer -> vrf))
     val staked = view.copy(d = Rational.zero, pools = pools)
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(
@@ -274,7 +274,7 @@ class TPraosSuite extends FunSuite:
     val invalid = staked.copy(pools = pools.copy(stake = Map(issuer -> BigInt(-1))))
     assertEquals(
       TPraos.update(initialTPraos, h, invalid, config),
-      Left(TPraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, -1)))
+      Left(TPraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, 1)))
     )
   }
 
@@ -283,7 +283,7 @@ class TPraosSuite extends FunSuite:
     // cardano-ledger f649f975), and `checkLeaderNatValue` takes any share when f is 1
     val h = headers.head
     val issuer = Blake2b.hash224.hash(h.issuerVkey)
-    val pools = PoolDistribution(
+    val pools = PoolDistribution.empty.copy(
       Map(issuer -> BigInt(0)),
       Map(issuer -> Blake2b.hash256.hash(h.vrfVkey))
     )

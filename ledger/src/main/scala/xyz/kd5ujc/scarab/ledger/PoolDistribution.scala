@@ -2,12 +2,23 @@
 package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.state.{Coin, NonZero}
 
-/** Stake and VRF key of each pool for the leader schedule of one epoch. */
-final case class PoolDistribution(stake: Map[Bytes, BigInt], vrf: Map[Bytes, Bytes]):
-  /** The total active stake, one lovelace when there is none, because it is a denominator
-    * (`sumAllActiveStake`, `State/Stake.hs:156-159`, cardano-ledger f649f975).
-    */
-  lazy val total: BigInt =
-    val sum = stake.values.sum
-    if sum == 0 then 1 else sum
+/** Stake and VRF key of each pool for the leader schedule of one epoch.
+  *
+  * @param activeStake
+  *   the total the ledger holds with them (`pdTotalActiveStake`, `State/PoolDistr.hs:98-104`,
+  *   cardano-ledger f649f975), which a pool's share is taken of. It is one lovelace when no stake
+  *   is active (`sumAllActiveStake`, `State/Stake.hs:156-159`), and not the sum of `stake`, whose
+  *   compact amounts can wrap
+  */
+final case class PoolDistribution(
+    stake: Map[Bytes, BigInt],
+    vrf: Map[Bytes, Bytes],
+    activeStake: NonZero[Coin]
+):
+  val total: BigInt = activeStake.value.value
+
+object PoolDistribution:
+  /** No pool and no active stake (`def`, `State/PoolDistr.hs:108-109`, cardano-ledger f649f975). */
+  val empty: PoolDistribution = PoolDistribution(Map.empty, Map.empty, Coin.oneNonZero)
