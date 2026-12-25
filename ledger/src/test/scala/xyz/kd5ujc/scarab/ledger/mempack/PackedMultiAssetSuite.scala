@@ -4,7 +4,8 @@ package xyz.kd5ujc.scarab.ledger.mempack
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
-import xyz.kd5ujc.scarab.codec.Bytes
+import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.codec.{Bytes, CollidingBytes}
 import xyz.kd5ujc.scarab.ledger.{Datum, Value}
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Conway, Dijkstra, Mary}
 import xyz.kd5ujc.scarab.protocol.StateLayout
@@ -161,6 +162,41 @@ class PackedMultiAssetSuite extends ScalaCheckSuite:
     )
     val packed = right(TxOutMemPack.encodeParts[Conway](p, MultiAssetForm.Packed))
     assertEquals(TxOutMemPack.decodeParts[Conway](packed, MultiAssetForm.Packed), Right(p))
+  }
+
+  test("a value beyond the flat form's offsets is written from an output of the ledger too") {
+    // 70,000 bytes of names under one policy, beyond any 16-bit offset
+    val names = (0 until 3000).map(i => hex(f"$i%08x" + "00" * 28) -> BigInt(i + 1)).toMap
+    val p = parts(Value(1, Map(policy(1) -> names)))
+    val out = right(TxOutMemPack.toTxOutOf[Dijkstra](p))
+    val bytes = right(TxOutMemPack.encode[Dijkstra](out, MultiAssetForm.Packed))
+    assert(bytes.size > 0xffff, bytes.size.toString)
+    assertEquals(TxOutMemPack.decode[Dijkstra](bytes, MultiAssetForm.Packed), Right(out))
+  }
+
+  test("a policy id that is not of 28 bytes is refused before its output is sized") {
+    Vector(0, 27, 29).foreach { size =>
+      val id = Bytes.fromArray(Array.fill(size)(1.toByte))
+      val p = parts(Value(1, Map(policy(2) -> Map(Bytes.empty -> 1), id -> Map(Bytes.empty -> 1))))
+      assertEquals(
+        TxOutMemPack.encodeParts[Conway](p, MultiAssetForm.Packed),
+        Left(Failure.BadMultiAsset(MultiAssetFault.PolicySize)),
+        s"$size bytes"
+      )
+    }
+  }
+
+  test("names of one hash code are read into sorted maps") {
+    val names = CollidingBytes.of(16000, 7).sorted.reverse
+    val rep = hex(
+      "01" + policy(1).hex + length(names.size) +
+        names.map(n => "1c" + "01" + n.hex).mkString
+    )
+    val read = right(PackedMultiAsset.read(rep))
+    assert(read.isInstanceOf[SortedMap[?, ?]])
+    val held = read.getOrElse(policy(1), fail("no policy"))
+    assert(held.isInstanceOf[SortedMap[?, ?]])
+    assertEquals(held.keysIterator.toVector, names.reverse)
   }
 
   test("what the form cannot hold is refused with its cause") {

@@ -101,6 +101,11 @@ object MemPack:
     /** A name whose length does not fit the six bits the packed form has for it. */
     case NameTooLong
 
+    /** A policy id to be packed that is not of 28 bytes, which the packed form has no length for (a
+      * `PolicyID` is a script hash).
+      */
+    case PolicySize
+
   enum Quantity:
     case Coin, Asset
 

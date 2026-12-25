@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.mempack.PackedMultiAsset.build": {
    "class": "Mirror",
-   "digest": "85c12596804bdbba",
+   "digest": "4c65ac053801b2c4",
    "note": "the size first, then the policies and names in descending order, each quantity in the least of 1, 2, 4 or 8 bytes; a name longer than the header's six bits hold is refused, typed",
    "structure": "same",
    "upstream": [
