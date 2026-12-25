@@ -7,7 +7,8 @@
     prepare_reference_image.py --release 11.2.1 /abs/path/cardano-node-11.2.1-linux-amd64.tar.gz
 
 --release picks one of the pinned releases (RELEASES): 11.1.3 by default, the release of the default
-reference build, 11.2.1, or 11.2.4, the pinned release of the `11.2` build. The image is `cardano-reference-<release>:local` unless --tag says otherwise.
+reference build, 11.2.1, 11.2.4, the pinned release of the `11.2` build, or 12.0.0, the release the planned `12.0`
+build is to mirror. The image is `cardano-reference-<release>:local` unless --tag says otherwise.
 Without --download nothing is fetched: the archive must already exist locally. With --download the
 exact release URL is fetched (HTTPS only, to DIR/<file>.part), the size and SHA-256 are verified
 before the file is renamed into place or used, and an already present verified file is reused.
@@ -79,6 +80,12 @@ RELEASES = {
             "cardano-node": "811e12bbc9bb035fa8f840d3fdab205abd53a2a46031a4eb05f434451f189ceb",
             "cardano-cli": "0771f329071435929266996d774da21c085e58cdbd24c0da43aaae047e0a81fb",
             "cardano-testnet": "aa5870fb8e50fc470ab941c68fb7871f087405fd1572be3aa0751a1969b30ce6",
+        }),
+    "12.0.0": Release(
+        "12.0.0", "09d1824f97604147b648f9d5f846e66c3b6bb063fd5d12c9dd3e26ef8ed28830", 266462815, {
+            "cardano-node": "c47f8679677e4b11ced2c0d7b5e16701ada6bb8952983e56aebd73b55a00edb3",
+            "cardano-cli": "e894e97c8bedacbef73d8d1bd8fc4dc9563a1f783abf9824d63b8ffcac6527cf",
+            "cardano-testnet": "75b5027c3e00212bd6c2d4ffd13e6b0ff2efbfe8519f38c1b780ddefd5c9a0d6",
         }),
 }
 
