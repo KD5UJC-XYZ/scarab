@@ -872,10 +872,11 @@ lazy val scalusLedgerEval = scarab("scalusLedgerEval", "scalus-ledger-eval")
 
 // The modules whose main sources the design rules' own warts check, and for each the warts its compiler refuses
 // and the count of its StringControlFlow allowlist options, which DisallowedWartsSuite compares with the lists.
+// `ledgerEngine` is named by its id: its tests depend on `tools`, whose settings read this scope.
 lazy val ruleWartModules: ScopeFilter = ScopeFilter(
   inProjects(
     codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models,
-    LocalProject("ledgerEngine") // by name: its tests depend on `tools`, whose settings read this scope
+    LocalProject("ledgerEngine")
   )
 )
 lazy val ruleWartsInstalled: Def.Initialize[Task[Seq[String]]] = Def.task {
