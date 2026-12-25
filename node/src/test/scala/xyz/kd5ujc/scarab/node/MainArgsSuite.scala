@@ -1,11 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
 import xyz.kd5ujc.scarab.network.OutboundLimit
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 class MainArgsSuite extends munit.FunSuite:
   private val base = List("follow", "--genesis-dir", "/g", "--peer", "127.0.0.1:3001")
+
+  test("--chain-sync-high is at most what a peer of the reference build holds unread") {
+    def high(build: ReferenceBuild, requests: Int) =
+      Main
+        .parse(base ++ List("--reference-build", build.name, "--chain-sync-high", s"$requests"))
+        .map(_.chainSyncWindow.high)
+        .leftMap(_.problem)
+    List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+      assertEquals(high(build, 7214), Right(7214))
+      high(build, 7215) match
+        case Left(ConfigProblem.WithUsage(ConfigProblem.FlagValue(flag, value), _)) =>
+          assertEquals((flag, value), ("chain-sync-high", "7215"))
+        case other => fail(other.toString)
+    }
+    assertEquals(high(ReferenceBuild.Release11_1, 65535), Right(65535))
+  }
 
   test("native request windows are independent of body-publication chunks") {
     val defaults = Main.parse(base).fold(e => fail(e.message), identity)

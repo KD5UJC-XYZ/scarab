@@ -94,6 +94,16 @@ class IngressLimitsSuite extends FunSuite:
   ):
     assertEquals(at(Protocols.ChainSync), (464640L, 72141L))
 
+  test("ChainSync: how many MsgRequestNext, each in an SDU of its own, a peer of each build holds"):
+    assertEquals(
+      ReferenceBuild.values.toList.map(b => b -> IngressLimits.chainSyncRequestsHeld(b)).toMap,
+      Map(
+        ReferenceBuild.Release11_1 -> 231000L,
+        ReferenceBuild.Release11_2 -> 7214L,
+        ReferenceBuild.Leios -> 7214L
+      )
+    )
+
   test(
     "11.2 BlockFetch: ten framed Byron batches to the client, 729 framed range requests to the server"
   ):

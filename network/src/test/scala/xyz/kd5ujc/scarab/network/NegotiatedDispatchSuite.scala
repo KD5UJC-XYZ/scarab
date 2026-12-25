@@ -126,6 +126,42 @@ class NegotiatedDispatchSuite extends FailsOnUncaught:
     }
   }
 
+  // an initiator-only connection carries no responder queue, and PeerSharing was not agreed: absent
+  // from the negotiated bundle, it is unknown from either side, where a mini-protocol the bundle has
+  // is refused for its direction (`demuxer`, ouroboros-network b658ab88
+  // `network-mux/src/Network/Mux/Ingress.hs:126-132`)
+  Vector(
+    (Protocols.PeerSharing, WireMux.Direction.Initiator, unknown(Protocols.PeerSharing)),
+    (Protocols.PeerSharing, WireMux.Direction.Responder, unknown(Protocols.PeerSharing)),
+    (
+      Protocols.ChainSync,
+      WireMux.Direction.Initiator,
+      NetworkError.IllegalTransition(
+        Protocols.ChainSync,
+        NetworkError.RuntimeViolation.WrongModeBit
+      )
+    )
+  ).foreach { (protocol, direction, expected) =>
+    test(s"without a responder side an SDU on $protocol from the peer's $direction is refused") {
+      TestControl
+        .executeEmbed(typed {
+          Bearer.inMemory[IO]().flatMap { (ours, raw) =>
+            Mux.resource(ours, NodeToNodeServer.Protocol).use { mux =>
+              for
+                _ <- mux.installApplication(noSharing, Set.empty)
+                sdu <- WireMux
+                  .encode(WireMux.Sdu(0, protocol, direction, rawByte))
+                  .fold(e => IO.raiseError(new Exception(e.message)), IO.pure)
+                _ <- raw.write(Chunk.array(sdu.toArray))
+                ended <- mux.closed
+              yield ended
+            }
+          }
+        })
+        .map(result => assertEquals(result, Right(expected)))
+    }
+  }
+
   test("previously acquired channels and new lookups obey negotiated absence and direction") {
     TestControl
       .executeEmbed(typed {
