@@ -1136,6 +1136,34 @@ class FetchDecisionSuite extends munit.FunSuite:
     assertEquals(asked, Vector(false) ++ Vector.fill(9)(true) :+ false)
   }
 
+  test("at any spacing, a body is held back only once the stalling peer's score has faded") {
+    // whether each round's body waits for peer 0's deadline: when peer 0 has no body score, which a
+    // stall gives it at the deadline and which fades to nothing 600 seconds later
+    def model(times: Vector[Int]): Vector[Boolean] =
+      times
+        .foldLeft((Option.empty[Int], Vector.empty[Boolean])) { case ((charged, seen), t) =>
+          val clear = charged.forall(at => t + 1 - at >= 600)
+          (if clear then Some(t + 10) else charged, seen :+ !clear)
+        }
+        ._2
+    List(12, 20, 45, 90, 200, 400, 650).foreach { spacing =>
+      val times = Vector.tabulate(12)(_ * spacing)
+      val points = times.indices.toList.map(i => pointOf(10L + i, ('a' + i).toChar))
+      val out = points.foldLeft(nothing)((o, p) => announced(p)(o))
+      val asked = connected(FetchConfig.default)(
+        points
+          .zip(times)
+          .foldM((out, Vector.empty[Boolean])) { case ((current, seen), (p, t)) =>
+            bodyRound(p, t)(current).map((next, early) => (next, seen :+ early))
+          }
+          .map(_._2)
+      )
+      val held = asked.count(!_)
+      assertEquals(asked, model(times), s"$spacing seconds apart")
+      assert(held <= 1 + times.last / 600, s"$held held back in ${times.last} seconds")
+    }
+  }
+
   test("offered at once, a body is asked of a peer without a body score before one with") {
     val (p, q) = (pointOf(10, 'a'), pointOf(11, 'b'))
     val out = announced(q)(announced(p)(nothing))
