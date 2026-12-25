@@ -161,6 +161,23 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
     assertEquals(SnapshotV10.bindingOf(unknown), Right(binding))
   }
 
+  test("a V10 file of the Leios build is not read by the 12.0 build, nor the converse") {
+    // the two layouts hold the same records (#1979), so only the recorded build tells them apart
+    val v10 = content("fixtures/snapshot-v10", "eras/conway-730.bin")
+    val (_, binding, sidecar, _) =
+      SnapshotV10.sections(v10, ReferenceLayout.Release11_1).fold(e => fail(e.message), identity)
+    Vector(
+      ReferenceBuild.Leios -> ReferenceBuild.Release12_0,
+      ReferenceBuild.Release12_0 -> ReferenceBuild.Leios
+    ).foreach { (recorded, selected) =>
+      val file = SnapshotV10.framed(recorded, binding, sidecar, Bytes.wrap(Array(0xff.toByte)))
+      assertEquals(
+        SnapshotV10.decode(env, ReferenceLayout.of(selected), file).map(_.anchor),
+        Left(StorageError.ReferenceBuildMismatch("snapshot", recorded, selected))
+      )
+    }
+  }
+
   test(
     "a V10 file recorded under a former name of the Leios build is unknown, under every layout"
   ) {
