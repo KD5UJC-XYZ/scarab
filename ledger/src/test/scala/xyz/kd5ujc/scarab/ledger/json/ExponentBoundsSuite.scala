@@ -17,7 +17,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   */
 class ExponentBoundsSuite extends FunSuite:
   private val earlier = ReferenceBuild.Release11_1
-  private val later = Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios)
+  private val later =
+    Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios, ReferenceBuild.Release12_0)
 
   test("every build is one of the two aeson versions") {
     assertEquals(ReferenceBuild.values.toSet, later.toSet + earlier)
@@ -32,9 +33,18 @@ class ExponentBoundsSuite extends FunSuite:
     ReferenceBuild.values.toVector.map(build => read(using build)(json))
 
   test("an Integer whose exponent is -1024 is read under every build") {
-    assertEquals(all(FromJson.integer)(one(1024)), Vector.fill(3)(Right(BigInt(1))))
-    assertEquals(all(FromJson.integer)(number("0e-1024")), Vector.fill(3)(Right(BigInt(0))))
-    assertEquals(all(FromJson.natural)(one(1024)), Vector.fill(3)(Right(BigInt(1))))
+    assertEquals(
+      all(FromJson.integer)(one(1024)),
+      Vector.fill(ReferenceBuild.values.length)(Right(BigInt(1)))
+    )
+    assertEquals(
+      all(FromJson.integer)(number("0e-1024")),
+      Vector.fill(ReferenceBuild.values.length)(Right(BigInt(0)))
+    )
+    assertEquals(
+      all(FromJson.natural)(one(1024)),
+      Vector.fill(ReferenceBuild.values.length)(Right(BigInt(1)))
+    )
   }
 
   test("an Integer whose exponent is -1025 is read under 11.1 and refused under the later builds") {
@@ -71,11 +81,13 @@ class ExponentBoundsSuite extends FunSuite:
     // above 1024 is refused under every build, as before
     assertEquals(
       all(FromJson.integer)(number("1e1025")),
-      Vector.fill(3)(Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025))))
+      Vector.fill(ReferenceBuild.values.length)(
+        Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025)))
+      )
     )
     assertEquals(
       all(FromJson.integer)(number("1e1024")),
-      Vector.fill(3)(Right(BigInt(10).pow(1024)))
+      Vector.fill(ReferenceBuild.values.length)(Right(BigInt(10).pow(1024)))
     )
   }
 
@@ -111,39 +123,52 @@ class ExponentBoundsSuite extends FunSuite:
     // `FromJSON (Ratio a)`: aeson 2.2.5.0 checks both bounds in the instance
     // (`src/Data/Aeson/Types/FromJSON.hs:1709-1712`, aeson v2.2.5.0), 2.2.5.1 through
     // `withBoundedScientific` (`:1711`, aeson v2.2.5.1); the value is exact (`realToFrac`)
-    assertEquals(all(FromJson.ratio)(number("0.25")), Vector.fill(3)(Right(Rational(1, 4))))
-    assertEquals(all(FromJson.ratio)(number("-3e2")), Vector.fill(3)(Right(Rational(-300))))
+    assertEquals(
+      all(FromJson.ratio)(number("0.25")),
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational(1, 4)))
+    )
+    assertEquals(
+      all(FromJson.ratio)(number("-3e2")),
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational(-300)))
+    )
     // exactly the upper and the lower bound, both inclusive
     assertEquals(
       all(FromJson.ratio)(number("1e1024")),
-      Vector.fill(3)(Right(Rational(BigInt(10).pow(1024))))
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational(BigInt(10).pow(1024))))
     )
     assertEquals(
       all(FromJson.ratio)(number("1e-1024")),
-      Vector.fill(3)(Right(Rational(1, BigInt(10).pow(1024))))
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational(1, BigInt(10).pow(1024))))
     )
     assertEquals(
       all(FromJson.ratio)(number("0e-1025")),
-      Vector.fill(3)(Left(NumberError.ExponentBelowBound(Scientific(0, -1025))))
+      Vector.fill(ReferenceBuild.values.length)(
+        Left(NumberError.ExponentBelowBound(Scientific(0, -1025)))
+      )
     )
     assertEquals(
       all(FromJson.ratio)(number("1e1025")),
-      Vector.fill(3)(Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025))))
+      Vector.fill(ReferenceBuild.values.length)(
+        Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025)))
+      )
     )
     // the exponent is aeson's machine-width `Int`, which wraps: 2^64 is 0 and 2^64 - 1 is -1
     assertEquals(
       all(FromJson.ratio)(number("1e18446744073709551616")),
-      Vector.fill(3)(Right(Rational.one))
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational.one))
     )
     assertEquals(
       all(FromJson.ratio)(number("1e18446744073709551615")),
-      Vector.fill(3)(Right(Rational(1, 10)))
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational(1, 10)))
     )
   }
 
   test("a Rational's object form takes the build's component bounds; nothing else is read") {
     val third = Json.obj("numerator" -> number("-1"), "denominator" -> number("-3"))
-    assertEquals(all(FromJson.ratio)(third), Vector.fill(3)(Right(Rational(1, 3))))
+    assertEquals(
+      all(FromJson.ratio)(third),
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational(1, 3)))
+    )
     val component = Json.obj("numerator" -> one(1025), "denominator" -> number("2"))
     assertEquals(FromJson.ratio(component)(using earlier), Right(Rational(1, 2)))
     later.foreach(build =>
@@ -159,12 +184,15 @@ class ExponentBoundsSuite extends FunSuite:
     )
     assertEquals(
       all(FromJson.ratio)(Json.obj("numerator" -> number("1"), "denominator" -> number("0"))),
-      Vector.fill(3)(Left(NumberError.ZeroDenominator))
+      Vector.fill(ReferenceBuild.values.length)(Left(NumberError.ZeroDenominator))
     )
     // `withObject "Rational"` (`:719-721`, aeson v2.2.5.0)
     Vector(Json.fromString("1") -> JsonKind.String, Json.Null -> JsonKind.Null).foreach {
       (json, kind) =>
-        assertEquals(all(FromJson.ratio)(json), Vector.fill(3)(Left(NumberError.NotRatio(kind))))
+        assertEquals(
+          all(FromJson.ratio)(json),
+          Vector.fill(ReferenceBuild.values.length)(Left(NumberError.NotRatio(kind)))
+        )
     }
     assertEquals(
       NumberError.NotRatio(JsonKind.String).message,
@@ -177,7 +205,7 @@ class ExponentBoundsSuite extends FunSuite:
     // f649f975): `FromJSON Scientific` has no exponent bound; the normalized zero is 0
     assertEquals(
       all(BoundedRatio.Unit.fromJson)(number("0e-1025")),
-      Vector.fill(3)(Right(Rational.zero))
+      Vector.fill(ReferenceBuild.values.length)(Right(Rational.zero))
     )
   }
 
@@ -194,7 +222,9 @@ class ExponentBoundsSuite extends FunSuite:
     )
     assertEquals(
       all(FromJson.boundedScientific)(number("1e1025")),
-      Vector.fill(3)(Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025))))
+      Vector.fill(ReferenceBuild.values.length)(
+        Left(NumberError.ExponentOutOfBounds(Scientific(1, 1025)))
+      )
     )
   }
 

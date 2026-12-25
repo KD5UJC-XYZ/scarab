@@ -959,10 +959,10 @@ class HaskellImportSuite extends FailsOnUncaught:
     }
   }
 
-  test("only the Leios testnet's build stores Dijkstra blocks") {
+  test("only the Leios testnet's build and 12.0 store Dijkstra blocks") {
     assertEquals(
       ReferenceBuild.values.toVector.filter(HaskellImport.storesDijkstra),
-      Vector(ReferenceBuild.Leios)
+      Vector(ReferenceBuild.Leios, ReferenceBuild.Release12_0)
     )
   }
 

@@ -5,13 +5,19 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import munit.Assertions
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** What the recordings of judgments made by deleted code share (`fixtures/pre-conway-flat-blocks`,
   * `fixtures/pre-conway-flat-rules`, #85): the digest of a cell, the canonical text of a value, and
   * the reading of a recording's rows.
   */
 object FlatRecording:
+  /** The builds the recordings hold judgments of: those there were when the flat rules were
+    * deleted. A build that came later is held to the reference's own corpora instead.
+    */
+  val Builds: Vector[ReferenceBuild] =
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios)
+
   /** The first 16 hex digits of the SHA-256 of `bytes`. */
   def digest(bytes: Array[Byte]): String =
     java.security.MessageDigest

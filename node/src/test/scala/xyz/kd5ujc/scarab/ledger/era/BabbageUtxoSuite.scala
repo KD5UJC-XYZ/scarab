@@ -7,6 +7,7 @@ import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{Horizon, LedgerDefect, TestLedger, TxEnv, TxOut as FlatTxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -70,7 +71,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   import BabbageRecorded.*
 
   private val t = EraTx.babbage
-  private val builds = ReferenceBuild.values.toVector
+  private val builds = FlatRecording.Builds
 
   // the counts the corpora give, asserted so that a loader that loses a case fails
   private val AloneCases = 15

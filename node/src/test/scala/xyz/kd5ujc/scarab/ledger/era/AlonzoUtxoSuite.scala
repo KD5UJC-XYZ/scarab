@@ -7,6 +7,7 @@ import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -84,7 +85,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
   import AlonzoRecorded.*
 
   private val t = EraTx.alonzo
-  private val builds = ReferenceBuild.values.toVector
+  private val builds = FlatRecording.Builds
 
   // the counts the corpora give, asserted so that a loader that loses a case fails
   private val V1Cases = 10

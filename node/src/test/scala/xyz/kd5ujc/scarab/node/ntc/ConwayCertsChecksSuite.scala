@@ -1043,7 +1043,7 @@ class ConwayCertsChecksSuite extends FunSuite:
       else assertEquals(judged.map(_.map(_._1)), Right(Right(s.cert)), label)
     assertEquals(
       ReferenceBuild.values.toVector.map(WithdrawalsRule.of),
-      Vector(WithdrawalsRule.LedgerAboveVersion10, WithdrawalsRule.Ledger, WithdrawalsRule.Ledger)
+      WithdrawalsRule.LedgerAboveVersion10 +: Vector.fill(3)(WithdrawalsRule.Ledger)
     )
 
   test("POOL tells a registration and a re-registration, embedded in CERT's and CERTS's events"):
