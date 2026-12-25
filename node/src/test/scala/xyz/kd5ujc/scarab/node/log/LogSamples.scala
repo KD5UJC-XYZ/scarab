@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.crypto.bls.{BlstReport, CpuFeature, CpuSupport, LibraryBuild, Platform}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingReport, SelectView}
+import xyz.kd5ujc.scarab.ledger.state.Word64 as TotalsWord
 import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
 import xyz.kd5ujc.scarab.consensus.state.StateMirrorError
 import xyz.kd5ujc.scarab.ledger.{
@@ -721,6 +722,15 @@ object LogSamples:
     FollowerEvent.AddedToCurrentChain(point, praosView),
     FollowerEvent.AddedToCurrentChain(point, byronView),
     FollowerEvent.SwitchedToAFork(point, praosView, praosView.copy(blockNo = BigInt(16)), None),
+    FollowerEvent.AppliedBlockTotals(
+      point,
+      xyz.kd5ujc.scarab.ledger.TxsTotals(
+        TotalsWord.fromUnsigned(323L),
+        TotalsWord.fromUnsigned(98765L),
+        TotalsWord.fromUnsigned(1400000L),
+        TotalsWord.fromUnsigned(-1L)
+      )
+    ),
     FollowerEvent.EpochEntered(BigInt(4), block),
     FollowerEvent.Immutable(block),
     FollowerEvent.Reconnecting(

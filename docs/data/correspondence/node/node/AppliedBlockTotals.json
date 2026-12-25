@@ -1,0 +1,41 @@
+{
+ "entries": {
+  "def node.AppliedBlockTotals.traced": {
+   "class": "Mirror",
+   "digest": "c466b704586f7283",
+   "note": "each block chain selection applied is told with its totals once it applied, whatever follows of its candidate; the release builds have no such trace",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      433,
+      451
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "switch"
+    }
+   ]
+  },
+  "object node.AppliedBlockTotals": {
+   "class": "Mirror",
+   "digest": "c7907410d0ae18ca",
+   "note": "the trace of each applied block's totals",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      725,
+      735
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "AppliedBlockTotals"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/AppliedBlockTotals.scala"
+}

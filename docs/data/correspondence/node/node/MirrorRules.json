@@ -101,6 +101,42 @@
      "symbol": "llvCommittee"
     }
    ]
+  },
+  "def node.MirrorRules#totalled": {
+   "class": "Mirror",
+   "digest": "c8e904d0c3f06ec5",
+   "note": "the block applied, with the totals of its transactions and its endorser block's, summed only when asked for",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      475,
+      516
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "applyBlock"
+    }
+   ]
+  },
+  "def node.MirrorRules.txsTotals": {
+   "class": "Mirror",
+   "digest": "487fc3f2214ee671",
+   "note": "nothing before Conway, a Conway block's own transactions",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      80,
+      85
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "blockTxsTotals"
+    }
+   ]
   }
  },
  "glue": [

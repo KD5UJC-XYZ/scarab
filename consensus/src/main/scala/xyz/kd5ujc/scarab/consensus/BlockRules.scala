@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.ledger.{Header, PeerError}
+import xyz.kd5ujc.scarab.ledger.{Header, PeerError, TxsTotals}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
@@ -275,6 +275,13 @@ enum FollowerEvent:
       ours: SelectView,
       reason: Option[ChainSelection.ReasonForSwitch]
   )
+
+  /** The rules applied `block`, of a candidate chain selection validates, with the totals of the
+    * transactions applied through it: its own and those of the endorser block it certifies
+    * (`AppliedBlockTotals`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Storage/LedgerDB/Forker.hs:730-733`). Only of the Leios build.
+    */
+  case AppliedBlockTotals(block: ChainSync.Point, totals: TxsTotals)
   case EpochEntered(epoch: BigInt, first: BlockRef)
   case Immutable(block: BlockRef)
   case Reconnecting(reason: PeerError, attempt: Int)

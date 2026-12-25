@@ -90,7 +90,7 @@ object Traced:
     FollowerEvent.EpochEntered | FollowerEvent.Reconnecting | FollowerEvent.EraEntered |
     FollowerEvent.EpochValidated | FollowerEvent.ByronEpochValidated | FollowerEvent.LedgerEpoch |
     FollowerEvent.NoVerdict | FollowerEvent.NoVerdictRetried | FollowerEvent.AddedToCurrentChain |
-    FollowerEvent.SwitchedToAFork
+    FollowerEvent.SwitchedToAFork | FollowerEvent.AppliedBlockTotals
 
   given Traced[FollowerLine] =
     case FollowerEvent.Connected(p) => EventKind.Connected.line("intersection" -> point(p))
@@ -106,6 +106,14 @@ object Traced:
     case FollowerEvent.AddedToCurrentChain(tip, view) => DiffusionLines.added(tip, view)
     case FollowerEvent.SwitchedToAFork(tip, view, ours, reason) =>
       DiffusionLines.switched(tip, view, ours, reason)
+    case FollowerEvent.AppliedBlockTotals(block, totals) =>
+      EventKind.AppliedBlockTotals.line(
+        "block" -> pointForDetails(block).asJson,
+        "txs" -> totals.txs.toBigInt.asJson,
+        "txsBytes" -> totals.bytes.toBigInt.asJson,
+        "txsExUnitsMem" -> totals.exUnitsMem.toBigInt.asJson,
+        "txsExUnitsSteps" -> totals.exUnitsSteps.toBigInt.asJson
+      )
     case FollowerEvent.EpochEntered(epoch, first) =>
       EventKind.Epoch.line("epoch" -> epoch.asJson, "first" -> block(first))
     case FollowerEvent.EraEntered(from, to, first, epoch) =>

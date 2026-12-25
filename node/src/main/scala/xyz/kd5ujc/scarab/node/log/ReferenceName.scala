@@ -45,6 +45,12 @@ object ReferenceName:
       Mirrored("ChainDB.AddBlockEvent.AddedToCurrentChain", "AddedToCurrentChain")
     case EventKind.SwitchedToAFork =>
       Mirrored("ChainDB.AddBlockEvent.SwitchedToAFork", "TraceAddBlockEvent.SwitchedToAFork")
+    // ouroboros-consensus ee9649b0 `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:1587-1615`
+    case EventKind.AppliedBlockTotals =>
+      Mirrored(
+        "ChainDB.AddBlockEvent.AddBlockValidation.AppliedBlockTotals",
+        "AppliedBlockTotals"
+      )
     case EventKind.DownloadedHeader =>
       Mirrored("ChainSync.Client.DownloadedHeader", "DownloadedHeader")
     case EventKind.SendFetchRequest =>

@@ -85,6 +85,13 @@ final class EventMetrics[F[_]: Sync] private (
       case FollowerEvent.NoVerdict(_, _, attempt, _) =>
         metrics.inc(blockNoVerdict).whenA(attempt == 1)
       case FollowerEvent.NoVerdictRetried(_, _) => metrics.inc(blockNoVerdictRetries)
+      // the reference adds each total to its counter (ouroboros-consensus ee9649b0
+      // `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:1599-1604`)
+      case FollowerEvent.AppliedBlockTotals(_, totals) =>
+        metrics.inc(cumulativeTxs, (), number(totals.txs.toBigInt)) *>
+          metrics.inc(cumulativeTxBytes, (), number(totals.bytes.toBigInt)) *>
+          metrics.inc(cumulativeTxExUnitsMem, (), number(totals.exUnitsMem.toBigInt)) *>
+          metrics.inc(cumulativeTxExUnitsSteps, (), number(totals.exUnitsSteps.toBigInt))
       case FollowerEvent.Connected(_) | FollowerEvent.EpochEntered(_, _) |
           FollowerEvent.EraEntered(_, _, _, _) | FollowerEvent.EpochValidated(_, _, _, _, _) |
           FollowerEvent.ByronEpochValidated(_, _, _, _, _) |

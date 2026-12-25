@@ -153,6 +153,7 @@ object LogSettings:
     EventKind.ResourceStats,
     EventKind.AddedToCurrentChain,
     EventKind.SwitchedToAFork,
+    EventKind.AppliedBlockTotals,
     EventKind.DownloadedHeader,
     EventKind.SendFetchRequest,
     EventKind.CompletedBlockFetch,

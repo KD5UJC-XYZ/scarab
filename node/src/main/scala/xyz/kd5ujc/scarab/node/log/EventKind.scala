@@ -161,6 +161,12 @@ enum EventKind(val area: Area, val severity: Severity):
   // ([[LogSettings.defaultThreshold]]): `Extended` and `RolledBack` say the chain's changes.
   case AddedToCurrentChain extends EventKind(Area.Chain, Severity.Notice)
   case SwitchedToAFork extends EventKind(Area.Chain, Severity.Notice)
+
+  /** The transactions applied through a block, of the Leios build only (ouroboros-consensus
+    * ee9649b0 `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:1587-1620`). Not written unless a
+    * `--log-severity` asks for it.
+    */
+  case AppliedBlockTotals extends EventKind(Area.Chain, Severity.Info)
   case DownloadedHeader extends EventKind(Area.Chain, Severity.Info)
   case SendFetchRequest extends EventKind(Area.Chain, Severity.Info)
   case CompletedBlockFetch extends EventKind(Area.Chain, Severity.Info)

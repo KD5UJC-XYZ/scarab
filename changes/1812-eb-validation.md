@@ -8,3 +8,7 @@
   before each. If the tip moved during the last transaction, the block is not reported valid.
 - The debug line `leiosEbTxApplying` is replaced by `leiosEbTxValidated`, written after a transaction validated, with
   its hash as `applied` or `reapplied`.
+- The Leios build counts the transactions each applied block brings to the ledger, its own and those of the endorser
+  block it certifies: the counters `cardano_node_metrics_cumulativeTxs_counter`, `cumulativeTxBytes`,
+  `cumulativeTxExUnitsMem` and `cumulativeTxExUnitsSteps`, and the log line `appliedBlockTotals`, silent by default
+  as in the reference. Blocks replayed at the start are not counted.

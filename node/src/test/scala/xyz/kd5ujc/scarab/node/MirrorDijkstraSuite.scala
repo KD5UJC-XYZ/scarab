@@ -697,6 +697,46 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       }
       .getOrElse(fail("no proposal in the testnet's transactions"))
 
+  // `foldMap snd eb <> blockTxsTotals blk` (`applyBlock`, ouroboros-consensus ee9649b0
+  // `Ouroboros/Consensus/Storage/LedgerDB/Forker.hs:515`)
+  test("a certifying block's totals are its endorser block's transactions and its own") {
+    import xyz.kd5ujc.scarab.ledger.TxsTotals
+    import xyz.kd5ujc.scarab.ledger.state.Word64
+    devnetStates.map { states =>
+      val closure = RecordedLeiosClosure.stored
+      val announced = announcementOf(referencesOf(closure))
+      val parent = announcing(states.last, devnetChain.last._1, Some(announced))
+      val certifier = certifying(BigInt(272), signedOver(devnetChain.last._1.hash))
+      val certified =
+        readOf(parent, certifier, h => Option.when(h == announced.hash)(closure))
+      // the count is the closure's; `sizeTxF` leaves out the validity flag's byte of each stored
+      // transaction (`[body, witnesses, is_valid, auxiliary data]`); payments declare no units
+      val ofClosure = TxsTotals(
+        Word64.fromUnsigned(323L),
+        Word64.fromUnsigned(closure.map(_._2.size.toLong - 1L).sum),
+        Word64.zero,
+        Word64.zero
+      )
+      assertEquals(MirrorDijkstra.txsTotals(certified), ofClosure)
+      // with a recorded block's own transaction beside them
+      val own = devnetChain.map(_._2).collectFirstSome { raw =>
+        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
+          .decode(raw)
+          .toOption
+          .map(b => MirrorDijkstra.Read(Some(Right(b)), None, None))
+          .filter(MirrorDijkstra.txsTotals(_).txs != Word64.zero)
+      }
+      val withOwn = own.getOrElse(fail("no block with a transaction"))
+      val alone = MirrorDijkstra.txsTotals(withOwn)
+      assertEquals(alone.txs, Word64.fromUnsigned(1L))
+      assertEquals(
+        MirrorDijkstra.txsTotals(certified.copy(block = withOwn.block)),
+        ofClosure |+| alone
+      )
+      assertEquals(MirrorDijkstra.txsTotals(MirrorDijkstra.Read.none).txs, Word64.zero)
+    }
+  }
+
   test("a valid proposal of a key Dijkstra adds is applied, and the state holds it (#85)") {
     devnetStates.map { states =>
       val held = LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal))
