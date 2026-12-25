@@ -338,7 +338,7 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
       .fold(e => fail(e.toString), identity)
     // genesisEpochs = 0 uses StakeView.Unknown so any valid VRF+KES passes regardless of leader draw
     val stakeUnknown = LeiosHeaderChain.StakePolicy(
-      PoolDistribution(Map.empty, Map.empty),
+      PoolDistribution.empty,
       genesisEpochs = BigInt(0)
     )
     val cold = TestLedger.key()

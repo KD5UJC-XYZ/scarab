@@ -57,9 +57,9 @@ class Praos2ReferenceSuite extends munit.FunSuite:
   private def word16(n: Int): Word16 = Word16.from(n).fold(e => fail(e.toString), identity)
   private def word32(n: Long): Word32 = Word32.from(n).fold(e => fail(e.toString), identity)
   private val view = Praos2.LedgerView(
-    pools.stake.map { (id, amount) =>
+    pools.stake.map { (id, stake) =>
       poolId(id) -> Praos2.PoolStake(
-        Rational(amount, pools.total),
+        stake.share,
         vrfHash(pools.vrf.getOrElse(id, fail("missing genesis VRF key")))
       )
     },

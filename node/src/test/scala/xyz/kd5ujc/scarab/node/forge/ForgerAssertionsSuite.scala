@@ -21,7 +21,7 @@ class ForgerAssertionsSuite
     (5000 until 5040)
       .find(slot =>
         Leadership
-          .check(slot, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+          .checkStake(slot, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
           .isRight
       )
       .map(BigInt(_))

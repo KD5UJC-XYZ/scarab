@@ -49,7 +49,7 @@ class LeaderScheduleStreamSuite extends FailsOnUncaught:
     )
 
   private def inputs(g: EpochGeometry, epoch: BigInt, nonce: Nonce = hashNonce): EpochInputs =
-    EpochInputs.of(g, epoch, nonce, 1, 1, half, key(9).publicKey)
+    EpochInputs.staked(g, epoch, nonce, 1, 1, half, key(9).publicKey)
 
   private def at(seconds: Double): Instant = Instant.EPOCH.plusNanos((seconds * 1e9).round)
 

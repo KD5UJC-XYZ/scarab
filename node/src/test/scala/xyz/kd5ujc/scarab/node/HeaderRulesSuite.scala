@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{Header, HeaderVrf}
 import cats.effect.unsafe.implicits.global
 import cats.syntax.eq.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
@@ -578,7 +578,11 @@ class HeaderRulesSuite extends ScalaCheckSuite:
         .getOrElse(fail(s"not Conway Praos header: ${sh.era}"))
     val pool = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
-    val known = PoolDistribution(Map(pool -> BigInt(1)), Map(pool -> vrf))
+    // the share alone elects: the amount is another on purpose
+    val known = PoolDistribution.empty.copy(
+      Map(pool -> PoolDistribution.Stake(Rational(1), 0)),
+      Map(pool -> vrf)
+    )
     def validate(
         header: Header.Shelley = h,
         pools: PoolDistribution = known,
@@ -648,9 +652,15 @@ class HeaderRulesSuite extends ScalaCheckSuite:
       ),
       Left(PraosError.VrfKeyMismatch(pool, vrf, Set(wrong)))
     )
-    assertEquals(
-      validate(pools = known.copy(stake = Map(pool -> BigInt(-1)))),
-      Left(PraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, -1)))
+    assert(validate().isRight)
+    // a pool with a share of 0 leads where f is 1, as `checkLeaderNatValue` has it
+    val unstaked = known.copy(stake = Map(pool -> PoolDistribution.Stake.none))
+    val always = Leader.Fraction.checked(1, 1).fold(e => fail(e.message), identity)
+    assert(
+      validate(
+        pools = unstaked,
+        config = ForgedChain.config.copy(activeSlotsCoeff = always)
+      ).isRight
     )
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(

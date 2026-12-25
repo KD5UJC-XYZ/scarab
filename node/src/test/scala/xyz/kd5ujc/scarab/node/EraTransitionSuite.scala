@@ -652,7 +652,7 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         setup.globals,
         pp,
         genDelegs(before),
-        ledger.PoolDistribution(Map.empty, Map.empty)
+        ledger.PoolDistribution.empty
       ),
       Left(BlockFailure.TPraos(refusal))
     )
