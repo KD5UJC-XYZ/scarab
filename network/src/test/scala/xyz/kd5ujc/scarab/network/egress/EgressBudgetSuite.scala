@@ -35,14 +35,27 @@ class EgressBudgetSuite extends FailsOnUncaught:
     assertEquals(state.atRate(0, 0).grantAt(42, 512), Grant.Ready(42))
     assertEquals(state.atRate(0, 0).atRate(42, 1000).full, BigInt(42))
 
-  test("floor classes compete on byte service and a returning class cannot bank idle time"):
+  test("floor classes compete on byte service and a returning class banks at most the bank"):
     import EgressFloor.Class.*
-    val stages = EgressFloor.empty.granted(Partner, 80).granted(Pool, 40).granted(Pool, 40)
+    val stages = EgressFloor.empty(0).granted(Partner, 80).granted(Pool, 40).granted(Pool, 40)
     val heads = Map(Partner -> 98, Pool -> 3, Stranger -> 1)
     assertEquals(stages.pick(heads), Some(Stranger -> 1))
     val after = stages.granted(Stranger, 40).granted(Partner, 20)
     assertEquals(after.pick(heads), Some(Pool -> 3))
     assertEquals(after.virtual, BigInt(80))
+    // Partner went on alone up to 400, and Pool, idle since its 80, comes back a bank of 100 behind
+    // the latest start: it is served until it is level again
+    val ahead =
+      (1 to 8).foldLeft(EgressFloor.empty(100).granted(Pool, 80))((s, _) => s.granted(Partner, 50))
+    val both = Map(Partner -> 98, Pool -> 3)
+    val served = (1 to 6)
+      .scanLeft((ahead, Option.empty[EgressFloor.Class])) { case ((s, _), _) =>
+        val (cl, _) = s.pick(both).getOrElse(fail("nobody waits"))
+        s.granted(cl, 50) -> Some(cl)
+      }
+      .flatMap(_._2)
+    assertEquals(ahead.virtual, BigInt(350))
+    assertEquals(served, Vector(Pool, Pool, Pool, Partner, Pool, Partner))
     assertEquals(
       (0 to 4).map(EgressFloor.forTier),
       Seq(None, Some(Partner), Some(Pool), Some(Stranger), None)
@@ -171,6 +184,89 @@ class EgressBudgetSuite extends FailsOnUncaught:
       case Some(Outcome.Succeeded(balance)) => assertEquals(balance, 500d)
       case other                            => fail(s"controlled budget did not settle: $other")
   }
+
+  test("a slice that waits for the budget's bytes asks again when the budget's rate changes"):
+    TestControl.executeEmbed {
+      for
+        budget <- W49EgressBudget.create[IO](config.copy(sliceShare = 0.001))
+        events <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+        _ <- budget
+          .register(_ => IO.pure(4), (_, _, _) => IO.unit, e => events.update(_ :+ e.at))
+          .use { handle =>
+            // the slice and the budget spent: the budget would have 1,000 bytes again at 2 s
+            request(handle, EgressLane.Slice, 1000) *>
+              IO.monotonic.flatMap(handle.afterWrite(EgressLane.Direct, 1000, _)) *>
+              IO.both(
+                request(handle, EgressLane.Slice, 1000),
+                IO.sleep(1.second) *> budget.setRate(10000)
+              )
+          }
+        at <- events.get
+      yield assertEquals(at, Vector(zero, 1100.millis))
+    }
+
+  test("a write counts at the tier its own batch was granted at, and is no grant there"):
+    TestControl.executeEmbed {
+      for
+        budget <- W49EgressBudget.create[IO](config)
+        tier <- Ref.of[IO, Int](1)
+        served <- budget.register(_ => tier.get, (_, _, _) => IO.unit).use { handle =>
+          def batch(wrote: FiniteDuration) =
+            handle.beforeWrite(EgressLane.Scheduled, 1, Map(2 -> 1), zero, wrote)
+          batch(zero) *> tier.set(2) *> IO.sleep(1.second) *> batch(300.millis) *>
+            budget.snapshot.map(_.served.values.toVector.sortBy(_.last))
+        }
+      yield assertEquals(
+        served,
+        Vector(W49EgressBudget.Served(zero, 0, 0.3), W49EgressBudget.Served(1.second, 0, 0))
+      )
+    }
+
+  test("no lane writes after a write that did not complete"):
+    TestControl.executeEmbed {
+      for
+        failing <- Deferred[IO, Unit]
+        writes <- Ref.of[IO, Int](0)
+        free = new EgressGrants[IO]:
+          def beforeWrite(
+              l: EgressLane,
+              n: Int,
+              ps: Map[Int, Int],
+              w: FiniteDuration,
+              p: FiniteDuration
+          ) = IO.unit
+          def afterWrite(l: EgressLane, n: Int, end: FiniteDuration) = IO.unit
+        pipe = new Bearer[IO]:
+          def reads = Stream.never[IO]
+          def close = IO.unit
+          def write(bytes: Chunk[Byte]) =
+            writes.update(_ + 1) *> failing.get *> IO.raiseError(new java.io.IOException("cut"))
+        _ <- Peers
+          .typed(
+            Mux
+              .resource(
+                pipe,
+                Set(2, 3),
+                scheduling = Some(
+                  Mux.Scheduling(
+                    free,
+                    (protocol, _) =>
+                      if protocol == 2 then EgressLane.Direct else EgressLane.Scheduled,
+                    false
+                  )
+                )
+              )
+              .use { mux =>
+                def sent(protocol: Int) =
+                  mux.channel(protocol).flatMap(_.send(Bytes.fromArray(new Array[Byte](8))))
+                // one lane writes and the other waits for it as the write fails
+                sent(2) *> sent(3) *> IO.sleep(1.second) *> failing.complete(()) *>
+                  IO.sleep(1.second)
+              }
+          )
+        count <- writes.get
+      yield assertEquals(count, 1)
+    }
 
   test("cancelling a queued bearer releases its budget and floor tickets"):
     for

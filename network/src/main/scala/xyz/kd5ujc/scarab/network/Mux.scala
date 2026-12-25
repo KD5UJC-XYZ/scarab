@@ -1227,11 +1227,15 @@ object Mux:
                         )
                         start <- F.monotonic
                         result <- F.uncancelable { poll =>
+                          // the lanes write in the order they came, and none after a write that did
+                          // not complete, whose lock is never released: part of an SDU may be on the
+                          // wire (`withWriteLock`, `network-mux/src/Network/Mux/Egress.hs:203-224` at
+                          // ouroboros-network b658ab88). The mux ends with that write
                           poll(lock.acquire) *>
-                            F.guarantee(poll(writeBatch(parts, timeout)), lock.release).flatTap {
+                            poll(writeBatch(parts, timeout)).flatTap {
                               case Left(_) => F.unit
                               case Right(_) =>
-                                F.monotonic.flatMap(end =>
+                                lock.release *> F.monotonic.flatMap(end =>
                                   policy.grants.afterWrite(lane, bytes, end) *> previous
                                     .update(_.updated(lane, end - start))
                                 )

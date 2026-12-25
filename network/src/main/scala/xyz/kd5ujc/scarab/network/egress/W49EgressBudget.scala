@@ -9,7 +9,7 @@ import scala.collection.immutable.SortedSet
 import scala.concurrent.duration.*
 
 /** One outbound budget shared by its registered bearers. Each transition that reads a rank and
-  * charges its sink runs under the same mutex as the bucket transition (network 7732e7ec,
+  * charges its sink runs under the same mutex as the bucket transition (network b658ab88,
   * Network/Mux/Egress/Bucket.hs, awaitGrantWith). No waiter holds the mutex while it sleeps.
   */
 final class W49EgressBudget[F[_]] private (
@@ -40,9 +40,15 @@ final class W49EgressBudget[F[_]] private (
   ): Resource[F, EgressGrants[F]] =
     Resource
       .eval(
-        lock.lock.surround(ref.modify(s => (s.copy(nextBearer = s.nextBearer + 1), s.nextBearer)))
+        (
+          lock.lock.surround(
+            ref.modify(s => (s.copy(nextBearer = s.nextBearer + 1), s.nextBearer))
+          ),
+          // the tier the bearer's last batch was granted at, where that batch's write counts
+          Ref.of[F, Option[Int]](None)
+        ).tupled
       )
-      .map { bearer =>
+      .map { (bearer, granted) =>
         new EgressGrants[F]:
           def beforeWrite(
               lane: EgressLane,
@@ -54,9 +60,20 @@ final class W49EgressBudget[F[_]] private (
             case EgressLane.Direct => F.unit
             case other =>
               val slice = other == EgressLane.Slice && config.sliceShare > 0
-              val request =
-                Request(bearer, slice, wireBytes, bytesByProtocol, waitWritable, previousWrite)
-              acquire(request, select, onGrant)
+              granted.get.flatMap { tier =>
+                acquire(
+                  Request(
+                    bearer,
+                    slice,
+                    wireBytes,
+                    bytesByProtocol,
+                    waitWritable,
+                    tier.map(Wrote(_, previousWrite))
+                  ),
+                  select,
+                  event => granted.set(Some(event.tier)).unlessA(slice) *> onGrant(event)
+                )
+              }
 
           def afterWrite(lane: EgressLane, wireBytes: Int, completed: FiniteDuration): F[Unit] =
             lane match
@@ -104,8 +121,9 @@ final class W49EgressBudget[F[_]] private (
     )
   }
 
-  /** Wake the new budget head, floor pick and idle-budget borrower only. Other ranked peers retain
-    * their own refresh timers, independent of traffic on the other bearers.
+  /** Wake the new budget head, floor pick, and the borrower of a budget that is idle or changed its
+    * rate, only. Other ranked peers retain their own refresh timers, independent of traffic on the
+    * other bearers.
     */
   private def publish(old: State[F], next: State[F], rateChanged: Boolean = false): F[Unit] =
     if next.sleepers.isEmpty then ref.set(next)
@@ -115,7 +133,7 @@ final class W49EgressBudget[F[_]] private (
       val idle = old.waiters.order.nonEmpty && next.waiters.order.isEmpty
       val heads = List(
         changed(old.waiters.head, next.waiters.head, rateChanged),
-        changed(old.borrowers.head, next.borrowers.head, idle),
+        changed(old.borrowers.head, next.borrowers.head, idle || rateChanged),
         changed(old.floorPick, next.floorPick, rateChanged)
       ).flatten.distinct
       ref.set(next) *> heads.traverse_(ticket =>
@@ -302,8 +320,13 @@ object W49EgressBudget:
       bytes: Int,
       byProtocol: Map[Int, Int],
       writable: FiniteDuration,
-      previousWrite: FiniteDuration
+      previous: Option[Wrote]
   )
+
+  /** The tier a bearer's previous batch was granted at, and how long it took to write (`Wrote`,
+    * `network-mux/src/Network/Mux/Egress/Bucket.hs:722-725` at ouroboros-network b658ab88).
+    */
+  private final case class Wrote(tier: Int, took: FiniteDuration)
   private final case class WaitKey(rank: Long, ticket: Long)
   private given Ordering[WaitKey] = Ordering.fromLessThan { (a, b) =>
     a.rank < b.rank || (a.rank == b.rank && java.lang.Long.compareUnsigned(a.ticket, b.ticket) < 0)
@@ -405,7 +428,14 @@ object W49EgressBudget:
         val prune = now - pruned >= ServedWindow
         val kept = if prune then served.filter((_, v) => now - v.last <= ServedWindow) else served
         val key = (tier, req.bearer)
-        val prev = kept.get(key)
+        // the write counts at its own batch's tier, as of the bearer's last grant there: it is no
+        // grant itself (`served`, `Bucket.hs:866-877` at b658ab88)
+        val written = req.previous.fold(kept)(w =>
+          kept.updatedWith((w.tier, req.bearer))(
+            _.map(s => s.copy(own = s.own + w.took.toNanos / 1e9))
+          )
+        )
+        val prev = written.get(key)
         def decay(f: Served => Double): Double = prev.fold(0d)(v =>
           f(v) * math.exp(
             -(now - v.last).max(Duration.Zero).toNanos.toDouble / ServedWindow.toNanos
@@ -414,12 +444,12 @@ object W49EgressBudget:
         val v = Served(
           now,
           decay(_.waited) + waited.toNanos / 1e9,
-          decay(_.own) + (req.writable + req.previousWrite).toNanos / 1e9
+          decay(_.own) + req.writable.toNanos / 1e9
         )
         copy(
           bursts = detector,
           sources = counts,
-          served = kept.updated(key, v),
+          served = written.updated(key, v),
           pruned = if prune then now else pruned
         )
 
@@ -431,7 +461,7 @@ object W49EgressBudget:
         budget,
         budget.copy(rate = budget.rate * config.sliceShare),
         budget.copy(rate = budget.rate * config.floorShare),
-        EgressFloor.empty,
+        EgressFloor.empty(config.capacity),
         emptyQueue,
         emptyQueue,
         Map.empty,

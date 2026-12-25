@@ -14,17 +14,20 @@ import xyz.kd5ujc.scarab.protocol.Mux.Direction
   * running in IOSim. The fixture README identifies the separately extracted Cardano lane policy.
   */
 class UpstreamW49EgressSuite extends FailsOnUncaught:
-  private lazy val rows =
-    val file = "/upstream/w49-egress/cases.tsv"
+  private def recorded(name: String, sha256: String): Vector[Vector[String]] =
+    val file = s"/upstream/w49-egress/$name"
     val input = Option(getClass.getResourceAsStream(file)).getOrElse(fail(s"missing $file"))
     val bytes = Using.resource(input)(_.readAllBytes())
     val digest =
       MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"${b & 255}%02x").mkString
-    assertEquals(digest, "2d695cab2151d8937b6c2c45e8b0a5aa548198f3efa5e29bcb8171ef710ebf28")
+    assertEquals(digest, sha256)
     new String(bytes, StandardCharsets.UTF_8).linesIterator
       .filterNot(_.startsWith("#"))
       .map(_.split("\t", -1).toVector)
       .toVector
+
+  private lazy val rows =
+    recorded("cases.tsv", "2d695cab2151d8937b6c2c45e8b0a5aa548198f3efa5e29bcb8171ef710ebf28")
 
   test(
     "the bucket's grant, sleep, direct charge and rate-change times match the native picoseconds"
@@ -44,6 +47,25 @@ class UpstreamW49EgressSuite extends FailsOnUncaught:
       assertEquals(now + EgressBucket.picos(EgressBucket.waitFor(now, time)), BigInt(r(9)))
       assertEquals(bucket.charged(now, request).full, BigInt(r(10)))
       assertEquals(bucket.atRate(now, r(6).toDouble).full, BigInt(r(11)))
+    }
+
+  test("the floor of rc-2026w51 picks the same classes at the same virtual times, with its bank"):
+    val cases =
+      recorded("floor-w51.tsv", "8953cdb8059ccc055dd4d894cfe2f2504c1147c79a6de8548fdf9a1c2abfc7be")
+    assertEquals(cases.size, 24)
+    cases.foreach { r =>
+      val steps = r(1).split(",").toVector.map { step =>
+        val Array(tiers, bytes) = step.split(":"): @unchecked
+        (tiers.split("\\+").toVector.map(_.toInt), bytes.toInt)
+      }
+      val (_, picks) = steps.mapAccumulate(EgressFloor.empty(r(0).toInt)) {
+        case (state, (tiers, bytes)) =>
+          val heads = tiers.flatMap(t => EgressFloor.forTier(t).map(_ -> t)).toMap
+          val (cl, tier) = state.pick(heads).getOrElse(fail(s"nobody waits: $r"))
+          val next = state.granted(cl, bytes)
+          (next, s"$tier@${next.virtual}")
+      }
+      assertEquals(picks, r(2).split(",").toVector, s"bank ${r(0)}")
     }
 
   test("queue keys match the native seeded deal, period boundary and turn-taking tiers"):

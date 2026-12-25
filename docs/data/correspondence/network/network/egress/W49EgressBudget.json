@@ -2,7 +2,7 @@
  "entries": {
   "class network.egress.W49EgressBudget": {
    "class": "Mirror",
-   "digest": "398b4a66058485ef",
+   "digest": "fa0341cb125bb890",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
@@ -12,11 +12,11 @@
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      725,
-      765
+      758,
+      770
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "awaitGrantWith"
     }
    ]
@@ -30,18 +30,18 @@
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      235,
-      240
+      238,
+      243
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "Served"
     }
    ]
   },
   "def network.egress.W49EgressBudget#registerRanked": {
    "class": "Mirror",
-   "digest": "0d7e117fe95e635b",
+   "digest": "6c02023b047a3ca8",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
@@ -51,31 +51,31 @@
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      605,
-      610
+      631,
+      636
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "registerBearer"
     },
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      717,
-      723
+      750,
+      756
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "awaitGrantCharged"
     },
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      869,
-      890
+      910,
+      927
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "takeOrBorrow"
     }
    ]
@@ -83,17 +83,17 @@
   "def network.egress.W49EgressBudget#setRate": {
    "class": "Mirror",
    "digest": "580ee11d7747abb4",
-   "note": "Change main rate preserving debt and update its floor; the independent slice keeps its rate.",
+   "note": "Change main rate preserving debt, update its floor and wake the slice that waits for the budget's bytes; the independent slice keeps its rate.",
    "structure": "same",
    "upstream": [
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      484,
-      496
+      509,
+      522
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "setBucketRate"
     }
    ]
@@ -137,7 +137,7 @@
   },
   "def network.egress.W49EgressBudget.create": {
    "class": "Mirror",
-   "digest": "f95c326159511f66",
+   "digest": "8a038dcf354e8be9",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
@@ -147,21 +147,21 @@
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      418,
-      437
+      441,
+      459
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "newBucket"
     },
     {
      "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
      "lines": [
-      461,
-      470
+      486,
+      495
      ],
      "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
      "symbol": "attachFloor"
     }
    ]
