@@ -117,6 +117,8 @@ class PeerDefectPolicySuite extends FailsOnUncaught:
     Vector(
       LeiosFetchRefusal.UnknownBlockRequested(point) -> FailureClass.Transient,
       LeiosFetchRefusal.UnknownTxsRequested(point, Vector(0, 3)) -> FailureClass.Transient,
+      // Scarab's own, as an unknown transaction (#1968)
+      LeiosFetchRefusal.TxsRequestTooLarge(point, 500000L) -> FailureClass.Transient,
       LeiosFetchRefusal.Store(LeiosStoreError.FormatMissing) -> FailureClass.NotThePeers
     ).foreach { (refusal, expected) =>
       val refused = NetworkError.LeiosFetchRefused(refusal)
