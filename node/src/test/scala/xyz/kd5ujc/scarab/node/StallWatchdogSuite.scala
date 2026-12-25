@@ -3,12 +3,12 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Ref}
 import cats.effect.testkit.TestControl
-import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import scala.concurrent.duration.*
 
 import StallWatchdog.Change
 
-class StallWatchdogSuite extends CatsEffectSuite:
+class StallWatchdogSuite extends FailsOnUncaught:
   private val threshold = 10.minutes
 
   /** A watchdog whose reports are collected. */
@@ -92,14 +92,21 @@ class StallWatchdogSuite extends CatsEffectSuite:
   test("run checks on its period") {
     TestControl.executeEmbed(
       for
-        pair <- watching()
+        pair <- watching(exitAfter = Some(30.minutes))
         (dog, seen) = pair
         _ <- dog.announced(BigInt(5000))
         fiber <- dog.run(30.seconds).start
-        _ <- IO.sleep(threshold + 1.minute)
+        _ <- IO.sleep(31.minutes)
         _ <- fiber.cancel
+        ended <- fiber.join
         reports <- seen
-      yield assertEquals(reports.size, 1)
+      yield
+        assert(ended.isCanceled, s"the watchdog ended by itself: $ended")
+        // two reports, from two checks: the stall's beginning at the threshold, its exit later
+        reports match
+          case Vector(Change.Began(began, _, _), Change.ExitDue(due, _, _)) =>
+            assertEquals((began, due), (threshold, 30.minutes))
+          case other => fail(s"unexpected $other")
     )
   }
 

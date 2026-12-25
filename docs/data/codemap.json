@@ -2115,6 +2115,7 @@
       "responsibility": "Hand-run benchmarks, checks and comparisons, fixture and golden writers for the `storage` package (its package, for its package-private access)",
       "entryPoints": [
         "BenchCodecMain",
+        "FormatBench",
         "InternDecodeBench",
         "MemPackJoinMain",
         "RewardSnapshotFixtureMain",

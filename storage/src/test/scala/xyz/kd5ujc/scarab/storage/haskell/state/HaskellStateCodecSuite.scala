@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.era.ProposalsReadError
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.LedgerStateGen.given
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation, DecodeError, Writer}
 
@@ -47,14 +48,24 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
   private def readOk[A](codec: Codec[A], bytes: Bytes): A =
     read(codec, bytes).fold(e => fail(e.render), identity)
 
-  /** The two laws of a codec, on its generator. */
-  private def laws[A](name: String, gen: Gen[A], codec: Codec[A]): Unit =
+  /** The two laws of a codec, on its generator.
+    *
+    * `same` compares what was read with what was written, by default with `equals`. A type that
+    * holds a `RewardSet` is given `assertSame`: the bytes on both sides of the second law are this
+    * encoder's own, so an amount it narrowed would pass both laws otherwise.
+    */
+  private def laws[A](
+      name: String,
+      gen: Gen[A],
+      codec: Codec[A],
+      same: (A, A) => Unit = (back: A, a: A) => assertEquals(back, a)
+  ): Unit =
     property(s"$name: decode after encode is the identity, and encode after decode is on bytes") {
       forAll(gen) { a =>
         val bytes = codec.encodeUnchecked(a)
         assertEquals(codec.check(a), None, "a generated value is writable")
         val back = readOk(codec, bytes)
-        assertEquals(back, a)
+        same(back, a)
         assertEquals(codec.encodeUnchecked(back), bytes)
       }
     }
@@ -514,7 +525,7 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
   test("a typed mid-pulse reward update round trips and refuses invalid pulse sizes") {
     val state = StateGen.rewardUpdate.sample.getOrElse(fail("no update"))
     val written = pulsingRewUpdate.encodeUnchecked(state)
-    assertEquals(readOk(pulsingRewUpdate, written), state)
+    assertSame(readOk(pulsingRewUpdate, written), state)
     assert(rewardPulseSize.decodeBytes(hex("00")) match {
       case Left(DecodeError(DecodeError.Kind.Domain(VocabError.OutOfRange(_, _)), _, _, _)) => true
       case _                                                                                => false
@@ -1022,12 +1033,12 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
   laws("SnapShots", StateGen.snapShots, snapShots)
   laws("PoolDistr", arb[PoolDistr], poolDistr)
   laws("NonMyopic", arb[NonMyopic], nonMyopic)
-  laws("RewardUpdate", arb[RewardUpdate], rewardUpdate)
-  laws("RewardSnapShot", arb[RewardSnapShot], rewardSnapShot)
-  laws("RewardPulser", StateGen.rewardPulser, rewardPulser)
+  laws("RewardUpdate", arb[RewardUpdate], rewardUpdate, assertSame(_, _))
+  laws("RewardSnapShot", arb[RewardSnapShot], rewardSnapShot, assertSame(_, _))
+  laws("RewardPulser", StateGen.rewardPulser, rewardPulser, assertSame(_, _))
   laws("RewardFreeVars", StateGen.rewardFreeVars, rewardFreeVars)
   laws("PoolRewardInfo", StateGen.poolRewardInfo, poolRewardInfo)
-  laws("RewardAns", arb[RewardAns], rewardAns)
+  laws("RewardAns", arb[RewardAns], rewardAns, assertSame(_, _))
   laws("BlocksMade", arb[BlocksMade], blocksMade)
   laws("ConwayGovState", StateGen.conwayGov, conwayGovState)
   laws("Proposals", StateGen.conwayProposals, conwayProposals)
@@ -1104,7 +1115,7 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
         HaskellStateCodecs.ledgerState[E]
       }
     )
-    laws(s"NewEpochState[$name]", StateGen.newEpochState[E], codec)
+    laws(s"NewEpochState[$name]", StateGen.newEpochState[E], codec, assertSame(_, _))
 
   era[Shelley]("Shelley")
   era[Allegra]("Allegra")

@@ -6,6 +6,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 
 class RewardPulserSuite extends ScalaCheckSuite:
   import RewardPulserFixture.*
@@ -22,8 +23,20 @@ class RewardPulserSuite extends ScalaCheckSuite:
       val initial = pending(n)
       val progressed =
         result((0 until pulses).toVector.foldLeftM(initial)((p, _) => Rewards.pulse(p)))
-      assertEquals(Rewards.complete(progressed), Rewards.complete(initial))
+      assertSame(result(Rewards.complete(progressed)), result(Rewards.complete(initial)))
     }
+  }
+
+  test("two updates that differ in one reward's amount are equal to `equals` and not the same") {
+    val update = result(Rewards.complete(pending(rewarding(conway(5, 41, 4)))))
+    val (credential, paid) = update.rs.head
+    val more =
+      RewardSet(paid.rewards.toList.map(r => r.copy(rewardAmount = Coin(r.rewardAmount.value + 1))))
+    val other = update.copy(rs = update.rs.updated(credential, more))
+    assertEquals(other, update)
+    val differ = intercept[munit.FailException](assertSame(other, update))
+    assert(differ.getMessage.contains("rs["), differ.getMessage)
+    assertSame(update.copy(rs = update.rs.updated(credential, RewardSet(paid.rewards))), update)
   }
 
   test("start freezes inputs and normal pulses consume at most the reference prefix") {
@@ -36,7 +49,7 @@ class RewardPulserSuite extends ScalaCheckSuite:
         val advanced = result(Rewards.pulse(PulsingRewUpdate.Pulsing(snapshot, p)))
         advanced match
           case PulsingRewUpdate.Pulsing(s, next) =>
-            assertEquals(s, snapshot)
+            assertSame(s, snapshot)
             assertEquals(next.free, p.free)
             assertEquals(next.remaining, p.remaining.drop(3))
             assert(
@@ -108,10 +121,10 @@ class RewardPulserSuite extends ScalaCheckSuite:
     val start = pending(rewarding(conway(5, 53, 4)))
     val a = result(Rewards.pulse(start))
     val b = result(Rewards.pulse(start))
-    assertEquals(a, b)
+    assertSame(a, b)
     val ahead = result(Rewards.pulse(a))
-    assertEquals(Rewards.complete(ahead), Rewards.complete(b))
-    assertEquals(result(Rewards.pulse(start)), a)
+    assertSame(result(Rewards.complete(ahead)), result(Rewards.complete(b)))
+    assertSame(result(Rewards.pulse(start)), a)
   }
 
   test("empty stake starts, then completes with unchanged monetary accounting") {
@@ -170,7 +183,7 @@ class RewardPulserSuite extends ScalaCheckSuite:
       result(Rewards.complete(captured))
     }
     assert(completed.rs.size >= 20000, "wide control must retain positive member rewards")
-    assertEquals(Rewards.complete(captured), Right(completed))
+    assertSame(result(Rewards.complete(captured)), completed)
   }
 
   test("invalid imported relative stake refuses only a member calculation that divides by it") {

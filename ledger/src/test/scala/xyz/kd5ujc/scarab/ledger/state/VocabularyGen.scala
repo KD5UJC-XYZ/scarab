@@ -108,5 +108,14 @@ object VocabularyGen:
     Gen.oneOf(Gen.const(WithOrigin.Origin), Arbitrary.arbitrary[A].map(WithOrigin.At(_)))
   )
 
-  /** A cogen through the rendering: enough to separate values for the law functions. */
+  /** A cogen through the rendering: enough to separate values for the law functions. Only for a
+    * type that holds no unordered map or set: equal ones built in another order show differently,
+    * and `antiSymmetryEq` fails on a cogen that tells equal values apart. A state takes
+    * [[cogenHash]].
+    */
   def cogenShow[A: Show]: Cogen[A] = Cogen[String].contramap(_.show)
+
+  /** A cogen through the hash, which equal values share whatever they hold: an unordered map has
+    * the hash of its entries in any order. For a type whose `Eq` is no coarser than its `equals`.
+    */
+  def cogenHash[A]: Cogen[A] = Cogen[Int].contramap(_.##)

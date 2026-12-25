@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.consensus.state.StateGen.given
 import xyz.kd5ujc.scarab.ledger.json.{NumberError, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError, Writer}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -387,7 +388,7 @@ class LedgerFileSuite extends ScalaCheckSuite:
     val state = nes.copy[Conway](ru = Some(PulsingRewUpdate.Pulsing(snap, pulser)))
     val bytes = HaskellState.encode(state).fold(e => fail(e.violation.render), identity)
     val back = HaskellState.decode[Conway](bytes).fold(e => fail(e.render), identity)
-    assertEquals(back.ru, state.ru)
+    assertSame(back.ru, state.ru)
     assertEquals(HaskellState.encode(back), Right(bytes))
   }
 

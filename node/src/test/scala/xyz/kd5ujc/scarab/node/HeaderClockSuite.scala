@@ -7,7 +7,8 @@ import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import java.time.Instant
-import munit.{CatsEffectSuite, ScalaCheckSuite}
+import munit.ScalaCheckSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import org.scalacheck.{Gen, Prop}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.{
@@ -27,7 +28,7 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
   * the arrival time, and the gate that holds a live session to it. Time is `TestControl` 's, with
   * the system start at the epoch and one-second slots, so slot `n` begins `n` seconds in.
   */
-class HeaderClockSuite extends CatsEffectSuite with ScalaCheckSuite:
+class HeaderClockSuite extends FailsOnUncaught with ScalaCheckSuite:
   private val history =
     EpochGeometry(
       Instant.EPOCH,
@@ -231,10 +232,10 @@ class HeaderClockSuite extends CatsEffectSuite with ScalaCheckSuite:
         waiting <- typed(gate.accept(Vector(forward(header(0, 10))))).start
         _ <- IO.sleep(500.millis)
         _ <- clock.offset.set((-1).second)
-        _ <- waiting.join
+        accepted <- waiting.joinWithNever
         seen <- rec.reached.get
-      yield seen.map(_._1)
-    }.assertEquals(Vector(10000L))
+      yield (accepted, seen.map(_._1))
+    }.assertEquals((Right(()), Vector(10000L)))
   }
 
   test("a clock that steps forward while a header waits releases it when the sleep ends") {
@@ -247,10 +248,10 @@ class HeaderClockSuite extends CatsEffectSuite with ScalaCheckSuite:
         waiting <- typed(gate.accept(Vector(forward(header(0, 10))))).start
         _ <- IO.sleep(500.millis)
         _ <- clock.offset.set(5.seconds)
-        _ <- waiting.join
+        accepted <- waiting.joinWithNever
         seen <- rec.reached.get
-      yield seen.map(_._1)
-    }.assertEquals(Vector(10000L))
+      yield (accepted, seen.map(_._1))
+    }.assertEquals((Right(()), Vector(10000L)))
   }
 
   test("a reconnected session starts clean: one session's refusal does not touch another") {

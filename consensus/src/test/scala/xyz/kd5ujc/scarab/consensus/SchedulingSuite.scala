@@ -5,7 +5,8 @@ import cats.Eq
 import cats.effect.{IO, Resource}
 import cats.kernel.laws.discipline.CommutativeMonoidTests
 import cats.syntax.all.*
-import munit.{CatsEffectSuite, DisciplineSuite}
+import munit.DisciplineSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import org.scalacheck.{Arbitrary, Gen}
 import scala.concurrent.duration.*
 
@@ -31,7 +32,7 @@ class SchedulingReportLawsSuite extends DisciplineSuite:
 
   checkAll("SchedulingReport", CommutativeMonoidTests[SchedulingReport].commutativeMonoid)
 
-class SchedulingSuite extends CatsEffectSuite:
+class SchedulingSuite extends FailsOnUncaught:
   override def munitIOTimeout: Duration = 2.minutes
 
   private val cpus = math.max(2, Runtime.getRuntime.availableProcessors())

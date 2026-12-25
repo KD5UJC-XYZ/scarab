@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.consensus.{FollowerEvent, FollowerEvents}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.consensus.state.ConsensusMirrorEnv
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.ledger.{Block, CheckpointProblem, FileKind, FormatVersion}
 import xyz.kd5ujc.scarab.ledger.{IdentityProvenance, StoredNetworkIdentity}
 import xyz.kd5ujc.scarab.ledger.Header
@@ -1186,6 +1187,18 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def volatileConfig(every: Int, identity: Option[NetworkIdentity]) =
     config(every).copy(identity = identity, volatileFileBlocks = 8, volatileCollectBlocks = 8)
 
+  /** Two chains are equal, the amounts of the reward updates in their states included, which the
+    * chains' `equals` does not see.
+    */
+  private def assertSameChain(
+      obtained: VolatileChain[MirrorState],
+      expected: VolatileChain[MirrorState],
+      clue: String = "the chain"
+  )(using munit.Location): Unit =
+    assertSame(obtained.anchor.state.ext, expected.anchor.state.ext, clue)
+    assertSame(obtained.blocks.map(_._2.ext), expected.blocks.map(_._2.ext), clue)
+    assertEquals(obtained, expected, clue)
+
   /** What one start of the node did. */
   private final case class Session(
       resumed: Int,
@@ -1529,10 +1542,10 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       yield
         assertEquals(second.resumed, k)
         assertEquals(second.startupReplayed, 0)
-        assertEquals(second.chain, first.chain)
+        assertSameChain(second.chain, first.chain)
         assertEquals(third.resumed, k)
         assertEquals(third.startupReplayed, 0)
-        assertEquals(third.chain, first.chain)
+        assertSameChain(third.chain, first.chain)
     }
   }
 
@@ -1825,7 +1838,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         // nothing was cut back: the tail is as it was selected
         assertEquals(again.resumed, k)
         assertEquals(again.dropped, 0)
-        assertEquals(again.chain, first.chain)
+        assertSameChain(again.chain, first.chain)
     }
   }
 
@@ -1927,7 +1940,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         // nothing was cut back: the tail is as it was selected
         assertEquals(again.resumed, k)
         assertEquals(again.dropped, 0)
-        assertEquals(again.chain, first.chain)
+        assertSameChain(again.chain, first.chain)
     }
   }
 
@@ -2127,11 +2140,11 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             assertEquals(restarted.resumed, k - 1, field.toString)
             assertEquals(restarted.dropped, 1, field.toString)
             assertEquals(restarted.startupReplayed, 0, field.toString)
-            assertEquals(restarted.chain, first.chain, field.toString)
+            assertSameChain(restarted.chain, first.chain, field.toString)
             assertEquals(again.resumed, k, field.toString)
             assertEquals(again.dropped, 0, field.toString)
             assertEquals(again.startupReplayed, 0, field.toString)
-            assertEquals(again.chain, first.chain, field.toString)
+            assertSameChain(again.chain, first.chain, field.toString)
           }
         yield ()
       }

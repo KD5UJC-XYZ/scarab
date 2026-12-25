@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.storage
 
 import java.nio.file.{Files, Path}
-import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import scodec.{Attempt, Codec, DecodeResult, Err, SizeBound}
 import scodec.bits.{BitVector, ByteVector}
@@ -14,15 +13,29 @@ import xyz.kd5ujc.scarab.protocol.Mux
 import xyz.kd5ujc.scarab.storage.haskell.*
 
 /** Decoding throughput of the scodec codecs against the `ByteBuffer` parsers they replaced
-  * ([[LegacyFormats]]), in one JVM with interleaved rounds. Not part of `check`: it runs when
-  * `SCARAB_BENCH` is set, and uses the index files of the Haskell ImmutableDB named by
-  * `SCARAB_K1_DB` for the Haskell formats. Prints median nanoseconds per record.
+  * ([[LegacyFormats]]), and of the persisted formats that stay hand-rolled against scodec forms of
+  * them, in one JVM with interleaved rounds. Prints median nanoseconds per record, and stops if the
+  * two sides of a comparison do not read or write the same. Not part of `check`; run it with
+  *
+  * `tools/runMain xyz.kd5ujc.scarab.storage.FormatBench [<Preview haskell db>]`
+  *
+  * With the database directory of a Haskell node it also reads the index files of its ImmutableDB.
+  * It expects a Preview database, since it parses them with Preview's chunk size, and stops with
+  * the parsers' errors when one of them refuses a file; without a database the Haskell formats are
+  * left out.
   */
-class FormatBenchSuite extends FunSuite:
-  override val munitTimeout: scala.concurrent.duration.Duration =
-    scala.concurrent.duration.Duration(30, "min")
+object FormatBench:
+  def main(args: Array[String]): Unit =
+    args.toList match
+      case Nil       => println("BENCH no Haskell database given: its index files are not measured")
+      case db :: Nil => haskellIndexes(Path.of(db))
+      case _         => sys.error("usage: FormatBench [<Preview haskell db>]")
+    fileStoreIndex()
+    volatileLog()
+    muxHeader()
+    utxoKey()
+    println(s"BENCH checksum of results: $sink")
 
-  private val enabled = sys.env.contains("SCARAB_BENCH")
   private val warmups = 5
   private val runs = 10
   private val rounds = 3
@@ -30,7 +43,19 @@ class FormatBenchSuite extends FunSuite:
   /** Keeps results alive so the JIT cannot discard the work. */
   @volatile private var sink = 0L
 
-  override def afterAll(): Unit = if enabled then println(s"BENCH checksum of results: $sink")
+  /** Stops the program when the two sides of a comparison differ on `what`. */
+  private def agree[A](what: String)(left: A, right: A): Unit =
+    if left != right then sys.error(s"$what: the two codecs differ")
+
+  /** Stops the program unless both parsers accept `what` and read the same. */
+  private def accepted[E, A](what: String)(legacy: Either[E, A], scodec: Either[E, A]): Unit =
+    (legacy, scodec) match
+      case (Right(left), Right(right)) => agree(what)(left, right)
+      case _ =>
+        def said(read: Either[E, A]) = read.fold(e => s"refused it, $e", _ => "read it")
+        sys.error(
+          s"$what, parsed as a Preview database's: hand-rolled ${said(legacy)}; scodec ${said(scodec)}"
+        )
 
   private def median(xs: Vector[Double]): Double = xs.sorted.apply(xs.size / 2)
 
@@ -53,8 +78,8 @@ class FormatBenchSuite extends FunSuite:
           .mkString(" ")})"
     )
 
-  private def k1Chunks(limit: Int): Vector[(Array[Byte], Array[Byte])] =
-    val dir = Path.of(sys.env.getOrElse("SCARAB_K1_DB", "/nonexistent")).resolve("immutable")
+  private def chunksOf(db: Path, limit: Int): Vector[(Array[Byte], Array[Byte])] =
+    val dir = db.resolve("immutable")
     val stems = Files
       .list(dir)
       .iterator
@@ -72,13 +97,24 @@ class FormatBenchSuite extends FunSuite:
       )
     )
 
-  test("bench: Haskell secondary and primary index files of the K1 Preview run") {
-    assume(enabled && sys.env.contains("SCARAB_K1_DB"), "SCARAB_BENCH / SCARAB_K1_DB not set")
-    val chunks = k1Chunks(3000)
+  /** The secondary and primary index files of a Haskell ImmutableDB. */
+  private def haskellIndexes(db: Path): Unit =
+    val chunks = chunksOf(db, 3000)
     val entries = chunks.map(_._2.length / 56L).sum
     val offsets = chunks.map(c => (c._1.length - 1) / 4L).sum
-    val slots = ChunkSlots.of(4320).get
+    val slots = ChunkSlots.of(4320).get // Preview's
     println(s"BENCH data: ${chunks.size} chunks, $entries secondary entries, $offsets offsets")
+    // a refused file would be timed as a read of nothing
+    chunks.zipWithIndex.foreach { case ((primary, secondary), n) =>
+      accepted(s"secondary index $n of $db")(
+        LegacyFormats.HaskellSecondary.parse(secondary, true),
+        SecondaryIndex.parse(secondary, true)
+      )
+      accepted(s"primary index $n of $db")(
+        LegacyFormats.HaskellPrimary.parse(primary, slots, true),
+        PrimaryIndex.parse(primary, slots, true)
+      )
+    }
     compare("haskell secondary entries (ns/entry)", entries)(
       chunks
         .map(c => LegacyFormats.HaskellSecondary.parse(c._2, true).toOption.fold(0L)(_.size.toLong))
@@ -98,23 +134,21 @@ class FormatBenchSuite extends FunSuite:
         .map(c => PrimaryIndex.parse(c._1, slots, true).toOption.fold(0L)(_.offsets.size.toLong))
         .sum
     )
-  }
 
   private val hash = Bytes.fromArray(Array.tabulate[Byte](32)(_.toByte))
 
-  test("bench: file store index entries (our immutable store reads)") {
-    assume(enabled, "SCARAB_BENCH is not set")
+  /** The file store's index entries, which our immutable store reads. */
+  private def fileStoreIndex(): Unit =
     val count = 200_000
     val entries = (0 until count).map(i =>
       FileImmutableStore.Entry(i * 2000L, 2000 + i % 97, i, BlockRef(i * 20L, hash, i, i % 50 == 0))
     )
     val index = FileImmutableStore.IndexMagic ++ entries.flatMap(FileImmutableStore.encode)
-    assertEquals(
+    agree("immutable index read")(
       Alternatives.entries(index).toOption,
-      Some(FileImmutableStore.entries(index)),
-      "the scodec entry codec reads what the store reads"
+      Some(FileImmutableStore.entries(index))
     )
-    assertEquals(
+    agree("immutable index written")(
       entries.flatMap(e => Alternatives.entry.encode(e).require.toByteArray.toSeq),
       entries.flatMap(e => FileImmutableStore.encode(e).toSeq)
     )
@@ -124,10 +158,8 @@ class FormatBenchSuite extends FunSuite:
     compare("immutable index encode (ns/entry)", count)(
       entries.map(e => FileImmutableStore.encode(e).length.toLong).sum
     )(entries.map(e => Alternatives.entry.encode(e).require.size / 8).sum)
-  }
 
-  test("bench: volatile log records") {
-    assume(enabled, "SCARAB_BENCH is not set")
+  private def volatileLog(): Unit =
     val count = 2000
     Seq(300, 4096, 65536).foreach { size =>
       val rng = new scala.util.Random(size)
@@ -137,11 +169,14 @@ class FormatBenchSuite extends FunSuite:
         VolatileRecord.Block(BlockRef(i * 20L, hash, i), Bytes.wrap(payload))
       }
       val log = records.flatMap(VolatileStore.encode).toArray
-      assertEquals(
+      agree("volatile records written")(
         records.flatMap(r => Alternatives.record.encode(r).require.toByteArray.toSeq),
         log.toSeq
       )
-      assertEquals(Alternatives.records(log), VolatileStore.decodeAll(log).map(_._1))
+      agree("volatile records read")(
+        Alternatives.records(log),
+        VolatileStore.decodeAll(log).map(_._1)
+      )
       compare(s"volatile log decode, $size-byte blocks (ns/record)", count)(
         VolatileStore.decodeAll(log).size.toLong
       )(Alternatives.records(log).size.toLong)
@@ -149,10 +184,9 @@ class FormatBenchSuite extends FunSuite:
         records.map(r => VolatileStore.encode(r).length.toLong).sum
       )(records.map(r => Alternatives.record.encode(r).require.size / 8).sum)
     }
-  }
 
-  test("bench: the mux SDU header (protocol/Mux.scala), per SDU on every connection") {
-    assume(enabled, "SCARAB_BENCH is not set")
+  /** The mux SDU header (`protocol/Mux.scala`), read per SDU on every connection. */
+  private def muxHeader(): Unit =
     val rng = new scala.util.Random(7)
     val headers = Vector.fill(1024) {
       val h = Mux.Header(
@@ -181,9 +215,9 @@ class FormatBenchSuite extends FunSuite:
           )
         }
     headers.foreach { bytes =>
-      assertEquals(
-        viaScodec(bytes).fold(e => fail(e.messageWithContext), identity),
-        Mux.decodeHeader(bytes).fold(e => fail(e.message), identity)
+      agree("mux header")(
+        viaScodec(bytes).fold(e => sys.error(e.messageWithContext), identity),
+        Mux.decodeHeader(bytes).fold(e => sys.error(e.message), identity)
       )
     }
     def loop[E](decode: Bytes => Either[E, Mux.Header]): Long =
@@ -194,10 +228,9 @@ class FormatBenchSuite extends FunSuite:
         i += 1
       acc
     compare("mux header decode (ns/header)", calls)(loop(Mux.decodeHeader(_)))(loop(viaScodec))
-  }
 
-  test("bench: the UTxO key (id[32] | u16 index), per lookup and per change") {
-    assume(enabled, "SCARAB_BENCH is not set")
+  /** The UTxO key (`id[32] | u16 index`), written per lookup and per change. */
+  private def utxoKey(): Unit =
     val rng = new scala.util.Random(11)
     val ins = Vector.fill(4096) {
       val id = new Array[Byte](32)
@@ -211,8 +244,8 @@ class FormatBenchSuite extends FunSuite:
       val (id, index) = key.decode(BitVector.view(k)).require.value
       TxIn(Bytes.wrap(id.toArray), BigInt(index))
     val keys = ins.map(i => UtxoStore.Coding.encodeKey(i).get)
-    assertEquals(ins.map(i => encodeScodec(i).get.toSeq), keys.map(_.toSeq))
-    assertEquals(keys.map(decodeScodec), ins)
+    agree("utxo keys written")(ins.map(i => encodeScodec(i).get.toSeq), keys.map(_.toSeq))
+    agree("utxo keys read")(keys.map(decodeScodec), ins)
     val calls = 4096 * 200L
     def run(f: Int => Long): Long =
       var acc = 0L
@@ -232,7 +265,6 @@ class FormatBenchSuite extends FunSuite:
     )(
       run(i => decodeScodec(keys(i)).index.toLong)
     )
-  }
 
   /** The two persisted formats that stay hand-rolled, written as scodec codecs: what the benchmark
     * measured against, and a record that they can be written that way (same bytes, checked above).

@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.ledger.Nonce
 import xyz.kd5ujc.scarab.consensus.state.{StateGen as _, *}
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError, Writer}
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, StateLayout}
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
@@ -52,14 +53,24 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
   private def tree(bytes: Bytes): Node =
     Cbor.decode(bytes, HaskellState.limits).fold(e => fail(e.toString), identity)
 
-  /** The two laws of a codec on its generator, and that what is generated is writable. */
-  private def laws[A](name: String, gen: Gen[A], codec: Codec[A]): Unit =
+  /** The two laws of a codec on its generator, and that what is generated is writable.
+    *
+    * `same` compares what was read with what was written, by default with `equals`. A type that
+    * holds a `RewardSet` is given `assertSame`: the bytes on both sides of the second law are this
+    * encoder's own, so an amount it narrowed would pass both laws otherwise.
+    */
+  private def laws[A](
+      name: String,
+      gen: Gen[A],
+      codec: Codec[A],
+      same: (A, A) => Unit = (back: A, a: A) => assertEquals(back, a)
+  ): Unit =
     property(s"$name (Leios): decode after encode is the identity, and encode after decode too") {
       forAll(gen) { a =>
         assertEquals(codec.check(a), None, "a generated value is writable")
         val bytes = codec.encodeUnchecked(a)
         val back = readOk(codec, bytes)
-        assertEquals(back, a)
+        same(back, a)
         assertEquals(codec.encodeUnchecked(back), bytes)
       }
     }
@@ -87,7 +98,8 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
     laws(
       s"NewEpochState[$name]",
       LeiosGen.newEpochState[E],
-      LeiosStateCodecs.newEpochState[E]
+      LeiosStateCodecs.newEpochState[E],
+      assertSame(_, _)
     )
 
   era[Shelley]("Shelley")

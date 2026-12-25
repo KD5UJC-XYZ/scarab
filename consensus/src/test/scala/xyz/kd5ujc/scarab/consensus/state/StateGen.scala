@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.state
 
-import cats.Show
 import cats.syntax.all.*
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import xyz.kd5ujc.scarab.consensus.{ByronState, Praos2}
-import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, Nonce}
+import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, Nonce, Proposals as StoredProposals}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
   Babbage,
   BlockIssuer,
   BlockNo,
+  Canonical,
   Conway,
   Dijkstra,
   EpochNo,
@@ -244,21 +244,42 @@ object StateGen:
   given eqOriginShelleyTip: cats.Eq[WithOrigin[ShelleyTip]] =
     cats.Eq.instance(StateEq.withOrigin(_, _))
 
-  private def cogen[A: Show]: Cogen[A] = cogenShow
+  // a state that holds an epoch state is seen through `Canonical`, at every level around it
+  private def parted[E <: EraTag](state: ShelleyLedgerState[E])(using
+      ShelleyBasedEra[E]
+  ): (ShelleyLedgerState[E], Option[StoredProposals]) =
+    val (nes, proposals) = Canonical.parted(state.nes)
+    (state.copy(nes = nes), proposals)
+  private def partedEra(state: EraLedgerState): (EraLedgerState, Option[StoredProposals]) =
+    state match
+      case EraLedgerState.ByronCurrent(_) => (state, None)
+      case EraLedgerState.InShelleyEra(era, held) =>
+        val (rest, proposals) = parted(held)(using era)
+        (EraLedgerState.InShelleyEra(era, rest), proposals)
+  private def partedLedger(
+      ledger: Telescope[EraLedgerState]
+  ): (Telescope[EraLedgerState], Option[StoredProposals]) =
+    val (state, proposals) = partedEra(ledger.state)
+    (ledger.withState(state), proposals)
+
+  private def cogen[A]: Cogen[A] = cogenHash
   given cogen1: Cogen[Bound] = cogen
   given cogen2: Cogen[Nonce] = cogen
-  given cogen3: Cogen[NewEpochState[Conway]] = cogen
-  given cogen4: Cogen[ShelleyLedgerState[Conway]] = cogen
+  given cogen3: Cogen[NewEpochState[Conway]] = cogenHash.contramap(Canonical.parted)
+  given cogen4: Cogen[ShelleyLedgerState[Conway]] = cogenHash.contramap(parted)
   given cogen5: Cogen[ShelleyTransition] = cogen
-  given cogen6: Cogen[EraLedgerState] = cogen
+  given cogen6: Cogen[EraLedgerState] = cogenHash.contramap(partedEra)
   given cogen7: Cogen[ChainDepState] = cogen
   given cogen8: Cogen[PraosState] = cogen
   given cogen9: Cogen[HeaderState] = cogen
-  given cogen10: Cogen[ExtLedgerState] = cogen
+  given cogen10: Cogen[ExtLedgerState] = cogenHash.contramap { ext =>
+    val (ledger, proposals) = partedLedger(ext.ledgerState)
+    (ext.copy(ledgerState = ledger), proposals)
+  }
   given cogen11: Cogen[Option[PerasRoundNo]] = cogen
   given cogen15: Cogen[ShelleyLedgerState.Layout] = cogen
   given cogen12: Cogen[WithOrigin[ShelleyTip]] = cogen
   given cogen13: Cogen[WithOrigin[SlotNo]] = cogen
   given cogen14: Cogen[WithOrigin[AnnTip]] = cogen
-  given cardanoLedgerCogen: Cogen[Telescope[EraLedgerState]] = cogen
+  given cardanoLedgerCogen: Cogen[Telescope[EraLedgerState]] = cogenHash.contramap(partedLedger)
   given chainDepCogen: Cogen[Telescope[ChainDepState]] = cogen

@@ -13,7 +13,8 @@ import xyz.kd5ujc.scarab.consensus.state.{
   MirrorStep
 }
 import xyz.kd5ujc.scarab.ledger.rules.Rewards
-import xyz.kd5ujc.scarab.ledger.state.{PulsingRewUpdate, ProtVer, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
+import xyz.kd5ujc.scarab.ledger.state.{PulsingRewUpdate, ProtVer, RewardUpdate, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellStateCodecs,
@@ -30,6 +31,9 @@ class RewardSnapshotSuite extends CatsEffectSuite:
   private given Ask[IO, ConsensusMirrorEnv] = Ask.const(setup.mirrorEnv())
   private val format = SnapshotV10.format[IO](SnapshotCheck.Full, ReferenceLayout.Release11_1)
   private given ProtVer = Versions.eraLow(ShelleyBasedEra.SConway)
+
+  private def completed(update: PulsingRewUpdate): RewardUpdate =
+    Rewards.complete(update).fold(e => fail(e.toString), identity)
 
   private def pending(state: MirrorState): PulsingRewUpdate =
     MirrorStep
@@ -78,7 +82,7 @@ class RewardSnapshotSuite extends CatsEffectSuite:
         Rewards.pulse(pending(restarted.state)).map(encoded),
         Rewards.pulse(first).map(encoded)
       )
-      assertEquals(Rewards.complete(pending(restarted.state)), Rewards.complete(initial))
+      assertSame(completed(pending(restarted.state)), completed(initial))
       // Rollback to the retained immutable pre-pulse snapshot reproduces the original prefix.
       assertEquals(Rewards.pulse(pending(restored.state)).map(encoded), Right(encoded(first)))
   }
@@ -120,7 +124,7 @@ class RewardSnapshotSuite extends CatsEffectSuite:
           restarted <- format.decode(written).map(_.fold(e => fail(e.toString), identity))
         yield
           assertEquals(encoded(pending(restarted.state)), encoded(prefix))
-          assertEquals(Rewards.complete(pending(restarted.state)), Right(wanted)))
+          assertSame(completed(pending(restarted.state)), wanted))
       }
     yield ()
   }

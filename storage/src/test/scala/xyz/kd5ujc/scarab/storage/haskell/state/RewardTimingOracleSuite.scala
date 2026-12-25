@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   Sts
 }
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 
 /** Observable reward availability and accounting, independent of internal pulse partitioning. */
 class RewardTimingOracleSuite extends FunSuite:
@@ -60,10 +61,10 @@ class RewardTimingOracleSuite extends FunSuite:
                 case (None, None) => ()
                 case (Some(got), Some(nativeUpdate)) =>
                   val completed = Rewards.complete(got).fold(e => fail(e.toString), identity)
-                  assertEquals(completed, wanted)
+                  assertSame(completed, wanted)
                   nativeUpdate match
                     case PulsingRewUpdate.Complete(update) =>
-                      assertEquals(completed, update)
+                      assertSame(completed, update)
                     case _: PulsingRewUpdate.Pulsing => ()
                   val force = RewardPulserFixture.globals.firstSlot(i.nes.epoch.toBigInt) +
                     2 * RewardPulserFixture.globals.randomnessStabilisationWindow

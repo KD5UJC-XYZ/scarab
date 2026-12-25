@@ -6,7 +6,7 @@ import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
-import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import scala.collection.immutable.{SortedMap, SortedSet}
@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxLocation}
   * node's `LeiosCacheRetirementSuite`, over the one cache here. Where the reference pauses its
   * tracer inside a promotion or a truncation, a case here runs at the same place.
   */
-class LeiosDbCasesSuite extends CatsEffectSuite:
+class LeiosDbCasesSuite extends FailsOnUncaught:
   import LeiosDbCasesSuite.*
   import LeiosStoreSuite.{allowing, attempt, confirmed, eb, entry, ok, point, present, slot, word32}
   import RocksLeiosStore.Partition.{Immutable, Volatile}

@@ -1,0 +1,6 @@
+{
+ "_comment": "suites that start a fiber and do not extend FailsOnUncaught (TST-3), per test source; written by scripts/check_uncaught_fibers.py --write-baseline, which refuses an increase. It only shrinks. LeiosStoreSuite waits for the work in flight on that file (#1168).",
+ "files": {
+  "storage/src/test/scala/xyz/kd5ujc/scarab/storage/LeiosStoreSuite.scala": 1
+ }
+}

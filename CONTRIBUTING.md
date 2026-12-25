@@ -105,7 +105,7 @@ with a pattern that matches your own shell command line.
   of what it decodes, is stack-safe at 10k+ nesting, and the CDDL generator targets it. The file
   store's index entry, the volatile log record, the UTxO key and the mux SDU header stay hand-rolled
   because they run per block, per lookup or per SDU and scodec was slower there. The harness is
-  `FormatBenchSuite` (`SCARAB_BENCH=1 SCARAB_K1_DB=<haskell db> storage/testOnly *FormatBenchSuite`;
+  `FormatBench` (`tools/runMain xyz.kd5ujc.scarab.storage.FormatBench <Preview haskell db>`;
   the scodec form of each is kept beside it, checked byte for byte): median ns per record,
   hand-rolled / scodec, Linux x86-64, JDK 21, warmed, three interleaved rounds: file store entry
   decode 36 / 560, encode 37 / 415; volatile record encode 150 / 1980 (300 B), 14,900 / 22,600

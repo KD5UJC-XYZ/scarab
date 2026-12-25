@@ -8,12 +8,12 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.Stream
 import java.nio.file.{Files, Path}
-import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{PoolRelay, PoolRelayError, PoolRelays, StorageError}
 import xyz.kd5ujc.scarab.storage.scls.SclsRecord.{Entry, Namespace, Record}
 
-class SclsStreamingSuite extends CatsEffectSuite:
+class SclsStreamingSuite extends FailsOnUncaught:
   import SclsStreaming.*
 
   private def right[E, A](result: Either[E, A]): A = result.fold(e => fail(e.toString), identity)

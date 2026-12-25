@@ -7,6 +7,7 @@ import scala.io.Source
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, RewardPulserFixture, Rewards}
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 
 /** Complete encoded results of the unchanged released Haskell API, including likelihoods. */
 class RewardOracleSuite extends FunSuite:
@@ -97,8 +98,9 @@ class RewardOracleSuite extends FunSuite:
     val bytes = pulsingRewUpdate.write(initial).fold(e => fail(e.toString), identity)
     val resumed =
       pulsingRewUpdate.decodeBytes(bytes, HaskellState.limits).fold(e => fail(e.render), identity)
-    assertEquals(Rewards.pulse(resumed), Rewards.pulse(initial))
-    assertEquals(Rewards.complete(resumed), Rewards.complete(initial))
+    def right[A](e: Either[VocabError, A]): A = e.fold(e => fail(e.toString), identity)
+    assertSame(right(Rewards.pulse(resumed)), right(Rewards.pulse(initial)))
+    assertSame(right(Rewards.complete(resumed)), right(Rewards.complete(initial)))
   }
 
   test("codec-valid imported zero relative stake returns a typed failure when resumed") {

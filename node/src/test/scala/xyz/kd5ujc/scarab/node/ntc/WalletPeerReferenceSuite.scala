@@ -263,7 +263,7 @@ class WalletPeerReferenceSuite extends FunSuite:
         )
       assertEquals(native.nonMyopic.likelihoods.size, 3, fixture.name)
       assertEquals(bits(recomputed.nonMyopic), bits(native.nonMyopic), fixture.name)
-      assertEquals(recomputed, native, fixture.name)
+      xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame(recomputed, native, fixture.name)
     }
   }
 

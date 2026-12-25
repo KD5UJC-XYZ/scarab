@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.TestLedger
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraFixture
 import xyz.kd5ujc.scarab.ledger.state.*
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** The tick rules (J2.3: TICK, NEWEPOCH, EPOCH, SNAP, POOLREAP, MIR, RUPD, the translations of the
@@ -82,7 +83,7 @@ class TickRulesSuite extends FunSuite:
     val force = at + globals.randomnessStabilisationWindow.toLong
     assert(tick(started, force).ru.exists(_.isInstanceOf[PulsingRewUpdate.Pulsing]))
     val completed = tick(advanced, force + 1)
-    assertEquals(
+    assertSame(
       completed.ru,
       Some(
         PulsingRewUpdate.Complete(
@@ -92,7 +93,7 @@ class TickRulesSuite extends FunSuite:
         )
       )
     )
-    assertEquals(tick(before, force + 1).ru, completed.ru)
+    assertSame(tick(before, force + 1).ru, completed.ru)
   }
 
   test("a boundary completes an unfinished reward prefix before applying it") {
@@ -102,7 +103,7 @@ class TickRulesSuite extends FunSuite:
     val eager =
       Rewards.update(before.es, before.bprev, globals, 5).fold(e => fail(s"update: $e"), identity)
     val control = before.copy(ru = Some(PulsingRewUpdate.Complete(eager)))
-    assertEquals(tick(pending, first(6) + 10), tick(control, first(6) + 10))
+    assertSame(tick(pending, first(6) + 10), tick(control, first(6) + 10))
   }
 
   test(
@@ -115,7 +116,7 @@ class TickRulesSuite extends FunSuite:
     assert(started.ru.isDefined, "the reward update starts past 4k/f slots into the epoch")
     assertEquals(started.copy(ru = None), before)
     // once started it stays, and is not computed again
-    assertEquals(tick(started, late(5) + 7).ru, started.ru)
+    assertSame(tick(started, late(5) + 7).ru, started.ru)
   }
 
   test(
@@ -507,8 +508,9 @@ class TickRulesSuite extends FunSuite:
         .run(globals)
         .run(before)
         .map(_._1)
-      assertEquals(onRuleT, onStack)
-      onRuleT.getOrElse(fail("refused"))
+      val after = onRuleT.getOrElse(fail("refused"))
+      assertSame(after, onStack.getOrElse(fail("refused on the stack")))
+      after
     }
   }
 

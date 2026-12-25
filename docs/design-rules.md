@@ -516,11 +516,16 @@ forbidden all the same.
 ### TST-3. Suites that start fibers extend `FailsOnUncaught`
 
 A suite that starts a fiber extends `FailsOnUncaught`, so an exception that no one catches fails the
-suite.
+suite. The trait is in codec's test tree, which the tests of every module that has such a suite depend on. It
+sees only the fibers of the suite's own runtime. A suite that must run on a runtime of its own (one that controls
+its queues, say) checks that runtime's failure reporter itself, as `ParallelPlutusSuite` does.
 
 - **Scope:** tests.
-- **Exceptions:** none.
-- **Enforcement:** review only; a guard is planned.
+- **Exceptions:** the suites recorded in `docs/data/uncaught-fiber-baseline.json`, which only shrinks. A
+  program run in `TestControl` has a runtime of its own, which the trait does not see: the test asserts the
+  outcomes of the fibers it starts there.
+- **Enforcement:** `scripts/check_uncaught_fibers.py` refuses a suite that starts a fiber, itself or in a test
+  type it extends, without the trait. A fiber that a helper object starts for a suite is left to review.
 - **Why:** [ADR 0017](adr/0017-fibers-end-with-values.md).
 
 <a id="tst-4"></a>

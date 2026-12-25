@@ -352,7 +352,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
       right(Sts(Rupd.sts[Dijkstra])(globals, env, None, slot).leftMap(_.show))
     val began = rupd(RupdEnv(start.bprev, start.es))
     assert(began.isDefined, "the reward update starts at the slot")
-    assertEquals(after.ru, began)
+    xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame(after.ru, began)
     assertNotEquals(rupd(RupdEnv(after.bprev, after.es)), began, "the boundary's environment")
   }
 
