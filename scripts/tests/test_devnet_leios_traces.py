@@ -146,6 +146,15 @@ class ProducerLines(unittest.TestCase):
             {"kind": "LeiosNotVoted", "ebSlot": 41, "ebHash": "ff", "reason": "VoteNotAdded AlreadyKnown"},
             {"kind": "LeiosEbValidated", "ebSlot": 40, "ebHash": "ee", "reapplied": 1, "applied": 4}])
 
+    def test_a_sample_of_the_adaptive_endorsements_says_whether_a_quorum_was_missed(self):
+        def sample(certifiable, reached):
+            return self.line(leios_traces.ADAPTIVE_SAMPLE, {"kind": "Sample", "slot": 40, "ebHash": "ee", "certifiable":
+                                                            certifiable, "quorumReached": reached, "capacityScale": 0.8})
+        self.assertEqual(data_of([sample(True, False), sample(True, True), sample(False, False)]), [
+            {"kind": "LeiosAdaptiveEb", "ebSlot": 40, "ebHash": "ee", "certifiable": certifiable,
+             "missedQuorum": missed, "ebCapacityScale": 0.8}
+            for certifiable, missed in ((True, True), (True, False), (False, False))])
+
     def test_a_refused_request_is_the_exception_rc_2026w49_showed(self):
         block = self.line(leios_traces.UNKNOWN_BLOCK, {"kind": "UnknownBlock", "slot": 9, "ebHash": "ee"})
         txs = self.line(leios_traces.UNKNOWN_TXS, {"kind": "UnknownTxs", "slot": 9, "ebHash": "ee", "offsets": [1, 4]})

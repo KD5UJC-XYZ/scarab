@@ -177,10 +177,9 @@ REGISTRATION_TO_COMMITTEE = {
 # Whether the reference node of a revision traces the adaptive endorsements' samples (`LeiosAdaptiveEb`), which say
 # whether a block came late enough to certify the endorser block its parent announced. rc-2026w50 (abef1282) wires a
 # null tracer there (`Cardano/Node/Tracing/Tracers.hs:492-493`); the judge then reads that from the chain
-# (`leios_traces.certifiable_by_chain`), by the same rule. rc-2026w51 (644be620) traces the samples again, as
-# `Leios.AdaptiveEndorsements.Sample` (`Tracers.hs:395-399, 496-497`), which `leios_traces` does not translate yet:
-# its judge reads the chain too.
-CHAIN_CERTIFIABILITY = ("abef1282d116c90edf22b16b859412eb19dc345d", "644be6202a64dda12d2d622b90a712af0aeccc6d")
+# (`leios_traces.certifiable_by_chain`), by the same rule. rc-2026w51 (644be620) traces the samples again
+# (`Tracers.hs:395-399, 496-497`).
+CHAIN_CERTIFIABILITY = ("abef1282d116c90edf22b16b859412eb19dc345d",)
 SAMPLES_ADAPTIVE_ENDORSEMENTS = {revision: revision not in CHAIN_CERTIFIABILITY
                                  for revision in REGISTRATION_TO_COMMITTEE}
 

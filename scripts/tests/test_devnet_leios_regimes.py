@@ -400,6 +400,25 @@ class SelectionTimeTest(unittest.TestCase):
                  w50(leios_traces.FORGED_BLOCK, kind="TraceForgedBlock", slot=900, block="rb900")]
         self.assertEqual([f["block"] for f in lr.reference_log(ref_text(lines), True)["forged"]], ["rb880", "rb900"])
 
+    def test_an_rc_2026w51_forge_is_judged_by_its_selection(self):
+        def forge(partial, start="TraceStartForgePrepared", select=True):
+            # what arrives during the preparation may have missed the selection
+            lines = [mempool(150_000, 1.0), ref_line("TraceStartPreparing", 1.05, slot=900), mempool(160_000, 1.07)]
+            lines += [ref_line("TracePreparedTxs", 1.1, slot=900, rankingBlockTxs=6, endorserBlockTxs=0,
+                               partial=partial)] if select else []
+            # what arrives after the selection is not in the block
+            lines += [mempool(200_000, 1.2), ref_line(start, 1.3, slot=900),
+                      ref_line("TraceForgedBlock", 1.4, slot=900, block="rb")]
+            seen = lr.reference_log(ref_text(lines), True)
+            self.assertEqual(lr.log_problems(seen["usability"]), [])
+            return seen["forged"][0]
+        whole = forge(False)
+        self.assertEqual((whole["mode"], whole["mempoolBytes"]), ("prepared", 150_000))
+        self.assertTrue(lr.overflowed(whole, CAPACITY, reference=True))
+        for other in (forge(True), forge(False, start="TraceStartForgeUnprepared", select=False),
+                      forge(False, select=False)):
+            self.assertFalse(lr.overflowed(other, CAPACITY, reference=True), other)
+
     def test_a_reference_mempool_line_written_after_its_prepared_trace_but_timed_before_it_counts(self):
         lines = [mempool(60_000, 1.0), ref_line("TraceForgePrepared", 1.2, slot=900, txs=6),
                  mempool(150_000, 1.1), ref_line("TraceForgedBlock", 1.3, slot=900, block="rb")]

@@ -313,7 +313,8 @@ def main():
     lr.add_argument("--diffusion-seconds", type=float, default=90,
                     help="once both sides announced while quorate, the longest the run waits for a reference node "
                          "to certify an endorser block Scarab announced then")
-    lr.add_argument("--load-txs", type=int, default=1000, help="padded load transactions built before the load")
+    lr.add_argument("--load-txs", type=int, default=2400,
+                    help="padded load transactions built before the load, enough to last into the quorate epochs")
     lr.add_argument("--load-tx-bytes", type=int, default=14000, help="the size of a load transaction, about")
     lr.add_argument("--build-parallelism", type=int, default=6, help="loops that build the load transactions at once")
     lr.add_argument("--overflow", type=float, default=1.75,

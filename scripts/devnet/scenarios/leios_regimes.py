@@ -45,6 +45,11 @@ filled the block and its EB, or nothing more had arrived, `TraceForgePreparedPar
 so a partial forge does not show that its mempool overflowed the block. So an RB a reference node forged counts as
 overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at its last mempool line before that
 trace, held more than the RB's transaction bytes (what the mempool does after the trace, the forge does not take).
+rc-2026w51 traces the selection apart from the forge (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:288, 304, 626,
+675`): `TraceStartPreparing`, then `TracePreparedTxs`, whose `partial` says that the time limit stopped it before the transactions filled the block and
+its EB or ran out (`Mempool/API.hs:568-570`), then `TraceStartForgePrepared` or `TraceStartForgeUnprepared` at the
+slot. Its mode is read from the last three, and its mempool's size from the slot's last preparation: the lesser of the
+sizes at its two ends, since what arrives between them may have missed the selection.
 The W49 Scarab producer uses the same three modes. Its last mempool size at the prepared trace is rebuilt from
 `mempoolAdded` and `mempoolSynced` totals. After a removal the total is unknown until the next measured total. Historical runs recorded before Scarab implemented preparation
 use the least size throughout the interval from `nodeIsLeader` to `forged`. Every log is read in the order of its lines' times, not of the
@@ -105,6 +110,12 @@ LOAD, TX = lt.LOAD, lt.TX
 # the reference's forge traces of the prepared and unprepared paths (`Forge.hs:161-172, 215` at a65b396b)
 PREPARED = "TraceForgePrepared"
 FORGE_MODES = {PREPARED: "prepared", "TraceForgePreparedPartial": "partial", "TraceForgeUnprepared": "unprepared"}
+# rc-2026w51's (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:288, 304, 626, 675`): a slot's preparation begun, the
+# transactions it selected, and the forge of what was selected or of a block with only its own transactions
+START_PREPARING = "TraceStartPreparing"
+PREPARED_TXS = "TracePreparedTxs"
+START_PREPARED = "TraceStartForgePrepared"
+START_UNPREPARED = "TraceStartForgeUnprepared"
 SCARAB_FORGE_MODES = {"forgePrepared": "prepared", "forgePreparedPartial": "partial", "forgeUnprepared": "unprepared"}
 # a reference node's announcements, its EBs and its forged RBs (`LeiosDemoTypes.hs` of the build's consensus)
 REFERENCE_ANNOUNCED = "LeiosBlockAnnounced"
@@ -132,7 +143,8 @@ REFERENCE_PREAMBLE = ("cardano-config: ", "Node configuration: ")
 # the fields the verdict reads of each record it reads, with their types; every such record also needs a readable
 # `at`, by which it is ordered: one without them cannot be placed, and makes its producer's log incomplete
 REFERENCE_FIELDS = {REFERENCE_ANNOUNCED: {"ebSlot": int}, REFERENCE_EB: {"slot": int}, REFERENCE_FORGED: {"slot": int},
-                    **{kind: {"slot": int} for kind in FORGE_MODES},
+                    **{kind: {"slot": int} for kind in (*FORGE_MODES, START_PREPARING, START_PREPARED, START_UNPREPARED)},
+                    PREPARED_TXS: {"slot": int, "partial": bool},
                     REFERENCE_ACQUIRED: {"ebSlot": int, "ebHash": str},
                     REFERENCE_TXS_ACQUIRED: {"ebSlot": int, "ebHash": str},
                     REFERENCE_VOTED: {"vote": dict}, REFERENCE_CERTIFIED: {"rbHash": str}}
@@ -258,7 +270,7 @@ def lacking(record, at, fields):
     cannot be read."""
     missing = [] if event_time(at) is not None else ["at"]
     return missing + [f for f, kind in fields.items()
-                      if not isinstance(record.get(f), kind) or isinstance(record.get(f), bool)]
+                      if not isinstance(record.get(f), kind) or (kind is not bool and isinstance(record.get(f), bool))]
 
 
 def log_problems(usable):
@@ -334,6 +346,7 @@ def reference_log(text, translating):
                 continue
             records.append((obj.get("at"), (data, line.strip())))
     size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
+    begun, prepared = {}, {}  # by slot: the mempool's size as its last preparation began, and that one's mode and size
     diffusion = nothing_taken_in()
     for data, line in in_time_order(records):
         kind = data.get("kind")
@@ -348,6 +361,16 @@ def reference_log(text, translating):
             size = data["mempoolSize"]["bytes"]
         if kind in FORGE_MODES:
             modes[data["slot"]], selected[data["slot"]] = FORGE_MODES[kind], size
+        elif kind == START_PREPARING:
+            begun[data["slot"]] = size
+        elif kind == PREPARED_TXS:
+            ends = (begun.get(data["slot"]), size)
+            prepared[data["slot"]] = ("partial" if data["partial"] else "prepared",
+                                      None if None in ends else min(ends))
+        elif kind == START_PREPARED:
+            modes[data["slot"]], selected[data["slot"]] = prepared.get(data["slot"], (None, None))
+        elif kind == START_UNPREPARED:
+            modes[data["slot"]], selected[data["slot"]] = "unprepared", size
         elif kind == REFERENCE_FORGED:
             forged.append({"slot": data["slot"], "block": data.get("block"), "mempoolBytes": None, "line": line})
         elif kind == REFERENCE_EB:
