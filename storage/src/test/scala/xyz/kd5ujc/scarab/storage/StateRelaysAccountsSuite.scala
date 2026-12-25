@@ -27,7 +27,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   *     `decCBOR` of a `StrictSeq StakePoolRelay`, each relay `decodeRecordSum` of tags 0 to 2,
   *     `invalidKey` otherwise (cardano-ledger f649f975
   *     `libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:222-236, 406-421, 578-589`;
-  *     29a7d656 `:252-267, 443-458, 731-747`; 8261c3ff `:275-290, 493-508, 819-835`).
+  *     29a7d656 `:252-267, 443-458, 731-747`; 8261c3ff `:275-290, 493-508, 819-835`), an address
+  *     and a name in the forms the build's cardano-ledger-binary takes (`PoolRelays.fromState`).
   *   - An account address (a treasury withdrawal's account, a proposal's return account) is
   *     `fromCborAccountAddress`, which fails on a header with bits 1 to 3 set
   *     (`headerIsAccountAddress`, f649f975 and 29a7d656 `Address.hs:913-916, 930-931, 938-955`;
@@ -69,12 +70,14 @@ class StateRelaysAccountsSuite extends FunSuite:
   private val families: Vector[Family] = Vector(
     Family("11.1 reference file, version 9", HaskellStateCodecs, 9),
     Family("11.1 native, version 9", NativeStateCodecs, 9),
+    Family("11.1 reference file, version 12", HaskellStateCodecs, 12),
     Family("Leios reference file, version 9", LeiosStateCodecs, 9),
     Family("Leios reference file, version 12", LeiosStateCodecs, 12),
     Family("Leios native, version 12", NativeLeiosStateCodecs, 12),
     Family("11.2 reference file, version 9", Node11_2StateCodecs, 9),
     Family("11.2 reference file, version 12", Node11_2StateCodecs, 12),
-    Family("11.2 native, version 9", NativeNode11_2StateCodecs, 9)
+    Family("11.2 native, version 9", NativeNode11_2StateCodecs, 9),
+    Family("11.2 native, version 12", NativeNode11_2StateCodecs, 12)
   )
 
   /** A `StakePoolState` holding `relays` and no metadata: ten items in the 11.1 layout, eleven in
@@ -145,22 +148,56 @@ class StateRelaysAccountsSuite extends FunSuite:
     }
   }
 
-  test("a chunked DNS name is read only in the Leios and 11.2 layouts from version 12") {
+  /** Both readers of a pool's relays read `relays`, and both writers write `written` for them. */
+  private def readsAndWrites(f: Family, relays: String, written: String): Unit =
+    given ProtVer = version(f.major)
+    val state =
+      f.poolState(poolState(f.layout, relays)).fold(k => fail(s"${f.name}: $k"), identity)
+    assertEquals(
+      f.codecs.stakePoolState.write(state),
+      Right(poolState(f.layout, written)),
+      s"${f.name}: state"
+    )
+    val params = f.poolParams(poolParams(relays)).fold(k => fail(s"${f.name}: $k"), identity)
+    assertEquals(
+      f.codecs.stakePoolParams.write(params),
+      Right(poolParams(written)),
+      s"${f.name}: params"
+    )
+
+  test("a chunked DNS name is read only in the 11.2 layout from version 12, and written definite") {
+    // `decodeString`: definite or chunked from version 12 in the 11.2 build (cardano-ledger-binary
+    // 29a7d656 `Decoding/Decoder.hs:1555-1561`), definite at every version in the 11.1 build
+    // (048b78d2 `:1614-1615`) and the Leios build (8261c3ff `:1555-1557`); `EncCBOR DnsName`
+    // writes it definite
     val chunked = "81 8202 7f6161ff"
     families.foreach { f =>
       f.layout match
-        case StateLayout.Leios | StateLayout.Node11_2 if f.major >= 12 =>
-          given ProtVer = version(f.major)
-          val state =
-            f.poolState(poolState(f.layout, chunked)).fold(k => fail(s"${f.name}: $k"), identity)
-          // written as `EncCBOR DnsName` writes it, definite
-          assertEquals(
-            f.codecs.stakePoolState.write(state),
-            Right(poolState(f.layout, s"81 8202${text("a")}")),
-            f.name
-          )
+        case StateLayout.Node11_2 if f.major >= 12 =>
+          readsAndWrites(f, chunked, s"81 8202${text("a")}")
         case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
           eachReader(f, chunked)(relayRefused(node.PoolRelayError.IndefiniteDnsName(0)))
+    }
+  }
+
+  test("a chunked address is read only in the 11.1 and 11.2 layouts from version 12") {
+    // `decodeBytes`: definite or chunked from version 12 in the 11.1 build (cardano-ledger-binary
+    // 048b78d2 `Decoding/Decoder.hs:355-373`) and the 11.2 build (29a7d656 `:358-363`), definite
+    // at every version in the Leios build (8261c3ff `:358-359`); the chunks are joined, and the
+    // address is written definite
+    val ipv6 = "0102030405060708" + "090a0b0c0d0e0f10"
+    val addresses = Vector(
+      "81 8400f6 5f42c000420201ff f6" -> "81 8400f6 44c0000201 f6",
+      s"81 8400f6f6 5f48${ipv6.take(16)}48${ipv6.drop(16)}ff" -> s"81 8400f6f6 50$ipv6"
+    )
+    families.foreach { f =>
+      addresses.foreach { (chunked, definite) =>
+        f.layout match
+          case StateLayout.Node11_1 | StateLayout.Node11_2 if f.major >= 12 =>
+            readsAndWrites(f, chunked, definite)
+          case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+            eachReader(f, chunked)(relayRefused(node.PoolRelayError.IndefiniteAddress(0)))
+      }
     }
   }
 

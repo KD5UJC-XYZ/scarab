@@ -247,7 +247,7 @@
     "StateRelaysAccountsSuite",
     "HaskellStateCodecSuite"
    ],
-   "note": "a pool's relays (spsRelays, sppRelays), read as DecCBOR (StrictSeq StakePoolRelay) reads them at the state's version and in this layout's build (PoolRelays.fromState: a sequence of relays of tags 0 to 2, the DNS name bounded by the version, its text chunked only in the Leios and 11.2 layouts from version 12), each refusal typed (LedgerDecodeError.PoolRelay); the bytes read are kept and written as the reference writes the relays (ConwayCodecs.poolRelays). Before #1967 any array was kept unread.",
+   "note": "a pool's relays (spsRelays, sppRelays), read as DecCBOR (StrictSeq StakePoolRelay) reads them at the state's version and in this layout's build (PoolRelays.fromState: a sequence of relays of tags 0 to 2, the DNS name bounded by the version, an address chunked only in the 11.1 and 11.2 layouts from version 12 and a name only in the 11.2 layout from version 12, as each build's cardano-ledger-binary reads them), each refusal typed (LedgerDecodeError.PoolRelay); the bytes read are kept and written as the reference writes the relays (ConwayCodecs.poolRelays). Before #1967 any array was kept unread.",
    "structure": "same",
    "upstream": [
     {
@@ -290,7 +290,7 @@
     "EraRatifyStoredSuite",
     "FuturePoolParamsCodecSuite"
    ],
-   "note": "an account address of the state (a withdrawal's, a proposal's return account, the future parameters'), read as DecCBOR AccountAddress reads it: 29 bytes whose header is 0xe0, 0xe1, 0xf0 or 0xf1 (headerIsAccountAddress), a network above 1 refused as Convert.accountAddress refuses it (VocabError.OutOfRange of the network) and any other header as OutOfRange; written as the bytes of the address. Before #1967 the network was the header's low nibble, 0 to 15.",
+   "note": "an account address of the state (a withdrawal's, a proposal's return account, the future parameters'), its header and network read as DecCBOR AccountAddress reads them: 29 bytes whose header is 0xe0, 0xe1, 0xf0 or 0xf1 (headerIsAccountAddress), a network above 1 refused as Convert.accountAddress refuses it (VocabError.OutOfRange of the network) and any other header as OutOfRange; written as the bytes of the address. Before #1967 the network was the header's low nibble, 0 to 15. The mirror is of the header and network only: the outer 29-byte string is read by Codec.bytesSized, which takes a chunked byte string at every version, where the references take one only from version 12 (11.1, 11.2) or never (Leios); that predates #1967 and is recorded on it.",
    "structure": "same",
    "upstream": [
     {
