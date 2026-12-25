@@ -299,6 +299,7 @@ object Header:
   private[ledger] def buildFor(layout: StateLayout): ReferenceBuild = layout match
     case StateLayout.Node11_1 => ReferenceBuild.Release11_1
     case StateLayout.Leios    => ReferenceBuild.Leios
+    case StateLayout.Node12   => ReferenceBuild.Release12_0
     case StateLayout.Node11_2 => ReferenceBuild.Release11_2
 
   /** [[fromRaw]] at `version`, read as given, as `decodeFull'` reads a type at any `Version`. */
@@ -322,7 +323,8 @@ object Header:
       case Era.Byron => Left(fail(LedgerDecodeError.ByronLayout))
       case Era.Dijkstra =>
         build match
-          case ReferenceBuild.Leios => LeiosHeader.decode(raw).map(_.dijkstraView)
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+            LeiosHeader.decode(raw).map(_.dijkstraView)
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
             DetachedRecords.read(
               raw,
@@ -346,9 +348,12 @@ object Header:
       if era.usesTPraos then array
       else
         build match
-          case ReferenceBuild.Release11_1                                                => record
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios if !version.atLeast(12) => record
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios                         => array
+          case ReferenceBuild.Release11_1 => record
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0
+              if !version.atLeast(12) =>
+            record
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+            array
     for
       outer <- list(root, 2)
       kes <- bytes(outer(1), 448, strings)
@@ -484,8 +489,8 @@ object Header:
       build: ReferenceBuild
   ): Either[ChainError, VrfCert] =
     val useVersion12Record = version.atLeast(12) && (build match
-      case ReferenceBuild.Release11_1                        => false
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => true)
+      case ReferenceBuild.Release11_1                                                     => false
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => true)
     for
       xs <-
         if useVersion12Record then array(n, 2)

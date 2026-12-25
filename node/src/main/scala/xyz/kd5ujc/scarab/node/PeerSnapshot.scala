@@ -142,8 +142,8 @@ enum SnapshotFormats derives CanEqual:
 
 object SnapshotFormats:
   def of(build: ReferenceBuild): SnapshotFormats = build match
-    case ReferenceBuild.Release11_1                        => WithLegacy
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => V23Only
+    case ReferenceBuild.Release11_1 => WithLegacy
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => V23Only
 
 /** The big ledger peer snapshot file named by `peerSnapshotFile` in the topology: the JSON
   * `FromJSON (LedgerPeerSnapshot BigLedgerPeers)` reads

@@ -122,7 +122,7 @@ object ConwaySnapshots:
               )
             )
         env.globals.referenceBuild match
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             val hash = tip match
               case ChainSync.Point.Origin      => None
               case ChainSync.Point.Block(_, h) => Some(h)

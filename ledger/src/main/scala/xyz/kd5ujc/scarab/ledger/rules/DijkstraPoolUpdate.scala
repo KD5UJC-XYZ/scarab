@@ -35,8 +35,13 @@ object DijkstraPoolUpdate:
     (current.blsKey, params.blsKey) match
       case (PoolBlsKey.Leios(held), PoolParamsBlsKey.Leios(key)) =>
         Right(PoolBlsKey.Leios(key.map(BlsKeyState.register(epoch, held))))
+      case (PoolBlsKey.Node12(held), PoolParamsBlsKey.Node12(key)) =>
+        Right(PoolBlsKey.Node12(key.map(BlsKeyState.register(epoch, held))))
+      // a key of one layout in a pool of the other is no state either build holds
       case (PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2, _) |
-          (_, PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2) =>
+          (_, PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2) |
+          (PoolBlsKey.Leios(_), PoolParamsBlsKey.Node12(_)) |
+          (PoolBlsKey.Node12(_), PoolParamsBlsKey.Leios(_)) =>
         Left(TickFailure.NotYet(DijkstraNotYet.LedgerState))
 
   def step(epoch: EpochNo, ps0: PState): Either[TickFailure, PState] =

@@ -868,7 +868,8 @@ object QueryAnswers:
     def dijkstraGov: Either[Unanswered, Read[EraConwayGovState[Dijkstra]]] =
       env.layout match
         case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
-        case StateLayout.Leios => eraFactsFor(ShelleyBasedEra.SDijkstra).map(_.govState)
+        case StateLayout.Leios | StateLayout.Node12 =>
+          eraFactsFor(ShelleyBasedEra.SDijkstra).map(_.govState)
     def throughConway[B](
         f: (EraFacts[E], ProtVer) => Either[Unanswered, B]
     ): Either[Unanswered, B] =
@@ -960,7 +961,7 @@ object QueryAnswers:
           case ConwayEraGov.DijkstraGov =>
             table match
               case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
-              case QueryTable.Leios =>
+              case QueryTable.Leios | QueryTable.Node12 =>
                 eraFactsFor(ShelleyBasedEra.SDijkstra).flatMap { fx =>
                   fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
                     cert.dState.accounts.states.iterator.flatMap { (key, account) =>
@@ -1039,7 +1040,7 @@ object QueryAnswers:
             case ShelleyBasedEra.SDijkstra =>
               table match
                 case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
-                case QueryTable.Leios =>
+                case QueryTable.Leios | QueryTable.Node12 =>
                   fx.snapshots.leftMap(Unanswered.Refused(_)).map(_.set.poolDistr)
             case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
                 ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
@@ -1059,7 +1060,7 @@ object QueryAnswers:
         throughConway((fx, _) => PeerSnapshotQueries.evaluateSnapshot(env, fx, view.point, kind))
       case GetMaxMajorProtocolVersion() =>
         Right(QueryTable.of(env.layout, version) match
-          case QueryTable.Leios => BigInt(env.forks.maxMajorProtVer)
+          case QueryTable.Leios | QueryTable.Node12 => BigInt(env.forks.maxMajorProtVer)
           case QueryTable.Node11_1 | QueryTable.Node11_2 =>
             BigInt(
               env.forks.maxMajorProtVer.min(
@@ -1175,7 +1176,7 @@ object QueryAnswers:
         given ProtVer = Versions.eraLow(era)
         table match
           case QueryTable.Node11_1 | QueryTable.Node11_2 => poolDistribution.answer(shares(result))
-          case QueryTable.Leios                          => leiosPoolDistr.answer(result)
+          case QueryTable.Leios | QueryTable.Node12      => leiosPoolDistr.answer(result)
       case GetMaxMajorProtocolVersion() => coin.answer(result)
       case GetDRepDelegations(_) =>
         Wire.sortedMapOf(nodeDRep, Wire.sortedSetOf(nodeCredential)).answer(result)
@@ -1224,7 +1225,7 @@ object QueryAnswers:
               case ChainDepState.Praos(p) => Right(DijkstraChainDepState.Praos(p))
               case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos2(_) =>
                 Left(Unanswered.Unsupported)
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             dep match
               case ChainDepState.Praos2(p) => Right(DijkstraChainDepState.Praos2(p))
               case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos(_) =>
@@ -1252,7 +1253,7 @@ object QueryAnswers:
           dep match
             case DijkstraChainDepState.Praos(p)  => HaskellStateCodecs.praosState.answer(p)
             case DijkstraChainDepState.Praos2(_) => Left(Unanswered.Unsupported)
-        case ReferenceBuild.Leios =>
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           dep match
             case DijkstraChainDepState.Praos(_)  => Left(Unanswered.Unsupported)
             case DijkstraChainDepState.Praos2(p) => LeiosStateCodecs.praos2State.answer(p)

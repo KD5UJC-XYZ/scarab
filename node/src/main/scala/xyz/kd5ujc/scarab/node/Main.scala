@@ -1028,7 +1028,9 @@ object Main extends IOApp:
   ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
-      case ReferenceBuild.Release11_2 =>
+      // 12.0's node takes `HermodTracing` as an object or a path (cardano-node d9ee5c7a
+      // `CardanoConfigResolve.hs:164-172`), of an envelope in format 5: still to come (#1979)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
         xyz.kd5ujc.scarab.ledger.json.NativeJson
           .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
           .toOption

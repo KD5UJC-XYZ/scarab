@@ -53,7 +53,7 @@ object ByteStrings:
     */
   def forBuild(version: DecoderVersion, build: ReferenceBuild): ByteStrings = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => of(version)
-    case ReferenceBuild.Leios                                    => Definite
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Definite
 
   /** [[forBuild]] selected from `layout`. */
   def forLayout(version: DecoderVersion, layout: StateLayout): ByteStrings =
@@ -64,3 +64,4 @@ object ByteStrings:
     case StateLayout.Node11_1 => ReferenceBuild.Release11_1
     case StateLayout.Node11_2 => ReferenceBuild.Release11_2
     case StateLayout.Leios    => ReferenceBuild.Leios
+    case StateLayout.Node12   => ReferenceBuild.Release12_0

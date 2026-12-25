@@ -1669,7 +1669,7 @@ class PreAlonzoLedgerInjectionSuite extends munit.FunSuite:
       val injected = of(build).map(_.injectFailure(failure))
       build match
         case ReferenceBuild.Release11_1 => assertEquals(injected, None, s"$name ${build.name}")
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           assertEquals(injected, Some(expected), s"$name ${build.name}")
     }
 

@@ -229,7 +229,7 @@ object GenesisCostModels:
   def plutusV4InitialCount(build: ReferenceBuild): Int = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
       CostModelLanguage.PlutusV4.initialCount
-    case ReferenceBuild.Leios => 369
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => 369
 
   /** `costModelInitParamCount` of `language` in the build: [[CostModelLanguage.initialCount]], but
     * PlutusV4's is the build's ([[plutusV4InitialCount]]).
@@ -252,7 +252,8 @@ object GenesisCostModels:
     val names = language match
       case CostModelLanguage.PlutusV4 =>
         build match
-          case ReferenceBuild.Leios => ParamNames.v3 ++ ParamNames.policyFilters
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+            ParamNames.v3 ++ ParamNames.policyFilters
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => language.parameterNames
       case CostModelLanguage.PlutusV1 | CostModelLanguage.PlutusV2 | CostModelLanguage.PlutusV3 =>
         language.parameterNames

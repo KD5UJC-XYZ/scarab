@@ -113,8 +113,9 @@ final case class NewEpochState[E <: EraTag](
     */
   def pd: PoolDistr = layout match
     case NewEpochState.Layout.Node11_1(stored) => stored
-    case NewEpochState.Layout.Leios(_)         => PoolDistr.of(es.snapshots.set)
     case NewEpochState.Layout.Node11_2(stored) => stored
+    case NewEpochState.Layout.Leios(_) | NewEpochState.Layout.Node12(_) =>
+      PoolDistr.of(es.snapshots.set)
 
 object NewEpochState:
   import EraInstances.given
@@ -134,10 +135,16 @@ object NewEpochState:
       */
     case Node11_2(pd: PoolDistr)
 
+    /** The 12.0 layout has the slot of the last tick first and no `nesPd`, as the Leios layout
+      * (cardano-ledger 48bf9494 `Shelley/LedgerState/Types.hs:399`).
+      */
+    case Node12(lastTickSlotNo: SlotNo)
+
     def stateLayout: StateLayout = this match
       case Node11_1(_) => StateLayout.Node11_1
       case Leios(_)    => StateLayout.Leios
       case Node11_2(_) => StateLayout.Node11_2
+      case Node12(_)   => StateLayout.Node12
 
     /** The layout part after TICK at `slot`: `bheadTransition` sets `nesLastTickSlotNo = slot`
       * after RUPD (`Shelley/Rules/Tick.hs:277-278`, cardano-ledger 2db03976), in every era; the
@@ -147,6 +154,7 @@ object NewEpochState:
       case n @ Node11_1(_) => n
       case Leios(_)        => Leios(slot)
       case n @ Node11_2(_) => n
+      case Node12(_)       => Node12(slot)
 
   object Layout:
     /** The layout part of a state with no stake yet: the 11.1 layout's `nesPd` is the empty
@@ -158,6 +166,7 @@ object NewEpochState:
       case StateLayout.Node11_1 => Node11_1(PoolDistr.empty)
       case StateLayout.Leios    => Leios(SlotNo.fromUnsigned(0L))
       case StateLayout.Node11_2 => Node11_2(PoolDistr.empty)
+      case StateLayout.Node12   => Node12(SlotNo.fromUnsigned(0L))
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Eq[NewEpochState[E]] = Eq.instance((a, b) =>
     Eq[EpochNo].eqv(a.epoch, b.epoch) &&

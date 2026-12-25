@@ -19,6 +19,7 @@ object FlatRuleCells:
       case ReferenceBuild.Release11_1 => "11.1"
       case ReferenceBuild.Release11_2 => "11.2"
       case ReferenceBuild.Leios       => "leios-rc-2026w47"
+      case ReferenceBuild.Release12_0 => "12.0"
     s"$name $column $validation"
 
   /** A refusal: `R:` and the cell of the era's failures, whole and in order. */

@@ -33,8 +33,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Network,
   NonZero,
   PState,
-  PoolBlsKey,
-  PoolParamsBlsKey,
   Sorted,
   StakePoolParams,
   StakePoolState,
@@ -90,9 +88,7 @@ object DijkstraPOOL:
         val sppId = stakePoolParams.id
         val sppVrf = stakePoolParams.vrf
         val suppliedNetID = stakePoolParams.accountAddress.networkId
-        val newBlsKey = stakePoolParams.blsKey match
-          case PoolParamsBlsKey.Leios(key)                           => key
-          case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None
+        val newBlsKey = stakePoolParams.blsKey.named
         // `newBlsKeyHash` (`:251`)
         val newBlsKeyHash = newBlsKey.map(BlsKey.hash)
         // `blsKeyUsedByAnotherPool` (`:252-260`): the key, if its hash is in use but is none of
@@ -187,13 +183,9 @@ object DijkstraPOOL:
                   if sppVrf != activeVrf then addVRFKeyHashOccurrence(sppVrf, removed) else removed
               // `activeBlsKeyHash` and `newFutureBlsKeyHash` (`:306-308`): the hashes of the pool's
               // active key and of its waiting parameters' key, if any
-              val activeBlsKeyHash = stakePoolState.blsKey match
-                case PoolBlsKey.Leios(state) => state.map(s => BlsKey.hashKey(s.key))
-                case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None
+              val activeBlsKeyHash = stakePoolState.blsKey.held.map(s => BlsKey.hashKey(s.key))
               // `futureBlsKey` (`:283`)
-              val futureBlsKey = mbFutureParams.flatMap(_.blsKey match
-                case PoolParamsBlsKey.Leios(key)                           => key
-                case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None)
+              val futureBlsKey = mbFutureParams.flatMap(_.blsKey.named)
               val futureBlsKeyHash = futureBlsKey.map(BlsKey.hash)
               // `releaseFutureBlsKeyHash` (`:309-315`): the re-registration replaces the waiting
               // parameters, which release their key unless the active parameters use it too
@@ -253,10 +245,9 @@ object DijkstraPOOL:
     */
   def invalid(params: StakePoolParams): Either[PoolDefect, Option[BlsKey]] =
     def unverifiable(e: BlsError): PoolDefect = PoolDefect.BlsKeyUnverifiable(params.id, e)
-    params.blsKey match
-      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 | PoolParamsBlsKey.Leios(None) =>
-        Right(None)
-      case PoolParamsBlsKey.Leios(Some(blsKey)) =>
+    params.blsKey.named match
+      case None => Right(None)
+      case Some(blsKey) =>
         for
           vk <- VerificationKey.fromBytes(blsKey.key).leftMap(unverifiable)
           pop <- ProofOfPossession.fromBytes(blsKey.proofOfPossession).leftMap(unverifiable)

@@ -32,7 +32,8 @@ object StateAdmission:
       // `Conway/Rules/HardFork.hs:107-125`; 11.2 at 11.2.4 too, `oldPopulateVRFKeyHashes` of
       // cardano-ledger-conway 1.24.0.2, 8af7a3a9 `Conway/Rules/HardFork.hs:105-118`), so a map the
       // reference cannot hold below 11 would count each pool a second time there
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+      // 12.0's too (cardano-ledger 89d02d31 `Conway/Rules/HardFork.hs:76,105-106`)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
         vrfKeyHashesEmptyBefore11(state)
       // its HARDFORK adds the pools to the map it has on entering 11, as 11.1's does
       // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`),

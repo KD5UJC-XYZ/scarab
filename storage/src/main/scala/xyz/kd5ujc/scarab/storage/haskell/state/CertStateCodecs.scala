@@ -151,21 +151,26 @@ trait CertStateCodecs extends NodeTypeCodecs:
   given blsKeyState(using ProtVer): Codec[BlsKeyState] =
     Record.of[BlsKeyState]((blsVerificationKey, epochNo))
 
-  /** The voting key of a pool in the Leios layout, `StrictMaybe BlsKeyState` (`spsBlsKey`,
-    * `spssBlsKey`); a value of the 11.1 layout is not written.
+  /** The voting key of a pool in the Leios and 12.0 layouts, `StrictMaybe BlsKeyState`
+    * (`spsBlsKey`, `spssBlsKey`); a value of the 11.1 layout is not written.
     */
   def leiosPoolBlsKey(using ProtVer): Codec[PoolBlsKey] = new Codec[PoolBlsKey]:
     private val key = strictMaybe(blsKeyState)
-    def decode(n: Node): Decoded[PoolBlsKey] = key.decode(n).map(PoolBlsKey.Leios(_))
+    def decode(n: Node): Decoded[PoolBlsKey] =
+      key
+        .decode(n)
+        .map(k =>
+          stateLayout match
+            case StateLayout.Node12 => PoolBlsKey.Node12(k)
+            case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+              PoolBlsKey.Leios(k)
+        )
     def encode(a: PoolBlsKey, out: Writer): Unit = a match
       case PoolBlsKey.Leios(k)                       => key.encode(k, out)
+      case PoolBlsKey.Node12(k)                      => key.encode(k, out)
       case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => () // refused by `check`
-    override def check(a: PoolBlsKey): Option[ConstraintViolation] = a match
-      case PoolBlsKey.Leios(k) => key.check(k)
-      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 =>
-        Some(
-          ConstraintViolation("PoolBlsKey", "a part of the Leios layout", a.stateLayout.toString)
-        )
+    override def check(a: PoolBlsKey): Option[ConstraintViolation] =
+      ofThisLayout("PoolBlsKey", a).orElse(key.check(a.held))
 
   /** The voting key of a pool in the 11.2 layout, `StrictMaybe BlsKeyState` (`spsBlsKey`,
     * `spssBlsKey`, cardano-ledger 29a7d656 `State/StakePool.hs:220-262`, `State/SnapShots.hs:197`),
@@ -175,11 +180,12 @@ trait CertStateCodecs extends NodeTypeCodecs:
     private val key = emptyStrictMaybe(DijkstraNotYet.BlsKey)
     def decode(n: Node): Decoded[PoolBlsKey] = key.decode(n).map(_ => PoolBlsKey.Node11_2)
     def encode(a: PoolBlsKey, out: Writer): Unit = a match
-      case PoolBlsKey.Node11_2                       => key.encode(None, out)
-      case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) => () // refused by `check`
+      case PoolBlsKey.Node11_2 => key.encode(None, out)
+      case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) | PoolBlsKey.Node12(_) =>
+        () // refused by `check`
     override def check(a: PoolBlsKey): Option[ConstraintViolation] = a match
       case PoolBlsKey.Node11_2 => None
-      case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) =>
+      case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) | PoolBlsKey.Node12(_) =>
         Some(ConstraintViolation("PoolBlsKey", "a part of the 11.2 layout", a.stateLayout.toString))
 
   /** The decoder version of the state's protocol version, as the reference's `decodeRecordNamed`
@@ -263,7 +269,7 @@ trait CertStateCodecs extends NodeTypeCodecs:
           ofThisLayout("StakePoolState", a.blsKey)
             .map(_.at("blsKey"))
             .orElse(record.check(view(a)))
-    case StateLayout.Leios =>
+    case StateLayout.Leios | StateLayout.Node12 =>
       Record.of[StakePoolState](
         (
           vrfVerKeyHash,
@@ -328,7 +334,7 @@ trait CertStateCodecs extends NodeTypeCodecs:
         // the 11.2 layout holds no key: from version 12 its parameters' codec refuses one
         // (`NodeTypeCodecs.poolParams`, cardano-ledger 29a7d656 `State/StakePool.hs:735-765`)
         case StateLayout.Node11_1 | StateLayout.Node11_2 => None
-        case StateLayout.Leios =>
+        case StateLayout.Leios | StateLayout.Node12 =>
           n.value match
             case Value.Arr(xs) if v.atLeast(12) && xs.sizeIs == 10 =>
               xs.lift(2).map(_.value).collect { case Value.Arr(_) =>
@@ -344,7 +350,13 @@ trait CertStateCodecs extends NodeTypeCodecs:
                           DecodeError.at(r, Kind.Domain(LedgerDecodeError.PoolRelay(e)))
                         )
                     )
-                yield (p.params, PoolParamsBlsKey.Leios(Some(p.blsKey)))
+                yield (
+                  p.params,
+                  stateLayout match
+                    case StateLayout.Node12 => PoolParamsBlsKey.Node12(Some(p.blsKey))
+                    case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+                      PoolParamsBlsKey.Leios(Some(p.blsKey))
+                )
               }
             case _ => None
 
@@ -365,11 +377,11 @@ trait CertStateCodecs extends NodeTypeCodecs:
             )
         }
 
-    def encode(a: StakePoolParams, out: Writer): Unit = a.blsKey match
-      case PoolParamsBlsKey.Leios(Some(k)) if v.atLeast(12) =>
+    def encode(a: StakePoolParams, out: Writer): Unit = a.blsKey.named match
+      case Some(k) if v.atLeast(12) =>
         out.arrayHead(10)
         ConwayCodecs.poolFieldsWith(Convert.poolParamsBack(a), out)(blsKey.encode(k, out))
-      case PoolParamsBlsKey.Leios(_) | PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 =>
+      case _ =>
         flat.encode(Convert.poolParamsBack(a), out)
 
     override def check(a: StakePoolParams): Option[ConstraintViolation] =
@@ -381,9 +393,7 @@ trait CertStateCodecs extends NodeTypeCodecs:
             a.blsKey.stateLayout.toString
           )
         )
-        .orElse(a.blsKey match
-          case PoolParamsBlsKey.Leios(key) => key.flatMap(blsKey.check).map(_.at("blsKey"))
-          case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None)
+        .orElse(a.blsKey.named.flatMap(blsKey.check).map(_.at("blsKey")))
         .orElse(flat.check(Convert.poolParamsBack(a)))
 
   /** `BlsVerKeyHash` (`Hashes.hs:237-251`, cardano-ledger 2db03976): 32 bytes. */
@@ -427,7 +437,7 @@ trait CertStateCodecs extends NodeTypeCodecs:
                 )
               )
               .orElse(record.check(a))
-      case StateLayout.Leios =>
+      case StateLayout.Leios | StateLayout.Node12 =>
         Record
           .of[PStateFieldsLeios]((vrf, pools, future, retiring, setOf(blsVerKeyHash)))
           .imap(f => PState(f.vrfKeyHashes, f.stakePools, f.future, f.retiring, f.blsKeyHashes))(

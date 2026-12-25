@@ -309,7 +309,8 @@ class DijkstraCrossingSuite extends munit.FunSuite:
       case l: xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Leios =>
         l.copy(markCommitteeSize = BigInt(2), setCommittee = set)
       case xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Node11_1 |
-          xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Node11_2(_) =>
+          xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Node11_2(_) |
+          xyz.kd5ujc.scarab.ledger.state.SnapShots.Layout.Node12(_, _, _, _) =>
         fail("the Leios build's snapshots are of the Leios layout")
     val state = ledger.copy(es = ledger.es.copy(snapshots = snapshots.copy(layout = layout)))
     val atTip = forecast(SlotNo.fromUnsigned(last.slot.toLong), state = state)

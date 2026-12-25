@@ -97,6 +97,22 @@
    "pins": {"conway": "8af7a3a915a28ddfb091948dadc90b5609376a07", "protocol": "526942ec923cff341ade0560740e5f2834e582ee", "network": "f4bf3dd066553e48695800a4df0c5b0870060400", "base": "c42ce806b7be04108982de6b9cedbbd70caab6c2"},
    "unwatched": {}
   },
+  "Release12_0": {
+   "slots": {
+    "node": {"repository": "IntersectMBO/cardano-node", "from": "ReferenceBuild"},
+    "ledger": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "excludePaths": ["libs/cardano-ledger-binary/**", "libs/cardano-ledger-core/**", "libs/cardano-ledger-api/**", "eras/mary/impl/**", "eras/allegra/impl/**", "eras/byron/**", "libs/cardano-protocol-tpraos/**", "libs/small-steps/**"]},
+    "binary": {"repository": "IntersectMBO/cardano-ledger", "from": "ReferenceBuild", "paths": ["libs/cardano-ledger-binary/**"]},
+    "core": {"repository": "IntersectMBO/cardano-ledger", "from": "scope", "paths": ["libs/cardano-ledger-core/**", "libs/cardano-ledger-api/**", "eras/mary/impl/**", "eras/allegra/impl/**"]},
+    "carried": {"repository": "IntersectMBO/cardano-ledger", "from": "scope", "paths": ["eras/byron/**", "libs/cardano-protocol-tpraos/**", "libs/small-steps/**"]},
+    "consensus": {"repository": "IntersectMBO/ouroboros-consensus", "from": "ReferenceBuild"},
+    "network": {"repository": "IntersectMBO/ouroboros-network", "from": "scope"},
+    "base": {"repository": "IntersectMBO/cardano-base", "from": "scope"},
+    "plutus": {"repository": "IntersectMBO/plutus", "from": "scope"}
+   },
+   "baseline": {"node": "d9ee5c7aae585c611c1f16111da100955451b998", "ledger": "89d02d31f78cb8116866d10683f08e78c8d40e59", "binary": "89d02d31f78cb8116866d10683f08e78c8d40e59", "consensus": "ea09ca5b783e3a71c3d71a131235d0fa053ab900", "core": "48bf9494a983917c3c1a04209b8ba389013136e9", "carried": "3fba378154ad704ad9988594c4bc4427b65a6d5b", "network": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d", "base": "f779339b041bd0fa404c525bf5c90075e9b33764", "plutus": "889179340895f53f3fbf00502d220fedfbb5b737"},
+   "pins": {"core": "48bf9494a983917c3c1a04209b8ba389013136e9", "carried": "3fba378154ad704ad9988594c4bc4427b65a6d5b", "network": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d", "base": "f779339b041bd0fa404c525bf5c90075e9b33764", "plutus": "889179340895f53f3fbf00502d220fedfbb5b737"},
+   "unwatched": {}
+  },
   "Leios": {
    "slots": {
     "node": {"repository": "IntersectMBO/cardano-node", "from": "ReferenceBuild"},

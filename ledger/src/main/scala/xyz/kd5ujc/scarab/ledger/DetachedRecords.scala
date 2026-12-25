@@ -793,10 +793,12 @@ object DetachedRecords:
       val recordD = Record(List(Record(List.fill(10)(Item)), Item))
       build match
         case ReferenceBuild.Release11_1 if since(era, Era.Babbage) => recordD
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0
             if since(era, Era.Babbage) && !version.atLeast(12) =>
           recordD
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Item
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios |
+            ReferenceBuild.Release12_0 =>
+          Item
 
     /** A block as BlockFetch carries it, `[era tag, block]`: a block of a Shelley-based era is its
       * [[header]], then the bodies, the witness sets, the auxiliary data by index and the invalid
@@ -820,8 +822,9 @@ object DetachedRecords:
           (e != Era.Dijkstra) &&
           (recorded(version(e)) || allegraAuxiliary(e) ||
             (since(e, Era.Babbage) && (Header.defaultBuildFor(e) match
-              case ReferenceBuild.Release11_1                        => true
-              case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => false)))
+              case ReferenceBuild.Release11_1 => true
+              case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+                false)))
         } match
         case Some(era) =>
           List(
@@ -854,7 +857,7 @@ object DetachedRecords:
           e != Era.Byron &&
           (e != Era.Dijkstra || (build match
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => true
-            case ReferenceBuild.Leios                                    => false)) &&
+            case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => false)) &&
           (recorded(version(e)) || allegraAuxiliary(e) || header(e, version(e), build) != Item)
         } match
         case Some(Era.Dijkstra) =>

@@ -47,10 +47,14 @@ object Bound:
       */
     case Node11_2(nextPerasRound: PerasRoundNo)
 
+    /** The 12.0 layout writes a bound as the Leios layout does (ouroboros-consensus ea09ca5b). */
+    case Node12(nextPerasRound: PerasRoundNo)
+
     def stateLayout: StateLayout = this match
       case Node11_1(_) => StateLayout.Node11_1
       case Leios(_)    => StateLayout.Leios
       case Node11_2(_) => StateLayout.Node11_2
+      case Node12(_)   => StateLayout.Node12
 
   /** The bound of a telescope the node holds before it is put on the era history: see
     * [[Telescope.unplaced]].

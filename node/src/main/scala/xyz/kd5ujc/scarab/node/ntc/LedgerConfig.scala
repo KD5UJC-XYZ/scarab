@@ -178,7 +178,8 @@ object LedgerConfig:
     case ReferenceBuild.Release11_1 => written(s, Form.Node11_1).map(Answer.EveryVersion(_))
     case ReferenceBuild.Release11_2 =>
       (written(s, Form.Node11_1), written(s, Form.Node11_2)).mapN(Answer.ByVersion(_, _))
-    case ReferenceBuild.Leios => written(s, Form.Leios).map(Answer.EveryVersion(_))
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+      written(s, Form.Leios).map(Answer.EveryVersion(_))
 
   private def written(s: Source, form: Form)(using ReferenceBuild): R[Bytes] =
     for

@@ -1319,7 +1319,7 @@ class AllegraEraUtxowSuite
     val bootAttrsExpected: ReferenceBuild => Rec = {
       case ReferenceBuild.Release11_1 =>
         ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         ShelleyUtxowPredFailure.UtxoFailure(
           AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
         )
@@ -1381,7 +1381,7 @@ class MaryEraUtxowSuite
     val bootAttrsExpected: ReferenceBuild => Rec = {
       case ReferenceBuild.Release11_1 =>
         ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         ShelleyUtxowPredFailure.UtxoFailure(
           AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
         )

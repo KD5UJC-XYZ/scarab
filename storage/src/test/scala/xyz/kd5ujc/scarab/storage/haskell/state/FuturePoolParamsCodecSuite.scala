@@ -74,7 +74,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
               Sorted.emptySet[BlsVerKeyHash]
             )
           )(p => FlatPStateFields(p.vrfKeyHashes, p.stakePools, p.future, p.retiring))
-      case StateLayout.Leios =>
+      case StateLayout.Leios | StateLayout.Node12 =>
         Record.of[FlatPState](
           (vrf, pools, future, retiring, Wire.setOf(family.blsVerKeyHash))
         )
@@ -94,7 +94,10 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     codecs(NativeLeiosStateCodecs, 12),
     codecs(Node11_2StateCodecs, 9),
     codecs(Node11_2StateCodecs, 12),
-    codecs(NativeNode11_2StateCodecs, 9)
+    codecs(NativeNode11_2StateCodecs, 9),
+    codecs(Node12StateCodecs, 9),
+    codecs(Node12StateCodecs, 12),
+    codecs(NativeNode12StateCodecs, 12)
   )
 
   private def arb[A: Arbitrary]: Gen[A] = Arbitrary.arbitrary[A]
@@ -302,6 +305,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
         case StateLayout.Node11_1 => PoolParamsBlsKey.Leios(Some(key))
         case StateLayout.Leios    => PoolParamsBlsKey.Node11_1
         case StateLayout.Node11_2 => PoolParamsBlsKey.Node11_1
+        case StateLayout.Node12   => PoolParamsBlsKey.Leios(Some(key))
       assert(
         c.params.write(keyedParams.copy(blsKey = other)) match {
           case Left(ConstraintViolation(_, _, _, _)) => true

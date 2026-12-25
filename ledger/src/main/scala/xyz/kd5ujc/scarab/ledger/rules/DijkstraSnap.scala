@@ -52,7 +52,7 @@ object DijkstraSnap:
           )
           s <- snapshots.get
           rotated <- s.layout match
-            case layout: SnapShots.Layout.Leios =>
+            case layout: SnapShots.CommitteeLayout =>
               Sts.lift[F, TickFailure, SnapShots](
                 LeiosCommitteeSelection
                   .rotate(s, layout, mark, epoch, size, age, ls.utxo.fees)

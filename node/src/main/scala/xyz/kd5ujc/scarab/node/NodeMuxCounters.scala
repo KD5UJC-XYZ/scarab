@@ -36,7 +36,7 @@ object NodeMuxCounters:
   ): F[Option[NodeMuxCounters[F]]] =
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Sync[F].pure(None)
-      case ReferenceBuild.Release11_2 =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
         (MuxCounters.make[F], Option.when(localSocket)(()).traverse(_ => MuxCounters.make[F]))
           .mapN(NodeMuxCounters(_, _))
           .map(Some(_))

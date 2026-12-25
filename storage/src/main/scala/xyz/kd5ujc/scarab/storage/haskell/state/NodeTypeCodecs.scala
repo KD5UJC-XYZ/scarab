@@ -257,7 +257,7 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       case StateLayout.Node11_1 => stored.decode
       // 11.2 reads the key's place from version 12 as the Leios layout does (cardano-ledger 29a7d656
       // `State/StakePool.hs:735-765`), a key refused
-      case StateLayout.Leios | StateLayout.Node11_2 =>
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 =>
         if v.atLeast(12) then
           n =>
             n.value match
@@ -657,7 +657,7 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     */
   def dijkstraPParams: Codec[PParams[Dijkstra]] = stateLayout match
     case StateLayout.Node11_1 | StateLayout.Node11_2 => Versions.notYet("PParams")
-    case StateLayout.Leios =>
+    case StateLayout.Leios | StateLayout.Node12 =>
       new Codec[PParams[Dijkstra]]:
         def decode(n: Node): Decoded[PParams[Dijkstra]] =
           PParams

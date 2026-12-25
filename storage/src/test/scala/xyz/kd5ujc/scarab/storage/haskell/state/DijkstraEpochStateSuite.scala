@@ -72,9 +72,7 @@ class DijkstraEpochStateSuite extends FunSuite:
     assertEquals(codec.write(state), Right(at(testnet, 1, 0, 7, 1, 1).original))
     val pools = LedgerState.pState[Dijkstra].get(state.es.ls).stakePools
     assertEquals(pools.size, 140)
-    assert(pools.values.forall(_.blsKey match
-      case PoolBlsKey.Leios(key)                     => key.isDefined
-      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => false))
+    assert(pools.values.forall(_.blsKey.held.isDefined))
   }
 
   test("the 11.1 line's Dijkstra state is still refused both ways") {

@@ -33,6 +33,8 @@ object GenesisMirror:
     case StateLayout.Leios => ExtLedgerState.Layout.Leios(PerasState(PerasResolver.Disabled, None))
     case StateLayout.Node11_2 =>
       ExtLedgerState.Layout.Node11_2(PerasState(PerasResolver.Disabled, None))
+    case StateLayout.Node12 =>
+      ExtLedgerState.Layout.Node12(PerasState(PerasResolver.Disabled, None))
 
   /** The mirror of the ledger state `start` (the state of the era the chain starts in), with the
     * chain-dependent state `dep` of that era's protocol and the node's bookkeeping `consensus`.

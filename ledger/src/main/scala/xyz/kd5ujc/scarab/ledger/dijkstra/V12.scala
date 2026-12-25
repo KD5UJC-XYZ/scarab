@@ -109,8 +109,9 @@ private[ledger] object V12:
     */
   def text(n: Node, what: DecodeSite, build: ReferenceBuild): Result[String] =
     build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => CborRead.text(n, what)
-      case ReferenceBuild.Release11_2                        => chunkedText(n, what)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        CborRead.text(n, what)
+      case ReferenceBuild.Release11_2 => chunkedText(n, what)
 
   /** `textSizeN limit` (`BaseTypes.hs:644-661`): a text of at most `limit` bytes of UTF-8. */
   def textMax(n: Node, what: DecodeSite, limit: Int): Result[String] =

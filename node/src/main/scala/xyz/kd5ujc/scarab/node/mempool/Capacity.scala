@@ -136,7 +136,7 @@ object Capacity:
     */
   def epochCommittee(nes: NewEpochState[Dijkstra]): LeiosCommittee =
     nes.es.snapshots.layout match
-      case SnapShots.Layout.Leios(_, _, _, set)                     => set
+      case l: SnapShots.CommitteeLayout                             => l.setCommittee
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) => LeiosCommittee.empty
 
   /** `ebCapacityTxMeasure` of Dijkstra (ouroboros-consensus a65b396b
