@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import munit.ScalaCheckSuite
+import scala.collection.immutable.SortedMap
 import org.scalacheck.{Gen, Prop}
 import xyz.kd5ujc.scarab.codec.{Bytes, CollidingBytes}
 
@@ -31,6 +32,25 @@ class ValueSumSuite extends ScalaCheckSuite:
         .toMap
       assertEquals(Value.minted(mint), Value(0, kept(_ > 0)))
       assertEquals(Value.burned(mint), Value(0, kept(_ < 0)))
+    }
+  }
+
+  test(
+    "a value added to or taken from one without its policy keeps names of one hash code sorted"
+  ) {
+    // the collateral return is taken from the collateral's balance before any size is checked
+    // (`validateCollateralContainsNonADA`, `Babbage/Rules/Utxo.hs:253-292`, cardano-ledger f649f975)
+    val names = CollidingBytes.of(2000, 7)
+    val policy = Bytes(Vector.fill(28)(1.toByte))
+    val held = Value(3, SortedMap(policy -> SortedMap.from(names.map(_ -> BigInt(2)))))
+    val other =
+      Value(5, SortedMap(Bytes(Vector.fill(28)(2.toByte)) -> SortedMap(names.head -> BigInt(1))))
+    Vector(Value.zero, Value.coin(5), other).foreach { from =>
+      Vector((from + held, BigInt(2)), (from - held, BigInt(-2))).foreach { (got, quantity) =>
+        assertEquals(got.assets - policy, from.assets)
+        assertEquals(got.assets(policy), names.map(_ -> quantity).toMap)
+        assert((got.assets +: got.assets.values.toVector).forall(_.isInstanceOf[SortedMap[?, ?]]))
+      }
     }
   }
 

@@ -469,7 +469,9 @@ object Value:
     * Sums are taken over a transaction's inputs one after the other, so the left side is the one
     * that grows. The entries of `b` are folded into `a`: a persistent map shares what they do not
     * touch, and an ada-only value costs nothing (issue 133: this was a third of the time the rules
-    * spent on mainnet, where the inputs carry many tokens).
+    * spent on mainnet, where the inputs carry many tokens). What `a` does not hold starts in a
+    * sorted map, for [[sum]]'s reason: the names of a collateral return, subtracted from what the
+    * collateral holds, may share a hash code.
     */
   private def merge(
       a: Map[Bytes, Map[Bytes, BigInt]],
@@ -478,8 +480,9 @@ object Value:
   ): Map[Bytes, Map[Bytes, BigInt]] =
     if b.isEmpty then normal(a)
     else
-      b.foldLeft(normal(a)) { case (acc, (policy, names)) =>
-        val merged = names.foldLeft(acc.getOrElse(policy, Map.empty[Bytes, BigInt])) {
+      val from: Map[Bytes, Map[Bytes, BigInt]] = if a.isEmpty then TreeMap.empty else normal(a)
+      b.foldLeft(from) { case (acc, (policy, names)) =>
+        val merged = names.foldLeft(acc.getOrElse(policy, TreeMap.empty[Bytes, BigInt])) {
           case (held, (name, quantity)) =>
             val sum = held.getOrElse(name, BigInt(0)) + (if sign > 0 then quantity else -quantity)
             if sum.signum == 0 then held - name else held.updated(name, sum)
