@@ -49,6 +49,7 @@ import json
 import re
 import subprocess
 import sys
+import unicodedata
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_imperative import code  # noqa: E402
@@ -73,7 +74,10 @@ SYNTAX = ('import', 'as', 'def', 'val', 'var', '_')
 def bare(source: str) -> str:
     """`source` with each backticked identifier as the bare one that names the same thing (`` `base` `` is `base`). One
     that has no bare form (`` `my parser` ``, `` `import` ``) becomes a made-up name, the same at each of its uses. A
-    backtick ends the word it touches (``then`base` ``), so a space takes its place there."""
+    backtick ends the word it touches (``then`base` ``), so a space takes its place there. A combining mark, which Scala
+    takes within a name and `\\w` does not, becomes letters."""
+    source = ''.join(f'u{ord(c):x}' if unicodedata.category(c) in ('Mn', 'Mc') else c for c in source)
+
     def name(match: re.Match[str]) -> str:
         text = match.group(1)
         held = text if re.fullmatch(IDENT, text) and text not in SYNTAX else f'backticked_{text.encode().hex()}'

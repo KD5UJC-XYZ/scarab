@@ -86,6 +86,10 @@ class JsonReadersTest(unittest.TestCase):
         self.assertEqual(readers.count('import io.circe.parser.parse as `décoder`\ndécoder(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.parse as décoder\n`décoder`(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.{parse => décoder}\ndécoder(t)\n'), 1)
+        # a combining mark is part of the name, whether it ends it or tells it from another
+        self.assertEqual(readers.count('import io.circe.parser.parse as पढ़ना\nपढ़ना(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.parse as `de\u0301coder`\nde\u0301coder(t)\n'), 1)
+        self.assertEqual(readers.count('import io.circe.parser.parse as कल\nकला(t)\n'), 0)
         # names that exist only between backticks
         self.assertEqual(readers.count('import io.circe.parser.parse as `my; parser`\n`my; parser`(t)\n'), 1)
         self.assertEqual(readers.count('import io.circe.parser.parse as `import`\n`import`(t)\n'), 1)
