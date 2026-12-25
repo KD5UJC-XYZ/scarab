@@ -147,7 +147,7 @@ REFERENCE_PREAMBLE = ("cardano-config: ", "Node configuration: ")
 # `at`, by which it is ordered: one without them cannot be placed, and makes its producer's log incomplete
 REFERENCE_FIELDS = {REFERENCE_ANNOUNCED: {"ebSlot": int}, REFERENCE_EB: {"slot": int}, REFERENCE_FORGED: {"slot": int},
                     **{kind: {"slot": int} for kind in (*FORGE_MODES, START_PREPARING, START_PREPARED, START_UNPREPARED)},
-                    PREPARED_TXS: {"slot": int, "partial": bool},
+                    PREPARED_TXS: {"slot": int, "partial": bool}, CUT_SHORT: {"slot": int},
                     REFERENCE_ACQUIRED: {"ebSlot": int, "ebHash": str},
                     REFERENCE_TXS_ACQUIRED: {"ebSlot": int, "ebHash": str},
                     REFERENCE_VOTED: {"vote": dict}, REFERENCE_CERTIFIED: {"rbHash": str}}
@@ -349,7 +349,8 @@ def reference_log(text, translating):
                 continue
             records.append((obj.get("at"), (data, line.strip())))
     size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
-    preparing, cut_short = None, False  # the least mempool size since the open preparation began; its closure cut short
+    # the open preparation: its slot, the least mempool size since it began, and whether its closure was cut short
+    preparing, least, cut_short = None, None, False
     prepared = {}  # by slot: the mode and mempool size of its last preparation, once that one ended
     diffusion = nothing_taken_in()
     for data, line in in_time_order(records):
@@ -363,17 +364,18 @@ def reference_log(text, translating):
             diffusion["certified"].add(data["rbHash"])
         if "mempoolSize" in data:
             size = data["mempoolSize"]["bytes"]
-            preparing = None if preparing is None else min(preparing, size)
+            least = None if least is None else min(least, size)
         if kind in FORGE_MODES:
             modes[data["slot"]], selected[data["slot"]] = FORGE_MODES[kind], size
         elif kind == START_PREPARING:
-            preparing, cut_short = size, False
+            preparing, least, cut_short = data["slot"], size, False
             prepared.pop(data["slot"], None)
         elif kind == CUT_SHORT:
             cut_short = True
         elif kind == PREPARED_TXS:
-            prepared[data["slot"]] = ("partial" if data["partial"] or cut_short else "prepared", preparing)
-            preparing, cut_short = None, False
+            if preparing == data["slot"]:
+                prepared[preparing] = ("partial" if data["partial"] or cut_short else "prepared", least)
+            preparing, least, cut_short = None, None, False
         elif kind == START_PREPARED:
             modes[data["slot"]], selected[data["slot"]] = prepared.get(data["slot"], (None, None))
         elif kind == START_UNPREPARED:

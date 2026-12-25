@@ -437,7 +437,13 @@ class SelectionTimeTest(unittest.TestCase):
         again = forge(ref_line("TracePreparedTxs", 1.2, slot=900, partial=False),
                       ref_line("TraceStartPreparing", 1.3, slot=900), end=False)
         self.assertIsNone(again["mode"])
-        for f in (dip, cut, again):
+        # another slot's preparation lies between the start and the end
+        other = forge(ref_line("TraceStartPreparing", 1.2, slot=899))
+        self.assertIsNone(other["mode"])
+        untimed = json.dumps({"ns": "Forge.Loop.EndorserBlockCutShort",
+                              "data": {"kind": "TraceEndorserBlockCutShort", "slot": 880, "endorserBlock": "e1"}})
+        self.assertTrue(lr.log_problems(lr.reference_log(ref_text([untimed]), True)["usability"]))
+        for f in (dip, cut, again, other):
             self.assertFalse(lr.overflowed(f, CAPACITY, reference=True), f)
 
     def test_a_reference_mempool_line_written_after_its_prepared_trace_but_timed_before_it_counts(self):
