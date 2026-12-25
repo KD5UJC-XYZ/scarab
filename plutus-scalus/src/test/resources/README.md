@@ -29,8 +29,10 @@ When a Scalus release changes a row, the suite fails. Each run writes its rows t
 `plutus-scalus/target/genesis-cost-models-diffs.jsonl`, over those of the run before.
 
 1. Run the suite with the release and with the snapshot, and copy the written file aside after each run.
-2. If the two copies agree, replace the file in this directory with one of them. If not, give each lane its own file here.
+2. If the two copies agree, replace the file in this directory with one of them. If not, give each lane its own
+   file here and change the suite, which reads this one file for both, to read the file of its lane.
 3. Correct the counts the suite pins, for each lane if they differ.
 4. Run `python3 scripts/check_test_coverage.py --refresh-fixtures` to record the SHA-256 of what changed.
-5. Say in the pull request which change of Scalus explains the difference, under the
+5. Run the suite with both again; both must pass.
+6. Say in the pull request which change of Scalus explains the difference, under the
    [project evidence process](../../../../docs/process.md).
