@@ -54,9 +54,10 @@
    "class": "Mirror",
    "digest": "55d8e8673a07e2dd",
    "evidence": [
-    "IngressQueueSuite"
+    "UpstreamMuxStarvationSuite"
    ],
-   "structure": "same",
+   "note": "The short chunks that join the large ones merge with the last of those if it is short, as bytes put back can leave it (Frame.append); moveShortChunks appends them as a chunk of their own. IngressQueueSuite tests the merging itself.",
+   "structure": "differs",
    "upstream": [
     {
      "file": "network-mux/src/Network/Mux/Types.hs",

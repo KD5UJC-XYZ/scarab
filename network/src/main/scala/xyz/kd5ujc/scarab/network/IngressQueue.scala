@@ -12,8 +12,9 @@ import xyz.kd5ujc.scarab.network.IngressQueue.{Frame, ShortChunkSize, ShortChunk
   * stream, so neither its bytes nor their order depend on where the chunks end.
   *
   * No two neighbours among the large chunks are both short, but for the first, which may have been
-  * read in part. So a queue of `n` bytes holds at most `2 * n / ShortChunkSize + 2` of them, and
-  * fewer than [[ShortChunksMergeCount]] short ones, however often bytes are put back.
+  * read in part. So, unless SDUs are kept apart, a queue of `n` bytes holds at most
+  * `2 * n / ShortChunkSize + 2` of them, and fewer than [[ShortChunksMergeCount]] short ones,
+  * however often bytes are put back.
   *
   * @param large
   *   the chunks read first, oldest first
