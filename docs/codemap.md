@@ -9,24 +9,24 @@ A generated map of the code: which module depends on which, then each Scala pack
 Derived from `dependsOn` in `build.sbt`; an arrow points at what the module builds on.
 
 ```
-warts              -> (none)
-codec              -> (none)
-crypto             -> codec
-protocol           -> crypto
-network            -> protocol
-uplc               -> codec, crypto
-plutus             -> codec, uplc
-plutus-scalus      -> plutus
-ledger             -> protocol, plutus
-consensus          -> ledger
-storage            -> consensus, models; test only: network
-node               -> storage, network, plutus-scalus
-models-gen         -> (none)
-models             -> codec, crypto; test only: models-gen, protocol, ledger
-fuzz               -> codec, protocol, node, models-gen
-tools              -> codec, crypto, protocol, network, uplc, plutus, plutus-scalus, ledger, consensus, storage, node, models; test only: warts
-ledger-engine      -> ledger; test only: tools
-scalus-ledger-eval -> ledger, storage, plutus-scalus, tools
+warts                    -> (none)
+codec                    -> (none)
+crypto                   -> codec
+protocol                 -> crypto
+network                  -> protocol
+uplc                     -> codec, crypto
+plutus                   -> codec, uplc
+plutus-scalus            -> plutus
+ledger                   -> protocol, plutus
+consensus                -> ledger
+storage                  -> consensus, models; test only: network
+node                     -> storage, network, plutus-scalus
+models-gen               -> (none)
+models                   -> codec, crypto; test only: models-gen, protocol, ledger
+fuzz                     -> codec, protocol, node, models-gen
+tools                    -> codec, crypto, protocol, network, uplc, plutus, plutus-scalus, ledger, consensus, storage, node, models; test only: warts
+ledger-engine            -> ledger; test only: tools
+tools/scalus-ledger-eval -> ledger, storage, plutus-scalus, tools
 ```
 
 ## warts
@@ -250,7 +250,7 @@ The ledger's verdict on one transaction for programs that run no node: a surface
 |---|---|---|---|---|
 | ledger/engine | The ledger's verdict on one transaction, submitted or in a block, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal | `Session`, `LedgerEngine`, `TxVerdict` | `LedgerEngineSuite`, `LedgerEngineDugiteSuite`, `LedgerEngineCorpusSuite`, `LedgerEngineReaderSuite`, `OutcomeMappingSuite`, `SessionSuite` | [design ledger-engine](design/ledger-engine.md) |
 
-## scalus-ledger-eval
+## tools/scalus-ledger-eval
 
 Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43).
 

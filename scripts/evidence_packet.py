@@ -47,6 +47,7 @@ import check_conformance_sources
 import check_local_paths
 import check_secret_scan
 import check_test_coverage
+import scala_modules
 
 SCHEMA = "scarab-reviewer-evidence-packet-v1"
 GENERATOR = Path(__file__).resolve()
@@ -57,7 +58,8 @@ GUARD_RUNNER = b"scripts/guards.py"
 # The generator's own inputs: older revisions are interpreted with this code, so the packet names it.
 GENERATOR_FILES = ("scripts/evidence_packet.py", "scripts/check_test_coverage.py",
                    "scripts/check_conformance_sources.py", "scripts/check_local_paths.py",
-                   "scripts/check_secret_scan.py", "scripts/candidate_manifest.py", ".gitleaks.toml")
+                   "scripts/check_secret_scan.py", "scripts/candidate_manifest.py", "scripts/scala_modules.py",
+                   ".gitleaks.toml")
 RECORDED_EVIDENCE = ("docs/compatibility.md", "docs/data/compatibility.json", "docs/data/external-acceptance-294.json",
                      "docs/data/upstream-source-review-20261020.json",
                      "docs/data/expanded-source-watch-review-20261020.json", "docs/reference-image.md",
@@ -298,12 +300,18 @@ def source_map(root: Path, records: list[dict], others: list[dict]) -> dict:
     build = (root / "build.sbt").read_text(encoding="utf-8") if (root / "build.sbt").is_file() else ""
     matches = list(MODULE.finditer(build))
     names = {m[1]: m[2] for m in matches}
+    directories = [m[3] or m[2] for m in matches]
+
+    def module_of(path: str) -> str | None:
+        """The directory of the module a file is of: the deepest one, as one module's can lie in another's."""
+        return max((d for d in directories if path.startswith(d + "/")), key=len, default=None)
+    owner = {r["path"]: module_of(r["path"]) for r in records}
     modules, claimed = [], set()
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(build)
         following = build[match.end():end].split("\nlazy val ", 1)[0]
         directory = match[3] or match[2]
-        files = [r for r in records if r["path"].startswith(directory + "/")]
+        files = [r for r in records if owner[r["path"]] == directory]
         claimed.update(r["path"] for r in files)
         def count(prefix):
             return sum(r["path"].startswith(f"{directory}/src/{prefix}/") for r in files)
@@ -453,8 +461,7 @@ def optional_data(root: Path, records: list[dict]) -> list[dict]:
     """`SCARAB_*` variables read by test sources: each selects data that the packet does not embed."""
     readers = {}
     for record in records:
-        parts = PurePosixPath(record["path"]).parts
-        if len(parts) > 3 and parts[1:3] == ("src", "test") and record["path"].endswith((".scala", ".java")):
+        if scala_modules.configuration(record["path"]) == "test" and record["path"].endswith((".scala", ".java")):
             for match in SCARAB_ENV.finditer((root / record["path"]).read_bytes()):
                 readers.setdefault(match[1].decode(), set()).add(record["path"])
     return [dict(variable=name, readBy=sorted(files)) for name, files in sorted(readers.items())]

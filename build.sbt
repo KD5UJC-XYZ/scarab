@@ -823,7 +823,7 @@ lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
 // ADR 0027, amendment of 2026-12-14). Never shipped and never on `node`'s runtime classpath or
 // `node/releaseInventory` (enforced by `checkUplcClasspath`). Uses the modules' test kits, so like
 // `tools` it follows the rules of test code (docs/design-rules.md, TOOL-2).
-lazy val scalusLedgerEval = scarab("scalusLedgerEval", "scalus-ledger-eval")
+lazy val scalusLedgerEval = scarab("scalusLedgerEval", "tools/scalus-ledger-eval")
   .dependsOn(
     ledger % "compile->compile;test->test",
     storage % "compile->compile;test->test",
