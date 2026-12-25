@@ -304,7 +304,8 @@ class LeiosFetchPipelinedSuite extends FailsOnUncaught:
         running(settle, actions = noted(seen, _ => true.pure[IO])) { run =>
           for
             _ <- run.offer(1, 2)
-            _ <- settle *> run.requests.terminate *> run.answer *> run.answer
+            // the client has taken its stop before a reply reaches it
+            _ <- settle *> run.requests.terminate *> settle *> run.answer *> run.answer
             ended <- run.observed
             hooks <- seen.get
           yield
