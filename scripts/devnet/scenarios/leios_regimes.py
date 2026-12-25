@@ -45,11 +45,13 @@ filled the block and its EB, or nothing more had arrived, `TraceForgePreparedPar
 so a partial forge does not show that its mempool overflowed the block. So an RB a reference node forged counts as
 overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at its last mempool line before that
 trace, held more than the RB's transaction bytes (what the mempool does after the trace, the forge does not take).
-rc-2026w51 traces the selection apart from the forge (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:288, 304, 626,
-675`): `TraceStartPreparing`, then `TracePreparedTxs`, whose `partial` says that the time limit stopped it before the transactions filled the block and
+rc-2026w50 and w51 trace the selection apart from the forge (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:288, 304,
+626, 675`, the same file at e77b540d): `TraceStartPreparing`, then `TracePreparedTxs`, whose `partial` says that the time limit stopped it before the transactions filled the block and
 its EB or ran out (`Mempool/API.hs:568-570`), then `TraceStartForgePrepared` or `TraceStartForgeUnprepared` at the
-slot. Its mode is read from the last three, and its mempool's size from the slot's last preparation: the lesser of the
-sizes at its two ends, since what arrives between them may have missed the selection.
+slot. Its mode is read from the last three, and its mempool's size from the slot's last preparation: the least size
+throughout it, since the selection is traced only when it ends. A closure whose application the slot's beginning cut
+short (`TraceEndorserBlockCutShort`) takes no transaction whatever the mempool holds (`Forge.hs:665-668`), so its
+selection counts as partial.
 The W49 Scarab producer uses the same three modes. Its last mempool size at the prepared trace is rebuilt from
 `mempoolAdded` and `mempoolSynced` totals. After a removal the total is unknown until the next measured total. Historical runs recorded before Scarab implemented preparation
 use the least size throughout the interval from `nodeIsLeader` to `forged`. Every log is read in the order of its lines' times, not of the
@@ -110,9 +112,10 @@ LOAD, TX = lt.LOAD, lt.TX
 # the reference's forge traces of the prepared and unprepared paths (`Forge.hs:161-172, 215` at a65b396b)
 PREPARED = "TraceForgePrepared"
 FORGE_MODES = {PREPARED: "prepared", "TraceForgePreparedPartial": "partial", "TraceForgeUnprepared": "unprepared"}
-# rc-2026w51's (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:288, 304, 626, 675`): a slot's preparation begun, the
+# rc-2026w50's and w51's (ouroboros-consensus ee9649b0 `NodeKernel/Forge.hs:288, 304, 626, 675`): a slot's preparation begun, the
 # transactions it selected, and the forge of what was selected or of a block with only its own transactions
 START_PREPARING = "TraceStartPreparing"
+CUT_SHORT = "TraceEndorserBlockCutShort"
 PREPARED_TXS = "TracePreparedTxs"
 START_PREPARED = "TraceStartForgePrepared"
 START_UNPREPARED = "TraceStartForgeUnprepared"
@@ -346,7 +349,8 @@ def reference_log(text, translating):
                 continue
             records.append((obj.get("at"), (data, line.strip())))
     size, selected, modes, forged, ebs, announced, adaptive, seen = None, {}, {}, [], {}, [], [], set()
-    begun, prepared = {}, {}  # by slot: the mempool's size as its last preparation began, and that one's mode and size
+    preparing, cut_short = None, False  # the least mempool size since the open preparation began; its closure cut short
+    prepared = {}  # by slot: the mode and mempool size of its last preparation, once that one ended
     diffusion = nothing_taken_in()
     for data, line in in_time_order(records):
         kind = data.get("kind")
@@ -359,14 +363,17 @@ def reference_log(text, translating):
             diffusion["certified"].add(data["rbHash"])
         if "mempoolSize" in data:
             size = data["mempoolSize"]["bytes"]
+            preparing = None if preparing is None else min(preparing, size)
         if kind in FORGE_MODES:
             modes[data["slot"]], selected[data["slot"]] = FORGE_MODES[kind], size
         elif kind == START_PREPARING:
-            begun[data["slot"]] = size
+            preparing, cut_short = size, False
+            prepared.pop(data["slot"], None)
+        elif kind == CUT_SHORT:
+            cut_short = True
         elif kind == PREPARED_TXS:
-            ends = (begun.get(data["slot"]), size)
-            prepared[data["slot"]] = ("partial" if data["partial"] else "prepared",
-                                      None if None in ends else min(ends))
+            prepared[data["slot"]] = ("partial" if data["partial"] or cut_short else "prepared", preparing)
+            preparing, cut_short = None, False
         elif kind == START_PREPARED:
             modes[data["slot"]], selected[data["slot"]] = prepared.get(data["slot"], (None, None))
         elif kind == START_UNPREPARED:
