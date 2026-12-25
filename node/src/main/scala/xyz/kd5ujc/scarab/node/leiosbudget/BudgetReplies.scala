@@ -40,14 +40,7 @@ import xyz.kd5ujc.scarab.node.leiosfetch.Replies.Handled
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, LeiosTxHash, TxLocation}
-import xyz.kd5ujc.scarab.storage.{
-  BodyWriteReceipt,
-  LeiosEb,
-  LeiosStore,
-  LeiosStoreError,
-  LeiosWrite,
-  LocalFill
-}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosWrite, LocalFill}
 
 import BudgetReplies.Disposition
 
@@ -156,7 +149,7 @@ final class BudgetReplies[F[_], P](
     * of its transactions the node has at hand, so that none of them is fetched: those its mempool
     * holds, and the others that landed at another point (`located`), which the store copies from
     * there. Those of the mempool that the write landed are recorded as validated under its version.
-    * Gives the offsets the point then holds.
+    * Gives the offsets the write found or left at the point, whatever a promotion does since.
     */
   private def writeWithLocalTxs(
       point: EbPoint,
@@ -176,7 +169,7 @@ final class BudgetReplies[F[_], P](
           cached
         )
       )
-      held <- written(LeiosWrite.EbBody(point, eb, fills, pooled)).map(BudgetReplies.held)
+      held <- written(LeiosWrite.EbBodyOffsets(point, eb, fills, pooled))
       _ <- index.protVer.traverse_(version =>
         cache.insertLandedTxs(
           point,
@@ -212,7 +205,7 @@ final class BudgetReplies[F[_], P](
         o.ebState.get(point) match
           case None                                           => dropped(ArrivalBytes.evicted)
           case Some(EbState(_, EbFetchState.BodyAcquired(_))) => dropped(ArrivalBytes.extra)
-          case Some(EbState(onset, EbFetchState.NoBody)) =>
+          case Some(EbState(onset, EbFetchState.NoBody))      =>
             val body = LeiosAcquisition.Eb(
               point,
               size,
@@ -247,7 +240,7 @@ final class BudgetReplies[F[_], P](
     })
     for
       _ <- cache.insertBody(point, eb.body)
-      _ <- written(LeiosWrite.EbBody(point, eb.body, Vector.empty, closure))
+      _ <- written(LeiosWrite.EbBodyOffsets(point, eb.body, Vector.empty, closure))
       _ <- cache.insertLandedTxs(
         point,
         landedAt(refs, refs.keySet),
@@ -433,10 +426,3 @@ object BudgetReplies:
         located: SortedMap[Int, TxLocation],
         cached: Option[InsertBodySummary]
     )
-
-  /** The offsets a point holds after a body's write: none where the store dropped the write, for a
-    * point older than those it promoted (`Storage/LeiosDB/Impl/SQLite.hs:274` at ea09ca5b).
-    */
-  private def held(receipt: BodyWriteReceipt): SortedSet[Int] = receipt match
-    case BodyWriteReceipt.BodyPresent(offsets) => offsets
-    case BodyWriteReceipt.BodyUnavailable      => SortedSet.empty

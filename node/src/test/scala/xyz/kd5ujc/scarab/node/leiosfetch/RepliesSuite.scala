@@ -275,8 +275,9 @@ class RepliesSuite extends FailsOnUncaught:
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land.map(replacement.getOrElse(_))
-            case LeiosWrite.Txs(_, _)          => land
+            case LeiosWrite.EbBody(_, _, _, _)        => land.map(replacement.getOrElse(_))
+            case LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+            case LeiosWrite.Txs(_, _)                 => land
     )
 
   over("incomplete forged confirmation is a supervised local invariant failure")(store =>
@@ -562,11 +563,13 @@ class RepliesSuite extends FailsOnUncaught:
   )
 
   over("only confirmed TX offsets become held cache entries")(store =>
-    val partial = landing(store)(
+    val partial = landing(
+      store
+    )(
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land
+            case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => land
             case LeiosWrite.Txs(_, _) =>
               land.map {
                 case TxWriteReceipt.BodyPresent(held, wrong) =>
@@ -696,7 +699,7 @@ class RepliesSuite extends FailsOnUncaught:
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land
+            case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => land
             case LeiosWrite.Txs(_, _) =>
               IO.raiseError[R](new AssertionError("wrote invalid transactions"))
     )

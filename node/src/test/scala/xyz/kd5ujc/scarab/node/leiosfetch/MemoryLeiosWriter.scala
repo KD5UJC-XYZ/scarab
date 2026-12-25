@@ -51,6 +51,12 @@ final class MemoryLeiosWriter private (
           if passed(point) then IO.pure(BodyWriteReceipt.BodyUnavailable)
           else add(point, txs.keySet).map(held => BodyWriteReceipt.BodyPresent(confirming(held)))
         )
+      case LeiosWrite.EbBodyOffsets(point, _, _, txs) =>
+        told(
+          Write.Body(point),
+          if passed(point) then IO.pure(SortedSet.empty[Int])
+          else add(point, txs.keySet).map(confirming)
+        )
       case LeiosWrite.Txs(point, txs) =>
         told(
           Write.Txs(point, txs.keySet),

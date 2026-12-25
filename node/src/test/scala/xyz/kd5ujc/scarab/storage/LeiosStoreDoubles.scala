@@ -48,6 +48,18 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   def markChain(mark: LeiosStore.ChainMark)(using Raise[IO, LeiosStoreError]): IO[Unit] =
     underlying.markChain(mark)
 
+/** `store`, on whose writer `committed` runs once a write has committed and before anything is read
+  * for its answer, and which tells `accepted` of each write in its writer's queue.
+  */
+final class InterruptedLeiosStore(
+    store: RocksLeiosStore[IO],
+    committed: Raise[IO, LeiosStoreError] ?=> IO[Unit] = IO.unit,
+    accepted: IO[Unit] = IO.unit
+) extends ForwardingLeiosStore(store):
+  override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[LeiosPromise[IO, R]] = store.submitThen(write, poll)(committed) <* accepted
+
 /** A store that accepts every write at once, and lands each as `landing` does: `land` is the write
   * `underlying` makes of it. A write lands as its promise is awaited, which its receipt task does
   * once.

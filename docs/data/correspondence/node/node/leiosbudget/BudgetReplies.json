@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosbudget.BudgetReplies": {
    "class": "Gap",
-   "digest": "b4dce7907d0ca2ab",
+   "digest": "be58ae342d982631",
    "evidence": [
     "BudgetRepliesSuite"
    ],
@@ -65,7 +65,7 @@
   },
   "def node.leiosbudget.BudgetReplies#forged": {
    "class": "Mirror",
-   "digest": "9c5ce85358aab2cb",
+   "digest": "90ab10ac2871768e",
    "evidence": [
     "BudgetRepliesSuite"
    ],

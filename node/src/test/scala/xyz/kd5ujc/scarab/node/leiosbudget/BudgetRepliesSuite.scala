@@ -7,6 +7,7 @@ import cats.effect.IO
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
+import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
@@ -31,7 +32,13 @@ import xyz.kd5ujc.scarab.node.leiosfetch.Replies.Handled
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.*
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault}
-import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LeiosStoreSuite}
+import xyz.kd5ujc.scarab.storage.{
+  InterruptedLeiosStore,
+  LeiosEb,
+  LeiosStoreError,
+  LeiosStoreSuite,
+  LeiosWrite
+}
 
 import BudgetRig.{Context, context, mempoolOf, offsets}
 
@@ -771,23 +778,62 @@ class BudgetRepliesSuite extends FailsOnUncaught:
     )
   }
 
-  test("a client cancelled while its write is under way settles nothing, and the write lands") {
-    TestControl.executeEmbed(
+  dirs.test(
+    "a client cancelled while its write is under way settles nothing, and the write lands"
+  )(dir =>
+    stored(dir / "leios").use(store =>
       for
-        reached <- IO.deferred[Unit]
-        store <- MemoryLeiosWriter.create(landing = _ => reached.complete(()) *> IO.never)
-        ctx <- context(store, point)
+        gate <- IO.deferred[Unit]
+        accepted <- IO.deferred[Unit]
+        // the store's writer is held at another write, behind which the client's is queued
+        busy = InterruptedLeiosStore(store, committed = gate.get)
+        ahead = blockOf(3, ascii("ahead of it"))
+        _ <- LeiosStoreSuite.ok(
+          IO.uncancelable(
+            busy.submit(LeiosWrite.EbBody(ahead.point, ahead.eb, Vector.empty, SortedMap.empty), _)
+          )
+        )
+        ctx <- context(
+          InterruptedLeiosStore(store, accepted = accepted.complete(()).void),
+          point
+        )
         client <- ctx.receive(peer, fixture).start
-        _ <- reached.get
-        _ <- client.cancel
+        _ <- accepted.get.soon
+        _ <- client.cancel.soon
+        before <- LeiosStoreSuite.ok(store.lookupEbBody(point))
+        _ <- gate.complete(())
+        _ <- LeiosStoreSuite.ok(store.flush).soon
+        after <- LeiosStoreSuite.ok(store.lookupEbBody(point))
         notes <- ctx.notes
         fetching <- ctx.fetching(point)
-        writes <- store.writes
         asked <- ctx.requests(otherPeer, OfferedHalves.Body(fixture.size), point)
       yield
+        assertEquals(before, None)
+        assertEquals(after, Some(fixture.eb.encoded))
         assertEquals(notes, Vector.empty)
         assertEquals(fetching, Some(EbFetchState.NoBody))
-        assertEquals(writes, Vector(MemoryLeiosWriter.Write.Body(point)))
         assertEquals(asked.map(_.point), Vector(point), "it is fetched again")
     )
-  }
+  )
+
+  dirs.test(
+    "a promotion that passes the point once a body's write has committed leaves nothing to fetch of what the write stored"
+  )(dir =>
+    // the reference's writer answers with the offsets of the write itself (`WriteEbBody`,
+    // `Storage/LeiosDB/Impl/SQLite.hs:272-275` at ea09ca5b)
+    stored(dir / "leios").use(store =>
+      for
+        base <- context(
+          InterruptedLeiosStore(store, committed = store.promoteToImmutable(slot(6), Vector.empty)),
+          point
+        )
+        ctx = base.copy(mempool = mempoolOf(fixture.txs, version(12)))
+        _ <- ctx.receive(peer, fixture)
+        notes <- ctx.notes
+        _ <- ctx.assertNoJobLeft(point)
+        states <- fixture.txs.traverse(ctx.lookup)
+      yield
+        assertEquals(notes, Vector(Note.Body(point), Note.Closure(point)))
+        assertEquals(states, fixture.txs.map(_ => Some(TxState.Validated(version(12)))))
+    )
+  )

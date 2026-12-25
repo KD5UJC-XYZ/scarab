@@ -1041,6 +1041,32 @@ class LeiosStoreSuite extends FailsOnUncaught:
     )
   }
 
+  dirs.test("the offsets of a body's write are its own, whatever a promotion does after it") {
+    dir =>
+      val (passed, open) = (point(5, 1), point(15, 2))
+      def write(s: RocksLeiosStore[IO], at: EbPoint, txs: SortedMap[Int, Bytes])(
+          between: IO[Unit]
+      )(using Handle[IO, LeiosStoreError]) =
+        s.writeThen(LeiosWrite.EbBodyOffsets(at, body(2), Vector.empty, txs))(between)
+      store(dir / "leios").use(s =>
+        ok(
+          for
+            before <- write(s, passed, txsOf(2))(s.promoteToImmutable(slot(6), Vector.empty))
+            after <- write(s, passed, txsOf(2))(IO.unit)
+            partial <- write(s, open, txsOf(1))(IO.unit)
+            rest <- write(s, open, txsOf(2) - 0)(IO.unit)
+            again <- write(s, open, SortedMap.empty)(IO.unit)
+            stored <- s.stored(Volatile, open)
+          yield
+            assertEquals(before, SortedSet(0, 1), "the promotion came after the write")
+            assertEquals(after, SortedSet.empty[Int], "the promotion came before it")
+            assertEquals(partial, SortedSet(0))
+            assertEquals((rest, again), (SortedSet(0, 1), SortedSet(0, 1)), "held already or given")
+            assertEquals(stored, Some(body(2).encoded -> txsOf(2)))
+        )
+      )
+  }
+
   dirs.test("a receipt is of the partition the point's reads go to once its write committed") {
     dir =>
       val (left, taken, cut) = (point(5, 1), point(5, 2), point(15, 3))
