@@ -21,7 +21,7 @@ object RetiredPoolVotes:
   /** The rule of the build `build`. */
   def of(build: ReferenceBuild): RetiredPoolVotes = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Kept
-    case ReferenceBuild.Release12_0 => Removed
+    case ReferenceBuild.Release12_0                                                     => Removed
 
 /** Dijkstra's POOLREAP (cardano-ledger df9c5805 `Dijkstra/Rules/PoolReap.hs:77-185`,
   * `poolReapTransition`, ledger #6310): Shelley's reap ([[PoolReap.reap]]) with no future

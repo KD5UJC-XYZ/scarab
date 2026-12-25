@@ -16,7 +16,8 @@ class LeiosCommitteeCandidatesSuite extends FunSuite:
 
   private def key(n: Int): Bytes = bytes(192, n)
 
-  /** Pool `n` with `stake` lovelace of a hundred, `delegators` delegators and the voting key `n`. */
+  /** Pool `n` with `stake` lovelace of a hundred, `delegators` delegators and the voting key `n`.
+    */
   private def pool(n: Int, stake: Long, delegators: Long)(
       layout: Option[BlsKeyState] => PoolBlsKey
   ): (KeyHash[StakePool], StakePoolSnapShot) =

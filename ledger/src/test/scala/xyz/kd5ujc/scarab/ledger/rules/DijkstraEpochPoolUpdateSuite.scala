@@ -338,11 +338,9 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
       Voter.StakePoolVoter(poolId(3)) -> Vote.Abstain,
       Voter.DRepVoter(drep) -> Vote.Yes
     )
-    voted.copy(gov =
-      voted.gov.copy(cgsProposals = votes.foldLeft(voted.gov.cgsProposals) {
-        case (ps, (voter, vote)) => Proposals.proposalsAddVote(voter, vote, motionId, ps)
-      })
-    )
+    voted.copy(gov = voted.gov.copy(cgsProposals = votes.foldLeft(voted.gov.cgsProposals) {
+      case (ps, (voter, vote)) => Proposals.proposalsAddVote(voter, vote, motionId, ps)
+    }))
 
   private def retiring(s: EpochGovState[Dijkstra], at: (Int, EpochNo)*): EpochGovState[Dijkstra] =
     withPState(s)(_.copy(retiring = Sorted.map(at.map((n, e) => poolId(n) -> e))))
