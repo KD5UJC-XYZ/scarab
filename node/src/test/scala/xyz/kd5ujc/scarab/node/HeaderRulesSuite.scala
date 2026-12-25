@@ -652,6 +652,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
       ),
       Left(PraosError.VrfKeyMismatch(pool, vrf, Set(wrong)))
     )
+    assert(validate().isRight)
     // a pool with a share of 0 leads where f is 1, as `checkLeaderNatValue` has it
     val unstaked = known.copy(stake = Map(pool -> PoolDistribution.Stake.none))
     val always = Leader.Fraction.checked(1, 1).fold(e => fail(e.message), identity)

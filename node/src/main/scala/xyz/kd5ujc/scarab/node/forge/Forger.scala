@@ -19,7 +19,7 @@ import cats.mtl.{Handle, Raise, Stateful}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import java.time.{Duration, Instant}
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.VolatileChain
@@ -2606,7 +2606,10 @@ object Forger:
       case EpochInputs.Election.Praos => (inputs.end - inputs.first, BigInt(0))
       case EpochInputs.Election.Transitional(issuer, overlay) =>
         overlay.counts(inputs.first, inputs.end, issuer)
-    overlayLed.toDouble + stakeSlots.toDouble * (if f >= 1 then 1 else 1 - math.pow(1 - f, sigma))
+    val led =
+      if inputs.activeSlots == Rational(1) then 1.0
+      else 1 - math.pow(1 - f, sigma)
+    overlayLed.toDouble + stakeSlots.toDouble * led
 
   /** One epoch's schedule for the gauges: the led slots found so far, the expected number, and
     * whether it covers the epoch.
