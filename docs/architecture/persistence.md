@@ -150,7 +150,10 @@ checkpoint, and an unknown or retired format version (ADR 0006). So does a datab
 another reference build (`StorageError.ReferenceBuildChanged`, `SnapshotBuild`): before any store is
 opened, `ChainStorage.preflight` reads the build each snapshot's header records (`11.1` for a file of a
 version before V10, which holds only that layout) and refuses the start if any snapshot whose header
-names a layout the configured build's does not read passes its checksum, hashed a chunk at a time.
+names a layout the configured build's does not read passes its checksum, hashed a chunk at a time; a
+complete temporary file the writer left (`<name>.tmp`, which the open deletes) counts as the snapshot it
+was to become. The check runs after the identity checks and before the format check, so no file is read
+past its header before it.
 It does not judge which snapshot the restore would use, so no start under a build deletes or rewrites
 such a snapshot: at an admitted start there is none for the restore, the migration or pruning to reach.
 Every opener and every command that writes into an existing database names its build, so only an
