@@ -212,7 +212,8 @@ class ShelleyEraBlockSuite extends FunSuite:
 
   test("a block of another era is read by the decoder of the layout's build") {
     // a Dijkstra block with an output of 1,489 names under one policy, which 12.0 reads
-    // (`Mary/Value.hs:397-409`, cardano-ledger 48bf9494) and the builds before it refuse
+    // (`Mary/Value.hs:397-409`, cardano-ledger 48bf9494); each layout before it refuses it by the
+    // Leios build's decoder, 11.1's and 11.2's too
     val names = (0 until 1489).map(i => f"42$i%04x01").mkString
     val value = s"8200a1581c${"11" * 28}b905d1$names"
     val output = s"82581d61${"22" * 28}$value"
@@ -231,10 +232,16 @@ class ShelleyEraBlockSuite extends FunSuite:
         Left(AlonzoBlockError.OtherEra(Era.Dijkstra)),
         r.era.toString
       )
-      r.read(block, StateLayout.Leios).map(_ => ()) match
-        case Left(AlonzoBlockError.Decode(ChainError.Decode(_, cause))) =>
-          assertEquals(cause, LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1))
-        case other => fail(s"${r.era}: $other")
+      Vector(StateLayout.Node11_1, StateLayout.Node11_2, StateLayout.Leios).foreach { layout =>
+        r.read(block, layout).map(_ => ()) match
+          case Left(AlonzoBlockError.Decode(ChainError.Decode(_, cause))) =>
+            assertEquals(
+              cause,
+              LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1),
+              s"${r.era} at $layout"
+            )
+          case other => fail(s"${r.era} at $layout: $other")
+      }
     }
   }
 
