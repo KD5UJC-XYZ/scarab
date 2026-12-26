@@ -400,6 +400,17 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     assert(widened.contains("Found:"), widened)
   }
 
+  test("a peer's state rebuilt through its product mirror takes no raw map for its record") {
+    val mirror = summon[scala.deriving.Mirror.ProductOf[LeiosNotifyPeerState]]
+    val st = accepted(Vector(vote(0, announced)))._1
+    assertEquals(mirror.fromProduct(Tuple.fromProductTyped(st)), st)
+    // the record of one election refiled under another, as a raw map
+    val raw: Map[Word64, LeiosSlotVotes] = st.votes.toMap.map((_, v) => w64(1203) -> v)
+    val fields =
+      (st.pruneSlot, st.announcements, st.offers, st.announcedRbHashes, raw, st.votesPrunedAt)
+    intercept[ClassCastException](mirror.fromProduct(fields))
+  }
+
   /** What a peer sends in the property below: a message of votes, each a block of `blockVotes` and
     * any seat, received some milliseconds after the onset of slot 1202; or nothing until its votes
     * are pruned at such a time.
