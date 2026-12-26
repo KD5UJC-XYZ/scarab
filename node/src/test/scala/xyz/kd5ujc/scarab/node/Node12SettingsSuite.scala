@@ -49,6 +49,13 @@ class Node12SettingsSuite extends FunSuite:
 
   test("12.0 refuses a malformed EgressPollInterval or TxSubmissionLogicVersion") {
     assert(read(Release12_0)("EgressPollInterval" -> Json.False).isLeft)
+    // of two malformed keys the first the reference reads is named
+    read(Release12_0)(
+      "EgressPollInterval" -> Json.False,
+      "PerasEnabled" -> Json.fromString("bad")
+    ).leftMap(_.problem) match
+      case Left(ConfigProblem.JsonField(_, "PerasEnabled", _)) => ()
+      case other                                               => fail(s"unexpected $other")
     List("TxSubmissionLogicV1", "TxSubmissionLogicV2").foreach(logic =>
       assert(read(Release12_0)("TxSubmissionLogicVersion" -> Json.fromString(logic)).isRight, logic)
     )

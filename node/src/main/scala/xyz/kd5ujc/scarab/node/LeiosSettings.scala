@@ -59,6 +59,13 @@ object LeiosSettings:
       build: ReferenceBuild
   ): Either[ConfigError, LeiosSettings] =
     for
+      _ <- build match
+        case ReferenceBuild.Release12_0 =>
+          // `.:?` of a `Bool` (cardano-node d9ee5c7a `Configuration/POM.hs:375`); before
+          // `EgressPollInterval` (`:404`); [[Node12Settings]] reads the others of [[Unused12]]
+          k.optional[Boolean]("PerasEnabled").void
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          Right(())
       poll <- pollInterval(k, build)
       // 12.0 reads neither this key nor `LeiosAdaptiveEndorsements`, so it takes any value of them
       // (none in cardano-node d9ee5c7a or ouroboros-consensus ea09ca5b)
@@ -85,13 +92,6 @@ object LeiosSettings:
       ages <- build match
         case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => announcementAges(k, build)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
-      _ <- build match
-        case ReferenceBuild.Release12_0 =>
-          // `.:?` of a `Bool` (cardano-node d9ee5c7a `Configuration/POM.hs:375`); [[Node12Settings]]
-          // reads the others of [[Unused12]]
-          k.optional[Boolean]("PerasEnabled").void
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-          Right(())
     yield
       val unused = build match
         case ReferenceBuild.Leios       => List.empty[NodeConfig.TopLevelKey]
