@@ -9,11 +9,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      408,
-      420
+      507,
+      518
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "AcceptedVote"
     }
    ]
@@ -45,11 +45,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      422,
-      432
+      521,
+      531
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "VoteWindow"
     }
    ]
@@ -189,11 +189,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      499,
-      502
+      608,
+      611
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "voteFrom"
     }
    ]
@@ -225,11 +225,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      437,
-      449
+      536,
+      546
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "leiosVoteWindow"
     }
    ]
@@ -261,11 +261,11 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      518,
-      525
+      636,
+      643
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "voteLateGrace"
     }
    ]

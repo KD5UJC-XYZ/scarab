@@ -18,8 +18,8 @@ final case class LeiosPeriods(
     diffusionMillis: Word32
 )
 
-/** When a vote is worth relaying (`VoteWindow`, ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:421-432`): from `fromPicos`,
+/** When a vote is worth relaying (`VoteWindow`, ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:520-531`): from `fromPicos`,
   * before which a downstream peer whose clock is behind could refuse it, until its deadline
   * `untilPicos`, each in picoseconds since the Unix epoch, as the node places a slot's onset
   * ([[xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known]]). The reference counts from the
@@ -29,7 +29,7 @@ final case class LeiosPeriods(
 final case class VoteWindow(fromPicos: BigInt, untilPicos: BigInt)
 
 object VoteWindow:
-  /** `leiosVoteWindow` (`Client/State.hs:434-447` at ouroboros-consensus a65b396b): from `3 L_hdr`
+  /** `leiosVoteWindow` (`Client/State.hs:533-546` at ouroboros-consensus ee9649b0): from `3 L_hdr`
     * after the election slot's onset until `3 L_hdr + L_vote + L_diff` after it, exactly.
     */
   def of(periods: LeiosPeriods, onsetPicos: BigInt): VoteWindow =
@@ -52,7 +52,7 @@ enum VoteElection[+C]:
   case OutsideHorizon
 
 /** A vote a client accepted from its peer, with what the vote state needs to judge and relay it
-  * (`AcceptedVote`, `Client/State.hs:406-419` at ouroboros-consensus a65b396b): its election slot,
+  * (`AcceptedVote`, `Client/State.hs:505-518` at ouroboros-consensus ee9649b0): its election slot,
   * that election's committee and quorum, `C`, and its window.
   */
 final case class AcceptedVote[+C](vote: Vote, slot: Word64, committee: C, window: VoteWindow)
@@ -70,7 +70,7 @@ object LeiosVoteCheck:
   val PicosPerSecond: BigInt = BigInt(1000000000000L)
   val PicosPerNano: BigInt = BigInt(1000)
 
-  /** `voteLateGrace` (`Client/State.hs:518-525` at ouroboros-consensus a65b396b): how much later
+  /** `voteLateGrace` (`Client/State.hs:636-643` at ouroboros-consensus ee9649b0): how much later
     * than its deadline a vote may arrive before its peer is disconnected.
     */
   val VoteLateGrace: FiniteDuration = 60.seconds
@@ -180,11 +180,11 @@ object LeiosVoteCheck:
       AcceptedVote(vote, slot, committee, window)
     )
 
-  /** `now < voteFrom - skew` (`Client/State.hs:500` at ouroboros-consensus a65b396b). */
+  /** `at < voteFrom - skew` (`Client/State.hs:610` at ouroboros-consensus ee9649b0). */
   def tooEarly(window: VoteWindow, nowPicos: BigInt, skew: FiniteDuration): Boolean =
     nowPicos < window.fromPicos - BigInt(skew.toNanos) * PicosPerNano
 
-  /** `now > voteUntil + voteLateGrace` (`Client/State.hs:502` at ouroboros-consensus a65b396b). */
+  /** `at > receiveUntil` (`Client/State.hs:612` at ouroboros-consensus ee9649b0). */
   def tooLate(window: VoteWindow, nowPicos: BigInt): Boolean =
     nowPicos > receiveUntil(window)
 
