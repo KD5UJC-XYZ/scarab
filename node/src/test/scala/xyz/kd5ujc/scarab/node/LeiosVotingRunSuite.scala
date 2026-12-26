@@ -402,7 +402,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val starts = seeded ++ Vector(opens - 1.nano, opens, opens + 1.nano)
     starts.traverse(s => startedAt(s).tupleLeft(s)).map { results =>
       results.foreach { case (start, (voted, traced, validated)) =>
-        val skipped = traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p }
+        val skipped = traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p, _, _) => p }
         // the block is checked as before: only the signing waits for a window opened later
         assertEquals(validated, 1, s"started at $start")
         if start < opens then
@@ -411,6 +411,19 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         else
           assertEquals(voted, Vector.empty, s"started at $start")
           assertEquals(skipped, Vector(point), s"started at $start")
+          // said with the start, as the thread read it at `start` (to the test clock's millisecond),
+          // and the clock's reading once the window is open
+          traced
+            .collect { case LeiosKernelEvent.WindowOpenAtStart(_, started, now) =>
+              started -> now
+            }
+            .foreach { (started, now) =>
+              assert(
+                started <= picos(start) && picos(start) - started < picos(1.milli),
+                s"started at $start: the start said is $started"
+              )
+              assert(now >= started.max(picos(opens)), s"started at $start: read at $now")
+            }
           assertEquals(
             traced.collect { case LeiosKernelEvent.NotVoted(p, r) => p -> r },
             Vector.empty,
@@ -436,7 +449,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       traced <- run.traces.get
     yield
       assertEquals(
-        traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p },
+        traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p, _, _) => p },
         Vector(point)
       )
       assertEquals(
@@ -496,7 +509,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield
       assertEquals(atCast, Some(()), "the voter reached its last look")
       assertEquals(
-        traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p) => p },
+        traced.collect { case LeiosKernelEvent.WindowOpenAtStart(p, _, _) => p },
         Vector.empty,
         "no skip said for a round no longer current"
       )

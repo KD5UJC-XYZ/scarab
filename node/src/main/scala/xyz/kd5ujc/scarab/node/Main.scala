@@ -1873,7 +1873,7 @@ object Main extends IOApp:
         )
         .rescue(error => IO.pure(error.asLeft[Unit]))
     // the start once the setup's names are taken
-    def startFrom(setup: NodeSetup)(using
+    def startFrom(setup: NodeSetup, startedAt: StartFloor)(using
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
     ): IO[ExitCode] = for
       layout <- referenceLayout(
@@ -1918,7 +1918,8 @@ object Main extends IOApp:
                           layout,
                           listening,
                           leiosStore,
-                          logDropped
+                          logDropped,
+                          startedAt
                         )
                       )
                     }
@@ -1928,6 +1929,10 @@ object Main extends IOApp:
       }
     yield code
     for
+      // the node's start, read once as it begins, before its storage is opened and replayed: the
+      // forger signs no block for a slot, nor the voter a vote in an election's window, that had
+      // begun by then (#1970)
+      startedAt <- StartFloor.read(IO.realTimeInstant)
       _ <- nativeLibrary(requested.plutusVm)
       vmSelection = requested.plutusVm match
         case PlutusVm.Scarab => PlutusVmSelection.Scarab
@@ -1968,7 +1973,7 @@ object Main extends IOApp:
         .fold(
           xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks
             .resource[IO]
-            .use(dbLocks => startFrom(setup)(using dbLocks))
+            .use(dbLocks => startFrom(setup, startedAt)(using dbLocks))
         )(refused)
     yield code
 
@@ -2039,7 +2044,8 @@ object Main extends IOApp:
       layout: ReferenceLayout,
       listening: Option[Listening],
       leiosStore: LeiosStorage.Plan,
-      logDropped: IO[Map[Sink, Long]]
+      logDropped: IO[Map[Sink, Long]],
+      startedAt: StartFloor
   )(using
       Handle[IO, NodeError],
       Log[IO],
@@ -2122,7 +2128,8 @@ object Main extends IOApp:
                 listening,
                 hup,
                 logDropped,
-                faults
+                faults,
+                startedAt
               )
           }
           // the stores are closed: a fault said while they closed decides too
@@ -2134,7 +2141,8 @@ object Main extends IOApp:
     * `plutus` is the Plutus backend, one for the run: the rules, the mempool and the forger
     * evaluate and admit scripts with it, and with nothing else (ADR 0027). `logDropped` reads the
     * lines each log sink's full queue dropped, for their counter. `faults` are the run's, from
-    * before its stores are opened until they are closed.
+    * before its stores are opened until they are closed. `startedAt` is the node's start, read as
+    * the node began, before its storage was opened and replayed (#1970).
     */
   private final case class Startup(
       options: Options,
@@ -2154,7 +2162,8 @@ object Main extends IOApp:
       layout: ReferenceLayout,
       plutus: PlutusBackend,
       logDropped: IO[Map[Sink, Long]],
-      faults: RunFaults[IO]
+      faults: RunFaults[IO],
+      startedAt: StartFloor
   ):
     def genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis = setup.genesis
 
@@ -2315,7 +2324,8 @@ object Main extends IOApp:
       listening: Option[Listening],
       hangup: StartupHangup,
       logDropped: IO[Map[Sink, Long]],
-      faults: RunFaults[IO]
+      faults: RunFaults[IO],
+      startedAt: StartFloor
   )(using
       handle: Handle[IO, NodeError],
       log: Log[IO],
@@ -2351,7 +2361,8 @@ object Main extends IOApp:
             layout,
             plutus,
             logDropped,
-            faults
+            faults,
+            startedAt
           )
         instrumented(run, background)
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
@@ -2678,9 +2689,6 @@ object Main extends IOApp:
             instruments.fatalSink(Fatal.Internal(problem))
       val headers = headerChecks(run, instruments, rules, chain)
       for
-        // the node's start, read once: the forger signs no block for a slot, nor the voter a vote in
-        // an election's window, that had begun by then (#1970)
-        started <- StartFloor.read(IO.realTimeInstant)
         supply <- supplied(
           run,
           instruments,
@@ -2689,7 +2697,7 @@ object Main extends IOApp:
           headers,
           opened.received,
           opened.acquired,
-          started
+          run.startedAt
         )
         connections <- connected(run, instruments, chain, headers, supply, opened.immutable)
         services <- served(
@@ -2702,7 +2710,7 @@ object Main extends IOApp:
           supply.leiosFetch,
           supply.leiosVotes,
           supply.caughtUp.get,
-          started
+          run.startedAt
         )
         ended <- ran(run, instruments, rules, chain, supply, connections, services, opened.received)
       yield ended

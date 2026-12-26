@@ -168,10 +168,13 @@ trait ForgeFixture:
       */
     case Before
 
-    /** At the clock's reading when the forger is made, as the node's forger starts: it signs no
-      * slot that had begun by then.
-      */
+    /** At the clock's reading when the forger is made: it signs no slot that had begun by then. */
     case Now
+
+    /** At `floor`, read by the test before the forger is made, as the node reads its start before
+      * its storage is opened and replayed.
+      */
+    case At(floor: StartFloor)
 
   final class Harness(
       val follower: Follower[IO, MirrorState],
@@ -372,9 +375,10 @@ trait ForgeFixture:
         if live then IO.realTimeInstant.map(_.plusSeconds(5000).plusMillis(offsetMillis))
         else IO.pure(Instant.EPOCH)
       )
-      floor <- StartFloor.read(started match
-        case Started.Before => wall.map(beforeOnset(praos.geometry, _))
-        case Started.Now    => wall)
+      floor <- started match
+        case Started.Before   => StartFloor.read(wall.map(beforeOnset(praos.geometry, _)))
+        case Started.Now      => StartFloor.read(wall)
+        case Started.At(read) => IO.pure(read)
       forger <- Forger.create[IO, MirrorState](
         praos,
         rulesGlobals,
@@ -450,7 +454,7 @@ trait ForgeFixture:
       case ForgeEvent.Loop(t: ForgeTrace.ForgedInvalidBlock)    => t.slot
       case ForgeEvent.Failed(slot, _)                           => slot
       case ForgeEvent.Defect(slot, _, _)                        => slot
-      case ForgeEvent.StartSlotSkipped(slot)                    => slot
+      case ForgeEvent.StartSlotSkipped(slot, _, _)              => slot
     }
 
   /** The names of the loop's traces of `slot`, in order: the constructors of `TraceForgeEvent`. */

@@ -152,10 +152,9 @@ object ReferenceName:
         EventKind.ShutdownSnapshot | EventKind.LeiosKernelMsg | EventKind.LeiosVoteScheduled |
         EventKind.LeiosEbValidated | EventKind.LeiosTxsPrevalidated |
         EventKind.LeiosPrevalidationSkipped | EventKind.LeiosVoted | EventKind.LeiosNotVoted |
-        EventKind.LeiosWindowOpenAtStart | EventKind.StartSlotSkipped | EventKind.ClockBehindStart |
-        EventKind.LeiosValidClaim | EventKind.ForgotLeiosCertBlocks |
-        EventKind.ReadmittedForgottenBlock | EventKind.LeiosBlockForged |
-        EventKind.LeiosBlockAnnounced | EventKind.LeiosBlockCertified |
+        EventKind.LeiosWindowOpenAtStart | EventKind.StartSlotSkipped | EventKind.LeiosValidClaim |
+        EventKind.ForgotLeiosCertBlocks | EventKind.ReadmittedForgottenBlock |
+        EventKind.LeiosBlockForged | EventKind.LeiosBlockAnnounced | EventKind.LeiosBlockCertified |
         EventKind.LeiosCertifiedAndAnnounced | EventKind.Slf4j | EventKind.LeiosAdaptiveEb |
         EventKind.LeiosVoteArrivedTooLate | EventKind.LeiosAggregationFailed |
         EventKind.GetSnapshotFor | EventKind.ForgePrepared | EventKind.ForgePreparedPartial |

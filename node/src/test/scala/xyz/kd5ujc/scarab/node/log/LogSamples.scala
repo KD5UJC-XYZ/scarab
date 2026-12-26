@@ -617,8 +617,8 @@ object LogSamples:
     ForgeEvent.Discarded(BigInt(4210), DiscardReason.Refused, None),
     ForgeEvent.Discarded(BigInt(4211), DiscardReason.NotLed, None),
     ForgeEvent.Discarded(BigInt(4212), DiscardReason.Certificate, Some(hash)),
-    ForgeEvent.StartSlotSkipped(BigInt(4213)),
-    ForgeEvent.ClockBehindStart(
+    ForgeEvent.StartSlotSkipped(
+      BigInt(4213),
       java.time.Instant.parse("2026-10-01T05:00:30.300Z"),
       java.time.Instant.parse("2026-10-01T05:00:20.300Z")
     )
@@ -1057,7 +1057,11 @@ object LogSamples:
       LeiosKernelEvent.AdaptiveEb(
         xyz.kd5ujc.scarab.node.LeiosAdaptiveEndorsements.Sample(point, true, false, 0.8)
       ),
-      LeiosKernelEvent.WindowOpenAtStart(point),
+      LeiosKernelEvent.WindowOpenAtStart(
+        point,
+        BigInt("1790000030300000000000"),
+        BigInt("1790000020300000000000")
+      ),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NoLeiosLedgerView),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotOnCommittee),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotAccepted),

@@ -28,7 +28,8 @@ import xyz.kd5ujc.scarab.ledger.{
   KesFileFailureCause,
   OCertError,
   OCertRules,
-  StorageError
+  StorageError,
+  VrfCert
 }
 import xyz.kd5ujc.scarab.node.{Fatal, StartFloor}
 import xyz.kd5ujc.scarab.network.Fibers
@@ -142,16 +143,16 @@ object Forecastable:
     )
 
 /** A slot the forger may sign a block for: one that passed the forecast check (`at`) and began
-  * after the forger started ([[StartFloor]], an approved Deviation, #1970), so that a process
-  * started again within a slot never signs a second block for it. Made only by [[Signable.of]], and
-  * the header signed takes its slot from it: no block is signed without one.
+  * after the node started ([[StartFloor]], an approved Deviation, #1970), so that a process started
+  * again within a slot never signs a second block for it. Made only by [[Signable.of]], and the
+  * header signed takes its slot from it: no block is signed without one.
   */
 final class Signable private (val at: Forecastable):
   def slot: BigInt = at.slot
 
 object Signable:
   /** `at`, if its onset as `geometry` places it came after `started`; none for a slot that had
-    * begun when the forger started.
+    * begun when the node started.
     */
   def of(started: StartFloor, geometry: EpochGeometry, at: Forecastable): Option[Signable] =
     Option.when(started.precedes(geometry.slotStart(at.slot)))(new Signable(at))
@@ -745,7 +746,7 @@ object HotKeys:
   /** The credentials in force: `generation` moves on at every reload that switches them or disables
     * forging, and `vrf` is their VRF verification key, none while forging is disabled.
     *
-    * They sign no slot before `from`, nor any slot that had begun when the forger started
+    * They sign no slot before `from`, nor any slot that had begun when the node started
     * ([[Signable]]).
     */
   final case class Installed(generation: Long, vrf: Option[Bytes], from: From):
@@ -766,7 +767,7 @@ object HotKeys:
   enum From:
     /** Credentials present at the start: no bound of their own. Nothing remembers what a node
       * signed before it was started again, so every credential, these and a reload's, signs only a
-      * slot that began after the forger started ([[Signable]], an approved Deviation, #1970): the
+      * slot that began after the node started ([[Signable]], an approved Deviation, #1970): the
       * reference's forging thread forges in the slot it starts in, an alternative to a block of the
       * slot at the tip on the same predecessor (`Forger`'s `blockContext`).
       */
@@ -793,15 +794,38 @@ object HotKeys:
       vrf: Bytes,
       voting: Vector[VotingKey]
   ):
-    /** The header `header` makes for the slot of `signable`, a slot that began after the node
-      * started, and the KES key's signature of it: the only signature the lent key makes (a key
-      * erased meanwhile refuses to sign).
+    /** The header body of `header` in the slot of `signable`, a slot that began after the node
+      * started, issued under these credentials, and the KES key's signature of it: the only
+      * signature the lent key makes (a key erased meanwhile refuses to sign). The slot comes from
+      * the permit alone.
       */
-    def signed(signable: Signable)(
-        header: BigInt => Bytes
+    def signed(
+        signable: Signable,
+        header: HeaderInputs
     ): Either[Sum6KesSigning.Failure, (Bytes, Bytes)] =
-      val body = header(signable.slot)
+      val body = header.body.headerBody(
+        header.blockNo,
+        signable.slot,
+        header.prevHash,
+        coldVkey,
+        vrf,
+        header.cert,
+        opCert,
+        header.protocolVersion
+      )
       kes.key.sign(body).map(body -> _)
+
+  /** What a block's header body holds besides its slot, which a [[Signable]] gives, and the keys
+    * and certificate of the [[Signer]] that signs it: the block's body, its number, the hash of its
+    * predecessor, the VRF certificate of the slot and the protocol version.
+    */
+  final case class HeaderInputs(
+      body: BlockBuilder.Assembly,
+      blockNo: BigInt,
+      prevHash: Option[Bytes],
+      cert: VrfCert,
+      protocolVersion: (BigInt, BigInt)
+  )
 
   object Signer:
     private[forge] def of(c: PoolCredentials): Signer =

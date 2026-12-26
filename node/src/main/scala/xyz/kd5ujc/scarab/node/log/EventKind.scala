@@ -415,11 +415,6 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case StartSlotSkipped extends EventKind(Area.Forge, Severity.Notice)
 
-  /** The clock fiber's first reading is in a slot before the node's start: the clock was ahead at
-    * the start and was put back since (#1970).
-    */
-  case ClockBehindStart extends EventKind(Area.Forge, Severity.Warning)
-
   // the chain database
   case FormatMigrated extends EventKind(Area.Storage, Severity.Notice)
   case ImmutableOpened extends EventKind(Area.Storage, Severity.Info)
