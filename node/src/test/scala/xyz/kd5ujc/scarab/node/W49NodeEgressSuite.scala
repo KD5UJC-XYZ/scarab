@@ -19,7 +19,9 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     do assertEquals(W49NodeEgress.config(build.egress, rate(build, json), 7L), None)
   }
 
-  test("the node's writer factory preserves the W49 poll interval and a configured budget") {
+  test(
+    "the node's writer factory preserves the poll interval of W49 and 12.0, and a configured budget"
+  ) {
     import cats.effect.IO
     import cats.mtl.Handle
     import com.comcast.ip4s.*
@@ -30,7 +32,12 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .listening(SocketAddress[IpAddress](ip"127.0.0.1", port"3002"))
       .fold(e => fail(e.toString), identity)
     val interval = 100.millis
-    val regular = W49NodeEgress.writers[IO](ReferenceBuild.Egress.Ordinary, interval, None)
+    // the writer a release's node gives a connection, as its configuration asks for an interval
+    def release(build: ReferenceBuild, seconds: Double) =
+      val stated = NodeConfig
+        .parse(build)(s"""{"EgressPollInterval":$seconds}""")
+        .fold(e => fail(e.message), _.settings.leios)
+      W49NodeEgress.writers[IO](build.egress, stated.egressPollInterval, None)
     val free = W49NodeEgress
       .writers[IO](ReferenceBuild.Egress.W49, interval, None)
       .getOrElse(fail("missing unbudgeted writer"))
@@ -62,9 +69,16 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             connection =>
               for
                 unbudgeted <- NegotiatedEgress.prepare(free(connection))
+                polling <- NegotiatedEgress.prepare(
+                  release(ReferenceBuild.Release12_0, 0.1)
+                    .getOrElse(fail("12.0's writer does not poll"))(connection)
+                )
                 scheduled <- NegotiatedEgress.prepare(funded(connection))
               yield
-                assert(regular.isEmpty)
+                assertEquals(polling.scheduling, Mux.Unscheduled[IO](interval))
+                assert(release(ReferenceBuild.Release12_0, 0).isEmpty)
+                assert(release(ReferenceBuild.Release11_1, 0.1).isEmpty)
+                assert(release(ReferenceBuild.Release11_2, 0.1).isEmpty)
                 assertEquals(unbudgeted.scheduling, Mux.Unscheduled[IO](interval))
                 assertEquals(mode, DiffusionMode.InitiatorOnly)
                 assert(resolver.isEmpty)
@@ -149,11 +163,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         "configuration",
         io.circe.parser.parse(json).fold(e => fail(e.message), identity)
       )
-      duration <- LeiosSettings.pollInterval(
-        fields,
-        ReferenceBuild.Leios,
-        ReferenceBuild.Egress.W49
-      )
+      duration <- LeiosSettings.pollInterval(fields, ReferenceBuild.Leios)
     yield duration
     List(
       "{}" -> Duration.Zero,
@@ -164,7 +174,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(poll(text), Right(expected))
     }
     assert(poll(s"""{"$key":false}""").isLeft)
-    // 12.0's writer is the ordinary one too, but its reader reads the key ([[Node12SettingsSuite]])
+    // 12.0 reads the key as W49 does ([[Node12SettingsSuite]])
     for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
       assertEquals(
         NodeConfig.parse(build)(s"""{"$key":false}""").map(_.ignoredKeys),

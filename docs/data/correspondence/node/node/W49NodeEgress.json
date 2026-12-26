@@ -243,11 +243,11 @@
   },
   "def node.W49NodeEgress.writers": {
    "class": "Mirror",
-   "digest": "00431635ea0fdd72",
+   "digest": "b597340b19ca19a3",
    "evidence": [
     "W49NodeEgressSuite"
    ],
-   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered.",
+   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered. An ordinary release's writer is the mux's own, one SDU a write; the 12.0 build's is the batch writer where its configuration states a poll interval, which its muxer waits out once its queue is empty.",
    "structure": "same",
    "upstream": [
     {
@@ -259,6 +259,16 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "newMux"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      178,
+      229
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "muxer"
     }
    ]
   },

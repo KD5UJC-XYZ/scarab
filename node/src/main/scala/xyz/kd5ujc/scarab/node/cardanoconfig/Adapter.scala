@@ -45,9 +45,9 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
   * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
   * is enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config
-  * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits and the
-  * settings of the `TxSubmission` logic, the last unused here; it leaves `PerasEnabled` at the
-  * node's default.
+  * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits,
+  * `EgressPollInterval` and the settings of the `TxSubmission` logic, the last unused here; it
+  * leaves `PerasEnabled` at the node's default.
   */
 object Adapter:
 
@@ -161,14 +161,28 @@ object Adapter:
     )
 
   /** `pncPreparedForging` and `pncLeiosAnnouncementAgeLimits` (cardano-node d9ee5c7a
-    * `CardanoConfigAdapter.hs:121-124`), each default where the format has no such setting.
+    * `CardanoConfigAdapter.hs:121-124`), each default where the format has no such setting, and
+    * `pncEgressPollInterval` (`:164`), which the earlier adapters leave.
     */
-  private def leiosSettings(consensus: Consensus[Id], added: Option[Added[Id]]): LeiosSettings =
+  private def leiosSettings(
+      consensus: Consensus[Id],
+      added: Option[Added[Id]],
+      network: Network[Id],
+      build: ReferenceBuild
+  ): Either[AdapterError, LeiosSettings] =
     val defaults = LeiosSettings()
-    defaults.copy(
-      preparedForging = PreparationLeadSlots.of(consensus.preparedForging),
-      announcementAges =
-        added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
+    val poll = build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        Right(defaults.egressPollInterval)
+      case ReferenceBuild.Release12_0 =>
+        diffTime(network.egressPollInterval).map(LeiosSettings.boundedPoll)
+    poll.map(interval =>
+      defaults.copy(
+        preparedForging = PreparationLeadSlots.of(consensus.preparedForging),
+        egressPollInterval = interval,
+        announcementAges =
+          added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
+      )
     )
 
   /** `pncProtocolIdleTimeout` and the submission logic of `txSubmissionLogicParameters`
@@ -215,6 +229,7 @@ object Adapter:
       hard <- diffTime(mempool.timeoutHard)
       capacityTimeout <- diffTime(mempool.timeoutCapacity)
       node12 <- node12Settings(network, build)
+      leios <- leiosSettings(consensus, added, network, build)
     yield
       val eras = List(
         Era.Shelley -> testing.shelley,
@@ -291,7 +306,7 @@ object Adapter:
           ledgerDb = ledgerDb(storage.ledgerDb, build),
           startAsNonProducingNode = Some(protocol.startAsNonProducingNode),
           mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
-          leios = leiosSettings(consensus, added),
+          leios = leios,
           rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled,
           node12 = node12
         )

@@ -52,12 +52,12 @@
   },
   "def node.cardanoconfig.Adapter.nodeConfig": {
    "class": "Mirror",
-   "digest": "fa91994944c784d5",
+   "digest": "ffb826b277fe6de6",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"
    ],
-   "note": "each setting the node's flat reader reads, as the adapter maps it; a split database is refused (gap). Of format 5 also prepared forging, the announcement age limits and the Dijkstra genesis; the idle timeout too, and the submission logic with its window, which is checked at start and not used; Peras is not used (#1979).",
+   "note": "each setting the node's flat reader reads, as the adapter maps it; a split database is refused (gap). Of format 5 also prepared forging, the announcement age limits and the Dijkstra genesis; the idle timeout and the egress poll interval too, and the submission logic with its window, which is checked at start and not used; Peras is not used (#1979).",
    "structure": "differs",
    "upstream": [
     {
@@ -133,7 +133,7 @@
   },
   "object node.cardanoconfig.Adapter": {
    "class": "Mirror",
-   "digest": "6eaf73ea57935950",
+   "digest": "4047cadce20a6e40",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"

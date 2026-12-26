@@ -423,7 +423,7 @@ object NodeConfig:
 
   /** The keys only the `12.0` build's parser reads. */
   private[node] val ReadBy12: Set[String] =
-    LeiosSettings.Unused12.toSet[String] - "EgressPollInterval" + "ProtocolIdleTimeout"
+    LeiosSettings.Unused12.toSet[String] + "ProtocolIdleTimeout"
 
   /** The keys of the gRPC listener that cardano-node 11.1.3 does not read ([[RpcSettings.parse]]).
     */

@@ -262,33 +262,42 @@ class ConfigDialectSuite extends FunSuite:
       assert(leios(limits(60, 60)).isLeft)
   }
 
-  genesisDir.test("12.0 takes ProtocolIdleTimeout and the submission window from the envelope") {
-    dir =>
-      val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
-      def network(settings: Json) =
-        NodeSetup
-          .readConfig(ReferenceBuild.Release12_0)(
-            configured(
-              dir,
-              document
-                .deepMerge(Json.obj("Configuration" -> Json.obj("Network" -> settings)))
-                .noSpaces
-            )
+  genesisDir.test("12.0 takes its network settings from the envelope") { dir =>
+    val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
+    def network(settings: Json) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(
+          configured(
+            dir,
+            document
+              .deepMerge(Json.obj("Configuration" -> Json.obj("Network" -> settings)))
+              .noSpaces
           )
-          .fold(e => fail(e.message), _.settings)
-      def logic(window: Int) =
-        Json.obj("V2" -> Json.obj("MaxUnacknowledgedTxIds" -> Json.fromInt(window)))
-      val stated = network(
-        Json.obj("ProtocolIdleTimeout" -> Json.fromInt(17), "TxSubmissionLogic" -> logic(1490))
+        )
+        .fold(e => fail(e.message), _.settings)
+    def logic(window: Int) =
+      Json.obj("V2" -> Json.obj("MaxUnacknowledgedTxIds" -> Json.fromInt(window)))
+    val stated = network(
+      Json.obj(
+        "ProtocolIdleTimeout" -> Json.fromInt(17),
+        "EgressPollInterval" -> Json.fromBigDecimal(0.1),
+        "TxSubmissionLogic" -> logic(1490)
       )
-      assertEquals(stated.protocolIdleTimeout, 17.seconds)
-      assertEquals(
-        stated.node12.txSubmission.checked,
-        Left(TxConfigurationError.NumUnacknowledgedTxIdsTooLarge(1490))
-      )
-      val absent = network(Json.obj())
-      assertEquals(absent.protocolIdleTimeout, 5.seconds)
-      assertEquals(absent.node12.txSubmission, TxSubmissionLogic.V1)
+    )
+    assertEquals(stated.leios.egressPollInterval, 100.millis)
+    assertEquals(
+      network(Json.obj("EgressPollInterval" -> Json.fromInt(3))).leios.egressPollInterval,
+      200.millis
+    )
+    assertEquals(stated.protocolIdleTimeout, 17.seconds)
+    assertEquals(
+      stated.node12.txSubmission.checked,
+      Left(TxConfigurationError.NumUnacknowledgedTxIdsTooLarge(1490))
+    )
+    val absent = network(Json.obj())
+    assertEquals(absent.protocolIdleTimeout, 5.seconds)
+    assertEquals(absent.leios.egressPollInterval, Duration.Zero)
+    assertEquals(absent.node12.txSubmission, TxSubmissionLogic.V1)
   }
 
   genesisDir.test(
