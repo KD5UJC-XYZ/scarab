@@ -253,12 +253,14 @@ object HaskellImport:
         _ <- F.unlessA(magic == config.identity.magic)(
           fail[Unit](HaskellImportError.MagicMismatch(magic, config.identity.magic))
         )
+        // a target written under another build is refused before anything is written (#1969)
         admission <- ChainStorage.preflight[F](
           config.db,
           Some(config.identity),
           confirmLegacy = false,
           byronEpochSlots = config.byronEpochSlots,
-          chunkSlots = config.chunkSlots.value
+          chunkSlots = config.chunkSlots.value,
+          referenceBuild = Some(config.build)
         )
         _ <- NetworkIdentityFile.admit[F](config.db, config.identity, admission)
       yield began

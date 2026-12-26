@@ -87,6 +87,42 @@ it; each original transaction is still limited to 65,536 bytes. The
 [network-limit matrix](../design/network-limits.md) gives every protocol state, the reference pin, queue
 budgets and the remaining explicit local limits.
 
+## The node stops at start: the database was written under another reference build
+
+The node exits with status 1 and logs an `error` with `kind` `ReferenceBuildChanged` and a message that begins
+`the database holds ledger snapshots of another reference build`. A ledger snapshot in the database passes its
+checksum and holds the layout of another `--reference-build` than the one the node was started with
+([flags](flags.md)), or of a build this build does not know; a file of a version before V10 holds `11.1`. The
+usual cause is a restart without the flag: the default is `11.1`, so an `11.2` or Leios node started without
+`--reference-build` stops here. The message names every such file and the build it was written under, and the
+configured build.
+
+Nothing was changed: the check runs before any store is opened, and no start deletes a snapshot of another
+build, whichever snapshot it would restore from. The ways on:
+
+- **Keep the database:** start again with the build the message names (`--reference-build 11.2`, for example).
+- **Snapshots of more than one build, or a file known to be bad:** a start under any one build is refused while a
+  snapshot of another is there, so move the snapshot files not wanted out of `<db>/snapshots`, with their
+  checkpoints (`<db>/utxo/checkpoints/<the file's name without .bin>`), and start again. The message names each
+  file, so what to move is known. A start trims the checkpoints no snapshot lists. A temporary file
+  (`<name>.tmp`) shares its checkpoint with the published snapshot of the same anchor: when that snapshot is
+  kept, move the temporary file alone.
+- **Change the build on purpose:** sync the chain again under the new build. Stop the node, remove
+  `<db>/snapshots` and `<db>/utxo`, and start it with the new `--reference-build`: it replays the immutable
+  chunks under the new build's rules. Or sync a new database.
+
+A temporary file the writer left (`<name>.tmp`) is judged as the snapshot it was to become, so a complete one of
+another build refuses the start too; a half-written one fails its checksum and the start deletes it, as before.
+Only regular files are judged: a link, a directory or any other entry of such a name is left to the start as
+before.
+A snapshot whose checksum fails, or a V10 file whose header does not frame its build name, is not judged by its
+build. A file of an unknown or retired format version stops the start at the format check, as before. One that
+passes it but does not decode reaches the restore's fallback, which deletes it and tries the next older one.
+Under `11.1` a file of a version before V10 goes to the migration first, as before: it is deleted when its framing or sidecar does not decode, kept unconverted for the restore to skip when
+its sidecar or format is of another version, and any other failure stops the start. The reference has no such
+flag, and deletes a snapshot it cannot decode, then replays from genesis; Scarab refuses the start instead, an
+approved Deviation ([decisions register](../decisions/genesis-storage-and-keys.md), #1969).
+
 ## The JVM does not take an option
 
 On the release image and the Nix apps the node's JVM starts through a launcher, which reads its settings from

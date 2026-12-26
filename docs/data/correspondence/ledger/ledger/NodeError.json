@@ -110,6 +110,14 @@
   },
   {
    "definitions": [
+    "class ledger.RecordedSnapshot",
+    "def ledger.RecordedBuild#describe",
+    "enum ledger.RecordedBuild"
+   ],
+   "reason": "the reference build a ledger snapshot's state was written under, as its file says, which the start-up refusal of a database of another build names: the reference has no flag that selects a layout and records no node version with a snapshot (Storage/LedgerDB/Snapshots.hs 223-236, ouroboros-consensus 82ecba32), so it has no counterpart; refusing the start instead of deleting the snapshot is an approved Deviation, https://github.com/KD5UJC-XYZ/scarab/issues/1969"
+  },
+  {
+   "definitions": [
     "def ledger.LedgerStateSource#describe",
     "def ledger.UnreachableStateProblem#message",
     "enum ledger.LedgerStateSource",
