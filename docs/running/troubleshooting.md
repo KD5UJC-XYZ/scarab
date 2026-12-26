@@ -90,29 +90,31 @@ budgets and the remaining explicit local limits.
 ## The node stops at start: the database was written under another reference build
 
 The node exits with status 1 and logs an `error` with `kind` `ReferenceBuildChanged` and a message that begins
-`the database's newest intact ledger snapshot`. The snapshot a start would restore from, the newest one whose
-checksum holds, holds the layout of another `--reference-build` than the one the node was started with
-([flags](flags.md)), or of a build this build does not know. The usual cause is a restart without the flag: the
-default is `11.1`, so an `11.2` or Leios node started without `--reference-build` stops here. The message names
-the snapshot, the build it was written under and the configured one. When older snapshots of other builds are
-beside it, the message lists their builds too: they do not decide, because a start restores from the newest
-intact snapshot.
+`the database holds ledger snapshots of another reference build`. A ledger snapshot in the database passes its
+checksum and holds the layout of another `--reference-build` than the one the node was started with
+([flags](flags.md)), or of a build this build does not know; a file of a version before V10 holds `11.1`. The
+usual cause is a restart without the flag: the default is `11.1`, so an `11.2` or Leios node started without
+`--reference-build` stops here. The message names every such file and the build it was written under, and the
+configured build.
 
-Nothing was changed: the check runs before any store is opened, and no snapshot, checkpoint or UTxO file is
-deleted. There are two ways on:
+Nothing was changed: the check runs before any store is opened, and no start deletes a snapshot of another
+build, whichever snapshot it would restore from. The ways on:
 
 - **Keep the database:** start again with the build the message names (`--reference-build 11.2`, for example).
-  Older snapshots of other builds stay where they are; the node does not restore from them, and they are pruned
-  as it writes newer snapshots, like any snapshot beyond the newest ones it keeps.
+- **Snapshots of more than one build, or a file known to be bad:** a start under any one build is refused while a
+  snapshot of another is there, so move the snapshot files not wanted out of `<db>/snapshots`, with their
+  checkpoints (`<db>/utxo/checkpoints/<the file's name without .bin>`), and start again. The message names each
+  file, so what to move is known. A start trims the checkpoints no snapshot lists.
 - **Change the build on purpose:** sync the chain again under the new build. Stop the node, remove
   `<db>/snapshots` and `<db>/utxo`, and start it with the new `--reference-build`: it replays the immutable
   chunks under the new build's rules. Or sync a new database.
 
-A snapshot the restore or the migration would pass over as corrupt is not judged by its build: one whose checksum
-fails, whose build name is not framed, or whose earlier format version does not convert. The restore deletes it
-and tries the next older one, as before, and the check goes on to that one too. The reference has no such flag, and deletes a snapshot it cannot decode, then
-replays from genesis; Scarab refuses the start instead, an approved Deviation
-([decisions register](../decisions/genesis-storage-and-keys.md), #1969).
+A snapshot whose checksum fails, or whose header names no build, is not judged: the restore deletes it and tries
+the next older one, as before. Under `11.1` a file of a version before V10 goes to the migration first, as
+before: it is deleted when its framing or sidecar does not decode, kept unconverted for the restore to skip when
+its sidecar or format is of another version, and any other failure stops the start. The reference has no such
+flag, and deletes a snapshot it cannot decode, then replays from genesis; Scarab refuses the start instead, an
+approved Deviation ([decisions register](../decisions/genesis-storage-and-keys.md), #1969).
 
 ## The JVM does not take an option
 
