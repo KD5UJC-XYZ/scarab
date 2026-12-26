@@ -1,0 +1,1181 @@
+set	id	expect	verdict	mem	steps	ledger_path	scarab
+reg-core (pk -> D)	pk-92c05e86a017c8c8	-	bytes	9639877	4993843944	-	agree
+reg-core (pk -> D)	pk-a7d24e47e7a30d6e	-	bytes	9659377	4999818872	-	agree
+reg-core (pk -> D)	pk-3693f505670e1f9d	-	bytes	9649035	4996832070	-	agree
+reg-core (pk -> D)	pk-b0febe69dcd35596	-	bytes	9677686	5005314533	-	agree
+reg-core (pk -> D)	pk-8786785b02006c27	-	bytes	9630125	4990951462	-	agree
+reg-core (pk -> D)	pk-21729b251b298711	-	bytes	9717286	5017422582	-	agree
+reg-core (pk -> D)	pk-666b2e525e14ac88	-	bytes	9659372	4999698286	-	agree
+reg-core (pk -> D)	pk-bebca14c6e917ab0	-	bytes	9639876	4993855413	-	agree
+reg-core (pk -> D)	pk-11b24ed7df032abb	-	bytes	9668530	5002554980	-	agree
+reg-core (pk -> D)	pk-4aa4ece2a2217d2e	-	bytes	9639874	4993807431	-	agree
+reg-core (pk -> D)	pk-369be2935df1e110	-	bytes	9669132	5002880929	-	agree
+reg-core (pk -> D)	pk-1435494384257a48	-	bytes	9639880	4994156308	-	agree
+reg-core (pk -> D)	pk-88931e8c768c33b6	-	bytes	9649626	4996878943	-	agree
+reg-core (pk -> D)	pk-8b67bb5c2331049d	-	bytes	9639284	4993617719	-	agree
+reg-core (pk -> D)	pk-0f54fb237b6e3889	-	bytes	9630130	4991191885	-	agree
+reg-core (pk -> D)	pk-1ca8756eb2683167	-	bytes	9649035	4996641337	-	agree
+reg-core (pk -> D)	pk-91b233d262c42e8e	-	bytes	9677695	5005688569	-	agree
+reg-core (pk -> D)	pk-5fcc0f45e1dad88d	-	bytes	9668525	5002480612	-	agree
+reg-core (pk -> D)	pk-453b56418520beeb	-	bytes	9669123	5002423120	-	agree
+reg-core (pk -> D)	pk-263be1b271e2bea8	-	bytes	9678278	5005313868	-	agree
+reg-core (pk -> D)	pk-f5138ee0c0ae6277	-	bytes	9659372	4999816667	-	agree
+reg-core (pk -> D)	pk-81677b3d23f8bb0d	-	bytes	9659377	4999664430	-	agree
+reg-core (pk -> D)	pk-8aace3cdcd0de191	-	bytes	9649627	4997058041	-	agree
+reg-core (pk -> D)	pk-a050ef98d26f26be	-	bytes	9697193	5011280481	-	agree
+reg-core (pk -> D)	pk-4d2e183a8ebc10f8	-	bytes	9649625	4996878729	-	agree
+reg-core (pk -> D)	pk-0ab5c7994f8cb09c	-	bytes	9620378	4988263380	-	agree
+reg-core (pk -> D)	pk-3cf385b3687975e0	-	bytes	9630132	4991348233	-	agree
+reg-core (pk -> D)	pk-fba368fd6496b0ad	-	bytes	9678282	5005565931	-	agree
+reg-core (pk -> D)	pk-7ce65629d33f5690	-	bytes	9688029	5008326208	-	agree
+reg-core (pk -> D)	pk-0a6454f6e7d960e4	-	bytes	9630123	4990783676	-	agree
+reg-core (pk -> D)	pk-f8d756427dee8057	-	bytes	9630127	4991035513	-	agree
+reg-core (pk -> D)	pk-76885025b2227195	-	bytes	9687440	5008268032	-	agree
+reg-core (pk -> D)	pk-312f5a457530661b	-	bytes	9649625	4996747402	-	agree
+reg-core (pk -> D)	pk-89fbdea758a8b5e5	-	bytes	9688037	5008472072	-	agree
+reg-core (pk -> D)	pk-02b0d9d6c1958056	-	bytes	9630129	4991048864	-	agree
+reg-core (pk -> D)	pk-d998884380d15c7e	-	bytes	9620373	4987927591	-	agree
+reg-core (pk -> D)	pk-cef89ca458c4ce33	-	bytes	9649625	4996831045	-	agree
+reg-core (pk -> D)	pk-eeb9b9e72607b5c2	-	bytes	9658783	4999842249	-	agree
+reg-core (pk -> D)	pk-daeaa72c46507ea7	-	bytes	9620372	4987843625	-	agree
+reg-core (pk -> D)	pk-c486765a387d6a88	-	bytes	9639876	4993843781	-	agree
+reg-core (pk -> D)	pk-47e3f613ba262070	-	bytes	9678881	5005759722	-	agree
+reg-core (pk -> D)	pk-426225d02ec4447e	-	bytes	9695999	5011145827	-	agree
+reg-core (pk -> D)	pk-9fab8f6d6981ff46	-	bytes	9630121	4990651887	-	agree
+reg-core (pk -> D)	pk-9ff0621a72ef15d3	-	bytes	9657596	4999281365	-	agree
+reg-core (pk -> D)	pk-f1444f96bb9c6476	-	bytes	9630125	4990892283	-	agree
+reg-core (pk -> D)	pk-6898e638ce710cb0	-	bytes	9649033	4996723466	-	agree
+reg-core (pk -> D)	pk-c354921406ba7fab	-	bytes	9639881	4993977427	-	agree
+reg-core (pk -> D)	pk-e5c7d0244c8c84c2	-	bytes	9669128	5002771945	-	agree
+reg-core (pk -> D)	pk-ef051a5e45e8f1ef	-	bytes	9639876	4993975232	-	agree
+reg-core (pk -> D)	pk-7648a6100b9f5988	-	bytes	9630124	4990915188	-	agree
+reg-core (pk -> D)	pk-fb8361c260b8a08c	-	bytes	9610628	4985169006	-	agree
+reg-core (pk -> D)	pk-07d6d52c5a65f792	-	bytes	9639283	4993629005	-	agree
+reg-core (pk -> D)	pk-cf9c827d648519b0	-	bytes	9639879	4993940996	-	agree
+reg-core (pk -> D)	pk-6a59003933b8baf1	-	bytes	9659378	4999795976	-	agree
+reg-core (pk -> D)	pk-2850f4902196c415	-	bytes	9630130	4991144390	-	agree
+reg-core (pk -> D)	pk-c02c4824d345702e	-	bytes	9620379	4988251947	-	agree
+reg-core (pk -> D)	pk-547dcb00f4ebbac0	-	bytes	9688030	5008326379	-	agree
+reg-core (pk -> D)	pk-61f460a3cd683291	-	bytes	9610625	4985012586	-	agree
+reg-core (pk -> D)	pk-625f5942eb070b05	-	bytes	9639874	4993795749	-	agree
+reg-core (pk -> D)	pk-fb3de4695938d442	-	bytes	9620372	4987855183	-	agree
+reg-core (pk -> D)	pk-934af3e94e038745	-	bytes	9639876	4993760038	-	agree
+reg-core (pk -> D)	pk-62e420bf0bfeb59f	-	bytes	9630127	4990976323	-	agree
+reg-core (pk -> D)	pk-da86b2ff87675ae5	-	bytes	9639875	4993664562	-	agree
+reg-core (pk -> D)	pk-a0c000f18338a67f	-	bytes	9658785	4999688144	-	agree
+reg-core (pk -> D)	pk-ef9ea3bb0d8ed9f7	-	bytes	9677683	5005110480	-	agree
+reg-core (pk -> D)	pk-057db3c2e8216e99	-	bytes	9678283	5005459359	-	agree
+reg-core (pk -> D)	pk-1e13de7ea523d6f4	-	bytes	9630125	4990903759	-	agree
+reg-core (pk -> D)	pk-5f06cc86385272a5	-	bytes	9649031	4996866073	-	agree
+reg-core (pk -> D)	pk-94da5f04d6950b32	-	bytes	9649034	4996820276	-	agree
+reg-core (pk -> D)	pk-4428b6eec0c58163	-	bytes	9630127	4991035548	-	agree
+reg-core (pk -> D)	pk-c6c6f90f0956c9b2	-	bytes	9610626	4985048841	-	agree
+reg-core (pk -> D)	pk-c0735a38e5c37c63	-	bytes	9630130	4991335013	-	agree
+reg-core (pk -> D)	pk-b38757ff5b5ec8bd	-	bytes	9630122	4990831109	-	agree
+reg-core (pk -> D)	pk-64225ce7e220da02	-	bytes	9658782	4999651556	-	agree
+reg-core (pk -> D)	pk-f840793252c3bf34	-	bytes	9658785	4999449746	-	agree
+reg-core (pk -> D)	pk-27b1ff98afdf6d71	-	bytes	9639281	4993830965	-	agree
+reg-core (pk -> D)	pk-ded937f551c19195	-	bytes	9697192	5011375595	-	agree
+reg-core (pk -> D)	pk-ebae5acacf6de36a	-	bytes	9630132	4991014582	-	agree
+reg-core (pk -> D)	pk-dadbb41552208fde	-	bytes	9667932	5002277297	-	agree
+reg-core (pk -> D)	pk-1f9db4ae29ad605a	-	bytes	9667936	5002446934	-	agree
+reg-core (pk -> D)	pk-69e680bfd62987ee	-	bytes	9659378	4999832108	-	agree
+reg-core (pk -> D)	pk-cff7aea34e9ed0b9	-	bytes	9639871	4993710177	-	agree
+reg-core (pk -> D)	pk-d0eeffda6adecbdc	-	bytes	9630124	4990867502	-	agree
+reg-core (pk -> D)	pk-c1b4689ed08cc6bd	-	bytes	9658786	4999962753	-	agree
+reg-core (pk -> D)	pk-d9c363dd71a18c96	-	bytes	9620374	4987975346	-	agree
+reg-core (pk -> D)	pk-88d8f0cfabd61e43	-	bytes	9610620	4984688346	-	agree
+reg-core (pk -> D)	pk-8338c522860bf319	-	bytes	9667941	5002603669	-	agree
+reg-core (pk -> D)	pk-1b52b9d79ad4865e	-	bytes	9639874	4993712013	-	agree
+reg-core (pk -> D)	pk-292bb63e6c4c751c	-	bytes	9688035	5008387739	-	agree
+reg-core (pk -> D)	pk-fd89e749eb22baa8	-	bytes	9639880	4994036497	-	agree
+reg-core (pk -> D)	pk-c6a3ff89f900a440	-	bytes	9630125	4990724742	-	agree
+reg-core (pk -> D)	pk-a879190de75bd26e	-	bytes	9639872	4993794094	-	agree
+reg-core (pk -> D)	pk-64b25ff12df1568a	-	bytes	9639874	4993771287	-	agree
+reg-core (pk -> D)	pk-d52261a09df92fca	-	bytes	9648438	4996639749	-	agree
+reg-core (pk -> D)	pk-61850ca83eaacd38	-	bytes	9639872	4993639597	-	agree
+reg-core (pk -> D)	pk-2b7db052b2e3f82f	-	bytes	9639877	4993916178	-	agree
+reg-core (pk -> D)	pk-c03cdfba22afafbc	-	bytes	9630125	4990867734	-	agree
+reg-core (pk -> D)	pk-e71e28db2c371c7a	-	bytes	9649034	4996963403	-	agree
+reg-core (pk -> D)	pk-9cce3b20818df5b1	-	bytes	9649630	4996833303	-	agree
+reg-core (pk -> D)	pk-448d481c68fb30a3	-	bytes	9659378	4999807470	-	agree
+reg-core (pk -> D)	pk-1cfb91ce80e7f1d1	-	bytes	9620375	4988000030	-	agree
+reg-core (pk -> D)	pk-08fd4ce241e66440	-	bytes	9630129	4991060406	-	agree
+reg-core (pk -> D)	pk-e752c64e388d3f3d	-	bytes	9639880	4994120192	-	agree
+reg-core (pk -> D)	pk-2795bda385f62f5d	-	bytes	9658184	4999446132	-	agree
+reg-core (pk -> D)	pk-e0fb1790366516ab	-	bytes	9639881	4994013542	-	agree
+reg-core (pk -> D)	pk-f09641aae6202d99	-	bytes	9668530	5002387380	-	agree
+reg-core (pk -> D)	pk-a46dbaa8232035e6	-	bytes	9620380	4988145249	-	agree
+reg-core (pk -> D)	pk-04e260faa99c223d	-	bytes	9668537	5002426073	-	agree
+reg-core (pk -> D)	pk-dc0118ed7630d013	-	bytes	9658783	4999640110	-	agree
+reg-core (pk -> D)	pk-0d1531aa4bccc60c	-	bytes	9668537	5002831934	-	agree
+reg-core (pk -> D)	pk-f3de0c7cf8fb49d3	-	bytes	9658779	4999554321	-	agree
+reg-core (pk -> D)	pk-e909a0dc856e2a98	-	bytes	9649032	4996818631	-	agree
+reg-core (pk -> D)	pk-9ee2222a9e28c384	-	bytes	9639883	4994061527	-	agree
+reg-core (pk -> D)	pk-7dc4d1d603666f9d	-	bytes	9610627	4985037441	-	agree
+reg-core (pk -> D)	pk-cd206592c405d2fb	-	bytes	9678287	5005615687	-	agree
+reg-core (pk -> D)	pk-1dcf03592ea66105	-	bytes	9620378	4988061183	-	agree
+reg-core (pk -> D)	pk-ae7e36b15a390e0a	-	bytes	9639879	4993941013	-	agree
+reg-core (pk -> D)	pk-72c09f948a82d6f9	-	bytes	9659375	4999603498	-	agree
+reg-core (pk -> D)	pk-6fb05c7fee63c38e	-	bytes	9668533	5002603207	-	agree
+reg-core (pk -> D)	pk-e6afecb19c27c362	-	bytes	9639874	4993748170	-	agree
+reg-core (pk -> D)	pk-5c5f921f1f4a0644	-	bytes	9658785	4999783352	-	agree
+reg-core (pk -> D)	pk-85fe6c496d7312d4	-	bytes	9659379	4999700674	-	agree
+reg-core (pk -> D)	pk-af91093d37526763	-	bytes	9678877	5005531105	-	agree
+reg-core (pk -> D)	pk-6c4cd04be859cc9a	-	bytes	9639287	4993917104	-	agree
+reg-core (pk -> D)	pk-87a9f349de0aaf65	-	bytes	9630130	4991073523	-	agree
+reg-core (pk -> D)	pk-2da0521eef6bcc73	-	bytes	9649621	4996543205	-	agree
+reg-core (pk -> D)	pk-757407a32c907c93	-	bytes	9658774	4999266239	-	agree
+reg-core (pk -> D)	pk-e48da5913331dfd8	-	bytes	9649626	4996808143	-	agree
+reg-core (pk -> D)	pk-afee19209481ba5c	-	bytes	9649628	4996820022	-	agree
+reg-core (pk -> D)	pk-35a400ae0237926f	-	bytes	9639882	4994133615	-	agree
+reg-core (pk -> D)	pk-039d7a5a881764c3	-	bytes	9630125	4990939882	-	agree
+reg-core (pk -> D)	pk-a863a63b638ca2cc	-	bytes	9658184	4999529811	-	agree
+reg-core (pk -> D)	pk-2a37abdd7274b133	-	bytes	9649629	4996880798	-	agree
+reg-core (pk -> D)	pk-062f53405b137b22	-	bytes	9630129	4991227874	-	agree
+reg-core (pk -> D)	pk-1fa3ae9b337d88b7	-	bytes	9620371	4987819009	-	agree
+reg-core (pk -> D)	pk-5f53cf493942a4e0	-	bytes	9716691	5017110902	-	agree
+reg-core (pk -> D)	pk-9610c492fa2462a4	-	bytes	9630125	4990808537	-	agree
+reg-core (pk -> D)	pk-268ab1735bdcf770	-	bytes	9639874	4993616726	-	agree
+reg-core (pk -> D)	pk-dad0496bbb9786b1	-	bytes	9649624	4996937854	-	agree
+reg-core (pk -> D)	pk-5dc63fcef37c9de5	-	bytes	9630129	4991287174	-	agree
+reg-core (pk -> D)	pk-a14e3de210a8070f	-	bytes	9649628	4996856154	-	agree
+reg-core (pk -> D)	pk-9158ecb78fe115d2	-	bytes	9649623	4996627208	-	agree
+reg-core (pk -> D)	pk-4fe344d0fc1fda61	-	bytes	9620371	4987723623	-	agree
+reg-core (pk -> D)	pk-70985820d479b5c0	-	bytes	9639281	4993640273	-	agree
+reg-core (pk -> D)	pk-057dee55f3264bf4	-	bytes	9669125	5002733907	-	agree
+reg-core (pk -> D)	pk-cea3b6207ba1b48c	-	bytes	9649031	4996580264	-	agree
+reg-core (pk -> D)	pk-00bbba344716d442	-	bytes	9630129	4991048869	-	agree
+reg-core (pk -> D)	pk-7d093cc2ab1bf806	-	bytes	9649628	4996760791	-	agree
+reg-core (pk -> D)	pk-6f7568382e0cb0dc	-	bytes	9630121	4990758803	-	agree
+reg-core (pk -> D)	pk-58802bcd930d8e56	-	bytes	9649623	4996722395	-	agree
+reg-core (pk -> D)	pk-969cbb0b1c9e18a0	-	bytes	9658784	4999867101	-	agree
+reg-core (pk -> D)	pk-4fa5ba3f7c0ee6a2	-	bytes	9630125	4990987501	-	agree
+reg-core (pk -> D)	pk-ed40bf22fcdee63b	-	bytes	9620381	4988229151	-	agree
+reg-core (pk -> D)	pk-4036e6b5e6f20359	-	bytes	9639879	4994084055	-	agree
+reg-core (pk -> D)	pk-3c4c4264aaa1b6a7	-	bytes	9678880	5005723628	-	agree
+reg-core (pk -> D)	pk-cd0c9fe1a16ebae8	-	bytes	9649624	4996674994	-	agree
+reg-core (pk -> D)	pk-8a0c22c2743da4c1	-	bytes	9649620	4996602225	-	agree
+reg-core (pk -> D)	pk-985f2ce808ca8db7	-	bytes	9639875	4993807480	-	agree
+reg-core (pk -> D)	pk-5e85443d898e006a	-	bytes	9678279	5005338588	-	agree
+reg-core (pk -> D)	pk-a4b127fa88ea576a	-	bytes	9639879	4993904845	-	agree
+reg-core (pk -> D)	pk-d5301775ad9c189b	-	bytes	9630126	4991035354	-	agree
+reg-core (pk -> D)	pk-041e078e9c16beef	-	bytes	9630125	4990999115	-	agree
+reg-core (pk -> D)	pk-a0a83b0ac9288a71	-	bytes	9706341	5014132831	-	agree
+reg-core (pk -> D)	pk-3e7c030020a81ca7	-	bytes	9620381	4988324507	-	agree
+reg-core (pk -> D)	pk-6de97e55ee720557	-	bytes	9630127	4990917169	-	agree
+reg-core (pk -> D)	pk-c29e36315e58e5e8	-	bytes	9639871	4993519567	-	agree
+reg-core (pk -> D)	pk-7976b067db702833	-	bytes	9620379	4988109042	-	agree
+reg-core (pk -> D)	pk-0f779f451f34035b	-	bytes	9630124	4990819835	-	agree
+reg-core (pk -> D)	pk-978173438c120203	-	bytes	9659378	4999914541	-	agree
+reg-core (pk -> D)	pk-8f1286c378f60f8e	-	bytes	9668533	5002627583	-	agree
+reg-core (pk -> D)	pk-c71ff8513e909ef6	-	bytes	9697191	5011195006	-	agree
+reg-core (pk -> D)	pk-1bf50a868422a43f	-	bytes	9630128	4991001014	-	agree
+reg-core (pk -> D)	pk-433c4e97f0f69042	-	bytes	9649034	4996712032	-	agree
+reg-core (pk -> D)	pk-bb24ab22277e1de0	-	bytes	9639874	4993819027	-	agree
+reg-core (pk -> D)	pk-6dd91f1ce7b2bb03	-	bytes	9620377	4988131852	-	agree
+reg-core (pk -> D)	pk-4b01c6c7fe02e308	-	bytes	9649625	4996806744	-	agree
+reg-core (pk -> D)	pk-d0613c9fd5c7f586	-	bytes	9667938	5002399505	-	agree
+reg-core (pk -> D)	pk-830c8d4047b5f2b1	-	bytes	9669125	5002543220	-	agree
+reg-core (pk -> D)	pk-37bc2223091cecf2	-	bytes	9649029	4996578427	-	agree
+reg-core (pk -> D)	pk-78ae9ff4cce26055	-	bytes	9639880	4994131797	-	agree
+reg-core (pk -> D)	pk-fad76a473d606367	-	bytes	9687434	5008265681	-	agree
+reg-core (pk -> D)	pk-d1e2a2f399d1f682	-	bytes	9669127	5002556501	-	agree
+reg-core (pk -> D)	pk-066bc4c4fd8ff6ea	-	bytes	9649030	4996460135	-	agree
+reg-core (pk -> D)	pk-428ffeac1b20a267	-	bytes	9610620	4984831311	-	agree
+reg-core (pk -> D)	pk-1e158dfd0344210f	-	bytes	9659376	4999878016	-	agree
+reg-core (pk -> D)	pk-11e20bc7b7c5072c	-	bytes	9639875	4993712210	-	agree
+reg-core (pk -> D)	pk-9316cbcac34464e2	-	bytes	9639280	4993878455	-	agree
+reg-core (pk -> D)	pk-9dff42fd9c1dc7d2	-	bytes	9669133	5002844935	-	agree
+reg-core (pk -> D)	pk-27030fb4a7e9d382	-	bytes	9668530	5002614171	-	agree
+reg-core (pk -> D)	pk-670b910fed8cbc3b	-	bytes	9630128	4990928790	-	agree
+reg-core (pk -> D)	pk-2d70038069a431ac	-	bytes	9630128	4990785943	-	agree
+reg-core (pk -> D)	pk-9fb897ff4a64b63c	-	bytes	9610626	4985144151	-	agree
+reg-core (pk -> D)	pk-ee7cbd47b18f9915	-	bytes	9630127	4991060029	-	agree
+reg-core (pk -> D)	pk-47dd0328e575d467	-	bytes	9620373	4987975185	-	agree
+reg-core (pk -> D)	pk-99e0835090bbc3b0	-	bytes	9668535	5002591773	-	agree
+reg-core (pk -> D)	pk-6f30f65025758cda	-	bytes	9659380	4999880081	-	agree
+reg-core (pk -> D)	pk-7fb0adbc6d12154e	-	bytes	9678880	5005759808	-	agree
+reg-core (pk -> D)	pk-c5e837dbffaa185f	-	bytes	9649029	4996650663	-	agree
+reg-core (pk -> D)	pk-507af77e8fff8a98	-	bytes	9687438	5008243245	-	agree
+reg-core (pk -> D)	pk-ef93ca5925d65ffb	-	bytes	9649625	4996878860	-	agree
+reg-core (pk -> D)	pk-788bca958db8b20d	-	bytes	9610624	4985071641	-	agree
+reg-core (pk -> D)	pk-b60e6a639ed3c973	-	bytes	9659377	4999950267	-	agree
+reg-core (pk -> D)	pk-c3149159705c7864	-	bytes	9649030	4996698463	-	agree
+reg-core (pk -> D)	pk-248f88e3faba3131	-	bytes	9630126	4990976185	-	agree
+reg-core (pk -> D)	pk-fbb4fc67fe100afe	-	bytes	9649621	4996590881	-	agree
+reg-core (pk -> D)	pk-fc9a32db3d8a7eec	-	bytes	9639870	4993900682	-	agree
+reg-core (pk -> D)	pk-6aa2e7f426bba35d	-	bytes	9677690	5005352619	-	agree
+reg-core (pk -> D)	pk-35a323933d61758f	-	bytes	9610627	4985132751	-	agree
+reg-core (pk -> D)	pk-683884f96580d0dd	-	bytes	9639874	4993843509	-	agree
+reg-core (pk -> D)	pk-fb7d5bb435bc781a	-	bytes	9639882	4994145091	-	agree
+reg-core (pk -> D)	pk-d8a17611b41bfd08	-	bytes	9639878	4993988596	-	agree
+reg-core (pk -> D)	pk-395dc1c094f47d80	-	bytes	9678880	5005628318	-	agree
+reg-core (pk -> D)	pk-02623ec647035a7f	-	bytes	9659383	4999977302	-	agree
+reg-core (pk -> D)	pk-3d920083d71f7c0e	-	bytes	9678883	5005796303	-	agree
+reg-core (pk -> D)	pk-a2187ca94cb49a86	-	bytes	9658780	4999495313	-	agree
+reg-core (pk -> D)	pk-6f7c2bb77de04270	-	bytes	9678876	5005519373	-	agree
+reg-core (pk -> D)	pk-2587e4058ed633c8	-	bytes	9678284	5005436206	-	agree
+reg-core (pk -> D)	pk-a46e965694e34f58	-	bytes	9659383	5000120169	-	agree
+reg-core (pk -> D)	pk-8a4bbebdd978ec2a	-	bytes	9630126	4990940124	-	agree
+reg-core (pk -> D)	pk-c2a2b6535af76d73	-	bytes	9669127	5002747211	-	agree
+reg-core (pk -> D)	pk-d079dee3ebcbefbe	-	bytes	9658781	4999554631	-	agree
+reg-core (pk -> D)	pk-9e0cc1b968509f3d	-	bytes	9678880	5005544666	-	agree
+reg-core (pk -> D)	pk-d12829a43431882f	-	bytes	9630125	4990867796	-	agree
+reg-core (pk -> D)	pk-7ce070857ab373ee	-	bytes	9630130	4991192006	-	agree
+reg-core (pk -> D)	pk-ed5485467505a82a	-	bytes	9649035	4996736634	-	agree
+reg-core (pk -> D)	pk-c7d7008c0026daea	-	bytes	9639881	4994013554	-	agree
+reg-core, bad pk	badlen-0	-	false	679087	196953293	-	agree
+reg-core, bad pk	badlen-1311	-	false	679087	196953293	-	agree
+reg-core, bad pk	badlen-1313	-	false	679087	196953293	-	agree
+reg-core, bad pk	not-bytes	-	error	672740	195670347	-	agree
+spend core	f44-0000	true	true	8279904	4936603707	-	agree
+spend core	f44-0001	true	true	7777802	4694972308	-	agree
+spend core	f44-0002	true	true	7764231	4682296810	-	agree
+spend core	f44-0003	true	true	7772284	4700414534	-	agree
+spend core	f44-0004	true	true	8729541	5156375930	-	agree
+spend core	f44-0005	true	true	8709680	5133361119	-	agree
+spend core	f44-0006	true	true	7764050	4682915894	-	agree
+spend core	f44-0007	true	true	9262240	5414796295	-	agree
+spend core	f44-0008	true	true	7275971	4464717016	-	agree
+spend core	f44-0009	true	true	6790988	4223099355	-	agree
+spend core	f44-0010	true	true	8726501	5137324871	-	agree
+spend core	f44-0011	true	true	8250566	4912778338	-	agree
+spend core	f44-0012	true	true	7263141	4448274198	-	agree
+spend core	f44-0013	true	true	6291432	3984619068	-	agree
+spend core	f44-0014	true	true	9209132	5372169240	-	agree
+spend core	f44-0015	true	true	9241315	5407270180	-	agree
+spend core	f44-0016	true	true	7251467	4453401175	-	agree
+spend core	f44-0017	true	true	9215600	5376654529	-	agree
+spend core	f44-0018	true	true	9207164	5374794427	-	agree
+spend core	f44-0019	true	true	8692080	5125857155	-	agree
+spend core	f44-0020	true	true	7740143	4687286900	-	agree
+spend core	f44-0021	true	true	8722647	5152759802	-	agree
+spend core	f44-0022	true	true	6295593	3995590302	-	agree
+spend core	f44-0023	true	true	7232820	4425258660	-	agree
+spend core	f44-0024	true	true	6785800	4229549966	-	agree
+spend core	f44-0025	true	true	7750839	4677820273	-	agree
+spend core	f44-0026	true	true	7772600	4697124412	-	agree
+spend core	f44-0027	true	true	8719976	5150642470	-	agree
+spend core	f44-0028	true	true	8239322	4906821105	-	agree
+spend core	f44-0029	true	true	6833745	4263213317	-	agree
+spend core	f44-0030	true	true	7268707	4455425261	-	agree
+spend core	f44-0031	true	true	6274652	3981483815	-	agree
+spend core	f44-0032	true	true	6773334	4211610697	-	agree
+spend core	f44-0033	true	true	7227830	4427502791	-	agree
+spend core	f44-0034	true	true	6774860	4221096446	-	agree
+spend core	f44-0035	true	true	9235935	5392385858	-	agree
+spend core	f44-0036	true	true	7265757	4458219145	-	agree
+spend core	f44-0037	true	true	6795491	4224567861	-	agree
+spend core	f44-0038	true	true	6261575	3974184541	-	agree
+spend core	f44-0039	true	true	8758226	5184083082	-	agree
+spend core	f44-0040	true	true	7746929	4682581230	-	agree
+spend core	f44-0041	true	true	8253574	4922401095	-	agree
+spend core	f44-0042	true	true	6775721	4220244883	-	agree
+spend core	f44-0043	true	true	6804330	4229909191	-	agree
+spend core	f44-0044	true	true	8240164	4918227864	-	agree
+spend core	f44-0045	true	true	9256539	5396608864	-	agree
+spend core	f44-0046	true	true	6295408	3998420927	-	agree
+spend core	f44-0047	true	true	9232623	5394411872	-	agree
+spend core	f44-0048	true	true	7765143	4691866325	-	agree
+spend core	f44-0049	true	true	7756379	4683240913	-	agree
+spend core	f44-0050	true	true	8286983	4950225310	-	agree
+spend core	f44-0051	true	true	6273888	3980231255	-	agree
+spend core	f44-0052	true	true	8751272	5162890915	-	agree
+spend core	f44-0053	true	true	6289567	3998343651	-	agree
+spend core	f44-0054	true	true	7761331	4692235652	-	agree
+spend core	f44-0055	true	true	9231876	5394408909	-	agree
+spend core	f44-0056	true	true	7765268	4692437888	-	agree
+spend core	f44-0057	true	true	6801078	4237820646	-	agree
+spend core	f44-0058	true	true	6280720	3972195955	-	agree
+spend core	f44-0059	true	true	8238442	4909668679	-	agree
+spend core	f44-0060	true	true	7234095	4425907446	-	agree
+spend core	f44-0061	true	true	6270651	3977080345	-	agree
+spend core	f44-0062	true	true	8725238	5162156200	-	agree
+spend core	f44-0063	true	true	7798244	4712139034	-	agree
+spend core	f44-0064	true	true	6758365	4207330840	-	agree
+spend core	f44-0065	true	true	7221180	4426945161	-	agree
+spend core	f44-0066	true	true	8247308	4929811810	-	agree
+spend core	f44-0067	true	true	8274574	4932826015	-	agree
+spend core	f44-0068	true	true	5785923	3750832747	-	agree
+spend core	f44-0069	true	true	9226344	5388214190	-	agree
+spend core	f44-0070	true	true	9226520	5375281248	-	agree
+spend core	f44-0071	true	true	6795023	4238020423	-	agree
+spend core	f44-0072	true	true	8268473	4935209995	-	agree
+spend core	f44-0073	true	true	8709932	5143369461	-	agree
+spend core	f44-0074	true	true	9217102	5384726194	-	agree
+spend core	f44-0075	true	true	5845039	3785094525	-	agree
+spend core	f44-0076	true	true	6819234	4241274958	-	agree
+spend core	f44-0077	true	true	8741828	5157818611	-	agree
+spend core	f44-0078	true	true	8722474	5144763397	-	agree
+spend core	f44-0079	true	true	7749195	4683690817	-	agree
+spend core	f44-0080	true	true	6779540	4209102997	-	agree
+spend core	f44-0081	true	true	6301594	4004145193	-	agree
+spend core	f44-0082	true	true	5791066	3743695500	-	agree
+spend core	f44-0083	true	true	6782950	4224435100	-	agree
+spend core	f44-0084	true	true	7293879	4473212433	-	agree
+spend core	f44-0085	true	true	6283187	3986810351	-	agree
+spend core	f44-0086	true	true	8282528	4955930068	-	agree
+spend core	f44-0087	true	true	8247720	4920571152	-	agree
+spend core	f44-0088	true	true	8260921	4919440766	-	agree
+spend core	f44-0089	true	true	7756681	4684174789	-	agree
+spend core	f44-0090	true	true	6298240	3996396097	-	agree
+spend core	f44-0091	true	true	9234411	5398319888	-	agree
+spend core	f44-0092	true	true	9228375	5386326166	-	agree
+spend core	f44-0093	true	true	6272685	3980364674	-	agree
+spend core	f44-0094	true	true	5775683	3731842322	-	agree
+spend core	f44-0095	true	true	5794849	3759023906	-	agree
+spend core	f44-0096	true	true	9219463	5390867324	-	agree
+spend core	f44-0097	true	true	7267609	4450466407	-	agree
+spend core	f44-0098	true	true	9227628	5391713591	-	agree
+spend core	f44-0099	true	true	6291235	3980654061	-	agree
+spend core	x44-0000	false	false	5810667	3764643220	-	agree
+spend core	x44-0001	false	false	5765620	3733730730	-	agree
+spend core	x44-0002	false	false	619283	194355830	-	agree
+spend core	x44-0003	false	false	5774997	3736875027	-	agree
+spend core	x44-0004	false	false	5776472	3744944588	-	agree
+spend core	x44-0005	false	false	5802306	3760901119	-	agree
+spend core	x44-0006	false	false	5813262	3771258588	-	agree
+spend core	x44-0007	false	false	5820967	3761581407	-	agree
+spend core	x44-0008	false	false	619284	194356003	-	agree
+spend core	x44-0009	false	false	5796118	3761462507	-	agree
+spend core	x44-0010	false	false	5771493	3734901759	-	agree
+spend core	x44-0011	false	false	5770088	3743172342	-	agree
+spend core	x44-0012	false	false	5773140	3739890872	-	agree
+spend core	x44-0013	false	false	5769450	3729540736	-	agree
+spend core	x44-0014	false	false	5788619	3746578872	-	agree
+spend core	x44-0015	false	false	5780745	3745625434	-	agree
+spend core	x44-0016	false	false	5812572	3758540660	-	agree
+spend core	x44-0017	false	false	5766259	3739651328	-	agree
+spend core	x44-0018	false	false	5773997	3731035098	-	agree
+spend core	x44-0019	false	false	5792158	3756872438	-	agree
+spend core	x44-0020	false	false	5800848	3763552761	-	agree
+spend core	x44-0021	false	false	5779948	3746363942	-	agree
+spend core	x44-0022	false	false	5830432	3776896829	-	agree
+spend core	x44-0023	false	false	5772276	3731986156	-	agree
+spend core	x44-0024	false	false	5776644	3745666582	-	agree
+spend core	x44-0025	false	false	5799967	3754959265	-	agree
+spend core	x44-0026	false	false	5782984	3745134753	-	agree
+spend core	x44-0027	false	false	5778049	3739839087	-	agree
+spend core	x44-0028	false	false	5774553	3740353344	-	agree
+spend core	x44-0029	false	false	5786208	3742284658	-	agree
+spend core	x44-0030	false	false	5829980	3771453205	-	agree
+spend core	x44-0031	false	false	5790970	3743611205	-	agree
+spend core	x44-0032	false	false	619284	194356003	-	agree
+spend core	x44-0033	false	false	5794590	3756293147	-	agree
+spend core	x44-0034	false	false	5760852	3730010161	-	agree
+spend core	x44-0035	false	false	5797906	3757390048	-	agree
+spend core	x44-0036	false	false	5780909	3735870084	-	agree
+spend core	x44-0037	false	false	5774443	3739471850	-	agree
+spend core	x44-0038	false	false	619283	194355830	-	agree
+spend core	x44-0039	false	false	5799547	3756811773	-	agree
+spend core	x44-0040	false	false	5776027	3738901152	-	agree
+spend core	x44-0041	false	false	5779216	3748457966	-	agree
+spend core	x44-0042	false	false	5818680	3762765131	-	agree
+spend core	x44-0043	false	false	5781252	3741319517	-	agree
+spend core	x44-0044	false	false	619284	194356003	-	agree
+spend core	x44-0045	false	false	5771135	3730654129	-	agree
+spend core	x44-0046	false	false	5812151	3760776826	-	agree
+spend core	x44-0047	false	false	5761390	3724659465	-	agree
+spend core	x44-0048	false	false	5769414	3736200471	-	agree
+spend core	x44-0049	false	false	5796964	3749399121	-	agree
+spend core	x44-0050	false	false	5799113	3755401341	-	agree
+spend core	x44-0051	false	false	5804643	3751633904	-	agree
+spend core	x44-0052	false	false	5824443	3776871014	-	agree
+spend core	x44-0053	false	false	5832303	3777302953	-	agree
+spend core	x44-0054	false	false	5792348	3748313836	-	agree
+spend core	x44-0055	false	false	5787702	3745595177	-	agree
+spend core	x44-0056	false	false	5783284	3737732263	-	agree
+spend core	x44-0057	false	false	5760870	3726837031	-	agree
+spend core	x44-0058	false	false	5775644	3740999542	-	agree
+spend core	x44-0059	false	false	5781927	3747183838	-	agree
+spend core	official-acvp2	false	false	35174573	17772326514	-	agree
+spend core	official-acvp6	false	false	27869020	14294232466	-	agree
+spend core	official-cip0206.v0	true	true	5792240	3747456330	-	agree
+spend core	official-cip0206.v1	false	false	5792240	3747456330	-	agree
+spend core	official-cip0206.v2	false	false	5792240	3747456330	-	agree
+spend core	acvp-tc001	false	false	34225922	17320133353	-	agree
+spend core	acvp-tc002	false	false	35174573	17772326514	-	agree
+spend core	acvp-tc003	false	false	10190479	5851481914	-	agree
+spend core	acvp-tc004	false	false	17546198	9362611651	-	agree
+spend core	acvp-tc005	false	false	619284	194356003	-	agree
+spend core	acvp-tc006	false	false	27869020	14294232466	-	agree
+spend core	acvp-tc007	false	false	20995358	10998778489	-	agree
+spend core	acvp-tc008	false	false	32255720	16371810261	-	agree
+spend core	acvp-tc009	false	false	21007090	11025021185	-	agree
+spend core	acvp-tc010	false	false	21515878	11263159288	-	agree
+spend core	acvp-tc011	false	false	5788145	3742398225	-	agree
+spend core	acvp-tc012	false	false	619284	194356003	-	agree
+spend core	acvp-tc013	false	false	26889070	13824438879	-	agree
+spend core	acvp-tc014	false	false	619284	194356003	-	agree
+spend core	acvp-tc015	false	false	31290229	15919826380	-	agree
+spend core	acvp-tc016	false	false	33739230	17091363782	-	agree
+spend core	acvp-tc017	false	false	15601959	8429426814	-	agree
+spend core	acvp-tc018	false	false	619284	194356003	-	agree
+spend core	acvp-tc019	false	false	9748098	5647691635	-	agree
+spend core	acvp-tc020	false	false	32248755	16374050964	-	agree
+spend core	acvp-tc021	false	false	15629685	8442136525	-	agree
+spend core	acvp-tc022	false	false	31777041	16152418206	-	agree
+spend core	acvp-tc023	false	false	20994823	11000566260	-	agree
+spend core	acvp-tc024	false	false	31253979	15896593389	-	agree
+spend core	acvp-tc025	false	false	20035272	10553203082	-	agree
+spend core	acvp-tc026	false	false	619283	194355830	-	agree
+spend core	acvp-tc027	false	false	619284	194356003	-	agree
+spend core	acvp-tc028	false	false	31297966	15912365214	-	agree
+spend core	acvp-tc029	false	false	5770690	3739176052	-	agree
+spend core	acvp-tc030	false	false	23433405	12166962121	-	agree
+spend core	acvp-tc106	false	false	29808315	15208856686	-	agree
+spend core	acvp-tc107	false	false	20012499	10543732296	-	agree
+spend core	acvp-tc108	false	false	17072465	9128653799	-	agree
+spend core	acvp-tc109	false	false	29828478	15216296928	-	agree
+spend core	acvp-tc110	false	false	26380472	13566852596	-	agree
+spend core	acvp-tc111	false	false	16058548	8638382981	-	agree
+spend core	acvp-tc112	false	false	22475116	11704730247	-	agree
+spend core	acvp-tc113	false	false	22933906	11913999982	-	agree
+spend core	acvp-tc114	false	false	27384218	14061853682	-	agree
+spend core	acvp-tc115	false	false	619284	194356003	-	agree
+spend core	acvp-tc116	false	false	619283	194355830	-	agree
+spend core	acvp-tc117	false	false	619284	194356003	-	agree
+spend core	acvp-tc118	false	false	32769100	16625626911	-	agree
+spend core	acvp-tc119	false	false	35215969	17788940132	-	agree
+spend core	acvp-tc120	false	false	32789856	16629652835	-	agree
+spend core	s44-0000	true	true	5781241	3745397506	-	agree
+spend core	s44-0001	true	true	5798065	3751821197	-	agree
+spend core	s44-0002	true	true	5778283	3733606578	-	agree
+spend core	s44-0003	true	true	5772530	3732942265	-	agree
+spend core	s44-0004	true	true	5787245	3744307507	-	agree
+spend core	s44-0005	true	true	5800280	3756644854	-	agree
+spend core	s44-0006	true	true	5792806	3760810872	-	agree
+spend core	s44-0007	true	true	5790750	3745722662	-	agree
+spend core	s44-0008	true	true	5773563	3739760408	-	agree
+spend core	s44-0009	true	true	5814028	3765601535	-	agree
+spend core	s44-0010	true	true	5783199	3736364248	-	agree
+spend core	s44-0011	true	true	5803877	3776104494	-	agree
+spend core	s44-0012	true	true	5793347	3753800803	-	agree
+spend core	s44-0013	true	true	5778833	3734361967	-	agree
+spend core	s44-0014	true	true	5753105	3719605850	-	agree
+spend core	s44-0015	true	true	5777287	3741484977	-	agree
+spend core	s44-0016	true	true	5812241	3753995305	-	agree
+spend core	s44-0017	true	true	5764173	3724569037	-	agree
+spend core	s44-0018	true	true	5795105	3748042988	-	agree
+spend core	s44-0019	true	true	5765219	3731304208	-	agree
+spend core, wrong D	f44-0000|kflip	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|kother	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|trflip	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|trother	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|pkother	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|kzero	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|short	false	false	8279904	4936603707	-	agree
+spend core, wrong D	f44-0000|long	false	true	8279904	4936603710	-	agree
+spend core, wrong D	f44-0001|kflip	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|kother	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|trflip	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|trother	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|pkother	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|kzero	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|short	false	false	7777802	4694972308	-	agree
+spend core, wrong D	f44-0001|long	false	true	7777802	4694972311	-	agree
+spend core, wrong D	f44-0002|kflip	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|kother	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|trflip	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|trother	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|pkother	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|kzero	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|short	false	false	7764231	4682296810	-	agree
+spend core, wrong D	f44-0002|long	false	true	7764231	4682296813	-	agree
+spend core, wrong D	f44-0003|kflip	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|kother	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|trflip	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|trother	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|pkother	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|kzero	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|short	false	false	7772284	4700414534	-	agree
+spend core, wrong D	f44-0003|long	false	true	7772284	4700414537	-	agree
+spend core, wrong D	f44-0004|kflip	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|kother	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|trflip	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|trother	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|pkother	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|kzero	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|short	false	false	8729541	5156375930	-	agree
+spend core, wrong D	f44-0004|long	false	true	8729541	5156375933	-	agree
+spend core, wrong D	f44-0005|kflip	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|kother	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|trflip	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|trother	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|pkother	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|kzero	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|short	false	false	8709680	5133361119	-	agree
+spend core, wrong D	f44-0005|long	false	true	8709680	5133361122	-	agree
+spend core, wrong D	f44-0006|kflip	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|kother	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|trflip	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|trother	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|pkother	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|kzero	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|short	false	false	7764050	4682915894	-	agree
+spend core, wrong D	f44-0006|long	false	true	7764050	4682915897	-	agree
+spend core, wrong D	f44-0007|kflip	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|kother	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|trflip	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|trother	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|pkother	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|kzero	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|short	false	false	9262240	5414796295	-	agree
+spend core, wrong D	f44-0007|long	false	true	9262240	5414796298	-	agree
+spend core, wrong D	f44-0008|kflip	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|kother	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|trflip	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|trother	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|pkother	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|kzero	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|short	false	false	7275971	4464717016	-	agree
+spend core, wrong D	f44-0008|long	false	true	7275971	4464717019	-	agree
+spend core, wrong D	f44-0009|kflip	false	false	6790988	4223099355	-	agree
+spend core, wrong D	f44-0009|kother	false	false	6790988	4223099355	-	agree
+spend core, wrong D	f44-0009|trflip	false	false	6790988	4223099355	-	agree
+spend core, wrong D	f44-0009|trother	false	false	6790988	4223099355	-	agree
+spend core, wrong D	f44-0009|pkother	false	false	6790988	4223099355	-	agree
+spend core, wrong D	f44-0009|kzero	false	false	6790988	4223099355	-	agree
+spend core, wrong D	f44-0009|short	false	false	6790989	4223099874	-	agree
+spend core, wrong D	f44-0009|long	false	true	6790988	4223099358	-	agree
+spend core, wrong D	f44-0010|kflip	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|kother	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|trflip	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|trother	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|pkother	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|kzero	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|short	false	false	8726501	5137324871	-	agree
+spend core, wrong D	f44-0010|long	false	true	8726501	5137324874	-	agree
+spend core, wrong D	f44-0011|kflip	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|kother	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|trflip	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|trother	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|pkother	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|kzero	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|short	false	false	8250566	4912778338	-	agree
+spend core, wrong D	f44-0011|long	false	true	8250566	4912778341	-	agree
+spend core, wrong D	f44-0012|kflip	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|kother	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|trflip	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|trother	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|pkother	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|kzero	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|short	false	false	7263141	4448274198	-	agree
+spend core, wrong D	f44-0012|long	false	true	7263141	4448274201	-	agree
+spend core, wrong D	f44-0013|kflip	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|kother	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|trflip	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|trother	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|pkother	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|kzero	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|short	false	false	6291432	3984619068	-	agree
+spend core, wrong D	f44-0013|long	false	true	6291432	3984619071	-	agree
+spend core, wrong D	f44-0014|kflip	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|kother	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|trflip	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|trother	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|pkother	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|kzero	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|short	false	false	9209132	5372169240	-	agree
+spend core, wrong D	f44-0014|long	false	true	9209132	5372169243	-	agree
+spend core, wrong D	f44-0015|kflip	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|kother	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|trflip	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|trother	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|pkother	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|kzero	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|short	false	false	9241315	5407270180	-	agree
+spend core, wrong D	f44-0015|long	false	true	9241315	5407270183	-	agree
+spend core, wrong D	f44-0016|kflip	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|kother	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|trflip	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|trother	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|pkother	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|kzero	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|short	false	false	7251467	4453401175	-	agree
+spend core, wrong D	f44-0016|long	false	true	7251467	4453401178	-	agree
+spend core, wrong D	f44-0017|kflip	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|kother	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|trflip	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|trother	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|pkother	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|kzero	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|short	false	false	9215600	5376654529	-	agree
+spend core, wrong D	f44-0017|long	false	true	9215600	5376654532	-	agree
+spend core, wrong D	f44-0018|kflip	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|kother	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|trflip	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|trother	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|pkother	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|kzero	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|short	false	false	9207164	5374794427	-	agree
+spend core, wrong D	f44-0018|long	false	true	9207164	5374794430	-	agree
+spend core, wrong D	f44-0019|kflip	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|kother	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|trflip	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|trother	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|pkother	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|kzero	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|short	false	false	8692080	5125857155	-	agree
+spend core, wrong D	f44-0019|long	false	true	8692080	5125857158	-	agree
+spend core, wrong D	v44-0000|bare-forged	true	true	5721311	3721306457	-	agree
+spend core, wrong D	v44-0000|bare-forged-honestD	false	false	5721311	3721306457	-	agree
+spend core, wrong D	v44-0001|bare-forged	true	true	5748279	3752331498	-	agree
+spend core, wrong D	v44-0001|bare-forged-honestD	false	false	5748279	3752331498	-	agree
+spend core, wrong D	v44-0002|bare-forged	true	true	5714009	3727805373	-	agree
+spend core, wrong D	v44-0002|bare-forged-honestD	false	false	5714009	3727805373	-	agree
+spend core, wrong D	v44-0003|bare-forged	true	true	5717753	3723151612	-	agree
+spend core, wrong D	v44-0003|bare-forged-honestD	false	false	5717753	3723151612	-	agree
+spend core, wrong D	v44-0004|bare-forged	true	true	5707868	3712915808	-	agree
+spend core, wrong D	v44-0004|bare-forged-honestD	false	false	5707868	3712915808	-	agree
+P, script contexts	v44-0000|good	unit	unit	9657780	5017361680	unit	agree
+P, script contexts	v44-0000|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0000|name-flip	error	error	9648480	5015873680	error	agree
+P, script contexts	v44-0000|name-otherkey	error	error	9648480	5015873680	error	agree
+P, script contexts	v44-0000|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0000|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0000|pk-otherkey	error	error	9648476	5015851364	error	agree
+P, script contexts	v44-0000|forged-name	error	error	9648480	5015873680	error	agree
+P, script contexts	v44-0001|good	unit	unit	9658376	5017435364	unit	agree
+P, script contexts	v44-0001|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0001|name-flip	error	error	9648476	5015851364	error	agree
+P, script contexts	v44-0001|name-otherkey	error	error	9648476	5015851364	error	agree
+P, script contexts	v44-0001|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0001|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0001|pk-otherkey	error	error	9689884	5028161918	error	agree
+P, script contexts	v44-0001|forged-name	error	error	9648476	5015851364	error	agree
+P, script contexts	v44-0002|good	unit	unit	9696784	5029265918	unit	agree
+P, script contexts	v44-0002|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0002|name-flip	error	error	9689884	5028161918	error	agree
+P, script contexts	v44-0002|name-otherkey	error	error	9689884	5028161918	error	agree
+P, script contexts	v44-0002|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0002|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0002|pk-otherkey	error	error	9669522	5023189186	error	agree
+P, script contexts	v44-0002|forged-name	error	error	9689884	5028161918	error	agree
+P, script contexts	v44-0003|good	unit	unit	9687622	5026085186	unit	agree
+P, script contexts	v44-0003|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0003|name-flip	error	error	9669522	5023189186	error	agree
+P, script contexts	v44-0003|name-otherkey	error	error	9669522	5023189186	error	agree
+P, script contexts	v44-0003|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0003|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0003|pk-otherkey	error	error	9628127	5011165136	error	agree
+P, script contexts	v44-0003|forged-name	error	error	9669522	5023189186	error	agree
+P, script contexts	v44-0004|good	unit	unit	9648027	5014349136	unit	agree
+P, script contexts	v44-0004|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0004|name-flip	error	error	9628127	5011165136	error	agree
+P, script contexts	v44-0004|name-otherkey	error	error	9628127	5011165136	error	agree
+P, script contexts	v44-0004|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0004|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0004|pk-otherkey	error	error	9710589	5034077068	error	agree
+P, script contexts	v44-0004|forged-name	error	error	9628127	5011165136	error	agree
+P, script contexts	v44-0005|good	unit	unit	9715689	5034893068	unit	agree
+P, script contexts	v44-0005|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0005|name-flip	error	error	9710589	5034077068	error	agree
+P, script contexts	v44-0005|name-otherkey	error	error	9710589	5034077068	error	agree
+P, script contexts	v44-0005|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0005|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0005|pk-otherkey	error	error	9710594	5033966689	error	agree
+P, script contexts	v44-0006|good	unit	unit	9714494	5034590689	unit	agree
+P, script contexts	v44-0006|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0006|name-flip	error	error	9710594	5033966689	error	agree
+P, script contexts	v44-0006|name-otherkey	error	error	9710594	5033966689	error	agree
+P, script contexts	v44-0006|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0006|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0006|pk-otherkey	error	error	9669181	5021754798	error	agree
+P, script contexts	v44-0007|good	unit	unit	9677281	5023050798	unit	agree
+P, script contexts	v44-0007|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0007|name-flip	error	error	9669181	5021754798	error	agree
+P, script contexts	v44-0007|name-otherkey	error	error	9669181	5021754798	error	agree
+P, script contexts	v44-0007|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0007|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0007|pk-otherkey	error	error	9648477	5015621959	error	agree
+P, script contexts	v44-0008|good	unit	unit	9657777	5017109959	unit	agree
+P, script contexts	v44-0008|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0008|name-flip	error	error	9648477	5015621959	error	agree
+P, script contexts	v44-0008|name-otherkey	error	error	9648477	5015621959	error	agree
+P, script contexts	v44-0008|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0008|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0008|pk-otherkey	error	error	9648124	5014485875	error	agree
+P, script contexts	v44-0009|good	unit	unit	9648624	5014565875	unit	agree
+P, script contexts	v44-0009|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0009|name-flip	error	error	9648124	5014485875	error	agree
+P, script contexts	v44-0009|name-otherkey	error	error	9648124	5014485875	error	agree
+P, script contexts	v44-0009|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0009|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0009|pk-otherkey	error	error	9669186	5021933292	error	agree
+P, script contexts	v44-0010|good	unit	unit	9676686	5023133292	unit	agree
+P, script contexts	v44-0010|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0010|name-flip	error	error	9669186	5021933292	error	agree
+P, script contexts	v44-0010|name-otherkey	error	error	9669186	5021933292	error	agree
+P, script contexts	v44-0010|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0010|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0010|pk-otherkey	error	error	9669524	5023440731	error	agree
+P, script contexts	v44-0011|good	unit	unit	9687624	5026336731	unit	agree
+P, script contexts	v44-0011|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0011|name-flip	error	error	9669524	5023440731	error	agree
+P, script contexts	v44-0011|name-otherkey	error	error	9669524	5023440731	error	agree
+P, script contexts	v44-0011|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0011|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0011|pk-otherkey	error	error	9689879	5028016661	error	agree
+P, script contexts	v44-0012|good	unit	unit	9696779	5029120661	unit	agree
+P, script contexts	v44-0012|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0012|name-flip	error	error	9689879	5028016661	error	agree
+P, script contexts	v44-0012|name-otherkey	error	error	9689879	5028016661	error	agree
+P, script contexts	v44-0012|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0012|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0012|pk-otherkey	error	error	9669531	5023297612	error	agree
+P, script contexts	v44-0013|good	unit	unit	9687031	5026097612	unit	agree
+P, script contexts	v44-0013|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0013|name-flip	error	error	9669531	5023297612	error	agree
+P, script contexts	v44-0013|name-otherkey	error	error	9669531	5023297612	error	agree
+P, script contexts	v44-0013|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0013|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0013|pk-otherkey	error	error	9648480	5015909674	error	agree
+P, script contexts	v44-0014|good	unit	unit	9657780	5017397674	unit	agree
+P, script contexts	v44-0014|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0014|name-flip	error	error	9648480	5015909674	error	agree
+P, script contexts	v44-0014|name-otherkey	error	error	9648480	5015909674	error	agree
+P, script contexts	v44-0014|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0014|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0014|pk-otherkey	error	error	9648828	5017478062	error	agree
+P, script contexts	v44-0015|good	unit	unit	9668128	5020566062	unit	agree
+P, script contexts	v44-0015|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0015|name-flip	error	error	9648828	5017478062	error	agree
+P, script contexts	v44-0015|name-otherkey	error	error	9648828	5017478062	error	agree
+P, script contexts	v44-0015|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0015|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0015|pk-otherkey	error	error	9648122	5014318084	error	agree
+P, script contexts	v44-0016|good	unit	unit	9648622	5014398084	unit	agree
+P, script contexts	v44-0016|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0016|name-flip	error	error	9648122	5014318084	error	agree
+P, script contexts	v44-0016|name-otherkey	error	error	9648122	5014318084	error	agree
+P, script contexts	v44-0016|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0016|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0016|pk-otherkey	error	error	9648122	5014449490	error	agree
+P, script contexts	v44-0017|good	unit	unit	9648622	5014529490	unit	agree
+P, script contexts	v44-0017|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0017|name-flip	error	error	9648122	5014449490	error	agree
+P, script contexts	v44-0017|name-otherkey	error	error	9648122	5014449490	error	agree
+P, script contexts	v44-0017|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0017|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0017|pk-otherkey	error	error	9648123	5014461189	error	agree
+P, script contexts	v44-0018|good	unit	unit	9648623	5014541189	unit	agree
+P, script contexts	v44-0018|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0018|name-flip	error	error	9648123	5014461189	error	agree
+P, script contexts	v44-0018|name-otherkey	error	error	9648123	5014461189	error	agree
+P, script contexts	v44-0018|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0018|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0018|pk-otherkey	error	error	9669185	5021813314	error	agree
+P, script contexts	v44-0019|good	unit	unit	9676685	5023013314	unit	agree
+P, script contexts	v44-0019|burn	unit	unit	691871	202236411	unit	agree
+P, script contexts	v44-0019|name-flip	error	error	9669185	5021813314	error	agree
+P, script contexts	v44-0019|name-otherkey	error	error	9669185	5021813314	error	agree
+P, script contexts	v44-0019|qty2	error	error	673672	199376744	error	agree
+P, script contexts	v44-0019|two-names	error	error	673574	199033235	error	agree
+P, script contexts	v44-0019|pk-otherkey	error	error	9648480	5015873680	error	agree
+vault, script contexts	v44-0000|good	unit	unit	5820819	3794622062	unit	agree
+vault, script contexts	v44-0000|sig-flip	error	error	5828935	3808382999	error	agree
+vault, script contexts	v44-0000|outputs-changed	error	error	5828097	3803303290	error	agree
+vault, script contexts	v44-0000|replay	error	error	5849451	3817642864	error	agree
+vault, script contexts	v44-0000|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0000|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0000|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0000|cert-second	unit	unit	5838229	3798184903	unit	agree
+vault, script contexts	v44-0000|forged-genuine-token	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0000|forged-fake-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0000|forged-unregistered	unit	unit	5729342	3751640741	unit	agree
+vault, script contexts	v44-0001|good	unit	unit	5796725	3775965933	unit	agree
+vault, script contexts	v44-0001|sig-flip	error	error	5827212	3800408433	error	agree
+vault, script contexts	v44-0001|outputs-changed	error	error	5807343	3788899062	error	agree
+vault, script contexts	v44-0001|replay	error	error	5786956	3770731451	error	agree
+vault, script contexts	v44-0001|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0001|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0001|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0001|cert-second	unit	unit	5809834	3790934723	unit	agree
+vault, script contexts	v44-0001|forged-genuine-token	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0001|forged-fake-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0001|forged-unregistered	unit	unit	5745994	3767247342	unit	agree
+vault, script contexts	v44-0002|good	unit	unit	5837620	3795135056	unit	agree
+vault, script contexts	v44-0002|sig-flip	error	error	5807979	3787376167	error	agree
+vault, script contexts	v44-0002|outputs-changed	error	error	5807816	3798716084	error	agree
+vault, script contexts	v44-0002|replay	error	error	5807965	3789905652	error	agree
+vault, script contexts	v44-0002|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0002|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0002|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0002|cert-second	unit	unit	5832143	3795577564	unit	agree
+vault, script contexts	v44-0002|forged-genuine-token	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0002|forged-fake-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0002|forged-unregistered	unit	unit	5779956	3787529759	unit	agree
+vault, script contexts	v44-0003|good	unit	unit	5829742	3812870886	unit	agree
+vault, script contexts	v44-0003|sig-flip	error	error	5808582	3799331743	error	agree
+vault, script contexts	v44-0003|outputs-changed	error	error	5828394	3798943498	error	agree
+vault, script contexts	v44-0003|replay	error	error	5828271	3798960486	error	agree
+vault, script contexts	v44-0003|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0003|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0003|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0003|cert-second	unit	unit	5818071	3792998434	unit	agree
+vault, script contexts	v44-0003|forged-genuine-token	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0003|forged-fake-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0003|forged-unregistered	unit	unit	5762847	3786602494	unit	agree
+vault, script contexts	v44-0004|good	unit	unit	5834225	3798468420	unit	agree
+vault, script contexts	v44-0004|sig-flip	error	error	5849752	3821559791	error	agree
+vault, script contexts	v44-0004|outputs-changed	error	error	5787750	3782349020	error	agree
+vault, script contexts	v44-0004|replay	error	error	5849107	3821553108	error	agree
+vault, script contexts	v44-0004|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0004|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0004|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0004|cert-second	unit	unit	5821178	3800571764	unit	agree
+vault, script contexts	v44-0004|forged-genuine-token	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0004|forged-fake-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0004|forged-unregistered	unit	unit	5766326	3782416218	unit	agree
+vault, script contexts	v44-0005|good	unit	unit	5813795	3796174614	unit	agree
+vault, script contexts	v44-0005|sig-flip	error	error	5847734	3811974291	error	agree
+vault, script contexts	v44-0005|outputs-changed	error	error	5807004	3781189121	error	agree
+vault, script contexts	v44-0005|replay	error	error	5786868	3777899123	error	agree
+vault, script contexts	v44-0005|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0005|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0005|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0005|cert-second	unit	unit	5813389	3793963252	unit	agree
+vault, script contexts	v44-0006|good	unit	unit	5835792	3805999854	unit	agree
+vault, script contexts	v44-0006|sig-flip	error	error	5806984	3786505021	error	agree
+vault, script contexts	v44-0006|outputs-changed	error	error	5828020	3802023220	error	agree
+vault, script contexts	v44-0006|replay	error	error	5808090	3790074433	error	agree
+vault, script contexts	v44-0006|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0006|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0006|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0006|cert-second	unit	unit	5817824	3797558920	unit	agree
+vault, script contexts	v44-0007|good	unit	unit	5837212	3804768278	unit	agree
+vault, script contexts	v44-0007|sig-flip	error	error	5808076	3794164766	error	agree
+vault, script contexts	v44-0007|outputs-changed	error	error	5807897	3789251866	error	agree
+vault, script contexts	v44-0007|replay	error	error	5848553	3812556887	error	agree
+vault, script contexts	v44-0007|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0007|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0007|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0007|cert-second	unit	unit	5822924	3802618700	unit	agree
+vault, script contexts	v44-0008|good	unit	unit	5837228	3801181736	unit	agree
+vault, script contexts	v44-0008|sig-flip	error	error	5828132	3797496325	error	agree
+vault, script contexts	v44-0008|outputs-changed	error	error	5827478	3796525102	error	agree
+vault, script contexts	v44-0008|replay	error	error	5807043	3784919269	error	agree
+vault, script contexts	v44-0008|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0008|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0008|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0008|cert-second	unit	unit	5840483	3802893076	unit	agree
+vault, script contexts	v44-0009|good	unit	unit	5796649	3781693914	unit	agree
+vault, script contexts	v44-0009|sig-flip	error	error	5829211	3809610758	error	agree
+vault, script contexts	v44-0009|outputs-changed	error	error	5828194	3801086552	error	agree
+vault, script contexts	v44-0009|replay	error	error	5807319	3783550730	error	agree
+vault, script contexts	v44-0009|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0009|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0009|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0009|cert-second	unit	unit	5831248	3803205196	unit	agree
+vault, script contexts	v44-0010|good	unit	unit	5818009	3794745157	unit	agree
+vault, script contexts	v44-0010|sig-flip	error	error	5807961	3793523408	error	agree
+vault, script contexts	v44-0010|outputs-changed	error	error	5848478	3817617286	error	agree
+vault, script contexts	v44-0010|replay	error	error	5808051	3791061088	error	agree
+vault, script contexts	v44-0010|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0010|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0010|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0010|cert-second	unit	unit	5818289	3799137264	unit	agree
+vault, script contexts	v44-0011|good	unit	unit	5818565	3786997073	unit	agree
+vault, script contexts	v44-0011|sig-flip	error	error	5807237	3789654790	error	agree
+vault, script contexts	v44-0011|outputs-changed	error	error	5828903	3810644077	error	agree
+vault, script contexts	v44-0011|replay	error	error	5808066	3793407868	error	agree
+vault, script contexts	v44-0011|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0011|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0011|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0011|cert-second	unit	unit	5826393	3795782618	unit	agree
+vault, script contexts	v44-0012|good	unit	unit	5824186	3791594285	unit	agree
+vault, script contexts	v44-0012|sig-flip	error	error	5808055	3794036132	error	agree
+vault, script contexts	v44-0012|outputs-changed	error	error	5806675	3788707672	error	agree
+vault, script contexts	v44-0012|replay	error	error	5828072	3800012617	error	agree
+vault, script contexts	v44-0012|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0012|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0012|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0012|cert-second	unit	unit	5815900	3791743874	unit	agree
+vault, script contexts	v44-0013|good	unit	unit	5797183	3796579376	unit	agree
+vault, script contexts	v44-0013|sig-flip	error	error	5787720	3785623729	error	agree
+vault, script contexts	v44-0013|outputs-changed	error	error	5787616	3785172069	error	agree
+vault, script contexts	v44-0013|replay	error	error	5807136	3781997525	error	agree
+vault, script contexts	v44-0013|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0013|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0013|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0013|cert-second	unit	unit	5832885	3801118509	unit	agree
+vault, script contexts	v44-0014|good	unit	unit	5832943	3803098779	unit	agree
+vault, script contexts	v44-0014|sig-flip	error	error	5787452	3784209226	error	agree
+vault, script contexts	v44-0014|outputs-changed	error	error	5827550	3800890634	error	agree
+vault, script contexts	v44-0014|replay	error	error	5828427	3802479172	error	agree
+vault, script contexts	v44-0014|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0014|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0014|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0014|cert-second	unit	unit	5833998	3800968805	unit	agree
+vault, script contexts	v44-0015|good	unit	unit	5835693	3807657615	unit	agree
+vault, script contexts	v44-0015|sig-flip	error	error	5787365	3783642906	error	agree
+vault, script contexts	v44-0015|outputs-changed	error	error	5808587	3799300766	error	agree
+vault, script contexts	v44-0015|replay	error	error	5829066	3814572182	error	agree
+vault, script contexts	v44-0015|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0015|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0015|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0015|cert-second	unit	unit	5833616	3790222569	unit	agree
+vault, script contexts	v44-0016|good	unit	unit	5835955	3811556511	unit	agree
+vault, script contexts	v44-0016|sig-flip	error	error	5786389	3773174439	error	agree
+vault, script contexts	v44-0016|outputs-changed	error	error	5808754	3797876878	error	agree
+vault, script contexts	v44-0016|replay	error	error	5828198	3797922600	error	agree
+vault, script contexts	v44-0016|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0016|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0016|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0016|cert-second	unit	unit	5827579	3808487813	unit	agree
+vault, script contexts	v44-0017|good	unit	unit	5830056	3811634796	unit	agree
+vault, script contexts	v44-0017|sig-flip	error	error	635607	240175313	error	agree
+vault, script contexts	v44-0017|outputs-changed	error	error	5788176	3785431535	error	agree
+vault, script contexts	v44-0017|replay	error	error	5829357	3814111018	error	agree
+vault, script contexts	v44-0017|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0017|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0017|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0017|cert-second	unit	unit	5846008	3810307803	unit	agree
+vault, script contexts	v44-0018|good	unit	unit	5825929	3790126277	unit	agree
+vault, script contexts	v44-0018|sig-flip	error	error	5808895	3793055928	error	agree
+vault, script contexts	v44-0018|outputs-changed	error	error	5806903	3786976906	error	agree
+vault, script contexts	v44-0018|replay	error	error	5829735	3813978600	error	agree
+vault, script contexts	v44-0018|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0018|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0018|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0018|cert-second	unit	unit	5836717	3804530704	unit	agree
+vault, script contexts	v44-0019|good	unit	unit	5825510	3806579121	unit	agree
+vault, script contexts	v44-0019|sig-flip	error	error	5808842	3798111719	error	agree
+vault, script contexts	v44-0019|outputs-changed	error	error	5849227	3817106562	error	agree
+vault, script contexts	v44-0019|replay	error	error	5807347	3792463146	error	agree
+vault, script contexts	v44-0019|d-flip	error	error	614722	210545293	error	agree
+vault, script contexts	v44-0019|other-policy	error	error	614363	191819600	error	agree
+vault, script contexts	v44-0019|no-cert	error	error	593689	184705307	error	agree
+vault, script contexts	v44-0019|cert-second	unit	unit	5856787	3823042563	unit	agree
+A1 core (2026-12-24 guard), same cases as spend core	f44-0000	true	true	14702078	8492936839	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0001	true	true	14219476	8257280368	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0002	true	true	14195563	8241618068	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0003	true	true	14232267	8268218255	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0004	true	true	15141963	8709816580	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0005	true	true	15209263	8713272889	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0006	true	true	14205719	8245103368	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0007	true	true	15684413	8971140896	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0008	true	true	13726798	8029761184	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0009	true	true	13213159	7779395974	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0010	true	true	15177930	8702694988	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0011	true	true	14672743	8469423834	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0012	true	true	13695064	8007642329	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0013	true	true	12713013	7540725975	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0014	true	true	15621559	8925850313	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0015	true	true	15672647	8966400705	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0016	true	true	13711459	8021578932	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0017	true	true	15666422	8941624329	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0018	true	true	15658584	8939706735	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0019	true	true	15152655	8693660211	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0020	true	true	14181812	8249592755	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0021	true	true	15164321	8714913420	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0022	true	true	12727517	7555137531	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0023	true	true	13712310	7999028329	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0024	true	true	13217722	7788917883	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0025	true	true	14153514	8228572841	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0026	true	true	14185029	8250961833	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0027	true	true	15180555	8718697589	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0028	true	true	14709648	8477636501	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0029	true	true	13246165	7816486181	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0030	true	true	13681131	8008949962	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0031	true	true	12744389	7552241035	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0032	true	true	13205256	7770847287	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0033	true	true	13698164	7998464051	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0034	true	true	13187286	7774634498	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0035	true	true	15638605	8942802637	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0036	true	true	13697679	8017539378	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0037	true	true	13236571	7786899298	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0038	true	true	12664244	7524517354	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0039	true	true	15180399	8740416051	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0040	true	true	14208107	8250830140	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0041	true	true	14731870	8496036110	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0042	true	true	13188139	7773385958	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0043	true	true	13244223	7791679744	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0044	true	true	14652586	8471609335	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0045	true	true	15687869	8955821518	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0046	true	true	12717586	7554887542	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0047	true	true	15684048	8959673005	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0048	true	true	14187316	8248330745	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0049	true	true	14168800	8236645289	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0050	true	true	14679908	8497883504	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0051	true	true	12695468	7536349448	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0052	true	true	15173448	8719321099	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0053	true	true	12731242	7560628815	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0054	true	true	14173758	8245869230	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0055	true	true	15634552	8945150044	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0056	true	true	14235595	8263253455	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0057	true	true	13194000	7785322420	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0058	true	true	12702891	7528480892	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0059	true	true	14641111	8460013050	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0060	true	true	13656268	7982156672	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0061	true	true	12683075	7530545856	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0062	true	true	15147410	8718309950	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0063	true	true	14239326	8274316366	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0064	true	true	13218345	7774930508	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0065	true	true	13681760	7994893708	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0066	true	true	14659730	8483204757	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0067	true	true	14705902	8492181276	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0068	true	true	12217254	7310142211	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0069	true	true	15638768	8941738926	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0070	true	true	15619443	8922819277	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0071	true	true	13207450	7791844624	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0072	true	true	14680892	8488530292	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0073	true	true	15151011	8705510205	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0074	true	true	15658184	8946665128	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0075	true	true	12266617	7341414678	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0076	true	true	13298723	7815139741	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0077	true	true	15154257	8711322381	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0078	true	true	15172703	8709529882	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0079	true	true	14199428	8248626939	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0080	true	true	13221215	7771424293	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0081	true	true	12723762	7560344558	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0082	true	true	12203487	7297052190	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0083	true	true	13224033	7786887041	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0084	true	true	13696550	8023676967	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0085	true	true	12676104	7533987885	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0086	true	true	14732766	8521022925	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0087	true	true	14669891	8476772353	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0088	true	true	14731253	8490317693	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0089	true	true	14178858	8240700474	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0090	true	true	12710662	7549610027	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0091	true	true	15656580	8954603170	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0092	true	true	15650546	8942586641	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0093	true	true	12703420	7539493611	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0094	true	true	12197852	7287971107	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0095	true	true	12217023	7315429272	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0096	true	true	15631885	8944224246	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0097	true	true	13698940	8009918998	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0098	true	true	15659555	8951036082	-	-
+A1 core (2026-12-24 guard), same cases as spend core	f44-0099	true	true	12732910	7542950719	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0000	false	false	12213339	7315132438	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0001	false	false	12178046	7287280324	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0002	false	false	722073	214668115	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0003	false	false	12215478	7298810347	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0004	false	false	12198650	7301447318	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0005	false	false	12253133	7325777687	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0006	false	false	12215939	7321893025	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0007	false	false	12271801	7326496668	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0008	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0009	false	false	12246952	7326783629	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0010	false	false	12212569	7296945268	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0011	false	false	12201417	7302480161	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0012	false	false	12195320	7296441587	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0013	false	false	12162374	7277067365	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0014	false	false	12249203	7314683747	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0015	false	false	12183420	7296175805	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0016	false	false	12234748	7314970861	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0017	false	false	12207931	7301744014	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0018	false	false	12224827	7296127493	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0019	false	false	12214329	7313109796	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0020	false	false	12241930	7325825301	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0021	false	false	12221624	7308553804	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0022	false	false	12291606	7344917122	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0023	false	false	12193860	7288392448	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0024	false	false	12189071	7299229293	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0025	false	false	12231885	7313991658	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0026	false	false	12224055	7306890180	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0027	false	false	12209972	7299136418	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0028	false	false	12206478	7299662554	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0029	false	false	12208387	7298907461	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0030	false	false	12242402	7324882275	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0031	false	false	12231451	7305630204	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0032	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0033	false	false	12207016	7310010209	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0034	false	false	12163520	7280318358	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0035	false	false	12296894	7336990138	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0036	false	false	12193331	7289167809	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0037	false	false	12196614	7295577764	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0038	false	false	722073	214668115	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0039	false	false	12211973	7310588135	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0040	false	false	12207952	7298246494	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0041	false	false	12211136	7307574362	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0042	false	false	12221348	7312977942	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0043	false	false	12202830	7297448978	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0044	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0045	false	false	12202463	7289723581	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0046	false	false	12224577	7314314883	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0047	false	false	12193315	7283909444	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0048	false	false	12181832	7289448462	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0049	false	false	12228884	7308610704	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0050	false	false	12240194	7317757630	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0051	false	false	12217065	7305110593	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0052	false	false	12227121	7327589353	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0053	false	false	12254479	7333876196	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0054	false	false	12253525	7316526652	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0055	false	false	12219623	7304759359	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0056	false	false	12215201	7296823676	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0057	false	false	12183042	7283133699	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0058	false	false	12236220	7308827318	-	-
+A1 core (2026-12-24 guard), same cases as spend core	x44-0059	false	false	12204103	7303577871	-	-
+A1 core (2026-12-24 guard), same cases as spend core	official-acvp2	false	false	41586996	21325851056	-	-
+A1 core (2026-12-24 guard), same cases as spend core	official-acvp6	false	false	34281442	17847720769	-	-
+A1 core (2026-12-24 guard), same cases as spend core	official-cip0206.v0	true	true	12280878	7324078349	-	-
+A1 core (2026-12-24 guard), same cases as spend core	official-cip0206.v1	false	false	12280878	7324078349	-	-
+A1 core (2026-12-24 guard), same cases as spend core	official-cip0206.v2	false	false	12280878	7324078349	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc001	false	false	40628600	20870947048	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc002	false	false	41586996	21325851056	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc003	false	false	16602903	9404888271	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc004	false	false	23968366	12918620406	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc005	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc006	false	false	34281442	17847720769	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc007	false	false	27407779	14552087512	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc008	false	false	38697395	19934213990	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc009	false	false	27457920	14590137956	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc010	false	false	27995366	14836843482	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc011	false	false	12200570	7295888427	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc012	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc013	false	false	33311241	17380747094	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc014	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc015	false	false	37722151	19479122312	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc016	false	false	40189465	20656252475	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc017	false	false	22053381	11994459222	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc018	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc019	false	false	16170275	9204312620	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc020	false	false	38718486	19944805833	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc021	false	false	22081109	12007182214	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc022	false	false	38208368	19711367529	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc023	false	false	27387740	14547886759	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc024	false	false	37695652	19458960593	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc025	false	false	26457444	14109404480	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc026	false	false	722073	214668115	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc027	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc028	false	false	37748793	19477468573	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc029	false	false	12183115	7292594030	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc030	false	false	29845830	15720237252	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc106	false	false	36201238	18756490025	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc107	false	false	26424923	14097281513	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc108	false	false	23475135	12679118172	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc109	false	false	36279310	18781377889	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc110	false	false	32822149	17129221865	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc111	false	false	22519725	12206631977	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc112	false	false	28906442	15263870098	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc113	false	false	29403641	15484732415	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc114	false	false	33816140	17621221730	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc115	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc116	false	false	722073	214668115	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc117	false	false	722074	214668288	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc118	false	false	39181523	20179092284	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc119	false	false	41647887	21348020201	-	-
+A1 core (2026-12-24 guard), same cases as spend core	acvp-tc120	false	false	39212023	20186042705	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0000	true	true	12241228	7313239313	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0001	true	true	12190989	7299443136	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0002	true	true	12200454	7289939275	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0003	true	true	12194709	7289576544	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0004	true	true	12209420	7300785291	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0005	true	true	12261457	7324762360	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0006	true	true	12234486	7323277362	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0007	true	true	12251930	7314008153	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0008	true	true	12214640	7301744909	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0009	true	true	12275201	7333610096	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0010	true	true	12243780	7304289642	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0011	true	true	12245557	7338713851	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0012	true	true	12205770	7307230115	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0013	true	true	12230257	7299598366	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0014	true	true	12194183	7281649669	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0015	true	true	12238464	7309518831	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0016	true	true	12224663	7307352289	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0017	true	true	12176600	7278250231	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0018	true	true	12226437	7307268810	-	-
+A1 core (2026-12-24 guard), same cases as spend core	s44-0019	true	true	12187397	7287806950	-	-

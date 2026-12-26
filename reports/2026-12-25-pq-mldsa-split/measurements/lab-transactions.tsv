@@ -1,0 +1,43 @@
+alg	step	txid_lab	what	declared_mem	declared_steps	mem	steps	sizeTxF	fee	sent_to	slot	blockNo	issuer	tag	forged_by
+44	fund	acb1bd7c1fb768a444b518f0b909c44c4c287b87040e1929bee722e9e660a9ee	fund	-	-	-	-	4024	332437	Dingo pool 1	71	3	5f2aa54e	69	Dingo
+44	publish-policy	27a0a309beb93d0eae2648242339680e333644bb8ba73930014e440d0ccbeff2	P as a reference script at sh	-	-	-	-	13370	743661	Dingo pool 1	104	5	0271a1e1	73	Scarab
+44	publish-vault	482a82263e358746d646bfd6184a7997946fddf0fc6d0786deb8367553211d46	vault as a reference script at sh	-	-	-	-	11553	663713	Scarab producer	120	7	5f2aa54e	69	Dingo
+44	register	1faa89d7cf7f535bb7d18149353d82275da37e447cbfc1984b4813811e492960	registration (mint, P by reference)	9667538	5020471788	9667538	5020471788	21781	2786565	Dingo pool 2	228	12	1584a99d	69	Dingo
+44	register-other	acbabc3e669ac2b0099d0b2d6681120988ab009c1e982050b05d3629438de0a1	registration of another key (lab)	10100000	5200000000	9716870	5035047365	21781	2215455	Scarab producer	261	14	1584a99d	69	Dingo
+44	lock	d553c69275a2ea2b26c46281cfe5b06aed0aafe8ceacbc4551adcd7ba050f96f	two vaults, datum B n	-	-	-	-	4012	331909	Dingo pool 1	283	15	0271a1e1	73	Scarab
+44	lock-forged	f3821346874841e36d3569a80d86936ee264dd1da85d4db4d90aa7b50a41e657	vault naming blake2b_256(D') (lab)	-	-	-	-	3932	328389	Scarab producer	302	16	0271a1e1	73	Scarab
+44	lookalike	59626afb4de1678f34646263908c5b5c0015bf5ef8879aaab387b2edc2a4e977	look-alike token holding D' (lab)	100000	100000000	19229	23658183	36803	1789693	Dingo pool 2	381	19	0271a1e1	73	Scarab
+44	forged-cert	980adbfea0ee0f1ad2d00609ba4096e7a281198ef5a2cf4150de9fcd9b0291ca	genuine P token, datum D' (lab)	10000000	5200000000	9667538	5020471788	21781	2209685	Dingo pool 1	406	20	1584a99d	69	Dingo
+44	spend1	bbb5e354723ae51d27ee21f123a4e1fe139e22430fb651ac14ca9802503cf43f	vault spend (vault and certificate by reference)	5834833	3795955296	5834833	3795955296	6562	2089850	Scarab producer	564	41	1584a99d	69	Dingo
+44	spend2	18bc7696a7fe41546eb7bfe61efeb8b570b51ea00a39481eea9cd9b9374edee6	vault spend (vault and certificate by reference)	6000000	4000000000	5858863	3810545957	6562	1195474	Dingo pool 1	595	43	0271a1e1	73	Scarab
+44	native1	87196f98def161aed76cbdaa0f7a7258c5924c86ee6d55aebdfe023667b28590	m3's native ML-DSA-44 witness, back to the payer	-	-	-	-	3844	326517	Dingo pool 2	622	45	0271a1e1	73	Scarab
+44	native2	2e2e769b489bf182e97759473ab24ff9d3f4419d6b7109bcea07483dda1e4155	m3's native ML-DSA-44 witness, back to the payer	-	-	-	-	3844	326517	Scarab producer	636	47	5f2aa54e	69	Dingo
+65	fund	c0b427c5e5ca2db94b95585b1bdb0007b63f7083c393eeb6244a85868a7cc545	fund	-	-	-	-	4024	332437	Dingo pool 1	42	3	5f2aa54e	69	Dingo
+65	publish-A	1723bea8049dd9ea3fb14193b07cfe641555c41655752758110ca04fe6f7873d	PA as a reference script at sh	-	-	-	-	9886	590365	Dingo pool 1	74	5	1584a99d	69	Dingo
+65	publish-B	2ff7adfc1c997043caacb517667fc5d50ec1b69c47a93737bd4e85444a9a850d	PB as a reference script at sh	-	-	-	-	9885	590321	Scarab producer	82	6	0271a1e1	73	Scarab
+65	publish-C	20b643e8be50e2be58534a1132678a0a6e0a7c9d74bad235dcca9b0640edff5d	PC as a reference script at sh	-	-	-	-	7219	473017	Dingo pool 2	93	7	0271a1e1	73	Scarab
+65	publish-V	dca7a9a40b8dfe3221687d566e3d67cb36c24a20b370ebba9a417f1c43168aa0	vault as a reference script at sh	-	-	-	-	10157	602289	Scarab producer	103	8	0271a1e1	73	Scarab
+65	mintA	3fb659b755f66c03ab933eb8296a1e77049e202a821edc3292740da0d2990854	stage A: PA mints TA (redeemer B pk)	9020456	4410430218	9020456	4410430218	6227	2049929	Dingo pool 2	140	12	5f2aa54e	69	Dingo
+65	mintB	c0fc77d6b19b703607d96544af28b4ad99de77a58e811e7943daea31883317cd	stage B: PB mints TB (redeemer B smp)	4025719	7684397756	4025719	7684397756	27973	3006738	Scarab producer	184	17	0271a1e1	73	Scarab
+65	mintC	47f5ae120bd33d9a74174d04ae2ae6ecef76a07c9e371a3428503b981564e9e8	stage C: PC mints TC (TA, TB by reference); the certificate output	9087031	3309002477	9087031	3309002477	8666	2117416	Dingo pool 1	221	22	5f2aa54e	69	Dingo
+65	piece1	7753d9c55ec101f8a1fb17eff527c6052861a80a0d786286bea6f7612f75f5b4	A[0:30720] as an inline datum at ph	-	-	-	-	35581	1720945	Scarab producer	248	25	5f2aa54e	69	Dingo
+65	piece2	ae94339ed5f1e72e25c6afd6004aaf30d522fe05cdf18b1dbf5516fb5052e62c	A[30720:61440] as an inline datum at ph	-	-	-	-	35581	1720945	Dingo relay	267	26	0271a1e1	73	Scarab
+65	lock	1a27e942b0abcbda5746d9f3e81646be0e83363af3d5b2222da9fe177d6c149d	two vaults, datum B n	-	-	-	-	4012	331909	Dingo pool 1	275	28	0271a1e1	73	Scarab
+65	mintA-o	f7a80994bbaf4cf4d0e84d089d6323a952b76473d7115308e772aeb798ec0134	other key: TA	9400000	4600000000	9029525	4412921121	6227	1395169	Scarab producer	309	35	0271a1e1	73	Scarab
+65	mintB-o	d36adff4adbff89ea6e45b6f007cdcb425a4439bc9f097232aef80fc9038d6db	other key: TB	4200000	8000000000	4025719	7684397756	27973	2297078	Dingo pool 1	356	39	1584a99d	69	Dingo
+65	mintC-o	2973eea84e321544f58e22d412e1120d19ed09853e9315e13a4d4c414c265be9	other key: TC	9400000	3500000000	9087031	3309002477	8666	1383170	Scarab producer	387	41	0271a1e1	73	Scarab
+65	piece1-o	840b65fc93ac5f8f46cf13a38ec21dfa96b901678639c43b9b5553b66ed641a9	other key: piece 1	-	-	-	-	35581	1720945	Dingo pool 2	395	44	1584a99d	69	Dingo
+65	piece2-o	dff3141d590730411a5b93e9d01b57091ddc69bac3f3269a9c689193334824cd	other key: piece 2	-	-	-	-	35581	1720945	Scarab producer	409	46	0271a1e1	73	Scarab
+65	mintB-f	b38debdccde99e4ed8be7ac5adddc644d838d3cf86aa1f25dbea02aebe949df7	a genuine TB for the forger's smp' (B certifies its transform of any input)	4200000	8000000000	4025719	7684397756	27973	2297078	Dingo pool 1	463	49	5f2aa54e	69	Dingo
+65	fpiece1	f8388823e849cd369d7db0150a2748749b4b0b9b845e6f3f053a970da048ae18	the forged matrix A', piece 1	-	-	-	-	35581	1720945	Scarab producer	496	50	0271a1e1	73	Scarab
+65	fpiece2	15849ed3bd4714533b58958a6ce515d5f6f519b467c5dd8614534e37d462cb9e	the forged matrix A', piece 2	-	-	-	-	35581	1720945	Dingo pool 2	513	52	1584a99d	69	Dingo
+65	lookalike	9e81c58a3176d33fdac58ce223048189306f7896135f2a9ce28af76c017ab179	a look-alike token named n' (always-true policy) holding tr ‖ pk	100000	100000000	500	64100	6271	446285	Scarab producer	543	56	5f2aa54e	69	Dingo
+65	lock-forged	f2400eec500736ddff7616eb5ba209ef4b29dc84967b1ee84679622ee86530e1	a vault naming n' = the forged matrix's certificate name	-	-	-	-	3932	328389	Dingo pool 1	556	58	5f2aa54e	69	Dingo
+65	spend1	831abe4639410492abd40aa0815b83f11af363b478e484e0c01f9ec5ba74984d	vault spend (vault, certificate and two pieces by reference)	9845002	6704207996	9845002	6704207996	7565	2112866	Scarab producer	889	95	1584a99d	69	Dingo
+65	spend2	396e9d9ce8e2533a295b37eb813dba9de312423a24ff7035a4c41589efe5be88	vault spend (vault, certificate and two pieces by reference)	10200000	7000000000	9839296	6704353438	7565	1677306	Dingo pool 2	939	98	1584a99d	69	Dingo
+65	native1	03bcf7d912f20c83c96cd0ec255c660055df27cc151ea63621fdef460a23f648	m3's native ML-DSA-44 witness, back to the payer	-	-	-	-	3844	326517	Dingo pool 1	956	100	0271a1e1	73	Scarab
+65	native2	49ef3cf753e110aac4a2ce3149beb29220508b69185a8e0e0cd88c6e93162463	m3's native ML-DSA-44 witness, back to the payer	-	-	-	-	3844	326517	Scarab producer	972	101	1584a99d	69	Dingo
+65	burnA	43181e96df36aab1f8992325578d83cce988667f7c01c47faedbebb6facc720e	burn TA (the burn path), its deposit back	800000	200000000	708677	151730250	7923	656333	Scarab producer	994	106	1584a99d	69	Dingo
+65	burnB	55f2ce7de5c638eddb7520f3a7026a4558776cdde27c5a4a001b4c1f8dac610d	burn TB (the burn path), its deposit back	400000	300000000	367557	194453313	7923	640448	Scarab producer	1025	114	0271a1e1	73	Scarab
+65	reclaim1	baef55e8947b90d94c10cff6996507dec78832d75edeb4c8a865326218890f7d	piece 1 back to the payer (ph's native witness)	-	-	-	-	3844	326517	Dingo pool 2	1054	117	5f2aa54e	69	Dingo
+65	reclaim2	153bb5f10137eda4c03536451487fe7497403c5092a319e76f263541763ad019	piece 2 back to the payer (ph's native witness)	-	-	-	-	3844	326517	Scarab producer	1070	118	5f2aa54e	69	Dingo

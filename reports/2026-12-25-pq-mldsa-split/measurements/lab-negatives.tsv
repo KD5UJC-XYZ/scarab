@@ -1,0 +1,33 @@
+alg	case	what	mem	steps	refused_by	dingo_reason	scarab_reason
+44	register-pm	registration declaring mem one short	9667538	5020471788	5/5	OutOfBudget	OutOfBudget
+44	register-ps	registration declaring steps one short	9667538	5020471788	5/5	OutOfBudget	OutOfBudget
+44	spend1-pm	spend declaring mem one short	5834833	3795955296	5/5	OutOfBudget	OutOfBudget
+44	spend1-ps	spend declaring steps one short	5834833	3795955296	5/5	OutOfBudget	OutOfBudget
+44	n1-tampered	a spend with a tampered signature	5827633	3794803296	5/5	error explicitly called	CekError ErrorTerm
+44	n2-othercert	a spend referencing the certificate of another key	635101	199101995	5/5	error explicitly called	CekError ErrorTerm
+44	n3-lookalike	a spend referencing a look-alike policy's token holding a trapdoor matrix D'	614908	194236372	5/5	error explicitly called	CekError ErrorTerm
+44	n4-forgedname	a mint naming the forged D' (P computes D from pk)	9648838	5017479788	5/5	error explicitly called	CekError ErrorTerm
+44	n5-genuinetoken	a spend referencing P's genuine token n whose datum is D'	635267	216162065	5/5	error explicitly called	CekError ErrorTerm
+65	n01-tampered	tampered signature	9834602	6702543996	5/5	error explicitly called	CekError ErrorTerm
+65	n02-othercert	another key's certificate, D and signature	490676	115467718	5/5	error explicitly called	CekError ErrorTerm
+65	n03-swapped	pieces reordered	552701	197919728	5/5	error explicitly called	CekError ErrorTerm
+65	n04-missing	a piece missing	539971	126950554	5/5	error explicitly called	CekError ErrorTerm
+65	n05-mixed	pieces mixed across the two registrations	552736	198154932	5/5	error explicitly called	CekError ErrorTerm
+65	n06-dup	a piece twice	552666	197684524	5/5	error explicitly called	CekError ErrorTerm
+65	n07-forged-genuinecert	the trapdoor matrix's pieces with the genuine certificate; the forger's signature	572771	201590136	5/5	error explicitly called	CekError ErrorTerm
+65	n08-lookalike	a vault naming n', the look-alike token, the trapdoor pieces, the forger's signature	490486	115104482	5/5	error explicitly called	CekError ErrorTerm
+65	n09-unregistered	a vault naming n' with the genuine TC n, the trapdoor pieces, the forger's signature	490711	115702922	5/5	error explicitly called	CekError ErrorTerm
+65	n10-forgedchain	stage C for A' from the genuine TA and the genuine TB for smp'	146819	45089527	5/5	error explicitly called	CekError ErrorTerm
+65	n11-noTB	stage C without TB	167268	50468540	5/5	error explicitly called	CekError ErrorTerm
+65	n12-trs5	stage C with trs5 changed	146819	45089527	5/5	error explicitly called	CekError ErrorTerm
+65	n13-mixedstages	stage C: one key's TA with the other key's TB	146819	45089527	5/5	error explicitly called	CekError ErrorTerm
+65	n14-nameA	stage A minting another key's name	9001756	4407438218	5/5	error explicitly called	CekError ErrorTerm
+65	n15-nameB	stage B on smp' minting the demo key's TB name	4014519	7682605756	5/5	error explicitly called	CekError ErrorTerm
+65	mintA-pm	stage A declaring mem one short	9020456	4410430218	5/5	OutOfBudget	OutOfBudget
+65	mintA-ps	stage A declaring steps one short	9020456	4410430218	5/5	OutOfBudget	OutOfBudget
+65	mintB-pm	stage B declaring mem one short	4025719	7684397756	5/5	OutOfBudget	OutOfBudget
+65	mintB-ps	stage B declaring steps one short	4025719	7684397756	5/5	OutOfBudget	OutOfBudget
+65	mintC-pm	stage C declaring mem one short	9087031	3309002477	5/5	OutOfBudget	OutOfBudget
+65	mintC-ps	stage C declaring steps one short	9087031	3309002477	5/5	OutOfBudget	OutOfBudget
+65	spend1-pm	spend declaring mem one short	9845002	6704207996	5/5	OutOfBudget	OutOfBudget
+65	spend1-ps	spend declaring steps one short	9845002	6704207996	5/5	OutOfBudget	OutOfBudget

@@ -1,0 +1,134 @@
+alg	set	kind	n	verdicts	mem_min	mem_max	steps_min	steps_max	agreement
+44	reg-core (pk -> D)	all	226	bytes 226	9610620	9717286	4984688346	5017422582	plutigo CEK = Scarab
+44	reg-core, bad pk	length 0, 1,311, 1,313	3	false 3	679087	679087	196953293	196953293	plutigo CEK = Scarab
+44	reg-core, bad pk	not bytes	1	error 1	672740	672740	195670347	195670347	plutigo CEK = Scarab
+44	spend core	NIST ACVP sigVer	45	false 45	619283	35215969	194355830	17788940132	plutigo CEK = Scarab
+44	spend core	official.json	5	false 4,true 1	5792240	35174573	3747456330	17772326514	plutigo CEK = Scarab
+44	spend core	tampered	60	false 60	619283	5832303	194355830	3777302953	plutigo CEK = Scarab
+44	spend core	valid, 32-byte messages	20	true 20	5753105	5814028	3719605850	3776104494	plutigo CEK = Scarab
+44	spend core	valid, messages of 6-1,019 B	100	true 100	5775683	9262240	3731842322	5414796295	plutigo CEK = Scarab
+44	A1 core (2026-12-24 guard), same cases as spend core	NIST ACVP sigVer	45	false 45	722073	41647887	214668115	21348020201	-
+44	A1 core (2026-12-24 guard), same cases as spend core	official.json	5	false 4,true 1	12280878	41586996	7324078349	21325851056	-
+44	A1 core (2026-12-24 guard), same cases as spend core	tampered	60	false 60	722073	12296894	214668115	7344917122	-
+44	A1 core (2026-12-24 guard), same cases as spend core	valid, 32-byte messages	20	true 20	12176600	12275201	7278250231	7338713851	-
+44	A1 core (2026-12-24 guard), same cases as spend core	valid, messages of 6-1,019 B	100	true 100	12197852	15687869	7287971107	8971140896	-
+44	spend core, wrong D	bare-forged	5	true 5	5707868	5748279	3712915808	3752331498	plutigo CEK = Scarab
+44	spend core, wrong D	bare-forged-honestD	5	false 5	5707868	5748279	3712915808	3752331498	plutigo CEK = Scarab
+44	spend core, wrong D	kflip	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	spend core, wrong D	kother	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	spend core, wrong D	kzero	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	spend core, wrong D	long	20	true 20	6291432	9262240	3984619071	5414796298	plutigo CEK = Scarab
+44	spend core, wrong D	pkother	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	spend core, wrong D	short	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	spend core, wrong D	trflip	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	spend core, wrong D	trother	20	false 20	6291432	9262240	3984619068	5414796295	plutigo CEK = Scarab
+44	P, script contexts	burn	20	unit 20	691871	691871	202236411	202236411	plutigo CEK = Scarab = ledger path
+44	P, script contexts	forged-name	5	error 5	9628127	9689884	5011165136	5028161918	plutigo CEK = Scarab = ledger path
+44	P, script contexts	good	20	unit 20	9648027	9715689	5014349136	5034893068	plutigo CEK = Scarab = ledger path
+44	P, script contexts	name-flip	20	error 20	9628127	9710594	5011165136	5034077068	plutigo CEK = Scarab = ledger path
+44	P, script contexts	name-otherkey	20	error 20	9628127	9710594	5011165136	5034077068	plutigo CEK = Scarab = ledger path
+44	P, script contexts	pk-otherkey	20	error 20	9628127	9710594	5011165136	5034077068	plutigo CEK = Scarab = ledger path
+44	P, script contexts	qty2	20	error 20	673672	673672	199376744	199376744	plutigo CEK = Scarab = ledger path
+44	P, script contexts	two-names	20	error 20	673574	673574	199033235	199033235	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	cert-second	20	unit 20	5809834	5856787	3790222569	3823042563	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	d-flip	20	error 20	614722	614722	210545293	210545293	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	forged-fake-policy	5	error 5	614363	614363	191819600	191819600	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	forged-genuine-token	5	error 5	614722	614722	210545293	210545293	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	forged-unregistered	5	unit 5	5729342	5779956	3751640741	3787529759	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	good	20	unit 20	5796649	5837620	3775965933	3812870886	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	no-cert	20	error 20	593689	593689	184705307	184705307	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	other-policy	20	error 20	614363	614363	191819600	191819600	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	outputs-changed	20	error 20	5787616	5849227	3781189121	3817617286	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	replay	20	error 20	5786868	5849451	3770731451	3821553108	plutigo CEK = Scarab = ledger path
+44	vault, script contexts	sig-flip	20	error 20	635607	5849752	240175313	3821559791	plutigo CEK = Scarab = ledger path
+65	coreA (pk -> smp ++ trs5)	all	2000	bytes 2000	8961636	9122126	4365833978	4411492912	plutigo CEK = Scarab
+65	coreB (smp -> A, slots64)	all	2000	bytes 2000	4005165	4005165	7588204742	7588204742	plutigo CEK = Scarab
+65	coreB (smp -> A, slots64)	forged	10	bytes 10	4005165	4005165	7588204742	7588204742	plutigo CEK = Scarab
+65	coreB (smp -> A, slots32)	all	2000	bytes 2000	5199097	5199097	8099457482	8099457482	plutigo CEK = Scarab
+65	coreC (trs5, pk -> tr)	all	2000	bytes 2000	8996748	8996748	3267151816	3267151816	plutigo CEK = Scarab
+65	spend core, 200 keys, 32-byte messages	all	200	true 200	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, 1,500 more keys, 32-byte messages	all	1500	true 1500	9670047	9816801	6556730567	6612471325	plutigo CEK = Scarab
+65	spend core, vault-message cases	all	60	true 60	9685527	9781550	6571468464	6602353985	plutigo CEK = Scarab
+65	spend core, Python-built cases	malformed-hint	199	false 199	496304	707547	110718979	168782803	plutigo CEK = Scarab
+65	spend core, Python-built cases	valid	40	true 40	9685509	9799886	6568066315	6607729078	plutigo CEK = Scarab
+65	spend core, Python-built cases	z-out-of-range	40	false 40	722081	824685	378122141	447207494	plutigo CEK = Scarab
+65	spend core, messages up to 1,024 B	all	30	true 30	9741577	16815976	6575667788	9170107573	plutigo CEK = Scarab
+65	spend core, tampered	all	60	false 60	558934	9801215	127616653	6608537744	plutigo CEK = Scarab
+65	spend core, single edits of one valid case	all	641	false 640,true 1	9742051	9800691	6579231335	6606557019	plutigo CEK = Scarab
+65	spend core, NIST ACVP sigVer	all	45	false 45	631615	63009847	146744026	26035537443	plutigo CEK = Scarab
+65	spend core M' test build, NIST ACVP M' cases	all	30	false 24,true 6	631615	64744074	146744026	26667392062	plutigo CEK = Scarab
+65	spend core, wrong D	a-flip	200	false 200	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, wrong D	a-other	200	false 200	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, wrong D	a-zero	200	false 200	9647524	9800876	5802005127	5853455811	plutigo CEK = Scarab
+65	spend core, wrong D	long	200	false 200	480829	480829	107450628	107450628	plutigo CEK = Scarab
+65	spend core, wrong D	pk-other	200	false 200	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, wrong D	short	200	false 200	480829	480829	107450626	107450626	plutigo CEK = Scarab
+65	spend core, wrong D	t1-flip	200	false 179,true 21	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, wrong D	tr-flip	200	false 200	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, wrong D	tr-other	200	false 200	9663022	9816176	6563684127	6614398971	plutigo CEK = Scarab
+65	spend core, slots32 form, 200 keys	all	200	true 200	10645266	10798420	6948795239	6999510083	plutigo CEK = Scarab
+65	spend core, dense form, 200 keys	all	200	true 200	13481892	13635046	13107872445	13158587289	plutigo CEK = Scarab
+65	spend core on the vault contexts' signatures	cert-second	32	true 32	9693457	9788888	6573653113	6604202368	plutigo CEK = Scarab
+65	spend core on the vault contexts' signatures	forged-unregistered	10	true 10	9597589	9613070	6536787001	6548391074	plutigo CEK = Scarab
+65	spend core on the vault contexts' signatures	good	32	true 32	9683851	9784038	6571188799	6599294457	plutigo CEK = Scarab
+65	spend core on the vault contexts' signatures	three-pieces	32	true 32	9691438	9778775	6568831876	6602152456	plutigo CEK = Scarab
+65	PA, script contexts	burn	64	unit 64	708677	708677	151730250	151730250	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	good	64	unit 64	8984178	9093012	4400466260	4430358134	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	name-flip	64	error 64	8980678	9083912	4399906260	4428902134	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	name-otherkey	64	error 64	8980678	9083912	4399906260	4428902134	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	name-stageB	64	error 64	8980678	9083912	4399906260	4428902134	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	pk-otherkey	64	error 64	8980678	9083912	4399906260	4428902134	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	pk-short	64	error 64	693381	693381	149807158	149807158	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	qty2	64	error 64	693178	693178	149302583	149302583	plutigo CEK = Scarab = ledger path
+65	PA, script contexts	two-names	64	error 64	693080	693080	148959074	148959074	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	burn	64	unit 64	367557	367557	194453313	194453313	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	forged-transform	10	unit 10	4025719	4025719	7684397756	7684397756	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	forged-wrongA	10	error 10	4014519	4014519	7682605756	7682605756	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	good	64	unit 64	4025719	4025719	7684397756	7684397756	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	name-flip	64	error 64	4014519	4014519	7682605756	7682605756	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	name-otherkey	64	error 64	4014519	4014519	7682605756	7682605756	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	qty2	64	error 64	361658	361658	193561646	193561646	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	smp-flip	64	error 64	4014519	4014519	7682605756	7682605756	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	smp-short	64	error 64	361865	361865	218332806	218332806	plutigo CEK = Scarab = ledger path
+65	PB, script contexts	two-names	64	error 64	361560	361560	193218137	193218137	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	TA-as-TB	64	error 64	146852	167751	46349289	54062022	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	TA-fake-policy	64	error 64	146049	146049	42074315	42074315	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	TA-otherkey	64	error 64	146274	146274	42672755	42672755	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	TB-fake-policy	64	error 64	146852	167526	46349289	53463582	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	TB-otherkey	64	error 64	167077	167751	50147729	54062022	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	burn	64	unit 64	111553	111553	24120989	24120989	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	forged-chain	10	error 10	146274	146274	42672755	42672755	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	forged-chain-fake-TA	10	error 10	146049	146049	42074315	42074315	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	forged-hA-genuine-TB	10	error 10	167077	167751	50147729	54062022	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	good	64	unit 64	9069341	9069341	3301512933	3301512933	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	hA-long	64	error 64	104448	104448	24553914	24553914	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	hs-short	64	error 64	104437	104437	24479481	24479481	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	mixed-hs	64	error 64	146274	146274	42672755	42672755	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	name-flip	64	error 64	9055841	9055841	3299352933	3299352933	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	name-tr-flip	64	error 64	9055841	9055841	3299352933	3299352933	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	no-TA	64	error 64	125375	125375	34960022	34960022	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	no-TB	64	error 64	146178	146178	42434996	42434996	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	pk-other	64	error 64	146274	146274	42672755	42672755	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	qty2	64	error 64	103754	103754	22925322	22925322	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	refs-reversed	64	unit 64	9069341	9069341	3301512933	3301512933	plutigo CEK = Scarab = ledger path
+65	PC, script contexts	trs5-flip	64	error 64	146274	146274	42672755	42672755	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	cert-index-piece	32	error 32	490322	490392	113371757	113842165	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	cert-other-key	32	error 32	490676	510746	115467718	119138126	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	cert-other-policy	32	error 32	490451	490521	114869278	115339686	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	cert-second	32	unit 32	9799008	9897467	6689349005	6720493820	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	datum-hash	32	error 32	532547	532617	127174762	127645170	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	forged-fake-policy	10	error 10	490451	490521	114869278	115339686	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	forged-genuine-cert	10	error 10	552701	572771	197919728	201590136	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	forged-unregistered	10	unit 10	9695304	9709681	6650142433	6662373868	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	good	32	unit 32	9784932	9882884	6685710283	6713237093	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	index-out-of-range	32	error 32	489978	489978	111898356	111898356	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	outputs-changed	32	error 32	9773559	9895846	6682447096	6722541231	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	p0-t1-flip	32	error 32	552701	572771	197919728	201590136	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	piece-dup	32	error 32	552666	572806	197684524	201825340	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	piece-flip	32	error 32	552701	572771	197919728	201590136	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	piece-missing	32	error 32	539971	540111	126950554	127891370	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	piece-mixed	32	error 32	552701	572771	197919728	201590136	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	piece-swap	32	error 32	552701	572771	197919728	201590136	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	replay	32	error 32	9792842	9876341	6682716734	6714602825	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	sig-flip	32	error 32	653915	9895116	241170493	6716885258	plutigo CEK = Scarab = ledger path
+65	vault, script contexts	three-pieces	32	unit 32	9817699	9905036	6690096593	6723417173	plutigo CEK = Scarab = ledger path
