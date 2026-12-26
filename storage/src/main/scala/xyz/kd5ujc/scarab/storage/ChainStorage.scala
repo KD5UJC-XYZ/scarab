@@ -430,7 +430,7 @@ object ChainStorage:
       confirmLegacy: Boolean = false,
       byronEpochSlots: BigInt = BigInt(0),
       chunkSlots: Long = FileImmutableStore.DefaultChunkSlots,
-      referenceBuild: Option[ReferenceBuild] = None
+      referenceBuild: Option[ReferenceBuild]
   )(using Raise[F, StorageError]): F[NetworkIdentityFile.Admission] =
     val F = Async[F]
     def populated: F[Boolean] =
