@@ -1,0 +1,32 @@
+Split ML-DSA-65 verification for Plutus V3 (three registration stages plus spend), quantum-dingo prototype of
+2026-12-25. Derived from improve.blue (github.com/Ryun1/improve.blue, commit 04340edc0ddbc052a72b2e71e4f81b03e0a544b9,
+challenges/plutus-ml-dsa-44). Apache License 2.0: LICENSE here is the repository's. Upstream NOTICE: "improve.blue /
+Copyright 2026 the improve.blue contributors / Licensed under the Apache License, Version 2.0." Submissions to the
+challenge are contributed under Apache-2.0 (its RULES.md).
+
+This is a prototype, not audited. The challenge says of its example wrapper, whose message this vault keeps: it is not
+an audited contract or a recommended design. Do not deploy it. The same holds for everything here.
+
+Borrowed, and what changed:
+- gen/lm/: logicalmechanism-try-20261210's src/gen (the challenge's submissions/logicalmechanism-try-20261210.patch, by
+  logicalmechanism; its aiken.toml declares Apache-2.0), an ML-DSA-44 verifier generator.
+  - UNCHANGED: batch.py, bits.py, build.py, intt.py, keccak1.py, kwide.py, perm.py, u.py.
+  - CHANGED (2026-12-25, re-parametrised for ML-DSA-65; with MLDSA_PARAM=44 and no MLDSA_TR it still writes the
+    submission's program byte for byte): mldsa.py, az.py and verify.py. Hint decoding over K polynomials and omega 55;
+    HighBits with (q-1)/gamma2 = 32; z and t1 slots for more than four polynomials; 20-bit z; UseHint mod 16 with 4-bit
+    w1 packing; A over K x L = 30 polynomials, its networks on 32 copies, the output network in two halves of 16
+    blocks, a second fold; tr taken from the datum when MLDSA_TR=datum; test-only MLDSA_DEBUG points.
+  - New: params.py (the parameter set) and batch32.py (the wide Keccak on 32 states).
+- gen/split65.py: new. It imports gen/lm and builds the split's cores (coreA, coreB, coreB-slots32, coreC and the spend
+  forms) from its pieces. The spend is gen/lm's verify.verifier without ExpandA, the transform of A and tr, CHANGED: A,
+  tr and pk are read from D; SampleInBall's first block is one scalar SHAKE256 block; the slots32 widening network and
+  the slots32 compaction in coreB are new.
+- src/wrappers65.py: the four validators (PA, PB, PC, vault) as textual UPLC; adapted from ../mldsa44/src/wrappers.py
+  (this project's). The vault's message is the challenge's example wrapper's, blake2b_256(serialiseData([ownRef,
+  outputs])).
+- scripts/: the validators applied to the cores by build.sh (slots64 form). Script hashes:
+  PA ab7279dcdeeda9135980e24c6f4bbf09dfb9ee9b0f7a8e0d920e351a, PB 49ed87009f49169ea877cb64a6be511f0cad1bfcc87c2bef12bbc518,
+  PC ed9b1b9d68d5a7befe30b2e2ab0bf34f85e2f6f86c73f553fbdc955f, vault c2a4b5ad6aeaea6561e3eccedc23b880b88e61e88bcdd9d8fcee4d6e.
+
+New here: gen/split65.py, src/wrappers65.py, build.sh. ../harness is this project's evaluation harness (Go, over plutigo
+and gouroboros); it is not derived from improve.blue.
