@@ -464,9 +464,10 @@ object ChainStorage:
         case NetworkIdentityFile.Admission.AdoptMissing =>
           identity.traverse_(validateFirstPredecessor)
         case _ => F.unit
-      _ <- SnapshotMigration.preflight[F](dir / "snapshots")
-      // a database written under another build is refused here, before any store is opened (#1969)
+      // a database written under another build is refused here, before any store is opened and
+      // before the format check reads any file past its header (#1969)
       _ <- referenceBuild.traverse_(SnapshotBuild.admit[F](dir / "snapshots", _))
+      _ <- SnapshotMigration.preflight[F](dir / "snapshots")
       _ <- F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
         FileImmutableStore.preflightReadOnly[F](dir / "immutable", chunkSlots)
       )

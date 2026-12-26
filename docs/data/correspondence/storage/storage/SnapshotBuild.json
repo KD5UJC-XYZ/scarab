@@ -5,6 +5,7 @@
     "def storage.SnapshotBuild.admit",
     "def storage.SnapshotBuild.reads",
     "def storage.SnapshotBuild.recorded",
+    "def storage.SnapshotBuild.temporary",
     "object storage.SnapshotBuild",
     "val storage.SnapshotBuild.HeaderBytes"
    ],

@@ -42,6 +42,19 @@ object SnapshotBuild:
   /** The bytes of a file hashed at a time when its checksum is checked. */
   private val ChunkBytes: Int = 1 << 20
 
+  private val TemporarySuffix = ".tmp"
+
+  /** Whether `name`, a directory entry name read from the file system, is the temporary file the
+    * writer fills before renaming it to a snapshot's name, `<name>.tmp` ([[AtomicFile.replace]]),
+    * parsed at the file system boundary (STR-2) as [[FileLedgerSnapshots.isSnapshot]] parses a
+    * published one. One a crash left complete is judged as the snapshot it was to become, since the
+    * open deletes every temporary file ([[FileLedgerSnapshots.open]]).
+    */
+  @SuppressWarnings(Array("xyz.kd5ujc.scarab.warts.StringControlFlow"))
+  private[storage] def temporary(name: String): Boolean =
+    name.endsWith(TemporarySuffix) &&
+      FileLedgerSnapshots.isSnapshot(name.stripSuffix(TemporarySuffix))
+
   /** The build whose layout the snapshot file whose content starts with `header` holds: the one a
     * V10 file names, and `11.1` for a file of an earlier version, which its migration records
     * ([[SnapshotV10.fromV9]]). None for a header that is of no readable version, or a V10 header
@@ -77,9 +90,10 @@ object SnapshotBuild:
     case RecordedBuild.Known(build) => ReferenceLayout.of(configured).reads(build)
     case RecordedBuild.Unknown(_)   => false
 
-  /** Refuse the start when any snapshot in `dir` holds the layout of another build than
-    * `configured` and its checksum holds, naming each such file, newest first. Reads the header of
-    * each file, and hashes, a chunk at a time, only a file whose header names another layout.
+  /** Refuse the start when any snapshot in `dir`, or a temporary one the writer left, holds the
+    * layout of another build than `configured` and its checksum holds, naming each such file,
+    * newest first. Reads the header of each file, and hashes, a chunk at a time, only a file whose
+    * header names another layout.
     */
   def admit[F[_]: Async](dir: Path, configured: ReferenceBuild)(using
       Raise[F, StorageError]
@@ -101,7 +115,8 @@ object SnapshotBuild:
           .traverse_(StorageError.ReferenceBuildChanged(_, configured).raise[F, Unit])
       )
 
-  /** The snapshot files of `dir`, newest first; none when it does not exist. */
+  /** The snapshot files of `dir` and the temporary ones, newest first; none when it does not exist.
+    */
   private def names[F[_]: Sync](dir: Path)(using Raise[F, StorageError]): F[List[String]] =
     AtomicFile.guard[F, List[String]](dir.toString)(
       if !JFiles.isDirectory(dir.toNioPath) then Nil
@@ -110,7 +125,7 @@ object SnapshotBuild:
           import scala.jdk.CollectionConverters.*
           listing.iterator.asScala
             .map(_.getFileName.toString)
-            .filter(FileLedgerSnapshots.isSnapshot)
+            .filter(name => FileLedgerSnapshots.isSnapshot(name) || temporary(name))
             .toList
             .sorted
             .reverse
