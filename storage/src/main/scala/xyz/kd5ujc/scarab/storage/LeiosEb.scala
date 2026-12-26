@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{EbReferences, TransactionCount}
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosFetch, LeiosTxHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
@@ -132,16 +132,19 @@ object LeiosEb:
     * stored body directly, SQLite/Read.hs:141-143): the ledger's decoder, which refuses a repeated
     * hash, without the size ceiling only the LeiosFetch client applies ([[decode]]), and with the
     * original bytes kept. The native store also needs these references for closure offsets when a
-    * local producer used a large ledger budget. `build` is the one whose decoder reads them: 12.0's
-    * refuses more than a block has transactions
-    * ([[xyz.kd5ujc.scarab.ledger.era.dijkstra.TransactionCount]]).
+    * local producer used a large ledger budget. The byte strings are read by the Leios build's rule
+    * whatever `build` is, so that a body an import admits is one the native store reads back;
+    * `build` is the one whose count applies: 12.0 refuses more references than a block has
+    * transactions, once they are read (`Dijkstra/Block/Endorser.hs:75-79`, cardano-ledger 89d02d31,
+    * [[TransactionCount]]).
     */
   private[storage] def decodeReferences(
       bytes: Bytes,
       build: ReferenceBuild
   ): Either[Error, LeiosEb] =
     EbReferences
-      .decode(bytes, build)
+      .decode(bytes, ReferenceBuild.Leios)
+      .flatTap(refs => TransactionCount.of(build).guard(refs.txRefs.length))
       .bimap(
         Error.Undecodable(_),
         refs =>
