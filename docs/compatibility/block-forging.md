@@ -50,6 +50,121 @@ by the time the window opens; the floor does not depend on it,
 [Leios](ouroboros-leios.md#no-vote-in-a-window-open-at-the-start).) The node does not wait for its peers' tip
 before forging (#1978).
 
+## Evidence
+
+`EarlierPreparedSuite` compares the W49 prepared selection on a Shelley, Allegra, Mary,
+Alonzo or Babbage predecessor with the ordinary snapshot of that slot. It supplies one
+ticket whose input exists only on the mempool branch and a later ticket that spends a
+preceding prepared output. Signalling a predecessor change after acquiring a chunk discards
+the selection. Additional cases verify the slot-onset cutoff, a chunk already in progress,
+the original ticket measure across a rematch, and a replacement ticket's immunity to an old
+withdrawal. A Shelley payment with a time to live of 1002 is still eligible in Shelley at
+slot 1002. When the same held payment is reapplied in Allegra, its last eligible slot is 1001.
+
+Within a chunk, each successful reapplication updates the state used for the next ticket.
+Between chunks, W49 carries forward the surviving tickets’ original admission-time UTxO
+changes. Scarab pins the backing-store view for the preparation and releases temporary
+input rows at each chunk boundary. A payment admitted in full under each of the native
+Babbage and Alonzo ledgers produces one byte-identical output. W49's prepared-table projection
+has no backward translation for a later-era inserted row, and forcing that row ends in
+`error "anachrony"`. Scarab does not carry such a row back. A surviving ticket whose
+admission inserted an output in a later era than the target's abandons the selection
+prepared ahead of the slot, whichever chunk's carry holds it, the last chunk's included. The
+pinned view is released, the ticket stays in the pool, and at slot onset the slot's ordinary
+selection is made instead. This is an approved Deviation
+([decision](https://github.com/KD5UJC-XYZ/scarab/pull/1735#issuecomment-7567027777),
+[register](../decisions/reference-fidelity.md)). `PreparedTablesSuite` covers the abandonment,
+the retained ticket and the ordinary selection, also after the pool has rematched the ticket
+into the older era. Same-era and forward insertions and a deletion-only backward admission keep
+the prepared selection. Whether a live W49 forging worker forces the row, and after which
+chunk, is not established. See the
+[signed payment comparison](../../scripts/oracle/prepared-table-diffs/README.md#payment-on-a-babbage-to-alonzo-rollback).
+
+Under the Leios build the slot driver uses this preparation: a led Shelley through Babbage slot's block takes the
+selection prepared for it on its predecessor and is signed with the header of that slot's era, and the transactions
+the selection withheld leave the pool by admission ticket. A slot whose preparation a table carry abandoned takes the
+ordinary selection made at its onset instead, and its block is traced `forgeUnprepared`. `ScheduledForgerSuite`
+forges prepared blocks on Shelley and Babbage predecessors under the Leios build.
+
+`EraBlockBuilderSuite` rebuilds the signed header and complete block bytes of the Haskell era walk.
+`TPraosLeadershipSuite` checks overlay delegation changes within an epoch and VRF key refusals.
+The `pool-eras` devnet starts in Shelley and checks the hashes of blocks forged by Scarab against
+a Haskell observer’s selected chain in Shelley, Allegra, Mary, Alonzo and Babbage.
+
+A Conway block's transactions are selected with the era rules (#85), as the reference selects them
+(`getSnapshotFor` and `snapshotTake`, ouroboros-consensus 82ecba32 `NodeKernel.hs:697-707`). Under the release builds
+the pool's snapshot of the slot applies the held transactions again on the ledger of the slot, as the selected build's
+consensus applies them, with the clock the block rules judge the block with; under the Leios build a Conway block
+takes the selection prepared ahead of its slot, or else the slot's
+[forging snapshot](relay-and-mempool.md#validation-time-limits). The body is the held transactions' parts as they were
+received, with each verdict's flag. `ConwaySnapshotSuite` covers each build's reapplication and both kinds of no
+verdict; `ConwayHeldSuite` covers the body bytes; `ForgeSuite` covers the clock and the cut. The design's
+[as-built entry](../design/era-typed-transactions.md#6-results) has the detail.
+
+A Dijkstra ranking block and the endorser block it announces are made of the era's transactions (#85), as the
+reference's are (`mkBody` and `forgeLeiosEb`): `DijkstraEraPathSuite` forges the recorded block 64,853 and its endorser
+block again, byte for byte, and compares the era path with the bytes, measures and partitions the reference's definitions
+derive from the recorded bytes, at each boundary of the capacities. Its 1,108 transactions are those the fixtures record
+that the reference reads, each selected by its recorded verdict: the Dijkstra blocks' (the Leios corpus's, the public
+testnet's and the devnet's), the closure of the endorser block of slot 1,455,869, the Leios corpus's transactions alone,
+the script-context fixtures' (hand-written, the chain's and the context refusals'), the reference's distinct UTXOW and
+ENTITIES transactions, and the submitted forms. The header body and the block envelope are written by the node's
+encoders, which `LeiosEncodingSuite` checks on every recorded Dijkstra header and block.
+The design's [as-built entry](../design/era-typed-transactions.md#6-results) has the detail.
+
+How a block's snapshot is made at its slot under each build, and the suites that check it, are in
+[forging snapshots on the Leios build](relay-and-mempool.md#validation-time-limits).
+
+Under the Leios build, a block prepared ahead of its slot and at or past the certification gap after the endorser block its parent announced
+certifies it when the vote state holds a certificate for it at the time it is read and the node holds its closure and
+can apply it, as rc-2026w51's `prepareBlock` decides it (ouroboros-consensus `ee9649b0`
+`ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:636-674`).
+Otherwise the block is an ordinary one, and the log says why (`forgeNoLeiosCert`, `noEndorserBlock`,
+`endorserBlockNotApplicable`). A block whose slot begins while the closure applies certifies with no transactions
+(`endorserBlockCutShort`). `DijkstraCertifySuite` holds the reference's property of when a block certifies.
+
+Under the Leios build, the forger validates the header of each forged block as a peer would, on the block it extends,
+before the endorser block is announced or the block handed over (`NodeKernel/Forge.hs:399-412` at `ee9649b0`). An
+invalid one is logged `forgedInvalidBlock` and dropped, and its transactions stay in the mempool. A header the rules
+reach no verdict on, or throw on, is dropped too, logged `forgeFailed`. Only a block whose header passed is logged as
+certifying (`leiosBlockCertified`). The builds of the 11.1 and
+11.2 releases have no such check, as those releases have none.
+
+When the vote state is read, and what a certifying block carries, are in
+[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a block
+forged without a preparation carries.
+
+The schedule (#1101, stage S2): `LeaderScheduleSuite`'s property that over generated epochs, nonces, stakes,
+totals, coefficients and VRF keys every slot's decision and every led slot's certificate are `Leadership.check`'s;
+`ScheduledForgerSuite`, the differential test of the wired forger, which runs each scenario through the scheduled
+forger on the test clock and through the per-slot check at each slot's onset with the same changes and finds every
+slot's outcome and every block's hash equal in each scenario (an epoch boundary, a fork past the next epoch's freeze while its
+schedule is computed, a fork that changes the mark distribution, a led epoch's first slot whose tip holds a block of
+that slot, slots the schedule does not cover, a SIGHUP of the VRF key, forging off and on, a start mid-epoch, the
+early attempt with each change at each point where it can fall, a led first slot of a KES period with a
+certificate issued again for the same KES key installed in its wake margin and with the certificate's expiry, and a
+pending early attempt made again after a reload of another KES key, the clock moved back into the period before, then
+that key's certificate issued again, also with the attempt held before its signature, and a slot handed over that
+keeps its admission when the published slot goes back, also when the slot was claimed early and is admitted by the
+slot driver's take);
+`LeaderScheduleStreamSuite` (a new value stops the computation under way and waits for its end before its own
+begins; a replaced value never undoes its successor's schedule, and a value replaced and restored before the stream
+read the replacement is computed, each over 64 seeds of `TestControl`); `KesWriteBackClockSuite` and `KesConfirmedWriteBackSuite` (#1101, the KES amendment of 2026-11-18: on the test clock with the era history's horizon and the stability window as the node has them, a reading 450 s ahead at a KES period's first slot and a SIGHUP while the clock reads 60 periods ahead write nothing back, and a restart at the true time forges every led slot, where the code before wrote the key 4 and 60 periods ahead; a SIGHUP at the true time writes nothing and the next slot writes the key in use; normal operation writes once per period; a key in memory ahead of a forecast slot's period, or poisoned, is never written; `kesKeyAhead` at start-up exactly when the key is ahead); `ForgeInterleavingSuite` (a KES boundary
+during assembly, two fibers on one slot in each order, the KES key's expiry in each order, an epoch's last slot
+across the boundary, forging in slot order across a KES boundary, a clock that never waits, a forge waiting for its
+admission that the slot driver's take of its slot admits); the devnet `pool` and
+`kes-rotate` runs at stage S2 (`82ff8b161`), and the devnet `pool` run and one Antithesis run of the trial's base
+configuration at `04b6b8447` ([evidence log](evidence-log-5.md), the entries for #1101), both before the fixes of
+the review of the final diff; and the devnet `pool` and `kes-rotate` runs at `604c93439`, with those fixes (102 of 102
+and 59 of 59 led slots forged and adopted, 15/15 and 10/10 comparisons); and, merged, one Antithesis run with KES periods of 250 slots at `e3d4692d0` ([evidence log, part 6](evidence-log-6.md)), in which every property that must
+never fire held across 60 KES periods and the key reached its end at slot 15,000, as the Haskell pools' did. Before the schedule: `ForgeSuite` rebuilds byte for byte the body of a Conway block with 24 transactions that the cardano-node 11.1.3 devnet cluster forged (`fixtures/devnet/burst-24-txs-block.hex`), and checks each part at 0, 1, 23, 24 and 300 entries; `ForgerFailureSuite` forge defect (no block, no fatal, no ordinary refusal); devnet `pool` on 2026-11-14 with these changes (Scala node as pool 1: 89 forged, 89 adopted, 86 on the final chain, Haskell blocks-made 86 against 82.8 expected, 156 transactions, 16/16 comparisons, no refusal or defect); IETF draft-03 vectors 16 and 17 reproduced exactly; `LeadershipSuite` (#1024: over 1,000 slots of a fixed key, nonce and stake, and over generated keys, nonces, slots and stakes, the decision and the certificate equal those of the full proof computed in the test; a lost slot builds no proof and a won slot exactly one; an output or proof failure stays `VrfProof`) and `Draft03ProverSuite` (the output alone equals the output the proof certifies, for generated keys and inputs and for vectors 16 and 17); KES verification key reproduced from `cardano-cli` key seed; `Sum6KesSigningSuite`, `KeyFilesSuite`, `KesRotationSuite` (exact error cases and payloads, caller bytes retained, operator refusal leaves the key unchanged, terminal failure prevents later signing); `ForgerFailureSuite` (real rule/store failures, deferred defects, missing-file classification, cancellation and queued signers); `KesRotationSuite` dynamic forging (each of the three files absent disables forging with no slot, block or write-back; files back enable it after the reload checks; a refusal while disabled keeps it disabled; start as non-producing; the start-up trace; the key lock while disabled; the reference's reading order and `doesFileExist` rule), `MainArgsSuite` and `ConfigSuite` (the flags, the key and their precedence); `ForgeSuite`; `SystemStartSuite` and the geometry properties (slot clock), `ForgeSuite` counters; devnet `kes-rotate` (key rotated four times while forging, H2a); devnet `dynamic-forging` (#906: files moved away and SIGHUP, no block and no slot started in the 13 leader slots scheduled while disabled, no key written back, forging again after the files were put back; and #919: a SIGHUP during start-up answered `NotEffective` with the node running on; and #918: `kes-rotate` and `dynamic-forging` with the write-back by atomic exchange; [evidence log](evidence-log-5.md)); devnet `pool` (Scala node as pool 1 of three: 86 forged, 85 adopted, Haskell blocks-made 85 against 83.2 expected, 151 transactions, 18 KES periods, 16/16 comparisons)
+
+
+The pending adoption (#1147): `AdoptionPendingSuite`, on the test clock, has the line, the counter and the gauge at
+the threshold while the wait goes on, none for a verdict before it, the gauge back at zero after each outcome
+(adopted, not adopted, invalid, no verdict, a failure, a cancellation), nothing counted by a timer that runs only after
+the verdict, one count, one line and the gauge at zero when the verdict lands between the timer's update and its
+offer, and both metrics by name at a scrape; `AdoptionPendingPropertySuite` checks the state's steps in any order;
 `ForgeInterleavingSuite` holds a forged block's adoption past the next slot's onset through the forger itself.
 
 ## Explicitly unchecked or unconfirmed
