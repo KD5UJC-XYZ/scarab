@@ -7,12 +7,14 @@ import cats.effect.std.Supervisor
 import cats.mtl.{Handle, Raise, Stateful}
 import cats.syntax.all.*
 import com.comcast.ip4s.*
+import fs2.Chunk
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{NodeError, PeerError}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, NtNHeader}
+import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Mux as WireMux, NtNHeader}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.{DataFlow, Provenance}
 
 /** The outbound side over a duplex connection the peer opened (ouroboros-network `c45735a5`,
@@ -28,10 +30,13 @@ class OutboundReuseSuite extends FailsOnUncaught:
   private val remote: SocketAddress[IpAddress] = SocketAddress(ip"10.1.2.3", port"3001")
   private val limits = ConnectionManager.Limits(timeWait = Duration.Zero)
 
-  /** What a side serves: an empty chain whose intersections are counted. */
+  /** What a side serves: an empty chain whose intersections are counted, and which rolls back to
+    * its origin once `moved` returns.
+    */
   private def handlers(
       intersections: Ref[IO, Int],
-      intersecting: Boolean = true
+      intersecting: Boolean = true,
+      moved: IO[Unit] = IO.never
   ): ServerHandlers[IO, NtNHeader] =
     val cursor = new ChainSyncServer.Source[IO, NtNHeader]:
       def intersect(points: Vector[ChainSync.Point]) =
@@ -42,7 +47,9 @@ class OutboundReuseSuite extends FailsOnUncaught:
             else Left(ChainSync.Tip.Origin)
           )
       def poll = IO.pure(None)
-      def await = IO.never[ChainSyncServer.Update[NtNHeader]]
+      def await = moved.as(
+        ChainSyncServer.Update.RollBackward(ChainSync.Point.Origin, ChainSync.Tip.Origin)
+      )
     ServerHandlers(
       NtNHeader.codec,
       Resource.pure(cursor),
@@ -92,13 +99,24 @@ class OutboundReuseSuite extends FailsOnUncaught:
 
   private def world: Resource[IO, World] = worldWith()
 
+  /** What the node offers on the connections it accepts and dials, and what its hot sessions run of
+    * the Leios mini-protocols.
+    */
+  private final case class Offering(
+      accepting: NodeToNodeServer.Settings = NodeToNodeServer.Settings(),
+      dialling: NodeToNode.Settings = NodeToNode.Settings(),
+      leios: Option[LeiosFetchNode[IO]] = None,
+      leiosNotify: Option[LeiosNotifyContext[IO]] = None
+  )
+
   /** @param supervising
     *   What the outer supervisor becomes: the test can see and steer the fibers it starts.
     */
   private def worldWith(
       transactions: Option[TxSubmissionClient.Source[IO]] = None,
       deactivateTimeout: FiniteDuration = 2.seconds,
-      supervising: Supervisor[IO] => IO[Supervisor[IO]] = IO.pure
+      supervising: Supervisor[IO] => IO[Supervisor[IO]] = IO.pure,
+      offering: Offering = Offering()
   ): Resource[IO, World] =
     for
       node <- NodeScope.resource
@@ -119,7 +137,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
           ours <- Ref.of[IO, Int](0)
           governor <- InboundGovernor.create[IO](
             manager,
-            InboundGovernor.Config(magic, NodeToNodeServer.Settings()),
+            InboundGovernor.Config(magic, offering.accepting),
             handlers(ours)
           )
           dials <- Ref.of[IO, Int](0)
@@ -131,13 +149,13 @@ class OutboundReuseSuite extends FailsOnUncaught:
           // (`Follower.intersect`)
           hot = OutboundPeers.Hot[IO](
             magic,
-            NodeToNode.Settings(),
+            offering.dialling,
             Peer
               .Settings(SocketAddress(host"10.1.2.3", port"3001"), magic, byronEpochSlots = 21600),
             (over, _) =>
               over.intersect(Vector(ChainSync.Point.Origin)).flatMap {
                 case None => Raise[IO, NodeError].raise[NodeError, Unit](PeerError.NoIntersection)
-                case Some(_) => intersected.complete(()) *> IO.never[Unit]
+                case Some(_) => intersected.complete(()) *> over.next.foreverM
               },
             ChainSyncHeights.origin,
             None,
@@ -146,7 +164,9 @@ class OutboundReuseSuite extends FailsOnUncaught:
             pool,
             _ => IO.pure(Gsm.Candidate.DoesNotIntersect),
             _ => IO.unit,
-            _ => IO.unit
+            _ => IO.unit,
+            leios = offering.leios,
+            leiosNotify = offering.leiosNotify
           )
           outbound <- OutboundPeers.create(
             NoDial(dials),
@@ -162,14 +182,29 @@ class OutboundReuseSuite extends FailsOnUncaught:
       }
     yield built
 
+  /** `underlying`, with `wrote` told of each write before it is made. */
+  private final class Telling(underlying: Bearer[IO], wrote: Chunk[Byte] => IO[Unit])
+      extends Bearer[IO]:
+    def reads = underlying.reads
+    def write(bytes: Chunk[Byte]) = wrote(bytes) *> underlying.write(bytes)
+    def close = underlying.close
+
   /** The peer dials us offering duplex and stays connected until `during` is done (or it closes the
-    * connection itself with `close`).
+    * connection itself with `close`). It offers what `offering` says, its chain moves once `moved`
+    * returns, and `wrote` is told what our side writes.
     */
-  private def peerConnects[A](w: World, served: Ref[IO, Int], intersecting: Boolean = true)(
+  private def peerConnects[A](
+      w: World,
+      served: Ref[IO, Int],
+      intersecting: Boolean = true,
+      offering: NodeToNode.Settings = NodeToNode.Settings(),
+      moved: IO[Unit] = IO.never,
+      wrote: Chunk[Byte] => IO[Unit] = _ => IO.unit
+  )(
       during: IO[Unit] => IO[A]
   ): IO[A] =
     Bearer.inMemory[IO](256).flatMap { (theirs, ours) =>
-      w.governor.serve(ours, remote).start.flatMap { _ =>
+      w.governor.serve(Telling(ours, wrote), remote).start.flatMap { _ =>
         Handle
           .allow[NetworkError] {
             NodeToNode
@@ -177,8 +212,8 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 theirs,
                 magic,
                 NtNHeader.codec,
-                NodeToNode.Settings(),
-                Some(handlers(served, intersecting))
+                offering,
+                Some(handlers(served, intersecting, moved))
               )
               .use(_ => during(theirs.close))
           }
@@ -378,6 +413,152 @@ class OutboundReuseSuite extends FailsOnUncaught:
         }
       }
     }
+  }
+
+  // ---- the Leios mini-protocols over a reused connection are those of the version it agreed on, not
+  // of the highest we offer (`versionHasLeios`, ouroboros-consensus ee9649b0
+  // `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714`)
+
+  /** The mini-protocols of the SDUs in `bytes`, all that one side wrote. */
+  private def protocolsOf(bytes: Chunk[Byte]): Set[Int] =
+    @scala.annotation.tailrec
+    def loop(rest: Bytes, seen: Set[Int]): Set[Int] =
+      if rest.size == 0 then seen
+      else
+        WireMux.decodeHeader(rest.take(WireMux.HeaderBytes)) match
+          case Left(e) => fail(e.message)
+          case Right(header) =>
+            loop(
+              rest.drop(WireMux.HeaderBytes + header.payloadLength),
+              seen + header.protocol
+            )
+    loop(Bytes.wrap(bytes.toArray), Set.empty)
+
+  private val leiosProtocols = Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+
+  /** A Leios node that offers version 16 uses the connection of a peer that offers `offering`, hot.
+    * `use` is given the node's outbound side and its connection, the demotion of it to warm, what
+    * reads the registrations with the endorser-block fetch, and what reads the Leios mini-protocols
+    * our side has sent on; both read once every fiber has done all it can.
+    */
+  private def leiosReuse[A](offering: NodeToNode.Settings)(
+      use: (
+          World,
+          PeerStateActions.Connection[IO],
+          IO[PeerStateActions.Result[PeerStateActions.Deactivation]],
+          IO[Int],
+          IO[Set[Int]]
+      ) => IO[A]
+  ): IO[A] =
+    Settled.timed { settle =>
+      for
+        writer <- MemoryLeiosWriter.create()
+        fetch <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(writer, _))
+        votes <- LeiosVotesSuite.over(IO.pure(Right(None)), IO.pure(_ => true))
+        notify = LeiosNotifyContext[IO](
+          votes,
+          LeiosAdmissionSuite.AtOrigin,
+          SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
+          _ => IO.unit,
+          AnnouncedHeaders(BigInt(21600))
+        )
+        written <- Ref.of[IO, Chunk[Byte]](Chunk.empty)
+        served <- Ref.of[IO, Int](0)
+        moves <- Deferred[IO, Unit]
+        result <- worldWith(
+          transactions = Some(nothingToOffer),
+          deactivateTimeout = 60.seconds,
+          offering = Offering(
+            LeiosFetchRig.accepting,
+            LeiosFetchRig.dialling,
+            Some(fetch),
+            Some(notify)
+          )
+        ).use { w =>
+          peerConnects(
+            w,
+            served,
+            offering = offering,
+            moved = moves.get,
+            wrote = bytes => written.update(_ ++ bytes)
+          ) { _ =>
+            for
+              _ <- Settled.observed(settle, "the peer's connection is negotiated")(w.state)(
+                accepted
+              )
+              established <- w.outbound.establish(
+                peer,
+                DiffusionMode.InitiatorAndResponder,
+                Provenance.Outbound
+              )
+              handle <- IO.fromEither(established.leftMap(e => new AssertionError(e.toString)))
+              activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+              _ = assertEquals(activated, Right(()))
+              _ <- w.intersected.get
+              // the ChainSync client ends once the peer has answered its outstanding request; the
+              // demotion is over once the connection's monitor has seen it too
+              demote =
+                w.outbound
+                  .deactivate(peer)
+                  .background
+                  .use(demoted =>
+                    settle *> moves.complete(()) *> demoted.flatMap(_.embedNever)
+                  ) <* settle
+              seen <- use(
+                w,
+                handle,
+                demote,
+                settle *> fetch.shared.facts.peers.map(_.registered.size),
+                settle *> written.get.map(protocolsOf(_).intersect(leiosProtocols))
+              )
+            yield seen
+          }
+        }
+      yield result
+    }
+
+  test("a Leios node uses the connection of a peer that agreed on version 15 without Leios") {
+    leiosReuse(NodeToNode.Settings()) { (w, handle, demote, registrations, sent) =>
+      for
+        registered <- registrations
+        hot <- handle.read
+        demoted <- demote
+        warm <- handle.read
+        used <- w.state
+        closed <- handle.close
+        _ <- handle.awaitCold
+        after <- w.state
+        ever <- sent
+        dials <- w.dials.get
+        snapshot <- w.manager.snapshot
+        changes <- w.changes.get
+      yield
+        assertEquals(registered, 0)
+        assertEquals(hot.status, PeerStateActions.Status.Hot)
+        // the clients end on the wire, and the peer's connection stays
+        assertEquals(demoted, Right(PeerStateActions.Deactivation.Warm))
+        assertEquals(warm.status, PeerStateActions.Status.Warm)
+        assert(used.exists(_.isLive), used.toString)
+        assertEquals(
+          closed.map(_.completion),
+          Right(PeerStateActions.CloseCompletion.Clean)
+        )
+        assert(accepted(after), after.toString)
+        assertEquals(ever, Set.empty[Int])
+        // no dial: one connection, no second handshake
+        assertEquals(dials, 0)
+        assertEquals(snapshot.connections.size, 1)
+        allValid(changes)
+    }
+  }
+
+  test("a Leios node runs its Leios clients over the connection of a peer that agreed on 16") {
+    leiosReuse(LeiosFetchRig.dialling)((w, _, _, registrations, sent) =>
+      (registrations, sent, w.dials.get).tupled.map(seen =>
+        // an idle LeiosFetch client sends nothing
+        assertEquals(seen, (1, Set(Protocols.LeiosNotify), 0))
+      )
+    )
   }
 
   // `InboundConnectionNotFound` (`Core.hs` 1390-1399)
