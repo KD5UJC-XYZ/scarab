@@ -19,7 +19,8 @@ import xyz.kd5ujc.scarab.ledger.{
   NodeError,
   RecordedBuild,
   RecordedSnapshot,
-  StorageError
+  StorageError,
+  StorageStructureError
 }
 import xyz.kd5ujc.scarab.node.{Main, MirrorRules, NodeSetup, ReceivedBlockRecovery}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -27,11 +28,11 @@ import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 import StorageTestKit.*
 
-/** A database whose newest intact snapshot was written under another reference build than the
-  * configured one is refused at start, and nothing in it changes (#1969): the refusal comes before
-  * any store is opened, so every snapshot, checkpoint and UTxO file stays byte for byte as it was.
-  * A snapshot the restore or the migration would pass over as corrupt is not judged by its build,
-  * and older snapshots do not decide.
+/** A database holding an intact snapshot written under another reference build than the configured
+  * one, published or left complete as the writer's temporary file, is refused at start, and nothing
+  * in it changes (#1969): the refusal comes before any store is opened, so every snapshot,
+  * checkpoint and UTxO file stays byte for byte as it was, and no start deletes such a snapshot. A
+  * snapshot whose checksum fails is not judged by its build.
   */
 class SnapshotBuildSuite extends CatsEffectSuite:
   private val setup = NodeSetup
@@ -496,9 +497,14 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       count <- Gen.choose(0, 4)
       slots <- Gen.pick(count, 1 to 40).map(_.toList.sorted)
       files <- Gen.listOfN(count, snapshotFile)
+      temporaries <- Gen.listOfN(count, Gen.frequency(5 -> "", 1 -> ".tmp"))
       atAnchor <- Gen.oneOf(true, false)
     yield
-      val named = slots.zip(files).map((slot, bytes) => f"snapshot-$slot%020d-$slot.bin" -> bytes)
+      val named = slots
+        .lazyZip(files)
+        .lazyZip(temporaries)
+        .toList
+        .map((slot, bytes, suffix) => f"snapshot-$slot%020d-$slot.bin$suffix" -> bytes)
       // the fixture's own name, whose checkpoint the database holds, for one of them
       configured -> named.headOption
         .filter(_ => atAnchor)
@@ -520,6 +526,15 @@ class SnapshotBuildSuite extends CatsEffectSuite:
           .map(file -> _)
       )
 
+  /** The refusals of the format check, which keeps its place before the stores open: a file of no
+    * snapshot kind, a short version header, and a version this build no longer reads.
+    */
+  private def formatRefusal(error: StorageError): Boolean = error match
+    case StorageError.Corrupt(_, StorageStructureError.WrongFileKind(_))      => true
+    case StorageError.Corrupt(_, SnapshotReadError.VersionHeaderLength(_, _)) => true
+    case _: StorageError.VersionMismatch                                      => true
+    case _                                                                    => false
+
   test("no start deletes or rewrites an intact snapshot of another build: it refuses unchanged") {
     val cases = Gen
       .listOfN(80, directory)
@@ -533,26 +548,29 @@ class SnapshotBuildSuite extends CatsEffectSuite:
           for
             _ <- seedWith(dir, files)
             before <- tree(dir)
+            checked <- preflight(dir, configured)
             (result, resets) <- open(dir, configured)
             after <- tree(dir)
           yield kept match
+            case first :: rest =>
+              val refusal = changed(dir, configured, first, rest*)
+              assertEquals(checked.void, refusal, shown)
+              assertEquals(result, refusal, shown)
+              assertEquals(after, before, shown)
+              assertEquals(resets, 0, shown)
+              "refused for its build"
             case Nil =>
               // nothing guarded: whatever the admitted start's restore, migration or pruning does,
               // it touches no intact snapshot of another build, as there is none
-              assert(
-                !result.left.exists(_.isInstanceOf[StorageError.ReferenceBuildChanged]),
-                s"$shown: $result"
-              )
-              "admitted"
-            case first :: rest =>
-              assertEquals(after, before, shown)
-              assertEquals(resets, 0, shown)
-              result match
-                case Left(_: StorageError.ReferenceBuildChanged) =>
-                  assertEquals(result, changed(dir, configured, first, rest*), shown)
-                  "refused for its build"
-                case Left(_)   => "refused by the format preflight"
-                case Right(()) => fail(s"$shown: admitted")
+              checked match
+                case Right(_) =>
+                  assertEquals(result, Right(()), shown)
+                  "admitted"
+                case Left(error) =>
+                  assert(formatRefusal(error), s"$shown: $error")
+                  assertEquals(result, Left(error), shown)
+                  assertEquals(after, before, shown)
+                  "refused by the format check"
         }
       }
       .map { outcomes =>
@@ -561,6 +579,44 @@ class SnapshotBuildSuite extends CatsEffectSuite:
         assert(counts.getOrElse("admitted", 0) >= 10, counts.toString)
         assert(counts.getOrElse("refused for its build", 0) >= 10, counts.toString)
       }
+  }
+
+  test("a complete temporary snapshot of another build refuses; a half-written one is cleaned up") {
+    tempDir.use { dir =>
+      val temporary = s"$newer.tmp"
+      val leios = underBuild(ReferenceBuild.Leios)
+      for
+        _ <- seed(dir, underBuild(ReferenceBuild.Release11_1))
+        // the name the writer gives its temporary file, seen while it writes
+        seen <- Ref.of[IO, List[String]](Nil)
+        _ <- ok(
+          AtomicFile.replaceStreaming[IO](dir / "snapshots" / newer)(_ =>
+            IO.blocking(JFiles.list((dir / "snapshots").toNioPath).iterator.asScala.toList)
+              .flatMap(paths => seen.set(paths.map(_.getFileName.toString)))
+          )
+        )
+        _ <- IO.blocking(JFiles.delete((dir / "snapshots" / newer).toNioPath))
+        written <- seen.get
+        _ <- put(dir, temporary, leios)
+        before <- tree(dir)
+        (complete, resets) <- open(dir, ReferenceBuild.Release11_1)
+        after <- tree(dir)
+        _ <- put(dir, temporary, leios.take(leios.length / 2))
+        halfChecked <- preflight(dir, ReferenceBuild.Release11_1)
+        (half, _) <- open(dir, ReferenceBuild.Release11_1)
+        cleaned <- tree(dir)
+      yield
+        assertEquals(written.filter(SnapshotBuild.temporary), List(temporary), written.toString)
+        assertEquals(
+          complete,
+          changed(dir, ReferenceBuild.Release11_1, temporary -> known(ReferenceBuild.Leios))
+        )
+        assertEquals(after, before)
+        assertEquals(resets, 0)
+        assertEquals(halfChecked.void, Right(()))
+        assertEquals(half, Right(()))
+        assert(!cleaned.contains(s"snapshots/$temporary"), cleaned.keySet.toString)
+    }
   }
 
   /** `follow` on the database in `dir`, through the node's own entry point, with `flags` added: its

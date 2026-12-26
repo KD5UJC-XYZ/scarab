@@ -572,6 +572,15 @@ object LeiosReplayMain extends IOApp:
         .admitting(StateAdmission.restored(layout.build))
     val stores = for
       _ <- DatabaseOwnership.resource[IO](dir)
+      // a database written under another build is refused before any store of it is opened (#1969)
+      _ <- Resource.eval(
+        ChainStorage.preflight[IO](
+          dir,
+          Some(setup.identity),
+          byronEpochSlots = setup.geometry.byron.epochSlots,
+          referenceBuild = Some(Build)
+        )
+      )
       plan <- Resource.eval(
         LeiosStorage
           .follows(Build, Some(dir))
