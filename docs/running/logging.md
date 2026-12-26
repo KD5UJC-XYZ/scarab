@@ -284,7 +284,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 
 | Event | Namespace | Severity | Fields |
 |---|---|---|---|
-| `started` | `Node.Started` | Notice | `build`, `peer`, `peers`, `networkMagic`, `systemStart`, `epochLength`, `securityParam`, `byronEpochs`, `byronEpochSlots`, `hardForkEpochs`, `genesisHashes`, `configUnsupported`, `topology` |
+| `started` | `Node.Started` | Notice | `build`, `peer`, `peers`, `startedAt` (the node's start, read first as it began: its forger and voter sign only after it, #1970), `networkMagic`, `systemStart`, `epochLength`, `securityParam`, `byronEpochs`, `byronEpochSlots`, `hardForkEpochs`, `genesisHashes`, `configUnsupported`, `topology` |
 | `blst` | `Node.Blst` | Info | `platform`, `cpu`, `library` |
 | `praosSyncUntrusted` | `Node.PraosSyncUntrusted` | Warning | `consensusMode`, `start` (`origin` or `behind`), `slotsBehind` |
 | `referenceBuild` | `Node.ReferenceBuild` | Notice | `build` (the `--reference-build` value), `stability` (`stable`, `pre-release` for a release line whose pinned release upstream publishes as a pre-release, or `unstable`), `node` (the pinned release tag, or the node commit of an unstable build), `ledger`, `ledgerBinary`, `consensus` (pinned commits); logged at start, before any store opens; see [flags](flags.md) |
