@@ -326,7 +326,9 @@ object DijkstraCorpus extends Assertions:
   def eraCert(raw: Bytes): DijkstraTxCert =
     val n = node(raw)
     val flat = DijkstraCert.decode(n).fold(e => fail(e.toString), identity)
-    DijkstraProcedures.cert(flat, Right(n)).fold(e => fail(e.toString), identity)
+    DijkstraProcedures
+      .cert(flat, Right(n), ReferenceBuild.Leios)
+      .fold(e => fail(e.toString), identity)
 
   /** Proposals as the era reads them from the bytes `raw` of a set of them: the flat decoder's, at
     * the reference's types ([[DijkstraProcedures.proposal]]), as Dijkstra's body reads each.

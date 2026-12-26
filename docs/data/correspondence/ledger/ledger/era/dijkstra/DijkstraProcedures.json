@@ -2,11 +2,11 @@
  "entries": {
   "def ledger.era.dijkstra.DijkstraProcedures.cert": {
    "class": "Mirror",
-   "digest": "0627736f68ea7d55",
+   "digest": "68afba07c120eb52",
    "evidence": [
     "DijkstraTxSuite"
    ],
-   "note": "the certificate the flat decoder read, at the era's types; a pool registration's parameters at the state's, with the Leios build's voting key (sppBlsKey), its relays and metadata the bytes the body holds them as, read again from the certificate's item",
+   "note": "the certificate the flat decoder read, at the era's types; a pool registration's parameters at the state's, with the voting key (sppBlsKey) in the layout of the build that reads it, Leios or 12.0, its relays and metadata the bytes the body holds them as, read again from the certificate's item",
    "structure": "differs",
    "upstream": [
     {
