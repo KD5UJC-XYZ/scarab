@@ -171,8 +171,8 @@ trait ForgeFixture:
     /** At the clock's reading when the forger is made: it signs no slot that had begun by then. */
     case Now
 
-    /** At `floor`, read by the test before the forger is made, as the node reads its start before
-      * its storage is opened and replayed.
+    /** At `floor`, read by the test before the forger is made, as the node's entry point reads its
+      * start before the run's setup and storage.
       */
     case At(floor: StartFloor)
 

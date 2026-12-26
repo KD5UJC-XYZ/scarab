@@ -57,13 +57,16 @@ enum PlutusVmSelection:
   * line the node writes is one of these or one of those.
   */
 enum NodeEvent:
-  /** The node is running: what it is and what it was told. */
+  /** The node is running: what it is and what it was told, and when it started (`startedAt`, the
+    * start its forger and voter sign after, #1970).
+    */
   case Started(
       build: NodeEvent.Build,
       peers: List[SocketAddress[Host]],
       genesis: ShelleyGenesis,
       config: NodeConfig,
-      topology: Option[Topology]
+      topology: Option[Topology],
+      startedAt: java.time.Instant
   )
 
   /** The BLS12-381 library in use and the processor it runs on (checked at start-up, ADR 0012). */
@@ -443,9 +446,10 @@ object NodeEvent:
   def started(
       peers: List[SocketAddress[Host]],
       genesis: ShelleyGenesis,
-      config: NodeConfig = NodeConfig.empty,
-      topology: Option[Topology] = None
-  ): NodeEvent = Started(Build.current, peers, genesis, config, topology)
+      config: NodeConfig,
+      topology: Option[Topology],
+      startedAt: java.time.Instant
+  ): NodeEvent = Started(Build.current, peers, genesis, config, topology, startedAt)
 
   def finished[S](chain: VolatileChain[S]): NodeEvent = Finished(chain.tip, chain.length)
 
@@ -457,7 +461,7 @@ object NodeEvent:
     )
 
   given Traced[NodeEvent] =
-    case Started(build, peers, genesis, config, topology) =>
+    case Started(build, peers, genesis, config, topology, startedAt) =>
       // systemStart uses the Byron startTime when present, otherwise the Shelley systemStart.
       // byronEpochs stays null until a derived Byron/Shelley boundary is known.
       // genesisHashes lists configured hashes checked at startup; optional Dijkstra and
@@ -471,6 +475,7 @@ object NodeEvent:
         ),
         "peer" -> peers.headOption.map(_.toString).asJson,
         "peers" -> peers.map(_.toString).asJson,
+        "startedAt" -> startedAt.toString.asJson,
         "networkMagic" -> genesis.networkMagic.asJson,
         "systemStart" -> genesis.geometry.systemStart.toString.asJson,
         "epochLength" -> genesis.geometry.epochSize.asJson,

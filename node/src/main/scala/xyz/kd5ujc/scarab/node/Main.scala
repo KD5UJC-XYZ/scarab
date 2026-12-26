@@ -906,9 +906,24 @@ object Main extends IOApp:
     case DevnetTestOnly
 
   def run(args: List[String]): IO[ExitCode] =
-    runWith(args, ForgingVmPolicy.Production)
+    runReading(IO.realTimeInstant, args, ForgingVmPolicy.Production)
 
-  private[scarab] def runWith(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+  /** The run of `args`, the node's start read from `now` first, before anything else the run does
+    * ([[StartFloor]], #1970).
+    */
+  private[scarab] def runReading(
+      now: IO[Instant],
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy
+  ): IO[ExitCode] =
+    StartFloor.read(now).flatMap(runWith(args, forgingVmPolicy, _))
+
+  /** The run of `args` for a node that started at `startedAt`, which its entry point read first. */
+  private[scarab] def runWith(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy,
+      startedAt: StartFloor
+  ): IO[ExitCode] =
     CommandLine.utf8Output[IO] *> CommandLine
       .encoding[IO]
       .flatMap(encoding =>
@@ -916,8 +931,9 @@ object Main extends IOApp:
           .exact(args, encoding)
           .fold(
             refused,
-            dispatch(_, forgingVmPolicy).recoverWith { case refusal: InvalidPathException =>
-              refused(NameError.of(refusal, encoding))
+            dispatch(_, forgingVmPolicy, startedAt).recoverWith {
+              case refusal: InvalidPathException =>
+                refused(NameError.of(refusal, encoding))
             }
           )
       )
@@ -925,7 +941,11 @@ object Main extends IOApp:
   /** A name the rule for names refuses: said on standard error, and exit code 2. */
   private def refused(error: NameError): IO[ExitCode] = failedStart(error.message).as(ExitCode(2))
 
-  private def dispatch(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+  private def dispatch(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy,
+      startedAt: StartFloor
+  ): IO[ExitCode] =
     args match
       case "export-scls" :: rest => xyz.kd5ujc.scarab.node.tools.SclsCommand.runExport(rest)
       case "import-scls" :: rest => xyz.kd5ujc.scarab.node.tools.SclsCommand.runImport(rest)
@@ -939,7 +959,7 @@ object Main extends IOApp:
         xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand.run(rest)
       case "export-ledger-snapshot" :: rest =>
         xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
-      case _ => runFollow(args, forgingVmPolicy)
+      case _ => runFollow(args, forgingVmPolicy, startedAt)
 
   /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2), or
     * the configuration file's tracing options, which the reference reports as a configuration
@@ -949,7 +969,11 @@ object Main extends IOApp:
     case Usage(error: ConfigError)
     case Configuration(error: ConfigError)
 
-  private def runFollow(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+  private def runFollow(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy,
+      startedAt: StartFloor
+  ): IO[ExitCode] =
     EitherT
       .fromEither[IO](parseWith(args, forgingVmPolicy))
       .leftMap(Refused.Usage(_))
@@ -969,7 +993,7 @@ object Main extends IOApp:
               Handle
                 .allow[NodeError](
                   official(options, OfficialNetwork.files[IO](_))(requested =>
-                    follow(requested, router.dropped)
+                    follow(requested, router.dropped, startedAt)
                   )
                 )
                 .rescue { error =>
@@ -1841,7 +1865,8 @@ object Main extends IOApp:
     */
   private final case class Listening(address: SocketAddress[IpAddress], own: NodeAddresses)
 
-  private def follow(requested: Options, logDropped: IO[Map[Sink, Long]])(using
+  private def follow(requested: Options, logDropped: IO[Map[Sink, Long]], startedAt: StartFloor)(
+      using
       Handle[IO, NodeError],
       Log[IO],
       Assertions[IO]
@@ -1929,10 +1954,6 @@ object Main extends IOApp:
       }
     yield code
     for
-      // the node's start, read once as it begins, before its storage is opened and replayed: the
-      // forger signs no block for a slot, nor the voter a vote in an election's window, that had
-      // begun by then (#1970)
-      startedAt <- StartFloor.read(IO.realTimeInstant)
       _ <- nativeLibrary(requested.plutusVm)
       vmSelection = requested.plutusVm match
         case PlutusVm.Scarab => PlutusVmSelection.Scarab
@@ -2141,8 +2162,8 @@ object Main extends IOApp:
     * `plutus` is the Plutus backend, one for the run: the rules, the mempool and the forger
     * evaluate and admit scripts with it, and with nothing else (ADR 0027). `logDropped` reads the
     * lines each log sink's full queue dropped, for their counter. `faults` are the run's, from
-    * before its stores are opened until they are closed. `startedAt` is the node's start, read as
-    * the node began, before its storage was opened and replayed (#1970).
+    * before its stores are opened until they are closed. `startedAt` is the node's start, read by
+    * its entry point before anything else ([[runReading]], #1970).
     */
   private final case class Startup(
       options: Options,
@@ -4195,7 +4216,9 @@ object Main extends IOApp:
         (BuildInfo.version, BuildInfo.scalaVersion, BuildInfo.gitCommit),
         1.0
       )
-      _ <- logged(NodeEvent.started(options.peers, genesis, setup.config, topology))
+      _ <- logged(
+        NodeEvent.started(options.peers, genesis, setup.config, topology, run.startedAt.reading)
+      )
       // Praos mode with far to sync and no trusted roots says so once (ADR 0022)
       advisory <- (IO.realTimeInstant, ref.get).mapN((now, chain) =>
         SyncAdvisory.assess(

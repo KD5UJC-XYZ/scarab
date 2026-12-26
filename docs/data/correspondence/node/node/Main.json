@@ -126,6 +126,12 @@
   },
   {
    "definitions": [
+    "def node.Main.runReading"
+   ],
+   "reason": "Local policy, an approved deviation (#1970): the node's start, read from the clock as the first effect of the entry point, before any setup, and handed to the run as a value; upstream the forging thread forges in the slot it starts in."
+  },
+  {
+   "definitions": [
     "def node.Main.databaseResources",
     "def node.Main.nativeLibrary",
     "def node.Main.parseWith",
