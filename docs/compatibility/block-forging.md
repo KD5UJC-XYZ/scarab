@@ -34,8 +34,8 @@ to its signature, in memory, and written back to its file only for a slot that p
 
 A slot that had begun when the node started is not signed, nor a Leios vote in an election whose window had
 opened by then (#1970, an approved Deviation, the decisions register's row of 2026-12-25): the node reads its start
-once from the clock as it begins, before its storage is opened and replayed, and the forger and the voter take that
-one value; a block header is signed only for a slot whose onset comes after it (`Signable`: the lent KES key signs
+once from the clock as the first effect of its entry point, before any setup, and the forger and the voter take that
+one value (the `started` line says it, `startedAt`); a block header is signed only for a slot whose onset comes after it (`Signable`: the lent KES key signs
 only through `HotKeys.Signer.signed`, which encodes the header body in the permit's slot) and a vote only in a window
 that opens after it (`LeiosVotingRun.Votable`), under every build and in every era. The start never moves: a clock
 that steps back after it and a SIGHUP reload leave it. Each led slot skipped logs `startSlotSkipped` with the start
@@ -44,8 +44,9 @@ its forging thread starts in, and nothing persisted says what a process before s
 it forged in signs a second block there. On a right clock Scarab gives up at most the start slot's block. A node
 started on a clock that was ahead, then put right, skips its led slots, and its votes in the windows that open, until
 the clock passes the start's reading or the node is started again; the skip lines show it, their `started` later
-than their `now`, and the node serves on meanwhile (its clock fiber is the reference's, which takes its first
-reading as it comes). (For votes the reference is held back after a restart by the announcement's age, past L_hdr
+than their `now`. The floor stops nothing: the node serves on meanwhile, its clock fiber the reference's, which takes
+its first reading as it comes, so a clock it has already read put back more than 20 seconds stops the node
+(`SystemClockMovedBack`) as on `main` and in the reference. (For votes the reference is held back after a restart by the announcement's age, past L_hdr
 by the time the window opens; the floor does not depend on it,
 [Leios](ouroboros-leios.md#no-vote-in-a-window-open-at-the-start).) The node does not wait for its peers' tip
 before forging (#1978).

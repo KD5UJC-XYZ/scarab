@@ -40,11 +40,13 @@ every block extended starts the count again. The time must be longer than `--sta
 ## Led slots skipped after a start (#1970)
 
 A block producer signs no block for the slot it started in, and casts no Leios vote in an election whose window was
-open by then: it reads its start once as it begins and logs each led slot it gives up as `startSlotSkipped`, each
-window as `leiosWindowOpenAtStart`, both with the start (`started`) and the clock's reading (`now`). One such line
-after a restart is the cost of the rule. Lines that go on, their `started` later than their `now`, say that the
-node started on a clock that was ahead and was put right since: it skips its led slots and votes until the clock
-passes `started`, serving and following as usual. Start the node again on the right clock to forge at once.
+open by then: it reads its start once as it begins (the `started` line's `startedAt`) and logs each led slot it
+gives up as `startSlotSkipped`, each window as `leiosWindowOpenAtStart`, both with the start (`started`) and the
+clock's reading (`now`). One such line after a restart is the cost of the rule. Lines that go on, their `started`
+later than their `now`, say that the node started on a clock that was ahead and was put right since: it skips its
+led slots and votes until the clock passes `started`, serving and following as usual (a clock put back more than
+20 seconds after the node has read it still stops the node, `SystemClockMovedBack`). Start the node again on the
+right clock: the first slot it forges is then a led slot whose onset follows the new start.
 
 ## Failures that stop the node (#154)
 
