@@ -14,10 +14,11 @@ import java.util.zip.CRC32
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{Block, NetworkIdentity, StorageError}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Read-only membership check for an offline import. Opening the ordinary ImmutableStore would
-  * migrate and recover files; a refused snapshot must not perform either operation.
+  * migrate and recover files; a refused snapshot must not perform either operation. The block at
+  * the point is read as `build`, the snapshot's, reads one.
   */
 private[storage] object SnapshotPoint:
   def check[F[_]: Sync](
@@ -25,7 +26,8 @@ private[storage] object SnapshotPoint:
       identity: NetworkIdentity,
       anchor: BlockRef,
       era: Era,
-      byronEpochSlots: BigInt
+      byronEpochSlots: BigInt,
+      build: ReferenceBuild
   )(using Raise[F, StorageError]): F[Unit] =
     val F = Sync[F]
     val root = db / "immutable"
@@ -98,7 +100,7 @@ private[storage] object SnapshotPoint:
                           corrupt(SnapshotReadError.BlockChecksum)
                         )
                         block <- Block
-                          .decode(Bytes.wrap(raw), byronEpochSlots)
+                          .decode(Bytes.wrap(raw), byronEpochSlots, build)
                           .leftMap(e => corrupt(e))
                         h = block.header
                         _ <- Either.cond(

@@ -10,7 +10,7 @@ import java.util.Locale
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{GenesisFileHash, NetworkIdentity, StorageError}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.{
   ChunkNo,
   ChunkSlots,
@@ -159,7 +159,16 @@ class FileNameLocaleSuite extends CatsEffectSuite:
               )
           )
           checked <- under(locale)(
-            attempt(SnapshotPoint.check[IO](db, identity, absent, Era.Shelley, BigInt(0)))
+            attempt(
+              SnapshotPoint.check[IO](
+                db,
+                identity,
+                absent,
+                Era.Shelley,
+                BigInt(0),
+                ReferenceBuild.Default
+              )
+            )
           )
         yield checked match
           case Left(StorageError.Missing(_)) => ()
