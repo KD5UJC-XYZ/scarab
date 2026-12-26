@@ -304,6 +304,7 @@ object PoolRelays:
     * Leios layout from version 12 also chunked (`Decoding/Decoder.hs:1564-1598`), as a metadata URL
     * of the same parameters is read ([[PoolParams.metadataAt]]). In the 12.0 layout an address and
     * a name are definite at every version (89d02d31 `Decoder.hs:354-362, 1383-1384, 1555-1556`).
+    * There the relays of a registered pool are read so too (48bf9494 `State/StakePool.hs:493-508`).
     */
   def fromState(
       relays: Node,

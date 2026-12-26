@@ -18,12 +18,10 @@
   "given storage.haskell.state.NodeTypeCodecs#proposal": null,
   "given storage.haskell.state.NodeTypeCodecs#pulsingSnapshot": null,
   "given storage.haskell.state.NodeTypeCodecs#ratifyState": null,
-  "given storage.haskell.state.NodeTypeCodecs#rewardAccount": null,
   "given storage.haskell.state.NodeTypeCodecs#vote": null,
   "trait storage.haskell.state.NodeTypeCodecs": null,
   "val storage.haskell.state.NodeTypeCodecs#poolMetadata": null,
-  "val storage.haskell.state.NodeTypeCodecs#rawItem": null,
-  "val storage.haskell.state.NodeTypeCodecs#relays": null
+  "val storage.haskell.state.NodeTypeCodecs#rawItem": null
  },
  "entries": {
   "def storage.haskell.state.NodeTypeCodecs#conwayProposal": {
@@ -241,6 +239,50 @@
      "symbol": "EncCBOR (RatifyState era)"
     }
    ]
+  },
+  "def storage.haskell.state.NodeTypeCodecs#relays": {
+   "class": "Mirror",
+   "digest": "05f8d7ca13c9c3bb",
+   "evidence": [
+    "FuturePoolParamsCodecSuite",
+    "Node12LayoutSuite"
+   ],
+   "note": "a pool's relays (spsRelays, sppRelays): in the 12.0 layout read as DecCBOR (StrictSeq StakePoolRelay) reads them at the state's version (PoolRelays.fromState: tags 0 to 2, the DNS name bounded by the version, addresses and names definite), each refusal typed (LedgerDecodeError.PoolRelay); the 11.1, 11.2 and Leios layouts still keep any array unread, which is #1967's. The bytes read are kept and written as the reference writes the relays (ConwayCodecs.poolRelays).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      493,
+      508
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "DecCBOR StakePoolRelay"
+    }
+   ]
+  },
+  "given storage.haskell.state.NodeTypeCodecs#rewardAccount": {
+   "class": "Mirror",
+   "digest": "f56632a09dac55a9",
+   "evidence": [
+    "FuturePoolParamsCodecSuite",
+    "Node12LayoutSuite"
+   ],
+   "note": "an account address of the state (a withdrawal's, a proposal's return account, a pool's parameters'): in the 12.0 layout a network above 1 is refused as headerIsAccountAddress refuses its header, typed by Convert.accountAddress; the 11.1, 11.2 and Leios layouts still take the header's low nibble, 0 to 15, which is #1967's. The 29 bytes are read by Codec.bytesSized, which takes a chunked string where 12.0.0 takes none (#1979). Written as the bytes of the address.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      955,
+      972
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "decodeAccountAddressT"
+    }
+   ]
   }
  },
  "glue": [
@@ -249,6 +291,12 @@
     "enum storage.haskell.state.EraGovReadError"
    ],
    "reason": "Why a stored value of an era's governance state, Conway's proposals or Dijkstra's governance state, is not a value of the era's types (#826, #85), the decode error the state's codec gives with the era's typed cause: the reference's decoder reads the era's types directly and has no such step"
+  },
+  {
+   "definitions": [
+    "def storage.haskell.state.NodeTypeCodecs#decoderVersionAt"
+   ],
+   "reason": "the decoder version of the state's protocol version, which the reference's decoders take from the Decoder they run in (getDecoderVersion) and the state's readers here from the ProtVer they are given"
   },
   {
    "definitions": [

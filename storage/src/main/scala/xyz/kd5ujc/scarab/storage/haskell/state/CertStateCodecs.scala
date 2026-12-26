@@ -6,7 +6,7 @@ import cats.syntax.traverse.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
-import xyz.kd5ujc.scarab.ledger.{DecoderVersion, LedgerDecodeError, PoolParams, PoolRelays}
+import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, PoolParams, PoolRelays}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.given
@@ -192,14 +192,6 @@ trait CertStateCodecs extends NodeTypeCodecs:
       case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) | PoolBlsKey.Node12(_) =>
         Some(ConstraintViolation("PoolBlsKey", "a part of the 11.2 layout", a.stateLayout.toString))
 
-  /** The decoder version of the state's protocol version, as the reference's `decodeRecordNamed`
-    * readers take it.
-    */
-  private def decoderVersionAt(n: Node)(using v: ProtVer): Decoded[DecoderVersion] =
-    DecoderVersion
-      .ofMajor(v.major.toBigInt)
-      .toRight(DecodeError.at(n, Kind.OutOfRange("a decoder version", v.major.toBigInt)))
-
   /** A registered pool's metadata, `spsMetadata :: StrictMaybe PoolMetadata` (cardano-ledger
     * f649f975 `State/StakePool.hs:207-236`, 9df9f98c `:236-267`), read with `DecCBOR PoolMetadata`
     * at the state's version and in this layout's build ([[PoolMetadata.read]]: a record of a `Url`
@@ -331,38 +323,36 @@ trait CertStateCodecs extends NodeTypeCodecs:
     /** The parameters and their key, where `n` holds one: in the Leios layout from version 12, ten
       * items whose third is a list (`decodeBlsKeyBackwardsCompatible`, `:764-771`). Their relays,
       * the ninth item, are read as the reference reads them ([[PoolRelays.fromState]]), so that
-      * parameters it refuses are refused here.
+      * parameters it refuses are refused here; in the 12.0 layout the parameters' codec reads them
+      * so itself ([[relays]]).
       */
     private def withKey(n: Node): Option[Decoded[(PoolParams, PoolParamsBlsKey)]] =
+      def held(n: Node): Option[Vector[Node]] = n.value match
+        case Value.Arr(xs) if v.atLeast(12) && xs.sizeIs == 10 =>
+          xs.lift(2).map(_.value).collect { case Value.Arr(_) => xs }
+        case _ => None
       stateLayout match
         // the 11.2 layout holds no key: from version 12 its parameters' codec refuses one
         // (`NodeTypeCodecs.poolParams`, cardano-ledger 29a7d656 `State/StakePool.hs:735-765`)
         case StateLayout.Node11_1 | StateLayout.Node11_2 => None
-        case StateLayout.Leios | StateLayout.Node12 =>
-          n.value match
-            case Value.Arr(xs) if v.atLeast(12) && xs.sizeIs == 10 =>
-              xs.lift(2).map(_.value).collect { case Value.Arr(_) =>
-                for
-                  p <- keyed.decode(n)
-                  version <- decoderVersionAt(n)
-                  _ <- xs
-                    .lift(8)
-                    .traverse(r =>
-                      PoolRelays
-                        .fromState(r, version, stateLayout)
-                        .leftMap(e =>
-                          DecodeError.at(r, Kind.Domain(LedgerDecodeError.PoolRelay(e)))
-                        )
-                    )
-                yield (
-                  p.params,
-                  stateLayout match
-                    case StateLayout.Node12 => PoolParamsBlsKey.Node12(Some(p.blsKey))
-                    case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
-                      PoolParamsBlsKey.Leios(Some(p.blsKey))
+        case StateLayout.Leios =>
+          held(n).map(xs =>
+            for
+              p <- keyed.decode(n)
+              version <- decoderVersionAt(n)
+              _ <- xs
+                .lift(8)
+                .traverse(r =>
+                  PoolRelays
+                    .fromState(r, version, stateLayout)
+                    .leftMap(e => DecodeError.at(r, Kind.Domain(LedgerDecodeError.PoolRelay(e))))
                 )
-              }
-            case _ => None
+            yield (p.params, PoolParamsBlsKey.Leios(Some(p.blsKey)))
+          )
+        case StateLayout.Node12 =>
+          held(n).map(_ =>
+            keyed.decode(n).map(p => (p.params, PoolParamsBlsKey.Node12(Some(p.blsKey))))
+          )
 
     def decode(n: Node): Decoded[StakePoolParams] =
       withKey(n)

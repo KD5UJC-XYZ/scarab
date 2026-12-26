@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
+import cats.syntax.all.*
 import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
@@ -46,6 +47,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
 
   /** The codecs of a layout's family at a version: the codec of `PState` as it was, and now. */
   private final case class Codecs(
+      family: LedgerFileCodecs,
       layout: StateLayout,
       flat: Codec[FlatPState],
       typed: Codec[PState],
@@ -79,6 +81,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
           (vrf, pools, future, retiring, Wire.setOf(family.blsVerKeyHash))
         )
     Codecs(
+      family,
       family.stateLayout,
       flat,
       family.pState,
@@ -486,6 +489,74 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
       // `sppVrf` is a 32-byte hash (`decodeStakePoolParamsFlat`, `State/StakePool.hs:578-589` at
       // f649f975, `:746-772` at 9df9f98c), read by the node's parameters' codec
       assertEquals(readAt(9, short, family), Left(DecodeError.Kind.BadSize("32", 31)))
+    }
+  }
+
+  // ---- the 12.0 layout's own reading (#1979)
+
+  test("the 12.0 layout reads the relays of every pool as 12.0.0 reads them") {
+    // `DecCBOR StakePoolRelay` (cardano-ledger 48bf9494 `State/StakePool.hs:493-508`), in a
+    // registered pool and in parameters of nine items, of ten with a null key and with a key
+    val vrf = s"5820${"02" * 32}"
+    val account = s"581de0$key28"
+    val shapes: Vector[(String, String => String)] = Vector(
+      "nine" -> (r => s"89 581c$key28 $vrf 00 00 d81e820102 $account d9010280 $r f6"),
+      "null key" -> (r => s"8a 581c$key28 $vrf f6 00 00 d81e820102 $account d9010280 $r f6"),
+      "key" -> (r => s"8a 581c$key28 $vrf ${keyItem.hex} 00 00 d81e820102 $account d9010280 $r f6")
+    )
+    def registered(r: String): String =
+      s"8b $vrf 80 00 00 d81e820102 8200581c$key28 d9010280 $r 80 00 d9010280"
+    val refusals = Vector(
+      "8100" -> node.PoolRelayError.NotARelay(0),
+      "81820300" -> node.PoolRelayError.UnknownTag(0, BigInt(3)),
+      "8184001a00010000f6f6" -> node.PoolRelayError.BadPort(0),
+      "818400f65f420102420304fff6" -> node.PoolRelayError.IndefiniteAddress(0),
+      "8182027f61616162ff" -> node.PoolRelayError.IndefiniteDnsName(0),
+      s"8182027881${"61" * 129}" -> node.PoolRelayError.DnsNameTooLong(0, 129)
+    )
+    val good = Vector("80", "818400190bb94401020304f6", "8182026161", "9f8301f66161ff")
+    Vector(codecs(Node12StateCodecs, 12), codecs(NativeNode12StateCodecs, 12)).foreach { c =>
+      val pool = c.family.stakePoolState(using version(12))
+      val readers: Vector[(String, String => Either[DecodeError.Kind, Unit])] =
+        shapes.map((name, item) =>
+          name -> ((r: String) =>
+            c.params.decodeBytes(hex(item(r)), HaskellState.limits).bimap(_.kind, _ => ())
+          )
+        ) :+ ("registered" -> ((r: String) =>
+          pool.decodeBytes(hex(registered(r)), HaskellState.limits).bimap(_.kind, _ => ())
+        ))
+      readers.foreach { (name, read) =>
+        good.foreach(r => assertEquals(read(r), Right(()), s"$name: $r"))
+        refusals.foreach((r, e) =>
+          assertEquals(
+            read(r),
+            Left(DecodeError.Kind.Domain(node.LedgerDecodeError.PoolRelay(e))),
+            s"$name: $r"
+          )
+        )
+      }
+    }
+  }
+
+  test("the 12.0 layout reads no account of a network above 1, wherever a state holds one") {
+    // `headerIsAccountAddress` (cardano-ledger 48bf9494 `Address.hs:930-933, 947-948`)
+    given ProtVer = version(10)
+    Vector(Node12StateCodecs, NativeNode12StateCodecs).foreach { family =>
+      def reads[A](codec: Codec[A], item: String) =
+        codec.decodeBytes(hex(item), HaskellState.limits).bimap(_.kind, _ => ())
+      Vector("e0", "e1", "f0", "f1").foreach { h =>
+        assertEquals(reads(family.rewardAccount, s"581d$h$key28"), Right(()), h)
+        assertEquals(reads(family.govAction, s"8302a1581d$h${key28}07f6"), Right(()), h)
+      }
+      Vector("e2" -> 2, "e8" -> 8, "ff" -> 15).foreach { (h, network) =>
+        val refusal =
+          Left(
+            DecodeError.Kind.Domain(VocabError.OutOfRange(VocabError.Kind.Network, BigInt(network)))
+          )
+        assertEquals(reads(family.rewardAccount, s"581d$h$key28"), refusal, h)
+        assertEquals(reads(family.govAction, s"8302a1581d$h${key28}07f6"), refusal, h)
+        assertEquals(reads(family.poolParams, stored("f6", h).hex), refusal, h)
+      }
     }
   }
 
