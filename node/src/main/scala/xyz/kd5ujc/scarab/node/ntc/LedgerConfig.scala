@@ -255,12 +255,13 @@ object LedgerConfig:
   /** The Peras round length in the shape's parameters of `era` (`eraPerasRoundLength`), where
     * `form` writes one: cardano-node 11.2.4 gives Dijkstra 90 slots, whatever the genesis
     * (`shelleyEraParams`, `Shelley/Ledger/Ledger.hs:164-176`, ouroboros-consensus 88ae3dbc;
-    * [[StateEraHistory.perasRoundLength]]). The Leios build's reference gives it the same, which
-    * this answer does not write yet.
+    * [[StateEraHistory.perasRoundLength]]), and rc-2026w51 the same (`Shelley/Eras.hs:327`,
+    * `Peras/Params.hs:244-245`, ee9649b0).
     */
   private def perasRoundLength(form: Form, era: Era): Option[BigInt] = form match
-    case Form.Node11_2              => StateEraHistory.perasRoundLength(StateLayout.Node11_2, era)
-    case Form.Node11_1 | Form.Leios => None
+    case Form.Node11_1 => None
+    case Form.Node11_2 => StateEraHistory.perasRoundLength(StateLayout.Node11_2, era)
+    case Form.Leios    => StateEraHistory.perasRoundLength(StateLayout.Leios, era)
 
   /** `Serialise EraParams` as [[EraHistory.params]] writes it, of checked words: the safe zone and
     * the genesis window are the same word in every era of the shape. The Peras round length is the
