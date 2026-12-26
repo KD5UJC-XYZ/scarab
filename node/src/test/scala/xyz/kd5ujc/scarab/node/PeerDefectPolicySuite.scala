@@ -113,10 +113,12 @@ class PeerDefectPolicySuite extends FailsOnUncaught:
     // the reference's handler throws each, `ShutdownPeer` (ouroboros-consensus 2416493b
     // LeiosDemoLogic.hs:263-307): a request for what this node does not hold is the peer's, tried
     // again after the error delay; our own store's failure is not counted against the peer (owner
-    // decision 2026-10-28, issue 567)
+    // decision 2026-10-28, issue 567); a request past the bound is Scarab's own refusal, counted as
+    // one for a transaction not held (#1968)
     Vector(
       LeiosFetchRefusal.UnknownBlockRequested(point) -> FailureClass.Transient,
       LeiosFetchRefusal.UnknownTxsRequested(point, Vector(0, 3)) -> FailureClass.Transient,
+      LeiosFetchRefusal.TxsRequestTooLarge(point, 500000L) -> FailureClass.Transient,
       LeiosFetchRefusal.Store(LeiosStoreError.FormatMissing) -> FailureClass.NotThePeers
     ).foreach { (refusal, expected) =>
       val refused = NetworkError.LeiosFetchRefused(refusal)

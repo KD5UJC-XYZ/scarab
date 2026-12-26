@@ -3,5 +3,13 @@
   "def node.LeiosFetchStoreHandler.apply": null,
   "object node.LeiosFetchStoreHandler": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.LeiosFetchStoreHandler.ReadWindow"
+   ],
+   "reason": "the offsets the server reads at once, one bitmap window's, Scarab's own with the bound of the approved deviation of #1968; serveTxs reads a request's offsets in one batchRetrieveTxs"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchStoreHandler.scala"
 }

@@ -557,18 +557,53 @@ final class RocksLeiosStore[F[_]] private (
   private def readAt[A](view: View, point: EbPoint)(
       row: ReadOptions ?=> (Partition, PointKey) => Either[LeiosStoreError, Option[A]]
   )(using Raise[F, LeiosStoreError]): F[Option[A]] =
-    def from(seen: View, within: Partition): F[Option[A]] =
-      in(seen)(PointKey.of(point).flatMap(row(within, _)))
-    if isPromoted(point, view.promoted) then from(view, Partition.Immutable)
+    placed(view, point)(row).use(found => F.pure(found.map(_._2)))
+
+  /** [[readAt]]'s read, with the view it was made through, the one given or the one taken anew,
+    * which lives as long as the resource: what else is read through it is read in the same store.
+    */
+  private def placed[A](view: View, point: EbPoint)(
+      row: ReadOptions ?=> (Partition, PointKey) => Either[LeiosStoreError, Option[A]]
+  )(using Raise[F, LeiosStoreError]): Resource[F, Option[(View, A)]] =
+    def from(seen: View, within: Partition): F[Option[(View, A)]] =
+      in(seen)(PointKey.of(point).flatMap(row(within, _))).map(_.map(seen -> _))
+    if isPromoted(point, view.promoted) then Resource.eval(from(view, Partition.Immutable))
     else
-      from(view, Partition.Volatile).flatMap {
+      Resource.eval(from(view, Partition.Volatile)).flatMap {
         case None =>
-          promotedSlot.get.flatMap(now =>
-            if isPromoted(point, now) then viewed(now).use(from(_, Partition.Immutable))
-            else F.pure(None)
-          )
-        case found => F.pure(found)
+          Resource
+            .eval(promotedSlot.get)
+            .flatMap(now =>
+              if isPromoted(point, now) then viewed(now).evalMap(from(_, Partition.Immutable))
+              else Resource.pure(None)
+            )
+        case found => Resource.pure(found)
       }
+
+  /** Where the reads of the transactions at `point` go, decided once: the view and the partition
+    * that hold its body, as [[readAt]] finds them, or none, and then no transaction is held.
+    */
+  private def txsAt(view: View, point: EbPoint)(using
+      Raise[F, LeiosStoreError]
+  ): Resource[F, Option[TxsAt]] =
+    placed(view, point)((within, key) => Right(Option.when(has(within.ebs, key))(within -> key)))
+      .map(_.map { case (seen, (within, key)) => TxsAt(seen, within, key) })
+
+  /** The transactions at `offsets` where `at` says they are. */
+  private def txsOf(at: Option[TxsAt], offsets: SortedSet[Int])(using
+      Raise[F, LeiosStoreError]
+  ): F[SortedMap[Int, Bytes]] =
+    at.fold(F.pure(SortedMap.empty[Int, Bytes]))(at =>
+      in(at.view)(
+        Right(
+          SortedMap.from(
+            offsets.iterator
+              .filter(_ >= 0)
+              .flatMap(o => get(at.within.txs, txKey(at.key, o)).map(raw => o -> Bytes.wrap(raw)))
+          )
+        )
+      )
+    )
 
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
     viewing(lookupEbBodyIn(_, point))
@@ -600,17 +635,16 @@ final class RocksLeiosStore[F[_]] private (
   private[storage] def batchRetrieveTxsIn(view: View, point: EbPoint, offsets: SortedSet[Int])(using
       Raise[F, LeiosStoreError]
   ): F[SortedMap[Int, Bytes]] =
-    readAt(view, point)((within, key) =>
-      Right(
-        Option.when(has(within.ebs, key))(
-          SortedMap.from(
-            offsets.iterator
-              .filter(_ >= 0)
-              .flatMap(o => get(within.txs, txKey(key, o)).map(raw => o -> Bytes.wrap(raw)))
-          )
-        )
+    txsAt(view, point).use(txsOf(_, offsets))
+
+  def foldTxBatches[S](point: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+      step: (S, SortedMap[Int, Bytes]) => F[S]
+  )(using Raise[F, LeiosStoreError]): F[S] =
+    viewing(view =>
+      txsAt(view, point).use(at =>
+        batches.foldM(zero)((s, batch) => txsOf(at, batch).flatMap(step(s, _)))
       )
-    ).map(_.getOrElse(SortedMap.empty))
+    )
 
   def scanEbPoints(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]] =
     points(Partition.Volatile)
@@ -750,6 +784,11 @@ object RocksLeiosStore:
       private[RocksLeiosStore] val options: ReadOptions,
       private[RocksLeiosStore] val promoted: Word64
   )
+
+  /** Where the transactions of a point are read: through `view`, in `within`, which holds its body
+    * at `key`.
+    */
+  private final class TxsAt(val view: View, val within: Partition, val key: PointKey)
 
   /** The handles, the default family's first, as RocksJava returns them for [[FamilyNames]]. */
   private[storage] final class Families(handles: Vector[ColumnFamilyHandle]):
