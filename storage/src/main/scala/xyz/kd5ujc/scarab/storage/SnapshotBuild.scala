@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import fs2.hashing.{HashAlgorithm, Hashing}
 import fs2.io.file.{Files, Path}
 import java.nio.file.{Files as JFiles, LinkOption}
+import java.nio.file.attribute.BasicFileAttributes
 import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.{
   FileKind,
@@ -117,7 +118,8 @@ object SnapshotBuild:
 
   /** The snapshot files of `dir` and the temporary ones, newest first; none when it does not exist.
     * Only regular files, links not followed: any other entry of such a name is never opened here,
-    * and is left to the format check and the open's clean-up as before.
+    * and is left to the format check and the open's clean-up as before. A type that cannot be read
+    * is [[StorageError.Io]], so no file leaves the check unread.
     */
   private def names[F[_]: Sync](dir: Path)(using Raise[F, StorageError]): F[List[String]] =
     AtomicFile.guard[F, List[String]](dir.toString)(
@@ -129,7 +131,9 @@ object SnapshotBuild:
             .filter { path =>
               val name = path.getFileName.toString
               (FileLedgerSnapshots.isSnapshot(name) || temporary(name)) &&
-              JFiles.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+              JFiles
+                .readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+                .isRegularFile
             }
             .map(_.getFileName.toString)
             .toList
