@@ -2374,10 +2374,8 @@ final class Forger[F[_]: Async, S](
           signed.traverse(made =>
             lift(made).map { (headerBody, signature, relative, counter) =>
               val raw = body.block(headerBody, signature)
-              Block
-                .decode(raw, config.geometry.byron.epochSlots)
-                .left
-                .map(ForgeDefect.BlockDecode(_))
+              Forger
+                .readBack(raw, config.geometry.byron.epochSlots, globals.referenceBuild)
                 .map(decoded =>
                   Forger.Built(
                     decoded.header,
@@ -3076,6 +3074,19 @@ object Forger:
         "reason" -> r.reason.message.asJson
       )
     )
+
+  /** The block just forged, read as `build` reads one. The builds differ in what a Dijkstra block
+    * may hold: from decoder version 12 only 12.0 takes an output whose assets pass the compact
+    * form's bound (`decodeMultiAssetInternal`,
+    * `eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs:397-409`, cardano-ledger 48bf9494), which its
+    * mempool admits and its forger puts in a block.
+    */
+  private[forge] def readBack(
+      raw: Bytes,
+      byronEpochSlots: BigInt,
+      build: ReferenceBuild
+  ): Either[ForgeDefect, Block] =
+    Block.decode(raw, byronEpochSlots, build).left.map(ForgeDefect.BlockDecode(_))
 
   /** The endorser block of `body` with the header of `decoded`, the block built of it, that
     * announces it (`mkForgedAnnouncingHeader`, [[AnnouncingHeader.forged]]): its hash and the

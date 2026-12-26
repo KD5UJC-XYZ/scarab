@@ -16,10 +16,14 @@ import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   BlockTransport,
+  ChainError,
+  DecodeField,
+  ForgeDefect,
   ForgeError,
   ForgeProtocolProblem,
   Header,
   HeaderError,
+  LedgerDecodeError,
   LeiosBlock,
   LeiosBlockBody,
   LeiosHeader,
@@ -45,7 +49,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.network.Word32
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.{NodeHeaderRules, NodeHeaderState}
-import xyz.kd5ujc.scarab.node.mempool.{Capacity, EbMeasure}
+import xyz.kd5ujc.scarab.node.mempool.{Capacity, DijkstraRead, EbMeasure}
 import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
 import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -211,8 +215,10 @@ class DijkstraForgeSuite extends munit.FunSuite:
         (slot, cert, Forger.Ticked.InDijkstra(nes, parent))
       case other => fail(s"ticked out of Dijkstra: $other")
 
-  /** The block of `body` forged in the test pool's slot, as [[Forger]]'s `assemble` builds it. */
-  private def forge(body: BlockBuilder.Assembly): Forged =
+  /** The block of `body` forged in the test pool's slot, as [[Forger]]'s `assemble` builds it, its
+    * header read by the decoder of `read`.
+    */
+  private def forge(body: BlockBuilder.Assembly, read: ReferenceBuild = build): Forged =
     val (slot, cert, _) = led
     val period = slot / setup.praos.slotsPerKesPeriod
     val headerBody = body.headerBody(
@@ -226,7 +232,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
       protocolVersion
     )
     val raw = body.block(headerBody, kes.sign(headerBody).toOption.get)
-    val header = LeiosBlock.decode(raw).fold(e => fail(e.message), _.header)
+    val header = LeiosBlock.decode(raw, read).fold(e => fail(e.message), _.header)
     Forged(slot, raw, header)
 
   private lazy val forged: Forged = forge(BlockBuilder.Assembly.minimalDijkstra)
@@ -566,6 +572,46 @@ class DijkstraForgeSuite extends munit.FunSuite:
       Block.decode(withTxs.raw, geometry.byron.epochSlots).map(_.era),
       Right(Era.Dijkstra)
     )
+  }
+
+  /** `[body, witnesses, auxiliary data]`, the mempool form, of block 64,853's first transaction,
+    * its outputs one that holds `held` assets of one policy.
+    */
+  private def holding(held: Int): Bytes =
+    def decoded(raw: Bytes): Node = Cbor.decode(raw).fold(e => fail(e.toString), identity)
+    val quantities = hex((0 until held).map(i => f"42$i%04x01").mkString)
+    val output = hex("82581d61" + "11" * 28 + "821a004c4b40a1581c" + "22" * 28) ++
+      hex(f"b9$held%04x") ++ quantities
+    decoded(DijkstraTx.forBlockInclusion(recordedTxs.head)).value match
+      case Value.Arr(Vector(body, rest*)) =>
+        val fields = body.value match
+          case Value.Map(kvs) if kvs.size < 24 =>
+            kvs.map { (k, v) =>
+              val value = if k.value == Value.UInt(1) then hex("81") ++ output else v.original
+              k.original ++ value
+            }
+          case other => fail(s"not a short map: $other")
+        val head = hex(f"${0xa0 + fields.size}%02x")
+        (fields ++ rest.take(2).map(_.original)).foldLeft(hex("83") ++ head)(_ ++ _)
+      case other => fail(s"not a transaction: $other")
+
+  test("the forger reads its block back as its own build does: an output past the compact bound") {
+    // 44 * 1489 + 28 > 65535: 12.0 lifts the bound from version 12 (`Mary/Value.hs:397-409`,
+    // cardano-ledger 48bf9494), the Leios build keeps it
+    val node12 = ReferenceBuild.Release12_0
+    val tx =
+      DijkstraRead.submitted(holding(1489), node12).fold(e => fail(e.toString), identity).tx
+    val block = forge(BlockBuilder.Assembly.dijkstra(Vector(tx), None), node12).raw
+    def back(b: ReferenceBuild) = Forger.readBack(block, geometry.byron.epochSlots, b)
+    back(node12) match
+      case Right(d: Block.Dijkstra) =>
+        assertEquals(d.block.faults, Vector.empty)
+        assertEquals(d.block.transactions.map(_.id), Vector(tx.id))
+      case other => fail(s"not a Dijkstra block: $other")
+    back(build) match
+      case Left(ForgeDefect.BlockDecode(ChainError.Decode(_, e))) =>
+        assertEquals(e, LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1))
+      case other => fail(s"the Leios build takes the block: $other")
   }
 
   // --- a ranking block that announces an endorser block ---------------------------------------
