@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.data.EitherT
 import cats.effect.{IO, Outcome}
@@ -137,7 +138,9 @@ class MithrilBootstrapSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             chunks <- IO.ref(Vector.empty[Bytes])
             summary <- Handle
               .allow[SnapshotTables.Error] {
-                SnapshotTableStream.writeStore[IO, era](store)(chunk => chunks.update(_ :+ chunk))
+                SnapshotTableStream.writeStore[IO, era](store, StateLayout.Node11_1)(chunk =>
+                  chunks.update(_ :+ chunk)
+                )
               }
               .rescue(error => IO.raiseError(new AssertionError(error.toString)))
             collected <- chunks.get

@@ -116,7 +116,7 @@ object PoolLedger:
           Right(ConwayPoolLedger.of(i.nes).leftMap(ConwayView.Unavailable.Params(_)))
         case ShelleyBasedEra.SDijkstra =>
           build match
-            case ReferenceBuild.Leios =>
+            case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
               Right(Right(DijkstraLedger.of(i.nes)))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
               Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))

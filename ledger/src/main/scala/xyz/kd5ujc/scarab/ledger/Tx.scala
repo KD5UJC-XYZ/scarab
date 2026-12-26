@@ -99,14 +99,18 @@ object PoolParams:
     * below version 12 and definite or chunked from it in both builds, [[ByteStrings.of]]). The
     * `Url` 's text is `decodeString`, which differs by build: f649f975 takes definite text at every
     * version ([[CborRead.text]]), and 9df9f98c also chunked text from version 12
-    * (`Decoding/Decoder.hs:1564-1598`). The result is the hash.
+    * (`Decoding/Decoder.hs:1564-1598`). In the 12.0 layout both are definite at every version
+    * (89d02d31 `Decoder.hs:1383-1384, 1555-1556`). The result is the hash.
     */
   private[ledger] def metadataAt(
       raw: Bytes,
       version: DecoderVersion,
       layout: StateLayout
   ): Either[LedgerDecodeError, Bytes] =
-    given ByteStrings = ByteStrings.of(version)
+    given ByteStrings = layout match
+      case StateLayout.Node12 => ByteStrings.Definite
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+        ByteStrings.of(version)
     metadata(raw, urlAt(_, version, layout))
 
   /** A `Url` read at `version` in the build of `layout` ([[metadataAt]]). */
@@ -124,7 +128,7 @@ object PoolParams:
             LedgerDecodeError
               .Expected(DecodeField.PoolMetadataURL, LedgerDecodeError.Shape.Text, n.value)
           )
-      case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_1 | StateLayout.Node11_2 =>
         CborRead.text(n, DecodeField.PoolMetadataURL)
     text.flatMap { s =>
       val limit = if version.atLeast(9) then 128 else 64

@@ -7,7 +7,7 @@
  "entries": {
   "def node.ntc.LeiosQueryAnswers.evaluateLeiosCommittee": {
    "class": "Mirror",
-   "digest": "2a6f551194e99ebe",
+   "digest": "23074d57461e97b2",
    "evidence": [
     "LeiosQueryAnswersSuite"
    ],

@@ -34,7 +34,7 @@
   },
   "def ledger.era.rules.ConwayMempoolRun.Reapply.of": {
    "class": "Mirror",
-   "digest": "64d91daf865ce5f8",
+   "digest": "cdf6fddfd272fd97",
    "evidence": [
     "ConwayMempoolRunSuite"
    ],

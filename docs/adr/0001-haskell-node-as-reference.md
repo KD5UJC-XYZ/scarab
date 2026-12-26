@@ -196,3 +196,51 @@ the VRF key hashes as 11.1 counts them, and the Praos header is read by its earl
 networking release carries the mux counters, directional ingress limits and the transaction-submission window
 checks; [the re-pin inventory](../data/reference-inventory/Release11_2-90bc1cd9-20629111.json) decides each change and links the gaps to
 #1002.
+
+## Amendment (2026-12-25): a 12.0 build is planned for cardano-node 12.0.0
+
+cardano-node 12.0.0 was released as a pre-release on 2026-12-24, so under the
+[2026-11-14 amendment](#amendment-2026-11-14-the-newest-release-re-pinned-in-stages) it is the newest release and the
+one to follow. On 2026-12-25 the owner decided that Scarab gains a reference build for it, `12.0`, following
+[the playbook](../playbooks/add-a-reference-build.md) in the stages of
+[#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979). This amendment records the plan and the target's revisions.
+**Nothing in Scarab follows 12.0.0 yet:** `--reference-build` knows `12.0` and refuses it at start until its rules are
+in; only its `state` and `tables` layout is implemented.
+
+- **One build, `12.0`, following 12.0.0 at every version.** 11.3.0 gets no build of its own: the owner decided so on
+  2026-12-25 ([record](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8075875683)), knowing that
+  the two do not behave alike everywhere. At protocol version 11 and below, reading the ledger source found no
+  difference in the rules that validate blocks and transactions. At version 12 the rules differ: 11.3.0's `3fba3781`
+  lacks the Leios committee's selection from the pool distribution (`b0dbc5474`) and the lifted limit on a multi-asset
+  value (`61438f022`). At every version the two also pack a multi-asset value differently (`61438f022`), so their
+  snapshots differ, and they answer some queries differently. The build will not act as 11.3.0 on these points.
+- **The other builds stay.** `11.1`, `11.2` and the Leios build keep their pins and their behaviour. The default stays
+  `11.1`, and moving it stays the owner's decision.
+- **The build has a `state` layout of its own, `StateLayout.Node12`.** 12.0.0 writes its ledger snapshots in a new
+  format: version 3 of the `state` file, and a packed form of the assets in `tables`. The layout is a storage format
+  change ([FMT-1](../design-rules.md#fmt-1)), which the owner approved on 2026-12-25
+  ([record](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8075875683)) on the condition that it is checked
+  on a file a running cardano-node 12.0.0 wrote. There is no migration: the other builds keep their layouts, and a
+  `12.0` node starts from its own sync or from a 12.0 node's snapshot.
+
+The target's revisions are the commits the CHaP metadata of each package records, at the versions the 12.0.0 release
+notes list (typed-protocols, on Hackage only, stays at the 1.2.2.0 that 11.2.4 links, as the binary's strings name it):
+
+| Area | Packages | Revision |
+|---|---|---|
+| Node | cardano-node 12.0.0 | tag `12.0.0` at `d9ee5c7a` |
+| Ledger | cardano-ledger-shelley, -alonzo, -babbage, -conway, -dijkstra and -binary, cardano-protocol, cardano-data | `89d02d31` |
+| Ledger | cardano-ledger-core 1.25.1.0, -api 1.17.1.0, -mary 1.13.0.1, -allegra 1.11.0.1 | `48bf9494`, a descendant of `89d02d31` |
+| Ledger | cardano-ledger-byron, cardano-protocol-tpraos, small-steps | `3fba3781`, their library source unchanged at `89d02d31` |
+| Consensus | ouroboros-consensus 6.1.0.0 | `ea09ca5b` |
+| Networking | network-mux 2.0.0.0, ouroboros-network 3.0.0.0, cardano-diffusion 2.0.0.0 | `e1d9cb90` |
+| Plutus | plutus 1.73.0.0 | `88917934` |
+| Cryptography | cardano-crypto-class 2.7.0.0, cardano-crypto-leios 0.4.0.0 | `f779339b` |
+| Configuration | cardano-config 5.0.0.0 | `a0a47d43` |
+| KES agent | kes-agent 1.5.0.0 | `d6cf4f7c` |
+
+The ledger packages of the table come from three commits. The library source of those released from `3fba3781` is the
+same at `89d02d31`, but `48bf9494` also changes modules of packages that 12.0.0 links from `89d02d31`
+(`Alonzo/Rules/Utxo.hs` and `Babbage/TxOut.hs` among them), so a citation names the commit its package was released
+from. The table is not every package of the release: cardano-crypto-wrapper and vector-map, for example, come from
+older commits of the ledger repository.

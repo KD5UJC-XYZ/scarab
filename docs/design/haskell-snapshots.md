@@ -935,3 +935,43 @@ cardano-node 11.1.3's, three items, at versions 16 to 22 (`EraHistory.answered`)
 11.1's shares 11.1's arm: the boundary's pool distribution and the reward minimums. The 11.2.4 `state` files of
 `fixtures/haskell-state-11.2` are read and written byte for byte (`Node11_2LayoutSuite`), and
 `fixtures/snapshot-v10-bodies/node11_2-conway.cbor` is a V10 body recorded as `11.2`.
+
+## 17. The 12.0 build's layout as built (#1979)
+
+`12.0` names cardano-node 12.0.0 (cardano-ledger 89d02d31, its core and mary packages 48bf9494; ouroboros-consensus
+ea09ca5b). Its layout, `StateLayout.Node12`, is a storage format change the owner approved on 2026-12-25. It has the
+Leios layout's records and differs from it in two things:
+
+- the `state` file is version 3, and the reference's reader takes no other (`Storage/LedgerDB/Snapshots.hs:463-478`,
+  ouroboros-consensus ea09ca5b);
+- an output's assets in `tables` are in a packed form (`Mary/Value.hs:800-925`, cardano-ledger 48bf9494): the number of
+  policies; for each policy, in descending order, its 28 bytes and its number of assets; for each asset, in descending
+  order of name, one byte that holds the name's length times four plus a width code, the quantity little endian in the least
+  of 1, 2, 4 or 8 bytes, and the name. An output without assets keeps its bytes. The `meta` file does not
+  tell the two forms apart, `tablesCodecVersion` being 1 in both, so the form is chosen by layout (`MultiAssetForm.of`).
+
+Each layout part has a `Node12` case of its own with the Leios fields, so that neither codec writes the other's state
+and a `12.0` node cannot take up a Leios node's snapshot. The snapshot format stays V10, whose header records `12.0`; the
+UTxO store does not hold the packed form. There is no migration.
+
+On bytes the reference never writes, the reader of the packed form differs from the reference's in three points: the
+reference does not check the order and builds a broken map from keys out of order, which Scarab refuses, typed; it keeps
+an asset of quantity zero, which Scarab drops; and it keeps a policy without assets, which Scarab drops. 12.0.0 reads
+only definite strings, at every version (`Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`, cardano-ledger
+89d02d31). The layout requires that of a voting key and its proof of possession, of a pool's metadata URL and hash, and
+of the addresses and names of relays. Hashes, credentials, reward accounts and an anchor's URL are still read in chunks
+too, as in the other layouts.
+
+Three things the other layouts' readers take, 12.0.0 refuses and so does this layout, typed. The relays of every pool,
+registered or in parameters with a voting key or without, are read as `DecCBOR StakePoolRelay` reads them
+(`State/StakePool.hs:493-508`, cardano-ledger 48bf9494), where the others check those of keyed parameters only. An account
+address of a network above 1 is refused wherever the state holds one (`Address.hs:930-933, 947-948`, cardano-ledger
+48bf9494). A governance action id that occurs twice among a state's proposals is refused
+(`Conway/Governance/Proposals.hs:404-412`, cardano-ledger 89d02d31). The readers of the other layouts keep the first proposal, as 11.1.3 and 11.2.4 do; rc-2026w51 refuses it
+too (cardano-ledger 8261c3ff), which the Leios layout's reader does not yet.
+
+The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
+(`fixtures/haskell-state-12.0`), `state` and `tables` read and written byte for byte; `PackedMultiAssetSuite`, the laws of the
+packed form and upstream's golden value; and `fixtures/snapshot-v10-bodies/node12-conway.cbor`, a V10 body recorded as
+`12.0`. The build's rules are not implemented: every command that takes `--reference-build` refuses `12.0` at start
+(`ReferenceBuildNotYet`), and the ledger engine makes no session under it (`SessionError.BuildNotYet`).

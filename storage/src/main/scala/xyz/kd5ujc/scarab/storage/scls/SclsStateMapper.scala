@@ -216,10 +216,9 @@ object SclsStateMapper:
       pool: KeyHash[StakePool],
       params: StakePoolParams
   ): Either[Error, PoolParams] =
-    params.blsKey match
-      case PoolParamsBlsKey.Leios(Some(_)) => Left(Error.FuturePoolBlsKey(pool))
-      case PoolParamsBlsKey.Leios(None) | PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 =>
-        Right(Convert.poolParamsBack(params))
+    params.blsKey.named match
+      case Some(_) => Left(Error.FuturePoolBlsKey(pool))
+      case None    => Right(Convert.poolParamsBack(params))
 
   /** A pool's future parameters the canonical state holds, at the state's types in the layout of
     * `base`, their metadata's hash read.

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -125,7 +126,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
 
   protected def ok[A](what: String)(e: Either[?, A]): A = e.fold(x => fail(s"$what: $x"), identity)
 
-  private val builds: Vector[ReferenceBuild] = ReferenceBuild.values.toVector
+  private val builds: Vector[ReferenceBuild] = FlatRecording.Builds
 
   // ---- what each era gives
 

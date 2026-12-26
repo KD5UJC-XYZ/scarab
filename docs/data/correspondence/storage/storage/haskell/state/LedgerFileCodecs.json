@@ -9,7 +9,7 @@
  "entries": {
   "given storage.haskell.state.LedgerFileCodecs#annTip": {
    "class": "Gap",
-   "digest": "a57af272f7e7ee62",
+   "digest": "da764f4379480046",
    "evidence": [
     "LeiosLayoutSuite",
     "LedgerFileSuite"

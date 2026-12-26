@@ -328,7 +328,7 @@ object ChainStorage:
             build match
               case Some(ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) =>
                 Some(ReceivedBlocks.Fields.withoutLeios(predecessor))
-              case None | Some(ReferenceBuild.Leios) =>
+              case None | Some(ReferenceBuild.Leios | ReferenceBuild.Release12_0) =>
                 LeiosHeader
                   .decode(h.raw)
                   .toOption
@@ -611,7 +611,8 @@ object ChainStorage:
       _ <- Resource.eval(events.emit(StorageEvent.ReceivedOpened(recovery.report)))
       _ <- Resource.eval(
         config.referenceBuild.traverse_ {
-          case ReferenceBuild.Leios => tipReceived(store, received, receivedCheck)
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+            tipReceived(store, received, receivedCheck)
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
         }
       )

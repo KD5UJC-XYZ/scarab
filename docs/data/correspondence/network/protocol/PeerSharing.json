@@ -22,7 +22,7 @@
  "entries": {
   "def protocol.PeerSharing.Limits.of": {
    "class": "Mirror",
-   "digest": "a579165f8938d469",
+   "digest": "eb3a09e54d557867",
    "evidence": [
     "PeerSharingSuite"
    ],

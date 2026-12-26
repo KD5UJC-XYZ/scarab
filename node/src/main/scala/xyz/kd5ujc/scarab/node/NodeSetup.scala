@@ -342,7 +342,9 @@ object NodeSetup:
       .flatMap(bytes =>
         build match
           case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => flat(bytes)
-          case ReferenceBuild.Release11_2 =>
+          // 12.0 reads envelopes too, through cardano-config 5.0.0.0 in format 5, which this reader
+          // does not know: still to come (#1979)
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
             NativeJson.decodeStrict(Bytes.fromArray(bytes)) match
               case Right(document) if cardanoconfig.Envelope.classify(document) =>
                 cardanoconfig.Envelope
@@ -421,7 +423,8 @@ object NodeSetup:
       // `ExperimentalHardForksEnabled`, so its chain enters Dijkstra (owner decision on #54,
       // 2026-11-19); the release lines' stays 11 (#788), as Dijkstra is refused under both.
       maxMajor = build match
-        case ReferenceBuild.Leios => config.settings.protocolVersion(build)._1.toInt
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          config.settings.protocolVersion(build)._1.toInt
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           HardForkConfig.MaxMajorProtVer
       forkEpochs = config.hardForkEpochs ++ config.settings.dijkstraHardForkEpoch.map(

@@ -91,7 +91,7 @@ object Praos2:
     */
   enum CommitteeSeats:
     case Seated(seats: LeiosCommittee)
-    case OfMark(mark: SnapShot, layout: SnapShots.Layout.Leios)
+    case OfMark(mark: SnapShot, layout: SnapShots.CommitteeLayout)
 
     def committee: Either[LeiosCommitteeError, LeiosCommittee] = this match
       case Seated(c)            => Right(c)

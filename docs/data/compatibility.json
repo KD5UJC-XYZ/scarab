@@ -1744,7 +1744,7 @@
       "id": "persistence-snapshot-v10",
       "component": "Persistence: ledger snapshot format (V10) and the reference build",
       "status": "implemented",
-      "summary": "Native snapshot format V10 records the reference build (`--reference-build`) whose layout the Haskell state bytes are in; V9 files migrate as 11.1 with every other byte kept; import and export keep the reference's bytes and convert nothing; 11.1's and the Leios build's layouts are read and written, and `follow` runs the Leios build on its Dijkstra rules; `follow` runs `11.2` up to Conway in its own layout (#1002); a stored script's kind may be PlutusV4, a chain-dependent state Praos2's; a Shelley state keeps its AVVM stash",
+      "summary": "Native snapshot format V10 records the `--reference-build` whose layout the state bytes are in; V9 files migrate as 11.1 with every other byte kept; import and export keep the reference's bytes and convert nothing; 11.1's and the Leios build's layouts are read and written, and `follow` runs the Leios build on its Dijkstra rules; `follow` runs `11.2` up to Conway in its own layout (#1002); `12.0` has its layout only (#1979); a stored script's kind may be PlutusV4, a chain-dependent state Praos2's; a Shelley state keeps its AVVM stash",
       "evidence": {
         "suites": [
           "SnapshotV10MigrationSuite",
@@ -1758,13 +1758,16 @@
           "StoredScriptKindSuite",
           "ShelleyAvvmStashSuite",
           "StakePoolStateMetadataSuite",
-          "SnapshotFallbackSuite"
+          "SnapshotFallbackSuite",
+          "Node12LayoutSuite",
+          "PackedMultiAssetSuite"
         ],
         "issues": [
           826,
           85,
           1448,
-          1511
+          1511,
+          1979
         ]
       },
       "limitations": {

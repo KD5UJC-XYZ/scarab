@@ -258,7 +258,8 @@ object Block:
         // `[header, DijkstraBlockBody]` in release 11.1 / 11.2
         case Era.Dijkstra =>
           explicitBuild match
-            case None | Some(ReferenceBuild.Leios) => Right(Enveloped.Dijkstra)
+            case None | Some(ReferenceBuild.Leios | ReferenceBuild.Release12_0) =>
+              Right(Enveloped.Dijkstra)
             case Some(ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) =>
               Right(Enveloped.Shelley(Era.Dijkstra, outer(1)))
         case _ => Right(Enveloped.Shelley(era, outer(1)))
@@ -323,7 +324,7 @@ object Block:
       build,
       build match
         case ReferenceBuild.Release11_1 => era.dijkstra.DijkstraTx.inRelease11_1Block
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           era.dijkstra.DijkstraTx.inBlockFor(build)
     )
 
@@ -501,7 +502,7 @@ object Block:
             unreads = decodedTxs.collect { case DecodedTx.DeferredUnread(_, u) => u }
             outsides = decodedTxs.collect { case DecodedTx.DeferredOutside(_, o) => o }
           yield (txs, unreads, outsides)
-        case ReferenceBuild.Leios =>
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, Era.Dijkstra.blockTag)))
       bodyBytes = bodyNode.original
     yield Shelley(

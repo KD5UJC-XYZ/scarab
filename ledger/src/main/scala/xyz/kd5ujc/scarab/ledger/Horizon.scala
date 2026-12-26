@@ -69,8 +69,9 @@ object Horizon:
       */
     def show(layout: StateLayout): String =
       val peras = layout match
-        case StateLayout.Node11_1                     => "boundPerasRound = MkPerasEnabled Nothing"
-        case StateLayout.Node11_2 | StateLayout.Leios => "boundNextPerasRound = PerasRoundNo 0"
+        case StateLayout.Node11_1 => "boundPerasRound = MkPerasEnabled Nothing"
+        case StateLayout.Node11_2 | StateLayout.Leios | StateLayout.Node12 =>
+          "boundNextPerasRound = PerasRoundNo 0"
       s"Bound {boundTime = RelativeTime ${showSeconds(timePs)}, boundSlot = SlotNo $slot, " +
         s"boundEpoch = EpochNo $epoch, $peras}"
 
@@ -210,11 +211,16 @@ object Horizon:
     *     ouroboros-consensus ee9649b0), cardano-slotting 0.2.2.0, cardano-ledger-core 1.24.0.0
     *     (`Plutus/TxInfo.hs:165-172`, cardano-ledger 8261c3ff); the same call stack and lines as
     *     11.2.4 with the package unit hashes of the `rc-2026w51` `cardano-node` binary.
+    *   - 12.0.0: ouroboros-consensus 6.1.0.0 (ea09ca5b), cardano-slotting 0.2.2.0,
+    *     cardano-ledger-core 1.25.1.0 (48bf9494); the lines of the Leios build, whose `Qry.hs` and
+    *     call in `TxInfo.hs` are the same, with the unit hashes read from the release's
+    *     `cardano-node` binary. No refusal of a 12.0 node has been compared with it yet (#1979).
     */
   private def callStack(layout: StateLayout): String = layout match
     case StateLayout.Node11_1 => CallStack11_1
     case StateLayout.Node11_2 => CallStack11_2
     case StateLayout.Leios    => CallStackLeios
+    case StateLayout.Node12   => CallStack12_0
 
   private lazy val CallStack11_1: String =
     stack(
@@ -243,6 +249,19 @@ object Horizon:
       consensus = "ouroboros-consensus-5.5.0.0-KbTGTUwyQLT7WgjfQ3yhCn",
       slotting = "cardano-slotting-0.2.2.0-FKtJIZ4pQDoB3T1Dvh5UrJ",
       ledger = "cardano-ledger-core-1.24.0.0-A3rJPweZE7YHoaUtsq0PCO",
+      queries = List(
+        ("tryEra", 505, 36, 42),
+        ("runQueryEraIndexed", 539, 22, 40),
+        ("runQuery", 571, 44, 52)
+      ),
+      toUtcTime = 172
+    )
+
+  private lazy val CallStack12_0: String =
+    stack(
+      consensus = "ouroboros-consensus-6.1.0.0-Y9r1WKO52VKv7WUkjpnab",
+      slotting = "cardano-slotting-0.2.2.0-LFEebULID5i4Fey0BXHVOz",
+      ledger = "cardano-ledger-core-1.25.1.0-9hyvysxFyJb4eBBbCuxUFt",
       queries = List(
         ("tryEra", 505, 36, 42),
         ("runQueryEraIndexed", 539, 22, 40),

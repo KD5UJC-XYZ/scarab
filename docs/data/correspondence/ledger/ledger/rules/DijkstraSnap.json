@@ -22,7 +22,7 @@
   },
   "val ledger.rules.DijkstraSnap.sts": {
    "class": "Mirror",
-   "digest": "cb2f1a4eb89c466f",
+   "digest": "223d1b57a8795415",
    "evidence": [
     "DijkstraEpochReferenceSuite"
    ],

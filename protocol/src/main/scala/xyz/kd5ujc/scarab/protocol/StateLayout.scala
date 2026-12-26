@@ -29,14 +29,25 @@ enum StateLayout derives CanEqual:
     */
   case Node11_2
 
+  /** The cardano-node 12.0 line, 12.0.0 (cardano-ledger 89d02d31 and, for core, api, mary and
+    * allegra, 48bf9494; ouroboros-consensus ea09ca5b): the records of the Leios layout, under
+    * version 3 of the file (`Storage/LedgerDB/Snapshots.hs:463-478`, which reads no other), and in
+    * the tables beside it a packed form of its own for an output's assets (`Mary/Value.hs:509-545,
+    * 800-925`). A state of it is never read as the Leios build's, nor the other way round: the two
+    * builds follow other rules (#1979).
+    */
+  case Node12
+
 object StateLayout:
-  /** The layout `build` writes, which the rules that follow it build their records in: every
-    * build's is read and written, and its rules followed.
+  /** The layout `build` writes: every build's is read and written. The rules that follow a build
+    * build their records in it; this node follows those of every build but 12.0, whose rules it
+    * does not have yet and which it refuses to run (#1979).
     */
   def of(build: ReferenceBuild): StateLayout = build match
     case ReferenceBuild.Release11_1 => Node11_1
     case ReferenceBuild.Release11_2 => Node11_2
     case ReferenceBuild.Leios       => Leios
+    case ReferenceBuild.Release12_0 => Node12
 
   given Eq[StateLayout] = Eq.fromUniversalEquals
   given Show[StateLayout] = Show.fromToString

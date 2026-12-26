@@ -36,6 +36,15 @@
     "val protocol.ReferenceBuild.renamed"
    ],
    "reason": "the reading of a reference build's former names from recorded files (snapshots, refusal corpora, captures), Scarab's own: the reference names its build by its binary and records no build in its files (#1365, an FMT-1 decision of 2026-11-23)"
+  },
+  {
+   "definitions": [
+    "def protocol.ReferenceBuildNotYet#message",
+    "def protocol.ReferenceBuildNotYet.admitted",
+    "enum protocol.ReferenceBuildNotYet",
+    "object protocol.ReferenceBuildNotYet"
+   ],
+   "reason": "the refusal of a reference build whose rules are not all followed yet, wherever an operator selects it (#1979): Scarab's own, as the reference is one build and takes no build flag"
   }
  ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"

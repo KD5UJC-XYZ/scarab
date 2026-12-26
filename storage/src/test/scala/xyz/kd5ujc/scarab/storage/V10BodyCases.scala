@@ -50,11 +50,11 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   *     100 bytes;
   *   - likelihoods of single-precision floats;
   *   - in Conway, a parameter-change proposal of `Prices` and two `ExUnits`, with two pool votes;
-  *   - in the 11.1 and 11.2 layouts, the future parameters of a pool (`psFutureStakePoolParams`),
-  *     with that metadata URL (in the 11.2 layout with the key's place empty, as 11.2.4 writes
-  *     parameters below version 12), which the state writes through
-  *     [[xyz.kd5ujc.scarab.ledger.rules.Convert.poolParamsBack]] and reads with the URL's limit of
-  *     its decoder version ([[PoolMetadata.read]]);
+  *   - in the 11.1, 11.2 and 12.0 layouts, the future parameters of a pool
+  *     (`psFutureStakePoolParams`), with that metadata URL (in the 11.2 and 12.0 layouts with the
+  *     key's place empty, as their nodes write parameters below version 12), which the state writes
+  *     through [[xyz.kd5ujc.scarab.ledger.rules.Convert.poolParamsBack]] and reads with the URL's
+  *     limit of its decoder version ([[PoolMetadata.read]]);
   *   - in Dijkstra, the Leios build's `dijkstra-207` capture, a parameter-change proposal whose
   *     update sets parameters Dijkstra adds beside one of Conway's
   *     ([[xyz.kd5ujc.scarab.ledger.era.PParamsUpdate]]): a number, a `NonZero`, a positive ratio, a
@@ -96,6 +96,13 @@ object V10BodyCases extends Assertions:
           "node11_2-conway.cbor",
           "fixtures/haskell-state-11.2/conway-3184/state",
           ReferenceBuild.Release11_2,
+          Edits.Conway(FutureParams.Added)
+        )
+    case Node12Conway
+        extends Case(
+          "node12-conway.cbor",
+          "fixtures/haskell-state-12.0/conway-239/state",
+          ReferenceBuild.Release12_0,
           Edits.Conway(FutureParams.Added)
         )
 

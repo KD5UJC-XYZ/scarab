@@ -47,7 +47,7 @@ enum DebugStateForm:
 object DebugStateForm:
   /** The form of the answers to a connection at `negotiated` of a node mirroring `layout`. */
   def of(layout: StateLayout, negotiated: NtcVersion): DebugStateForm = layout match
-    case StateLayout.Node11_1 | StateLayout.Leios => Own(layout)
+    case StateLayout.Node11_1 | StateLayout.Leios | StateLayout.Node12 => Own(layout)
     case StateLayout.Node11_2 =>
       if negotiated.number >= NtcVersion.V23.number then Own(layout) else Release11_1
 
@@ -88,14 +88,16 @@ object DebugStateForm:
     val es = epochState11_1(era, nes.es)
     val layout = nes.layout match
       case NewEpochState.Layout.Node11_2(pd) => NewEpochState.Layout.Node11_1(pd)
-      case other @ (NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Leios(_)) => other
+      case other @ (NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Leios(_) |
+          NewEpochState.Layout.Node12(_)) =>
+        other
     nes.copy(es = es, ru = nes.ru.map(pulsing), layout = layout)
 
   /** The epoch state `es` of the 11.2 layout as the 11.1 layout holds it. */
   def epochState11_1[E <: EraTag](era: ShelleyBasedEra[E], es: EpochState[E]): EpochState[E] =
     val snapshots = es.snapshots.layout match
       case SnapShots.Layout.Node11_2(_) => es.snapshots.copy(layout = SnapShots.Layout.Node11_1)
-      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Leios(_, _, _, _) => es.snapshots
+      case SnapShots.Layout.Node11_1 | _: SnapShots.CommitteeLayout => es.snapshots
     val ls = LedgerState
       .pState[E](using era)
       .modify(ps =>
@@ -112,12 +114,14 @@ object DebugStateForm:
     es.copy(ls = ls, snapshots = written)
 
   private def key(k: PoolBlsKey): PoolBlsKey = k match
-    case PoolBlsKey.Node11_2                                 => PoolBlsKey.Node11_1
-    case other @ (PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_)) => other
+    case PoolBlsKey.Node11_2 => PoolBlsKey.Node11_1
+    case other @ (PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) | PoolBlsKey.Node12(_)) => other
 
   private def paramsKey(k: PoolParamsBlsKey): PoolParamsBlsKey = k match
     case PoolParamsBlsKey.Node11_2 => PoolParamsBlsKey.Node11_1
-    case other @ (PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Leios(_)) => other
+    case other @ (PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Leios(_) |
+        PoolParamsBlsKey.Node12(_)) =>
+      other
 
   private def pool(p: StakePoolSnapShot): StakePoolSnapShot = p.copy(blsKey = key(p.blsKey))
 
@@ -131,7 +135,9 @@ object DebugStateForm:
   private def free(f: RewardFreeVars): RewardFreeVars =
     val minimums = f.minimums match
       case RewardFreeVars.Minimums.Node11_2 => RewardFreeVars.Minimums.Node11_1
-      case other @ (RewardFreeVars.Minimums.Node11_1 | RewardFreeVars.Minimums.Leios(_, _)) => other
+      case other @ (RewardFreeVars.Minimums.Node11_1 | RewardFreeVars.Minimums.Leios(_, _) |
+          RewardFreeVars.Minimums.Node12(_, _)) =>
+        other
     f.copy(
       minimums = minimums,
       pools = f.pools.transform((_, info) => info.copy(snapshot = pool(info.snapshot)))

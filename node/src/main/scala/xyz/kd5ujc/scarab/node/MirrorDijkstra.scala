@@ -393,7 +393,8 @@ private[node] object MirrorDijkstra:
     */
   private def lastTickSlotNo(parent: NewEpochState[Dijkstra], tipSlot: Option[SlotNo]): SlotNo =
     parent.layout match
-      case NewEpochState.Layout.Leios(slot) => slot
+      case NewEpochState.Layout.Leios(slot)  => slot
+      case NewEpochState.Layout.Node12(slot) => slot
       case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) =>
         SlotNo.fromUnsigned(DijkstraClosure.tipSlot(tipSlot).toLong)
 

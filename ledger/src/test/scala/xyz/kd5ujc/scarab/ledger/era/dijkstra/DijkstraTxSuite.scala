@@ -223,7 +223,8 @@ class DijkstraTxSuite extends FunSuite:
       .map(_.blsKey match
         case PoolParamsBlsKey.Leios(key) => key.isDefined
         case PoolParamsBlsKey.Node11_1   => fail("a Dijkstra registration of the 11.1 layout")
-        case PoolParamsBlsKey.Node11_2   => fail("a Dijkstra registration of the 11.2 layout"))
+        case PoolParamsBlsKey.Node11_2   => fail("a Dijkstra registration of the 11.2 layout")
+        case PoolParamsBlsKey.Node12(_)  => fail("a Dijkstra registration of the 12.0 layout"))
     // the corpus's four with a voting key hold it compressed, which cf400247 refuses, and the
     // chunked relay DNS registration is refused at 8261c3ff
     // ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])

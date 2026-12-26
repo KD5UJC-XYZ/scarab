@@ -99,6 +99,28 @@ enum ReferenceBuild(
         ReferenceBuild.Egress.W49
       )
 
+  /** The cardano-node 12.0 release line, pinned at its release 12.0.0, which upstream publishes as
+    * a pre-release (ADR 0001, amendment of 2026-12-25; #1979): cardano-ledger
+    * 89d02d31f78cb8116866d10683f08e78c8d40e59 (cardano-ledger-binary among its packages; its core,
+    * api, mary and allegra packages are released from the descendant
+    * 48bf9494a983917c3c1a04209b8ba389013136e9) and ouroboros-consensus
+    * ea09ca5b783e3a71c3d71a131235d0fa053ab900 (6.1.0.0). Its `state` layout is
+    * [[StateLayout.Node12]]. Its rules are not followed yet ([[ReferenceBuildNotYet]]): no command
+    * runs under it, and an arm that names it beside another build says only that the two agree as
+    * far as they were compared, or that 12.0's own behaviour is still to come (#1979).
+    */
+  case Release12_0
+      extends ReferenceBuild(
+        "12.0",
+        ReferenceBuild.Stability.PreRelease,
+        ReferenceBuild.Pins(
+          "12.0.0",
+          "89d02d31f78cb8116866d10683f08e78c8d40e59",
+          "89d02d31f78cb8116866d10683f08e78c8d40e59",
+          "ea09ca5b783e3a71c3d71a131235d0fa053ab900"
+        )
+      )
+
   /** An unstable build is meant for use with `ExperimentalHardForksEnabled`: without it, the node
     * is warned (#826).
     */
@@ -183,3 +205,24 @@ object ReferenceBuild:
 final case class UnknownReferenceBuild(text: String) extends DomainError:
   def message: String =
     s"unknown reference build '$text' (known: ${ReferenceBuild.values.map(_.name).mkString(", ")})"
+
+/** A reference build that this build names but does not run yet, and so refuses wherever an
+  * operator selects it (#1979), as [[DijkstraNotYet]] refuses the parts of Dijkstra not read yet.
+  * It is removed with the rules it waits for.
+  */
+enum ReferenceBuildNotYet extends DomainError:
+  /** The ledger and consensus rules of `build` are not all followed; its `state` layout is read and
+    * written ([[StateLayout.of]]).
+    */
+  case Rules(build: ReferenceBuild)
+
+  def message: String = this match
+    case Rules(build) =>
+      s"the reference build ${build.describe} is not implemented yet: this build knows its ledger state layout, but does not follow its rules"
+
+object ReferenceBuildNotYet:
+  /** `build`, or why no command runs under it. */
+  def admitted(build: ReferenceBuild): Either[ReferenceBuildNotYet, ReferenceBuild] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      Right(build)
+    case ReferenceBuild.Release12_0 => Left(Rules(build))

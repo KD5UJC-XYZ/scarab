@@ -167,7 +167,7 @@ object TxSubmission2:
         val (result, total) = era match
           case Era.Dijkstra =>
             reader.referenceBuild match
-              case ReferenceBuild.Leios => in.definiteBytesBounded(32)
+              case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => in.definiteBytesBounded(32)
               case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
                 in.bytesOrChunked(32)
           case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |

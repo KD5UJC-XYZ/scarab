@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 import cats.effect.{Deferred, IO, Ref, Resource}
@@ -94,6 +95,7 @@ class SclsBaseSuite extends FailsOnUncaught:
                 for
                   loaded <- LedgerSnapshotImport.loadTables[IO, Conway](
                     source,
+                    StateLayout.Node11_1,
                     store,
                     anchor.blockNo.toLong
                   )

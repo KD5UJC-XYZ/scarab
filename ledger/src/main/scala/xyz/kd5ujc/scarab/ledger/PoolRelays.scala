@@ -302,7 +302,9 @@ object PoolRelays:
     * ([[ByteStrings.of]]), and a DNS name of at most 64 bytes of UTF-8 below version 9 and 128 from
     * it (`DecCBOR DnsName`, `BaseTypes.hs:692-698`), its text `decodeString`: definite, and in the
     * Leios layout from version 12 also chunked (`Decoding/Decoder.hs:1564-1598`), as a metadata URL
-    * of the same parameters is read ([[PoolParams.metadataAt]]).
+    * of the same parameters is read ([[PoolParams.metadataAt]]). In the 12.0 layout an address and
+    * a name are definite at every version (89d02d31 `Decoder.hs:354-362, 1383-1384, 1555-1556`).
+    * There the relays of a registered pool are read so too (48bf9494 `State/StakePool.hs:493-508`).
     */
   def fromState(
       relays: Node,
@@ -310,11 +312,21 @@ object PoolRelays:
       layout: StateLayout
   ): Either[PoolRelayError, Vector[PoolRelay]] =
     val dnsText = layout match
-      case StateLayout.Leios | StateLayout.Node11_2 if version.atLeast(12) => DnsText.Chunked
-      case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 => DnsText.Definite
+      case StateLayout.Leios | StateLayout.Node11_2 if version.atLeast(12) =>
+        DnsText.Chunked
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+        DnsText.Definite
+    val addresses = layout match
+      case StateLayout.Node12 => ByteStrings.Definite
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+        ByteStrings.of(version)
     sequence(
       relays,
-      Reading(ByteStrings.of(version), dnsText, if version.atLeast(9) then MaxDnsNameBytes else 64)
+      Reading(
+        addresses,
+        dnsText,
+        if version.atLeast(9) then MaxDnsNameBytes else 64
+      )
     )
 
   private def sequence(node: Node, reading: Reading): Either[PoolRelayError, Vector[PoolRelay]] =

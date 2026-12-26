@@ -318,6 +318,7 @@ class CodecSuite extends ScalaCheckSuite:
     assertEquals(new String(SnapshotV10.Magic, "US-ASCII"), "SCRBSNPA")
     assertEquals(hex(SnapshotV10.buildBytes(ReferenceBuild.Release11_1)), "0431312e31")
     assertEquals(hex(SnapshotV10.buildBytes(ReferenceBuild.Release11_2)), "0431312e32")
+    assertEquals(hex(SnapshotV10.buildBytes(ReferenceBuild.Release12_0)), "0431322e30")
     assertEquals(
       hex(SnapshotV10.buildBytes(ReferenceBuild.Leios)),
       "106c65696f732d72632d32303236773531"

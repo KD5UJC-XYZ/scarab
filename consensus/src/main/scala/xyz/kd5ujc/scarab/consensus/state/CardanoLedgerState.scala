@@ -173,10 +173,16 @@ object ExtLedgerState:
       */
     case Node11_2(peras: PerasState)
 
+    /** The 12.0 layout has the Peras state third, as the Leios layout (ouroboros-consensus
+      * ea09ca5b).
+      */
+    case Node12(peras: PerasState)
+
     def stateLayout: StateLayout = this match
       case Node11_1    => StateLayout.Node11_1
       case Leios(_)    => StateLayout.Leios
       case Node11_2(_) => StateLayout.Node11_2
+      case Node12(_)   => StateLayout.Node12
 
   given Eq[ExtLedgerState] =
     Eq.instance((a, b) =>

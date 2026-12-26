@@ -617,11 +617,12 @@
    "version": "1.73.0.0",
    "revision": "889179340895f53f3fbf00502d220fedfbb5b737",
    "urlPattern": "https://github.com/IntersectMBO/plutus/commit/{revision}",
-   "role": "Leios testnet reference: the plutus-core and plutus-ledger-api 1.73.0.0 that the re-cut Leios build rc-2026w49 (cardano-node 78843ec2) links, resolved from CHaP at the index-state 2026-12-01T19:19:30Z (CHaP's revision of the release): batch 7 from protocol 12 in every language, and keepPolicies and dropPolicies bounded by a list of 256 policy ids (#1573).",
+   "role": "Leios testnet reference: the plutus-core and plutus-ledger-api 1.73.0.0 that the re-cut Leios build rc-2026w49 (cardano-node 78843ec2) links, resolved from CHaP at the index-state 2026-12-01T19:19:30Z (CHaP's revision of the release): batch 7 from protocol 12 in every language, and keepPolicies and dropPolicies bounded by a list of 256 policy ids (#1573). cardano-node 12.0.0 links it too (#1979).",
    "dependents": [
     "plutus/src/test/resources/plutus-reference/releases.json",
     "docs/compatibility/plutus-v4-dijkstra.md",
-    "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
+    "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md",
+    "docs/adr/0001-haskell-node-as-reference.md"
    ]
   },
   {
@@ -761,9 +762,10 @@
    "repository": "IntersectMBO/cardano-base",
    "revision": "f779339b041bd0fa404c525bf5c90075e9b33764",
    "urlPattern": "https://github.com/IntersectMBO/cardano-base/commit/{revision}",
-   "role": "Leios testnet reference: the commit CHaP's cardano-crypto-class 2.7.0.0 was released from, which release rc-2026w51 (cardano-node 644be620, #1865) links, its cabal.project pinning no cardano-base; its cardano-crypto-class differs from 0e095885's only in the secp256k1 verify calls' FFI types. The Leios build's base pin in the re-pin inventory's scope.",
+   "role": "Leios testnet reference: the commit CHaP's cardano-crypto-class 2.7.0.0 was released from, which release rc-2026w51 (cardano-node 644be620, #1865) links, its cabal.project pinning no cardano-base; its cardano-crypto-class differs from 0e095885's only in the secp256k1 verify calls' FFI types. The Leios build's base pin in the re-pin inventory's scope. cardano-node 12.0.0 links cardano-crypto-class 2.7.0.0 and cardano-crypto-leios 0.4.0.0 from it too (#1979).",
    "dependents": [
-    "docs/leios.md"
+    "docs/leios.md",
+    "docs/adr/0001-haskell-node-as-reference.md"
    ]
   },
   {
@@ -1148,6 +1150,97 @@
     "docs/architecture/relay.md",
     "docs/leios.md",
     "network/src/main/scala/xyz/kd5ujc/scarab/network/IngressLimits.scala"
+   ]
+  },
+  {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "version": "12.0.0",
+   "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
+   "role": "Reference node release 12.0.0 (a pre-release; tag 12.0.0 at this commit): the checksum-pinned release archive behind the image cardano-reference-12.0.0:local, and the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "scripts/prepare_reference_image.py",
+    "docs/reference-image.md",
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "cardano-ledger-shelley 1.21.1.0, -alonzo 1.19.1.0, -babbage 1.16.0.1, -conway 1.25.0.1, -dijkstra 0.6.0.1 and -binary 1.10.3.0, cardano-protocol 0.3.0.1 and cardano-data 1.4.2.0 (their tags all at this commit), as cardano-node 12.0.0 links them: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "cardano-ledger-core 1.25.1.0, cardano-ledger-api 1.17.1.0, cardano-ledger-mary 1.13.0.1 and cardano-ledger-allegra 1.11.0.1 (CHaP builds them from this commit, a descendant of 89d02d31), as cardano-node 12.0.0 links them: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "3fba378154ad704ad9988594c4bc4427b65a6d5b",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "cardano-ledger-byron 1.3.0.1, cardano-protocol-tpraos 1.6.0.2 and small-steps 1.3.0.0 (CHaP builds them from this commit, an ancestor of 89d02d31 where their library source is the same), as cardano-node 12.0.0 links them: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md"
+   ]
+  },
+  {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "version": "6.1.0.0",
+   "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "ouroboros-consensus 6.1.0.0 (tag release-ouroboros-consensus-6.1.0.0 at this commit) with its sublibraries, as cardano-node 12.0.0 links it: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "ouroboros-network",
+   "repository": "IntersectMBO/ouroboros-network",
+   "version": "3.0.0.0",
+   "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-network/commit/{revision}",
+   "role": "network-mux 2.0.0.0, ouroboros-network 3.0.0.0 and cardano-diffusion 2.0.0.0 (their tags all at this commit), as cardano-node 12.0.0 links them: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md"
+   ]
+  },
+  {
+   "name": "cardano-config",
+   "repository": "IntersectMBO/cardano-config",
+   "version": "5.0.0.0",
+   "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-config/commit/{revision}",
+   "role": "cardano-config 5.0.0.0 (tag cardano-config-5.0.0.0 at this commit), the configuration reader cardano-node 12.0.0 links: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md"
+   ]
+  },
+  {
+   "name": "kes-agent",
+   "repository": "IntersectMBO/kes-agent",
+   "version": "1.5.0.0",
+   "revision": "d6cf4f7c178e6b5c74058a63ccfe370fa0703cac",
+   "urlPattern": "https://github.com/IntersectMBO/kes-agent/commit/{revision}",
+   "role": "kes-agent 1.5.0.0 (tag kes-agent-1.5.0.0 at this commit), as cardano-node 12.0.0 links it: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "dependents": [
+    "docs/adr/0001-haskell-node-as-reference.md"
    ]
   }
  ]

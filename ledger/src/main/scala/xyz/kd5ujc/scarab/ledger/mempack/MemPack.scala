@@ -90,6 +90,22 @@ object MemPack:
     /** Name offsets must not decrease from one asset to the next (the writer orders them). */
     case NameOffsetsDescend
 
+    /** In the packed form (`Value.hs:852-886`, cardano-ledger 48bf9494), a policy id that is not
+      * below the one before it.
+      */
+    case PoliciesNotDescending
+
+    /** In the packed form, an asset name that is not below the one before it in its policy. */
+    case NamesNotDescending
+
+    /** A name whose length does not fit the six bits the packed form has for it. */
+    case NameTooLong
+
+    /** A policy id to be packed that is not of 28 bytes, which the packed form has no length for (a
+      * `PolicyID` is a script hash).
+      */
+    case PolicySize
+
   enum Quantity:
     case Coin, Asset
 
@@ -143,13 +159,16 @@ object MemPack:
       array(pos + 1) = (v >>> 8).toByte
       pos += 2
 
-    def word64le(v: Long): Unit =
+    def word64le(v: Long): Unit = littleEndian(v, 8)
+
+    /** The low `bytes` bytes of `v`, the least significant first. */
+    def littleEndian(v: Long, bytes: Int): Unit =
       @tailrec def put(i: Int): Unit =
-        if i < 8 then
+        if i < bytes then
           array(pos + i) = (v >>> (8 * i)).toByte
           put(i + 1)
       put(0)
-      pos += 8
+      pos += bytes
 
     /** `VarLen` of an unsigned 64-bit value: groups of seven bits, the most significant first. */
     def varLen(v: Long): Unit =
@@ -194,12 +213,15 @@ object MemPack:
         Right(b)
       else Left(Failure.Truncated(1, 0))
 
-    def word64le: Result[Long] =
-      need(8).map { _ =>
+    def word64le: Result[Long] = littleEndian(8)
+
+    /** An unsigned value of `bytes` bytes, at most 8, the least significant first. */
+    def littleEndian(bytes: Int): Result[Long] =
+      need(bytes).map { _ =>
         @tailrec def read(i: Int, v: Long): Long =
           if i < 0 then v else read(i - 1, (v << 8) | (data(pos + i) & 0xffL))
-        val v = read(7, 0L)
-        pos += 8
+        val v = read(bytes - 1, 0L)
+        pos += bytes
         v
       }
 

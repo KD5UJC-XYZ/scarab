@@ -178,6 +178,9 @@ enum ConfigProblem:
   /** A `--reference-build` value that names no build this build knows. */
   case ReferenceBuildUnknown(cause: xyz.kd5ujc.scarab.protocol.UnknownReferenceBuild)
 
+  /** A `--reference-build` value that names a build whose rules are not followed yet (#1979). */
+  case ReferenceBuildNotYet(cause: xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet)
+
   /** `follow` under a build whose certifying ranking blocks are applied from its endorser-block
     * store, with no store to open (#54): this build has the on-disk store only, so chain selection
     * would park a certifying block for a closure nothing can acquire.
@@ -267,6 +270,7 @@ enum ConfigProblem:
     case AvvmKey(value, AvvmKeyError.Length(n)) =>
       s"byron genesis avvmDistr: $value is $n bytes, a redeem key is 32"
     case ReferenceBuildUnknown(cause) => s"--reference-build: ${cause.message}"
+    case ReferenceBuildNotYet(cause)  => s"--reference-build: ${cause.message}"
     case LeiosStoreRequired(build) =>
       s"--db: the build ${build.name} applies a certifying block from its endorser-block store, " +
         "which this build keeps in the database directory; give one with --db or the " +

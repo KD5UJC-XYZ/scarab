@@ -22,7 +22,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochInterval,
   EraTag,
   NewEpochState,
-  PoolBlsKey,
   PoolParamsBlsKey,
   ShelleyBasedEra,
   SlotNo,
@@ -128,10 +127,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
       )
       // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger 7e72138b), in the state's
       // layout
-      val blsKey = s.blsKey match
-        case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
-        case PoolBlsKey.Node11_2 => PoolParamsBlsKey.Node11_2
-        case PoolBlsKey.Leios(_) => PoolParamsBlsKey.Leios(None)
+      val blsKey = PoolParamsBlsKey.certified(s.blsKey.stateLayout)
       val held = p.copy(
         retiring = p.retiring + (id -> nes.epoch.addInterval(EpochInterval.one)),
         future = p.future + (id -> Build.stakePoolParams(params, blsKey))

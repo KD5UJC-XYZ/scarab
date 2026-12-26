@@ -41,8 +41,9 @@ object RpcSettings:
       enabled <- k.optional[Boolean]("EnableRpc")
       socket <- k.optional[String]("RpcSocketPath")
       _ <- build match
-        case ReferenceBuild.Release11_1                        => Right(())
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => listener(k, socket)
+        case ReferenceBuild.Release11_1 => Right(())
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          listener(k, socket)
     yield if enabled.contains(true) then Enabled else Disabled
 
   /** The one listener of `parsePartialRpcConfig`: a socket, or an address and port with or without

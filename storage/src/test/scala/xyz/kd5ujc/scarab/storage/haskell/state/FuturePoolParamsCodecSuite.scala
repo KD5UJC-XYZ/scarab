@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
+import cats.syntax.all.*
 import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
@@ -46,6 +47,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
 
   /** The codecs of a layout's family at a version: the codec of `PState` as it was, and now. */
   private final case class Codecs(
+      family: LedgerFileCodecs,
       layout: StateLayout,
       flat: Codec[FlatPState],
       typed: Codec[PState],
@@ -74,11 +76,12 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
               Sorted.emptySet[BlsVerKeyHash]
             )
           )(p => FlatPStateFields(p.vrfKeyHashes, p.stakePools, p.future, p.retiring))
-      case StateLayout.Leios =>
+      case StateLayout.Leios | StateLayout.Node12 =>
         Record.of[FlatPState](
           (vrf, pools, future, retiring, Wire.setOf(family.blsVerKeyHash))
         )
     Codecs(
+      family,
       family.stateLayout,
       flat,
       family.pState,
@@ -94,7 +97,10 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     codecs(NativeLeiosStateCodecs, 12),
     codecs(Node11_2StateCodecs, 9),
     codecs(Node11_2StateCodecs, 12),
-    codecs(NativeNode11_2StateCodecs, 9)
+    codecs(NativeNode11_2StateCodecs, 9),
+    codecs(Node12StateCodecs, 9),
+    codecs(Node12StateCodecs, 12),
+    codecs(NativeNode12StateCodecs, 12)
   )
 
   private def arb[A: Arbitrary]: Gen[A] = Arbitrary.arbitrary[A]
@@ -290,6 +296,42 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     assert(read(s"81 83 01 f6 $chunked").isRight, "a chunked DNS name at version 12")
   }
 
+  test("the 12.0 layout reads no chunked string of a pool's parameters, the Leios layout does") {
+    // `decodeBytes`, `decodeByteArray` and `decodeString` are definite at every version
+    // (cardano-ledger 89d02d31 `Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`)
+    def split(b: Bytes): String =
+      val (x, y) = (b.take(40), b.drop(40))
+      f"5f 5828${x.hex} 58${y.size}%02x${y.hex} ff"
+    val vk = s"58c0${key.key.hex}"
+    val pop = s"5860${key.proofOfPossession.hex}"
+    val definite = Vector(vk, pop, "8400 f6 4401020304 f6", "82 6161", s"5820${"07" * 32}")
+    val chunked = Vector(
+      split(key.key),
+      split(key.proofOfPossession),
+      "8400 f6 5f 420102 420304 ff f6",
+      "82 7f 6161 6162 ff",
+      s"5f 50${"07" * 16} 50${"07" * 16} ff"
+    )
+    def item(parts: Vector[String]): Bytes = parts match
+      case Vector(k, p, relay, url, hash) =>
+        hex(
+          s"8a 581c$key28 5820${"02" * 32} 82 $k $p 00 00 d81e820102 581de0$key28 d9010280 " +
+            s"81 $relay $url $hash"
+        )
+      case other => fail(other.toString)
+    val leios = Vector(codecs(LeiosStateCodecs, 12), codecs(NativeLeiosStateCodecs, 12))
+    val node12 = Vector(codecs(Node12StateCodecs, 12), codecs(NativeNode12StateCodecs, 12))
+    def reads(c: Codecs, bytes: Bytes) = c.params.decodeBytes(bytes, HaskellState.limits)
+    (leios ++ node12).foreach(c =>
+      assert(reads(c, item(definite)).isRight, s"${c.layout}: ${reads(c, item(definite))}")
+    )
+    chunked.indices.foreach { at =>
+      val bytes = item(definite.updated(at, chunked(at)))
+      leios.foreach(c => assert(reads(c, bytes).isRight, s"${c.layout} at $at"))
+      node12.foreach(c => assert(reads(c, bytes).isLeft, s"${c.layout} at $at"))
+    }
+  }
+
   test("a voting key below version 12 is not written, as the reference drops it; nor in 11.1") {
     val keyed = keyedParams.copy(blsKey = PoolParamsBlsKey.Leios(Some(key)))
     val c = codecs(LeiosStateCodecs, 9)
@@ -302,6 +344,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
         case StateLayout.Node11_1 => PoolParamsBlsKey.Leios(Some(key))
         case StateLayout.Leios    => PoolParamsBlsKey.Node11_1
         case StateLayout.Node11_2 => PoolParamsBlsKey.Node11_1
+        case StateLayout.Node12   => PoolParamsBlsKey.Leios(Some(key))
       assert(
         c.params.write(keyedParams.copy(blsKey = other)) match {
           case Left(ConstraintViolation(_, _, _, _)) => true
@@ -447,6 +490,133 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
       // f649f975, `:746-772` at 9df9f98c), read by the node's parameters' codec
       assertEquals(readAt(9, short, family), Left(DecodeError.Kind.BadSize("32", 31)))
     }
+  }
+
+  // ---- the 12.0 layout's own reading (#1979)
+
+  test("the 12.0 layout reads the relays of every pool as 12.0.0 reads them") {
+    // `DecCBOR StakePoolRelay` (cardano-ledger 48bf9494 `State/StakePool.hs:493-508`), in a
+    // registered pool and in parameters of nine items, of ten with a null key and with a key
+    val vrf = s"5820${"02" * 32}"
+    val account = s"581de0$key28"
+    val shapes: Vector[(String, String => String)] = Vector(
+      "nine" -> (r => s"89 581c$key28 $vrf 00 00 d81e820102 $account d9010280 $r f6"),
+      "null key" -> (r => s"8a 581c$key28 $vrf f6 00 00 d81e820102 $account d9010280 $r f6"),
+      "key" -> (r => s"8a 581c$key28 $vrf ${keyItem.hex} 00 00 d81e820102 $account d9010280 $r f6")
+    )
+    def registered(r: String): String =
+      s"8b $vrf 80 00 00 d81e820102 8200581c$key28 d9010280 $r 80 00 d9010280"
+    val refusals = Vector(
+      "8100" -> node.PoolRelayError.NotARelay(0),
+      "81820300" -> node.PoolRelayError.UnknownTag(0, BigInt(3)),
+      "8184001a00010000f6f6" -> node.PoolRelayError.BadPort(0),
+      "818400f65f420102420304fff6" -> node.PoolRelayError.IndefiniteAddress(0),
+      "8182027f61616162ff" -> node.PoolRelayError.IndefiniteDnsName(0),
+      s"8182027881${"61" * 129}" -> node.PoolRelayError.DnsNameTooLong(0, 129)
+    )
+    val good = Vector("80", "818400190bb94401020304f6", "8182026161", "9f8301f66161ff")
+    Vector(codecs(Node12StateCodecs, 12), codecs(NativeNode12StateCodecs, 12)).foreach { c =>
+      val pool = c.family.stakePoolState(using version(12))
+      val readers: Vector[(String, String => Either[DecodeError.Kind, Unit])] =
+        shapes.map((name, item) =>
+          name -> ((r: String) =>
+            c.params.decodeBytes(hex(item(r)), HaskellState.limits).bimap(_.kind, _ => ())
+          )
+        ) :+ ("registered" -> ((r: String) =>
+          pool.decodeBytes(hex(registered(r)), HaskellState.limits).bimap(_.kind, _ => ())
+        ))
+      readers.foreach { (name, read) =>
+        good.foreach(r => assertEquals(read(r), Right(()), s"$name: $r"))
+        refusals.foreach((r, e) =>
+          assertEquals(
+            read(r),
+            Left(DecodeError.Kind.Domain(node.LedgerDecodeError.PoolRelay(e))),
+            s"$name: $r"
+          )
+        )
+      }
+    }
+  }
+
+  test("the 12.0 layout reads no account of a network above 1, wherever a state holds one") {
+    // `headerIsAccountAddress` (cardano-ledger 48bf9494 `Address.hs:930-933, 947-948`)
+    given ProtVer = version(10)
+    Vector(Node12StateCodecs, NativeNode12StateCodecs).foreach { family =>
+      def reads[A](codec: Codec[A], item: String) =
+        codec.decodeBytes(hex(item), HaskellState.limits).bimap(_.kind, _ => ())
+      Vector("e0", "e1", "f0", "f1").foreach { h =>
+        assertEquals(reads(family.rewardAccount, s"581d$h$key28"), Right(()), h)
+        assertEquals(reads(family.govAction, s"8302a1581d$h${key28}07f6"), Right(()), h)
+      }
+      Vector("e2" -> 2, "e8" -> 8, "ff" -> 15).foreach { (h, network) =>
+        val refusal =
+          Left(
+            DecodeError.Kind.Domain(VocabError.OutOfRange(VocabError.Kind.Network, BigInt(network)))
+          )
+        assertEquals(reads(family.rewardAccount, s"581d$h$key28"), refusal, h)
+        assertEquals(reads(family.govAction, s"8302a1581d$h${key28}07f6"), refusal, h)
+        assertEquals(reads(family.poolParams, stored("f6", h).hex), refusal, h)
+      }
+    }
+  }
+
+  test("the 12.0 layout writes no account of a network above 1, as it reads none") {
+    given ProtVer = version(10)
+    val amount = BigInt(7)
+    def refused[A](codec: Codec[A], a: A): Boolean = codec.write(a).isLeft
+    def writes(family: LedgerFileCodecs, network: Int, refusal: Boolean): Unit =
+      Vector(node.Credential.Key(hex(key28)), node.Credential.Script(hex(key28))).foreach { c =>
+        val account = node.RewardAccount(network, c)
+        val name = s"${family.stateLayout}, network $network, $c"
+        val info = node.Proposal(
+          amount,
+          account,
+          node.GovAction.Info,
+          node.Anchor("https://example.org", hex("06" * 32))
+        )
+        val pool = family.poolParams
+          .decodeBytes(stored("f6"), HaskellState.limits)
+          .fold(e => fail(e.render), _.copy(rewardAccount = account))
+        assertEquals(refused(family.rewardAccount, account), refusal, name)
+        assertEquals(refused(family.proposal, info), refusal, name)
+        assertEquals(refused(family.poolParams, pool), refusal, name)
+        if !refusal then
+          assertEquals(
+            family.proposal
+              .write(info)
+              .toOption
+              .map(family.proposal.decodeBytes(_, HaskellState.limits)),
+            Some(Right(info)),
+            name
+          )
+      }
+    Vector(Node12StateCodecs, NativeNode12StateCodecs).foreach { family =>
+      Vector(0, 1).foreach(writes(family, _, refusal = false))
+      Vector(2, 8, 15).foreach(writes(family, _, refusal = true))
+    }
+    // the other layouts keep the bound of the header's low nibble
+    Vector(HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs).foreach { family =>
+      Vector(0, 1, 2, 15).foreach(writes(family, _, refusal = false))
+      writes(family, 16, refusal = true)
+    }
+  }
+
+  test("the 12.0 layout writes no voting key or proof it would not read") {
+    given ProtVer = version(12)
+    val good = LeiosGen.keys(0)
+    val badKey = good.copy(key = Bytes(Vector.fill(good.key.size)(1.toByte)))
+    val badProof =
+      good.copy(proofOfPossession = Bytes(Vector.fill(good.proofOfPossession.size)(1.toByte)))
+    Vector(Node12StateCodecs, NativeNode12StateCodecs).foreach { family =>
+      assert(family.blsKey.write(good).isRight)
+      Vector(badKey, badProof).foreach { k =>
+        assert(family.blsKey.write(k).isLeft, k)
+        val bytes = family.blsKey.encodeUnchecked(k)
+        assert(family.blsKey.decodeBytes(bytes, HaskellState.limits).isLeft, k)
+      }
+    }
+    // the Leios layout checks the size alone
+    Vector(badKey, badProof).foreach(k => assert(LeiosStateCodecs.blsKey.write(k).isRight, k))
   }
 
   test("the future account's network is 0 or 1; a header with bits 1 to 3 set is refused") {

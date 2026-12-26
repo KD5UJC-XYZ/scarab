@@ -1152,7 +1152,7 @@ class ReferenceImageTest(unittest.TestCase):
         self.assertEqual((default.archive_name, default.archive_url, default.archive_sha256, default.archive_size,
                           default.binary_hashes),
                          (pri.ARCHIVE_NAME, pri.ARCHIVE_URL, pri.ARCHIVE_SHA256, pri.ARCHIVE_SIZE, pri.BINARY_HASHES))
-        self.assertEqual(sorted(pri.RELEASES), ["11.1.3", "11.2.1", "11.2.4"])
+        self.assertEqual(sorted(pri.RELEASES), ["11.1.3", "11.2.1", "11.2.4", "12.0.0"])
         for version, release in pri.RELEASES.items():
             self.assertEqual(release.version, version)
             self.assertEqual(release.tag, f"cardano-reference-{version}:local")

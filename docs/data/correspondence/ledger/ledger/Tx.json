@@ -25,7 +25,7 @@
  "entries": {
   "def ledger.PoolParams.metadataAt": {
    "class": "Mirror",
-   "digest": "79c4d3d624556d8c",
+   "digest": "fdf2507a7f4e11b9",
    "evidence": [
     "FuturePoolParamsCodecSuite",
     "DijkstraTxCertSuite"

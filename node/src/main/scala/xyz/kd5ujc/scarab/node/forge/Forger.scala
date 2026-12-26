@@ -426,7 +426,7 @@ final class Forger[F[_]: Async, S](
         F.both(
           F.both(forging(BigInt(-1), BigInt(-1)), driving(None)),
           globals.referenceBuild match
-            case ReferenceBuild.Leios                                    => F.unit
+            case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => F.unit
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => warming
         )
       )
@@ -553,10 +553,13 @@ final class Forger[F[_]: Async, S](
             }
       }
     (globals.referenceBuild, preparedForging) match
-      case (ReferenceBuild.Leios, PreparationLeadSlots.OneSlotBefore) =>
+      case (
+            ReferenceBuild.Leios | ReferenceBuild.Release12_0,
+            PreparationLeadSlots.OneSlotBefore
+          ) =>
         lookedAhead.update(_.filter((s, _) => s > currentSlot)) *>
           look.flatMap(_.traverse_(p => lookedAhead.update(_.updated(p.slot, p))))
-      case (ReferenceBuild.Leios, PreparationLeadSlots.NoPreparation) |
+      case (ReferenceBuild.Leios | ReferenceBuild.Release12_0, PreparationLeadSlots.NoPreparation) |
           (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, _) =>
         F.unit
 
@@ -1223,7 +1226,8 @@ final class Forger[F[_]: Async, S](
             forgeNow(t, Some(admitted)).flatMap(result.complete).as((t.max(last), t))
           case None =>
             globals.referenceBuild match
-              case ReferenceBuild.Leios => changeOf(None, claims, schedules) *> waiting
+              case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+                changeOf(None, claims, schedules) *> waiting
               case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
                 scheduled match
                   case None => changeOf(None, claims, schedules) *> waiting
@@ -1809,7 +1813,8 @@ final class Forger[F[_]: Async, S](
             case PreparedForging.Filled.Empty => proceed(())
         case None =>
           globals.referenceBuild match
-            case ReferenceBuild.Leios => hold.say(ForgeTrace.ForgeUnprepared(slot))
+            case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+              hold.say(ForgeTrace.ForgeUnprepared(slot))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => proceed(())
       ticked <- looked.fold(perform(forgingLedger(context.base, slot, crossed)))(p =>
         proceed(p.ledger)
@@ -1829,7 +1834,7 @@ final class Forger[F[_]: Async, S](
         )
       )
       releaseSnapshot <- globals.referenceBuild match
-        case ReferenceBuild.Leios => proceed(None)
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => proceed(None)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           perform(mempool.snapshot).map(Some(_))
       selected <- looked match
@@ -1973,7 +1978,7 @@ final class Forger[F[_]: Async, S](
       perform(ForgeError.HeaderUnjudged(problem).raise[F, Unit])
     globals.referenceBuild match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => proceed(())
-      case ReferenceBuild.Leios =>
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         val state = context.base.state
         perform(
           F.delay(
@@ -3322,7 +3327,7 @@ object Forger:
     * do not, and keep the refusal of a Dijkstra tip.
     */
   private[forge] def forgesDijkstra(build: ReferenceBuild): Boolean = build match
-    case ReferenceBuild.Leios                                    => true
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => true
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
 
   /** What the leader check of a slot reads from the tip's state: the pool distribution of its

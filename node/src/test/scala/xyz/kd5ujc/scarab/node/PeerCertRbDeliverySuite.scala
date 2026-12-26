@@ -474,7 +474,9 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       )
     )
 
-  test("a session's own pool decides under the Leios build wherever the session reads a header so"):
+  test(
+    "a session's own pool decides under the Leios or the 12.0 build wherever the session reads a header so"
+  ):
     // one reading decides how a header is read and what the session's own pool decides under: of
     // any era read as the Leios build's, its decisions hold what validating the header revealed
     (None :: ReferenceBuild.values.toList.map(Some(_))).foreach { build =>
@@ -486,8 +488,8 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       )
       Era.values.foreach(era =>
         settings.read(era) match
-          case ReferenceBuild.Leios =>
-            assertEquals(settings.build, ReferenceBuild.Leios, s"$build, $era")
+          case read @ (ReferenceBuild.Leios | ReferenceBuild.Release12_0) =>
+            assertEquals(settings.build, read, s"$build, $era")
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => ()
       )
     }

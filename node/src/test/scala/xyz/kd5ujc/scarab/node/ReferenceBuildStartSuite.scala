@@ -41,6 +41,18 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
     }
   }
 
+  test("follow refuses 12.0 at start, before any store opens: its rules are not followed yet") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        code <- Main.run(follow(db.toString, "12.0"))
+        opened <- cats.effect.IO.blocking(Files.exists(db.toNioPath))
+      yield
+        assertNotEquals(code, ExitCode.Success)
+        assert(!opened, "a database directory was made")
+    }
+  }
+
   // without a database directory the Leios build has no endorser-block store, so a certifying
   // block could never be applied: refused at start, before any store opens (#54)
   test(

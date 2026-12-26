@@ -117,7 +117,7 @@ trait SnapshotCodecs extends GovStateCodecs:
           ofThisLayout("StakePoolSnapShot", a.blsKey)
             .map(_.at("blsKey"))
             .orElse(record.check(view(a)))
-    case StateLayout.Leios =>
+    case StateLayout.Leios | StateLayout.Node12 =>
       Record.of[StakePoolSnapShot](
         (
           compactCoin,
@@ -189,7 +189,8 @@ trait SnapshotCodecs extends GovStateCodecs:
         def encode(a: SnapShots, out: Writer): Unit = record.encode(view(a), out)
         override def check(a: SnapShots): Option[ConstraintViolation] =
           ofThisLayout("SnapShots", a.layout).map(_.at("layout")).orElse(record.check(view(a)))
-    case StateLayout.Leios    => leiosSnapShots
+    case StateLayout.Leios    => leiosSnapShots(SnapShots.Layout.Leios(_, _, _, _))
+    case StateLayout.Node12   => leiosSnapShots(SnapShots.Layout.Node12(_, _, _, _))
     case StateLayout.Node11_2 => node11_2SnapShots
 
   /** `SnapShots` of the 11.2 layout (cardano-ledger 29a7d656 `State/SnapShots.hs:378-560`, the
@@ -254,7 +255,7 @@ trait SnapshotCodecs extends GovStateCodecs:
         out.arrayHead(1)
         snap.encode(a.go, out)
         coin.encode(a.fee, out)
-      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Leios(_, _, _, _) =>
+      case SnapShots.Layout.Node11_1 | _: SnapShots.CommitteeLayout =>
         () // refused by `check`
 
     override def check(a: SnapShots): Option[ConstraintViolation] = a.layout match
@@ -266,10 +267,15 @@ trait SnapshotCodecs extends GovStateCodecs:
           .orElse(snap.check(a.set).map(_.at("set")))
           .orElse(snap.check(a.go).map(_.at("go")))
           .orElse(coin.check(a.fee).map(_.at("fee")))
-      case SnapShots.Layout.Node11_1 | SnapShots.Layout.Leios(_, _, _, _) =>
+      case SnapShots.Layout.Node11_1 | _: SnapShots.CommitteeLayout =>
         ofThisLayout("SnapShots", a.layout).map(_.at("layout"))
 
-  private def leiosSnapShots(using ProtVer): Codec[SnapShots] = new Codec[SnapShots]:
+  /** `SnapShots` of the Leios layout, and of the 12.0 layout, which has its parts
+    * (`State/SnapShots.hs:417-422, 489-495, 580-582`, cardano-ledger 48bf9494).
+    */
+  private def leiosSnapShots(
+      part: (EpochNo, BigInt, BigInt, LeiosCommittee) => SnapShots.Layout
+  )(using ProtVer): Codec[SnapShots] = new Codec[SnapShots]:
     private val snap = snapShot
     private val committee = leiosCommittee
 
@@ -303,36 +309,36 @@ trait SnapshotCodecs extends GovStateCodecs:
           set._1,
           go,
           fee,
-          SnapShots.Layout.Leios(mark._2, mark._3, mark._4, set._2)
+          part(mark._2, mark._3, mark._4, set._2)
         )
       }
 
     def encode(a: SnapShots, out: Writer): Unit = a.layout match
-      case SnapShots.Layout.Leios(epoch, size, age, setCommittee) =>
+      case l: SnapShots.CommitteeLayout =>
         out.arrayHead(4)
         out.arrayHead(4)
         snap.encode(a.mark, out)
-        epochNo.encode(epoch, out)
-        word16.encode(size, out)
-        word32.encode(age, out)
+        epochNo.encode(l.markEpoch, out)
+        word16.encode(l.markCommitteeSize, out)
+        word32.encode(l.markMaxKeyAge, out)
         out.arrayHead(2)
         snap.encode(a.set, out)
-        committee.encode(setCommittee, out)
+        committee.encode(l.setCommittee, out)
         out.arrayHead(1)
         snap.encode(a.go, out)
         coin.encode(a.fee, out)
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) => () // refused by `check`
 
     override def check(a: SnapShots): Option[ConstraintViolation] = a.layout match
-      case SnapShots.Layout.Leios(epoch, size, age, setCommittee) =>
-        snap
-          .check(a.mark)
-          .map(_.at("mark"))
-          .orElse(epochNo.check(epoch).map(_.at("mark")))
-          .orElse(word16.check(size).map(_.at("leiosCommitteeSize")))
-          .orElse(word32.check(age).map(_.at("leiosMaxKeyAge")))
+      case l: SnapShots.CommitteeLayout =>
+        ofThisLayout("SnapShots", l)
+          .map(_.at("layout"))
+          .orElse(snap.check(a.mark).map(_.at("mark")))
+          .orElse(epochNo.check(l.markEpoch).map(_.at("mark")))
+          .orElse(word16.check(l.markCommitteeSize).map(_.at("leiosCommitteeSize")))
+          .orElse(word32.check(l.markMaxKeyAge).map(_.at("leiosMaxKeyAge")))
           .orElse(snap.check(a.set).map(_.at("set")))
-          .orElse(committee.check(setCommittee).map(_.at("leiosCommittee")))
+          .orElse(committee.check(l.setCommittee).map(_.at("leiosCommittee")))
           .orElse(snap.check(a.go).map(_.at("go")))
           .orElse(coin.check(a.fee).map(_.at("fee")))
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
@@ -349,7 +355,9 @@ trait SnapshotCodecs extends GovStateCodecs:
       private val key = strictMaybe(blsVerificationKey)
       private val noKey = emptyStrictMaybe(DijkstraNotYet.BlsKey)
       def decode(n: Node): Decoded[IndividualPoolStake] = stateLayout match
-        case StateLayout.Node11_1 =>
+        // no record of a 12.0 state holds an `IndividualPoolStake`; its query replies do, their key
+        // in a form of its own (`[key, epoch]`), which belongs to the queries
+        case StateLayout.Node11_1 | StateLayout.Node12 =>
           record.decode(n).map(p => IndividualPoolStake(p.stake, p.totalPoolStake, p.vrf))
         // cardano-ledger 29a7d656 `State/PoolDistr.hs:84-117`: three items, or a fourth
         // `StrictMaybe BlsKey`, definite or indefinite; the build holds no key, so a present fourth
@@ -372,12 +380,15 @@ trait SnapshotCodecs extends GovStateCodecs:
               bls <- xs.lift(3).fold[Decoded[Option[Bytes]]](Right(None))(key.decode)
             yield IndividualPoolStake(stake, total, vrf, bls)
           }
+      private val writesKey = stateLayout match
+        case StateLayout.Leios                                                => true
+        case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Node12 => false
       def encode(a: IndividualPoolStake, out: Writer): Unit =
-        out.arrayHead(if stateLayout == StateLayout.Leios && a.blsKey.nonEmpty then 4 else 3)
+        out.arrayHead(if writesKey && a.blsKey.nonEmpty then 4 else 3)
         ratio.encode(a.stake, out)
         compactCoin.encode(a.totalPoolStake, out)
         vrfVerKeyHash.encode(a.vrf, out)
-        if stateLayout == StateLayout.Leios && a.blsKey.nonEmpty then key.encode(a.blsKey, out)
+        if writesKey && a.blsKey.nonEmpty then key.encode(a.blsKey, out)
       override def check(a: IndividualPoolStake): Option[ConstraintViolation] =
         val fields = record.check(IndividualPoolStake11(a.stake, a.totalPoolStake, a.vrf))
         fields.orElse(stateLayout match
@@ -390,6 +401,14 @@ trait SnapshotCodecs extends GovStateCodecs:
               )
             )
           case StateLayout.Leios => key.check(a.blsKey).map(_.at("blsKey"))
+          case StateLayout.Node12 =>
+            Option.when(a.blsKey.nonEmpty)(
+              ConstraintViolation(
+                "IndividualPoolStake",
+                "no voting key in a record of the 12.0 layout",
+                "voting key present"
+              )
+            )
           case StateLayout.Node11_2 =>
             Option.when(a.blsKey.nonEmpty)(
               ConstraintViolation(

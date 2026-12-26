@@ -212,6 +212,8 @@ object Rewards:
       case StateLayout.Node11_2 => RewardFreeVars.Minimums.Node11_2
       case StateLayout.Leios =>
         RewardFreeVars.Minimums.Leios(Coin(pr.minPoolCost), pr.minPoolMargin)
+      case StateLayout.Node12 =>
+        RewardFreeVars.Minimums.Node12(Coin(pr.minPoolCost), pr.minPoolMargin)
 
     // `mkPoolRewardInfo`: only block-producing pools participate in monetary rewards.
     val infos = go.pools.iterator.toVector.flatTraverse { (id, spss) =>

@@ -30,7 +30,7 @@ object Envelope:
   /** Consensus array framing in the selected layout; ledger record framing is independent. */
   def arrayNode(layout: StateLayout, n: Node): Decoded[Node] =
     layout match
-      case StateLayout.Node11_1 | StateLayout.Leios | StateLayout.Node11_2 =>
+      case StateLayout.Node11_1 | StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 =>
         if n.isIndefinite then Left(Codec.mismatch("definite array", n))
         else Right(n)
 
@@ -162,6 +162,8 @@ object Envelope:
             // ouroboros-consensus 88ae3dbc `Summary.hs:573-601`, as Leios
             case StateLayout.Node11_2 =>
               Bound.Layout.Node11_2(round.getOrElse(PerasRoundNo(Word64.zero)))
+            case StateLayout.Node12 =>
+              Bound.Layout.Node12(round.getOrElse(PerasRoundNo(Word64.zero)))
         )
       }
     def encode(a: Bound, out: Writer): Unit =
@@ -169,6 +171,7 @@ object Envelope:
         case Bound.Layout.Node11_1(r) => r
         case Bound.Layout.Leios(r)    => Some(r)
         case Bound.Layout.Node11_2(r) => Some(r)
+        case Bound.Layout.Node12(r)   => Some(r)
       out.arrayHead(if round.isDefined then 4 else 3)
       integer.encode(a.timePs, out)
       bound64.encode(a.slot, out)
@@ -224,7 +227,7 @@ object Envelope:
       Right(())
     case Era.Dijkstra =>
       layout match
-        case StateLayout.Leios                           => Right(())
+        case StateLayout.Leios | StateLayout.Node12      => Right(())
         case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(DijkstraNotYet.LedgerState)
 
   /** `HardForkState` (`Serialisation/Common.hs:371-390`, ouroboros-consensus 82ecba32): an array of

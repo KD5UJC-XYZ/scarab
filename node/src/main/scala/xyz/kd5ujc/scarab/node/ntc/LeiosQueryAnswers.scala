@@ -80,11 +80,11 @@ object LeiosQueryAnswers:
   ): Either[Unanswered, LeiosCommitteeResult] =
     fx.snapshots.leftMap(Unanswered.Refused(_)).flatMap { s =>
       s.layout match
-        case leios @ SnapShots.Layout.Leios(_, _, _, current) =>
+        case leios: SnapShots.CommitteeLayout =>
           LeiosCommitteeSelection
             .ofMark(s.mark, leios)
             .leftMap(Unanswered.UnselectableCommittee(_))
-            .map(next => LeiosCommitteeResult(current, Some(next)))
+            .map(next => LeiosCommitteeResult(leios.setCommittee, Some(next)))
         case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
           Left(Unanswered.Unsupported)
     }
@@ -108,11 +108,11 @@ object LeiosQueryAnswers:
   ): Either[Unanswered, StakePoolStateResult] =
     s.blsKey match
       case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => Left(Unanswered.Unsupported)
-      case PoolBlsKey.Leios(key) =>
+      case _: PoolBlsKey.Leios | _: PoolBlsKey.Node12 =>
         Right(
           StakePoolStateResult(
             s.vrf,
-            key,
+            s.blsKey.held,
             s.pledge,
             s.cost,
             s.margin,

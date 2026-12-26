@@ -48,9 +48,9 @@ final case class MempoolTimeouts(soft: DiffTime, hard: DiffTime, capacity: DiffT
     * (2416493b `Mempool/Update.hs` 433-438).
     */
   def admissionCapacity(build: ReferenceBuild): Option[DiffTime] = build match
-    case ReferenceBuild.Release11_1 => Some(capacity)
-    case ReferenceBuild.Release11_2 => Some(capacity)
-    case ReferenceBuild.Leios       => Some(capacity)
+    case ReferenceBuild.Release11_1                        => Some(capacity)
+    case ReferenceBuild.Release11_2                        => Some(capacity)
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => Some(capacity)
 
 object MempoolTimeouts:
 

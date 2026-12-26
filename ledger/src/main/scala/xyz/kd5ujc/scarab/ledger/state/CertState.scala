@@ -149,12 +149,8 @@ object PState:
     * no key, nor do those of the 11.2 layout, which this build holds only without one.
     */
   def populateBlsKeyHashes(ps: PState): PState =
-    val active = ps.stakePools.valuesIterator.flatMap(_.blsKey match
-      case PoolBlsKey.Leios(key)                     => key.map(s => BlsKey.hashKey(s.key))
-      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None)
-    val future = ps.future.valuesIterator.flatMap(_.blsKey match
-      case PoolParamsBlsKey.Leios(key)                           => key.map(BlsKey.hash)
-      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None)
+    val active = ps.stakePools.valuesIterator.flatMap(_.blsKey.held.map(s => BlsKey.hashKey(s.key)))
+    val future = ps.future.valuesIterator.flatMap(_.blsKey.named.map(BlsKey.hash))
     ps.copy(blsKeyHashes = Sorted.set((active ++ future).toList))
 
 /** `DRepState` (`DRep.hs:166-172`, cardano-ledger f649f975): a registered DRep. Not the node's

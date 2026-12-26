@@ -31,5 +31,14 @@
   "object ledger.mempack.MemPack.Unpacker": null,
   "type ledger.mempack.MemPack.Result": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.mempack.MemPack.Packer#littleEndian",
+    "def ledger.mempack.MemPack.Unpacker#littleEndian"
+   ],
+   "reason": "an unsigned word in the 1, 2, 4 or 8 bytes the caller names, as the reference packs a `Word8`, `Word16`, `Word32` or `Word64` through its type's `MemPack` instance: Scala holds each in a `Long`"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/mempack/MemPack.scala"
 }

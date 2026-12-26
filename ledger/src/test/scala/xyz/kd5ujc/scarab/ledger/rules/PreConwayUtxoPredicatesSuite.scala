@@ -198,7 +198,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       L.UtxowFailure[Allegra](ShelleyUtxowPredFailure.UtxoFailure(u))
     def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Allegra]]) = build match
       case ReferenceBuild.Release11_1 => AllegraUtxoPredFailure.OutputTooBigUTxO(outs)
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
     def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
       AllegraUtxoPredFailure.WrongNetwork(n, as)
@@ -214,7 +214,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       L.UtxowFailure[Mary](ShelleyUtxowPredFailure.UtxoFailure(u))
     def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Mary]]) = build match
       case ReferenceBuild.Release11_1 => AllegraUtxoPredFailure.OutputTooBigUTxO(outs)
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
     def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
       AllegraUtxoPredFailure.WrongNetwork(n, as)
@@ -242,7 +242,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       )
     def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Alonzo]]) = build match
       case ReferenceBuild.Release11_1 => AlonzoUtxoPredFailure.OutputTooBigUTxO(outs.map((0, 0, _)))
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
     def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
       AlonzoUtxoPredFailure.WrongNetwork(n, as)
@@ -275,7 +275,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       L.UtxowFailure[Babbage](BabbageUtxowPredFailure.UtxoFailure(u))
     def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Babbage]]) = in(build match
       case ReferenceBuild.Release11_1 => AlonzoUtxoPredFailure.OutputTooBigUTxO(outs.map((0, 0, _)))
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(outs))
     def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
       in(AlonzoUtxoPredFailure.WrongNetwork(n, as))
@@ -659,7 +659,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
         Some(List(build match
           case ReferenceBuild.Release11_1 =>
             ConwayUtxoPredFailure.OutputTooBigUTxO[Conway](conwayOuts.map((0, 0, _)))
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             ConwayUtxoPredFailure.OutputBootAddrAttrsTooBig[Conway](conwayOuts))),
         s"$build Conway 9"
       )

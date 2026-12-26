@@ -212,7 +212,7 @@ object PeerSharing:
       */
     def of(build: ReferenceBuild): Limits = build match
       case ReferenceBuild.Release11_1 => Limits()
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         Limits(UpstreamMessageBytes - Mux.HeaderBytes)
 
   /** The decoding of one message from a prefix of the input. */

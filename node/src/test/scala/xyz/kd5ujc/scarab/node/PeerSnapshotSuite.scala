@@ -157,8 +157,9 @@ class PeerSnapshotSuite extends FunSuite:
         | {"address": "-bad_name"}]""".stripMargin
     ReferenceBuild.values.foreach { build =>
       val text = build match
-        case ReferenceBuild.Release11_1                        => v2(pool(relays))
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => v23(pool(relays))
+        case ReferenceBuild.Release11_1 => v2(pool(relays))
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          v23(pool(relays))
       assertEquals(
         decodeSnapshot(text)(using build)
           .map(_.pools.headOption.toVector.flatMap(_.relays.toVector)),
@@ -187,8 +188,9 @@ class PeerSnapshotSuite extends FunSuite:
         | {"address": "::ffff:1.2.3.4", "port": 3005}]""".stripMargin
     ReferenceBuild.values.foreach { build =>
       val text = build match
-        case ReferenceBuild.Release11_1                        => v2(pool(relays))
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => v23(pool(relays))
+        case ReferenceBuild.Release11_1 => v2(pool(relays))
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          v23(pool(relays))
       assertEquals(
         decodeSnapshot(text)(using build)
           .map(_.pools.headOption.toVector.flatMap(_.relays.toVector)),

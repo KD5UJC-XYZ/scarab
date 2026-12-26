@@ -8,6 +8,7 @@ import cats.syntax.all.*
 import fs2.Stream
 import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.state.Conway
@@ -105,7 +106,7 @@ class SnapshotTableStreamSuite extends CatsEffectSuite:
         raw = entries.foldLeft(Bytes.wrap(Array(0x81.toByte, 0xbf.toByte)))((acc, e) =>
           acc ++ right(encodeEntry(e))
         ) ++ Bytes.wrap(Array(0xff.toByte))
-        _ <- readInto[IO, Conway](input(raw), sink)
+        _ <- readInto[IO, Conway](input(raw), StateLayout.Node11_1, sink)
         all <- values.get
       yield all
     }
@@ -153,7 +154,9 @@ class SnapshotTableStreamSuite extends CatsEffectSuite:
                 exported <- attempt {
                   for
                     bytes <- Ref.of[IO, Bytes](Bytes.empty)
-                    summary <- writeStore[IO, Conway](store)(b => bytes.update(_ ++ b))
+                    summary <- writeStore[IO, Conway](store, StateLayout.Node11_1)(b =>
+                      bytes.update(_ ++ b)
+                    )
                     raw <- bytes.get
                   yield (raw, summary)
                 }

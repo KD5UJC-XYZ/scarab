@@ -6,6 +6,7 @@ import cats.mtl.Handle
 import fs2.io.file.Path
 import java.nio.file.Files
 import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.EraLedgerState
 import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
@@ -35,7 +36,12 @@ class ReferenceSnapshotImportSuite extends CatsEffectSuite:
                       Handle
                         .allow[SnapshotTables.Error] {
                           for
-                            loaded <- LedgerSnapshotImport.loadTables[IO, e](source, store, 123)
+                            loaded <- LedgerSnapshotImport.loadTables[IO, e](
+                              source,
+                              StateLayout.Node11_1,
+                              store,
+                              123
+                            )
                             (utxo, summary) = loaded
                             count <- store.size
                             stamp <- store.flushed
@@ -91,7 +97,12 @@ class ReferenceSnapshotImportSuite extends CatsEffectSuite:
                       Files.write((dir / "tables").toNioPath, Array(0x81.toByte, 0xa0.toByte))
                     )
                     loaded <- LedgerSnapshotImport
-                      .loadTables[IO, xyz.kd5ujc.scarab.ledger.state.Conway](dir, store, 123)
+                      .loadTables[IO, xyz.kd5ujc.scarab.ledger.state.Conway](
+                        dir,
+                        StateLayout.Node11_1,
+                        store,
+                        123
+                      )
                     stamp <- store.flushed
                   yield
                     assertEquals(loaded._2.entries, 0L)

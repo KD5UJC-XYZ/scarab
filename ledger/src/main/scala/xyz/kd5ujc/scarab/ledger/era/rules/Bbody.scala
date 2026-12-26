@@ -410,8 +410,9 @@ enum HeaderProtVerGate derives CanEqual:
 object HeaderProtVerGate:
   /** The gate of the build `build`. */
   def of(build: ReferenceBuild): HeaderProtVerGate = build match
-    case ReferenceBuild.Release11_1                        => MainnetOrFromVersion12
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => MainnetOnly
+    case ReferenceBuild.Release11_1 => MainnetOrFromVersion12
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+      MainnetOnly
 
 /** Conway's functions of BBODY (`Conway/Rules/Bbody.hs`, cardano-ledger 9df9f98c and f649f975), and
   * Conway's BBODY.

@@ -8,8 +8,9 @@ import cats.syntax.all.*
 import fs2.{Chunk, Pull, Stream}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{TxIn, TxOut}
-import xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack
+import xyz.kd5ujc.scarab.ledger.mempack.{MultiAssetForm, TxOutMemPack}
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.UtxoStore
 
 /** Effectful streaming around the pure framing machine. Input/output resources belong to the
@@ -74,13 +75,17 @@ object SnapshotTableStream:
         lift(summary.toRight(Error.Incomplete(SnapshotTables.Field.Envelope, 0L))).map(state -> _)
       }
 
-  /** Era-checked values and whole-table semantics supplied explicitly by the sink. */
+  /** Era-checked values and whole-table semantics supplied explicitly by the sink; `layout` is the
+    * layout of the `state` file beside the tables, which says the form of an output's assets.
+    */
   def readInto[F[_]: Sync, E <: EraTag: ShelleyBasedEra](
       input: Stream[F, Byte],
+      layout: StateLayout,
       sink: SemanticSink[F, E]
   )(using Raise[F, Error]): F[Summary] =
+    val form = MultiAssetForm.of(layout)
     fold(input, ()) { (_, entry) =>
-      lift(TxOutMemPack.decode[E](entry.value).leftMap(Error.InvalidValue(entry.key, _)))
+      lift(TxOutMemPack.decode[E](entry.value, form).leftMap(Error.InvalidValue(entry.key, _)))
         .flatMap(out => sink.insert(UtxoStore.Coding.decodeKey(entry.key.toArray), out))
     }.map(_._2)
 
@@ -127,16 +132,21 @@ object SnapshotTableStream:
   /** Convert the existing stored CBOR values at the interchange boundary; V5 and the stored values
     * do not change. The store is held offline while its count and sorted stream are read.
     */
-  def writeStore[F[_]: Sync, E <: EraTag: ShelleyBasedEra](store: UtxoStore[F])(
+  def writeStore[F[_]: Sync, E <: EraTag: ShelleyBasedEra](
+      store: UtxoStore[F],
+      layout: StateLayout
+  )(
       emit: Bytes => F[Unit]
   )(using Raise[F, Error], Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]): F[Summary] =
-    store.size.flatMap(count => writeOutputs[F, E](count, store.entries)(emit))
+    store.size.flatMap(count => writeOutputs[F, E](count, store.entries, layout)(emit))
 
   /** A read-only checkpoint supplies its snapshot's exact count without a second scan. */
   def writeOutputs[F[_]: Sync, E <: EraTag: ShelleyBasedEra](
       count: Long,
-      entries: Stream[F, (TxIn, TxOut)]
+      entries: Stream[F, (TxIn, TxOut)],
+      layout: StateLayout
   )(emit: Bytes => F[Unit])(using Raise[F, Error]): F[Summary] =
+    val form = MultiAssetForm.of(layout)
     val packed = entries.evalMap { (key, out) =>
       for
         encodedKey <- lift(
@@ -145,7 +155,7 @@ object SnapshotTableStream:
             .map(Bytes.wrap)
             .toRight(Error.InvalidKey(key))
         )
-        bytes <- lift(TxOutMemPack.encode[E](out).leftMap(Error.InvalidValue(encodedKey, _)))
+        bytes <- lift(TxOutMemPack.encode[E](out, form).leftMap(Error.InvalidValue(encodedKey, _)))
       yield Entry(encodedKey, bytes)
     }
     write(count, packed)(emit)
