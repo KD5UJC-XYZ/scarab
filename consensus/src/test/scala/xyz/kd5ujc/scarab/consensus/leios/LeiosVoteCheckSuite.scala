@@ -335,6 +335,19 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     assert(st.votedIn(w64(1203), seat(2)))
   }
 
+  test("a resolved seat is made by resolution alone: no constructor or product mirror reaches it") {
+    val constructed = compileErrors(
+      "new ResolvedSeat(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(0L), seat(0))"
+    )
+    val applied = compileErrors(
+      "ResolvedSeat(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(0L), seat(0))"
+    )
+    val mirrored = compileErrors("summon[scala.deriving.Mirror.ProductOf[ResolvedSeat]]")
+    assert(mirrored.contains("No given instance"), mirrored)
+    assert(constructed.contains("cannot be accessed"), constructed)
+    assert(applied.contains("does not take parameters"), applied)
+  }
+
   /** What a peer sends in the property below: a message of votes, each a block of `blockVotes` and
     * any seat, received some milliseconds after the onset of slot 1202; or nothing until its votes
     * are pruned at such a time.

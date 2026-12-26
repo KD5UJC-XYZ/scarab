@@ -39,16 +39,17 @@ enum AnnouncementVerdict[+V]:
   * [[ResolvedSeat.resolve]] makes one, so the record of a peer's votes, which takes nothing else
   * ([[LeiosNotifyPeerState.voted]]), holds for each election only seats of its committee, at most
   * as many as it has, whatever the order of the checks before it (`lnpsVotes`, ouroboros-consensus
-  * ee9649b0 `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:133-137`).
+  * ee9649b0 `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:133-137`). Not a case
+  * class, whose product mirror would make one with no committee.
   */
-final case class ResolvedSeat private (slot: Word64, seat: SeatId)
+final class ResolvedSeat private (val slot: Word64, val seat: SeatId)
 
 object ResolvedSeat:
   /** `resolveLeiosSeat` (`Client/State.hs:614-615` at ouroboros-consensus ee9649b0): `seat` in the
     * election of `slot`, where that election's committee `committee` has it.
     */
   def resolve(slot: Word64, committee: Committee, seat: SeatId): Option[ResolvedSeat] =
-    committee.seat(seat).as(ResolvedSeat(slot, seat))
+    committee.seat(seat).as(new ResolvedSeat(slot, seat))
 
 /** The seats a peer sent votes of in one slot (`LeiosSeatSet`, ouroboros-consensus ee9649b0
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:158-199`): a bit for each index up
