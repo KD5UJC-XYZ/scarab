@@ -149,13 +149,13 @@ reference raises stops the start and deletes nothing: a file that cannot be read
 checkpoint, and an unknown or retired format version (ADR 0006). So does a database written under
 another reference build (`StorageError.ReferenceBuildChanged`, `SnapshotBuild`): before any store is
 opened, `ChainStorage.preflight` reads the build each snapshot's header records (`11.1` for a file of a
-version before V10, which holds only that layout) and, when one names another layout, refuses the start
-if the newest snapshot the restore would use, its checksum holding and an earlier version converting as
-the migration converts it, is of a layout the configured build's does not read. Older snapshots do not
-decide. Every opener and every command that writes into an existing database names its build, so only an
-opener that names none, which only tests are, reaches the restore's deletion of the newest such
-snapshot; an older one is still deleted when the newer snapshots before it all fail the restore, and
-pruning removes it like any other once newer ones are written (#1969). The reference, which has no flag that selects a layout,
+version before V10, which holds only that layout) and refuses the start if any snapshot whose header
+names a layout the configured build's does not read passes its checksum, hashed a chunk at a time.
+It does not judge which snapshot the restore would use, so no start under a build deletes or rewrites
+such a snapshot: at an admitted start there is none for the restore, the migration or pruning to reach.
+Every opener and every command that writes into an existing database names its build, so only an
+opener that names none, which only tests are, reaches the restore's deletion of such a snapshot
+(#1969). The reference, which has no flag that selects a layout,
 deletes a snapshot it cannot decode and replays; refusing instead is an approved Deviation (#1969). Checkpoints no snapshot lists are
 deleted when the database opens, each best effort (`checkpointNotDeleted` when one cannot be). The
 stored blocks after the chosen snapshot are re-applied through the same `MirrorRules` with no
