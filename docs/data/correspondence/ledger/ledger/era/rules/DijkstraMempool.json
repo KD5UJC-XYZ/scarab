@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.era.rules.DijkstraMempool.conwayToDijkstraMempoolPredFailure": {
    "class": "Mirror",
-   "digest": "1a0969aa2382d4f7",
+   "digest": "a86a42ffd6df5d88",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
@@ -203,27 +203,6 @@
     }
    ]
   },
-  "given ledger.era.rules.InjectMempoolFailure.dijkstraConway": {
-   "class": "Mirror",
-   "digest": "735f20b40f3c4b2e",
-   "evidence": [
-    "DijkstraLedgerSuite"
-   ],
-   "note": "on the constructors it maps (DijkstraMempool.ConwayFailure): ConwayWdrlNotDelegatedToDRep, which conwayToDijkstraLedgerPredFailure calls impossible, has no injection (D7a's decision, 2026-11-20, #85)",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Mempool.hs",
-     "lines": [
-      91,
-      95
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"MEMPOOL\" Conway.ConwayLedgerPredFailure DijkstraEra"
-    }
-   ]
-  },
   "given ledger.era.rules.InjectMempoolFailure.dijkstraUtxo": {
    "class": "Mirror",
    "digest": "a12bff14e5509728",
@@ -241,6 +220,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"MEMPOOL\" DijkstraUtxoPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectMempoolFailure.given_dijkstraConway_using": {
+   "class": "Mirror",
+   "digest": "482acdb21522ccc4",
+   "evidence": [
+    "DijkstraLedgerSuite"
+   ],
+   "note": "on the constructors it maps (DijkstraMempool.ConwayFailure): ConwayWdrlNotDelegatedToDRep, which conwayToDijkstraLedgerPredFailure calls impossible, has no injection (D7a's decision, 2026-11-20, #85); the build's legacy mode is given, which names an incomplete withdrawal's failure",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Mempool.hs",
+     "lines": [
+      91,
+      95
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"MEMPOOL\" Conway.ConwayLedgerPredFailure DijkstraEra"
     }
    ]
   },

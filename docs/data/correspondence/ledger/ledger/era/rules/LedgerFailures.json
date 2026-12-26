@@ -1607,27 +1607,6 @@
     }
    ]
   },
-  "given ledger.era.rules.InjectLedgerFailure.dijkstraConway": {
-   "class": "Mirror",
-   "digest": "3e2c0318279ef906",
-   "evidence": [
-    "DijkstraLedgerSuite"
-   ],
-   "note": "the reference's injection calls `error \"Impossible\"` on ConwayWdrlNotDelegatedToDRep and ConwayMempoolFailure (conwayToDijkstraLedgerPredFailure, Ledger.hs:538, 541); here it is total on the seven constructors it maps (DijkstraLedger.ConwayFailure), so the two have no injection, by D7a's decision on partial injections (2026-11-20, #85)",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
-     "lines": [
-      123,
-      124
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"LEDGER\" Conway.ConwayLedgerPredFailure DijkstraEra"
-    }
-   ]
-  },
   "given ledger.era.rules.InjectLedgerFailure.dijkstraConwayGov": {
    "class": "Mirror",
    "digest": "3b76dcadf335d11b",
@@ -1665,27 +1644,6 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"LEDGER\" DijkstraGovPredFailure DijkstraEra"
-    }
-   ]
-  },
-  "given ledger.era.rules.InjectLedgerFailure.dijkstraShelley": {
-   "class": "Mirror",
-   "digest": "b16fb4176645dc2c",
-   "evidence": [
-    "DijkstraLedgerSuite"
-   ],
-   "note": "DELEGS's failure, which the reference's injection calls impossible (error, Ledger.hs:551), has no value at Dijkstra (DelegsPredFailure), as at Conway",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
-     "lines": [
-      126,
-      127
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyLedgerPredFailure DijkstraEra"
     }
    ]
   },
@@ -1749,6 +1707,27 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectLedgerFailure.given_dijkstraConway_using": {
+   "class": "Mirror",
+   "digest": "3e3350ceda5bb3e1",
+   "evidence": [
+    "DijkstraLedgerSuite"
+   ],
+   "note": "the reference's injection calls `error \"Impossible\"` on ConwayWdrlNotDelegatedToDRep and ConwayMempoolFailure (conwayToDijkstraLedgerPredFailure, Ledger.hs:538, 541); here it is total on the seven constructors it maps (DijkstraLedger.ConwayFailure), so the two have no injection, by D7a's decision on partial injections (2026-11-20, #85); the build's legacy mode is given, which names an incomplete withdrawal's failure",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      123,
+      124
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" Conway.ConwayLedgerPredFailure DijkstraEra"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectLedgerFailure.given_dijkstraEntities_F_using": {
    "class": "Mirror",
    "digest": "29b198d2978145ad",
@@ -1777,6 +1756,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"LEDGER\" Conway.ConwayGovCertPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectLedgerFailure.given_dijkstraShelley_using": {
+   "class": "Mirror",
+   "digest": "c3ff7488b3add890",
+   "evidence": [
+    "DijkstraLedgerSuite"
+   ],
+   "note": "DELEGS's failure, which the reference's injection calls impossible (error, Ledger.hs:551), has no value at Dijkstra (DelegsPredFailure), as at Conway; the build's legacy mode is given, which names an incomplete withdrawal's failure",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      126,
+      127
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "InjectRuleFailure \"LEDGER\" Shelley.ShelleyLedgerPredFailure DijkstraEra"
     }
    ]
   },

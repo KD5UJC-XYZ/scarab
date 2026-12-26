@@ -21,6 +21,27 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraUTxO.consumedValues": {
+   "class": "Mirror",
+   "digest": "debbc33251e3a730",
+   "evidence": [
+    "DijkstraUTxOSuite"
+   ],
+   "note": "the batch's values in the order the reference adds them, the top level's and then each sub-transaction's of `foldMap'`, for getConsumedDijkstraValue's sum: each worked out when it is asked for",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
+     "lines": [
+      88,
+      113
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "getConsumedDijkstraValue"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraUTxO.dijkstraConsumed": {
    "class": "Mirror",
    "digest": "1af5ad2709f48048",
@@ -65,7 +86,7 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.dijkstraProducedValue": {
    "class": "Mirror",
-   "digest": "2fed64be85fb8c53",
+   "digest": "585f3fd5779a1ae6",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
@@ -107,11 +128,11 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.getConsumedDijkstraValue": {
    "class": "Mirror",
-   "digest": "080723e305ae7866",
+   "digest": "d911c7fbf428f5f2",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
-   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others",
+   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; summed in sorted maps (Val.sumAll), as the reference sums its Data.Maps, so names that share a hash code cost no more than others; the bodies' values an iterator (consumedValues), one held at a time as under the reference's foldMap'",
    "structure": "same",
    "upstream": [
     {

@@ -295,6 +295,12 @@
     "def ledger.Value.distinct"
    ],
    "reason": "the reader's choice of a map that keeps its cost where the compact form's bound does not limit it: the reference's maps are sorted at every size"
+  },
+  {
+   "definitions": [
+    "def ledger.Value#toString"
+   ],
+   "reason": "the text of a value in a log line, the same whatever class of map the rules worked it out in: the reference has one class of map"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Address.scala"
