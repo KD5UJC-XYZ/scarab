@@ -55,7 +55,7 @@ import xyz.kd5ujc.scarab.protocol.Era
   * of a re-registration are `StakePoolParams`, whose account keeps its network byte.
   *
   * The registration is put into the Shelley state of the eras capture, on mainnet: registered, in
-  * the `mark` snapshot and re-registered. The V5 snapshot of that state is written with the full
+  * the `mark` snapshot and re-registered. The V10 snapshot of that state is written with the full
   * read-back check and comes back as the mirror normalises it. With a relay name over the bound of
   * the state's version it is not written, as the reference could not read it back (#1967).
   */
