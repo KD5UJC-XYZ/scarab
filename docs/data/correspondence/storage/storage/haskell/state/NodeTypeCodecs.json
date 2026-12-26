@@ -264,12 +264,12 @@
   },
   "given storage.haskell.state.NodeTypeCodecs#rewardAccount": {
    "class": "Mirror",
-   "digest": "f56632a09dac55a9",
+   "digest": "adcfaad9c31012e5",
    "evidence": [
     "FuturePoolParamsCodecSuite",
     "Node12LayoutSuite"
    ],
-   "note": "an account address of the state (a withdrawal's, a proposal's return account, a pool's parameters'): in the 12.0 layout a network above 1 is refused as headerIsAccountAddress refuses its header, typed by Convert.accountAddress; the 11.1, 11.2 and Leios layouts still take the header's low nibble, 0 to 15, which is #1967's. The 29 bytes are read by Codec.bytesSized, which takes a chunked string where 12.0.0 takes none (#1979). Written as the bytes of the address.",
+   "note": "an account address of the state (a withdrawal's, a proposal's return account, a pool's parameters'): in the 12.0 layout a network above 1 is refused as headerIsAccountAddress refuses its header, typed by Convert.accountAddress, and is not written either, the reference's Network having no such value; the 11.1, 11.2 and Leios layouts still take the header's low nibble, 0 to 15, which is #1967's. The 29 bytes are read by Codec.bytesSized, which takes a chunked string where 12.0.0 takes none (#1979). Written as the bytes of the address.",
    "structure": "same",
    "upstream": [
     {

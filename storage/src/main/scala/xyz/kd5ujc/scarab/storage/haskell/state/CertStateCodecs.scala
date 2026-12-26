@@ -106,7 +106,8 @@ trait CertStateCodecs extends NodeTypeCodecs:
     * 355-367`): definite below version 12, either form from it (`decodeBytes`), in the 12.0 layout
     * definite at every version (89d02d31 `Decoder.hs:354-362`), `size` bytes that `valid` accepts
     * (`rawDecodeFixedSized`), kept as `valid` re-encodes them; written definite
-    * (`encodeFixedSized`).
+    * (`encodeFixedSized`). The 12.0 layout writes only bytes that `valid` accepts, as the
+    * reference's key and proof are points it has read; the Leios layout writes any of the size.
     */
   private def fixedSized(size: Int, valid: Bytes => Either[BlsError, Bytes])(using
       v: ProtVer
@@ -126,7 +127,14 @@ trait CertStateCodecs extends NodeTypeCodecs:
                 .leftMap(e => DecodeError.at(n, Kind.Domain(LedgerDecodeError.LeiosCertificate(e))))
             )
       def encode(a: Bytes, out: Writer): Unit = out.bytes(a)
-      override def check(a: Bytes): Option[ConstraintViolation] = sized.check(a)
+      override def check(a: Bytes): Option[ConstraintViolation] =
+        sized
+          .check(a)
+          .orElse(stateLayout match
+            case StateLayout.Node12 =>
+              valid(a).left.toOption
+                .flatMap(e => Codec.refuse(true, "a voting key or its proof", "a curve point", e))
+            case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 => None)
 
   /** A BLS12-381 MinSig verification key (`LeiosVerificationKey`, `EncCBOR` and `DecCBOR` of
     * cardano-ledger cf400247 `Binary/Encoding/EncCBOR.hs:487-488`, `Binary/Decoding/DecCBOR.hs:

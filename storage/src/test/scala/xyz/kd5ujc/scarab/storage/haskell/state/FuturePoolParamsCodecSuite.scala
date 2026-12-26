@@ -560,6 +560,65 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     }
   }
 
+  test("the 12.0 layout writes no account of a network above 1, as it reads none") {
+    given ProtVer = version(10)
+    val amount = BigInt(7)
+    def refused[A](codec: Codec[A], a: A): Boolean = codec.write(a).isLeft
+    def writes(family: LedgerFileCodecs, network: Int, refusal: Boolean): Unit =
+      Vector(node.Credential.Key(hex(key28)), node.Credential.Script(hex(key28))).foreach { c =>
+        val account = node.RewardAccount(network, c)
+        val name = s"${family.stateLayout}, network $network, $c"
+        val info = node.Proposal(
+          amount,
+          account,
+          node.GovAction.Info,
+          node.Anchor("https://example.org", hex("06" * 32))
+        )
+        val pool = family.poolParams
+          .decodeBytes(stored("f6"), HaskellState.limits)
+          .fold(e => fail(e.render), _.copy(rewardAccount = account))
+        assertEquals(refused(family.rewardAccount, account), refusal, name)
+        assertEquals(refused(family.proposal, info), refusal, name)
+        assertEquals(refused(family.poolParams, pool), refusal, name)
+        if !refusal then
+          assertEquals(
+            family.proposal
+              .write(info)
+              .toOption
+              .map(family.proposal.decodeBytes(_, HaskellState.limits)),
+            Some(Right(info)),
+            name
+          )
+      }
+    Vector(Node12StateCodecs, NativeNode12StateCodecs).foreach { family =>
+      Vector(0, 1).foreach(writes(family, _, refusal = false))
+      Vector(2, 8, 15).foreach(writes(family, _, refusal = true))
+    }
+    // the other layouts keep the bound of the header's low nibble
+    Vector(HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs).foreach { family =>
+      Vector(0, 1, 2, 15).foreach(writes(family, _, refusal = false))
+      writes(family, 16, refusal = true)
+    }
+  }
+
+  test("the 12.0 layout writes no voting key or proof it would not read") {
+    given ProtVer = version(12)
+    val good = LeiosGen.keys(0)
+    val badKey = good.copy(key = Bytes(Vector.fill(good.key.size)(1.toByte)))
+    val badProof =
+      good.copy(proofOfPossession = Bytes(Vector.fill(good.proofOfPossession.size)(1.toByte)))
+    Vector(Node12StateCodecs, NativeNode12StateCodecs).foreach { family =>
+      assert(family.blsKey.write(good).isRight)
+      Vector(badKey, badProof).foreach { k =>
+        assert(family.blsKey.write(k).isLeft, k)
+        val bytes = family.blsKey.encodeUnchecked(k)
+        assert(family.blsKey.decodeBytes(bytes, HaskellState.limits).isLeft, k)
+      }
+    }
+    // the Leios layout checks the size alone
+    Vector(badKey, badProof).foreach(k => assert(LeiosStateCodecs.blsKey.write(k).isRight, k))
+  }
+
   test("the future account's network is 0 or 1; a header with bits 1 to 3 set is refused") {
     Vector("e0", "e1", "f0", "f1").foreach(h => assert(readAt(9, stored("f6", h)).isRight, h))
     Vector("e2" -> 2, "e8" -> 8, "fe" -> 14).foreach { (h, network) =>
