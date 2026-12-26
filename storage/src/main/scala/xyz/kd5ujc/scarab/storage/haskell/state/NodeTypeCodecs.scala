@@ -176,7 +176,9 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     * 29a7d656 `Address.hs:913-916, 930-931, 938-955`, 8261c3ff and 48bf9494 `:930-933, 947-948,
     * 955-972`): a network above 1 is refused as the reference's `AccountAddress` refuses it
     * ([[Convert.accountAddress]]), in a withdrawal's account and a proposal's return account as in
-    * the future parameters' (#1967). The writer is unchanged.
+    * the future parameters' (#1967). The writer refuses one in the 12.0 layout, as the reference's
+    * `Network` is `Testnet` or `Mainnet` (48bf9494 `BaseTypes.hs:885-888`); in the other layouts it
+    * writes any the header's low nibble holds.
     */
   given rewardAccount: Codec[RewardAccount] = new Codec[RewardAccount]:
     private val raw = Codec.bytesSized(29, 29)
@@ -199,10 +201,13 @@ trait NodeTypeCodecs extends VocabularyCodecs:
         case Credential.Script(_) => 0xf0
       out.bytes(Bytes(Vector((base | a.network).toByte) ++ a.credential.hash.value))
     override def check(a: RewardAccount): Option[ConstraintViolation] =
+      val networks = stateLayout match
+        case StateLayout.Node12                                              => 1
+        case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => 15
       Codec.refuse(
-        !(a.network >= 0 && a.network <= 15 && a.credential.hash.size == 28),
+        !(a.network >= 0 && a.network <= networks && a.credential.hash.size == 28),
         "RewardAccount",
-        "a network in 0..15 and a 28-byte hash",
+        s"a network in 0..$networks and a 28-byte hash",
         s"network ${a.network}, ${a.credential.hash.size} bytes"
       )
 
