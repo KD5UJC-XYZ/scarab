@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import munit.FunSuite
 import java.nio.file.{Files, Path}

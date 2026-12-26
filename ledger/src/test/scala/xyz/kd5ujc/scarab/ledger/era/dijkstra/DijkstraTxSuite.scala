@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, CborRead, DecodeField, LedgerDecodeError, PreprodDeepTx}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
@@ -366,12 +367,18 @@ class DijkstraTxSuite extends FunSuite:
     val proof =
       "No given instance of type xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx.FromBytes was found"
     Vector(
-      compileErrors("def f(n: xyz.kd5ujc.scarab.codec.Node) = DijkstraTxBody.readSub(n)"),
       compileErrors(
-        "def f(n: xyz.kd5ujc.scarab.codec.Node, s: xyz.kd5ujc.scarab.codec.Node => Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, DijkstraTx[TxLevel.Sub]]) = DijkstraTxBody.readTop(n, s)"
+        "def f(n: xyz.kd5ujc.scarab.codec.Node) = DijkstraTxBody.readSub(n, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)"
       ),
-      compileErrors("def f(n: xyz.kd5ujc.scarab.codec.Node) = DijkstraTxWits.read(n)"),
-      compileErrors("def f(n: xyz.kd5ujc.scarab.codec.Node) = DijkstraTxAuxData.read(n)")
+      compileErrors(
+        "def f(n: xyz.kd5ujc.scarab.codec.Node, s: xyz.kd5ujc.scarab.codec.Node => Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, DijkstraTx[TxLevel.Sub]]) = DijkstraTxBody.readTop(n, s, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)"
+      ),
+      compileErrors(
+        "def f(n: xyz.kd5ujc.scarab.codec.Node) = DijkstraTxWits.read(n, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)"
+      ),
+      compileErrors(
+        "def f(n: xyz.kd5ujc.scarab.codec.Node) = DijkstraTxAuxData.read(n, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)"
+      )
     ).foreach(e => assert(e.contains(proof), e))
     // nor can the proof, a body or a transaction be made outside the objects that make them
     Vector(

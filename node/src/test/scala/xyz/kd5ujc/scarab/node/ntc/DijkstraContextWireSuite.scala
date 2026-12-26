@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.ntc
 
 import io.circe.Json
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.ledger.{TxIn, Unsigned}
 import xyz.kd5ujc.scarab.ledger.era.{

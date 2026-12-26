@@ -39,6 +39,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayProposals}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's proposals read from the node's flat record of them, as Conway's are
   * ([[ConwayProposals]]): the flat record holds Conway's flat proposal ([[Proposal]]), whose update
@@ -50,6 +51,12 @@ import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra}
   * 9df9f98c.
   */
 object DijkstraProposals:
+  /** The build whose decoder reads what a node wrote itself: a stored proposal and an update of
+    * Conway's keys. The builds that hold Dijkstra's states read such bytes alike, definite text and
+    * known keys, so the state's codec, which has no build to name, names none.
+    */
+  private val stored: ReferenceBuild = ReferenceBuild.Leios
+
   /** A proposal of a Dijkstra state's item, as the state's decoder reads it (`DecCBOR
     * (ProposalProcedure DijkstraEra)` at version 12,
     * `eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Procedures.hs:567-580`, cardano-ledger
@@ -57,7 +64,10 @@ object DijkstraProposals:
     * state.
     */
   def proposal(n: Node): Either[EraTxError, ProposalProcedure[Dijkstra]] =
-    DijkstraProposal.decode(n).leftMap(EraTxError.Decode(_)).flatMap(DijkstraProcedures.proposal)
+    DijkstraProposal
+      .decode(n, stored)
+      .leftMap(EraTxError.Decode(_))
+      .flatMap(DijkstraProcedures.proposal)
 
   private def outOfRange(field: DecodeField, n: BigInt): EraTxError =
     EraTxError.PParams(PParamsError.OutOfRange(field, n))
@@ -85,7 +95,7 @@ object DijkstraProposals:
         )
         .bytes
       n <- CborRead.decode(bytes).leftMap(EraTxError.Decode(_))
-      read <- DijkstraParamUpdate.decode(n).leftMap(EraTxError.Decode(_))
+      read <- DijkstraParamUpdate.decode(n, stored).leftMap(EraTxError.Decode(_))
     yield read
 
   private def anchor(a: Anchor): DijkstraAnchor = DijkstraAnchor(a.url, a.hash)

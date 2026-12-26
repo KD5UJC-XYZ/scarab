@@ -7,6 +7,7 @@ import monocle.law.discipline.LensTests
 import munit.DisciplineSuite
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import org.scalacheck.Prop.forAll
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Anchor,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import java.nio.file.{Files, Path}

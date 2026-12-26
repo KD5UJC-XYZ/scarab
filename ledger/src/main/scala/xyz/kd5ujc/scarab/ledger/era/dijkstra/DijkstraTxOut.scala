@@ -48,11 +48,8 @@ object DijkstraTxOut:
     */
   def decode(
       n: Node,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[EraTxError, DijkstraTxOut] = read(n, build).leftMap(EraTxError.Decode(_))
-
-  private[dijkstra] def read(n: Node): Either[LedgerDecodeError, DijkstraTxOut] =
-    read(n, ReferenceBuild.Leios)
 
   private[dijkstra] def read(
       n: Node,

@@ -7,6 +7,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
@@ -969,7 +970,9 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
       "the header has no detached record"
     )
     assert(
-      DetachedRecords.detached(enveloped, DetachedRecords.Shapes.block).exists(!_.isEmpty),
+      DetachedRecords
+        .detached(enveloped, DetachedRecords.Shapes.blockShape(enveloped))
+        .exists(!_.isEmpty),
       "the body segment requires the detached-record reader"
     )
     assert(

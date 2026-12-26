@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.codec.{Cbor, CollidingBytes}
 import xyz.kd5ujc.scarab.ledger.{BlockTransport, ByteStrings, DecodeField, Utxo, Value}
 import xyz.kd5ujc.scarab.node.mempool.{RelayedTransactions, Source, TxKit}
 import xyz.kd5ujc.scarab.node.ntc.NtcQuery
-import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, NtcVersion, StateLayout}
 
 import SharedHashCodeInputs.*
 
@@ -41,16 +41,16 @@ object SharedHashCodeBench extends IOApp:
       sizes.traverse_(n =>
         row("fetched body, datums", n) { s =>
           val raw = datumsBody(s, n)
-          () => BlockTransport.check(conway.header, raw)
+          () => BlockTransport.check(conway.header, raw, ReferenceBuild.Release11_1)
         } *> row("fetched body, certificates", n) { s =>
           val raw = certificatesBody(s, n)
-          () => BlockTransport.check(conway.header, raw)
+          () => BlockTransport.check(conway.header, raw, ReferenceBuild.Release11_1)
         } *> row("fetched body, proposals", n) { s =>
           val raw = proposalsBody(s, n)
-          () => BlockTransport.check(conway.header, raw)
+          () => BlockTransport.check(conway.header, raw, ReferenceBuild.Release11_1)
         } *> row("fetched body, auxiliary keys", n) { s =>
           val raw = auxiliaryKeysBody(s, n)
-          () => BlockTransport.check(conway.header, raw)
+          () => BlockTransport.check(conway.header, raw, ReferenceBuild.Release11_1)
         } *> row("mint field over the size bound", n) { s =>
           val node = Cbor.decode(mint(s, n)).fold(e => sys.error(e.message), identity)
           () =>
@@ -74,7 +74,7 @@ object SharedHashCodeBench extends IOApp:
           // maps they were read into
           row("fetched body, outputs of 1,480 names", k) { s =>
             val raw = outputsBody(s, k)
-            () => BlockTransport.check(conway.header, raw)
+            () => BlockTransport.check(conway.header, raw, ReferenceBuild.Release11_1)
           }
         ) *> sizes.traverse_(n =>
         // below decoder version 9 names of quantity zero are dropped after the maps are built

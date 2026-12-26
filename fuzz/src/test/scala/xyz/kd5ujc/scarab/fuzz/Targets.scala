@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.fuzz
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 import cats.syntax.all.*
@@ -2231,7 +2232,7 @@ object Targets:
       val ok = DecodedBlock.decode(b) match
         case Right(Right(d)) if d.block.era == era =>
           val segments = DetachedRecords
-            .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.block)(_ => ())(root =>
+            .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.blockShape(b))(_ => ())(root =>
               root.value match
                 case Value.Arr(Vector(_, block)) =>
                   block.value match

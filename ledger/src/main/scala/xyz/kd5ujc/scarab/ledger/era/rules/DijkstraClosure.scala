@@ -76,7 +76,7 @@ object DijkstraClosure:
     */
   def deserializeTxForLeios(
       raw: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[EraTxError, Tx[TxLevel.Top, Dijkstra]] =
     CborRead
       .decode(raw, Cbor.Limits.Unbounded)
@@ -91,7 +91,7 @@ object DijkstraClosure:
   def resolveLeiosClosure(
       eb: EbHash,
       stored: Option[Vector[(LeiosTxHash, Bytes)]],
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[LeiosClosureDefect, Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])]] =
     stored
       .toRight(LeiosClosureDefect.Missing(eb))
@@ -112,7 +112,7 @@ object DijkstraClosure:
       eb: EbHash,
       references: Option[Bytes],
       stored: Option[Vector[(LeiosTxHash, Bytes)]],
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[LeiosClosureDefect, EndorserBlock] =
     for
       bytes <- references.toRight(LeiosClosureDefect.ReferencesMissing(eb))

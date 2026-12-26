@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import cats.data.{Chain, NonEmptyList, NonEmptySet}
 import java.time.Instant
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn
 import xyz.kd5ujc.scarab.ledger.{Horizon, TxEnv, TxIn, Unsigned, Utxo, Verdicts}

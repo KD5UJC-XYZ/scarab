@@ -63,7 +63,7 @@ object EbReferences:
     */
   def decode(
       bytes: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[LedgerDecodeError, EbReferences] =
     given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
     for

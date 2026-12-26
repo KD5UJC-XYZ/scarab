@@ -5,6 +5,7 @@ import java.nio.file.Path
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 
 /** The lists of a BlockFetch block the reference reads with `enforceSize`: the hard-fork envelope

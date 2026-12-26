@@ -20,4 +20,4 @@ final class AnnouncedHeaders(
 ) extends LeiosNotify.AnnouncementReader:
   def read(header: HfcHeader): Either[DomainError, Unit] = header match
     case HfcHeader.Supported(h) => Header.fromNtN(h, byronEpochSlots, referenceBuild).void
-    case other                  => LeiosHeader.byEra(other).void
+    case other                  => LeiosHeader.byEra(other, referenceBuild).void

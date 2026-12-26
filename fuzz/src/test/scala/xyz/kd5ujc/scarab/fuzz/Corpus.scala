@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.fuzz
 
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, StateLayout}
 import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, ReferenceCorpus, TxEnvelope}

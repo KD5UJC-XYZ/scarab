@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import java.time.Instant
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn

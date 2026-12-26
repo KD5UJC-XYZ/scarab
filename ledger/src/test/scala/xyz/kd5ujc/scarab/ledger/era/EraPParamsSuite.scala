@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*

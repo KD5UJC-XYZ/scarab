@@ -7,6 +7,7 @@ import cats.effect.{IO, Ref}
 import cats.mtl.{Ask, Handle, Raise}
 import cats.syntax.traverse.*
 import fs2.io.file.Files as Fs2Files
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b

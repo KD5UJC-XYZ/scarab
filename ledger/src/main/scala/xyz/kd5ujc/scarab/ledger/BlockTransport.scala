@@ -50,43 +50,24 @@ enum BlockTransportError extends DomainError:
   * this boundary never re-encodes an announced header.
   */
 object BlockTransport:
-  def check(announced: Header, raw: Bytes): Either[BlockTransportError, Block] =
-    checkWith(announced, raw, None, decodeEraTx)
-
   def check(
       announced: Header,
       raw: Bytes,
       build: ReferenceBuild
-  ): Either[BlockTransportError, Block] =
-    checkWith(announced, raw, Some(build), decodeEraTx)
-
-  private[scarab] def checkWith(
-      announced: Header,
-      raw: Bytes,
-      build: Option[ReferenceBuild]
   ): Either[BlockTransportError, Block] =
     checkWith(announced, raw, build, decodeEraTx)
 
   private[scarab] def checkWith(
       announced: Header,
       raw: Bytes,
+      build: ReferenceBuild,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[BlockTransportError, Block] =
-    checkWith(announced, raw, None, readTx)
-
-  private[scarab] def checkWith(
-      announced: Header,
-      raw: Bytes,
-      build: Option[ReferenceBuild],
-      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
-  ): Either[BlockTransportError, Block] =
-    val layout = build.fold(StateLayout.Node11_1)(StateLayout.of)
-    ((announced, build) match
-      case (byron: Header.Byron, None)    => Block.decode(raw, byron.epochSlots)
-      case (byron: Header.Byron, Some(b)) => Block.decode(raw, byron.epochSlots, b)
-      case (_, None)                      => Block.decodeShelley(raw)
-      case (_, Some(b))                   => Block.decodeShelley(raw, b)
-    ).leftMap(BlockTransportError.Decode(_)).flatMap(matchesWith(announced, _, readTx, layout))
+    (announced match
+      case byron: Header.Byron => Block.decode(raw, byron.epochSlots, build)
+      case _: Header.Shelley   => Block.decodeShelley(raw, build)
+    ).leftMap(BlockTransportError.Decode(_))
+      .flatMap(matchesWith(announced, _, readTx, StateLayout.of(build)))
 
   /** [[checkWith]] of a block a peer sent, the era, the point and the body hash compared before the
     * body's contents are decoded: bytes that are not the announced block's are refused without
@@ -138,14 +119,11 @@ object BlockTransport:
     * unread for a defect of the node's ([[LeiosBlock.unread]]) are none of them: such a block
     * passes here, and its application withholds it.
     */
-  private[ledger] def matches(announced: Header, block: Block): Either[BlockTransportError, Block] =
-    matchesWith(announced, block, decodeEraTx)
-
   private[ledger] def matchesWith(
       announced: Header,
       block: Block,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit],
-      layout: StateLayout = StateLayout.Node11_1
+      layout: StateLayout
   ): Either[BlockTransportError, Block] =
     for
       _ <- names(announced, block.header)

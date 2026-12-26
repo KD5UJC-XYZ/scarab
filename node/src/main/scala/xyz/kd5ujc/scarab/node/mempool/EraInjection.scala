@@ -236,7 +236,7 @@ object EraInjection:
         t.raw,
         Cbor.Limits.Unbounded,
         DetachedRecords.Shapes.transaction(to)
-      )(_ => mismatch)(root => TxEnvelope.parts(root, to).leftMap(_ => mismatch))
+      )(_ => mismatch)(root => TxEnvelope.parts(root, to, build).leftMap(_ => mismatch))
     ledger match
       case _: DijkstraLedger => intoDijkstra(t, build).leftMap(_ => mismatch)
       case e: EarlierPoolLedger[?] =>

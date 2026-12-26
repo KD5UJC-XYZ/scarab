@@ -6,6 +6,7 @@ import io.circe.{Decoder, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -80,7 +81,7 @@ class DetachedRecordsReferenceSuite extends FunSuite:
         case Kind.Witnesses    => DetachedRecords.Shapes.witnesses(row.era)
         case Kind.Auxiliary    => DetachedRecords.Shapes.auxiliaryData(row.era)
         case Kind.Transaction  => DetachedRecords.Shapes.transaction(row.era)
-        case Kind.BlockBody    => DetachedRecords.Shapes.block
+        case Kind.BlockBody    => DetachedRecords.Shapes.blockShape(block(row.era, row.raw))
         case Kind.GovActionIds => DetachedRecords.Shape.ListOf(DetachedRecords.Shapes.actionId)
       val raw = if row.kind == Kind.BlockBody then block(row.era, row.raw) else row.raw
       assert(

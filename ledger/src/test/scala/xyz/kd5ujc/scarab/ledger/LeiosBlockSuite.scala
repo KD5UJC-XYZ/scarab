@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.show.*
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid

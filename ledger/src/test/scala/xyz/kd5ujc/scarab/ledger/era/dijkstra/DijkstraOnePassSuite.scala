@@ -9,6 +9,7 @@ import scala.annotation.tailrec
 import scala.util.Random
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{CborRead, LeiosBlock}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.data.NonEmptyList
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, LeiosBlock, TxIn}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{

@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import munit.Assertions.fail
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraBlock, DijkstraTx}

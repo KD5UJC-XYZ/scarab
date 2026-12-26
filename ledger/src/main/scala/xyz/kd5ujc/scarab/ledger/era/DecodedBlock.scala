@@ -22,13 +22,6 @@ object DecodedBlock:
   /** The block encoded as `raw` read by the block decoder (`Block.decodeShelley`, whose failure is
     * the `Left`): a `Block.Shelley` as [[DecodedBlock]], any other as the decoder read it.
     */
-  def decode(raw: Bytes): Either[ChainError, Either[FlatBlock, DecodedBlock]] =
-    FlatBlock.decodeShelley(raw).map {
-      case b: FlatBlock.Shelley => Right(new DecodedBlock(b))
-      case other                => Left(other)
-    }
-
-  /** [[decode]] for `build`. */
   def decode(
       raw: Bytes,
       build: ReferenceBuild
@@ -44,17 +37,6 @@ object DecodedBlock:
     * reads it (the `Left`), a `Block.Shelley` as [[DecodedBlock]]. The block decoder's failure is
     * the outer `Left`.
     */
-  private[ledger] def decodeByEra(
-      raw: Bytes
-  ): Either[ChainError, Either[Either[FlatBlock, DecodedBlock], FlatBlock.Segments]] =
-    FlatBlock
-      .decodeByEra(raw)
-      .map(_.left.map {
-        case b: FlatBlock.Shelley => Right(new DecodedBlock(b))
-        case other                => Left(other)
-      })
-
-  /** [[decodeByEra]] for `build`. */
   private[ledger] def decodeByEra(
       raw: Bytes,
       build: ReferenceBuild

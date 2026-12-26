@@ -168,14 +168,10 @@ object DijkstraParamUpdate:
 
   /** `PParamsUpdate` from version 12 (`libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs:
     * 265-300`, 9df9f98c): `decodeSparseKeyed` with no required key over the update keys, each value
-    * read by its field's decoder.
-    */
-  def decode(n: Node): Result[DijkstraParamUpdate] =
-    decode(n, ReferenceBuild.Leios)
-
-  /** [[decode]] for `build`: release 11.1 (`f649f975` `Dijkstra/PParams.hs:423-515`) ends at key 37
-    * (`refScriptCostMultiplier`); release 11.2 (`29a7d656`) and Leios (`9df9f98c`) include keys
-    * 38–56 (`maxPledgeLeverage`, `minPoolMargin`, Leios and Peras parameters).
+    * read by its field's decoder. By `build`: release 11.1 (`f649f975`
+    * `Dijkstra/PParams.hs:423-515`) ends at key 37 (`refScriptCostMultiplier`); release 11.2
+    * (`29a7d656`) and Leios (`9df9f98c`) include keys 38–56 (`maxPledgeLeverage`, `minPoolMargin`,
+    * Leios and Peras parameters).
     */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraParamUpdate] =
     val decoders = build match

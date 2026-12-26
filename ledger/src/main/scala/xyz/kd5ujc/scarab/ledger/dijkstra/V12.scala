@@ -97,12 +97,6 @@ private[ledger] object V12:
     case Value.Text(v) => Right(v)
     case other         => Left(LedgerDecodeError.Expected(what, Shape.Text, other))
 
-  /** `decodeString` at version 12 under the Leios build (`8261c3ff`, cardano-ledger#6326): definite
-    * text only.
-    */
-  def text(n: Node, what: DecodeSite): Result[String] =
-    text(n, what, ReferenceBuild.Leios)
-
   /** `decodeString` at version 12 for `build`: release 11.1 (`048b78d2` `Decoder.hs:1614-1615`) and
     * Leios (`8261c3ff`, cardano-ledger#6326) require definite CBOR text, while release 11.2
     * (`29a7d656` `Decoder.hs:1555-1560`) accepts chunked text at version 12.
@@ -114,10 +108,6 @@ private[ledger] object V12:
       case ReferenceBuild.Release11_2 => chunkedText(n, what)
 
   /** `textSizeN limit` (`BaseTypes.hs:644-661`): a text of at most `limit` bytes of UTF-8. */
-  def textMax(n: Node, what: DecodeSite, limit: Int): Result[String] =
-    textMax(n, what, limit, ReferenceBuild.Leios)
-
-  /** [[textMax]] for `build`. */
   def textMax(n: Node, what: DecodeSite, limit: Int, build: ReferenceBuild): Result[String] =
     text(n, what, build).flatMap { s =>
       val size = s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length

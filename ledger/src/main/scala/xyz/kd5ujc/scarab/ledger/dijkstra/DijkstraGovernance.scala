@@ -88,12 +88,6 @@ object DijkstraVoting:
     * (`decodeMapByKey`, `decodeMap`).
     */
   def procedures(
-      n: Node
-  ): Result[Vector[(DijkstraVoter, Vector[(DijkstraGovActionId, DijkstraVotingProcedure)])]] =
-    procedures(n, ReferenceBuild.Leios)
-
-  /** [[procedures]] for `build`. */
-  def procedures(
       n: Node,
       build: ReferenceBuild
   ): Result[Vector[(DijkstraVoter, Vector[(DijkstraGovActionId, DijkstraVotingProcedure)])]] =
@@ -141,10 +135,6 @@ object DijkstraProposal:
   /** `ProposalProcedure` from version 12 (`Procedures.hs:567-580`, cardano-ledger 9df9f98c):
     * `decodeRecordNamed` of the deposit (`Coin`), the return account, the action and the anchor.
     */
-  def decode(n: Node): Result[DijkstraProposal] =
-    decode(n, ReferenceBuild.Leios)
-
-  /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraProposal] =
     given ByteStrings = V12.byteStrings(build)
     V12
@@ -159,10 +149,6 @@ object DijkstraProposal:
       )
 
   /** `OSet (ProposalProcedure era)`: the tag 258 allowed, no proposal twice by value. */
-  def set(n: Node): Result[Vector[DijkstraProposal]] =
-    set(n, ReferenceBuild.Leios)
-
-  /** [[set]] for `build`. */
   def set(n: Node, build: ReferenceBuild): Result[Vector[DijkstraProposal]] =
     V12.set(n, DecodeField.ProposalProcedures)(decode(_, build))(identity)
 

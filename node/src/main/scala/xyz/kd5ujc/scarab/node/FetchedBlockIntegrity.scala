@@ -37,5 +37,5 @@ private[node] object FetchedBlockIntegrity:
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[PeerError.ProtocolProblem, Block] =
     BlockTransport
-      .checkWith(header, raw, Some(build), readTx)
+      .checkWith(header, raw, build, readTx)
       .leftMap(PeerError.ProtocolProblem.FetchedBlockIntegrity(_))

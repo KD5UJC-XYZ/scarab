@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.consensus
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 
 /** Compile-time negative witnesses proving each consensus rule family accepts only its own
   * protocol-typed header and typed chain-dependent state.

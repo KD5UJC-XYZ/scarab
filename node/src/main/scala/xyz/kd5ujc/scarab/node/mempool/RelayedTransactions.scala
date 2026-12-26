@@ -58,7 +58,7 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
         ProtocolError.Codec(_)
       ) { root =>
         TxEnvelope
-          .parts(root, era)
+          .parts(root, era, build)
           .leftMap(_ => ProtocolError.ExpectedConwayTransactionMembers)
           .flatMap(parts =>
             Either.cond(
@@ -90,7 +90,7 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
       DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
         ProtocolError.Codec(_)
       ) { root =>
-        decodeNode(root, era, detached, StateLayout.of(build)) match
+        decodeNode(root, era, detached, build) match
           case Right(parts) => Right(parts.body)
           case Left((_, EraTxError.Decode(cause))) =>
             Left(ProtocolError.UndecodableTransaction(cause))
@@ -110,8 +110,9 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
       root: Node,
       era: Era,
       detached: Boolean,
-      layout: StateLayout
+      build: ReferenceBuild
   ): Either[(Option[Bytes], EraTxError), Block.Transaction] =
+    val layout = StateLayout.of(build)
     era match
       case Era.Shelley =>
         ShelleyTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Shelley), detached).map(_._1)
@@ -130,7 +131,7 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
           .implemented(era)
           .fold(
             e => Left((None, EraTxError.Decode(e))),
-            _ => TxEnvelope.parts(root, era).leftMap(e => (None, EraTxError.Decode(e)))
+            _ => TxEnvelope.parts(root, era, build).leftMap(e => (None, EraTxError.Decode(e)))
           )
 
   /** The reference reads a Dijkstra GenTx with the selected ledger's mempool decoder even when the

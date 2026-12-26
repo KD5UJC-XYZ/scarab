@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.{LeiosClosureCheck, LeiosTxCache, NodeSetup, VerificationCache}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, MempoolEnv}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTableStream}
 
@@ -224,7 +224,9 @@ object ClosureBench extends IOApp:
       .decode(submitted, xyz.kd5ujc.scarab.codec.Cbor.Limits.Unbounded)
       .leftMap(Unconverted.Syntax(_))
       .flatMap(n =>
-        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx.submitted(n).leftMap(Unconverted.Tx(_))
+        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+          .submittedFor(ReferenceBuild.Leios)(n)
+          .leftMap(Unconverted.Tx(_))
       )
       .map(xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx.forBlockInclusion)
 

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.babbage
 import scala.collection.immutable.TreeMap
 import munit.ScalaCheckSuite
 import org.scalacheck.Prop.forAll
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
   CborRead,

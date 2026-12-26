@@ -33,7 +33,8 @@ object DijkstraTxAuxData extends AlonzoTxAuxDataRep.Fields[DijkstraTxAuxData, Di
   /** Dijkstra's auxiliary data read from its item into Dijkstra's types, as the Leios build's block
     * decoder reads it ([[read]]).
     */
-  def decode(n: Node): Either[EraTxError, DijkstraTxAuxData] = DijkstraTx.auxDataOf(n)
+  def decode(n: Node, build: ReferenceBuild): Either[EraTxError, DijkstraTxAuxData] =
+    DijkstraTx.auxDataOf(n, build)
 
   // The keys of the tagged form (`decodeAlonzo`, `Alonzo/TxAuxData.hs:258-300`, cardano-ledger
   // 9df9f98c), made once.
@@ -49,7 +50,7 @@ object DijkstraTxAuxData extends AlonzoTxAuxDataRep.Fields[DijkstraTxAuxData, Di
     */
   private[dijkstra] def read(
       n: Node,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   )(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxAuxData] =

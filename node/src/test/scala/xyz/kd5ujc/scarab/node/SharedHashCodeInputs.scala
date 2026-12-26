@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import java.nio.file.{Files, Path}
 import munit.Assertions.fail
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*

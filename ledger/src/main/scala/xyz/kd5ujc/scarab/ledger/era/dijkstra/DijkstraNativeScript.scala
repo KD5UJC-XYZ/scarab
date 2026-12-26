@@ -226,7 +226,7 @@ object DijkstraNativeScript:
     */
   def decode(
       n: Node,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[EraTxError, DijkstraNativeScript] =
     given ByteStrings = V12.byteStrings(build)
     read(n).leftMap(EraTxError.Decode(_))

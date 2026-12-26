@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CborRead, Credential, NativeScript, PreprodDeepTx}
 import xyz.kd5ujc.scarab.ledger.era.AllegraScripts

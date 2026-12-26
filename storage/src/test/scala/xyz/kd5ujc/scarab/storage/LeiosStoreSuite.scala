@@ -12,6 +12,7 @@ import org.rocksdb.{ColumnFamilyDescriptor, ColumnFamilyHandle, DBOptions, Optio
 import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught

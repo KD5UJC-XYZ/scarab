@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import java.util.zip.GZIPInputStream
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{ByteStrings, DecoderVersion, TxIn, Utxo}
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn

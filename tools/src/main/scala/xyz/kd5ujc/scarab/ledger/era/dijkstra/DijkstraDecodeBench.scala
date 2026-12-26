@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.io.ByteArrayInputStream
 import java.lang.management.ManagementFactory
 import java.nio.charset.StandardCharsets
@@ -10,7 +11,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.CborRead
 
 /** Development tool: what reading Dijkstra transactions into the era's types costs, in one pass
-  * ([[DijkstraTx.inBlock]], #85): an endorser block's closure (`deserializeTxForLeios`,
+  * ([[DijkstraTx.inBlockFor]], #85): an endorser block's closure (`deserializeTxForLeios`,
   * [[xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure]]), and the ranking blocks that hold
   * transactions ([[DijkstraBlock.decode]], whose block decoder reads them). The closure is the
   * recorded one of the public Leios testnet's endorser block at slot 1,455,869
@@ -53,8 +54,8 @@ object DijkstraDecodeBench:
       case Right(n) => decoder(n)
       case Left(e)  => e
 
-  private val onePass: Bytes => AnyRef = read(DijkstraTx.inBlock)
-  private val block: Bytes => AnyRef = DijkstraBlock.decode(_)
+  private val onePass: Bytes => AnyRef = read(DijkstraTx.inBlockFor(ReferenceBuild.Leios))
+  private val block: Bytes => AnyRef = DijkstraBlock.decode(_, ReferenceBuild.Leios)
 
   /** The recorded Dijkstra blocks of the testnet and the devnet chain: a TSV's hex column of the
     * rows `keep` takes, after the header.

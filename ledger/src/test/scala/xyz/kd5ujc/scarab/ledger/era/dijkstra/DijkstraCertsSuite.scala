@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import cats.data.{NonEmptyMap, NonEmptySet}
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, MinSig, VerificationKey}

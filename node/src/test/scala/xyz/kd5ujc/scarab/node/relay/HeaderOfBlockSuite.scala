@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.relay
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.ledger.{Block, EraBlocks}
 import xyz.kd5ujc.scarab.ledger.ChainError

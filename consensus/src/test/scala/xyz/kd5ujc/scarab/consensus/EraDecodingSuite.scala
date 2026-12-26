@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.{Block, Header, HeaderVrf}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes

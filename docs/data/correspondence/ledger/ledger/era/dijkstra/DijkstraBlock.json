@@ -34,7 +34,7 @@
   },
   "def ledger.era.dijkstra.DijkstraBlock.decode": {
    "class": "Mirror",
-   "digest": "e03f6360a278288f",
+   "digest": "ee43c761a8c9bbc4",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite"
