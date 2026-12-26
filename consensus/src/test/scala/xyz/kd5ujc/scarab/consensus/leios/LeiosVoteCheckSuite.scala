@@ -411,6 +411,25 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     intercept[ClassCastException](mirror.fromProduct(fields))
   }
 
+  test("a record and a seat set take a resolved seat, and neither takes a bare seat id") {
+    val one = resolved(slot, 3)
+    assert(LeiosSeatSet.empty.including(one).has(seat(3)))
+    assert(LeiosPeerVotes.empty.voted(one, BigInt(0)).get(slot).exists(_.seats.has(seat(3))))
+    assert(LeiosNotifyPeerState.empty.voted(one, BigInt(0)).votedIn(slot, seat(3)))
+    assertEquals(compileErrors("LeiosSeatSet.empty.including(resolved(slot, 3))"), "")
+    assertEquals(compileErrors("LeiosPeerVotes.empty.voted(resolved(slot, 3), BigInt(0))"), "")
+    assertEquals(
+      compileErrors("LeiosNotifyPeerState.empty.voted(resolved(slot, 3), BigInt(0))"),
+      ""
+    )
+    val bareSet = compileErrors("LeiosSeatSet.empty.including(seat(3))")
+    val bareRecord = compileErrors("LeiosPeerVotes.empty.voted(slot, seat(3), BigInt(0))")
+    val bareState = compileErrors("LeiosNotifyPeerState.empty.voted(slot, seat(3), BigInt(0))")
+    assert(bareSet.contains("Required: xyz.kd5ujc.scarab.consensus.leios.ResolvedSeat"), bareSet)
+    assert(bareRecord.contains("too many arguments for method voted"), bareRecord)
+    assert(bareState.contains("too many arguments for method voted"), bareState)
+  }
+
   /** What a peer sends in the property below: a message of votes, each a block of `blockVotes` and
     * any seat, received some milliseconds after the onset of slot 1202; or nothing until its votes
     * are pruned at such a time.
