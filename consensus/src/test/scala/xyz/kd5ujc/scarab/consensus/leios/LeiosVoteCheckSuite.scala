@@ -341,7 +341,7 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     val none = tip(elect = _ => VoteElection.Leios(0, periods))
     assertEquals(ResolvedSeat.resolve(electionOf(slot, none), seat(0)), None)
     val st = LeiosNotifyPeerState.empty.voted(resolved(w64(1203), 2), BigInt(0))
-    assertEquals(st.votes.keySet, Set(w64(1203)))
+    assertEquals(st.votes.toMap.keySet, Set(w64(1203)))
     assert(st.votedIn(w64(1203), seat(2)))
   }
 
@@ -387,6 +387,19 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     assert(paired.contains("too many arguments"), paired)
   }
 
+  test("a peer's record of votes takes a seat only resolved, and files no slot's votes elsewhere") {
+    val replaced = compileErrors(
+      "LeiosNotifyPeerState.empty.copy(votes = Map(slot -> LeiosSlotVotes(0, LeiosSeatSet.empty)))"
+    )
+    val refiled = compileErrors(
+      "LeiosNotifyPeerState.empty.votes.updated(slot, LeiosSlotVotes(0, LeiosSeatSet.empty))"
+    )
+    val widened = compileErrors("val votes: LeiosPeerVotes = Map.empty[Word64, LeiosSlotVotes]")
+    assert(refiled.contains("value updated is not a member"), refiled)
+    assert(replaced.contains("Found:"), replaced)
+    assert(widened.contains("Found:"), widened)
+  }
+
   /** What a peer sends in the property below: a message of votes, each a block of `blockVotes` and
     * any seat, received some milliseconds after the onset of slot 1202; or nothing until its votes
     * are pruned at such a time.
@@ -426,7 +439,7 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
             val votes = vs.map((b, s) => blockVotes(b).copy(voter = seat(s)))
             check(votes, at(millis), st, immutable)._2.fold(_ => st, _._1)
       }
-      states.foreach(_.votes.foreach { (election, recorded) =>
+      states.foreach(_.votes.toMap.foreach { (election, recorded) =>
         val n = sizeOf(election)
         val of = s"election ${election.toBigInt}, a committee of $n"
         assert(recorded.seats.count <= n, s"$of: ${recorded.seats.count} seats recorded")
@@ -444,7 +457,7 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     val past = deadline + 1
     val expired = atDeadline.prunedVotes(past)
     assertEquals(atDeadline.votes, seen.votes)
-    assertEquals(expired.votes, Map.empty[Word64, LeiosSlotVotes])
+    assertEquals(expired.votes, LeiosPeerVotes.empty)
     val repeat = LeiosNotifyFault.RepeatedVote(slot, seat(0))
     assertEquals(refused(Vector(vote(0, announced)), now = deadline, st = atDeadline), repeat)
     accepted(Vector(vote(1, announced)), now = deadline, st = atDeadline)
@@ -461,7 +474,7 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
       .voted(resolved(w64(1), 0), later)
       .voted(resolved(w64(2), 0), sooner)
       .prunedVotes(sooner + 1)
-    assertEquals(st.votes.keySet, Set(w64(1)))
+    assertEquals(st.votes.toMap.keySet, Set(w64(1)))
   }
 
   test("a state a reply led to is pruned as the peer's state was meanwhile") {
@@ -469,7 +482,7 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     val next = before.announcedBlock(other.bytes, w64(1203))
     val past = LeiosVoteCheck.receiveUntil(window) + 1
     val votesGone = next.prunedAs(before.prunedVotes(past))
-    assertEquals((votesGone.votes.size, votesGone.votesPrunedAt), (0, past))
+    assertEquals((votesGone.votes.toMap.size, votesGone.votesPrunedAt), (0, past))
     assertEquals(votesGone.announcedRbHashes, next.announcedRbHashes)
     val tipMoved = next.prunedAs(before.prunedToImmTip(Some(w64(1203))))
     assertEquals(tipMoved.announcedRbHashes.keySet, Set(other.bytes))
