@@ -54,6 +54,24 @@
     }
    ]
   },
+  "def consensus.leios.ElectionCommittee.forecast": {
+   "class": "Mirror",
+   "digest": "3520c9901ebfc820",
+   "note": "The election slot's forecast, its Leios view's committee paired with that slot, as checkOne binds llvCommittee in the scope of its slot.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      598,
+      607
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "forecastFor"
+    }
+   ]
+  },
   "def consensus.leios.LeiosVoteCheck.ImmutableTip#election": {
    "class": "Mirror",
    "digest": "a03aa55a28f0aa8d",
@@ -282,6 +300,13 @@
     "val consensus.leios.LeiosVoteCheck.PicosPerSecond"
    ],
    "reason": "Scala namespace, time unit conversion or typed immutable-ledger inputs for the vote checks."
+  },
+  {
+   "definitions": [
+    "class consensus.leios.ElectionCommittee",
+    "object consensus.leios.ElectionCommittee"
+   ],
+   "reason": "an election's committee with the slot it was forecast for, so a vote's seat resolves only in its own election (TYP-1); the reference binds both in one scope of checkOne (Client/State.hs:598-615 at ouroboros-consensus ee9649b0)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteCheck.scala"

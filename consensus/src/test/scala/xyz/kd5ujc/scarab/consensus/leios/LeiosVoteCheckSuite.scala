@@ -74,9 +74,18 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
   private def seat(i: Int): SeatId = right(SeatId.fromInt(i))
   private def vote(i: Int, rb: RbHash): Vote = right(Vote.sign(keys(i)._1, seat(i), rb))
 
+  /** The election of `slot` as `immutable` forecasts it, by default with a committee of seven. */
+  private def electionOf(
+      slot: Word64,
+      immutable: LeiosVoteCheck.ImmutableTip[Logged, Int] = tip()
+  ): ElectionCommittee[Int] =
+    ElectionCommittee.forecast(immutable, slot).value match
+      case VoteElection.Leios(committee, _) => committee
+      case other                            => fail(s"no Leios election at $slot: $other")
+
   /** Seat `i` resolved in the election of `slot`, whose committee has seven seats. */
   private def resolved(slot: Word64, i: Int): ResolvedSeat =
-    ResolvedSeat.resolve(slot, keyless(7), seat(i)).getOrElse(fail(s"seat $i is not one of seven"))
+    ResolvedSeat.resolve(electionOf(slot), seat(i)).getOrElse(fail(s"seat $i is not one of seven"))
 
   private val announced = rbHash(41)
   private val other = rbHash(42)
@@ -324,12 +333,13 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
 
   test("a seat resolves only where its committee has it, and is recorded in its own election") {
     assertEquals(
-      ResolvedSeat.resolve(slot, keyless(7), seat(6)).map(r => (r.slot, r.seat)),
+      ResolvedSeat.resolve(electionOf(slot), seat(6)).map(r => (r.slot, r.seat)),
       Some((slot, seat(6)))
     )
-    assertEquals(ResolvedSeat.resolve(slot, keyless(7), seat(7)), None)
-    assertEquals(ResolvedSeat.resolve(slot, keyless(7), seat(SeatId.maxIndex)), None)
-    assertEquals(ResolvedSeat.resolve(slot, keyless(0), seat(0)), None)
+    assertEquals(ResolvedSeat.resolve(electionOf(slot), seat(7)), None)
+    assertEquals(ResolvedSeat.resolve(electionOf(slot), seat(SeatId.maxIndex)), None)
+    val none = tip(elect = _ => VoteElection.Leios(0, periods))
+    assertEquals(ResolvedSeat.resolve(electionOf(slot, none), seat(0)), None)
     val st = LeiosNotifyPeerState.empty.voted(resolved(w64(1203), 2), BigInt(0))
     assertEquals(st.votes.keySet, Set(w64(1203)))
     assert(st.votedIn(w64(1203), seat(2)))
@@ -346,6 +356,35 @@ class LeiosVoteCheckSuite extends munit.ScalaCheckSuite:
     assert(mirrored.contains("No given instance"), mirrored)
     assert(constructed.contains("cannot be accessed"), constructed)
     assert(applied.contains("does not take parameters"), applied)
+  }
+
+  test("an election's committee is the forecast of its own slot, the one a seat resolves in") {
+    val (one, seven) = (w64(1203), slot)
+    val immutable = tip(elect = s => VoteElection.Leios(if s == one then 1 else 7, periods))
+    val (inOne, inSeven) = (electionOf(one, immutable), electionOf(seven, immutable))
+    assertEquals((inOne.slot, inOne.committee), (one, 1))
+    assertEquals((inSeven.slot, inSeven.committee), (seven, 7))
+    assertEquals(ResolvedSeat.resolve(inSeven, seat(6)).map(_.slot), Some(seven))
+    assertEquals(ResolvedSeat.resolve(inOne, seat(6)), None)
+    assertEquals(
+      ElectionCommittee.forecast(tip(elect = _ => VoteElection.WithoutLeios), one).value,
+      VoteElection.WithoutLeios
+    )
+    assertEquals(
+      ElectionCommittee.forecast(tip(elect = _ => VoteElection.OutsideHorizon), one).value,
+      VoteElection.OutsideHorizon
+    )
+  }
+
+  test(
+    "an election's committee is made by the forecast alone, and resolution takes no other pair"
+  ) {
+    val constructed = compileErrors("new ElectionCommittee(slot, 7, keyless(7))")
+    val mirrored = compileErrors("summon[scala.deriving.Mirror.ProductOf[ElectionCommittee[Int]]]")
+    val paired = compileErrors("ResolvedSeat.resolve(slot, keyless(7), seat(0))")
+    assert(mirrored.contains("No given instance"), mirrored)
+    assert(constructed.contains("cannot be accessed"), constructed)
+    assert(paired.contains("too many arguments"), paired)
   }
 
   /** What a peer sends in the property below: a message of votes, each a block of `blockVotes` and

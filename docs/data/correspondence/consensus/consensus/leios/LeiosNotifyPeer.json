@@ -345,7 +345,7 @@
   },
   "def consensus.leios.ResolvedSeat.resolve": {
    "class": "Mirror",
-   "digest": "3dd20c951ddfe916",
+   "digest": "edec8c5a8249ae9e",
    "note": "Resolve a vote's seat in its election's committee; none where the committee has it not.",
    "structure": "same",
    "upstream": [

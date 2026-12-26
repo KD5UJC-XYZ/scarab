@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{
   OfferedPart
 }
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.bls.{Committee, SeatId}
+import xyz.kd5ujc.scarab.crypto.bls.SeatId
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -35,21 +35,22 @@ enum AnnouncementVerdict[+V]:
   /** `VerdictProcess`. */
   case Process(validated: V)
 
-/** A vote's seat that its election's committee holds, with that election's slot. Only
-  * [[ResolvedSeat.resolve]] makes one, so the record of a peer's votes, which takes nothing else
-  * ([[LeiosNotifyPeerState.voted]]), holds for each election only seats of its committee, at most
-  * as many as it has, whatever the order of the checks before it (`lnpsVotes`, ouroboros-consensus
-  * ee9649b0 `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:133-137`). Not a case
-  * class, whose product mirror would make one with no committee.
+/** A vote's seat that its election's committee holds, with that election's slot, as
+  * [[ElectionCommittee]] pairs them. Only [[ResolvedSeat.resolve]] makes one, so the record of a
+  * peer's votes, which takes nothing else ([[LeiosNotifyPeerState.voted]]), holds for each election
+  * only seats of its committee, at most as many as it has, whatever the order of the checks before
+  * it (`lnpsVotes`, ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:133-137`). Not a case class, whose
+  * product mirror would make one with no committee.
   */
 final class ResolvedSeat private (val slot: Word64, val seat: SeatId)
 
 object ResolvedSeat:
-  /** `resolveLeiosSeat` (`Client/State.hs:614-615` at ouroboros-consensus ee9649b0): `seat` in the
-    * election of `slot`, where that election's committee `committee` has it.
+  /** `resolveLeiosSeat` (`Client/State.hs:614-615` at ouroboros-consensus ee9649b0): `seat` in
+    * `election`, where its committee has it.
     */
-  def resolve(slot: Word64, committee: Committee, seat: SeatId): Option[ResolvedSeat] =
-    committee.seat(seat).as(new ResolvedSeat(slot, seat))
+  def resolve(election: ElectionCommittee[?], seat: SeatId): Option[ResolvedSeat] =
+    election.seats.seat(seat).as(new ResolvedSeat(election.slot, seat))
 
 /** The seats a peer sent votes of in one slot (`LeiosSeatSet`, ouroboros-consensus ee9649b0
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:158-199`): a bit for each index up

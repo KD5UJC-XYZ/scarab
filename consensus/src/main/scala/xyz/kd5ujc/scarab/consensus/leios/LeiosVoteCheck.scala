@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
-import cats.Monad
+import cats.{Functor, Monad}
 import cats.data.EitherT
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -57,6 +57,27 @@ enum VoteElection[+C]:
   */
 final case class AcceptedVote[+C](vote: Vote, slot: Word64, committee: C, window: VoteWindow)
 
+/** An election's committee `C`, with its seats, as the immutable tip forecast it for the election's
+  * `slot`. Only [[ElectionCommittee.forecast]] makes one, from the forecast of that very slot, so a
+  * seat resolved in it ([[ResolvedSeat.resolve]]) is resolved in its own election.
+  */
+final class ElectionCommittee[+C] private (val slot: Word64, val committee: C, val seats: Committee)
+
+object ElectionCommittee:
+  /** The election of `slot` as `tip` forecasts it (`forecastFor` and `getLeiosLedgerView`,
+    * `Client/State.hs:598-607` at ouroboros-consensus ee9649b0), its committee paired with `slot`.
+    */
+  def forecast[G[_]: Functor, C](
+      tip: LeiosVoteCheck.ImmutableTip[G, C],
+      slot: Word64
+  ): G[VoteElection[ElectionCommittee[C]]] =
+    tip.election(slot).map {
+      case VoteElection.Leios(committee, periods) =>
+        VoteElection.Leios(new ElectionCommittee(slot, committee, tip.seats(committee)), periods)
+      case VoteElection.WithoutLeios   => VoteElection.WithoutLeios
+      case VoteElection.OutsideHorizon => VoteElection.OutsideHorizon
+    }
+
 /** `checkLeiosVotes` (ouroboros-consensus ee9649b0
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:548-634`): a peer's
   * `MsgLeiosVotes` accepted, or the reason the peer must go. A vote's seat must be one of its
@@ -79,8 +100,9 @@ object LeiosVoteCheck:
     * (`getTipSlot`); the onset of a slot by its era history, none past its horizon
     * (`slotToWallclock` of `hardForkSummary`); and the election of a slot by the ledger view it
     * forecasts (`forecastFor` of `ledgerViewForecastAt`). The two reads are asked only of a slot
-    * the check reaches, in its order. `seats` are the seats of an election's committee, in which a
-    * vote's seat is resolved ([[ResolvedSeat.resolve]], `llvCommittee`).
+    * the check reaches, in its order. `seats` are the seats of an election's committee, which
+    * [[ElectionCommittee.forecast]] pairs with its slot for a vote's seat to be resolved in
+    * (`llvCommittee`).
     */
   trait ImmutableTip[G[_], C]:
     def slot: Option[Word64]
@@ -154,14 +176,18 @@ object LeiosVoteCheck:
         if tip.slot.exists(immutable => slot.toBigInt < immutable.toBigInt) then
           refuse[Unit](LeiosNotifyFault.VoteTooLate(rb, slot, age))
         else EitherT.rightT[G, LeiosNotifyFault](())
-      election <- EitherT.liftF[G, LeiosNotifyFault, VoteElection[C]](tip.election(slot))
+      election <- EitherT.liftF[G, LeiosNotifyFault, VoteElection[ElectionCommittee[C]]](
+        ElectionCommittee.forecast(tip, slot)
+      )
       leios <- election match
         case VoteElection.Leios(committee, periods) =>
           EitherT.rightT[G, LeiosNotifyFault]((committee, periods))
         case VoteElection.WithoutLeios =>
-          refuse[(C, LeiosPeriods)](LeiosNotifyFault.VoteWithoutAnnouncement(rb))
+          refuse[(ElectionCommittee[C], LeiosPeriods)](LeiosNotifyFault.VoteWithoutAnnouncement(rb))
         case VoteElection.OutsideHorizon =>
-          refuse[(C, LeiosPeriods)](LeiosNotifyFault.VoteOutsideHorizon(rb, slot))
+          refuse[(ElectionCommittee[C], LeiosPeriods)](
+            LeiosNotifyFault.VoteOutsideHorizon(rb, slot)
+          )
       (committee, periods) = leios
       window = VoteWindow.of(periods, onset)
       _ <-
@@ -171,12 +197,12 @@ object LeiosVoteCheck:
           refuse[Unit](LeiosNotifyFault.VoteTooLate(rb, slot, age))
         else EitherT.rightT[G, LeiosNotifyFault](())
       resolved <- EitherT.fromOption[G](
-        ResolvedSeat.resolve(slot, tip.seats(committee), seat),
+        ResolvedSeat.resolve(committee, seat),
         LeiosNotifyFault.InvalidVote(rb, seat, slot, InvalidVoteReason.SeatNotResolvable)
       )
     yield (
       st.voted(resolved, receiveUntil(window)),
-      AcceptedVote(vote, slot, committee, window)
+      AcceptedVote(vote, slot, committee.committee, window)
     )
 
   /** `at < voteFrom - skew` (`Client/State.hs:610` at ouroboros-consensus ee9649b0). */
