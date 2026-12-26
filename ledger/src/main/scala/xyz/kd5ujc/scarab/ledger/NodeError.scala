@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import cats.data.NonEmptyList
 import cats.syntax.show.*
 import xyz.kd5ujc.scarab.crypto.bls.BlstProblem
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -750,6 +751,11 @@ enum RecordedBuild derives CanEqual:
     case Known(build)  => s"the reference build ${build.describe}"
     case Unknown(name) => s"the reference build '$name', which this build does not know"
 
+/** The ledger snapshot file `where`, and the reference build whose layout it holds, as its header
+  * says.
+  */
+final case class RecordedSnapshot(where: String, build: RecordedBuild) derives CanEqual
+
 enum StorageError extends NodeError:
   /** Reconstruction failed independently of whether the stored bytes are well formed. */
   case Reconstruction[E <: DomainError](what: String, cause: E) extends StorageError
@@ -822,20 +828,15 @@ enum StorageError extends NodeError:
     */
   case UnknownReferenceBuild(what: String, recorded: String, configured: ReferenceBuild)
 
-  /** The database was written under another reference build than the `configured` one: its newest
-    * intact ledger snapshot, the file `where`, holds the layout of `recorded`, which the configured
-    * build's does not read; `older` are the other builds its older intact snapshots hold, which a
-    * start does not restore from. The start is refused before any store is opened
-    * (`ChainStorage.preflight`), and nothing is deleted or replayed: an approved Deviation (#1969),
-    * where the reference deletes a snapshot it cannot decode and replays the chain from genesis
-    * (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`).
+  /** The database holds ledger snapshots written under another reference build than the
+    * `configured` one: each of `found` passes its checksum and holds a layout the configured
+    * build's does not read. The start is refused before any store is opened
+    * (`ChainStorage.preflight`), so no start deletes such a snapshot, and nothing is replayed: an
+    * approved Deviation (#1969), where the reference deletes a snapshot it cannot decode and
+    * replays the chain from genesis (ouroboros-consensus 82ecba32
+    * `Storage/LedgerDB/API.hs:599-646`).
     */
-  case ReferenceBuildChanged(
-      where: String,
-      recorded: RecordedBuild,
-      configured: ReferenceBuild,
-      older: List[RecordedBuild]
-  )
+  case ReferenceBuildChanged(found: NonEmptyList[RecordedSnapshot], configured: ReferenceBuild)
 
   /** A requested block or point is not stored. */
   case Missing(what: String)
@@ -903,15 +904,13 @@ enum StorageError extends NodeError:
       s"$w was recorded under the reference build ${recorded.describe}, which is not the configured ${configured.describe}; no conversion between builds exists"
     case UnknownReferenceBuild(w, recorded, configured) =>
       s"$w was recorded under the reference build '$recorded', which this build does not know; the configured build is ${configured.describe}"
-    case ReferenceBuildChanged(where, recorded, configured, older) =>
-      val keep = recorded match
-        case RecordedBuild.Known(build) => s"start with --reference-build ${build.name}"
-        case RecordedBuild.Unknown(_)   => "start with the Scarab build that wrote it"
-      val beside =
-        if older.isEmpty then ""
-        else
-          s"; its older snapshots, of ${older.map(_.describe).mkString(" and ")}, are not used: a start restores from the newest intact one"
-      s"the database's newest intact ledger snapshot ($where) was written under ${recorded.describe}, and this node is configured for ${configured.describe}$beside; nothing was changed: to keep the database, $keep; to change the build on purpose, sync the chain again under the new one: replay it from the immutable chunks (stop the node, remove <db>/snapshots and <db>/utxo, start it again with the new --reference-build) or sync a new database"
+    case ReferenceBuildChanged(found, configured) =>
+      val listed = found.toList.map(s => s"${s.where} (${s.build.describe})").mkString(", ")
+      val keep = found.toList.map(_.build).distinct match
+        case List(RecordedBuild.Known(build)) => s"start with --reference-build ${build.name}"
+        case List(RecordedBuild.Unknown(_))   => "start with the Scarab build that wrote them"
+        case _                                => "start with the build they were written under"
+      s"the database holds ledger snapshots of another reference build than ${configured.describe}, the one this node is configured for: $listed; nothing was changed, and no start deletes a snapshot of another build: to keep them, $keep; if the database also holds snapshots of another build, or a named file is known to be bad, move the snapshot files not wanted out of <db>/snapshots, with their checkpoints from <db>/utxo/checkpoints, and start again; to change the build on purpose, sync the chain again under the new one: replay it from the immutable chunks (stop the node, remove <db>/snapshots and <db>/utxo, start it again with the new --reference-build) or sync a new database"
     case Missing(w)    => s"missing $w"
     case OutOfOrder(r) => s"out of order: $r"
     case NetworkMismatch(f, e) =>

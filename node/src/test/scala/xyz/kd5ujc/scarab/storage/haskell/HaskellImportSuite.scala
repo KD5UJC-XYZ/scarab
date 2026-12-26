@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash, EbPoint}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.NodeSetup
-import xyz.kd5ujc.scarab.ledger.{FormatVersion, RecordedBuild, StorageError}
+import xyz.kd5ujc.scarab.ledger.{FormatVersion, RecordedBuild, RecordedSnapshot, StorageError}
 import xyz.kd5ujc.scarab.storage.{
   FileImmutableStore,
   FileLedgerSnapshots,
@@ -723,10 +723,13 @@ class HaskellImportSuite extends FailsOnUncaught:
             Left(
               HaskellImportError.Target(
                 StorageError.ReferenceBuildChanged(
-                  (fsPath(db) / "snapshots" / file).toString,
-                  RecordedBuild.Known(ReferenceBuild.Leios),
-                  ReferenceBuild.Release11_1,
-                  Nil
+                  cats.data.NonEmptyList.one(
+                    RecordedSnapshot(
+                      (fsPath(db) / "snapshots" / file).toString,
+                      RecordedBuild.Known(ReferenceBuild.Leios)
+                    )
+                  ),
+                  ReferenceBuild.Release11_1
                 )
               )
             )
