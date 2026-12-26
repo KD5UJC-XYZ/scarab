@@ -574,34 +574,14 @@ class DijkstraForgeSuite extends munit.FunSuite:
     )
   }
 
-  /** `[body, witnesses, auxiliary data]`, the mempool form, of block 64,853's first transaction,
-    * its outputs one that holds `held` assets of one policy.
-    */
-  private def holding(held: Int): Bytes =
-    def decoded(raw: Bytes): Node = Cbor.decode(raw).fold(e => fail(e.toString), identity)
-    val quantities = hex((0 until held).map(i => f"42$i%04x01").mkString)
-    val output = hex("82581d61" + "11" * 28 + "821a004c4b40a1581c" + "22" * 28) ++
-      hex(f"b9$held%04x") ++ quantities
-    decoded(DijkstraTx.forBlockInclusion(recordedTxs.head)).value match
-      case Value.Arr(Vector(body, rest*)) =>
-        val fields = body.value match
-          case Value.Map(kvs) if kvs.size < 24 =>
-            kvs.map { (k, v) =>
-              val value = if k.value == Value.UInt(1) then hex("81") ++ output else v.original
-              k.original ++ value
-            }
-          case other => fail(s"not a short map: $other")
-        val head = hex(f"${0xa0 + fields.size}%02x")
-        (fields ++ rest.take(2).map(_.original)).foldLeft(hex("83") ++ head)(_ ++ _)
-      case other => fail(s"not a transaction: $other")
-
   test("the forger reads its block back as its own build does: an output past the compact bound") {
-    // 44 * 1489 + 28 > 65535: 12.0 lifts the bound from version 12 (`Mary/Value.hs:397-409`,
-    // cardano-ledger 48bf9494), the Leios build keeps it
     val node12 = ReferenceBuild.Release12_0
     val tx =
-      DijkstraRead.submitted(holding(1489), node12).fold(e => fail(e.toString), identity).tx
-    val block = forge(BlockBuilder.Assembly.dijkstra(Vector(tx), None), node12).raw
+      DijkstraRead
+        .submitted(OversizedOutput.submitted(1489), node12)
+        .fold(e => fail(e.toString), identity)
+        .tx
+    val block = forge(OversizedOutput.body, node12).raw
     def back(b: ReferenceBuild) = Forger.readBack(block, geometry.byron.epochSlots, b)
     back(node12) match
       case Right(d: Block.Dijkstra) =>
