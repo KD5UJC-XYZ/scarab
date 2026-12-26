@@ -12,6 +12,9 @@
   validation took too long with the ledger's `MempoolFailure`.
 - Under the `12.0` build `GetPoolDistr2` and `GetStakeDistribution2` report the epoch a voting key was registered in,
   and `GetLeiosCommittee` the pool of each seat, as cardano-node 12.0.0 does.
+- Under the `12.0` build `DebugChainDepState` (`cardano-cli query protocol-state`) is written without a version,
+  `DebugLedgerConfig` gives Dijkstra's era parameters the Peras round length (90 slots), and Dijkstra's pool
+  parameters are answered in the build's own layout, as cardano-node 12.0.0 does.
 - Under the `12.0` build `--config` reads the cardano-config envelope in format 5, as cardano-node 12.0.0 reads it:
   the Dijkstra genesis is required, and `PreparedForging` and the Leios announcement age limits are taken from it.
   `--network` reads each network's published configuration for cardano-node 12.0.0, now built in with its Dijkstra
