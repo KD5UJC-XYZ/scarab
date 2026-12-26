@@ -7,6 +7,7 @@ Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -132,6 +133,14 @@ class RegistrationTest(unittest.TestCase):
                      "--cold-verification-key-file /work/env/pools-keys/pool2/cold.vkey",
                      "--vrf-verification-key-file /work/env/pools-keys/pool2/vrf.vkey"):
             self.assertIn(part, command)
+
+    def test_an_undelegated_pool_has_every_key_its_registration_names(self):
+        made = lt.undelegated_pool_keys_command(6)
+        named = set(re.findall(r"/pools-keys/pool6/\S+", lt.registration_certificate_command(6, 0, 0)
+                               + " " + lt.registration_tx_command(6, "aa#0", "addr")))
+        self.assertEqual(len(named), 6)
+        for file in named:
+            self.assertIn(file, made)
 
     def test_the_transaction_is_witnessed_by_every_cold_and_reward_key(self):
         command = lt.registration_tx_command(3, "aa#0", "addr")

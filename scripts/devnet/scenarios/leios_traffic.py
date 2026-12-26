@@ -234,6 +234,17 @@ def bls_keygen_command(pool):
     return f"{CLI} node key-gen-BLS --verification-key-file {p}/bls.vkey --signing-key-file {p}/bls.skey"
 
 
+def undelegated_pool_keys_command(pool):
+    """The cold, VRF, reward and BLS keys of pool `pool`, one the genesis does not hold and nobody delegates to, under
+    the names the genesis pools' have."""
+    p = f"{ENV}/pools-keys/pool{pool}"
+    return (f"mkdir -p {p} && {CLI} node key-gen --cold-verification-key-file {p}/cold.vkey "
+            f"--cold-signing-key-file {p}/cold.skey --operational-certificate-issue-counter-file {p}/opcert.counter && "
+            f"{CLI} node key-gen-VRF --verification-key-file {p}/vrf.vkey --signing-key-file {p}/vrf.skey && "
+            f"{CLI} stake-address key-gen --verification-key-file {p}/staking-reward.vkey "
+            f"--signing-key-file {p}/staking-reward.skey && {bls_keygen_command(pool)}")
+
+
 def registration_certificate_command(pool, cost, margin):
     """The Dijkstra re-registration of genesis pool `pool` with its own cold, VRF and reward keys, the protocol's
     minimum cost and margin, and the proof of possession the CLI derives from its BLS signing key."""
@@ -1002,13 +1013,17 @@ def _drive(args, root, started):
     log({"dijkstra": entered})
     pparams = _json(args.name, f"{CLI} query protocol-parameters {net}")
     capacity = rb_capacity(pparams)
-    for n in range(1, args.pools + 1):
+    # the pools whose BLS keys are registered: the genesis pools and, with --undelegated-pool, one more
+    registered = args.pools + (1 if getattr(args, "undelegated_pool", False) else 0)
+    if registered > args.pools:
+        in_ref(args.name, undelegated_pool_keys_command(registered))
+    for n in range(1, registered + 1):
         in_ref(args.name, registration_certificate_command(n, pparams["minPoolCost"], spec["minPoolMargin"]))
     address = in_ref(args.name, f"{CLI} address build --payment-verification-key-file "
                                 f"{ENV}/utxo-keys/utxo1/utxo.vkey --testnet-magic {MAGIC}").stdout.strip()
     utxo = _json(args.name, f"{CLI} query utxo --address {address} {net} --output-json")
     txin = max(utxo, key=lambda i: utxo[i]["value"]["lovelace"])
-    r = in_ref(args.name, registration_tx_command(args.pools, txin, address), check=False, timeout=120)
+    r = in_ref(args.name, registration_tx_command(registered, txin, address), check=False, timeout=120)
     if r.returncode != 0:
         raise SystemExit(f"the BLS registrations were refused: {(r.stderr or r.stdout).strip()[:800]}")
     register_txid = r.stdout.strip().splitlines()[-1]
