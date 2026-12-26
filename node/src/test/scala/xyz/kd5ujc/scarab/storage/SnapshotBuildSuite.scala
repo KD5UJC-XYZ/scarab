@@ -7,8 +7,9 @@ import cats.mtl.{Ask, Handle, Raise}
 import cats.syntax.all.*
 import fs2.io.file.Path
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files as JFiles, Path as JPath}
+import java.nio.file.{Files as JFiles, LinkOption, Path as JPath}
 import munit.CatsEffectSuite
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
@@ -617,6 +618,43 @@ class SnapshotBuildSuite extends CatsEffectSuite:
         assertEquals(half, Right(()))
         assert(!cleaned.contains(s"snapshots/$temporary"), cleaned.keySet.toString)
     }
+  }
+
+  /** A start under the database's own build after `make` put an entry that is no regular file at a
+    * temporary snapshot's name: not refused, not blocked, and the entry cleaned up as before.
+    */
+  private def notJudged(make: JPath => IO[Unit]) =
+    tempDir
+      .use { dir =>
+        val entry = (dir / "snapshots" / s"$newer.tmp").toNioPath
+        for
+          _ <- seed(dir, underBuild(ReferenceBuild.Release11_1))
+          _ <- make(entry)
+          checked <- preflight(dir, ReferenceBuild.Release11_1)
+          (result, _) <- open(dir, ReferenceBuild.Release11_1)
+          left <- IO.blocking(JFiles.exists(entry, LinkOption.NOFOLLOW_LINKS))
+        yield
+          assertEquals(checked.void, Right(()))
+          assertEquals(result, Right(()))
+          assert(!left, s"$entry is still there")
+      }
+      .timeout(20.seconds)
+
+  test("a dangling link at a temporary snapshot's name is not opened: the start goes on") {
+    notJudged(entry =>
+      IO.blocking(JFiles.createSymbolicLink(entry, entry.resolveSibling("absent"))).void
+    )
+  }
+
+  test("a directory at a temporary snapshot's name is not opened: the start goes on") {
+    notJudged(entry => IO.blocking(JFiles.createDirectory(entry)).void)
+  }
+
+  test("a FIFO at a temporary snapshot's name is not opened, so the start does not block") {
+    notJudged(entry =>
+      IO.blocking(new ProcessBuilder("mkfifo", entry.toString).start().waitFor())
+        .flatMap(code => IO(assume(code == 0, s"mkfifo exited with $code")))
+    )
   }
 
   /** `follow` on the database in `dir`, through the node's own entry point, with `flags` added: its
