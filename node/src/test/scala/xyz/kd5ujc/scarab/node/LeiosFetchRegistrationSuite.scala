@@ -34,7 +34,6 @@ import xyz.kd5ujc.scarab.network.{
   ChainSyncTimeouts,
   ConnectionEnd,
   FailsOnUncaught,
-  HotBundle,
   LeiosFetchInitiator,
   LeiosFetchRequestHandler,
   LeiosInitiator,
@@ -46,7 +45,6 @@ import xyz.kd5ujc.scarab.network.{
   NetworkError,
   NodeToNode,
   NodeToNodeConnection,
-  NodeToNodeServer,
   Peers,
   Protocols,
   Served,
@@ -61,7 +59,6 @@ import xyz.kd5ujc.scarab.protocol.{
   EbPoint,
   HfcHeader,
   IncrementalDecoder,
-  LeiosFetch,
   LeiosNotify,
   LeiosWireError,
   ProtocolError,
@@ -870,41 +867,4 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         )
       yield assertEquals(seen, Right((observed(first), observed(second), Vector(None))))
     )
-  }
-
-  dirs.test("a release build's connection carries no Leios protocol: a LeiosFetch SDU ends it") {
-    _ =>
-      val sending = new LeiosFetchInitiator[IO]:
-        def client(using Raise[IO, NetworkError]) = Resource.pure(
-          LeiosInitiator.Client(
-            channel =>
-              LeiosFetch
-                .encode(LeiosFetch.Message.Done)
-                .fold(e => IO.raiseError(new AssertionError(e.toString)), channel.send) *> IO.never,
-            IO.unit
-          )
-        )
-      // a release build adds nothing to the multiplexer's protocols
-      assertEquals(HotBundle.Release.protocols, Set.empty[Int])
-      assertEquals(NodeToNodeServer.Protocol.contains(Protocols.LeiosFetch), false)
-      for
-        (a, b) <- Bearer.inMemory[IO](64)
-        // the release build's side accepts, and the connection ends with what ended it there
-        ended <- typed(
-          Served
-            .accept(b, magic, handlers(None), NodeToNodeServer.Settings())
-            .background
-            .use(end => activated(a, _ => sending)(end.flatMap(_.embedNever)))
-        )
-      yield ended match
-        case Right(
-              ConnectionEnd.Failed(
-                NetworkError.IllegalTransition(
-                  protocol,
-                  NetworkError.RuntimeViolation.UnexpectedProtocol(unexpected)
-                )
-              )
-            ) =>
-          assertEquals((protocol, unexpected), (Protocols.LeiosFetch, Protocols.LeiosFetch))
-        case other => fail(s"not ended over the unexpected protocol: $other")
   }

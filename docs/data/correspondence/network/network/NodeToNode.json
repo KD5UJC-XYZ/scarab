@@ -72,6 +72,12 @@
   },
   {
    "definitions": [
+    "val network.WarmConnection#leios"
+   ],
+   "reason": "the Leios mini-protocols of the version a connection agreed on (HotBundle.leiosAt), kept with it for its hot activations"
+  },
+  {
+   "definitions": [
     "class network.StopLatch",
     "def network.StopLatch#fire",
     "def network.StopLatch#register",
