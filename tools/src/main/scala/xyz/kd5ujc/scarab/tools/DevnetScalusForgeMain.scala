@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.tools
 
 import cats.effect.{ExitCode, IO, IOApp}
 import xyz.kd5ujc.scarab.ledger.ConfigError
-import xyz.kd5ujc.scarab.node.{Main, NodeSetup}
+import xyz.kd5ujc.scarab.node.{Main, NodeSetup, StartFloor}
 import xyz.kd5ujc.scarab.plutus.PlutusVm
 
 /** Devnet-only test entry point for exercising `--plutus-vm scalus` block forging in
@@ -52,7 +52,11 @@ object DevnetScalusForgeMain extends IOApp:
           Left(Refusal.OfficialNetworkUnsupported)
         else Right(())
 
+  // the node's start first, before the arguments' genesis is read ([[StartFloor]], #1970)
   def run(args: List[String]): IO[ExitCode] =
+    StartFloor.read(IO.realTimeInstant).flatMap(admitted(args, _))
+
+  private def admitted(args: List[String], startedAt: StartFloor): IO[ExitCode] =
     admit(args) match
       case Left(Refusal.NotScalusForging) =>
         IO.consoleForIO
@@ -85,5 +89,5 @@ object DevnetScalusForgeMain extends IOApp:
               )
               .as(ExitCode(2))
           case Right(()) =>
-            Main.runWith(args, Main.ForgingVmPolicy.DevnetTestOnly)
+            Main.runWith(args, Main.ForgingVmPolicy.DevnetTestOnly, startedAt)
         }

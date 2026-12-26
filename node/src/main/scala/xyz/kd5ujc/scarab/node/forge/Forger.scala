@@ -308,7 +308,7 @@ trait ForgeEvents[F[_]]:
   * @param now
   *   `now` for tests; the real clock by default.
   * @param started
-  *   The node's start, read once as the node begins, before its storage: the forger signs no block
+  *   The node's start, read once by its entry point before anything else: the forger signs no block
   *   for a slot that had begun by then ([[Signable]], an approved Deviation, #1970).
   * @param unknownSlotBackoff
   *   How long the clock waits before it asks again while the current slot is unknown.
