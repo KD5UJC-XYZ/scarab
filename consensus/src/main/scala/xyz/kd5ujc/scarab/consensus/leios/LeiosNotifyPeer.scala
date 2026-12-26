@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{
   OfferedPart
 }
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.bls.SeatId
+import xyz.kd5ujc.scarab.crypto.bls.{Committee, SeatId}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -35,9 +35,24 @@ enum AnnouncementVerdict[+V]:
   /** `VerdictProcess`. */
   case Process(validated: V)
 
+/** A vote's seat that its election's committee holds, with that election's slot. Only
+  * [[ResolvedSeat.resolve]] makes one, so the record of a peer's votes, which takes nothing else
+  * ([[LeiosNotifyPeerState.voted]]), holds for each election only seats of its committee, at most
+  * as many as it has, whatever the order of the checks before it (`lnpsVotes`, ouroboros-consensus
+  * ee9649b0 `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:133-137`).
+  */
+final case class ResolvedSeat private (slot: Word64, seat: SeatId)
+
+object ResolvedSeat:
+  /** `resolveLeiosSeat` (`Client/State.hs:614-615` at ouroboros-consensus ee9649b0): `seat` in the
+    * election of `slot`, where that election's committee `committee` has it.
+    */
+  def resolve(slot: Word64, committee: Committee, seat: SeatId): Option[ResolvedSeat] =
+    committee.seat(seat).as(ResolvedSeat(slot, seat))
+
 /** The seats a peer sent votes of in one slot (`LeiosSeatSet`, ouroboros-consensus ee9649b0
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:158-199`): a bit for each index up
-  * to the highest, so the seats of a whole committee take a bit each.
+  * to the highest, so the seats of a whole committee take a bit each. Only a resolved seat goes in.
   */
 opaque type LeiosSeatSet = BitSet
 
@@ -46,7 +61,7 @@ object LeiosSeatSet:
 
   extension (seats: LeiosSeatSet)
     def has(seat: SeatId): Boolean = seats.contains(seat.index)
-    def including(seat: SeatId): LeiosSeatSet = seats + seat.index
+    def including(seat: ResolvedSeat): LeiosSeatSet = seats + seat.seat.index
     def count: Int = seats.size
 
 /** The votes received from one peer for one slot (`LeiosNotifySlotVotes`, ouroboros-consensus
@@ -137,12 +152,12 @@ final case class LeiosNotifyPeerState(
     */
   def votedIn(slot: Word64, seat: SeatId): Boolean = votes.get(slot).exists(_.seats.has(seat))
 
-  /** This peer's vote of seat `seat` in election slot `slot` recorded, another being taken until
+  /** This peer's vote of `seat` recorded in its election slot, another being taken until
     * `receiveUntilPicos` (ouroboros-consensus ee9649b0 `Client/State.hs:616-623`).
     */
-  def voted(slot: Word64, seat: SeatId, receiveUntilPicos: BigInt): LeiosNotifyPeerState =
-    val seats = votes.get(slot).fold(LeiosSeatSet.empty)(_.seats)
-    copy(votes = votes.updated(slot, LeiosSlotVotes(receiveUntilPicos, seats.including(seat))))
+  def voted(seat: ResolvedSeat, receiveUntilPicos: BigInt): LeiosNotifyPeerState =
+    val seats = votes.get(seat.slot).fold(LeiosSeatSet.empty)(_.seats)
+    copy(votes = votes.updated(seat.slot, LeiosSlotVotes(receiveUntilPicos, seats.including(seat))))
 
   /** Whether this peer announced the point's EB in its election slot (ouroboros-consensus d6856cd1,
     * LeiosNotify client `State.announcedIt`).

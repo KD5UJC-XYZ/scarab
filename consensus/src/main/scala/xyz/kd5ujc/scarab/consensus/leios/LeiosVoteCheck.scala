@@ -5,7 +5,7 @@ import cats.Monad
 import cats.data.EitherT
 import cats.syntax.all.*
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.bls.{SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{Committee, Vote}
 import xyz.kd5ujc.scarab.ledger.{InvalidVoteReason, LeiosNotifyFault}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -79,14 +79,14 @@ object LeiosVoteCheck:
     * (`getTipSlot`); the onset of a slot by its era history, none past its horizon
     * (`slotToWallclock` of `hardForkSummary`); and the election of a slot by the ledger view it
     * forecasts (`forecastFor` of `ledgerViewForecastAt`). The two reads are asked only of a slot
-    * the check reaches, in its order. `seated` is whether a committee has a seat
-    * (`resolveLeiosSeat`).
+    * the check reaches, in its order. `seats` are the seats of an election's committee, in which a
+    * vote's seat is resolved ([[ResolvedSeat.resolve]], `llvCommittee`).
     */
   trait ImmutableTip[G[_], C]:
     def slot: Option[Word64]
     def onset(slot: Word64): G[Option[BigInt]]
     def election(slot: Word64): G[VoteElection[C]]
-    def seated(committee: C, seat: SeatId): Boolean
+    def seats(committee: C): Committee
 
   /** The votes of one message checked in order, each against the peer's state as the votes before
     * it left it, at `nowPicos`, when the message was received, with the clock's `skew`, but never
@@ -124,8 +124,9 @@ object LeiosVoteCheck:
     * slot not behind the immutable tip, which cannot forecast behind itself, else `TooLate`; the
     * election forecast, else `OutsideHorizon`, and with Leios, else `WithoutAnnouncement`; not
     * before the window opened by more than the skew, else `TooEarly`; not after its deadline by
-    * more than [[VoteLateGrace]], else `TooLate`; its seat one of the committee, else
-    * `InvalidVote`. Each comparison is strict, as there.
+    * more than [[VoteLateGrace]], else `TooLate`; its seat resolved in the committee, the only seat
+    * the peer's record takes ([[ResolvedSeat]]), else `InvalidVote`. Each comparison is strict, as
+    * there.
     */
   private def checkOne[G[_]: Monad, C](
       tip: ImmutableTip[G, C],
@@ -169,14 +170,12 @@ object LeiosVoteCheck:
         else if tooLate(window, nowPicos) then
           refuse[Unit](LeiosNotifyFault.VoteTooLate(rb, slot, age))
         else EitherT.rightT[G, LeiosNotifyFault](())
-      _ <-
-        if tip.seated(committee, seat) then EitherT.rightT[G, LeiosNotifyFault](())
-        else
-          refuse[Unit](
-            LeiosNotifyFault.InvalidVote(rb, seat, slot, InvalidVoteReason.SeatNotResolvable)
-          )
+      resolved <- EitherT.fromOption[G](
+        ResolvedSeat.resolve(slot, tip.seats(committee), seat),
+        LeiosNotifyFault.InvalidVote(rb, seat, slot, InvalidVoteReason.SeatNotResolvable)
+      )
     yield (
-      st.voted(slot, seat, receiveUntil(window)),
+      st.voted(resolved, receiveUntil(window)),
       AcceptedVote(vote, slot, committee, window)
     )
 

@@ -90,10 +90,10 @@
     }
    ]
   },
-  "def consensus.leios.LeiosVoteCheck.ImmutableTip#seated": {
+  "def consensus.leios.LeiosVoteCheck.ImmutableTip#seats": {
    "class": "Mirror",
-   "digest": "0f558d667db3a090",
-   "note": "Whether the committee has the seat.",
+   "digest": "48e646cbcaaa3c66",
+   "note": "The seats of the election's committee, in which a vote's seat is resolved.",
    "structure": "same",
    "upstream": [
     {
@@ -104,7 +104,7 @@
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "resolveLeiosSeat"
+     "symbol": "llvCommittee"
     }
    ]
   },

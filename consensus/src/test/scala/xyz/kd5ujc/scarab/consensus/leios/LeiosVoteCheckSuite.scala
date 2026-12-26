@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.consensus.leios
 import cats.data.Writer
 import java.time.Instant
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.ledger.{InvalidVoteReason, LeiosNotifyFault}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -62,12 +62,19 @@ class LeiosVoteCheckSuite extends munit.FunSuite:
       def onset(at: Word64) =
         Writer(Vector(Read.Onset(at)), Option.when(at.toBigInt <= horizon.toBigInt)(onsetOf(at)))
       def election(at: Word64) = Writer(Vector(Read.Election(at)), elect(at))
-      // the committee is its number of seats
-      def seated(committee: Int, seat: SeatId) = seat.index < committee
+      def seats(committee: Int) = keyless(committee)
+
+  /** A committee of `n` seats, here named by its size: the check reads only which seats it has. */
+  private def keyless(n: Int): Committee =
+    right(Committee.honoured(Vector.fill(n)(Seat(Weight.zero, None))))
 
   private lazy val keys = Vector.tabulate(3)(i => key(700 + i))
   private def seat(i: Int): SeatId = right(SeatId.fromInt(i))
   private def vote(i: Int, rb: RbHash): Vote = right(Vote.sign(keys(i)._1, seat(i), rb))
+
+  /** Seat `i` resolved in the election of `slot`, whose committee has seven seats. */
+  private def resolved(slot: Word64, i: Int): ResolvedSeat =
+    ResolvedSeat.resolve(slot, keyless(7), seat(i)).getOrElse(fail(s"seat $i is not one of seven"))
 
   private val announced = rbHash(41)
   private val other = rbHash(42)
@@ -322,8 +329,8 @@ class LeiosVoteCheckSuite extends munit.FunSuite:
   test("each slot's votes are forgotten at that slot's own deadline, whatever the slots' order") {
     val (sooner, later) = (BigInt(10), BigInt(20))
     val st = LeiosNotifyPeerState.empty
-      .voted(w64(1), seat(0), later)
-      .voted(w64(2), seat(0), sooner)
+      .voted(resolved(w64(1), 0), later)
+      .voted(resolved(w64(2), 0), sooner)
       .prunedVotes(sooner + 1)
     assertEquals(st.votes.keySet, Set(w64(1)))
   }
