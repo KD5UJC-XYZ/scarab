@@ -1,0 +1,32 @@
+Split ML-DSA-44 verification for Plutus V3 (registration plus spend), quantum-dingo prototype of 2026-12-25. Derived
+from improve.blue (github.com/Ryun1/improve.blue, commit 04340edc0ddbc052a72b2e71e4f81b03e0a544b9, 2026-12-22),
+challenge plutus-ml-dsa-44. Apache License 2.0: LICENSE here is the repository's. Upstream NOTICE: "improve.blue /
+Copyright 2026 the improve.blue contributors / Licensed under the Apache License, Version 2.0." Submissions to the
+challenge are contributed under Apache-2.0 (its RULES.md).
+
+This is a prototype, not audited. The challenge says of its example wrapper, whose message this vault keeps: it is not
+an audited contract or a recommended design. Do not deploy it. The same holds for everything here.
+
+Borrowed unchanged:
+- record/colll78-v8-20261218.verifier.flat.hex: the challenge's record verifier, colll78-v8-20261218 (PR #175, by
+  colll78, building on maxalexweber1-try15-20261215): the challenge's baseline/ with
+  submissions/colll78-v8-20261218.patch applied. 11,015 B flat; sha256 of the file (hex digits, no newline)
+  486802f069b4997fb59f54a355c519c37b44ca5fa61808d3559cec0b0a638322.
+- record/wrapper.uplc: the challenge's example vault, judge/wrapper/wrapper.uplc, for reference. The vault here keeps
+  its message, blake2b_256(serialiseData([ownRef, outputs])).
+- tools/try15/unflat.py, reflat.py, show.py, tk.py: maxalexweber1-try15-20261215's src/ (the challenge's
+  submissions/maxalexweber1-try15-20261215.patch).
+
+CHANGED (our changes, 2026-12-24 and 2026-12-25):
+- src/cut_tr.py: the 2026-12-24 report's A1 change (tr read from the datum instead of computed), with its main body
+  moved into a function. It still rebuilds that report's verifier byte for byte.
+- src/split.py (new) cuts two programs out of the record verifier, through A1: the registration core reg-core
+  (pk -> D = tr ++ pk ++ K) and the spend core (D, msg, sig -> bool). Its changes to the record's code are the inverse
+  of the record's state conversion, one scalar SHAKE256 block for SampleInBall in place of its lane of the 16-stream
+  Keccak, and new entry points. The record's unused bindings are dropped (src/v8lib.py drop_unused2).
+- scripts/policy.* and scripts/vault.*: the registration policy and the vault, made by build.sh from those cores and
+  the validators of src/wrappers.py (new). Script hashes d56f83d1179902882d2fc80352a34ac183d8ac55dc04308d5eaf77b3
+  (policy) and 1fa7b62f95c440cbe967ac51b237cd7886e2af41b0a055dca1eb00f6 (vault).
+
+New here: src/split.py, src/v8lib.py, src/phases.py, src/wrappers.py, build.sh. ../harness is this project's
+evaluation harness (Go, over plutigo and gouroboros); it is not derived from improve.blue.
