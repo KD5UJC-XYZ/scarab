@@ -35,9 +35,26 @@ enum AnnouncementVerdict[+V]:
   /** `VerdictProcess`. */
   case Process(validated: V)
 
+/** A vote's seat that its election's committee holds, with that election's slot, as
+  * [[ElectionCommittee]] pairs them. Only [[ResolvedSeat.resolve]] makes one, so the record of a
+  * peer's votes, which takes nothing else ([[LeiosPeerVotes#voted]]), holds for each election only
+  * seats of its committee, at most as many as it has, whatever the order of the checks before it
+  * (`lnpsVotes`, ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:133-137`). Not a case class, whose
+  * product mirror would make one with no committee.
+  */
+final class ResolvedSeat private (val slot: Word64, val seat: SeatId)
+
+object ResolvedSeat:
+  /** `resolveLeiosSeat` (`Client/State.hs:614-615` at ouroboros-consensus ee9649b0): `seat` in
+    * `election`, where its committee has it.
+    */
+  def resolve(election: ElectionCommittee[?], seat: SeatId): Option[ResolvedSeat] =
+    election.seats.seat(seat).as(new ResolvedSeat(election.slot, seat))
+
 /** The seats a peer sent votes of in one slot (`LeiosSeatSet`, ouroboros-consensus ee9649b0
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:158-199`): a bit for each index up
-  * to the highest, so the seats of a whole committee take a bit each.
+  * to the highest, so the seats of a whole committee take a bit each. Only a resolved seat goes in.
   */
 opaque type LeiosSeatSet = BitSet
 
@@ -46,7 +63,7 @@ object LeiosSeatSet:
 
   extension (seats: LeiosSeatSet)
     def has(seat: SeatId): Boolean = seats.contains(seat.index)
-    def including(seat: SeatId): LeiosSeatSet = seats + seat.index
+    def including(seat: ResolvedSeat): LeiosSeatSet = seats + seat.seat.index
     def count: Int = seats.size
 
 /** The votes received from one peer for one slot (`LeiosNotifySlotVotes`, ouroboros-consensus
@@ -55,6 +72,51 @@ object LeiosSeatSet:
   * Unix epoch.
   */
 final case class LeiosSlotVotes(receiveUntilPicos: BigInt, seats: LeiosSeatSet)
+
+/** The votes received from one peer, by election slot (`lnpsVotes`, ouroboros-consensus ee9649b0
+  * `Client/State.hs:133-137`). A seat goes in only resolved in its election ([[voted]]) and a slot
+  * goes out only by the two prunings, so no slot's votes are filed under another; callers read them
+  * by slot or whole. A class of its own, not an opaque map, which erases to a map that the peer
+  * state's product mirror would take as one.
+  */
+final class LeiosPeerVotes private (private val bySlot: Map[Word64, LeiosSlotVotes]):
+  /** The votes of election slot `slot`, if they are remembered. */
+  def get(slot: Word64): Option[LeiosSlotVotes] = bySlot.get(slot)
+
+  /** The votes of every slot remembered, to read. */
+  def toMap: Map[Word64, LeiosSlotVotes] = bySlot
+
+  /** `seat` recorded in its election slot, another vote for which is taken until
+    * `receiveUntilPicos` (`Client/State.hs:616-623` at ouroboros-consensus ee9649b0).
+    */
+  def voted(seat: ResolvedSeat, receiveUntilPicos: BigInt): LeiosPeerVotes =
+    val seats = bySlot.get(seat.slot).fold(LeiosSeatSet.empty)(_.seats)
+    new LeiosPeerVotes(
+      bySlot.updated(seat.slot, LeiosSlotVotes(receiveUntilPicos, seats.including(seat)))
+    )
+
+  /** The votes of the slots from `tip` on (`pruneLeiosNotifyPeerState`'s `lnpsVotes`,
+    * `Client/State.hs:237` at ouroboros-consensus ee9649b0).
+    */
+  def prunedTo(tip: Word64): LeiosPeerVotes =
+    new LeiosPeerVotes(bySlot.filter((slot, _) => slot.toBigInt >= tip.toBigInt))
+
+  /** The votes of the slots another vote for which is still taken at `now`
+    * (`pruneLeiosNotifyPeerVotes`, `Client/State.hs:244-268` at ouroboros-consensus ee9649b0).
+    */
+  def prunedAt(now: BigInt): LeiosPeerVotes =
+    new LeiosPeerVotes(bySlot.filter((_, v) => now <= v.receiveUntilPicos))
+
+  override def equals(other: Any): Boolean = other match
+    case that: LeiosPeerVotes => (this eq that) || bySlot == that.bySlot
+    case _                    => false
+
+  override def hashCode: Int = bySlot.##
+
+  override def toString: String = s"LeiosPeerVotes($bySlot)"
+
+object LeiosPeerVotes:
+  val empty: LeiosPeerVotes = new LeiosPeerVotes(Map.empty)
 
 /** What one LeiosNotify client remembers of its upstream peer (`LeiosNotifyPeerState`,
   * `LeiosDemoLogic.hs` 2140-2164 at ouroboros-consensus 2416493b): the slot its announcements and
@@ -73,7 +135,7 @@ final case class LeiosNotifyPeerState(
     announcements: LeiosAnnouncements[AnnouncingHeader],
     offers: SortedMap[EbPoint, PeerOffer],
     announcedRbHashes: Map[Bytes, Word64],
-    votes: Map[Word64, LeiosSlotVotes],
+    votes: LeiosPeerVotes,
     votesPrunedAt: BigInt
 ):
   /** `pruneLeiosNotifyPeerStateToImmTip` (`LeiosDemoLogic.hs` 2166-2187): to the immutable tip's
@@ -90,7 +152,7 @@ final case class LeiosNotifyPeerState(
           announcements.prunedToImmTip(tip),
           offers.dropWhile((point, _) => point.slot.toBigInt < tip.toBigInt),
           announcedRbHashes.filter((_, slot) => slot.toBigInt >= tip.toBigInt),
-          votes.filter((slot, _) => slot.toBigInt >= tip.toBigInt),
+          votes.prunedTo(tip),
           votesPrunedAt
         )
       case Some(_) | None => this
@@ -102,7 +164,7 @@ final case class LeiosNotifyPeerState(
     */
   def prunedVotes(now: BigInt): LeiosNotifyPeerState =
     if now <= votesPrunedAt then this
-    else copy(votes = votes.filter((_, v) => now <= v.receiveUntilPicos), votesPrunedAt = now)
+    else copy(votes = votes.prunedAt(now), votesPrunedAt = now)
 
   /** This state, reached from an earlier one, with what was pruned of the peer's state meanwhile
     * pruned of it too, `latest` being that state now: the client handles one reply at a time, so
@@ -137,12 +199,11 @@ final case class LeiosNotifyPeerState(
     */
   def votedIn(slot: Word64, seat: SeatId): Boolean = votes.get(slot).exists(_.seats.has(seat))
 
-  /** This peer's vote of seat `seat` in election slot `slot` recorded, another being taken until
+  /** This peer's vote of `seat` recorded in its election slot, another being taken until
     * `receiveUntilPicos` (ouroboros-consensus ee9649b0 `Client/State.hs:616-623`).
     */
-  def voted(slot: Word64, seat: SeatId, receiveUntilPicos: BigInt): LeiosNotifyPeerState =
-    val seats = votes.get(slot).fold(LeiosSeatSet.empty)(_.seats)
-    copy(votes = votes.updated(slot, LeiosSlotVotes(receiveUntilPicos, seats.including(seat))))
+  def voted(seat: ResolvedSeat, receiveUntilPicos: BigInt): LeiosNotifyPeerState =
+    copy(votes = votes.voted(seat, receiveUntilPicos))
 
   /** Whether this peer announced the point's EB in its election slot (ouroboros-consensus d6856cd1,
     * LeiosNotify client `State.announcedIt`).
@@ -196,7 +257,7 @@ object LeiosNotifyPeerState:
       LeiosAnnouncements.empty,
       SortedMap.empty,
       Map.empty,
-      Map.empty,
+      LeiosPeerVotes.empty,
       BigInt(0)
     )
 

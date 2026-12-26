@@ -221,6 +221,7 @@
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
    "role": "Leios testnet reference: the consensus of rc-2026w51 (cardano-node 644be620, #1865), the reference build `leios-rc-2026w51`'s consensus pin.",
    "dependents": [
+    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteCheck.scala",
     "network/src/main/scala/xyz/kd5ujc/scarab/network/IngressLimits.scala",
     "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
    ]
@@ -536,7 +537,6 @@
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
    "role": "Leios testnet reference: the consensus (branch leios-main) of the first image of release rc-2026w49 (cardano-node 2570ee81), whose sources the re-cut build's 34a515b8 keeps: the consensus Scarab mirrors for the build `leios-rc-2026w49` (#1573).",
    "dependents": [
-    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteCheck.scala",
     "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoting.scala",
     "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteRounds.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala"
@@ -702,7 +702,6 @@
    "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
    "role": "Leios testnet reference: the consensus (branch leios-main) of the first image of release rc-2026w49 (cardano-node 2570ee81), whose sources the re-cut build's 34a515b8 keeps: the consensus Scarab mirrors for the build `leios-rc-2026w49` (#1573).",
    "dependents": [
-    "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteCheck.scala",
     "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoting.scala",
     "docs/leios.md"
    ]

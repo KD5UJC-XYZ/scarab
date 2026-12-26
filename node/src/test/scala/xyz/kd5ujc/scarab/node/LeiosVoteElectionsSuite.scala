@@ -21,7 +21,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VoteWindow
 }
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote, Weight}
+import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, right}
 import xyz.kd5ujc.scarab.ledger.{Block, LeiosHeader, LeiosNotifyFault}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
@@ -113,8 +113,12 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
         case _                                 => None
       def election(at: Word64): VoteElection[TipCommittee] =
         electionRead(at.toBigInt.toLong).fold(d => fail(s"the election is unread: $d"), identity)
-      // no pool of this chain has a seat, and these cases are about the slot and the clock
-      def seated(committee: TipCommittee, seat: SeatId) = true
+      // no pool of this chain has a seat, and these cases are about the slot and the clock: the
+      // vote's seat is the one seat of a committee
+      def seats(committee: TipCommittee) = oneSeat
+
+  private lazy val oneSeat: Committee =
+    right(Committee.honoured(Vector(Seat(Weight.zero, None))))
 
   private val periods = LeiosPeriods(Word32.wrap(1000L), Word32.wrap(4000L), Word32.wrap(7000L))
 

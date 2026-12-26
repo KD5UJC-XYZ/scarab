@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
-import cats.Monad
+import cats.{Functor, Monad}
 import cats.data.EitherT
 import cats.syntax.all.*
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.crypto.bls.{SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{Committee, Vote}
 import xyz.kd5ujc.scarab.ledger.{InvalidVoteReason, LeiosNotifyFault}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -18,8 +18,8 @@ final case class LeiosPeriods(
     diffusionMillis: Word32
 )
 
-/** When a vote is worth relaying (`VoteWindow`, ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:421-432`): from `fromPicos`,
+/** When a vote is worth relaying (`VoteWindow`, ouroboros-consensus ee9649b0
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:520-531`): from `fromPicos`,
   * before which a downstream peer whose clock is behind could refuse it, until its deadline
   * `untilPicos`, each in picoseconds since the Unix epoch, as the node places a slot's onset
   * ([[xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known]]). The reference counts from the
@@ -29,7 +29,7 @@ final case class LeiosPeriods(
 final case class VoteWindow(fromPicos: BigInt, untilPicos: BigInt)
 
 object VoteWindow:
-  /** `leiosVoteWindow` (`Client/State.hs:434-447` at ouroboros-consensus a65b396b): from `3 L_hdr`
+  /** `leiosVoteWindow` (`Client/State.hs:533-546` at ouroboros-consensus ee9649b0): from `3 L_hdr`
     * after the election slot's onset until `3 L_hdr + L_vote + L_diff` after it, exactly.
     */
   def of(periods: LeiosPeriods, onsetPicos: BigInt): VoteWindow =
@@ -52,10 +52,31 @@ enum VoteElection[+C]:
   case OutsideHorizon
 
 /** A vote a client accepted from its peer, with what the vote state needs to judge and relay it
-  * (`AcceptedVote`, `Client/State.hs:406-419` at ouroboros-consensus a65b396b): its election slot,
+  * (`AcceptedVote`, `Client/State.hs:505-518` at ouroboros-consensus ee9649b0): its election slot,
   * that election's committee and quorum, `C`, and its window.
   */
 final case class AcceptedVote[+C](vote: Vote, slot: Word64, committee: C, window: VoteWindow)
+
+/** An election's committee `C`, with its seats, as the immutable tip forecast it for the election's
+  * `slot`. Only [[ElectionCommittee.forecast]] makes one, from the forecast of that very slot, so a
+  * seat resolved in it ([[ResolvedSeat.resolve]]) is resolved in its own election.
+  */
+final class ElectionCommittee[+C] private (val slot: Word64, val committee: C, val seats: Committee)
+
+object ElectionCommittee:
+  /** The election of `slot` as `tip` forecasts it (`forecastFor` and `getLeiosLedgerView`,
+    * `Client/State.hs:598-607` at ouroboros-consensus ee9649b0), its committee paired with `slot`.
+    */
+  def forecast[G[_]: Functor, C](
+      tip: LeiosVoteCheck.ImmutableTip[G, C],
+      slot: Word64
+  ): G[VoteElection[ElectionCommittee[C]]] =
+    tip.election(slot).map {
+      case VoteElection.Leios(committee, periods) =>
+        VoteElection.Leios(new ElectionCommittee(slot, committee, tip.seats(committee)), periods)
+      case VoteElection.WithoutLeios   => VoteElection.WithoutLeios
+      case VoteElection.OutsideHorizon => VoteElection.OutsideHorizon
+    }
 
 /** `checkLeiosVotes` (ouroboros-consensus ee9649b0
   * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:548-634`): a peer's
@@ -70,7 +91,7 @@ object LeiosVoteCheck:
   val PicosPerSecond: BigInt = BigInt(1000000000000L)
   val PicosPerNano: BigInt = BigInt(1000)
 
-  /** `voteLateGrace` (`Client/State.hs:518-525` at ouroboros-consensus a65b396b): how much later
+  /** `voteLateGrace` (`Client/State.hs:636-643` at ouroboros-consensus ee9649b0): how much later
     * than its deadline a vote may arrive before its peer is disconnected.
     */
   val VoteLateGrace: FiniteDuration = 60.seconds
@@ -79,14 +100,15 @@ object LeiosVoteCheck:
     * (`getTipSlot`); the onset of a slot by its era history, none past its horizon
     * (`slotToWallclock` of `hardForkSummary`); and the election of a slot by the ledger view it
     * forecasts (`forecastFor` of `ledgerViewForecastAt`). The two reads are asked only of a slot
-    * the check reaches, in its order. `seated` is whether a committee has a seat
-    * (`resolveLeiosSeat`).
+    * the check reaches, in its order. `seats` are the seats of an election's committee, which
+    * [[ElectionCommittee.forecast]] pairs with its slot for a vote's seat to be resolved in
+    * (`llvCommittee`).
     */
   trait ImmutableTip[G[_], C]:
     def slot: Option[Word64]
     def onset(slot: Word64): G[Option[BigInt]]
     def election(slot: Word64): G[VoteElection[C]]
-    def seated(committee: C, seat: SeatId): Boolean
+    def seats(committee: C): Committee
 
   /** The votes of one message checked in order, each against the peer's state as the votes before
     * it left it, at `nowPicos`, when the message was received, with the clock's `skew`, but never
@@ -124,8 +146,9 @@ object LeiosVoteCheck:
     * slot not behind the immutable tip, which cannot forecast behind itself, else `TooLate`; the
     * election forecast, else `OutsideHorizon`, and with Leios, else `WithoutAnnouncement`; not
     * before the window opened by more than the skew, else `TooEarly`; not after its deadline by
-    * more than [[VoteLateGrace]], else `TooLate`; its seat one of the committee, else
-    * `InvalidVote`. Each comparison is strict, as there.
+    * more than [[VoteLateGrace]], else `TooLate`; its seat resolved in the committee, the only seat
+    * the peer's record takes ([[ResolvedSeat]]), else `InvalidVote`. Each comparison is strict, as
+    * there.
     */
   private def checkOne[G[_]: Monad, C](
       tip: ImmutableTip[G, C],
@@ -153,14 +176,18 @@ object LeiosVoteCheck:
         if tip.slot.exists(immutable => slot.toBigInt < immutable.toBigInt) then
           refuse[Unit](LeiosNotifyFault.VoteTooLate(rb, slot, age))
         else EitherT.rightT[G, LeiosNotifyFault](())
-      election <- EitherT.liftF[G, LeiosNotifyFault, VoteElection[C]](tip.election(slot))
+      election <- EitherT.liftF[G, LeiosNotifyFault, VoteElection[ElectionCommittee[C]]](
+        ElectionCommittee.forecast(tip, slot)
+      )
       leios <- election match
         case VoteElection.Leios(committee, periods) =>
           EitherT.rightT[G, LeiosNotifyFault]((committee, periods))
         case VoteElection.WithoutLeios =>
-          refuse[(C, LeiosPeriods)](LeiosNotifyFault.VoteWithoutAnnouncement(rb))
+          refuse[(ElectionCommittee[C], LeiosPeriods)](LeiosNotifyFault.VoteWithoutAnnouncement(rb))
         case VoteElection.OutsideHorizon =>
-          refuse[(C, LeiosPeriods)](LeiosNotifyFault.VoteOutsideHorizon(rb, slot))
+          refuse[(ElectionCommittee[C], LeiosPeriods)](
+            LeiosNotifyFault.VoteOutsideHorizon(rb, slot)
+          )
       (committee, periods) = leios
       window = VoteWindow.of(periods, onset)
       _ <-
@@ -169,22 +196,20 @@ object LeiosVoteCheck:
         else if tooLate(window, nowPicos) then
           refuse[Unit](LeiosNotifyFault.VoteTooLate(rb, slot, age))
         else EitherT.rightT[G, LeiosNotifyFault](())
-      _ <-
-        if tip.seated(committee, seat) then EitherT.rightT[G, LeiosNotifyFault](())
-        else
-          refuse[Unit](
-            LeiosNotifyFault.InvalidVote(rb, seat, slot, InvalidVoteReason.SeatNotResolvable)
-          )
+      resolved <- EitherT.fromOption[G](
+        ResolvedSeat.resolve(committee, seat),
+        LeiosNotifyFault.InvalidVote(rb, seat, slot, InvalidVoteReason.SeatNotResolvable)
+      )
     yield (
-      st.voted(slot, seat, receiveUntil(window)),
-      AcceptedVote(vote, slot, committee, window)
+      st.voted(resolved, receiveUntil(window)),
+      AcceptedVote(vote, slot, committee.committee, window)
     )
 
-  /** `now < voteFrom - skew` (`Client/State.hs:500` at ouroboros-consensus a65b396b). */
+  /** `at < voteFrom - skew` (`Client/State.hs:610` at ouroboros-consensus ee9649b0). */
   def tooEarly(window: VoteWindow, nowPicos: BigInt, skew: FiniteDuration): Boolean =
     nowPicos < window.fromPicos - BigInt(skew.toNanos) * PicosPerNano
 
-  /** `now > voteUntil + voteLateGrace` (`Client/State.hs:502` at ouroboros-consensus a65b396b). */
+  /** `at > receiveUntil` (`Client/State.hs:612` at ouroboros-consensus ee9649b0). */
   def tooLate(window: VoteWindow, nowPicos: BigInt): Boolean =
     nowPicos > receiveUntil(window)
 

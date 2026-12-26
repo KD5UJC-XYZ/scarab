@@ -479,7 +479,9 @@ class LeiosRelaySuite extends FailsOnUncaught:
   ): IO[(Vector[Remembered], Vector[Remembered])] =
     def now(node: Running): IO[Vector[Remembered]] =
       node.node.notifyClients.held.map(
-        _.map(st => Remembered(st.announcedRbHashes.size, st.votes.values.map(_.seats.count).sum))
+        _.map(st =>
+          Remembered(st.announcedRbHashes.size, st.votes.toMap.values.map(_.seats.count).sum)
+        )
       )
     IO.ref(Vector.empty[Remembered]).flatMap { earlier =>
       run(
