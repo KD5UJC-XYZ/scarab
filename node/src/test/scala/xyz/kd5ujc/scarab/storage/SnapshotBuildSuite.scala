@@ -8,6 +8,7 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files as JFiles, LinkOption, Path as JPath}
+import java.nio.file.attribute.{BasicFileAttributes, PosixFilePermissions}
 import munit.CatsEffectSuite
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
@@ -621,7 +622,9 @@ class SnapshotBuildSuite extends CatsEffectSuite:
   }
 
   /** A start under the database's own build after `make` put an entry that is no regular file at a
-    * temporary snapshot's name: not refused, not blocked, and the entry cleaned up as before.
+    * temporary snapshot's name: not refused, and the entry cleaned up as before. A FIFO is not
+    * among the cases: opening one blocks its thread until a writer comes, which no timeout in this
+    * JVM ends, so a regression would hang the suite rather than fail it.
     */
   private def notJudged(make: JPath => IO[Unit]) =
     tempDir
@@ -650,11 +653,33 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     notJudged(entry => IO.blocking(JFiles.createDirectory(entry)).void)
   }
 
-  test("a FIFO at a temporary snapshot's name is not opened, so the start does not block") {
-    notJudged(entry =>
-      IO.blocking(new ProcessBuilder("mkfifo", entry.toString).start().waitFor())
-        .flatMap(code => IO(assume(code == 0, s"mkfifo exited with $code")))
-    )
+  test("a snapshot whose file type cannot be read stops the check instead of leaving it out") {
+    tempDir.use { dir =>
+      val snapshots = (dir / "snapshots").toNioPath
+      val entry = snapshots.resolve(s"$newer.tmp")
+      // listed but not searchable: the names are read, the type of each is refused
+      def mode(permissions: String) =
+        IO.blocking(
+          JFiles.setPosixFilePermissions(snapshots, PosixFilePermissions.fromString(permissions))
+        ).void
+      val denied =
+        IO.blocking(
+          JFiles.readAttributes(entry, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+        ).attempt
+          .map(_.isLeft)
+      for
+        _ <- IO.blocking(JFiles.createDirectories(snapshots))
+        _ <- put(dir, s"$newer.tmp", underBuild(ReferenceBuild.Leios))
+        (refused, checked) <- (
+          mode("r--------") *> denied,
+          attempt(SnapshotBuild.admit[IO](dir / "snapshots", ReferenceBuild.Release11_1))
+        ).tupled.guarantee(mode("rwx------"))
+      yield
+        assume(refused, "the type lookup is not refused here, as when the suite runs as root")
+        checked match
+          case Left(StorageError.Io(_, _: java.nio.file.AccessDeniedException)) => ()
+          case other => fail(s"expected the lookup's refusal as an Io error, got $other")
+    }
   }
 
   /** `follow` on the database in `dir`, through the node's own entry point, with `flags` added: its
