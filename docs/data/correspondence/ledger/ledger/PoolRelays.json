@@ -40,23 +40,51 @@
  },
  "entries": {
   "def ledger.PoolRelays.fromState": {
-   "class": "Mirror",
-   "digest": "0776f6a7a19e51a6",
-   "evidence": [
-    "FuturePoolParamsCodecSuite"
-   ],
-   "note": "the relays of a pool's parameters in a ledger state, read for the validation the reference's decoder makes: tags 0 to 2 of their lengths, a 16-bit port, an address in the version's byte-string form, a DNS name of at most 64 or 128 bytes, its text chunked only in the Leios layout from version 12 (decodeString, Decoding/Decoder.hs:1564-1598); the parameters keep the bytes The 11.2 layout chunks as the Leios layout from version 12.",
+   "class": "Gap",
+   "digest": "16d48abb0dd8993f",
+   "note": "the relays of a pool in a ledger state, read for the validation the reference's decoder makes: tags 0 to 2 of their lengths, a 16-bit port, an address and a DNS name of at most 64 or 128 bytes in the forms the layout's build's cardano-ledger-binary takes (decodeBytes, decodeString): an address chunked only in the 11.1 and 11.2 layouts from version 12 (ByteStrings.forLayout), a name chunked only in the 11.2 layout from version 12, both definite at every version in the Leios layout; the parameters keep the bytes. Before #1967 the Leios layout took both chunked from version 12, as its earlier pin 9df9f98c did. The structure differs: a relay's length is checked before its fields, where decodeRecordSum checks it after them (Decoding/Decoder.hs:656-661 at 8261c3ff), and one function takes each build's string forms by layout. No suite compares its verdicts with a reference decoder yet; the suites that test it give their own expected verdicts, read from the pinned source, so the entry is a Gap until a probe of the twelve cases its record lists is a corpus.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1967#issuecomment-8080113142",
    "structure": "differs",
    "upstream": [
     {
      "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
      "lines": [
-      458,
-      473
+      406,
+      421
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "DecCBOR StakePoolRelay"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      443,
+      458
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "DecCBOR StakePoolRelay"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      493,
+      508
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DecCBOR StakePoolRelay"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs",
+     "lines": [
+      691,
+      697
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR DnsName"
     },
     {
      "file": "libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs",
@@ -65,8 +93,78 @@
       698
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
      "symbol": "DecCBOR DnsName"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs",
+     "lines": [
+      692,
+      698
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DecCBOR DnsName"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      355,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeBytes"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1614,
+      1615
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeString"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      358,
+      363
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "decodeBytes"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1555,
+      1561
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "decodeString"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      358,
+      359
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "decodeBytes"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1555,
+      1557
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "decodeString"
     }
    ]
   }

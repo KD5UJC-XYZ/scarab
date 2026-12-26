@@ -735,21 +735,57 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
     )
   }
 
-  test("state writers canonicalize chunked relay DNS text without relaxing transaction checks") {
+  test("chunked relay DNS text is read where the reference reads it and written definite") {
+    // `DecCBOR DnsName` takes chunked text only in the 11.2 build from version 12 (`decodeString`,
+    // cardano-ledger-binary 29a7d656 `Decoding/Decoder.hs:1555-1561`; definite at every version at
+    // 048b78d2 `:1614-1615` and 8261c3ff `:1555-1557`); the state reads relays so
+    // (`PoolRelays.fromState`, #1967), and the writer writes the name definite, as `EncCBOR DnsName`
+    // does
     val input = hex("8182027f6161ff")
     val canonical = hex("8182026161")
-    assertEquals(relays.write(readOk(relays, input)), Right(canonical))
     val vrf = "5820" + "02" * 32
     val common = "00 00 d81e820102"
     val owners = "d9010280"
     val paramsPrefix = hex(s"89 581c$key28 $vrf $common 581de0$key28 $owners")
-    val params = readOk(poolParams, paramsPrefix ++ input ++ hex("f6"))
+    val indefinite = Left(
+      Kind.Domain(
+        xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+          .PoolRelay(xyz.kd5ujc.scarab.ledger.PoolRelayError.IndefiniteDnsName(0))
+      )
+    )
+    assertEquals(relays.decodeBytes(input, HaskellState.limits).left.map(_.kind), indefinite)
+    assertEquals(
+      poolParams
+        .decodeBytes(paramsPrefix ++ input ++ hex("f6"), HaskellState.limits)
+        .left
+        .map(_.kind),
+      indefinite
+    )
+    val v12 = version(12)
+    val leios = NativeLeiosStateCodecs
+    assertEquals(
+      leios.relays(using v12).decodeBytes(input, HaskellState.limits).left.map(_.kind),
+      indefinite,
+      "the Leios build reads definite text at every version"
+    )
+    val node11_2 = NativeNode11_2StateCodecs
+    assertEquals(
+      node11_2.relays(using v12).write(readOk(node11_2.relays(using v12), input)),
+      Right(canonical)
+    )
+    val params = readOk(node11_2.poolParams(using v12), paramsPrefix ++ input ++ hex("f6"))
     assertEquals(params.relays, input, "the state reader retains the chunked spelling")
-    assertEquals(poolParams.write(params), Right(paramsPrefix ++ canonical ++ hex("f6")))
-    val statePrefix = hex(s"8a $vrf $common 8200581c$key28 $owners")
+    assertEquals(
+      node11_2.poolParams(using v12).write(params),
+      Right(paramsPrefix ++ canonical ++ hex("f6"))
+    )
+    val statePrefix = hex(s"8b $vrf 80 $common 8200581c$key28 $owners")
     val stateSuffix = hex(s"80 00 $owners")
-    val state = readOk(stakePoolState, statePrefix ++ input ++ stateSuffix)
-    assertEquals(stakePoolState.write(state), Right(statePrefix ++ canonical ++ stateSuffix))
+    val state = readOk(node11_2.stakePoolState(using v12), statePrefix ++ input ++ stateSuffix)
+    assertEquals(
+      node11_2.stakePoolState(using v12).write(state),
+      Right(statePrefix ++ canonical ++ stateSuffix)
+    )
 
     val node = xyz.kd5ujc.scarab.codec.Cbor.decode(input).fold(e => fail(e.toString), identity)
     val ledger = xyz.kd5ujc.scarab.ledger.PoolRelays

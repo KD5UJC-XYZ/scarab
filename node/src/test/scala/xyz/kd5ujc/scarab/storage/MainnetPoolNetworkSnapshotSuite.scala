@@ -29,7 +29,16 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Staking,
   VocabError
 }
-import xyz.kd5ujc.scarab.ledger.{Block, Credential, PoolParams, RewardAccount}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  Credential,
+  LedgerDecodeError,
+  PoolParams,
+  PoolRelayError,
+  RewardAccount,
+  StorageError
+}
+import xyz.kd5ujc.scarab.models.runtime.DecodeError
 import xyz.kd5ujc.scarab.ledger.era.PoolCert
 import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyTx, ShelleyTxCert}
 import xyz.kd5ujc.scarab.protocol.StateLayout
@@ -46,8 +55,9 @@ import xyz.kd5ujc.scarab.protocol.Era
   * of a re-registration are `StakePoolParams`, whose account keeps its network byte.
   *
   * The registration is put into the Shelley state of the eras capture, on mainnet: registered, in
-  * the `mark` snapshot and re-registered. The V5 snapshot of that state is written with the full
-  * read-back check and comes back as the mirror normalises it.
+  * the `mark` snapshot and re-registered. The V10 snapshot of that state is written with the full
+  * read-back check and comes back as the mirror normalises it. With a relay name over the bound of
+  * the state's version it is not written, as the reference could not read it back (#1967).
   */
 class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
   private val Mainnet = 1
@@ -137,10 +147,10 @@ class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
     KeyHash.fromBytes[StakePool](registration.operator)
   )
 
-  /** The state with the pool registered (with the deposit in force and no delegators), in the
-    * `mark` snapshot (no stake) and re-registered.
+  /** The state with the pool of `params` registered (with the deposit in force and no delegators),
+    * in the `mark` snapshot (no stake) and re-registered.
     */
-  private lazy val withPool: StateSnapshot[MirrorState] =
+  private def registered(params: PoolParams): StateSnapshot[MirrorState] =
     shelley.copy(state = editShelley(shelley.state) { nes =>
       val ls = nes.es.ls
       val deposit = vocab(
@@ -149,7 +159,7 @@ class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
       val state =
         vocab(
           Convert.poolState(
-            registration,
+            params,
             PoolBlsKey.Node11_1,
             deposit,
             Sorted.emptySet[xyz.kd5ujc.scarab.ledger.state.Credential[Staking]]
@@ -158,7 +168,7 @@ class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
       val pools = LedgerState.pState[Shelley].get(ls)
       val registered = pools.copy(
         stakePools = pools.stakePools.updated(poolId, state),
-        future = pools.future.updated(poolId, Build.stakePoolParams(registration))
+        future = pools.future.updated(poolId, Build.stakePoolParams(params))
       )
       val mark = nes.es.snapshots.mark
       val inMark = StakeDistribution.poolSnapshot(mark.activeStake, mark.activeStake.total, state)
@@ -170,6 +180,8 @@ class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
         )
       )
     })
+
+  private lazy val withPool: StateSnapshot[MirrorState] = registered(registration)
 
   private lazy val written: IO[Array[Byte]] =
     format.encode(withPool).flatMap(r => IO(r.fold(e => fail(s"refused: $e"), identity)))
@@ -236,4 +248,37 @@ class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
       assertEquals(occurrences(bytes, account(0)), 1)
       assertEquals(occurrences(bytes, account(1)), 0)
     }
+  }
+
+  /** The registration with one SRV relay, its name `bytes` bytes long. */
+  private def namedRelay(bytes: Int): PoolParams =
+    registration.copy(relays = hex(f"81820278$bytes%02x" + "61" * bytes))
+
+  test("a state whose pool has a relay name over its version's bound is not read back (#1967)") {
+    // A genesis gives a `DnsName` as JSON text of any length (`deriving newtype FromJSON`,
+    // cardano-ledger f649f975 `BaseTypes.hs:687-689`), which `EncCBOR DnsName` writes as it is; a
+    // Shelley state is read at decoder version 2 (`eraDecoder`, `Core/Era.hs:259-260`;
+    // `ProtVerLow ShelleyEra`, `Internal/Definition/Era.hs:95`), where `DecCBOR DnsName` takes at
+    // most 64 bytes (`BaseTypes.hs:691-697`). The reference cannot read such a state back; the full
+    // check refuses to write it, and what the structure check writes does not read
+    val tooLong = registered(namedRelay(65))
+    val refused = DecodeError.Kind.Domain(
+      LedgerDecodeError.PoolRelay(PoolRelayError.DnsNameTooLong(0, 65))
+    )
+    for
+      at64 <- format.encode(registered(namedRelay(64)))
+      at65 <- format.encode(tooLong)
+      structure <- SnapshotV10
+        .format[IO](SnapshotCheck.Structure, ReferenceLayout.Release11_1)
+        .encode(tooLong)
+      back <- structure.fold(e => IO(fail(s"refused: $e")), format.decode)
+    yield
+      assert(at64.isRight, s"$at64")
+      at65 match
+        case Left(SnapshotRefusal.WouldNotRead(StorageError.Corrupt(_, e: DecodeError))) =>
+          assertEquals(e.kind, refused)
+        case other => fail(s"expected the read-back refusal, got $other")
+      back match
+        case Left(StorageError.Corrupt(_, e: DecodeError)) => assertEquals(e.kind, refused)
+        case other => fail(s"expected the read to refuse, got $other")
   }

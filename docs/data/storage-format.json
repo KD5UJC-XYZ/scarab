@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-19T16:50:54Z",
-  "decided_at": "2026-12-19T16:55:26Z",
-  "decision": "The owner approved making StateLayout.of and ReferenceLayout.of total, removing ReferenceBuildNotYet.Layout and the fallbacks to the 11.1 layout, with nothing written to disk changing, in this pull request of its own, with a one-off path exception landing first in its own pull request for the paths it touches outside the guard's list: 39 by the guard's own count, within the 45 the question named.",
-  "question": "Do you approve this storage format change: `StateLayout.of` and `ReferenceLayout.of` made total (`ReferenceBuildNotYet.Layout` and the silent 11.1-layout fallbacks removed, nothing written to disk changing) in PR #1881, with a one-off path exception for its 45 paths landing first in its own PR?",
-  "surface_sha256": "9e2b5336a27a4b3868a57ad88f8167953d5dd044aa18b5375348b7207e5ba084"
+  "asked_at": "2026-12-25T19:04:06Z",
+  "decided_at": "2026-12-25T19:14:56Z",
+  "decision": "The owner approved the state decoders of NodeTypeCodecs reading a pool's relays and an account address's network, a proposal's return account included, as the reference reads them, refusing what the reference refuses, with no change to the bytes written. The approval covers those two fields only: no other field kept unread, no change to bytes written, no regenerated fixture and no migration. The relays are read through PoolRelays.fromState, the relay state reader those decoders call, in the pinned member `object PoolRelays` of `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala`; within that member the change is to that reader only.",
+  "question": "Storage format change, asked 2026-12-25T19:04:06Z: may the state decoders in `NodeTypeCodecs.scala` read a pool's relays and an account address's network as the reference reads them, refusing what the reference refuses, with no change to the bytes written?",
+  "surface_sha256": "35a15471659a15e8aa07ce5813c230dd8b4822813ce74b278d8f5827fd73e609"
  },
  "surface": {
   "fixtures": {
@@ -144,7 +144,7 @@
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayIp.fromOctets": "e57d3eeb4bbc786609d3aee533572ab01b7515a342adf1a1328baa4a5ef8e737",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayPort": "050121597e080a4e8e5e55b0ced6e52cfa88d7d8f8a390a21d228c184615cf50",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object Ipv6": "7a93d1fe6bc62cc613437a5bd7b3582e917145debecc062f4f0b8de447c54bfa",
-   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "708032ba96a492cf2c34a24a748b520a8e16fb68775f5f95b44f4b2b6d1b6277",
+   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "48153bcf82db53d5484136d05c8308de1597468c232557eb4a764d8ad15745ef",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadata": "7f0627ea5bf3aee19e6c1d2466d23f7c4d6d0cf9aef3aef171fb7c88af985bf0",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadataAt": "4458f8d4f48290d2f933b0041d9bf7fe2a92d9d8f71fb8b8f2737e33db67e313",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.urlAt": "ead69b12989a4508d5ab0b3fd3e68212bd6d01cdeb89d92f4ac164223f64a847",
@@ -224,7 +224,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV7.scala": "1db1c2781205f65ae9decbc835e34a1118a821bfc53be1128f48eb48224d1add",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV8.scala": "c56ee0253fd57be19c42d7d9f11e517b9a8130d0d79349a3e81db4230ccc2402",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV9.scala": "c137fed393e4dd5f96c9815d4e858fa1929e21bfce75ea9aaa90eb30608668f5",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": "385d256e6b69b4df36ac69b5d8bd96a5362c87e63fc619dddb03860da5f4fd7f",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": "e12033424f9a1f3a9ab190dbc80062f50fad5e4672c750e6681f4321b8b3d2de",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "68429c0dee33bb3fb18276b23a7d71a897e7f37be8fad86dc254a6e14a1f0bd4",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "d33d04934b0c815d1ca22b93c6534d09d0afe30aa2ff47913a938199ada51a8a",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "4b8c247d2248e40c578cf23d8d65668c7bf8a2650369516898d370d07cbde8c2",
@@ -235,7 +235,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecs.scala": "36b476d69abc5de120bb05989e19e296f1306bb47d9d1de6e0abae36c6a1ff5f",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/LedgerFileCodecs.scala": "006ea7c4170d63e8f29cf464c03dbf3ea0d5db4072b1447cbc72a5d8ec3088f8",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeOrders.scala": "344093d18720fc3e064dabca426d2eb1ace16246a5b18d279407e453298b960c",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": "0e62cebe68d1b33998bda3d342fc7a20d6aada53199b720fcdf7f2d5852c7a8d",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": "e7ffecbda618aa898f789fcb4b7c525bfc6f7cdcd469bc5d5e81638a362c7fca",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Params.scala": "87b0f043f995d1a2787f15d06222090954803ae25c16e165cf9e3a26c474510d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ProposalsReading.scala": "1db8028ebb4238a55e1dc869d46aa98db7333d7b5eb510a0763bc0aad382a1e1",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Record.scala": "3cc9db95616e5b058f27d41da49f4a273699cc46ab98cb7b2dc9f1e6a7939c46",

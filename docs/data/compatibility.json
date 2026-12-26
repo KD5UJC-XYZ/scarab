@@ -1758,13 +1758,16 @@
           "StoredScriptKindSuite",
           "ShelleyAvvmStashSuite",
           "StakePoolStateMetadataSuite",
+          "StateRelaysAccountsSuite",
+          "MainnetPoolNetworkSnapshotSuite",
           "SnapshotFallbackSuite"
         ],
         "issues": [
           826,
           85,
           1448,
-          1511
+          1511,
+          1967
         ]
       },
       "limitations": {
