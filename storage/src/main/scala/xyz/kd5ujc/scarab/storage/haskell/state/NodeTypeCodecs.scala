@@ -173,8 +173,8 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     * bytes, a header `0xe_` (key) or `0xf_` (script) with the network in its low nibble, and the
     * credential hash. Read as `DecCBOR AccountAddress` reads it (`fromCborAccountAddress`, whose
     * `headerIsAccountAddress` refuses a header with bits 1 to 3 set: cardano-ledger f649f975 and
-    * 29a7d656 `Address.hs:913-916, 930-931, 938-955`, 8261c3ff `:930-933, 947-948, 955-972`): a
-    * network above 1 is refused as the reference's `AccountAddress` refuses it
+    * 29a7d656 `Address.hs:913-916, 930-931, 938-955`, 8261c3ff and 48bf9494 `:930-933, 947-948,
+    * 955-972`): a network above 1 is refused as the reference's `AccountAddress` refuses it
     * ([[Convert.accountAddress]]), in a withdrawal's account and a proposal's return account as in
     * the future parameters' (#1967). The writer is unchanged.
     */
@@ -322,10 +322,10 @@ trait NodeTypeCodecs extends VocabularyCodecs:
   /** The relays of a pool (`spsRelays`, `sppRelays`: a `StrictSeq StakePoolRelay`), read as the
     * reference reads them at the state's version and in this layout's build
     * ([[PoolRelays.fromState]]: `DecCBOR StakePoolRelay`, cardano-ledger f649f975
-    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff `:493-508`), so that relays it
-    * refuses are refused here (#1967); retained as the bytes they were read from and written as a
-    * sequence of relay values (`State/StakePool.hs:389-404, 570`, cardano-ledger f649f975);
-    * `Bytes.empty` for the empty one.
+    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff and 48bf9494 `:493-508`), so that
+    * relays it refuses are refused here (#1967); retained as the bytes they were read from and
+    * written as a sequence of relay values (`State/StakePool.hs:389-404, 570`, cardano-ledger
+    * f649f975); `Bytes.empty` for the empty one.
     */
   def relays(using ProtVer): Codec[Bytes] = new Codec[Bytes]:
     private val empty = Bytes(Vector(0x80.toByte))

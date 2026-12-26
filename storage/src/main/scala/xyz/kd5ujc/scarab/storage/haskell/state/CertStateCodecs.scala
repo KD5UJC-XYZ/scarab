@@ -322,7 +322,7 @@ trait CertStateCodecs extends NodeTypeCodecs:
     private val flat = poolParams
     private val keyed = poolParamsWithSlot(blsKey)
 
-    /** The parameters and their key, where `n` holds one: in the Leios layout from version 12, ten
+    /** The parameters and their key, where `n` holds one: in the Leios and 12.0 layouts from version 12, ten
       * items whose third is a list (`decodeBlsKeyBackwardsCompatible`, `:764-771`). Their relays,
       * the ninth item, are read as the reference reads them by the parameters' codec ([[relays]]),
       * as those of nine items are.
