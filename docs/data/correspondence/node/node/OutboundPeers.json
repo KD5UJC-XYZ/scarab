@@ -57,6 +57,26 @@
   "val node.OutboundPeers.Session#result": null,
   "val node.OutboundPeers.Session#source": null
  },
+ "entries": {
+  "def node.OutboundPeers.Hot#leiosOf": {
+   "class": "Mirror",
+   "digest": "7d08b6260c6099ed",
+   "note": "the fetch a connection registers with, none where its version has no Leios mini-protocols",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1144,
+      1147
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchPeerIfLeios"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

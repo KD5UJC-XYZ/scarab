@@ -104,17 +104,18 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
       leiosNotify = notifying.map(IO.pure)
     )
 
-  /** The node's outbound side over `peers`, under the Leios build, with the fetch `leios` , the
-    * LeiosNotify client of `notify` if it is given, and `lost` told why a connection was lost. The
-    * session over a connection ends as `session` does: by default never on its own, so that only
-    * the connection's owner can end its hot protocols.
+  /** The node's outbound side over `peers`, its network `network` (the Leios build's), with the
+    * fetch `leios` , the LeiosNotify client of `notify` if it is given, and `lost` told why a
+    * connection was lost. The session over a connection ends as `session` does: by default never on
+    * its own, so that only the connection's owner can end its hot protocols.
     */
   private def outbound(
       peers: InMemoryPeers,
       leios: LeiosFetchNode[IO],
       session: IO[Option[PeerError]] = IO.never,
       notify: Option[LeiosNotifyContext[IO]] = None,
-      lost: PeerError => IO[Unit] = _ => IO.unit
+      lost: PeerError => IO[Unit] = _ => IO.unit,
+      network: NodeToNode.Settings = LeiosFetchRig.dialling
   ): Resource[IO, OutboundPeers[IO, PeerNetwork.Addr]] =
     for
       node <- NodeScope.resource
@@ -132,7 +133,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
             OutboundPeers.Config(),
             OutboundPeers.Hot[IO](
               magic = magic,
-              network = NodeToNode.Settings(bundle = HotBundle.Leios),
+              network = network,
               peer = Peer.Settings(
                 SocketAddress(host"127.0.0.1", port"3001"),
                 magic,
@@ -175,7 +176,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
             asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
             peers <- InMemoryPeers.create(
               magic,
-              NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+              LeiosFetchRig.accepting
             )
             _ <- peers.serve(address, handlers(asked))
             seen <- (
@@ -216,6 +217,83 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           yield seen
         }
       )
+  }
+
+  // ---- the negotiated version decides which peers have the Leios mini-protocols (`versionHasLeios`,
+  // ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714`)
+
+  /** What the Leios build does with a peer whose server is `server`: how many registrations it has
+    * with the endorser-block fetch, what it was asked for once an endorser block it may hold is
+    * wanted, whether it was asked for a notification, and its connection's closes and losses.
+    */
+  private def negotiating(
+      dir: Path,
+      server: NodeToNodeServer.Settings
+  ): IO[(Int, Vector[EbPoint], Boolean, Int, Vector[PeerError])] =
+    Settled(settle =>
+      fetching(dir / "leios").use { node =>
+        for
+          votes <- LeiosVotesSuite.over(IO.pure(Right(None)), IO.pure(_ => true))
+          context = LeiosNotifyContext[IO](
+            votes,
+            LeiosAdmissionSuite.AtOrigin,
+            SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
+            _ => IO.unit,
+            AnnouncedHeaders(BigInt(21600))
+          )
+          asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
+          notified <- Ref.of[IO, Boolean](false)
+          told <- Ref.of[IO, Vector[PeerError]](Vector.empty)
+          notifying = new LeiosNotifyServer.Replies[IO]:
+            def requested = notified.set(true).as(LeiosNotifyServer.Requested.NotExcessive)
+            def next = IO.never[LeiosNotifyServer.Reply]
+            def poll = IO.pure(None)
+          peers <- InMemoryPeers.create(magic, server)
+          _ <- peers.serve(address, handlers(asked, notifying = Some(notifying)))
+          seen <- (
+            outbound(
+              peers,
+              node,
+              notify = Some(context),
+              lost = error => told.update(_ :+ error)
+            ),
+            LeiosFetchRig.running(node, Some(point.slot))
+          ).tupled.use { (outbound, _) =>
+            for
+              established <- outbound.establish(
+                address,
+                DiffusionMode.InitiatorOnly,
+                Provenance.Outbound
+              )
+              _ = assert(established.isRight, established.toString)
+              activated <- outbound.activate(address)
+              _ = assertEquals(activated, Right(()))
+              registered <- settle *> node.shared.facts.peers.map(_.registered.keys.toVector)
+              _ <- LeiosFetchRig.tracked(node, announced)
+              _ <- registered.traverse_(node.shared.peers.recordOffer(_, point, offer))
+              fetched <- settle *> asked.get
+              heard <- notified.get
+              closed <- peers.closedConnections.map(_.getOrElse(address, 0))
+              losses <- told.get
+            yield (registered.size, fetched, heard, closed, losses)
+          }
+        yield seen
+      }
+    )
+
+  dirs.test("the Leios build starts no Leios client with a peer that agreed on version 15") { dir =>
+    // an 11.x node: its multiplexer ends the connection at the first message of protocol 18
+    negotiating(dir, NodeToNodeServer.Settings()).map(seen =>
+      assertEquals(seen, (0, Vector.empty, false, 0, Vector.empty))
+    )
+  }
+
+  dirs.test("the Leios build runs both Leios clients with a peer that agreed on version 16") {
+    dir =>
+      negotiating(
+        dir,
+        LeiosFetchRig.accepting
+      ).map(seen => assertEquals(seen, (1, Vector(point), true, 0, Vector.empty)))
   }
 
   /** A way a connection's hot protocols end at a fault of the peer's, with the client it is found
@@ -286,7 +364,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           def requested = IO.pure(LeiosNotifyServer.Requested.NotExcessive)
           def next = said
           def poll = ending.tryGet.map(_ *> fault.offered)
-        peers <- InMemoryPeers.create(magic, NodeToNodeServer.Settings(bundle = HotBundle.Leios))
+        peers <- InMemoryPeers.create(magic, LeiosFetchRig.accepting)
         _ <- peers.serve(address, handlers(asked, fault.body, Some(notifying)))
         _ <- (
           outbound(
