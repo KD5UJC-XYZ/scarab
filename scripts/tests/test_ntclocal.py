@@ -263,7 +263,21 @@ class HasTxIdsTest(unittest.TestCase):
     def test_a_differing_answer_to_an_accepted_id_fails(self):
         _, failures = ntclocal.has_tx_ids(lambda: MonitorSession(self.refused),
                                           lambda: MonitorSession(self.refused, answer=b"\x82\x08\xf5"))
-        self.assertEqual(len(failures), len(ntclocal.ACCEPTED_IDS) + 1)
+        self.assertEqual(len(failures), len(ntclocal.ACCEPTED_IDS) + len(ntclocal.CHUNKED_ID) + 1)
+
+    def test_a_chunked_id_is_refused_by_the_builds_after_11_2(self):
+        for build in (None, "11.1", "11.2"):
+            self.assertTrue(ntclocal.reads_chunked_ids(build))
+        for build in ("12.0", "leios-rc-2026w51"):
+            self.assertFalse(ntclocal.reads_chunked_ids(build))
+        closes = self.refused | set(ntclocal.CHUNKED_ID.values())
+        report, failures = ntclocal.has_tx_ids(lambda: MonitorSession(closes), lambda: MonitorSession(closes),
+                                               reads_chunked=False)
+        self.assertEqual(failures, [])
+        self.assertEqual(report["refused"]["dijkstra-chunked-id"], {"reference": {"closed": True}, "scala": {"closed": True}})
+        _, failures = ntclocal.has_tx_ids(lambda: MonitorSession(closes), lambda: MonitorSession(self.refused),
+                                          reads_chunked=False)
+        self.assertEqual(len(failures), 1)
 
 
 class SubmissionSession:
