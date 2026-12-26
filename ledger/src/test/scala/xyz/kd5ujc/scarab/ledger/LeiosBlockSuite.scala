@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import cats.syntax.show.*
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -523,11 +524,11 @@ class LeiosBlockSuite extends munit.FunSuite:
     )
     assertEquals(read(ReferenceBuild.Release12_0, 65535, "f6f6"), Right(65535))
     assertEquals(read(ReferenceBuild.Release12_0, 65536, "f6f6"), tooMany)
-    // the text of `guardMaxTxsPerBlock` (`BlockBody/Internal.hs:221-230`, cardano-ledger 89d02d31)
-    assertEquals(
-      LedgerDecodeError.TransactionCount(65536, 65535).message,
-      "Number of transactions 65536 exceeded 65535"
-    )
+    // the text of `guardMaxTxsPerBlock` (`BlockBody/Internal.hs:221-230`, cardano-ledger
+    // 89d02d31), of the cause alone and in the block's refusal
+    val text = "Number of transactions 65536 exceeded 65535"
+    assertEquals(LedgerDecodeError.TransactionCount(65536, 65535).message, text)
+    assertEquals(tooMany.left.map(_.message), Left(s"decode ${DecodeField.Header.show}: $text"))
     // the certificate, no list, is not read
     assertEquals(read(ReferenceBuild.Release12_0, 65536, "00f6"), tooMany)
     assertEquals(read(ReferenceBuild.Leios, 65536, "f6f6"), Right(65536))

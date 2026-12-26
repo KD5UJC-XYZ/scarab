@@ -148,7 +148,6 @@ enum LedgerDecodeError extends DomainError:
     case NativeScript(cause)         => cause.message
     case PlutusData(site, cause)     => s"${site.show}: not Plutus Data ($cause)"
     case Voting(cause)               => cause.message
-    case TransactionCount(n, limit)  => s"Number of transactions $n exceeded $limit"
     case Version(cause)              => cause.message
     case Delegation(cause)           => cause.message
     case _                           => this.show
@@ -194,6 +193,8 @@ object LedgerDecodeError:
   private def repr(x: Any): String = x match
     case site: DecodeSite            => site.show
     case AssetNameLength(_, name, b) => assetNameDiagnostic(name, b)
+    // `guardMaxTxsPerBlock` (`Dijkstra/BlockBody/Internal.hs:221-230`, cardano-ledger 89d02d31)
+    case TransactionCount(n, limit) => s"Number of transactions $n exceeded $limit"
     case e: (LedgerDecodeError | xyz.kd5ujc.scarab.ledger.NativeScript.DecodeError |
           VotingProcedures.DecodeError | xyz.kd5ujc.scarab.ledger.era.PParamsDecodeError) =>
       fields(e)
