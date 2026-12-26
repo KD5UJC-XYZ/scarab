@@ -104,13 +104,17 @@ build, whichever snapshot it would restore from. The ways on:
 - **Snapshots of more than one build, or a file known to be bad:** a start under any one build is refused while a
   snapshot of another is there, so move the snapshot files not wanted out of `<db>/snapshots`, with their
   checkpoints (`<db>/utxo/checkpoints/<the file's name without .bin>`), and start again. The message names each
-  file, so what to move is known. A start trims the checkpoints no snapshot lists.
+  file, so what to move is known. A start trims the checkpoints no snapshot lists. A temporary file
+  (`<name>.tmp`) shares its checkpoint with the published snapshot of the same anchor: when that snapshot is
+  kept, move the temporary file alone.
 - **Change the build on purpose:** sync the chain again under the new build. Stop the node, remove
   `<db>/snapshots` and `<db>/utxo`, and start it with the new `--reference-build`: it replays the immutable
   chunks under the new build's rules. Or sync a new database.
 
 A temporary file the writer left (`<name>.tmp`) is judged as the snapshot it was to become, so a complete one of
 another build refuses the start too; a half-written one fails its checksum and the start deletes it, as before.
+Only regular files are judged: a link, a directory or any other entry of such a name is left to the start as
+before.
 A snapshot whose checksum fails, or a V10 file whose header does not frame its build name, is not judged by its
 build. A file of an unknown or retired format version stops the start at the format check, as before. One that
 passes it but does not decode reaches the restore's fallback, which deletes it and tries the next older one.
