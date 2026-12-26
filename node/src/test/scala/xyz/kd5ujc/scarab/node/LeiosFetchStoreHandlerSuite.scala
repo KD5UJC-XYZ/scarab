@@ -143,46 +143,55 @@ class LeiosFetchStoreHandlerSuite extends FailsOnUncaught:
     }
   }
 
-  dirs.test("a promotion that passes the point between two windows leaves the answer as it was") {
-    dir =>
-      // 65 transactions held at the point: two windows, the second of one offset
-      val held = SortedMap.from((0 until 65).map(i => i -> LeiosStoreSuite.tx(i)))
-      val asked = bitmapsOf((0 until 65)*)
-      LeiosStoreLocks
-        .resource[IO]
-        .flatMap(locks =>
-          LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
-        )
-        .use { rocks =>
-          Ref[IO].of(0).flatMap { windows =>
-            // once the first window is read, a promotion past the point that leaves it out: a read
-            // of the point from then on goes to the immutable partition, which does not hold it
-            val promoting = new ForwardingLeiosStore(rocks):
-              override def foldTxBatches[S](at: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
-                  step: (S, SortedMap[Int, Bytes]) => IO[S]
-              )(using Raise[IO, LeiosStoreError]): IO[S] =
-                rocks.foldTxBatches(at, batches, zero)((s, read) =>
-                  step(s, read) <* windows
-                    .getAndUpdate(_ + 1)
-                    .flatMap(n =>
-                      rocks.promoteToImmutable(Word64.fromUnsigned(8L), Vector.empty).whenA(n == 0)
-                    )
-                )
-            for
-              _ <- LeiosStoreSuite.ok(
-                rocks.writeEbBody(point, LeiosStoreSuite.body(65), Vector.empty, held)
+  dirs.test(
+    "a promotion past the point and a collection between two windows leave the answer as it was"
+  ) { dir =>
+    // 65 transactions held at the point: two windows, the second of one offset
+    val held = SortedMap.from((0 until 65).map(i => i -> LeiosStoreSuite.tx(i)))
+    val asked = bitmapsOf((0 until 65)*)
+    LeiosStoreLocks
+      .resource[IO]
+      .flatMap(locks =>
+        LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+      )
+      .use { rocks =>
+        Ref[IO].of(0).flatMap { windows =>
+          // once the first window is read, a promotion past the point that leaves it out, then the
+          // collection of its volatile rows: a read of the point from then on goes to the immutable
+          // partition, which does not hold it, and the volatile one holds it no more
+          val promoting = new ForwardingLeiosStore(rocks):
+            override def foldTxBatches[S](at: EbPoint, batches: Vector[SortedSet[Int]], zero: S)(
+                step: (S, SortedMap[Int, Bytes]) => IO[S]
+            )(using Raise[IO, LeiosStoreError]): IO[S] =
+              rocks.foldTxBatches(at, batches, zero)((s, read) =>
+                step(s, read) <* windows
+                  .getAndUpdate(_ + 1)
+                  .flatMap(n =>
+                    (rocks.promoteToImmutable(Word64.fromUnsigned(8L), Vector.empty) *>
+                      rocks.garbageCollect).whenA(n == 0)
+                  )
               )
-              before <- LeiosStoreSuite.ok(rocks.batchRetrieveTxs(point, offsetsOf(asked)))
-              answer <- answered(promoting, asked)
-              read <- windows.get
-              after <- LeiosStoreSuite.ok(rocks.batchRetrieveTxs(point, offsetsOf(asked)))
-            yield
-              assertEquals(before, held, "one read before the promotion")
-              assertEquals(read, 2, "the windows read")
-              assertEquals(answer, Right(before.values.toVector), "the answer of one read before")
-              assertEquals(after, SortedMap.empty[Int, Bytes], "one read after the promotion")
-          }
+          for
+            _ <- LeiosStoreSuite.ok(
+              rocks.writeEbBody(point, LeiosStoreSuite.body(65), Vector.empty, held)
+            )
+            before <- LeiosStoreSuite.ok(rocks.batchRetrieveTxs(point, offsetsOf(asked)))
+            answer <- answered(promoting, asked)
+            read <- windows.get
+            after <- LeiosStoreSuite.ok(rocks.batchRetrieveTxs(point, offsetsOf(asked)))
+            volatile <- LeiosStoreSuite.ok(rocks.scanEbPoints)
+          yield
+            assertEquals(before, held, "one read before the promotion")
+            assertEquals(read, 2, "the windows read")
+            assertEquals(answer, Right(before.values.toVector), "the answer of one read before")
+            assertEquals(after, SortedMap.empty[Int, Bytes], "one read after the promotion")
+            assertEquals(
+              volatile,
+              Vector.empty[EbPoint],
+              "the volatile points after the collection"
+            )
         }
+      }
   }
 
 object LeiosFetchStoreHandlerSuite:
