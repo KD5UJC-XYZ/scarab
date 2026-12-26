@@ -226,6 +226,10 @@ def main():
     lt = sub.add_parser("leios-traffic",
                         help="a Leios-build cluster whose BLS-registered pools announce, vote on and certify endorser "
                              "blocks under a load past the ranking block; reference only unless --follow")
+    lt.add_argument("--node-image", metavar="IMAGE",
+                    help="every pool runs the cardano-node, and the scenario the cardano-cli, of IMAGE, a reference image "
+                         "of scripts/prepare_reference_image.py for a release that knows Leios (12.0.0); the genesis "
+                         "files and configuration stay the Leios image's, and --follow mirrors that release's build")
     lt.add_argument("--pools", type=int, default=5, help="block-producing reference pools, each with a BLS key "
                     "(any four of five equal pools reach the 0.75 quorum)")
     lt.add_argument("--epoch-length", type=int, default=800, help="slots per epoch (twice 4k/f)")

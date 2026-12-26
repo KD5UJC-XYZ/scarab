@@ -77,6 +77,10 @@ class TimingTest(unittest.TestCase):
     def test_existing_pools_seat_their_keys_at_the_boundary_selected_by_the_node_revision(self):
         self.assertEqual(lt.committee_delay("78843ec2cf0b43fd323387224c60df66acc636c5"), 2)
         self.assertEqual(lt.committee_delay(dijkstra.LEIOS_NODE_REVISION), 3)
+        for revision in dijkstra.RELEASE_BUILDS:
+            self.assertEqual(lt.committee_delay(revision), 3)
+            self.assertTrue(lt.leios_traces.translates(revision))
+            self.assertFalse(lt.samples_adaptive_endorsements(revision))
 
 
 class LoadTest(unittest.TestCase):

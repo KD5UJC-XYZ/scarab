@@ -872,6 +872,16 @@ class CliTest(unittest.TestCase):
         self.assertTrue(any(command[i:i + 2] == flag for i in range(len(command))), command)
         self.assertNotIn("leios", command)
 
+    def test_beside_a_release_the_follower_mirrors_that_releases_build(self):
+        release = lf.RELEASE_BUILDS["d9ee5c7aae585c611c1f16111da100955451b998"]
+        for own in (True, False):
+            command = lf.follower_command("n", 2, 2, own_classes=own, release=release)
+            self.assertEqual(command[command.index("--reference-build") + 1], "12.0")
+        with patch.object(lf, "running_reference", lambda _: ("image", "644be6202a64dda12d2d622b90a712af0aeccc6d")), \
+                patch.object(lf.subprocess, "Popen", lambda command, **_: command):
+            started = lf.start(SimpleNamespace(name="n", follow_node=1, scala_cpus=2))
+        self.assertEqual(started[started.index("--reference-build") + 1], "leios")
+
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):
         command = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"))
         self.assertEqual(command[-4:], ["--listen", "127.0.0.1:3101", "--voter-keys", "/run/voter"])
@@ -1021,7 +1031,7 @@ class VersionQueriesTest(unittest.TestCase):
         v = lf.queries_verdict(matched_queries())
         self.assertEqual(v["status"], "matched", v)
         self.assertEqual(v["detail"]["queries"]["24"], LABELS)
-        self.assertEqual(len(LABELS), 7)
+        self.assertEqual(len(LABELS), 9)
 
     def test_a_different_answer_at_one_version_differs(self):
         v = lf.queries_verdict(self.result(**{"24": full_run("81a0", "81a1"), "23": full_run()}))
@@ -1058,6 +1068,8 @@ class VersionQueriesTest(unittest.TestCase):
         asked = lf.version_query_set(7, [b"\x02", b"\x01"])
         self.assertEqual(asked["GetLeiosCommittee"], [0, [0, [7, [41]]]])
         self.assertEqual(asked["GetStakePoolState"], [0, [0, [7, [40, [], False]]]])
+        self.assertEqual((asked["GetPoolDistr2"], asked["GetStakeDistribution2"]),
+                         ([0, [0, [7, [36, []]]]], [0, [0, [7, [37]]]]))
         self.assertEqual(asked["GetCBOR(GetGenesisConfig)"], [0, [0, [7, [9, [11]]]]])
         params = asked["GetStakePoolParams"][1][1][1]
         self.assertEqual((params[0], params[1].tag, params[1].value), (17, 258, [b"\x01", b"\x02"]))

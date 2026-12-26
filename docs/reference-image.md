@@ -131,6 +131,11 @@ file from the 12.0.0 image's own `create-env`. It also drops `ExperimentalProtoc
 of every node: with that key an 11.x node and a 12.0.0 node refuse each other at the handshake. The chain is in
 Conway at the version the 11.1.3 genesis starts in.
 
+For Dijkstra and Leios, `python3 scripts/devnet.py --name <yours> leios-traffic --follow --node-image
+cardano-reference-12.0.0:local` runs the Leios cluster with the `cardano-node` and `cardano-cli` of 12.0.0. The
+network's genesis files and configuration stay those of the pinned Leios testnet image, whose container the nodes run
+in, so that image must be present too. The Scala node then runs as the `12.0` build.
+
 ## What the script verifies
 
 1. The Docker context is the plain local socket (no `DOCKER_HOST`/`DOCKER_CONTEXT` override) and

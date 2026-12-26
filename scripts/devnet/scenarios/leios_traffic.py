@@ -173,7 +173,7 @@ def certifiable_share(active_slots_coeff, gap):
 # Before ledger 7e72138b the non-retiring pools adopt future parameters before SNAP
 # (e.g. fa5547e6 Dijkstra/Rules/Epoch.hs:169-171,234-239). Final W49 runs POOLUPDATE after SNAP
 # (7e72138b Epoch.hs:257-271), and so do rc-2026w50 (df9c5805 Epoch.hs:234-257) and rc-2026w51
-# (8261c3ff Epoch.hs:235-250). SNAP rotates the previous mark into set (Dijkstra/Rules/Snap.hs:140-146).
+# (8261c3ff Epoch.hs:235-250) and cardano-node 12.0.0 (89d02d31 Epoch.hs:233-258). SNAP rotates the previous mark into set (Dijkstra/Rules/Snap.hs:140-146).
 REGISTRATION_TO_COMMITTEE = {
     "b004fe0c50913dcdaa827a98e68a43d0ccce152a": 2,
     "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13": 2,
@@ -183,6 +183,7 @@ REGISTRATION_TO_COMMITTEE = {
     "2d43d1c55d653dcdea665f638d24bc5a5349391a": 3,
     "abef1282d116c90edf22b16b859412eb19dc345d": 3,
     "644be6202a64dda12d2d622b90a712af0aeccc6d": 3,
+    "d9ee5c7aae585c611c1f16111da100955451b998": 3,
 }
 
 
@@ -190,8 +191,8 @@ REGISTRATION_TO_COMMITTEE = {
 # whether a block came late enough to certify the endorser block its parent announced. rc-2026w50 (abef1282) wires a
 # null tracer there (`Cardano/Node/Tracing/Tracers.hs:492-493`); the judge then reads that from the chain
 # (`leios_traces.certifiable_by_chain`), by the same rule. rc-2026w51 (644be620) traces the samples again
-# (`Tracers.hs:395-399, 496-497`).
-CHAIN_CERTIFIABILITY = ("abef1282d116c90edf22b16b859412eb19dc345d",)
+# (`Tracers.hs:395-399, 496-497`). cardano-node 12.0.0 (d9ee5c7a) has no adaptive endorsements, so none to trace.
+CHAIN_CERTIFIABILITY = ("abef1282d116c90edf22b16b859412eb19dc345d", "d9ee5c7aae585c611c1f16111da100955451b998")
 SAMPLES_ADAPTIVE_ENDORSEMENTS = {revision: revision not in CHAIN_CERTIFIABILITY
                                  for revision in REGISTRATION_TO_COMMITTEE}
 
@@ -908,7 +909,7 @@ def leios_traffic(args):
     except SystemExit as refused:
         raise NotStarted(refused.code) from refused
     start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
-                    launch_id=ref_launch, expect_launch=True)
+                    launch_id=ref_launch, expect_launch=True, node_image=getattr(args, "node_image", None))
     try:
         _drive(args, root, started)
     finally:
@@ -1207,8 +1208,8 @@ def _drive(args, root, started):
             elif voted["verdict"] == "incomplete" and judged["verdict"] == "passed":
                 judged["incomplete"] = judged["incomplete"] + voted["problems"]
                 judged["verdict"] = "incomplete"
-    summary = {"referenceOnly": follow is None, "image": LEIOS_IMAGE, "nodeRevision": revision,
-               "seconds": round(time.monotonic() - started),
+    summary = {"referenceOnly": follow is None, "image": getattr(args, "node_image", None) or LEIOS_IMAGE,
+               "nodeRevision": revision, "seconds": round(time.monotonic() - started),
                "verdict": verdict, "referenceCertifying": reference, "follower": follow, "traces": kinds,
                "notVotedReasons": reasons,
                "loadSubmitted": submitted, "loadRejected": rejected,

@@ -47,7 +47,7 @@ from .. import compare, ledgercompare, leios_traces, ntclocal, ntcquery, refusal
 from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import given_classes
-from ..dijkstra import socket as reference_socket
+from ..dijkstra import RELEASE_BUILDS, running_reference, socket as reference_socket
 from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
@@ -152,11 +152,13 @@ def selected_chain(events):
     return follower_chain(events)[0]
 
 
-def follower_command(name, node, scala_cpus, voter=None, forges=False, *, trust_node=False, own_classes=True):
+def follower_command(name, node, scala_cpus, voter=None, forges=False, *, trust_node=False, own_classes=True,
+                     release=None):
     """The `devnet.py follow` process of the follower of the Leios cluster; with `voter` (its listening address and
     the directory of a pool's keys) it listens and votes, and with `forges` it also forges. The checkout's classes
-    (`own_classes`) are given the alias `leios`, another build's the Leios build's own name, which it knows."""
-    build = BUILD if own_classes else refusalcorpus.LEIOS
+    (`own_classes`) are given the alias `leios`, another build's the Leios build's own name, which it knows; with
+    `release`, the build of the release the cluster runs (`dijkstra.RELEASE_BUILDS`), both are given that."""
+    build = release or (BUILD if own_classes else refusalcorpus.LEIOS)
     extra = [] if voter is None else ["--listen", voter[0], "--voter-keys", str(voter[1])]
     extra += ["--voter-forges"] if voter is not None and forges else []
     if trust_node:
@@ -590,7 +592,8 @@ def start(args, voter=None, forges=False, *, trust_node=False):
     """Start the follower; returns its `devnet.py follow` process. Its output goes to its own log in the run
     directory (`follower.jsonl`), which `follow` writes."""
     command = follower_command(args.name, args.follow_node, args.scala_cpus, voter, forges, trust_node=trust_node,
-                               own_classes=not given_classes(args))
+                               own_classes=not given_classes(args),
+                               release=RELEASE_BUILDS.get(running_reference(args.name)[1]))
     return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -743,15 +746,17 @@ QUERY_VERSIONS = (24, 23)
 def version_query_set(era, pools):
     """{label: block query} that `version_queries` asks in era `era`: the Leios build's `GetStakePoolState` (40, every
     pool, without and with delegators) and `GetLeiosCommittee` (41), the pool queries `GetStakePoolParams` (17) of
-    `pools` (pool key hashes, bytes) and `GetPoolState` (19, every pool), and `GetGenesisConfig` (11), plain and
-    inside `GetCBOR` (9), whose form the version selects (ouroboros-consensus ee9649b0
-    `Shelley/Ledger/Query.hs:370-375, 1004-1024`)."""
+    `pools` (pool key hashes, bytes), `GetPoolState` (19, every pool), `GetPoolDistr2` (36, every pool) and
+    `GetStakeDistribution2` (37), and `GetGenesisConfig` (11), plain and inside `GetCBOR` (9), whose form the version
+    selects (ouroboros-consensus ee9649b0 `Shelley/Ledger/Query.hs:370-375, 1004-1024`)."""
     block = {
         "GetStakePoolState": [40, [], False],
         "GetStakePoolStateDelegators": [40, [], True],
         "GetLeiosCommittee": [41],
         "GetStakePoolParams": [17, Tag(258, sorted(pools))],
         "GetPoolState": [19, []],
+        "GetPoolDistr2": [36, []],
+        "GetStakeDistribution2": [37],
         "GetGenesisConfig": [11],
         "GetCBOR(GetGenesisConfig)": [9, [11]],
     }
