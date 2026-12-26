@@ -109,9 +109,12 @@ build, whichever snapshot it would restore from. The ways on:
   `<db>/snapshots` and `<db>/utxo`, and start it with the new `--reference-build`: it replays the immutable
   chunks under the new build's rules. Or sync a new database.
 
-A snapshot whose checksum fails, or whose header names no build, is not judged: the restore deletes it and tries
-the next older one, as before. Under `11.1` a file of a version before V10 goes to the migration first, as
-before: it is deleted when its framing or sidecar does not decode, kept unconverted for the restore to skip when
+A temporary file the writer left (`<name>.tmp`) is judged as the snapshot it was to become, so a complete one of
+another build refuses the start too; a half-written one fails its checksum and the start deletes it, as before.
+A snapshot whose checksum fails, or a V10 file whose header does not frame its build name, is not judged by its
+build. A file of an unknown or retired format version stops the start at the format check, as before. One that
+passes it but does not decode reaches the restore's fallback, which deletes it and tries the next older one.
+Under `11.1` a file of a version before V10 goes to the migration first, as before: it is deleted when its framing or sidecar does not decode, kept unconverted for the restore to skip when
 its sidecar or format is of another version, and any other failure stops the start. The reference has no such
 flag, and deletes a snapshot it cannot decode, then replays from genesis; Scarab refuses the start instead, an
 approved Deviation ([decisions register](../decisions/genesis-storage-and-keys.md), #1969).
