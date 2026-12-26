@@ -419,9 +419,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val at = submitted.value.indexOfSlice(fee.value)
       assert(at > 0, "the fee field")
       val altered = submitted.take(at) ++ hex("021a0002990e") ++ submitted.drop(at + fee.size)
-      val failures = refusals(
+      val refused =
         pool(ledgerOf(s(40), tip), tip).add(dijkstra(altered), envOf(s(40), tip), Source.Local)
-      )
+      val failures = refusals(refused)
       def utxow(f: DijkstraMempoolPredFailure[Dijkstra]) = f match
         case DijkstraMempoolPredFailure.LedgerFailure(
               DijkstraLedgerPredFailure.DijkstraUtxowFailure(u)
@@ -447,6 +447,14 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         },
         s"$failures"
       )
+      // the balance as the log shows it: values of ada alone, with no assets whatever class of map
+      // the sums are in
+      val balance =
+        """ValueNotConservedUTxO\(Mismatch\(Value\((\d+),Map\(\)\),Value\((\d+),Map\(\)\)\)\)""".r
+      val shown = refused.left.toOption.map(_.message).getOrElse(fail("not refused"))
+      balance.findFirstMatchIn(shown).map(m => BigInt(m.group(2)) - BigInt(m.group(1))) match
+        case Some(over) => assertEquals(over, BigInt(1))
+        case None       => fail(shown)
     }
   }
 

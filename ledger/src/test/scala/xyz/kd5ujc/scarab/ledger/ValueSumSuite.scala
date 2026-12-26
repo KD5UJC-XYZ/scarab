@@ -54,6 +54,18 @@ class ValueSumSuite extends ScalaCheckSuite:
     }
   }
 
+  test("a value is shown the same whatever class of map holds its assets") {
+    // the text of a conservation refusal, which showed an ada-only value's assets as `Map()`
+    assertEquals(Value.coin(5).toString, "Value(5,Map())")
+    assertEquals(Value.sum(Vector(Value.coin(2), Value.coin(3))).toString, "Value(5,Map())")
+    def name(i: Int) = Bytes(Vector(i.toByte))
+    val names = (1 to 6).map(i => name(i) -> BigInt(i))
+    val shown = names.map((n, q) => s"$n -> $q").mkString("Map(", ", ", ")")
+    Vector(names.toMap, names.reverse.toMap, SortedMap.from(names)).foreach(held =>
+      assertEquals(Value(1, Map(name(9) -> held)).toString, s"Value(1,Map(${name(9)} -> $shown))")
+    )
+  }
+
   test("the sum of names of one hash code holds each of them, in sorted maps") {
     val policy = Bytes(Vector.fill(28)(9.toByte))
     val names = CollidingBytes.of(20000, 7)

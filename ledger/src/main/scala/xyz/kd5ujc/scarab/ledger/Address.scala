@@ -376,6 +376,13 @@ final case class Value(coin: BigInt, assets: Map[Bytes, Map[Bytes, BigInt]]):
   def -(o: Value): Value = Value(coin - o.coin, Value.merge(assets, o.assets, -1))
   def isZero: Boolean = coin == 0 && assets.isEmpty
 
+  /** The coin and the assets as a case class shows them, each map as `Map(...)` in the order of its
+    * keys: the text of a refusal that holds a value does not tell which class of map the rules
+    * worked it out in ([[Value.sum]]).
+    */
+  override def toString: String =
+    s"Value($coin,${Value.shown(assets)(Value.shown(_)(_.toString))})"
+
   /** Bytes of the value as the ledger serialises it (`serialize v` in `validateOutputTooBigUTxO`):
     * a bare unsigned integer for an ada-only value, otherwise `[coin, {policy: {name: quantity}}]`
     * whatever encoding the transaction arrived in. A map of more than 23 entries is written
@@ -408,6 +415,9 @@ object Value:
     */
   def burned(mint: Map[Bytes, Map[Bytes, BigInt]]): Value =
     Value(0, select(mint)(q => Option.when(q < 0)(-q)))
+
+  private def shown[A](entries: Map[Bytes, A])(value: A => String): String =
+    entries.toVector.sortBy(_._1).map((k, v) => s"$k -> ${value(v)}").mkString("Map(", ", ", ")")
 
   // sorted maps, as [[sum]]'s and for its reason
   private def select(mint: Map[Bytes, Map[Bytes, BigInt]])(
