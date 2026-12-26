@@ -1457,6 +1457,7 @@ object Main extends IOApp:
             .withNodeSocket(read.rpcSocket(options.localSocket))
             .leftMap(_.refusal)
           setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
+          _ <- submissionLogic(setup)
         yield setup
       case None =>
         options.genesisDir
@@ -1466,6 +1467,15 @@ object Main extends IOApp:
             )
           )
           .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
+          .flatTap(submissionLogic)
+
+  /** The transaction submission window, which the reference checks as its node kernel starts, once
+    * the configuration and the genesis files are read, and stops for: here before the database is
+    * opened ([[TxSubmissionLogic.checked]]).
+    */
+  private def submissionLogic(setup: NodeSetup): Either[ConfigError, Unit] =
+    setup.config.settings.node12.txSubmission.checked
+      .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
 
   /** The command line as cardano-config's `parseCliArgs` reads the flags the node shares with it,
     * against which an envelope configuration is resolved ([[NodeSetup.readConfigFile]]): the
@@ -1740,6 +1750,39 @@ object Main extends IOApp:
       .catchOnly[InvalidPathException](file.resolveSibling(name))
       .leftMap(e => ConfigError(ConfigProblem.InvalidPath(name, e)))).sequence
       .map(file => PeerNetwork.roots(options.peers, topology).copy(snapshotFile = file))
+
+  /** The connection manager's limits: those the command line and the configuration state, and the
+    * configured idle timeout.
+    */
+  private[node] def connectionLimits(
+      options: Options,
+      settings: ConfigSettings,
+      seed: Long
+  ): ConnectionManager.Limits =
+    ConnectionManager.Limits(
+      accepted = options.accepted(settings),
+      outbound = options.outboundLimit(settings),
+      outboundIdle = settings.protocolIdleTimeout,
+      seed = seed
+    )
+
+  /** The responder side of every connection, accepted or dialled. */
+  private[node] def responderSettings(
+      options: Options,
+      settings: ConfigSettings,
+      bundle: HotBundle
+  ): NodeToNodeServer.Settings =
+    NodeToNodeServer.Settings(
+      protocolIdleTimeout = settings.protocolIdleTimeout,
+      mux = Mux.Config(
+        role = Mux.Role.Responder,
+        ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
+      ),
+      offerPeerSharing = settings.peerSharingEnabled(options.forge.isDefined),
+      maxVersion = settings.maxNtnVersion(bundle.versions),
+      peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),
+      bundle = bundle
+    )
 
   /** The governor's targets: the deadline ones (the defaults of the node's role with the
     * configuration's `TargetNumberOf...`) and the sync ones (`SyncTargetNumberOf...`), or why they
@@ -3372,8 +3415,8 @@ object Main extends IOApp:
     // it has an endorser-block store; the other builds' connections are as they were
     val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.of(options.referenceBuild))
     val peerSharing = setup.config.settings.peerSharingEnabled(options.forge.isDefined)
+    val responders = responderSettings(options, setup.config.settings, bundle)
     // the connection manager (G2): one connection per peer address, limits, accounting
-    val accepted = options.accepted(setup.config.settings)
     val connectionEvents =
       Log.sink[ConnectionEvents, ConnectionEvent, IO].alongside(measured.connection)
     for
@@ -3398,11 +3441,7 @@ object Main extends IOApp:
         )
       )
       manager <- ConnectionManager.create[IO](
-        ConnectionManager.Limits(
-          accepted = accepted,
-          outbound = options.outboundLimit(setup.config.settings),
-          seed = seed
-        ),
+        connectionLimits(options, setup.config.settings, seed),
         Some(connectionEvents)
       )
       egress <- chain.fresh.flatTraverse(reading =>
@@ -3441,16 +3480,7 @@ object Main extends IOApp:
         manager,
         InboundGovernor.Config(
           genesis.networkMagic,
-          NodeToNodeServer.Settings(
-            mux = Mux.Config(
-              role = Mux.Role.Responder,
-              ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
-            ),
-            offerPeerSharing = peerSharing,
-            maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
-            peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),
-            bundle = bundle
-          )
+          responders
         ),
         handlers,
         events = Some(Log.inbound[IO].alongside(measured.inbound)),
@@ -3508,6 +3538,7 @@ object Main extends IOApp:
         lost = lost,
         fatal = fatalSink,
         serve = Some(handlers),
+        server = responders,
         genesis = genesisRuntime,
         inboundGovernor = inboundGovernor,
         egress = registerEgress,
@@ -3670,7 +3701,8 @@ object Main extends IOApp:
               trace => logged(NodeEvent.RemoteServer(trace)),
               maxConnections = None,
               beforeAccept = Some(
-                AcceptedConnectionsLimit.rateLimit(manager, accepted, connectionEvents)
+                AcceptedConnectionsLimit
+                  .rateLimit(manager, options.accepted(setup.config.settings), connectionEvents)
               )
             )((remote, failure) =>
               ListenerFailures.report(remote.toString, failure, logged, fatalSink)

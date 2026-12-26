@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import cats.syntax.all.*
+import scala.concurrent.duration.*
 import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{
@@ -141,6 +142,8 @@ final case class PeerTargetOverrides(
   *   defaults, 1, 1.5 and 5 ([[mempool.MempoolTimeouts]]).
   * @param rpc
   *   `EnableRpc` and the keys beside it ([[RpcSettings]]): read for what the reference refuses.
+  * @param node12
+  *   What only the `12.0` build reads of the network's settings ([[Node12Settings]]).
   */
 final case class ConfigSettings(
     protocol: String = "Cardano",
@@ -168,7 +171,8 @@ final case class ConfigSettings(
     startAsNonProducingNode: Option[Boolean] = None,
     maxOutboundConnections: Option[OutboundLimit.Connections] = None,
     mempoolTimeouts: MempoolTimeouts = MempoolTimeouts.default,
-    rpc: RpcSettings = RpcSettings.Disabled
+    rpc: RpcSettings = RpcSettings.Disabled,
+    node12: Node12Settings = Node12Settings()
 ):
   /** The highest node-to-node version the node offers and accepts under the build's version table
     * `table`: its latest released one unless `ExperimentalProtocolsEnabled` is set, as the
@@ -217,6 +221,13 @@ final case class ConfigSettings(
     * wins.
     */
   def peerSharingEnabled(producer: Boolean): Boolean = peerSharing.getOrElse(!producer)
+
+  /** How long a connection stays that neither side uses: `ProtocolIdleTimeout`, which the reference
+    * gives its inbound governor and its connection manager alike (`dcProtocolIdleTimeout`,
+    * ouroboros-network e1d9cb90 `Ouroboros/Network/Diffusion.hs:517,762`), or its default, 5 s.
+    */
+  def protocolIdleTimeout: FiniteDuration =
+    node12.protocolIdleTimeout.fold(5.seconds)(_.toTimeout)
 
   def syncTargets(defaults: Targets): Either[ConfigError, Targets] = syncPeerTargets(defaults)
 
@@ -379,6 +390,8 @@ object NodeConfig:
       "PreparedForging",
       "LeiosAnnouncementAgeLimits",
       "PerasEnabled",
+      "ProtocolIdleTimeout",
+      "TxSubmissionLogicVersion",
       "TxSubmissionMaxUnacknowledgedTxIds",
       "TxSubmissionMaxTxIdsToRequest",
       "LedgerDB",
@@ -400,10 +413,17 @@ object NodeConfig:
   private[node] val TopLevelKeys: Set[String] =
     scala.compiletime.constValueTuple[TopLevel].toList.toSet[String]
 
-  /** The ordinary writer keeps its historical unknown-key handling for the W49 polling control. */
-  private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build.egress match
-    case ReferenceBuild.Egress.Ordinary => TopLevelKeys - "EgressPollInterval"
-    case ReferenceBuild.Egress.W49      => TopLevelKeys
+  /** The releases before 12.0 keep their historical unknown-key handling for the W49 polling
+    * control.
+    */
+  private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+      TopLevelKeys - "EgressPollInterval"
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => TopLevelKeys
+
+  /** The keys only the `12.0` build's parser reads. */
+  private[node] val ReadBy12: Set[String] =
+    LeiosSettings.Unused12.toSet[String] - "EgressPollInterval" + "ProtocolIdleTimeout"
 
   /** The keys of the gRPC listener that cardano-node 11.1.3 does not read ([[RpcSettings.parse]]).
     */
@@ -697,12 +717,11 @@ object NodeConfig:
       config <- declared(build)(json, strict)
     yield
       val recognised = build match
-        // the Leios build's node reads the three keys of `Unused12` too (cardano-node 644be620
-        // `Configuration/POM.hs:387,475-478`); the node uses none, and lists them as not read
+        // the Leios build's node reads the keys of `ReadBy12` too (cardano-node 644be620
+        // `Configuration/POM.hs`); the node uses none there, and lists them as not read
         case ReferenceBuild.Leios =>
-          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead") --
-            LeiosSettings.Unused12
-        // 12.0 reads no adaptive setting and no egress budget
+          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead") -- ReadBy12
+        // 12.0 reads no egress budget and no adaptive setting
         case ReferenceBuild.Release12_0 =>
           topLevelKeys(build) --
             Set(
@@ -713,10 +732,9 @@ object NodeConfig:
             )
         case ReferenceBuild.Release11_1 =>
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
-            LeiosSettings.Unused12 -- RpcListenerKeys
+            ReadBy12 -- RpcListenerKeys
         case ReferenceBuild.Release11_2 =>
-          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
-            LeiosSettings.Unused12
+          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") -- ReadBy12
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** Whether `build` reads Dijkstra's keys, its genesis file then being required: up to 11.x and in
@@ -745,6 +763,7 @@ object NodeConfig:
       fields <- ConfigFields.keyed[TopLevelKey]("configuration", json)
       leios <- LeiosSettings.parse(fields, build)
       ledgerDb <- LedgerDbSettings.parse(fields, build)
+      node12 <- Node12Settings.parse(fields, build)
       dijkstraEpoch <-
         if dijkstra then
           k.word64("TestDijkstraHardForkAtEpoch", ConfigNumberField.DijkstraHardForkAtEpoch)
@@ -951,6 +970,7 @@ object NodeConfig:
           nonProducing,
           maxOutbound,
           mempoolTimeouts,
-          rpc
+          rpc,
+          node12
         )
       )

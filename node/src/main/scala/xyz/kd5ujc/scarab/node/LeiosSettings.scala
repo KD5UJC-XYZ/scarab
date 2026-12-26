@@ -40,25 +40,25 @@ object LeiosSettings:
     )
 
   /** The keys of cardano-node 12.0.0's flat reader whose settings the node does not use: Peras is
-    * not implemented, and the transaction submission window is `TxSubmissionLogicV2` 's, which it
-    * does not run (#1979). It reads them, so that a value the reference refuses is refused.
+    * not implemented, the transaction submission window is `TxSubmissionLogicV2` 's, which it does
+    * not run, and its writer of the ordinary releases does not poll (#1979). It reads them, so that
+    * a value the reference refuses is refused.
     */
   private[node] val Unused12: List[NodeConfig.TopLevelKey] =
     List[NodeConfig.TopLevelKey](
       "PerasEnabled",
+      "EgressPollInterval",
+      "TxSubmissionLogicVersion",
       "TxSubmissionMaxUnacknowledgedTxIds",
       "TxSubmissionMaxTxIdsToRequest"
     )
 
-  /** `.:?` of [[Unused12]] (cardano-node d9ee5c7a `Configuration/POM.hs:375,460-463`): a `Bool` and
-    * two counts, each a `Word16`.
+  /** `.:?` of the first two of [[Unused12]] (cardano-node d9ee5c7a `Configuration/POM.hs:375,404`):
+    * a `Bool` and a `DiffTime`. [[Node12Settings]] reads the others.
     */
   private def readUnused12(k: ConfigFields[NodeConfig.TopLevelKey]): Either[ConfigError, Unit] =
-    (
-      k.optional[Boolean]("PerasEnabled"),
-      k.word(16)("TxSubmissionMaxUnacknowledgedTxIds"),
-      k.word(16)("TxSubmissionMaxTxIdsToRequest")
-    ).tupled.void
+    given ReferenceBuild = ReferenceBuild.Release12_0
+    (k.optional[Boolean]("PerasEnabled"), k.diffTime("EgressPollInterval")).tupled.void
 
   /** Only the release parsers read the old backend selector. W49 opens its on-disk LeiosDB directly
     * (ouroboros-consensus d6856cd1 `Node.hs:1315-1321`).

@@ -71,6 +71,37 @@
      "symbol": "supportedNodeToClientVersions"
     }
    ]
+  },
+  "def node.ConfigSettings#protocolIdleTimeout": {
+   "class": "Mirror",
+   "digest": "348bcaf718ff06a3",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "one timeout for the inbound governor and the connection manager; read under 12.0 alone",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      517,
+      517
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "dcProtocolIdleTimeout"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      762,
+      762
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "dcProtocolIdleTimeout"
+    }
+   ]
   }
  },
  "glue": [
@@ -79,6 +110,12 @@
     "def node.NodeConfig.topLevelKeys"
    ],
    "reason": "Scarab selects the supported scheduler and configuration keys by reference build; ordinary writers retain their historical parsing and socket behavior."
+  },
+  {
+   "definitions": [
+    "val node.NodeConfig.ReadBy12"
+   ],
+   "reason": "the keys only the 12.0 build's parser reads, which the other builds list as not read"
   },
   {
    "definitions": [

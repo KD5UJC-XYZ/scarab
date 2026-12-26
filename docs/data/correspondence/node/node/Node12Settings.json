@@ -1,0 +1,45 @@
+{
+ "entries": {
+  "def node.Node12Settings.parse": {
+   "class": "Mirror",
+   "digest": "9b4286cc7020e8b7",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "the idle timeout, the submission logic and its window",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      402,
+      402
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ProtocolIdleTimeout"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      455,
+      463
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "TxSubmissionLogicVersion"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.Node12Settings",
+    "object node.Node12Settings"
+   ],
+   "reason": "what only the 12.0 build reads of the network settings"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Node12Settings.scala"
+}

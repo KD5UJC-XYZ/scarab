@@ -15,5 +15,13 @@
   "type network.Word32": null,
   "val network.DiffTime.Zero": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.DiffTime.toTimeout"
+   ],
+   "reason": "a configured time as the runtime's wait: none for a negative one, at most a century"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/DiffTime.scala"
 }

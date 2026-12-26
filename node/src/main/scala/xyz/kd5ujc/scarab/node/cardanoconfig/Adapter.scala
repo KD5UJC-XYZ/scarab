@@ -16,6 +16,8 @@ import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode as NodeDiffusionMode
 }
 import xyz.kd5ujc.scarab.node.{
+  Node12Settings,
+  TxSubmissionLogic as NodeTxSubmissionLogic,
   ConfigSettings,
   GenesisFiles,
   GenesisHashes,
@@ -169,6 +171,27 @@ object Adapter:
         added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
     )
 
+  /** `pncProtocolIdleTimeout` and the submission logic of `txSubmissionLogicParameters`
+    * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162,185-192`).
+    */
+  private def node12Settings(
+      network: Network[Id],
+      build: ReferenceBuild
+  ): Either[AdapterError, Node12Settings] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      Right(Node12Settings())
+    case ReferenceBuild.Release12_0 =>
+      diffTime(network.protocolIdleTimeout).map(idle =>
+        Node12Settings(
+          Some(idle),
+          network.txSubmissionLogic match
+            case TxSubmissionLogic.V1 => NodeTxSubmissionLogic.V1
+            case TxSubmissionLogic.V2(stated) =>
+              val window = stated.getOrElse(TxSubmissionWindow.Default)
+              NodeTxSubmissionLogic.V2(window.maxUnacknowledged, window.maxToRequest)
+        )
+      )
+
   /** The node's configuration of a resolved one, read under `build`. */
   def nodeConfig(
       resolved: Resolve.Resolved,
@@ -191,6 +214,7 @@ object Adapter:
       soft <- diffTime(mempool.timeoutSoft)
       hard <- diffTime(mempool.timeoutHard)
       capacityTimeout <- diffTime(mempool.timeoutCapacity)
+      node12 <- node12Settings(network, build)
     yield
       val eras = List(
         Era.Shelley -> testing.shelley,
@@ -268,6 +292,7 @@ object Adapter:
           startAsNonProducingNode = Some(protocol.startAsNonProducingNode),
           mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
           leios = leiosSettings(consensus, added),
-          rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled
+          rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled,
+          node12 = node12
         )
       )

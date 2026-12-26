@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node
+
+import cats.syntax.all.*
+import io.circe.{parser, Json}
+import java.nio.file.{Files, Path}
+import munit.FunSuite
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.ConfigProblem
+import xyz.kd5ujc.scarab.network.HotBundle
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+
+/** What the `12.0` build alone reads of the network's settings, and the keys cardano-node 12.0.0
+  * retired (#1979).
+  */
+class Node12SettingsSuite extends FunSuite:
+  import ReferenceBuild.{Leios, Release11_1, Release11_2, Release12_0}
+
+  private val earlier = Vector(Release11_1, Release11_2, Leios)
+
+  private def read(build: ReferenceBuild)(keys: (String, Json)*) =
+    NodeConfig.parse(build)(Json.obj(keys*).noSpaces)
+
+  private def settings(build: ReferenceBuild)(keys: (String, Json)*): ConfigSettings =
+    read(build)(keys*).fold(e => fail(e.message), _.settings)
+
+  private def follow(source: String, path: String): Main.Options =
+    Main
+      .parse(List("follow", source, path, "--peer", "127.0.0.1:9"))
+      .fold(e => fail(e.message), identity)
+
+  test("12.0 takes any value of a key it does not read, and lists it") {
+    val retired =
+      List("EgressBudgetMbps", "LeiosDbConfig", "LeiosMinOfferLead", "LeiosAdaptiveEndorsements")
+    List(Json.arr(), Json.fromString("none"), Json.fromInt(-1), Json.obj("Enabled" -> Json.arr()))
+      .foreach { value =>
+        val config =
+          read(Release12_0)(retired.map(_ -> value)*).fold(e => fail(e.message), identity)
+        assertEquals(config.ignoredKeys.toSet, retired.toSet, value.noSpaces)
+        assertEquals(config.settings.leios, LeiosSettings(), value.noSpaces)
+      }
+    // the builds that read them refuse what they did
+    earlier.foreach { build =>
+      assert(read(build)("EgressBudgetMbps" -> Json.arr()).isLeft, build.name)
+      assert(read(build)("LeiosAdaptiveEndorsements" -> Json.arr()).isLeft, build.name)
+    }
+  }
+
+  test("12.0 refuses a malformed EgressPollInterval or TxSubmissionLogicVersion") {
+    assert(read(Release12_0)("EgressPollInterval" -> Json.False).isLeft)
+    val polled = settings(Release12_0)("EgressPollInterval" -> Json.fromInt(3))
+    assertEquals(polled.leios.egressPollInterval, Duration.Zero)
+    assert(polled.unsupported.exists(_.startsWith("EgressPollInterval")), polled.unsupported)
+    List("TxSubmissionLogicV1", "TxSubmissionLogicV2").foreach(logic =>
+      assert(read(Release12_0)("TxSubmissionLogicVersion" -> Json.fromString(logic)).isRight, logic)
+    )
+    List(Json.fromString("V2"), Json.fromInt(2), Json.obj()).foreach { logic =>
+      assert(read(Release12_0)("TxSubmissionLogicVersion" -> logic).isLeft, logic.noSpaces)
+      earlier.foreach(build =>
+        assertEquals(
+          read(build)("TxSubmissionLogicVersion" -> logic).map(_.ignoredKeys),
+          Right(List("TxSubmissionLogicVersion")),
+          build.name
+        )
+      )
+    }
+  }
+
+  test("a flat file's ProtocolIdleTimeout reaches the responder and the manager under 12.0 alone") {
+    def idle(build: ReferenceBuild, seconds: Json): (FiniteDuration, FiniteDuration) =
+      val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
+      val stated = settings(build)("ProtocolIdleTimeout" -> seconds)
+      (
+        Main.responderSettings(options, stated, HotBundle.of(build)).protocolIdleTimeout,
+        Main.connectionLimits(options, stated, 0L).outboundIdle
+      )
+    val none = (5.seconds, 5.seconds)
+    assertEquals(idle(Release12_0, Json.fromInt(17)), (17.seconds, 17.seconds))
+    assertEquals(idle(Release12_0, Json.fromBigDecimal(0.25)), (250.millis, 250.millis))
+    assertEquals(idle(Release12_0, Json.fromInt(-1)), (Duration.Zero, Duration.Zero))
+    assertEquals(idle(Release12_0, Json.Null), none)
+    // no deadline overflows, however long the file waits
+    assertEquals(idle(Release12_0, Json.fromBigInt(BigInt(10).pow(300)))._1, 36500.days)
+    assert(read(Release12_0)("ProtocolIdleTimeout" -> Json.False).isLeft)
+    earlier.foreach { build =>
+      assertEquals(idle(build, Json.fromInt(17)), none, build.name)
+      assertEquals(
+        read(build)("ProtocolIdleTimeout" -> Json.False).map(_.ignoredKeys),
+        Right(List("ProtocolIdleTimeout")),
+        build.name
+      )
+    }
+  }
+
+  test("the submission window is checked with the second logic, in the reference's order") {
+    import TxConfigurationError.*
+    def of(keys: (String, Int)*) =
+      settings(Release12_0)(
+        ("TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2")) ::
+          keys.toList.map(_.map(Json.fromInt))*
+      ).node12.txSubmission.checked
+    val (window, request) = ("TxSubmissionMaxUnacknowledgedTxIds", "TxSubmissionMaxTxIdsToRequest")
+    assertEquals(of(), Right(()))
+    // 4 + 44 * 1489 = 65520 and 4 + 44 * 1490 = 65564, against 65535
+    assertEquals(of(window -> 1489), Right(()))
+    assertEquals(of(window -> 1490), Left(NumUnacknowledgedTxIdsTooLarge(1490)))
+    assertEquals(of(window -> 0), Left(NumUnacknowledgedTxIdsTooSmall(0)))
+    // 65540 * 65531 = 4294901740 and 65540 * 65532 = 4294967280, against 4294967295
+    assertEquals(of(request -> 65532), Right(()))
+    assertEquals(of(request -> 65533), Left(MaxNumTxIdsToRequestTooLarge(65533)))
+    assertEquals(of(request -> 0), Left(MaxNumTxIdsToRequestTooSmall(0)))
+    assertEquals(of(window -> 0, request -> 0), Left(NumUnacknowledgedTxIdsTooSmall(0)))
+    assertEquals(
+      NumUnacknowledgedTxIdsTooLarge(1490).message,
+      "NumUnacknowledgedTxIdsTooLarge (NumTxIdsToAck 1490)"
+    )
+    // the first logic takes a window of its own
+    assertEquals(
+      settings(Release12_0)(window -> Json.fromInt(0)).node12.txSubmission,
+      TxSubmissionLogic.V1
+    )
+  }
+
+  private val directory = FunFixture[Path](
+    setup = _ => Files.createTempDirectory("scarab-12-settings"),
+    teardown = dir =>
+      Files.list(dir).toArray.toList.foreach { case file: Path => Files.delete(file) }
+      Files.delete(dir)
+  )
+
+  directory.test("a node does not start with a window past the bound under 12.0") { dir =>
+    val genesis = Path.of("fixtures", "dijkstra-devnet-w49", "genesis")
+    Files.list(genesis).toArray.toList.foreach { case file: Path =>
+      if Files.isRegularFile(file) then Files.copy(file, dir.resolve(file.getFileName))
+    }
+    val shipped = parser
+      .parse(Files.readString(genesis.resolve("config.json")))
+      .fold(e => fail(e.message), identity)
+    val stated = Json.obj(
+      "ExperimentalHardForksEnabled" -> Json.True,
+      "TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2"),
+      "TxSubmissionMaxUnacknowledgedTxIds" -> Json.fromInt(2000)
+    )
+    Files.writeString(dir.resolve("config.json"), shipped.deepMerge(stated).noSpaces)
+    def start(build: ReferenceBuild) =
+      List(
+        follow("--genesis-dir", dir.toString),
+        follow("--config", dir.resolve("config.json").toString)
+      ).map(options => Main.nodeSetup(options.copy(referenceBuild = build)).leftMap(_.problem).void)
+    val refused =
+      Left(ConfigProblem.Ancillary(TxConfigurationError.NumUnacknowledgedTxIdsTooLarge(2000)))
+    assertEquals(start(Release12_0), List(refused, refused))
+    assertEquals(start(Leios), List(Right(()), Right(())))
+  }

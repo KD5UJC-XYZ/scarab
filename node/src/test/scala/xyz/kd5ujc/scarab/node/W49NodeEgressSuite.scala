@@ -164,7 +164,8 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(poll(text), Right(expected))
     }
     assert(poll(s"""{"$key":false}""").isLeft)
-    for build <- ReferenceBuild.values if build.egress == ReferenceBuild.Egress.Ordinary do
+    // 12.0's writer is the ordinary one too, but its reader reads the key ([[Node12SettingsSuite]])
+    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
       assertEquals(
         NodeConfig.parse(build)(s"""{"$key":false}""").map(_.ignoredKeys),
         Right(List(key))

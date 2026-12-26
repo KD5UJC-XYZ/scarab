@@ -262,6 +262,35 @@ class ConfigDialectSuite extends FunSuite:
       assert(leios(limits(60, 60)).isLeft)
   }
 
+  genesisDir.test("12.0 takes ProtocolIdleTimeout and the submission window from the envelope") {
+    dir =>
+      val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
+      def network(settings: Json) =
+        NodeSetup
+          .readConfig(ReferenceBuild.Release12_0)(
+            configured(
+              dir,
+              document
+                .deepMerge(Json.obj("Configuration" -> Json.obj("Network" -> settings)))
+                .noSpaces
+            )
+          )
+          .fold(e => fail(e.message), _.settings)
+      def logic(window: Int) =
+        Json.obj("V2" -> Json.obj("MaxUnacknowledgedTxIds" -> Json.fromInt(window)))
+      val stated = network(
+        Json.obj("ProtocolIdleTimeout" -> Json.fromInt(17), "TxSubmissionLogic" -> logic(1490))
+      )
+      assertEquals(stated.protocolIdleTimeout, 17.seconds)
+      assertEquals(
+        stated.node12.txSubmission.checked,
+        Left(TxConfigurationError.NumUnacknowledgedTxIdsTooLarge(1490))
+      )
+      val absent = network(Json.obj())
+      assertEquals(absent.protocolIdleTimeout, 5.seconds)
+      assertEquals(absent.node12.txSubmission, TxSubmissionLogic.V1)
+  }
+
   genesisDir.test(
     "under 11.2 an envelope is resolved against the command line's database, socket and role"
   ) { dir =>
@@ -510,7 +539,7 @@ class ConfigDialectSuite extends FunSuite:
         if Set("PreparedForging", "LeiosAnnouncementAgeLimits")(key) then ReferenceBuild.Leios
         else if key.startsWith("RpcListen") || key.startsWith("RpcTls") then
           ReferenceBuild.Release11_2
-        else if LeiosSettings.Unused12.contains(key) then ReferenceBuild.Release12_0
+        else if NodeConfig.ReadBy12(key) then ReferenceBuild.Release12_0
         else ReferenceBuild.Default
       assert(
         NodeConfig.parse(build)(wrong) match {
@@ -546,10 +575,12 @@ class ConfigDialectSuite extends FunSuite:
   }
 
   test("12.0 reads its Peras and submission window keys and uses none; the others list them") {
-    val keys: List[String] = LeiosSettings.Unused12
+    // the Leios build polls, so `EgressPollInterval` is its key too
+    val keys: List[String] = LeiosSettings.Unused12.filter(NodeConfig.ReadBy12)
     val stated = flat.deepMerge(
       Json.obj(
         "PerasEnabled" -> Json.True,
+        "TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2"),
         "TxSubmissionMaxUnacknowledgedTxIds" -> Json.fromInt(10),
         "TxSubmissionMaxTxIdsToRequest" -> Json.fromInt(65535),
         "DijkstraGenesisFile" -> Json.fromString("dijkstra-genesis.json")

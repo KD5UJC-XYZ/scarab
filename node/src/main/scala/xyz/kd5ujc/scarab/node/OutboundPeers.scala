@@ -239,6 +239,7 @@ final class OutboundPeers[F[_]: Async, A] private (
                       connection,
                       hot.network,
                       serve,
+                      hot.server,
                       announced =
                         handle => hot.inboundGovernor.traverse_(_(remote, handle.peerSharing)),
                       egress = hot.egress.map(_(connection)),
@@ -1507,6 +1508,8 @@ object OutboundPeers:
     *   the node stops ([[FailurePolicy.disposition]]).
     * @param serve
     *   Responder protocols served on outbound peers whose diffusion mode is duplex.
+    * @param server
+    *   How those are served: as on an accepted connection.
     * @param inboundGovernor
     *   Registers the peer of a dialled connection whose handshake agreed on duplex with the inbound
     *   governor, for the connection's life, with whether it agreed on peer sharing: present when
@@ -1541,7 +1544,8 @@ object OutboundPeers:
       leios: Option[LeiosNode.Any[F]] = None,
       leiosNotify: Option[LeiosNotifyContext[F]] = None,
       egress: Option[W49NodeEgress.ForConnection[F]] = None,
-      muxCounters: Option[MuxCounters[F]] = None
+      muxCounters: Option[MuxCounters[F]] = None,
+      server: NodeToNodeServer.Settings = NodeToNodeServer.Settings()
   ):
     /** The endorser-block fetch over `link`, where the version its connection agreed on has the
       * Leios mini-protocols: a peer without them offers no endorser block and is asked for none
