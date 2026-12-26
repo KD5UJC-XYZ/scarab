@@ -210,8 +210,7 @@
 {"event":"forgeDiscarded","at":"2026-10-16T12:00:00Z","slot":4210,"reason":"refused","hash":null}
 {"event":"forgeDiscarded","at":"2026-10-16T12:00:00Z","slot":4211,"reason":"notLeader","hash":null}
 {"event":"forgeDiscarded","at":"2026-10-16T12:00:00Z","slot":4212,"reason":"certificate","hash":"abababababababababababababababababababababababababababababababab"}
-{"event":"startSlotSkipped","at":"2026-10-16T12:00:00Z","slot":4213,"message":"the pool leads this slot, which had begun when the node started, so no block is forged for it"}
-{"event":"clockBehindStart","at":"2026-10-16T12:00:00Z","started":"2026-10-01T05:00:30.300Z","now":"2026-10-01T05:00:20.300Z","message":"the clock reads earlier than it did when the node started: no block is forged for a slot that had begun by then; moved back further than the rewind limit, the node stops, and a restart on the right clock reads the start again"}
+{"event":"startSlotSkipped","at":"2026-10-16T12:00:00Z","slot":4213,"started":"2026-10-01T05:00:30.300Z","now":"2026-10-01T05:00:20.300Z","message":"the pool leads this slot, which had begun when the node started, so no block is forged for it; a start later than now was read on a clock that was ahead, and holds back every slot up to it until the clock passes it or the node is started again"}
 {"event":"forgeNoLeiosCert","at":"2026-10-16T12:00:00Z","announcingBlock":"abababababababababababababababababababababababababababababababab@4200"}
 {"event":"leiosBlockCertified","at":"2026-10-16T12:00:00Z","atSlot":4214,"ebSlot":4200,"ebHash":"abababababababababababababababababababababababababababababababab"}
 {"event":"leiosBlockForged","at":"2026-10-16T12:00:00Z","slot":4214,"hash":"abababababababababababababababababababababababababababababababab","numTxs":3,"ebSize":120,"closureSize":42000,"mempoolRestSize":0}
@@ -355,7 +354,7 @@
 {"event":"leiosVoteAcquired","at":"2026-10-16T12:00:00Z","connection":null,"rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8","seat":2,"weight":"1/3","tally":"2/3","threshold":"3/4"}
 {"event":"leiosCertified","at":"2026-10-16T12:00:00Z","rbHash":"d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8"}
 {"event":"leiosAdaptiveEb","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"missedQuorum":true,"certifiable":true,"ebCapacityScale":0.8}
-{"event":"leiosWindowOpenAtStart","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200}
+{"event":"leiosWindowOpenAtStart","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"started":1790000030.3,"now":1790000020.3}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"NoLeiosLedgerView"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"NotOnCommittee"}
 {"event":"leiosNotVoted","at":"2026-10-16T12:00:00Z","ebHash":"abababababababababababababababababababababababababababababababab","ebSlot":4200,"reason":"NotAccepted"}

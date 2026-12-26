@@ -157,7 +157,7 @@
     "def node.LeiosVotingRun.Votable.of",
     "object node.LeiosVotingRun.Votable"
    ],
-   "reason": "Local policy, an approved deviation (#1970): the instant the forger or the voting thread started, read once, and the permits to sign a block only for a slot that began after it and a vote only in a window that opened after it; upstream the forging thread forges in the slot it starts in and the voter votes in a window already open."
+   "reason": "Local policy, an approved deviation (#1970): the instant the node started, read once, and the permits to sign a block only for a slot that began after it and a vote only in a window that opened after it; upstream the forging thread forges in the slot it starts in and the voter votes in a window already open."
   },
   {
    "definitions": [

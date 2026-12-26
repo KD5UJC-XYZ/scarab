@@ -718,19 +718,15 @@ object Traced:
         "reason" -> why.asJson,
         "hash" -> hash.map(_.hex).asJson
       )
-    case ForgeEvent.StartSlotSkipped(slot) =>
+    case ForgeEvent.StartSlotSkipped(slot, started, now) =>
       EventKind.StartSlotSkipped.line(
         "slot" -> slot.asJson,
-        "message" -> ("the pool leads this slot, which had begun when the node started, so no " +
-          "block is forged for it").asJson
-      )
-    case ForgeEvent.ClockBehindStart(started, now) =>
-      EventKind.ClockBehindStart.line(
         "started" -> started.toString.asJson,
         "now" -> now.toString.asJson,
-        "message" -> ("the clock reads earlier than it did when the node started: no block is " +
-          "forged for a slot that had begun by then; moved back further than the rewind limit, " +
-          "the node stops, and a restart on the right clock reads the start again").asJson
+        "message" -> ("the pool leads this slot, which had begun when the node started, so no " +
+          "block is forged for it; a start later than now was read on a clock that was ahead, " +
+          "and holds back every slot up to it until the clock passes it or the node is started " +
+          "again").asJson
       )
     case ForgeEvent.Lost(slot, hash, reason) =>
       EventKind.Lost.line(
@@ -953,10 +949,12 @@ object Traced:
         "ebCapacityScale" -> sample.capacityScale.asJson
       )
     case LeiosKernelEvent.NotVoted(point, reason) => notVoted(point, notVotedReason(reason))
-    case LeiosKernelEvent.WindowOpenAtStart(point) =>
+    case LeiosKernelEvent.WindowOpenAtStart(point, started, now) =>
       EventKind.LeiosWindowOpenAtStart.line(
         "ebHash" -> point.hash.bytes.hex.asJson,
-        "ebSlot" -> point.slot.toBigInt.asJson
+        "ebSlot" -> point.slot.toBigInt.asJson,
+        "started" -> secondsOf(started).asJson,
+        "now" -> secondsOf(now).asJson
       )
 
   /** `show` of a `NotVotedReason` (ouroboros-consensus a65b396b
@@ -985,6 +983,10 @@ object Traced:
       case LeiosNotVotedReason.TooLate              => "TooLate"
       case LeiosNotVotedReason.VoteNotAdded(result) => s"VoteNotAdded ${addVoteResult(result)}"
       case LeiosNotVotedReason.Superseded(floor)    => s"Superseded (SlotNo ${floor.toBigInt})"
+
+  /** Picoseconds since the Unix epoch as seconds, exactly, trailing zeros dropped. */
+  private def secondsOf(picos: BigInt): BigDecimal =
+    BigDecimal(BigDecimal(picos, 12).underlying.stripTrailingZeros)
 
   /** `show` of a `NominalDiffTime`: its seconds to the picosecond, trailing zeros dropped, and `s`
     * (`showFixed True`).

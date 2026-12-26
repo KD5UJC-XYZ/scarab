@@ -116,11 +116,13 @@ enum LeiosKernelEvent[+E]:
   case NotVoted(point: EbPoint, reason: LeiosNotVotedReason[E])
 
   /** The node did not vote for the endorser block: its election's vote window had opened when the
-    * node started ([[LeiosVotingRun.Votable]], an approved Deviation, #1970). Said once the window
-    * is open, where the reference casts its votes, in place of them, and only while the round is
-    * still current, as the voter concludes it.
+    * node started, `started` ([[LeiosVotingRun.Votable]], an approved Deviation, #1970). Said once
+    * the window is open, where the reference casts its votes, in place of them, and only while the
+    * round is still current, as the voter concludes it; `now` is the clock's reading then. Both are
+    * picoseconds since the Unix epoch, as the voter's clock reads ([[LeiosVoterEnv.now]]): a
+    * `started` later than `now` is a start read on a clock that was ahead.
     */
-  case WindowOpenAtStart(point: EbPoint)
+  case WindowOpenAtStart(point: EbPoint, started: BigInt, now: BigInt)
 
 /** What the node's voter reads and does (`VotingEnv`, ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/Voting.hs:137-150`): the wall clock, in picoseconds since the Unix
@@ -431,7 +433,12 @@ object LeiosVotingRun:
           Votable
             .of(started, c)
             .fold(
-              claimed(c, false).ifM(trace(LeiosKernelEvent.WindowOpenAtStart(c.point)), F.unit)
+              claimed(c, false).ifM(
+                env.now.flatMap(now =>
+                  trace(LeiosKernelEvent.WindowOpenAtStart(c.point, started.picos, now))
+                ),
+                F.unit
+              )
             )(votable =>
               claimed(c, true).ifM(
                 c.election.seats.traverse_((key, seat) =>

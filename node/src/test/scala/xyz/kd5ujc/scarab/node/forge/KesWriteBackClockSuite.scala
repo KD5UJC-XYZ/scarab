@@ -94,7 +94,7 @@ class KesWriteBackClockSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     yield (
       events.collect { case f: ForgeEvent.Forged => f.slot },
       events.collect { case ForgeEvent.Failed(slot, e) => slot -> e },
-      events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot }
+      events.collect { case ForgeEvent.StartSlotSkipped(slot, _, _) => slot }
     )
 
   test(

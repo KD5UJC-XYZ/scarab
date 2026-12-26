@@ -81,6 +81,7 @@
   },
   {
    "definitions": [
+    "class node.forge.HotKeys.HeaderInputs",
     "class node.forge.HotKeys.Kes",
     "def node.forge.HotKeys.Kes#equals",
     "def node.forge.HotKeys.Kes#hashCode",
@@ -90,7 +91,7 @@
     "def node.forge.HotKeys.Kes#verificationKey",
     "def node.forge.HotKeys.Signer#signed"
    ],
-   "reason": "Local policy, an approved deviation (#1970): the lent KES key signs only through the operation that takes the permit of a slot that began after the node started, and builds the header for that slot; upstream the forging thread holds the key itself."
+   "reason": "Local policy, an approved deviation (#1970): the lent KES key signs only through the operation that takes the permit of a slot that began after the node started and encodes the header body in that slot from typed inputs; upstream the forging thread holds the key itself."
   },
   {
    "definitions": [

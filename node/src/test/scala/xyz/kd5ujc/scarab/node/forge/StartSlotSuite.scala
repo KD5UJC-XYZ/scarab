@@ -9,17 +9,19 @@ import java.time.{Duration as JDuration, Instant}
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
-import xyz.kd5ujc.scarab.ledger.{ByronSpan, ClockProblem}
-import xyz.kd5ujc.scarab.node.{Fatal, StartFloor}
+import xyz.kd5ujc.scarab.ledger.{Block, ByronSpan, Header}
+import xyz.kd5ujc.scarab.node.StartFloor
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A forger signs no block for the slot the node started in, nor for an earlier one, whatever the
   * leader schedule, the tip and the clock do after the start; the next slot it leads is forged as
-  * before (an approved Deviation, #1970). A start at a slot's onset is in that slot. A clock put
-  * back between the start's reading and the clock fiber's first is a clock moved back from the
-  * start. The forger is the per-slot decision ([[Forger.step]]) on a clock the test sets, or the
-  * running loop on the test clock, its pool with all the stake.
+  * before (an approved Deviation, #1970). A start at a slot's onset is in that slot. A start read
+  * on a clock that was ahead holds the slots up to it back, said with both readings, and the node
+  * serves on; a start read before the storage stage costs no slot that begins during it. The forger
+  * is the per-slot decision ([[Forger.step]]) on a clock the test sets, or the running loop on the
+  * test clock, its pool with all the stake.
   */
 class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScheduleFixture:
 
@@ -127,10 +129,11 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
       run.apply(Gen.Parameters.default, Seed(1970L + n)).getOrElse(fail(s"run $n not generated"))
     )
 
-  /** The events of `r`, the node started at its start on a clock the steps set, and the slots the
-    * forger was about to sign a header for with the KES key, as it does so.
+  /** The events of `r`, the node started at its start on a clock the steps set, the slots the
+    * forger was about to sign a header for with the KES key, as it does so, and the slot of each
+    * block it forged as its signed header bytes hold it.
     */
-  private def ran(r: Run): IO[(Vector[ForgeEvent], Vector[BigInt])] =
+  private def ran(r: Run): IO[(Vector[ForgeEvent], Vector[BigInt], Vector[BigInt])] =
     val p = pool(kesStart = 50)
     val ledger = ledgerIn(0, Vector(p -> BigInt(1000000)))
     withHandle {
@@ -157,16 +160,27 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
         }
         events <- h.seen
         signed <- kesSigned.get
-      yield (events, signed)
+        raws <- h.raws.get
+      yield (
+        events,
+        signed,
+        events.collect { case f: ForgeEvent.Forged => headerSlot(raws(f.hash)) }
+      )
     }
+
+  /** The slot of the block `raw` as its header body, the bytes the KES key signed, holds it. */
+  private def headerSlot(raw: Bytes): BigInt =
+    Block.decodeShelley(raw).map(_.header) match
+      case Right(h: Header.Shelley) => h.slot
+      case other                    => fail(s"not a Shelley-based block: $other")
 
   test(
     "over seeded runs, nothing is signed for a slot at or before the start, and led ones say so"
   ) {
     runs.traverse(r => ran(r).tupleLeft(r)).map { results =>
-      results.foreach { case (r, (events, signed)) =>
+      results.foreach { case (r, (events, signed, headed)) =>
         val forged = events.collect { case f: ForgeEvent.Forged => f.slot }
-        val skipped = events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot }
+        val skipped = events.collect { case ForgeEvent.StartSlotSkipped(slot, _, _) => slot }
         val led = events.collect { case ForgeEvent.Loop(t: ForgeTrace.NodeIsLeader) => t.slot }
         // the KES key is never asked to sign for such a slot
         assertEquals(
@@ -179,6 +193,9 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
           Vector.empty,
           s"$r: forged at or before the start"
         )
+        // the slot in the bytes the key signed is the permit's: after the start, the one forged
+        assertEquals(headed.filter(_ <= r.start), Vector.empty, s"$r: a signed header at or before")
+        assertEquals(headed, forged, s"$r: the signed headers' slots")
         assertEquals(skipped.filter(_ > r.start), Vector.empty, s"$r: skipped after the start")
         assertEquals(skipped, led.filter(_ <= r.start), s"$r: one line per led slot not forged")
       }
@@ -186,6 +203,7 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
       assert(results.exists(_._2._1.exists(_.isInstanceOf[ForgeEvent.StartSlotSkipped])), "no skip")
       assert(results.exists(_._2._1.exists(_.isInstanceOf[ForgeEvent.Forged])), "nothing forged")
       assert(results.exists(_._2._2.nonEmpty), "nothing signed")
+      assert(results.exists(_._2._3.nonEmpty), "no signed header decoded")
     }
   }
 
@@ -209,7 +227,7 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
         chain <- h.chain
       yield
         assertEquals(
-          events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot },
+          events.collect { case ForgeEvent.StartSlotSkipped(slot, _, _) => slot },
           Vector(start)
         )
         assertEquals(events.collect { case f: ForgeEvent.Forged => f.slot }, Vector(start + 1))
@@ -246,7 +264,7 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
         assert(events.exists(_.isInstanceOf[ForgeEvent.KesReloaded]), "the reload installed keys")
         assertEquals(events.collect { case f: ForgeEvent.Forged => f.slot }, Vector.empty)
         assertEquals(
-          events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot },
+          events.collect { case ForgeEvent.StartSlotSkipped(slot, _, _) => slot },
           (start - 3 to start).toVector
         )
     }
@@ -280,7 +298,7 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
       )
       .map(_.foreach { (build, events) =>
         assertEquals(
-          events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot },
+          events.collect { case ForgeEvent.StartSlotSkipped(slot, _, _) => slot },
           Vector(BigInt(First)),
           s"$build: the start slot skipped, once"
         )
@@ -292,31 +310,31 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
       })
   }
 
-  /** The running forger, the node started on a clock `ahead` fast 300 ms into slot 5000 and the
-    * clock put right before the clock fiber's first reading: what it said and forged until slot
-    * `through` is settled, and how its run ended, if it did.
+  /** The running forger from slot 5000, 300 ms into it, on a clock `shift` moves; the node's start
+    * read on that clock `ahead` seconds fast, before `stage`, and the forger made after it: what it
+    * said and forged until slot `through` is settled, and whether its run ended.
     */
-  private def corrected(
+  private def started(
       ahead: Int,
-      through: BigInt
-  ): IO[(Vector[ForgeEvent], Option[Either[Fatal, Unit]])] =
+      through: BigInt,
+      stage: Ref[IO, JDuration] => IO[Unit]
+  ): IO[(Vector[ForgeEvent], Option[Either[xyz.kd5ujc.scarab.node.Fatal, Unit]])] =
     val p = pool(kesStart = 50)
     TestControl.executeEmbed(withHandle {
       for
         shift <- Ref.of[IO, JDuration](JDuration.ofSeconds(ahead.toLong).plusMillis(300))
+        clock = (IO.realTimeInstant, shift.get).mapN((t, d) => t.plusSeconds(5000).plus(d))
+        floor <- StartFloor.read(clock)
+        _ <- stage(shift)
         h <- harness(
           p,
           ledgerIn(5, Vector(p -> BigInt(1000000))),
           live = true,
-          clock = Some(
-            (IO.realTimeInstant, shift.get).mapN((t, d) => t.plusSeconds(5000).plus(d))
-          ),
+          clock = Some(clock),
           unbounded = true,
-          started = Started.Now,
+          started = Started.At(floor),
           praos = everySlot
         )
-        // the start was read on the fast clock; the clock is right before the forger runs
-        _ <- shift.set(JDuration.ofMillis(300))
         fiber <- h.forger.run.start
         ended <- IO.race(h.settled(through), fiber.joinWithNever).timeout(2.minutes)
         _ <- fiber.cancel
@@ -325,53 +343,46 @@ class StartSlotSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with Sche
     })
 
   test(
-    "a clock put back before the clock fiber's first reading: said, waited for, the start kept"
+    "a start read on a clock 30 s ahead, put right before the forger runs: the slots up to it are " +
+      "skipped with both readings, the node serving on, and the next ones forged"
   ) {
-    val first = BigInt(First + 10)
-    corrected(10, first + 2).map { (events, ended) =>
-      assertEquals(ended, None, "the forger runs on")
+    val reached = BigInt(First + 30)
+    started(30, reached + 2, _.set(JDuration.ofMillis(300))).map { (events, ended) =>
+      assertEquals(ended, None, "the forger runs on: nothing stops the node")
+      val skipped = events.collect { case ForgeEvent.StartSlotSkipped(slot, started, now) =>
+        (slot, started, now)
+      }
+      assertEquals(skipped.map(_._1), (First to First + 30).toVector.map(BigInt(_)))
+      // each says the start and the clock's reading, which is behind it: the start was ahead
+      skipped.foreach { (slot, started, now) =>
+        assertEquals(started, at(reached, 300), s"slot $slot: the start")
+        assert(started.isAfter(now), s"slot $slot: read at $now, not behind the start")
+      }
       assertEquals(
-        events.collect { case ForgeEvent.ClockBehindStart(started, now) => (started, now) },
-        Vector((at(first, 300), at(First, 300))),
-        "said once, with both readings"
-      )
-      assertEquals(
-        events.collect { case ForgeEvent.Clock(ClockTrace.SystemClockMovedBack(was, now)) =>
-          was
-        }.headOption,
-        Some(at(first, 300)),
-        "a clock moved back from the start"
-      )
-      // no slot before the start's is checked, the start's is not forged, and later ones are
-      assertEquals(
-        events
-          .collect { case ForgeEvent.Loop(t: ForgeTrace.StartLeadershipCheck) => t.slot }
-          .filter(_ < first),
-        Vector.empty
-      )
-      assertEquals(
-        events.collect { case ForgeEvent.StartSlotSkipped(slot) => slot },
-        Vector(first)
+        events.collect { case ForgeEvent.Clock(t: ClockTrace.SystemClockMovedBack) => t },
+        Vector.empty,
+        "the clock fiber sees no clock moved back"
       )
       assertEquals(
         events.collect { case f: ForgeEvent.Forged => f.slot },
-        Vector(first + 1, first + 2)
+        Vector(reached + 1, reached + 2)
       )
     }
   }
 
-  test("put back further than the rewind limit before the first reading, the node stops") {
-    corrected(30, BigInt(First + 32)).map { (events, ended) =>
+  test("a start read before a storage stage that ends in the next slot: that slot is forged") {
+    // the start 300 ms into slot 5000; the storage stage ends 300 ms into slot 5001
+    started(0, BigInt(First + 3), _.set(JDuration.ofMillis(1300))).map { (events, ended) =>
+      assertEquals(ended, None)
       assertEquals(
-        ended,
-        Some(Left(Fatal.Internal(ClockProblem.SystemClockMovedBack(BigInt(First + 29), First)))),
-        "stopped as a clock moved back too far"
+        events.collect { case ForgeEvent.StartSlotSkipped(slot, _, _) => slot },
+        Vector.empty,
+        "no slot the stage began is skipped"
       )
       assertEquals(
-        events.collect { case ForgeEvent.ClockBehindStart(started, now) => (started, now) },
-        Vector((at(First + 30, 300), at(First, 300)))
+        events.collect { case f: ForgeEvent.Forged => f.slot },
+        (First + 1 to First + 3).toVector.map(BigInt(_))
       )
-      assertEquals(events.collect { case f: ForgeEvent.Forged => f.slot }, Vector.empty)
     }
   }
 
