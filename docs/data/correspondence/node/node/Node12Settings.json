@@ -30,9 +30,36 @@
      "symbol": "TxSubmissionLogicVersion"
     }
    ]
+  },
+  "enum node.LogicVersionError": {
+   "class": "Mirror",
+   "digest": "000a29858b860ce1",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "the instance's two refusals: another text, and withText's of another type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/orphan-instances/Ouroboros/Network/OrphanInstances.hs",
+     "lines": [
+      112,
+      116
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "TxSubmissionLogicVersion"
+    }
+   ]
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.LogicVersionError#message"
+   ],
+   "reason": "the texts of the two refusals"
+  },
   {
    "definitions": [
     "class node.Node12Settings",

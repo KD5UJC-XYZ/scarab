@@ -560,7 +560,11 @@ class ConfigDialectSuite extends FunSuite:
                 )
               ) | Left(
                 ConfigError(
-                  ConfigProblem.Ancillary(xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _))
+                  ConfigProblem.Ancillary(
+                    xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _) |
+                    xyz.kd5ujc.scarab.node.ConfigFieldError
+                      .LogicVersion(_, LogicVersionError.NotText(_))
+                  )
                 )
               ) | Left(
                 ConfigError(

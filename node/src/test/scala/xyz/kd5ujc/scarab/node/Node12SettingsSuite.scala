@@ -7,6 +7,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
+import xyz.kd5ujc.scarab.ledger.json.JsonKind
 import xyz.kd5ujc.scarab.network.HotBundle
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -51,8 +52,26 @@ class Node12SettingsSuite extends FunSuite:
     List("TxSubmissionLogicV1", "TxSubmissionLogicV2").foreach(logic =>
       assert(read(Release12_0)("TxSubmissionLogicVersion" -> Json.fromString(logic)).isRight, logic)
     )
-    List(Json.fromString("V2"), Json.fromInt(2), Json.obj()).foreach { logic =>
-      assert(read(Release12_0)("TxSubmissionLogicVersion" -> logic).isLeft, logic.noSpaces)
+    val prefix = "config: configuration.TxSubmissionLogicVersion: "
+    def expected(found: String) =
+      s"parsing TxSubmissionLogicVersion failed, expected String, but encountered $found"
+    List(
+      Json.fromString("V2") -> (
+        LogicVersionError.Unknown,
+        "Invalid JSON for TxSubmissionLogicVersion"
+      ),
+      Json.fromInt(2) -> (LogicVersionError.NotText(JsonKind.Number), expected("Number")),
+      Json.obj() -> (LogicVersionError.NotText(JsonKind.Object), expected("Object"))
+    ).foreach { case (logic, (cause, text)) =>
+      assertEquals(
+        read(Release12_0)("TxSubmissionLogicVersion" -> logic).leftMap(e => (e.problem, e.message)),
+        Left(
+          (
+            ConfigProblem.Ancillary(ConfigFieldError.LogicVersion("configuration", cause)),
+            prefix + text
+          )
+        )
+      )
       earlier.foreach(build =>
         assertEquals(
           read(build)("TxSubmissionLogicVersion" -> logic).map(_.ignoredKeys),

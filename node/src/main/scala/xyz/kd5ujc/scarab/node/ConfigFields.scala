@@ -125,6 +125,7 @@ private[node] enum ConfigFieldError extends WordedError:
   case AboveIntRange(context: String, field: String, value: Long)
   case SnapshotDelayRange(minimum: BigInt, maximum: BigInt)
   case AnnouncementAges(context: String, cause: LeiosAnnouncementAgeLimits.Invalid)
+  case LogicVersion(context: String, cause: LogicVersionError)
 
   def message: String = this match
     case Number(context, field, cause) => s"$context.$field: ${cause.message}"
@@ -135,3 +136,4 @@ private[node] enum ConfigFieldError extends WordedError:
     case SnapshotDelayRange(minimum, maximum) =>
       s"LedgerDB: MinDelay $minimum exceeds MaxDelay $maximum"
     case AnnouncementAges(context, cause) => s"$context: ${cause.message}"
+    case LogicVersion(context, cause)     => s"$context.TxSubmissionLogicVersion: ${cause.message}"

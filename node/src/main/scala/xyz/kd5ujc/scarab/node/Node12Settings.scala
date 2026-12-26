@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.codec.WordedError
+import xyz.kd5ujc.scarab.ledger.ConfigError
+import xyz.kd5ujc.scarab.ledger.json.JsonKind
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -44,20 +46,30 @@ object Node12Settings:
         )
 
   /** `FromJSON TxSubmissionLogicVersion` (ouroboros-network e1d9cb90 `OrphanInstances.hs:112-116`):
-    * whether the file asks for the second logic.
+    * whether the file asks for the second logic. A value it refuses is refused in its words, and
+    * one that is no text in those of `withText`.
     */
   private def secondLogic(k: ConfigFields[NodeConfig.TopLevelKey]): Either[ConfigError, Boolean] =
-    k.optional[String]("TxSubmissionLogicVersion").flatMap {
-      case None | Some("TxSubmissionLogicV1") => Right(false)
-      case Some("TxSubmissionLogicV2")        => Right(true)
-      case Some(other) =>
-        Left(
-          ConfigError(
-            ConfigProblem.Selection(
-              "TxSubmissionLogicVersion",
-              other,
-              Set("TxSubmissionLogicV1", "TxSubmissionLogicV2")
-            )
-          )
-        )
-    }
+    def refused(cause: LogicVersionError) =
+      Left(ConfigFields.error(ConfigFieldError.LogicVersion(k.name, cause)))
+    k.value("TxSubmissionLogicVersion")
+      .fold(Right(false))(json =>
+        json.asString match
+          case Some("TxSubmissionLogicV1") => Right(false)
+          case Some("TxSubmissionLogicV2") => Right(true)
+          case Some(_)                     => refused(LogicVersionError.Unknown)
+          case None                        => refused(LogicVersionError.NotText(JsonKind.of(json)))
+      )
+
+/** Why a flat file's `TxSubmissionLogicVersion` is refused, in the reference's words. */
+enum LogicVersionError extends WordedError:
+  /** No version's name (ouroboros-network e1d9cb90 `OrphanInstances.hs:116`). */
+  case Unknown
+
+  /** `withText` of another type. */
+  case NotText(found: JsonKind)
+
+  def message: String = this match
+    case Unknown => "Invalid JSON for TxSubmissionLogicVersion"
+    case NotText(found) =>
+      s"parsing TxSubmissionLogicVersion failed, expected String, but encountered $found"
