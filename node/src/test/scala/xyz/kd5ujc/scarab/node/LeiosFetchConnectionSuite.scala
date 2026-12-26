@@ -223,12 +223,15 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
   // ---- the negotiated version decides which peers have the Leios mini-protocols (`versionHasLeios`,
   // ouroboros-consensus ee9649b0 `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714`)
 
-  /** What the Leios build does with a peer whose server is `server`: how many registrations it has
-    * with the endorser-block fetch, what it was asked for once an endorser block it may hold is
-    * wanted, whether it was asked for a notification, and its connection's closes and losses.
+  /** What a node of `build` that dials with `dialling` does with a peer whose server is `server`:
+    * how many registrations it has with the endorser-block fetch, what it was asked for once an
+    * endorser block it may hold is wanted, whether it was asked for a notification, and its
+    * connection's closes and losses.
     */
   private def negotiating(
       dir: Path,
+      build: ReferenceBuild,
+      dialling: NodeToNode.Settings,
       server: NodeToNodeServer.Settings
   ): IO[(Int, Vector[EbPoint], Boolean, Int, Vector[PeerError])] =
     Settled(settle =>
@@ -240,7 +243,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
             LeiosAdmissionSuite.AtOrigin,
             SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
             _ => IO.unit,
-            AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
+            AnnouncedHeaders(BigInt(21600), build)
           )
           asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
           notified <- Ref.of[IO, Boolean](false)
@@ -256,7 +259,8 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
               peers,
               node,
               notify = Some(context),
-              lost = error => told.update(_ :+ error)
+              lost = error => told.update(_ :+ error),
+              network = dialling
             ),
             LeiosFetchRig.running(node, Some(point.slot))
           ).tupled.use { (outbound, _) =>
@@ -282,20 +286,34 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
       }
     )
 
-  dirs.test("the Leios build starts no Leios client with a peer that agreed on version 15") { dir =>
-    // an 11.x node: its multiplexer ends the connection at the first message of protocol 18
-    negotiating(dir, NodeToNodeServer.Settings()).map(seen =>
-      assertEquals(seen, (0, Vector.empty, false, 0, Vector.empty))
+  /** The two builds that run Leios, with what a node of each dials with and a peer of it accepts.
+    */
+  private val running: List[(ReferenceBuild, NodeToNode.Settings, NodeToNodeServer.Settings)] =
+    List(ReferenceBuild.Leios, ReferenceBuild.Release12_0).map(build =>
+      val bundle = HotBundle.of(build)
+      (
+        build,
+        LeiosFetchRig.dialling.copy(bundle = bundle),
+        LeiosFetchRig.accepting.copy(bundle = bundle)
+      )
     )
-  }
 
-  dirs.test("the Leios build runs both Leios clients with a peer that agreed on version 16") {
-    dir =>
-      negotiating(
-        dir,
-        LeiosFetchRig.accepting
-      ).map(seen => assertEquals(seen, (1, Vector(point), true, 0, Vector.empty)))
-  }
+  running.foreach((build, dialling, accepting) =>
+    dirs.test(s"the $build build starts no Leios client with a peer that agreed on version 15")(
+      dir =>
+        // an 11.x node: its multiplexer ends the connection at the first message of protocol 18
+        negotiating(dir, build, dialling, NodeToNodeServer.Settings()).map(seen =>
+          assertEquals(seen, (0, Vector.empty, false, 0, Vector.empty))
+        )
+    )
+
+    dirs.test(s"the $build build runs both Leios clients with a peer that agreed on version 16")(
+      dir =>
+        negotiating(dir, build, dialling, accepting).map(seen =>
+          assertEquals(seen, (1, Vector(point), true, 0, Vector.empty))
+        )
+    )
+  )
 
   /** A way a connection's hot protocols end at a fault of the peer's, with the client it is found
     * in, and what the node is to be told.

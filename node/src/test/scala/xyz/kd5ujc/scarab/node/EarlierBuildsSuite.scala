@@ -6,7 +6,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.consensus.ForkTrigger
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
-import xyz.kd5ujc.scarab.network.HotBundle
+import xyz.kd5ujc.scarab.network.{HotBundle, LeiosProtocols}
 import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, ReferenceBuild}
 
 /** What the builds before 12.0 required, offered and reached when 12.0 was added (#1979): the
@@ -98,6 +98,16 @@ class EarlierBuildsSuite extends FunSuite:
         (Release11_2, (Vector(14, 15), to23), (Vector(14, 15, 16), to23)),
         (Leios, (Vector(14, 15), to23), (Vector(14, 15, 16, 17), to24))
       )
+    )
+  }
+
+  test("the versions a connection has the Leios mini-protocols at") {
+    val versions = (14 to 17).toVector
+    assertEquals(
+      earlier.map(build =>
+        (build, versions.filter(HotBundle.of(build).leiosAt(_) == LeiosProtocols.NotifyAndFetch))
+      ),
+      Vector((Release11_1, Vector.empty), (Release11_2, Vector.empty), (Leios, Vector(16, 17)))
     )
   }
 
