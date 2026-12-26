@@ -16,7 +16,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   BytesSize,
   LeiosAcquisition,
-  LeiosNotifyPeerState,
   LeiosPeriods,
   TipCommittee,
   VoteElection,
@@ -436,6 +435,62 @@ class LeiosRelaySuite extends FailsOnUncaught:
       .map(ages => assert(ages.exists(_ < 0) && ages.exists(_ > firstUnrelayed), ages))
   }
 
+  // --- what the node remembers of its peers ---
+
+  // "the node prunes vote dedup records without advancing its immutable tip" and "an announcement
+  // being validated does not restore pruned vote dedup records"
+  // (`Test/Consensus/Leios/LeiosNotify/Node.hs:168-179` at ouroboros-consensus ee9649b0)
+  test("the node forgets a quiet peer's votes past their time, its immutable tip unmoved") {
+    remembered(68.seconds, 71.seconds, votedFor0)
+      .map(assertEquals(_, (Vector(Remembered(1, 1)), Vector(Remembered(1, 0)))))
+  }
+
+  test("an announcement validated as the votes are pruned does not bring them back") {
+    // it arrives in time to wait for its slot to begin, and the pruner's turn is in between
+    remembered(69900.millis, 73.seconds, votedFor0 :+ announce(inSlot71, 69500.millis))
+      .map(assertEquals(_, (Vector(Remembered(1, 1)), Vector(Remembered(2, 0)))))
+  }
+
+  test("the node forgets what a quiet peer sent once its immutable tip is past it") {
+    remembered(
+      6.seconds,
+      8.seconds,
+      votedFor0,
+      node =>
+        node.timeline.at(7.seconds) *>
+          node.node.prunedToImmTip(Word64.clamped(some.header.slot + 1))
+    ).map(assertEquals(_, (Vector(Remembered(1, 1)), Vector(Remembered(0, 0)))))
+  }
+
+  test("the node remembers nothing of a peer whose client ended") {
+    val repeat = Vector(announce(some), announce(some, 2.seconds))
+    remembered(1.second, 3.seconds, repeat)
+      .map(assertEquals(_, (Vector(Remembered(1, 0)), Vector.empty)))
+  }
+
+  /** What the node remembers of its clients' peers at `before` and at `end`, one peer sending
+    * `sends`.
+    */
+  private def remembered(
+      before: FiniteDuration,
+      end: FiniteDuration,
+      sends: Vector[Send],
+      acting: Running => IO[Unit] = _ => IO.unit
+  ): IO[(Vector[Remembered], Vector[Remembered])] =
+    def now(node: Running): IO[Vector[Remembered]] =
+      node.node.notifyClients.held.map(
+        _.map(st => Remembered(st.announcedRbHashes.size, st.votes.values.map(_.seats.count).sum))
+      )
+    IO.ref(Vector.empty[Remembered]).flatMap { earlier =>
+      run(
+        end,
+        Vector(Upstream(sends)),
+        Vector.empty,
+        acting = node =>
+          (node.timeline.at(before) *> now(node).flatMap(earlier.set), acting(node)).parTupled.void
+      )(now).flatMap(ran => earlier.get.tupleRight(ran.after))
+    }
+
   // --- running a scenario ---
 
   /** Peers run against one node until `end`, no peer's client refusing what the node sent it. */
@@ -580,7 +635,7 @@ object LeiosRelaySuite:
         AnnouncedHeaders(BigInt(21600))
       )
       node.registered(LeiosPeer(id.toLong, None)).use { registered =>
-        IO.ref(LeiosNotifyPeerState.empty).flatMap { state =>
+        node.notifyClients.client.use { state =>
           val handling = node.notifyHandling(registered, context, state)
           Handle
             .allow[PeerError](
@@ -694,8 +749,12 @@ object LeiosRelaySuite:
   lazy val late: AnnouncingHeader = announcing(4, seconds = 349)
   lazy val revoked: AnnouncingHeader = announcing(5)
   lazy val inSlot15: AnnouncingHeader = announcing(6, seconds = 15)
+  lazy val inSlot71: AnnouncingHeader = announcing(7, seconds = 71)
   lazy val headers: Vector[AnnouncingHeader] =
-    Vector(some, equivocation, third, late, revoked, inSlot15)
+    Vector(some, equivocation, third, late, revoked, inSlot15, inSlot71)
+
+  /** How many announcing blocks and votes the node remembers of a peer. */
+  final case class Remembered(announced: Int, votes: Int)
 
   def rbHashOf(a: AnnouncingHeader): RbHash =
     RbHash.fromBytes(a.headerHash).getOrElse(throw new AssertionError("not 32 bytes"))

@@ -1,0 +1,87 @@
+{
+ "entries": {
+  "class node.LeiosNotifyClients": {
+   "class": "Mirror",
+   "digest": "923e7a0a0ccf36cf",
+   "note": "A map of the cells of the clients that run, keyed by the client, where the reference keys it by the peer.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      302,
+      302
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "getLeiosNotifyClientStates"
+    }
+   ]
+  },
+  "def node.LeiosNotifyClients#client": {
+   "class": "Mirror",
+   "digest": "d6851e30ffcafa72",
+   "note": "A fresh state registered for as long as the client runs.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
+     "lines": [
+      226,
+      241
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosNotifyClientState"
+    }
+   ]
+  },
+  "def node.LeiosNotifyClients#prunedToImmTip": {
+   "class": "Mirror",
+   "digest": "71b40ac1ff5b45f3",
+   "note": "Each client pruned in a step of its own.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
+     "lines": [
+      243,
+      264
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "pruneLeiosNotifyToImmTip"
+    }
+   ]
+  },
+  "def node.LeiosNotifyClients#prunedVotes": {
+   "class": "Mirror",
+   "digest": "f0b490e61f7a0d2e",
+   "note": "Each client pruned in a step of its own.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      1087,
+      1090
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosDeadlinePruner"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.LeiosNotifyClients#held",
+    "def node.LeiosNotifyClients.create",
+    "object node.LeiosNotifyClients"
+   ],
+   "reason": "the companion, its constructor and a read of the states for the tests"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyClients.scala"
+}

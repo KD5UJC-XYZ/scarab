@@ -192,16 +192,22 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
   )(use: (LeiosNotifyHandling[IO], LeiosPeerLifetimeId[LeiosPeer]) => IO[A]): IO[A] =
     registered(fetch) { id =>
       Ref.of[IO, LeiosNotifyPeerState](initial).flatMap { st =>
-        val context = LeiosNotifyContext[IO](
-          votes,
-          v,
-          clock,
-          e => events.update(_ :+ e),
-          AnnouncedHeaders(BigInt(21600))
-        )
-        use(fetch.notifyHandling(id, context, st), id)
+        use(fetch.notifyHandling(id, context(v, votes, events), st), id)
       }
     }
+
+  private def context(
+      v: LeiosNotifyView[IO],
+      votes: LeiosVotes[IO],
+      events: Ref[IO, Vector[LeiosNotifyEvent]]
+  ): LeiosNotifyContext[IO] =
+    LeiosNotifyContext[IO](
+      votes,
+      v,
+      clock,
+      e => events.update(_ :+ e),
+      AnnouncedHeaders(BigInt(21600))
+    )
 
   /** `use` with `upstream` registered as a peer of `fetch`. */
   private def registered[A](fetch: LeiosFetchNode[IO])(
@@ -888,6 +894,157 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
     }
   }
 
+  /** `v`, each of whose reads of an election `meanwhile` precedes. */
+  private def during(v: LeiosNotifyView[IO], meanwhile: IO[Unit]): LeiosNotifyView[IO] =
+    new LeiosNotifyView[IO]:
+      def immutable = v.immutable
+      def election(imm: LeiosImmutableTip, at: Word64) = meanwhile *> v.election(imm, at)
+      def gate = v.gate
+
+  dirs.test("a vote whose slot's votes are pruned as it is checked is judged again, and too late") {
+    dir =>
+      node(dir).use { (fetch, _) =>
+        val deadline = picos(now) + BigInt(1)
+        for
+          votes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          st <- Ref.of[IO, LeiosNotifyPeerState](
+            LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+          )
+          // received at its slot's last time, 74 s in, and the pruner's turn comes a picosecond on
+          atDeadline = during(
+            view(1.second, voteAge = 74.seconds),
+            st.update(_.prunedVotes(deadline))
+          )
+          handled <- registered(fetch) { id =>
+            peer(
+              fetch
+                .notifyHandling(id, context(atDeadline, votes, events), st)
+                .handle(LeiosNotification.Votes(Vector(vote(0))))
+            )
+          }
+          counted <- votes.voters(voted)
+          left <- st.get
+        yield
+          assertEquals(
+            handled,
+            Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteTooLate(voted, election, 74.seconds)))
+          )
+          assert(counted.isEmpty)
+          assert(left.votes.isEmpty)
+      }
+  }
+
+  dirs.test("a vote early by its arrival is taken where the votes were pruned later meanwhile") {
+    dir =>
+      node(dir).use { (fetch, _) =>
+        // the window opens 3 s in, less the 2 s skew
+        val early = 1.second - 1.milli
+        for
+          votes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          sent = LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+          results <- Vector(BigInt(0), BigInt(2.millis.toNanos) * 1000).traverse(later =>
+            Ref.of[IO, LeiosNotifyPeerState](sent).flatMap { st =>
+              val pruned = st.update(_.prunedVotes(picos(now) + later))
+              registered(fetch)(id =>
+                peer(
+                  fetch
+                    .notifyHandling(
+                      id,
+                      context(during(view(1.second, voteAge = early), pruned), votes, events),
+                      st
+                    )
+                    .handle(LeiosNotification.Votes(Vector(vote(0))))
+                )
+              ).product(st.get.map(_.votedIn(election, right(SeatId.fromInt(0)))))
+            }
+          )
+        yield assertEquals(
+          results,
+          Vector(
+            (
+              Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteTooEarly(voted, election, early))),
+              false
+            ),
+            (Right(()), true)
+          )
+        )
+      }
+  }
+
+  dirs.test("an announcement repeated as the immutable tip passes it is not taken again") { dir =>
+    node(dir).use { (fetch, _) =>
+      val past = Word64.clamped(election.toBigInt + 1)
+      for
+        votes <- noCommittee
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        st <- Ref.of[IO, LeiosNotifyPeerState](LeiosNotifyPeerState.empty)
+        // the tip is read behind the announcement, and passes it before anything else is done
+        still = view(1.second)
+        moving = new LeiosNotifyView[IO]:
+          def immutable = still.immutable <* st.update(_.prunedToImmTip(Some(past)))
+          def election(imm: LeiosImmutableTip, at: Word64) = still.election(imm, at)
+          def gate = still.gate
+        result <- registered(fetch) { id =>
+          def handle(v: LeiosNotifyView[IO]) = peer(
+            fetch
+              .notifyHandling(id, context(v, votes, events), st)
+              .handle(announcement("announcing"))
+          )
+          (handle(still), handle(moving)).tupled
+        }
+        left <- st.get
+      yield
+        assertEquals(result._1, Right(()))
+        assertEquals(
+          result._2,
+          Left(
+            PeerError.LeiosNotify(
+              LeiosNotifyFault
+                .Announcement(first.header.slot, first.headerHash, AnnouncementError.Repeat)
+            )
+          )
+        )
+        assert(left.announcements.inSlot(election).isEmpty)
+    }
+  }
+
+  dirs.test("an offer behind the immutable tip is taken until the peer's state is pruned to it") {
+    dir =>
+      node(dir).use { (fetch, _) =>
+        val point = first.fields.point
+        val past = Word64.clamped(election.toBigInt + 1)
+        for
+          votes <- noCommittee
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          st <- Ref.of[IO, LeiosNotifyPeerState](LeiosNotifyPeerState.empty)
+          result <- registered(fetch) { id =>
+            def handle(v: LeiosNotifyView[IO], n: LeiosNotification) =
+              peer(fetch.notifyHandling(id, context(v, votes, events), st).handle(n))
+            val behind = view(1.second, immTip = Some(past))
+            for
+              announced <- handle(view(1.second), announcement("announcing"))
+              body <- handle(behind, LeiosNotification.BlockOffer(point, Word32.wrap(2000)))
+              _ <- st.update(_.prunedToImmTip(Some(past)))
+              closure <- handle(behind, LeiosNotification.BlockTxsOffer(point))
+            yield (announced, body, closure)
+          }
+        yield assertEquals(
+          result,
+          (
+            Right(()),
+            Right(()),
+            Left(
+              PeerError.LeiosNotify(
+                LeiosNotifyFault.Offer(InvalidOffer.OfferTooOld(point, past))
+              )
+            )
+          )
+        )
+      }
+  }
+
   dirs.test("a vote for an announcement the node did not accept is dropped, its peer kept") { dir =>
     // `NotAnnounced` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:248`):
     // the peer sent the block, but the node's central state holds no announcement of it, so a badly
@@ -912,6 +1069,36 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         assertEquals(handled, Right(()))
         assert(counted.isEmpty)
     }
+  }
+
+  dirs.test("a vote of a seat the committee has not ends the connection, its block not accepted") {
+    dir =>
+      // "the node's client rejects nonexistent seats even for an announcement the node ignores"
+      // (`Test/Consensus/Leios/LeiosNotify/Node.hs:256-271` at ouroboros-consensus ee9649b0)
+      val none = right(SeatId.fromInt(SeatId.maxIndex))
+      node(dir).use { (fetch, _) =>
+        for
+          votes <- LeiosVotesSuite.over(IO.pure(Right(Some(committee))), IO.pure(_ => true))
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          sent = LeiosNotifyPeerState.empty.announcedBlock(first.headerHash, election)
+          handled <- handling(fetch, view(1.second), votes, events, sent)((h, _) =>
+            peer(h.handle(LeiosNotification.Votes(Vector(vote(0).copy(voter = none)))))
+          )
+        yield assertEquals(
+          handled,
+          Left(
+            PeerError.LeiosNotify(
+              LeiosNotifyFault
+                .InvalidVote(
+                  voted,
+                  none,
+                  election,
+                  xyz.kd5ujc.scarab.ledger.InvalidVoteReason.SeatNotResolvable
+                )
+            )
+          )
+        )
+      }
   }
 
   dirs.test(

@@ -83,6 +83,8 @@ class LeiosRecordedVotesSuite extends FailsOnUncaught:
     val slot = None
     def onset(at: Word64): Option[BigInt] = Some(onsetOf(at))
     def election(at: Word64): VoteElection[Unit] = VoteElection.Leios((), periods)
+    // every vote of the corpus was counted, so its seat was in the committee
+    def seated(committee: Unit, seat: SeatId): Boolean = true
 
   test("the corpus holds the votes of every announcement, from more than one peer of each node") {
     assertEquals(recorded.size, 48)

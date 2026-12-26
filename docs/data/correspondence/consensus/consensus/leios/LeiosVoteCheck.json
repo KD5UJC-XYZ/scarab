@@ -90,6 +90,24 @@
     }
    ]
   },
+  "def consensus.leios.LeiosVoteCheck.ImmutableTip#seated": {
+   "class": "Mirror",
+   "digest": "0f558d667db3a090",
+   "note": "Whether the committee has the seat.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      614,
+      615
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "resolveLeiosSeat"
+    }
+   ]
+  },
   "def consensus.leios.LeiosVoteCheck.ImmutableTip#slot": {
    "class": "Mirror",
    "digest": "14f2fb96393bb75d",
@@ -128,19 +146,37 @@
   },
   "def consensus.leios.LeiosVoteCheck.check": {
    "class": "Mirror",
-   "digest": "c14d20a6e378c8c9",
-   "note": "Fold the message in order, recording each accepted seat for its slot; one failure refuses the message.",
+   "digest": "7b4c3fbfee30d449",
+   "note": "Fold the message in order, at its arrival but no earlier than the votes were last pruned; a seat outside the committee is refused before it is remembered; one failure refuses the message.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      456,
-      516
+      560,
+      634
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "checkLeiosVotes"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.receiveUntil": {
+   "class": "Mirror",
+   "digest": "4830057890dde27e",
+   "note": "The deadline plus the grace.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      608,
+      609
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "receiveUntil"
     }
    ]
   },
@@ -164,19 +200,19 @@
   },
   "def consensus.leios.LeiosVoteCheck.tooLate": {
    "class": "Mirror",
-   "digest": "02c451f3bddef5b9",
+   "digest": "383b2a6925ab141f",
    "note": "Reject only after the vote window plus grace.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      499,
-      503
+      608,
+      613
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "voteLateGrace"
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "receiveUntil"
     }
    ]
   },

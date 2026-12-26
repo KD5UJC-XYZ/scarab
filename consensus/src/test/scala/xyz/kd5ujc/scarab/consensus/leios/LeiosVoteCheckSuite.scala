@@ -6,7 +6,7 @@ import java.time.Instant
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
-import xyz.kd5ujc.scarab.ledger.LeiosNotifyFault
+import xyz.kd5ujc.scarab.ledger.{InvalidVoteReason, LeiosNotifyFault}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** `checkLeiosVotes` ([[LeiosVoteCheck.check]]) against ouroboros-consensus a65b396b
@@ -62,6 +62,8 @@ class LeiosVoteCheckSuite extends munit.FunSuite:
       def onset(at: Word64) =
         Writer(Vector(Read.Onset(at)), Option.when(at.toBigInt <= horizon.toBigInt)(onsetOf(at)))
       def election(at: Word64) = Writer(Vector(Read.Election(at)), elect(at))
+      // the committee is its number of seats
+      def seated(committee: Int, seat: SeatId) = seat.index < committee
 
   private lazy val keys = Vector.tabulate(3)(i => key(700 + i))
   private def seat(i: Int): SeatId = right(SeatId.fromInt(i))
@@ -273,6 +275,69 @@ class LeiosVoteCheckSuite extends munit.FunSuite:
     val (next, out) = accepted(vs)
     assertEquals(out.map(_.vote), vs)
     assert((0 until 3).forall(i => next.votedIn(slot, seat(i))))
+  }
+
+  // "the node's client rejects nonexistent seats even for an announcement the node ignores"
+  // (`Test/Consensus/Leios/LeiosNotify/Node.hs:256-271` at ouroboros-consensus ee9649b0)
+  test("InvalidVote: a seat the committee has not, after the window, and nothing is recorded") {
+    def of(seat: Int): Vote = vote(0, announced).copy(voter = right(SeatId.fromInt(seat)))
+    accepted(Vector(of(6)))
+    Vector(7, SeatId.maxIndex).foreach { i =>
+      assertEquals(
+        refused(Vector(of(i))),
+        LeiosNotifyFault.InvalidVote(
+          announced,
+          right(SeatId.fromInt(i)),
+          slot,
+          InvalidVoteReason.SeatNotResolvable
+        )
+      )
+      assertEquals(
+        refused(Vector(of(i)), now = onset - picosPerSecond),
+        LeiosNotifyFault.VoteTooEarly(announced, slot, (-1).seconds)
+      )
+    }
+  }
+
+  // `voteDedupDeadline` (`Test/Consensus/Leios/LeiosNotify/Node.hs:610-667` at ouroboros-consensus
+  // ee9649b0)
+  test("the record of a peer's votes lasts through the last time to receive one, grace included") {
+    val seen = accepted(Vector(vote(0, announced)))._1
+    val deadline = LeiosVoteCheck.receiveUntil(window)
+    val atDeadline = seen.prunedVotes(deadline)
+    val past = deadline + 1
+    val expired = atDeadline.prunedVotes(past)
+    assertEquals(atDeadline.votes, seen.votes)
+    assertEquals(expired.votes, Map.empty[Word64, LeiosSlotVotes])
+    val repeat = LeiosNotifyFault.RepeatedVote(slot, seat(0))
+    assertEquals(refused(Vector(vote(0, announced)), now = deadline, st = atDeadline), repeat)
+    accepted(Vector(vote(1, announced)), now = deadline, st = atDeadline)
+    // a forgotten vote and one never seen are too late, however early the clock was read
+    val late = LeiosNotifyFault.VoteTooLate(announced, slot, ageAt(past))
+    for at <- Vector(past, inWindow); i <- Vector(0, 1) do
+      assertEquals(refused(Vector(vote(i, announced)), now = at, st = expired), late)
+    assertEquals(expired.prunedVotes(deadline), expired)
+  }
+
+  test("each slot's votes are forgotten at that slot's own deadline, whatever the slots' order") {
+    val (sooner, later) = (BigInt(10), BigInt(20))
+    val st = LeiosNotifyPeerState.empty
+      .voted(w64(1), seat(0), later)
+      .voted(w64(2), seat(0), sooner)
+      .prunedVotes(sooner + 1)
+    assertEquals(st.votes.keySet, Set(w64(1)))
+  }
+
+  test("a state a reply led to is pruned as the peer's state was meanwhile") {
+    val before = accepted(Vector(vote(0, announced)))._1
+    val next = before.announcedBlock(other.bytes, w64(1203))
+    val past = LeiosVoteCheck.receiveUntil(window) + 1
+    val votesGone = next.prunedAs(before.prunedVotes(past))
+    assertEquals((votesGone.votes.size, votesGone.votesPrunedAt), (0, past))
+    assertEquals(votesGone.announcedRbHashes, next.announcedRbHashes)
+    val tipMoved = next.prunedAs(before.prunedToImmTip(Some(w64(1203))))
+    assertEquals(tipMoved.announcedRbHashes.keySet, Set(other.bytes))
+    assertEquals(next.prunedAs(before), next)
   }
 
   test("the record of a peer's votes is pruned with the immutable tip, its tip's slot kept") {

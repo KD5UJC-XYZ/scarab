@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Resource}
+import cats.effect.{IO, Ref, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
@@ -691,7 +691,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     }
   }
 
-  test("the deadline pruner prunes votes first, then the log, at one time every second") {
+  test("the deadline pruner prunes votes, then the log, then the peers, every second") {
     Settled.advanced((_, advance) =>
       for
         relayed <- LeiosRelayed.create[IO]
@@ -703,15 +703,21 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
         )
         // each time votes are pruned at, with what the log held then
         seen <- IO.ref(Vector.empty[(BigInt, Int)])
-        pruning = (now: BigInt) =>
-          relayed.get.flatMap(held => seen.update(_ :+ (now -> held.log.size)))
+        peers <- IO.ref(Vector.empty[(BigInt, Int)])
+        told = (to: Ref[IO, Vector[(BigInt, Int)]]) =>
+          (now: BigInt) => relayed.get.flatMap(held => to.update(_ :+ (now -> held.log.size)))
         _ <- LeiosNotifyRelay
-          .deadlinePruner(relayed, pruning)
+          .deadlinePruner(relayed, told(seen), told(peers))
           .background
           .surround(advance(2700.millis))
         pruned <- seen.get
+        after <- peers.get
         last <- relayed.get.map(_.log.size)
       yield
+        assertEquals(
+          after,
+          Vector(picos(0.seconds) -> 3, picos(1.second) -> 2, picos(2.seconds) -> 1)
+        )
         assertEquals(
           pruned,
           Vector(picos(0.seconds) -> 3, picos(1.second) -> 3, picos(2.seconds) -> 2)

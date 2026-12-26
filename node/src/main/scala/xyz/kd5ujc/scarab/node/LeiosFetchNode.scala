@@ -68,6 +68,7 @@ final class LeiosFetchNode[F[_]] private (
     val shared: FetchShared[F, LeiosPeer],
     store: LeiosStore[F],
     private[node] val central: LeiosChainSync.Central[F],
+    private[node] val notifyClients: LeiosNotifyClients[F],
     onset: BigInt => F[Option[FiniteDuration]],
     slotOnset: BigInt => F[BigInt],
     acquired: Queue[F, LeiosAcquisition],
@@ -161,23 +162,26 @@ final class LeiosFetchNode[F[_]] private (
         for
           peer <- registered(connection)
           stop <- Resource.eval(Deferred[F, Unit])
-          state <- Resource.eval(Ref.of[F, LeiosNotifyPeerState](LeiosNotifyPeerState.empty))
         yield
-          val handling = notifyHandling(peer, context, state)
           given LeiosNotify.AnnouncementReader = context.reader
           // enough replies read ahead to keep the node's signature checks busy
           val settings = LeiosNotifyPipelined.Settings(lookahead = 2 * context.votes.checksAtOnce)
+          // the peer's state is held while replies are handled, not while the channel then drains
           LeiosInitiator.Client(
-            LeiosNotifyPipelined.run[F, LeiosNotifyArrival](
-              _,
-              stop,
-              context.view.gate,
-              LeiosNotifyPipelined.Handling(
-                handling.prepare,
-                arrival => LeiosNotifyHandling.ending(handling.arrived(arrival))
-              ),
-              settings
-            ),
+            channel =>
+              notifyClients.client.use { state =>
+                val handling = notifyHandling(peer, context, state)
+                LeiosNotifyPipelined.run[F, LeiosNotifyArrival](
+                  channel,
+                  stop,
+                  context.view.gate,
+                  LeiosNotifyPipelined.Handling(
+                    handling.prepare,
+                    arrival => LeiosNotifyHandling.ending(handling.arrived(arrival))
+                  ),
+                  settings
+                )
+              },
             stop.complete(()).void
           )
 
@@ -254,11 +258,11 @@ final class LeiosFetchNode[F[_]] private (
     */
   def notifier: F[LeiosNotifyServer.Replies[F]] = LeiosNotifyRelay.server(relayed)
 
-  /** The pruning of what the node relays past its time, and before it of `votes`
-    * ([[LeiosNotifyRelay.deadlinePruner]]).
+  /** The pruning of `votes`, then of what the node relays past its time, then of the votes each
+    * client remembers of its peer ([[LeiosNotifyRelay.deadlinePruner]]).
     */
   def deadlinePruner(votes: LeiosVotes[F]): F[Nothing] =
-    LeiosNotifyRelay.deadlinePruner(relayed, votes.pruneVotes)
+    LeiosNotifyRelay.deadlinePruner(relayed, votes.pruneVotes, notifyClients.prunedVotes)
 
   /** The fetch's threads for the life of the resource: its workers
     * ([[leiosfetch.FetchKernel.withWorkers]]) and, inside them, the decision, the focuser of the
@@ -318,10 +322,11 @@ final class LeiosFetchNode[F[_]] private (
   /** What the fetch and LeiosNotify hold pruned to the immutable tip's slot
     * (`leiosImmutableTipPruner`,
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:641-650`
-    * at ouroboros-consensus ee9649b0): LeiosNotify's first.
+    * at ouroboros-consensus ee9649b0): LeiosNotify's first, its clients' before the node's.
     */
   private[node] def prunedToImmTip(immutableTip: Word64): F[Unit] =
-    central.update(_.prunedToImmTip(immutableTip)) *>
+    notifyClients.prunedToImmTip(immutableTip) *>
+      central.update(_.prunedToImmTip(immutableTip)) *>
       shared.announcements.update(_.pruned(immutableTip)) *>
       shared.kernel.prunedToImmTip(immutableTip)
 
@@ -429,8 +434,9 @@ object LeiosFetchNode:
     (
       FetchKernel.initialized[F, LeiosPeerLifetimeId[LeiosPeer]](store, prng, immutableTip),
       LeiosCentral.create[F],
+      LeiosNotifyClients.create[F],
       acquisitions.subscribed
-    ).flatMapN((outstanding, central, acquired) =>
+    ).flatMapN((outstanding, central, notifyClients, acquired) =>
       FetchShared
         .create[F, LeiosPeer](
           outstanding,
@@ -449,6 +455,7 @@ object LeiosFetchNode:
             _,
             store,
             central,
+            notifyClients,
             onset,
             slotOnset,
             acquired,

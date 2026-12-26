@@ -172,15 +172,17 @@ private[node] object LeiosNotifyRelay:
 
   /** `leiosDeadlinePruner` (`NodeKernel.hs:1072-1091` at ouroboros-consensus ee9649b0): at one time
     * read, the vote state's votes past their deadline pruned by `pruneVotes`, first, so that it
-    * takes no vote that the log would then refuse, and then the log; every
-    * [[DeadlinePrunerInterval]]. The votes each client remembers of its peer are not pruned here.
+    * takes no vote that the log would then refuse, then the log, then, by `prunePeers`, the votes
+    * each client remembers of its peer; every [[DeadlinePrunerInterval]].
     */
-  def deadlinePruner[F[_]](relayed: LeiosRelayed.Cell[F], pruneVotes: BigInt => F[Unit])(using
-      F: Async[F]
-  ): F[Nothing] =
+  def deadlinePruner[F[_]](
+      relayed: LeiosRelayed.Cell[F],
+      pruneVotes: BigInt => F[Unit],
+      prunePeers: BigInt => F[Unit]
+  )(using F: Async[F]): F[Nothing] =
     (Clock[F].realTimeInstant
       .map(LeiosNotifyHandling.picos)
-      .flatMap(now => pruneVotes(now) *> pruned(relayed, now)) *>
+      .flatMap(now => pruneVotes(now) *> pruned(relayed, now) *> prunePeers(now)) *>
       F.sleep(DeadlinePrunerInterval)).foreverM
 
   /** `leiosOfferRelay` (ouroboros-consensus ee9649b0
