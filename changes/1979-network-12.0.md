@@ -16,3 +16,5 @@
   the Dijkstra genesis is required, and `PreparedForging` and the Leios announcement age limits are taken from it.
   `--network` reads each network's published configuration for cardano-node 12.0.0, now built in with its Dijkstra
   genesis. The other builds read the files they did.
+- A node that finds no common version in a peer's or a local client's handshake reports the versions it offered, those the
+  node does not know included, and its own, under every build; it named its own versions as the peer's.

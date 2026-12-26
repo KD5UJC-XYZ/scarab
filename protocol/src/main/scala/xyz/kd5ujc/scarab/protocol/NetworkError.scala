@@ -16,6 +16,10 @@ enum NetworkError extends DomainError:
   case SduTimeout(operation: NetworkError.SduOperation)
   case TxSubmission(violation: TxSubmissionPolicy.Violation)
   case HandshakeRefused(reason: NetworkError.HandshakeFailure)
+
+  /** The peer refused every version this node `offered`, and `supported` these. The refusal of a
+    * peer's own offer is [[NetworkError.HandshakeFailure.NoCommonVersion]].
+    */
   case VersionMismatch(offered: Vector[Int], supported: Vector[Int])
   case IngressLimit(protocol: Int, bytes: Long)
 
@@ -182,15 +186,24 @@ object NetworkError:
   enum HandshakeFailure:
     case Local(cause: ProtocolError)
     case Remote(reason: Handshake.Reason)
-    case VersionMismatch
+
+    /** The peer proposed no version this node has: the versions it offered, those this node does
+      * not know included, and this node's.
+      */
+    case NoCommonVersion(offered: Vector[BigInt], supported: Vector[Int])
     case QueryAnswered
     case UnexpectedQueryReply
     def message: String = this match
-      case Local(cause)                     => cause.message
-      case Remote(reason)                   => reason.toString
-      case HandshakeFailure.VersionMismatch => "version mismatch"
-      case QueryAnswered                    => "version query answered"
-      case UnexpectedQueryReply             => "unexpected query reply"
+      case Local(cause)   => cause.message
+      case Remote(reason) => reason.toString
+      case NoCommonVersion(offered, supported) =>
+        s"no common version (the peer offered ${HandshakeFailure.listed(offered)}, " +
+          s"this node supports ${HandshakeFailure.listed(supported)})"
+      case QueryAnswered        => "version query answered"
+      case UnexpectedQueryReply => "unexpected query reply"
+  object HandshakeFailure:
+    private def listed[A](versions: Vector[A]): String =
+      if versions.isEmpty then "none" else versions.mkString(",")
   enum RuntimeViolation:
     case ReplyNotExpected(state: ChainSync.State | BlockFetch.State)
     case NotRegistered(role: NetworkError.ConnectionRole)

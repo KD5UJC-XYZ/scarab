@@ -143,7 +143,7 @@ class ConnectionManagerSuite extends FailsOnUncaught with ScalaCheckSuite:
     }
 
   private val refusal: NetworkError =
-    NetworkError.HandshakeRefused(NetworkError.HandshakeFailure.VersionMismatch)
+    NetworkError.HandshakeRefused(NetworkError.HandshakeFailure.QueryAnswered)
 
   /** A manager whose event stream holds at the first event `at` matches until `release` completes,
     * telling `entered` when it does: a controlled pause after a committed change.

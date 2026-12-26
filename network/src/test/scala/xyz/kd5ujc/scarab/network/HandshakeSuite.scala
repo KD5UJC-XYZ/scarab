@@ -127,6 +127,54 @@ class HandshakeSuite extends FailsOnUncaught:
       assertEquals(r, Left(NetworkError.VersionMismatch(Vector(14, 15), Vector(16))))
     )
 
+  /** How the handshake ends on each side where the client of `theirs` offers `offers` and the
+    * server of `ours` supports `supported`.
+    */
+  private def bothEnds(
+      theirs: Handshake.Suite,
+      offers: Vector[Int],
+      ours: Handshake.Suite,
+      supported: Vector[Int]
+  ) =
+    def data(versions: Vector[Int]) = versions.map(_ -> Handshake.Data(42L))
+    typed {
+      linked(protocols = Set(0)).use { (client, server) =>
+        (client.channel(0), server.channel(0)).tupled.flatMap((c, s) =>
+          (
+            typed(HandshakeClient.run(c, data(offers), suite = theirs)),
+            typed(HandshakeServer.run(s, data(supported), suite = ours))
+          ).parTupled
+        )
+      }
+    }
+
+  test("without a common version each side reports what the peer offered or supports"):
+    import Handshake.Suite.*
+    // a version the server's build does not know at all, and versions it knows and does not offer
+    Vector(
+      (NodeToClient, Vector(16, 22), Node12NodeToClient, Vector(23, 24)),
+      (NodeToNode, Vector(14, 15), NodeToNode, Vector(16))
+    ).traverse_ { (theirs, offers, ours, supported) =>
+      bothEnds(theirs, offers, ours, supported).map { ends =>
+        val refused = NetworkError.HandshakeRefused(
+          NetworkError.HandshakeFailure.NoCommonVersion(offers.map(BigInt(_)), supported)
+        )
+        assertEquals(ends.map(_._2), Right(Left(refused)))
+        assertEquals(
+          refused.message,
+          s"handshake refused: no common version (the peer offered ${offers.mkString(",")}, " +
+            s"this node supports ${supported.mkString(",")})"
+        )
+        assert(
+          ends.exists {
+            case (Left(NetworkError.VersionMismatch(sent, _)), _) => sent == offers
+            case _                                                => false
+          },
+          ends.toString
+        )
+      }
+    }
+
   test("a malformed reply is a decode error"):
     typed {
       linked(protocols = Set(0)).use { (client, server) =>

@@ -61,11 +61,11 @@ object HandshakeServer:
     for
       proposal <- Timed.within(timeout, Protocols.Handshake, "propose")(
         channel.recv(Handshake.MaxMessageBytes)(
-          Handshake.incremental(suite, Handshake.State.Propose)
+          Handshake.proposed(suite)
         )
       )
       answer <- Handshake
-        .responder(suite, supported, proposal)
+        .responder(suite, supported, proposal.message)
         .fold(refuse, Temporal[F].pure)
       bytes <- Handshake
         .encode(suite, answer._1)
@@ -80,12 +80,9 @@ object HandshakeServer:
         case Handshake.Result.Negotiated(version, data) =>
           Temporal[F].pure(HandshakeClient.Agreed(version, data))
         case Handshake.Result.Rejected(Handshake.Reason.VersionMismatch(_, _)) =>
-          proposal match
-            case Handshake.Message.Propose(vs) =>
-              NetworkError
-                .VersionMismatch(vs.map(_._1), supported.map(_._1))
-                .raise[F, HandshakeClient.Agreed]
-            case _ => refuse(NetworkError.HandshakeFailure.VersionMismatch)
+          refuse(
+            NetworkError.HandshakeFailure.NoCommonVersion(proposal.offered, supported.map(_._1))
+          )
         case Handshake.Result.Rejected(Handshake.Reason.DecodeError(v, text)) =>
           refuse(NetworkError.HandshakeFailure.Remote(Handshake.Reason.DecodeError(v, text)))
         case Handshake.Result.Rejected(Handshake.Reason.Refused(v, text)) =>
