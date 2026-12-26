@@ -110,6 +110,7 @@
   },
   {
    "definitions": [
+    "class ledger.RecordedSnapshot",
     "def ledger.RecordedBuild#describe",
     "enum ledger.RecordedBuild"
    ],
