@@ -5,6 +5,8 @@
   cache. The build is still refused at start; the other builds do not change.
 - Under the `12.0` build a connection has LeiosNotify and LeiosFetch only where it agreed on node-to-node 16 or later,
   as in cardano-node 12.0.0, so a peer of an earlier version never gets a message of a protocol it does not know.
+- Under the `12.0` build the handshake refuses version data of another network, and node-to-client data it cannot read,
+  with the texts of cardano-node 12.0.0.
 - The `12.0` build requires the Dijkstra genesis and reads `TestDijkstraHardForkAtEpoch` without experimental hard
   forks, its greatest major protocol version is 12, and in Dijkstra its mempool refuses a local transaction whose
   validation took too long with the ledger's `MempoolFailure`.

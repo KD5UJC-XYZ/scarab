@@ -50,6 +50,27 @@ object Handshake:
       case Node12NodeToClient                              => Some(NtcVersionTable.Node12)
       case NodeToNode | LeiosNodeToNode | Node12NodeToNode => None
 
+    /** How this suite words the refusals of version data it cannot read or agree with. */
+    def refusalTexts: RefusalTexts = this match
+      case NodeToNode | LeiosNodeToNode | NodeToClient | LeiosNodeToClient =>
+        RefusalTexts.Abridged
+      case Node12NodeToNode | Node12NodeToClient => RefusalTexts.AsReference
+
+  /** The texts of the refusals a node-to-client client gets for version data that does not decode,
+    * and either client for version data of another network: the peer reads them in the refusal.
+    */
+  enum RefusalTexts derives CanEqual:
+    /** The builds before 12.0: each named in a few words of this node's own, where their references
+      * have the texts of [[AsReference]] too (#1979).
+      */
+    case Abridged
+
+    /** cardano-node 12.0.0's: the version data shown as `show` prints it (ouroboros-network
+      * e1d9cb90 `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:150-153` and
+      * `NodeToClient/Version.hs:134-136,149-156`).
+      */
+    case AsReference
+
   object Suite:
     /** The node-to-client suite of the build whose version table is `table`. */
     def nodeToClient(table: NtcVersionTable): Suite = table match
@@ -290,9 +311,19 @@ object Handshake:
     if !recognized(suite, version) then bad(ProtocolError.UnsupportedLogicalVersion)
     suite.ntnVersions match
       case None =>
-        val fields = arr(term)
-        if fields.sizeIs != 2 then bad(ProtocolError.NtCDataArity)
-        Data(magic(fields(0)), query = bool(fields(1)))
+        suite.refusalTexts match
+          case RefusalTexts.Abridged =>
+            val fields = arr(term)
+            if fields.sizeIs != 2 then bad(ProtocolError.NtCDataArity)
+            Data(magic(fields(0)), query = bool(fields(1)))
+          // `decodeTerm` of `nodeToClientCodecCBORTerm` (e1d9cb90 `NodeToClient/Version.hs:148-156`)
+          case RefusalTexts.AsReference =>
+            term match
+              case Term.Arr(Vector(Term.Integer(m), Term.Bool(query)), true)
+                  if HandshakeTermShow.isInt(m) =>
+                if m < 0 || m > BigInt(0xffffffffL) then bad(ProtocolError.NtCMagicOutOfBound(m))
+                Data(m.toLong, query = query)
+              case other => bad(ProtocolError.NtCDataUnexpected(other))
       case Some(table) =>
         // `decodeTerm` of `nodeToNodeCodecCBORTerm` (ouroboros-network 7732e7ec
         // `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:202-241`): the shape,
@@ -313,8 +344,14 @@ object Handshake:
             Data(m.toLong, initiatorOnly, ps == 1, query, peras)
           case other => bad(ProtocolError.NtNDataUnexpected(other))
   }
-  private def agree(local: Data, remote: Data): Either[ProtocolError, Data] =
-    if local.magic != remote.magic then Left(ProtocolError.NetworkMagicMismatch)
+  private def agree(suite: Suite, local: Data, remote: Data): Either[ProtocolError, Data] =
+    if local.magic != remote.magic then
+      Left(suite.refusalTexts match
+        case RefusalTexts.Abridged => ProtocolError.NetworkMagicMismatch
+        case RefusalTexts.AsReference =>
+          suite.ntnVersions.fold(ProtocolError.NtCDataMismatch(local, remote))(_ =>
+            ProtocolError.NtNDataMismatch(local, remote)
+          ))
     else
       Right(
         Data(
@@ -509,7 +546,7 @@ object Handshake:
       def decode(version: V, term: Term): Either[ProtocolError, Data] =
         decodeData(suite, number(version), term)
       def agree(local: Data, remote: Data): Either[ProtocolError, Data] =
-        Handshake.agree(local, remote)
+        Handshake.agree(suite, local, remote)
       def refusalText(error: ProtocolError): String = error.message
     def negotiate(offers: Vector[(Int, Data)], remote: Vector[(Int, Term)]): Result =
       // Preserve the integer facade's explicit diagnostic for a manually supplied unsupported
@@ -664,7 +701,7 @@ object Handshake:
             offers.find(_._1 == v) match
               case None => Left(ProtocolError.ServerSelectedAVersionNotOffered)
               case Some((_, local)) =>
-                decodeData(suite, v, t).flatMap(agree(local, _)).map(Result.Negotiated(v, _))
+                decodeData(suite, v, t).flatMap(agree(suite, local, _)).map(Result.Negotiated(v, _))
         result.map(r => (copy(state = State.Done), r))
   def clientStart(
       suite: Suite,

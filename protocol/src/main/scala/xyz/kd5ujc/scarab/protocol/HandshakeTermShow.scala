@@ -31,6 +31,25 @@ private[protocol] object HandshakeTermShow:
     */
   def term(t: Term): String = rendered(List(Piece.Show(0, t)))
 
+  /** The derived `show` of `NodeToNodeVersionData` and of `NodeToClientVersionData`
+    * (ouroboros-network e1d9cb90
+    * `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:122-129` and
+    * `NodeToClient/Version.hs:120-124`); a magic shows as its constructor and number (`Quiet`,
+    * `ouroboros-network/api/lib/Ouroboros/Network/Magic.hs:16-18`).
+    */
+  def nodeToNode(data: Handshake.Data): String =
+    val mode =
+      if data.initiatorOnly then "InitiatorOnlyDiffusionMode"
+      else "InitiatorAndResponderDiffusionMode"
+    val sharing = if data.peerSharing then "PeerSharingEnabled" else "PeerSharingDisabled"
+    val peras = if data.peras then "PerasSupported" else "PerasUnsupported"
+    s"NodeToNodeVersionData {networkMagic = NetworkMagic ${data.magic}, diffusionMode = $mode, " +
+      s"peerSharing = $sharing, query = ${boolean(data.query)}, perasSupport = $peras}"
+  def nodeToClient(data: Handshake.Data): String =
+    s"NodeToClientVersionData {networkMagic = NetworkMagic ${data.magic}, " +
+      s"query = ${boolean(data.query)}}"
+  private def boolean(b: Boolean): String = if b then "True" else "False"
+
   /** `show` of a list of terms. */
   def list(ts: Vector[Term]): String = rendered(listed(ts))
 
@@ -72,7 +91,7 @@ private[protocol] object HandshakeTermShow:
       List(Piece.Text(paren(p, s"TInteger ${unsigned(b)}")))
     case Term.Tag(tag, Term.ByteString(b)) if tag == 3 =>
       List(Piece.Text(paren(p, s"TInteger ${arg((-1 - unsigned(b)).toString)}")))
-    case Term.Bool(b) => List(Piece.Text(paren(p, s"TBool ${if b then "True" else "False"}")))
+    case Term.Bool(b)           => List(Piece.Text(paren(p, s"TBool ${boolean(b)}")))
     case Term.Arr(vs, definite) => applied(p, if definite then "TList" else "TListI", listed(vs))
     case Term.Map(kvs, definite) =>
       val entries = kvs.toList.zipWithIndex.flatMap { case ((k, v), i) =>

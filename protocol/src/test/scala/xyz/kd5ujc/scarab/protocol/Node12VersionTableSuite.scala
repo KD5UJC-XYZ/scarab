@@ -155,6 +155,87 @@ class Node12VersionTableSuite extends munit.FunSuite:
     assertEquals((0 to 40).filter(recognized(suite, _)).toVector, Vector(23, 24))
   }
 
+  /** The refusal `suite` 's node answers a proposal of `version` with data `data` with, read back
+    * from its bytes.
+    */
+  private def refusal(suite: Suite, ours: Vector[(Int, Data)], version: String, data: String) =
+    val proposal = ok(decode(suite, State.Propose, ok(Bytes.fromHex("8200a1" + version + data))))
+    val (answer, result) = ok(responder(suite, ours, proposal))
+    val wire = ok(encode(suite, answer))
+    assertEquals(ok(decode(suite, State.Confirm, wire)), answer)
+    result match
+      case Result.Rejected(reason) =>
+        assertEquals(answer, Message.Refuse(reason))
+        reason
+      case other => fail(other.toString)
+
+  // `acceptableVersion` and `decodeTerm` (ouroboros-network e1d9cb90
+  // `cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs:127-156`)
+  test("the 12.0 node refuses a client's version data in the reference's words") {
+    val suite = Suite.Node12NodeToClient
+    val ours = nodeToClientOffers(
+      NtcVersionOffer.of(NtcVersionTable.Node12, experimentalProtocols = false),
+      Data(1)
+    )
+    def refused(data: String) = refusal(suite, ours, "198018", data)
+    assertEquals(
+      refused("8202f4"),
+      Reason.Refused(
+        24,
+        "version data mismatch: " +
+          "NodeToClientVersionData {networkMagic = NetworkMagic 1, query = False} /= " +
+          "NodeToClientVersionData {networkMagic = NetworkMagic 2, query = False}"
+      )
+    )
+    assertEquals(
+      refused("8102"),
+      Reason.DecodeError(24, "unknown encoding: TList [TInt 2]")
+    )
+    assertEquals(
+      refused("821b0000000100000000f4"),
+      Reason.DecodeError(24, "networkMagic out of bound: 4294967296")
+    )
+    assertEquals(refused("8220f4"), Reason.DecodeError(24, "networkMagic out of bound: -1"))
+    assertEquals(
+      refused("821bfffffffffffffffff4"),
+      Reason.DecodeError(
+        24,
+        "unknown encoding: TList [TInteger 18446744073709551615,TBool False]"
+      )
+    )
+  }
+
+  // `acceptableVersion` of node-to-node (e1d9cb90 `NodeToNode/Version.hs:138-153`)
+  test("the 12.0 node refuses a peer of another network in the reference's words") {
+    assertEquals(
+      refusal(Suite.Node12NodeToNode, node12, "10", "8402f501f4"),
+      Reason.Refused(
+        16,
+        "version data mismatch: NodeToNodeVersionData {networkMagic = NetworkMagic 164, " +
+          "diffusionMode = InitiatorAndResponderDiffusionMode, peerSharing = PeerSharingDisabled, " +
+          "query = False, perasSupport = PerasUnsupported} /= " +
+          "NodeToNodeVersionData {networkMagic = NetworkMagic 2, " +
+          "diffusionMode = InitiatorOnlyDiffusionMode, peerSharing = PeerSharingEnabled, " +
+          "query = False, perasSupport = PerasUnsupported}"
+      )
+    )
+  }
+
+  test("the builds before 12.0 word their refusals as they did") {
+    Vector(Suite.NodeToClient, Suite.LeiosNodeToClient).foreach { suite =>
+      def refused(data: String) = refusal(suite, Vector(23 -> Data(1)), "198017", data)
+      assertEquals(refused("8202f4"), Reason.Refused(23, "network magic mismatch"), suite)
+      assertEquals(refused("8102"), Reason.DecodeError(23, "NtC data arity"), suite)
+    }
+    Vector(Suite.NodeToNode, Suite.LeiosNodeToNode).foreach(suite =>
+      assertEquals(
+        refusal(suite, Vector(15 -> Data(1)), "0f", "8402f501f4"),
+        Reason.Refused(15, "network magic mismatch"),
+        suite
+      )
+    )
+  }
+
   test("a 12.0 session writes the inner result of GetCBOR at 24") {
     assertEquals(
       NtcVersionTable.Node12.versions.map(NtcVersionTable.Node12.cborEncoding),

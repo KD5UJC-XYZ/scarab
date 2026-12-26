@@ -98,6 +98,21 @@ enum ProtocolError extends DomainError:
   case NtNMagicOutOfBound(value: BigInt)
   case NtNPeerSharingOutOfBound(value: BigInt)
   case NtNPerasEncoding(version: Int, rest: Vector[Handshake.Term])
+
+  /** Node-to-node version data of another network than this node's, under a build that words it as
+    * its reference (`acceptableVersion`, ouroboros-network e1d9cb90
+    * `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:138-153`).
+    */
+  case NtNDataMismatch(local: Handshake.Data, remote: Handshake.Data)
+
+  /** The refusals of node-to-client version data under such a build: data that is not a definite
+    * list of an `Int` magic and a flag, a magic outside 32 bits, and data of another network
+    * (`decodeTerm` and `acceptableVersion`, ouroboros-network e1d9cb90
+    * `cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs:127-156`).
+    */
+  case NtCDataUnexpected(data: Handshake.Term)
+  case NtCMagicOutOfBound(value: BigInt)
+  case NtCDataMismatch(local: Handshake.Data, remote: Handshake.Data)
   case OfferArity
   case OnlyByronHeadersCarryAWrapper
   case OriginIsNotAnAddressableCardanoBlock
@@ -295,6 +310,14 @@ enum ProtocolError extends DomainError:
     case NtNPerasEncoding(version, rest) =>
       s"invalid encoding for perasSupport given the version NodeToNodeV_$version: " +
         HandshakeTermShow.list(rest)
+    case NtNDataMismatch(local, remote) =>
+      s"version data mismatch: ${HandshakeTermShow.nodeToNode(local)} /= " +
+        HandshakeTermShow.nodeToNode(remote)
+    case NtCDataUnexpected(data)   => s"unknown encoding: ${HandshakeTermShow.term(data)}"
+    case NtCMagicOutOfBound(value) => s"networkMagic out of bound: $value"
+    case NtCDataMismatch(local, remote) =>
+      s"version data mismatch: ${HandshakeTermShow.nodeToClient(local)} /= " +
+        HandshakeTermShow.nodeToClient(remote)
     case OfferArity                           => "offer arity"
     case OnlyByronHeadersCarryAWrapper        => "only Byron headers carry a wrapper"
     case OriginIsNotAnAddressableCardanoBlock => "Origin is not an addressable Cardano block"
