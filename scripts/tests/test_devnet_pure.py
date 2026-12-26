@@ -1454,6 +1454,33 @@ class NodeImageTest(unittest.TestCase):
         self.assertEqual(cluster.node_path(2, {2: "ref:11"}), "/opt/node-bin/2/cardano-node")
         self.assertEqual(cluster.node_path(1, {2: "ref:11"}), "/opt/reference/bin/cardano-node")
 
+    def test_the_dijkstra_genesis_is_asked_of_releases_from_12_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            node, testnet = pathlib.Path(d) / "node", pathlib.Path(d) / "testnet"
+            env = pathlib.Path(d) / "env"
+            testnet.write_text(f"#!/bin/sh\nmkdir -p {env}\necho '{{}}' > {env}/dijkstra-genesis.json\necho made\n")
+            testnet.chmod(0o755)
+            script = (cluster.DIJKSTRA_GENESIS_SCRIPT.replace(cluster.OWN_NODE, str(node))
+                      .replace("/opt/reference/bin/cardano-testnet", str(testnet)).replace("/tmp/env", str(env)))
+            for version, written in (("11.1.3", ""), ("11.2.4", ""), ("12.0.0", "{}\n"), ("12.1.0", "{}\n")):
+                node.write_text(f"#!/bin/sh\necho 'cardano-node {version} - linux-x86_64 - ghc-9.6'\necho 'git rev 0'\n")
+                node.chmod(0o755)
+                ran = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True, check=True)
+                self.assertEqual(ran.stdout, written, version)
+
+    def test_the_environment_is_fitted_only_where_an_image_wrote_a_dijkstra_genesis(self):
+        config = {"ExperimentalProtocolsEnabled": True, "Protocol": "Cardano"}
+        for code, names, put_paths in ((1, (), []), (0, ("dijkstra-genesis.json",),
+                                                      ["/work/env/dijkstra-genesis.json", "/work/env/configuration.yaml"])):
+            put = {}
+            with (patch.object(cluster, "in_ref", lambda *_, **__: subprocess.CompletedProcess([], code, "{}", "")),
+                  patch.object(cluster, "read_json", lambda *_, **__: dict(config)),
+                  patch.object(cluster, "put_file", lambda _, path, text, **__: put.__setitem__(path, text))):
+                self.assertEqual(cluster.for_node_images("own"), names)
+            self.assertEqual(list(put), put_paths)
+            if put:
+                self.assertEqual(json.loads(put["/work/env/configuration.yaml"]), {"Protocol": "Cardano"})
+
 
     def test_a_cli_command_naming_a_pools_socket_runs_that_pools_release(self):
         script = cluster.cli_dispatcher({2: "ref:11"})

@@ -17,6 +17,12 @@ def write_whole(path, text):
 CONFIG_NAMES = ("configuration.yaml", "configuration.json", "config.json")
 
 
+def needs_database(reference_build):
+    """Whether the Scala node starts only with `--db` as `reference_build` (None: the node's default, 11.1): the
+    builds after 11.2 keep the endorser-block store in the database directory."""
+    return reference_build not in (None, "11.1", "11.2")
+
+
 def genesis_configuration(root):
     """The node configuration the follower reads from the run's genesis directory, as the node finds it."""
     genesis = root / "genesis"

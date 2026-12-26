@@ -123,6 +123,14 @@ python3 scripts/prepare_reference_image.py --release 12.0.0 /absolute/path/carda
 python3 scripts/prepare_reference_image.py --release 12.0.0 --download --pull-base
 ```
 
+Its pools run as those of 11.2.4 do, with the 11.1.3 image's tools:
+`python3 scripts/devnet.py --name <yours> up --node-image cardano-reference-12.0.0:local`, and `soak`, `ntc` and
+`pool` with the same option. cardano-node 12.0.0 always reads the Dijkstra genesis its configuration names, and
+the file that 11.1.3's `create-env` writes lacks a field of it, so with a pool of 12.0.0 the devnet takes that one
+file from the 12.0.0 image's own `create-env`. It also drops `ExperimentalProtocolsEnabled` from the configuration
+of every node: with that key an 11.x node and a 12.0.0 node refuse each other at the handshake. The chain is in
+Conway at the version the 11.1.3 genesis starts in.
+
 ## What the script verifies
 
 1. The Docker context is the plain local socket (no `DOCKER_HOST`/`DOCKER_CONTEXT` override) and

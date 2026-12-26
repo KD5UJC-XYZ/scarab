@@ -470,6 +470,8 @@ def main():
                     help="the governance load also runs the extended scenarios (about 16 epochs of 500 slots; use --seconds 900)")
     sk.add_argument("--oracle", action="store_true",
                     help="follower writes epoch-boundary state digests; compared with db-analyser at the end")
+    sk.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image")
     sk.set_defaults(run=soak)
     rl = sub.add_parser("relay", parents=[scala_options], help="Scala node as a relay serving a Haskell relay; load through the relay")
     rl.add_argument("--seconds", type=int, default=300, help="load phase length")

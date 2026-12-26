@@ -15,9 +15,9 @@ from cleanup import LABEL, container_labels
 from .. import metrics as node_metrics
 from .. import eratx, ntcquery, observability, reference_tracing
 from . import dynamic_forging, kes_rotate, pool_plutus
-from ..cluster import (claim_run_dir, create_scala_container, database_mounts, freeze_classes,
-                       freeze_classes_owned, install_node_images, node_images, node_path, open_owned_file,
-                       owns_run_dir, prepare_owned_dirs, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+from ..cluster import (claim_run_dir, create_scala_container, database_mounts, for_node_images, freeze_classes,
+                       freeze_classes_owned, install_node_images, node_images, node_path, open_owned_file, owns_run_dir,
+                       prepare_owned_dirs, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
                        start_nodes, start_reference, teardown_lock, wait_listening, write_owned_bytes)
 from ..compare import Comparisons, compare_or_error, whole_failures, whole_state
 from ..scenarios.relay import SCALA_PORT, log_counts, tip_at
@@ -744,6 +744,7 @@ def pool(args):
     ref_target = ref_cid or ref(args.name)
     try:
         ports, shelley = pool_environment(args, container=ref_cid) if ref_cid else pool_environment(args)
+        further = for_node_images(args.name, container=ref_cid or None) if images else ()
         trace_opts = reference_tracing.WORKBENCH_TRACE_OPTIONS if observed_tier else None
         if ref_cid:
             pool_trace_options(args.name, trace_opts, container=ref_cid)
@@ -755,7 +756,7 @@ def pool(args):
         else:
             pool_topology(args.name, others, {n: ports[n] for n in others})
         for f in ["shelley-genesis.json", "byron-genesis.json", "alonzo-genesis.json",
-                  "conway-genesis.json", "configuration.yaml"]:
+                  "conway-genesis.json", "configuration.yaml", *further]:
             raw = subprocess.run(["docker", "exec", ref_target, "cat", f"{ENV}/{f}"],
                                  capture_output=True, check=True).stdout
             write_owned_bytes(args.name, root, ref_launch, root / "genesis" / f, raw)
