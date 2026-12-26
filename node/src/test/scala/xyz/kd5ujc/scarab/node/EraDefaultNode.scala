@@ -7,9 +7,9 @@ import xyz.kd5ujc.scarab.consensus.{BlockRef, ChainSelection}
 import xyz.kd5ujc.scarab.ledger.{Block, Header, PeerError, StorageError}
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.buildOfBlock
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
-import xyz.kd5ujc.scarab.node.mempool.DijkstraRead
+import xyz.kd5ujc.scarab.node.mempool.{DijkstraRead, RelayedTransactions}
 import xyz.kd5ujc.scarab.node.relay.ChainServer
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout, TxSubmission2}
 import xyz.kd5ujc.scarab.storage.{ChainStorage, ReceivedBlocks}
 
 /** [[xyz.kd5ujc.scarab.ledger.EraDefaultReaders]] for the node's and the storage's readers of whole
@@ -17,6 +17,9 @@ import xyz.kd5ujc.scarab.storage.{ChainStorage, ReceivedBlocks}
   */
 object EraDefaultNode:
   private type ReadTx = (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+
+  /** The transaction relay's reader of release 11.1. */
+  val relayed: TxSubmission2.TransactionReader = RelayedTransactions.of(ReferenceBuild.Release11_1)
 
   extension (integrity: FetchedBlockIntegrity.type)
     def check(header: Header, raw: Bytes): Either[PeerError.ProtocolProblem, Block] =

@@ -177,19 +177,25 @@ object NodeRules:
             yield Entry.Entering(first, ledger, cfg, glob)
           case _ => Right(Entry.Within(config, globals))
 
-  // every build reads a Byron block alike, and a block of another era is refused here
-  private val byronReading = ReferenceBuild.Release11_1
-
   /** The Byron chain-follow state and the follow state after a Byron block (Byron has no new-epoch
     * state). A Byron block after a Shelley-based one is refused.
+    *
+    * Every build reads a Byron block alike. A block of another era under a Byron header is refused
+    * for its era where it is read: 12.0 reads it by its own decoders, the builds before it by the
+    * era its tag names ([[Block.buildOfTag]]).
     */
   def byronStep(
       state: ByronState,
       follow: FollowState,
       header: Header.Byron,
       raw: Bytes,
-      byron: Option[ByronRules.Config]
+      byron: Option[ByronRules.Config],
+      build: ReferenceBuild
   ): Either[BlockFailure, (ByronState, FollowState)] =
+    val reading = build match
+      case ReferenceBuild.Release12_0 => build
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        Block.buildOfTag(raw)
     for
       cfg <- byron.toRight(BlockFailure.NoByronGenesis)
       ledger <- state.ledger.toRight(BlockFailure.ByronAfterShelley)
@@ -199,7 +205,7 @@ object NodeRules:
         BlockFailure.ByronAfterShelley
       )
       decoded <- Block
-        .decode(raw, cfg.ledger.epochSlots, byronReading)
+        .decode(raw, cfg.ledger.epochSlots, reading)
         .leftMap(BlockFailure.Decode(_))
       block <- decoded match
         case b: Block.Byron => Right(b)

@@ -2,7 +2,9 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import java.nio.file.{Files, Path}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.consensus.{ByronRules, ByronRulesConfig, ByronState, ByronTip, FollowState}
 import xyz.kd5ujc.scarab.consensus.state.PBftState
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -10,7 +12,10 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   BlockFailure,
   BlockRule,
+  ChainError,
+  DecodeField,
   Header,
+  LedgerDecodeError,
   PeerError,
   ProviderDefect,
   TxIn,
@@ -82,7 +87,61 @@ class ByronLedgerDefectSuite extends FunSuite:
       case _ => false
     })
     assert(ByronRules.update(start, block, working).isRight)
-    assert(NodeRules.byronStep(byronState, follow, header, raw, Some(working)).isRight)
+    assert(
+      NodeRules
+        .byronStep(byronState, follow, header, raw, Some(working), ReferenceBuild.Default)
+        .isRight
+    )
+  }
+
+  /** The Byron step's answer to `raw` under this suite's Byron header, read as `build`. */
+  private def answered(raw: Bytes, build: ReferenceBuild): Either[BlockFailure, Unit] =
+    NodeRules.byronStep(byronState, follow, header, raw, Some(working), build).map(_ => ())
+
+  private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+
+  private def items(raw: Bytes): Vector[Node] =
+    Cbor.decode(raw).map(_.value) match
+      case Right(Value.Arr(xs)) => xs
+      case other                => fail(s"expected a list: $other")
+
+  private lazy val leiosBlock: Bytes = Files
+    .readString(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+    .linesIterator
+    .map(_.split("\t", -1))
+    .collectFirst { case p if p(0) == "announcing-with-txs" => hex(p(5)) }
+    .getOrElse(fail("no recorded block"))
+
+  test("a block of another era under a Byron header is refused for its era by every build") {
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(
+        answered(leiosBlock, build),
+        Left(BlockFailure.EraAnnounced(Era.Dijkstra, Era.Byron)),
+        build.toString
+      )
+    )
+  }
+
+  test("under a Byron header 12.0 reads a Dijkstra block by its own decoders") {
+    // an output of 1,489 names under one policy, which 12.0 reads (`Mary/Value.hs:397-409`,
+    // cardano-ledger 48bf9494) and the Leios build's decoder refuses
+    val names = (0 until 1489).map(i => f"42$i%04x01").mkString
+    val value = s"8200a1581c${"11" * 28}b905d1$names"
+    val tx = s"84a30081825820${"01" * 32}00018182581d61${"22" * 28}${value}0200a0f6f5"
+    val dijkstra = items(items(leiosBlock)(1).original)(0).original
+    val block = hex("820882") ++ dijkstra ++ hex(s"8381${tx}f6f6")
+    ReferenceBuild.values.foreach { build =>
+      (build, answered(block, build)) match
+        case (ReferenceBuild.Release12_0, answer) =>
+          assertEquals(answer, Left(BlockFailure.EraAnnounced(Era.Dijkstra, Era.Byron)))
+        case (_, Left(BlockFailure.Decode(ChainError.Decode(_, cause)))) =>
+          assertEquals(
+            cause,
+            LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1),
+            build.toString
+          )
+        case (_, other) => fail(s"$build: $other")
+    }
   }
 
 object ByronLedgerDefectKit:
@@ -146,7 +205,8 @@ object ByronLedgerDefectKit:
   val follow: FollowState = FollowState.initial
 
   /** The block through the node's Byron step, over a failing provider for one signing kind. */
-  def step(kind: Int) = NodeRules.byronStep(byronState, follow, header, raw, Some(rules(kind)))
+  def step(kind: Int) =
+    NodeRules.byronStep(byronState, follow, header, raw, Some(rules(kind)), ReferenceBuild.Default)
 
   /** The failure the node's block rules give for the block over a provider failing on `kind`. */
   def failure(kind: Int): BlockFailure =

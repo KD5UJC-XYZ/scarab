@@ -101,6 +101,12 @@
   },
   {
    "definitions": [
+    "def ledger.Block.buildOfTag"
+   ],
+   "reason": "the build a block is read as where the reader has none of its own, by the era its tag names: a capture session that names no build, and the Byron rule of the builds before 12.0, for the refusal of a block of another era (#1979); a reference node is one build"
+  },
+  {
+   "definitions": [
     "def ledger.Block.decodeHeader"
    ],
    "reason": "the header of a whole block read without decoding its body's contents, for the node's ChainSync server, through the envelope and header code Block.decode and LeiosBlock.read use: the reference's ChainSync server reads a stored block's header bytes alone, at the offset and size its storage indexes keep (getBinaryBlockInfo, ouroboros-consensus Cardano/Node.hs getHfcBinaryBlockInfo; readHeader, ImmutableDB/Impl/Iterator.hs), which Scarab's immutable index does not keep"

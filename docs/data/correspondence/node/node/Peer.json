@@ -51,9 +51,15 @@
  "glue": [
   {
    "definitions": [
+    "def node.Peer.Settings#readBlock"
+   ],
+   "reason": "the build a session reads a fetched block under: the one the settings name, else the one of the era the block's own tag names (Block.buildOfTag) (#1979)"
+  },
+  {
+   "definitions": [
     "def node.Peer.Settings#read"
    ],
-   "reason": "the build a session reads a header of an era under, its envelope decoded and its block matched: the one the settings name, else the reading's own default for the era (Header.defaultBuildFor) (#1688)"
+   "reason": "the build a session reads a header of an era under, its envelope decoded: the one the settings name, else the Leios build for Dijkstra and release 11.1 before (#1688)"
   },
   {
    "definitions": [

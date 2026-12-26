@@ -136,6 +136,25 @@ object Block:
       build: ReferenceBuild
   ): Either[ChainError, Block] = decodeWith(raw, None, version, build)
 
+  /** The build a block met by a reader of no build of its own is read as, by the era its tag names:
+    * the Leios build for a Dijkstra block, release 11.1 for any other and for bytes that name no
+    * era. For the two such readers: a session of no node (a capture whose command line names no
+    * build), and the Byron rule of the builds before 12.0, which reads a block of another era for
+    * its refusal alone.
+    */
+  private[scarab] def buildOfTag(raw: Bytes): ReferenceBuild =
+    // the length of the outer list's head
+    val head = raw.headOption.fold(0)(_ & 31) match
+      case 24 => 2
+      case 25 => 3
+      case 26 => 5
+      case 27 => 9
+      case _  => 1
+    Cbor.decodePrefix(raw.drop(head), limits).map(_.value) match
+      case Right(Value.UInt(tag)) if Era.fromBlockTag(tag).contains(Era.Dijkstra) =>
+        ReferenceBuild.Leios
+      case _ => ReferenceBuild.Release11_1
+
   /** The header of a block, read as [[decode]] reads it: the whole block parsed as CBOR, the
     * envelope, then the header of the era its tag names; the body's contents (transactions,
     * auxiliary data, its hash) are not decoded. A block whose CBOR, envelope or header [[decode]]
@@ -714,7 +733,9 @@ object Block:
       case ReferenceBuild.Release12_0 => build
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
         ReferenceBuild.Leios
-    decodeWith(raw, DetachedRecords.Shapes.blockAt(DecoderVersion.of, build))(root =>
+    // the walk of the detached records reads a Dijkstra block as the reader after it does; it reads
+    // the blocks of the eras before alike under every build
+    decodeWith(raw, DetachedRecords.Shapes.blockAt(DecoderVersion.of, dijkstra))(root =>
       envelope(root, None, dijkstra).flatMap {
         case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
           segmentsOf(era, n, build).map(Right(_))

@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.ledger.NodeError
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.{DataFlow, Provenance}
 
@@ -42,7 +41,7 @@ class OutboundDuplexPeerSuite extends FailsOnUncaught:
       ) =
         IO.pure(Peers.unknown)
     val transactions = new TxSubmissionServer.Sink[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           cats.mtl.Raise[IO, NetworkError]

@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.{Cbor, CollidingBytes}
 import xyz.kd5ujc.scarab.ledger.{BlockTransport, ByteStrings, DecodeField, Utxo, Value}
-import xyz.kd5ujc.scarab.node.mempool.{RelayedTransactions, Source, TxKit}
+import xyz.kd5ujc.scarab.node.mempool.{Source, TxKit}
 import xyz.kd5ujc.scarab.node.ntc.NtcQuery
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, NtcVersion, StateLayout}
 
@@ -97,7 +97,7 @@ object SharedHashCodeBench extends IOApp:
         }
       ) *> row("relayed transaction, datums", 9300) { s =>
         val raw = relayed(s, 9300)
-        () => RelayedTransactions.read(raw)
+        () => EraDefaultNode.relayed.read(raw)
       } *> inputs.traverse_(k =>
         row("mempool add, unbalanced (inputs)", k) { s =>
           val (pool, raw) = unbalanced(s, k)

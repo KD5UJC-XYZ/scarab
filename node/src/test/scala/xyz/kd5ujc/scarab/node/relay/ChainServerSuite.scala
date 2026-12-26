@@ -5,6 +5,7 @@ import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.syntax.all.*
 import fs2.{Pull, Stream}
 import fs2.concurrent.SignallingRef
+import xyz.kd5ujc.scarab.node.EraDefaultNode
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{BlockFetch, CardanoBlockFetch, Era, NtNHeader}
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, UInt64}
@@ -975,7 +976,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .fold(e => fail(e.message), identity)
 
   private val noTransactions: TxSubmissionServer.Sink[IO] = new TxSubmissionServer.Sink[IO]:
-    def reader = xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
+    def reader = EraDefaultNode.relayed
     def known(id: Bytes) = IO.pure(false)
     def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
         cats.mtl.Raise[IO, NetworkError]

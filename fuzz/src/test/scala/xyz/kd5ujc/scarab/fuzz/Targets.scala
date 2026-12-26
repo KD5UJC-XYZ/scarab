@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.fuzz
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
@@ -19,14 +20,7 @@ import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.TestLedger
 import xyz.kd5ujc.scarab.ledger.testByteStrings
 import xyz.kd5ujc.scarab.ledger.byron.{ByronAddress, ByronBody, ByronTransport}
-import xyz.kd5ujc.scarab.node.mempool.{
-  GenTx,
-  GenTxId,
-  LocalSubmission,
-  MempoolState,
-  RelayedTransactions,
-  Submission
-}
+import xyz.kd5ujc.scarab.node.mempool.{GenTx, GenTxId, LocalSubmission, MempoolState, Submission}
 import xyz.kd5ujc.scarab.node.AnnouncedHeaders
 import xyz.kd5ujc.scarab.node.ntc.NtcQuery
 import xyz.kd5ujc.scarab.plutus.PlutusData
@@ -47,7 +41,7 @@ final case class Target(
   */
 object Targets:
   // the node's transactions, as its TxSubmission2 reads them
-  private given TxSubmission2.TransactionReader = RelayedTransactions
+  private given TxSubmission2.TransactionReader = EraDefaultNode.relayed
   private def raw(i: Input): Bytes = Bytes.fromArray(i.bytes)
   private def req(ok: Boolean, what: => String): Unit = if !ok then throw new Violation(what)
 

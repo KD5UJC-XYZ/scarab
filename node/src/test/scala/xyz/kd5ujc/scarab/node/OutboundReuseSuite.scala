@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.node.EraDefaultNode.*
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Supervisor
 import cats.mtl.{Handle, Raise, Stateful}
@@ -67,7 +66,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
           IO.pure(Peers.unknown)
       ,
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
@@ -98,7 +97,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
 
   /** A mempool with nothing to offer: a blocking request for ids waits until it is asked to end. */
   private val nothingToOffer: TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
-    def reader = RelayedTransactions
+    def reader = EraDefaultNode.relayed
     def after(ticket: Long, max: Int) = IO.pure(Vector.empty)
     def awaitAfter(ticket: Long) = IO.never
     def bodies(requests: Vector[(Bytes, Long)]) =

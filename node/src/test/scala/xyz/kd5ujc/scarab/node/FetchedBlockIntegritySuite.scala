@@ -6,6 +6,7 @@ import scala.jdk.CollectionConverters.*
 import cats.effect.{IO, Ref}
 import cats.mtl.{Ask, Handle, Raise}
 import cats.syntax.traverse.*
+import com.comcast.ip4s.{Ipv4Address, SocketAddress, port}
 import fs2.io.file.Files as Fs2Files
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode.*
@@ -361,6 +362,25 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       Left(
         BlockTransportError.ByronBodyProof(ByronError.ProofMismatch(ByronError.Proof.Delegation))
       )
+    )
+  }
+
+  test("a session that names no build refuses a block of another era than announced for its era") {
+    val conway = originals.find(_._1.era == Era.Conway).map(_._1).getOrElse(fail("no Conway"))
+    val (raw, _) = leiosOnly
+    val capture = Peer.Settings(
+      SocketAddress(Ipv4Address.fromLong(0), port"3001"),
+      magic = 164,
+      byronEpochSlots = epochSlots
+    )
+    assertEquals(capture.readBlock(raw), ReferenceBuild.Leios)
+    assertEquals(
+      BlockTransport.check(conway.header, raw, capture.readBlock(raw)),
+      Left(BlockTransportError.WrongEra(Era.Conway, Era.Dijkstra))
+    )
+    // a session of a node reads it as the node's build, whatever the tag
+    ReferenceBuild.values.foreach(build =>
+      assertEquals(capture.copy(referenceBuild = Some(build)).readBlock(raw), build)
     )
   }
 

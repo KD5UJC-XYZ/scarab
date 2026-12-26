@@ -31,10 +31,10 @@ import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, ReferenceBuild, StateLayo
   * f649f975), and its id is the hash of that span (`txIdTx`, `Shelley/Ledger/Mempool.hs:204-206`,
   * ouroboros-consensus 82ecba32). This reads the transaction as the mempool does
   * ([[DetachedRecords]] and [[TxEnvelope]]: three parts, or four with the validity flag, #699) and,
-  * for an id ([[body]]), checks them as far as it must, a body that is a map; a reply's transaction
-  * is read whole ([[read]]).
+  * for an id ([[bodyFor]]), checks them as far as it must, a body that is a map; a reply's
+  * transaction is read whole ([[readFor]]).
   */
-object RelayedTransactions extends TxSubmission2.TransactionReader:
+object RelayedTransactions:
   // every item is at least a byte, so the size of the transaction bounds the items and the
   // nesting, as in the reference, which has no bound of its own
   private val limits = Cbor.Limits(
@@ -43,12 +43,7 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
     maxStringBytes = TxSubmission2.MaxOriginalBytes
   )
 
-  def body(original: Bytes): Either[ProtocolError, Bytes] = body(original, Era.Conway)
-
-  /** The body of a transaction of `era`, read as [[read]] reads it, as far as its id needs. */
-  override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
-    bodyFor(ReferenceBuild.Release11_1)(original, era)
-
+  /** The body of a transaction of `era`, read as [[readFor]] reads it, as far as its id needs. */
   private def bodyFor(
       build: ReferenceBuild
   )(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
@@ -69,8 +64,6 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
           )
       }
 
-  def read(original: Bytes): Either[ProtocolError, Bytes] = read(original, Era.Conway)
-
   /** The transaction of `era` read whole, as the mempool reads one of that era
     * ([[MempoolState.read]]: the parts by [[TxEnvelope]], each by the era's decoders), so that the
     * codec and the mempool give one verdict. A refusal is the codec's, as in the reference (#708),
@@ -78,9 +71,6 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
     * decoder that throws is not caught here, and the channel that runs the codec ends the
     * connection with a decoder defect, not as the peer's fault.
     */
-  override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
-    readFor(ReferenceBuild.Release11_1)(original, era)
-
   private def readFor(
       build: ReferenceBuild
   )(original: Bytes, era: Era): Either[ProtocolError, Bytes] =

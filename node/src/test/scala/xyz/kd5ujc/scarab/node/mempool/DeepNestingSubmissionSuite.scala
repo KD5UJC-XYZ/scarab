@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.state.Network
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -30,7 +31,7 @@ import Peers.typed
   */
 class DeepNestingSubmissionSuite extends FailsOnUncaught:
   private given Assertions[IO] = Assertions.noop[IO]
-  private given TxSubmission2.TransactionReader = RelayedTransactions
+  private given TxSubmission2.TransactionReader = EraDefaultNode.relayed
   private val magic = 42L
 
   private val globals = LedgerGlobals(
@@ -150,7 +151,7 @@ class DeepNestingSubmissionSuite extends FailsOnUncaught:
     val id = TxSubmission2.bodyId(tx).fold(e => fail(e.message), identity)
     assertEquals(id.hex, PreprodDeepTx.Id)
     val offered = new TxSubmissionClient.Source[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       private val one =
         TxSubmissionClient.Held(id, tx.size, 1L, xyz.kd5ujc.scarab.protocol.Era.Conway)
       def after(ticket: Long, max: Int) = IO.pure(Vector(one).filter(_.ticket > ticket))

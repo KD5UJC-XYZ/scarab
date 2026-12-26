@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.dijkstra as flat
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, Tx, TxLevel, dijkstra as typed}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
@@ -29,16 +29,7 @@ object EraDefaultReaders:
     if era == Era.Dijkstra then ReferenceBuild.Leios else ReferenceBuild.Release11_1
 
   /** [[buildOf]] of the era the tag of the block `raw` names, any other bytes' release 11.1. */
-  def buildOfBlock(raw: Bytes): ReferenceBuild =
-    val head = raw.headOption.fold(0)(_ & 31) match
-      case 24 => 2
-      case 25 => 3
-      case 26 => 5
-      case 27 => 9
-      case _  => 1
-    Cbor.decodePrefix(raw.drop(head), Cbor.Limits.Unbounded).toOption.map(_.value) match
-      case Some(Value.UInt(tag)) => Era.fromBlockTag(tag).fold(ReferenceBuild.Release11_1)(buildOf)
-      case _                     => ReferenceBuild.Release11_1
+  def buildOfBlock(raw: Bytes): ReferenceBuild = Block.buildOfTag(raw)
 
   private val leios = ReferenceBuild.Leios
 

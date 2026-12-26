@@ -32,7 +32,6 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.protocol.{
   ReferenceBuild,
   ChainSync,
@@ -94,7 +93,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           IO.pure(Peers.unknown)
       ,
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[TxSubmission2.EraTx])(using Raise[IO, NetworkError]) =
           IO.pure(0)
