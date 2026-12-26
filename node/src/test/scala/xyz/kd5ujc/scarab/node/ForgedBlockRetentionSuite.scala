@@ -6,6 +6,7 @@ import cats.effect.testkit.TestControl
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, NoVerdictRetry, VolatileChain}

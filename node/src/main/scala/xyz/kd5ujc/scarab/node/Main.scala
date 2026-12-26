@@ -363,33 +363,16 @@ object Main extends IOApp:
   private[node] def restoreReceived(
       received: ReceivedBlocks[IO],
       resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
-      epochSlots: BigInt
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    restoreReceivedWith(received, resumed, epochSlots, None)
-
-  private[node] def restoreReceived(
-      received: ReceivedBlocks[IO],
-      resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
       epochSlots: BigInt,
       build: ReferenceBuild
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    restoreReceivedWith(received, resumed, epochSlots, Some(build))
-
-  private def restoreReceivedWith(
-      received: ReceivedBlocks[IO],
-      resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
-      epochSlots: BigInt,
-      build: Option[ReferenceBuild]
   )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
     received.holds.flatMap(held =>
       resumed.traverse_ { (ref, raw) =>
         val restore = received.restoreSelected(ref, raw)
         if held(ref.hash) then restore
         else
-          build
-            .fold(ReceivedBlockRecovery.checked(ref, raw, epochSlots))(
-              ReceivedBlockRecovery.checked(ref, raw, epochSlots, _)
-            )
+          ReceivedBlockRecovery
+            .checked(ref, raw, epochSlots, build)
             .fold(
               error => Log[IO].emit(NodeEvent.ReceivedBlockDiscarded(ref.hash, error)),
               _ => restore
@@ -400,23 +383,8 @@ object Main extends IOApp:
   private[node] def seedReceived(
       pool: BlockPool[IO],
       received: Option[ReceivedBlocks[IO]],
-      epochSlots: BigInt
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    seedReceivedWith(pool, received, epochSlots, None)
-
-  private[node] def seedReceived(
-      pool: BlockPool[IO],
-      received: Option[ReceivedBlocks[IO]],
       epochSlots: BigInt,
       build: ReferenceBuild
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    seedReceivedWith(pool, received, epochSlots, Some(build))
-
-  private def seedReceivedWith(
-      pool: BlockPool[IO],
-      received: Option[ReceivedBlocks[IO]],
-      epochSlots: BigInt,
-      build: Option[ReferenceBuild]
   )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
     received.traverse_(cache =>
       cache.refs.flatMap { refs =>
@@ -431,9 +399,7 @@ object Main extends IOApp:
             cache.get(ref.hash).flatMap {
               case None => IO.pure(None)
               case Some((_, raw)) =>
-                build.fold(ReceivedBlockRecovery.seeded(raw, epochSlots))(
-                  ReceivedBlockRecovery.seeded(raw, epochSlots, _)
-                ) match
+                ReceivedBlockRecovery.seeded(raw, epochSlots, build) match
                   case Right(metadata) => IO.pure(Some(metadata))
                   case Left(error) =>
                     Log[IO].emit(NodeEvent.ReceivedBlockDiscarded(ref.hash, error)).as(None)
@@ -2100,7 +2066,7 @@ object Main extends IOApp:
               Some(setup.identity),
               options.adoptLegacyNetworkIdentity,
               setup.genesis.geometry.byron.epochSlots,
-              referenceBuild = Some(options.referenceBuild)
+              referenceBuild = options.referenceBuild
             )
             .flatMap(admission =>
               NetworkIdentityFile.admit[IO](
@@ -2680,7 +2646,7 @@ object Main extends IOApp:
             byronEpochSlots = genesis.geometry.byron.epochSlots,
             identity = Some(setup.identity),
             adoptLegacyNetworkIdentity = options.adoptLegacyNetworkIdentity,
-            referenceBuild = Some(options.referenceBuild)
+            referenceBuild = options.referenceBuild
           ),
           rules.rules,
           setup.mirrorStart,
@@ -2725,7 +2691,7 @@ object Main extends IOApp:
                   rules.warm,
                   acquired,
                   Some(scheduling.compute),
-                  referenceBuild = Some(options.referenceBuild)
+                  referenceBuild = options.referenceBuild
                 )
                 .map(resumed =>
                   Storage(
@@ -4128,7 +4094,12 @@ object Main extends IOApp:
     // ([[LeiosClaimCheck]]), its outcome traced; a rejected claim is the block's invalidity
     // (`checkLeiosCert`, ouroboros-consensus ee9649b0 `Storage/ChainDB/Impl/ChainSel.hs` 527-546)
     val precheck = LeiosClaimCheck.arrival[IO](
-      LeiosClaimCheck.precheck[IO](supply.leiosClaims, rules.rules.seated, supply.forgedCertRb),
+      LeiosClaimCheck.precheck[IO](
+        supply.leiosClaims,
+        rules.rules.seated,
+        supply.forgedCertRb,
+        options.referenceBuild
+      ),
       logged
     )
     // the certifying blocks the start does not select are forgotten, once the start's chain

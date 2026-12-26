@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Base64
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.VoteElection
@@ -157,7 +158,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
         for
           fatalities <- Ref.of[IO, Vector[Fatal]](Vector.empty)
           losses <- Ref.of[IO, Vector[PeerError]](Vector.empty)
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           peers <- InMemoryPeers.create(magic, serverSettings)
           _ <- peers.serve(peer, handlers)
           manager <- ConnectionManager.create[IO](

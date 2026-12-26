@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.consensus
@@ -466,7 +467,8 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                     dir,
                     ChainStorage.Config(
                       SnapshotPolicy.EverySlots(BigInt(1000000)),
-                      byronEpochSlots = geometry.byron.epochSlots
+                      byronEpochSlots = geometry.byron.epochSlots,
+                      referenceBuild = ReferenceBuild.Release11_1
                     ),
                     rules,
                     setup.mirrorStart,

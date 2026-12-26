@@ -436,7 +436,8 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       outcome <- LeiosClaimCheck.precheck[IO](
         claims,
         (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
-        _ => IO.pure(CertRb.Unrevealed)
+        _ => IO.pure(CertRb.Unrevealed),
+        ReferenceBuild.Leios
       )(headers(3), certifyingBytes, BlockPool.Matched.Validated(revealed))
       batch <- claims.consume
       out = batch.foldLeft(
@@ -500,7 +501,8 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
         LeiosClaimCheck.precheck[IO](
           claims,
           (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
-          _ => IO.pure(CertRb.Unrevealed)
+          _ => IO.pure(CertRb.Unrevealed),
+          ReferenceBuild.Leios
         ),
         event => traced.update(_ :+ event)
       )

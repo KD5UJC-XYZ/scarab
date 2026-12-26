@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
@@ -46,7 +47,7 @@ class PeerRootReloadSuite extends FailsOnUncaught:
       for
         transport <- Resource.eval(InMemoryPeers.create(42L))
         manager <- Resource.eval(ConnectionManager.create[IO]())
-        pool <- Resource.eval(BlockPool.create[IO])
+        pool <- Resource.eval(BlockPool.ofDefaultBuild[IO])
         _ <- FetchTesting.decisions(pool)
         mode <- Resource.eval(Ref.of[IO, FetchMode](FetchMode.BulkSync))
         hot = OutboundPeers.Hot[IO](

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.mtl.{Handle, Raise, Stateful}
@@ -128,7 +129,7 @@ class PeerForkPrefixSuite extends FailsOnUncaught:
               ForgedChain.geometry,
               initialViews = (base +: ours).map(h => h.hash -> SelectView.of(h)).toMap
             )
-            pool <- BlockPool.create[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
+            pool <- BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
             _ <- decided.complete(
               settle *> pool.fetchCoordinator.step *> settle *>
                 requests.get.flatMap(r => early.update(_ :+ r.size))

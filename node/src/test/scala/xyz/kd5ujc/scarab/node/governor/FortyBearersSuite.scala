@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.governor
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.IO
@@ -204,7 +205,8 @@ class FortyBearersSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             )
           }
           .rescue(e => IO.raiseError(new RuntimeException(e.message)))
-        pool <- BlockPool.create[IO](BlockPool.FetchPolicy(concurrency), follower.fetchSelection)
+        pool <- BlockPool
+          .ofDefaultBuild[IO](BlockPool.FetchPolicy(concurrency), follower.fetchSelection)
         modeRef <- SignallingRef[IO, FetchMode](FetchMode.BulkSync)
         handlers <- serving(forged.raws)
         peers <- InMemoryPeers.create(magic)

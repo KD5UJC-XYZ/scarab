@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.effect.{IO, Outcome, Ref, Resource}
 import cats.effect.std.Queue
 import cats.mtl.{Handle, Raise}
@@ -39,7 +41,11 @@ class SnapshotFailureSuite extends FailsOnUncaught:
   )(using Handle[IO, NodeError]): Resource[IO, ChainStorage.Recovered[IO, Int]] =
     ChainStorage.open[IO, Int](
       dir,
-      ChainStorage.Config(SnapshotPolicy.EverySlots(every), byronEpochSlots = 21600),
+      ChainStorage.Config(
+        SnapshotPolicy.EverySlots(every),
+        byronEpochSlots = 21600,
+        referenceBuild = ReferenceBuild.Release11_1
+      ),
       rules,
       0,
       events,

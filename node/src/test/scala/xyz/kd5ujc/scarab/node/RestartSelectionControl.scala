@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{IO, Resource}
 import cats.mtl.Raise
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Header, NodeError}
 
@@ -13,7 +14,7 @@ object RestartSelectionControl:
       Raise[IO, NodeError]
   ): Resource[IO, Unit] =
     for
-      pool <- Resource.eval(BlockPool.create[IO])
+      pool <- Resource.eval(BlockPool.ofDefaultBuild[IO])
       delivered <- Resource.eval(recovered.traverse { (header, raw) =>
         BlockPool.Delivered
           .checked(header, raw)

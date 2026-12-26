@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell
 
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
 import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen, Prop}
@@ -172,7 +173,8 @@ class HaskellIndexSuite extends ScalaCheckSuite:
       f.primary,
       if useSecondary then secondary else f.secondary,
       data,
-      mostRecent
+      mostRecent,
+      ReferenceBuild.Leios
     )
 
   property("an untouched chunk validates, finished or most recent") {
@@ -296,7 +298,8 @@ class HaskellIndexSuite extends ScalaCheckSuite:
         PrimaryIndex.parse(files.primary, chunkSlots, false).toOption.get,
         SecondaryIndex.parse(files.secondary, false).toOption.get,
         files.chunk,
-        mostRecent = false
+        mostRecent = false,
+        ReferenceBuild.Leios
       )
     // the hash of its body's original bytes and its raw KES signature
     assertEquals(validated(item(leiosHeader, decoded.hash)).map(_.blocks.size), Right(1))

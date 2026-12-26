@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Supervisor
@@ -85,7 +86,7 @@ class OutboundLossReportSuite extends FailsOnUncaught:
         outbound <- Resource.eval {
           given Handle[IO, NodeError] = node
           for
-            pool <- BlockPool.create[IO]
+            pool <- BlockPool.ofDefaultBuild[IO]
             manager <- ConnectionManager.create[IO]()
             metrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
             hot = OutboundPeers.Hot[IO](

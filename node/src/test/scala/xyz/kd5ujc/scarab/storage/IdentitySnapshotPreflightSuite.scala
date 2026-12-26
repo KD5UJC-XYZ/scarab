@@ -106,7 +106,7 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = chunkSlots,
-              referenceBuild = None
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -154,7 +154,7 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = chunkSlots,
-              referenceBuild = None
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -183,7 +183,7 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = chunkSlots,
-              referenceBuild = None
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -207,7 +207,7 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = chunkSlots,
-              referenceBuild = None
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -230,7 +230,7 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = chunkSlots,
-              referenceBuild = None
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )

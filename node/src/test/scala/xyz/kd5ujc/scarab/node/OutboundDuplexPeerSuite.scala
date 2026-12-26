@@ -8,6 +8,7 @@ import cats.mtl.{Handle, Stateful}
 import cats.syntax.all.*
 import com.comcast.ip4s.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.ledger.NodeError
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
@@ -63,7 +64,7 @@ class OutboundDuplexPeerSuite extends FailsOnUncaught:
       outbound <- Resource.eval {
         given Handle[IO, NodeError] = node
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           _ <- supervisor.supervise(pool.fetchCoordinator.run)
           transport <- InMemoryPeers.create(magic)
           _ <- transport.serve(peer, handlers)

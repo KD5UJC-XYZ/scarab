@@ -617,7 +617,7 @@ object LeiosReplayMain extends IOApp:
             setup.defaultSnapshotPolicy,
             byronEpochSlots = setup.geometry.byron.epochSlots,
             identity = Some(setup.identity),
-            referenceBuild = Some(Build)
+            referenceBuild = Build
           ),
           rulesOf(setup, praos, utxo, parallel, after, leiosRules),
           setup.mirrorStart,

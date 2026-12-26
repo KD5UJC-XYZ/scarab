@@ -8,6 +8,7 @@ import fs2.io.file.Path
 import java.nio.file.{Files as JFiles, Path as JPath}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
@@ -108,7 +109,8 @@ class ByronStoredKeysSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       snapshotPolicy = SnapshotPolicy.EverySlots(BigInt(1000000)),
       chunkSlots = chunk.value,
       byronEpochSlots = epochSlots,
-      identity = Option.when(identified)(setup.identity)
+      identity = Option.when(identified)(setup.identity),
+      referenceBuild = ReferenceBuild.Release11_1
     )
 
   private val rules: MirrorRules[IO] =
@@ -173,7 +175,8 @@ class ByronStoredKeysSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                   epochSlots,
                   e => log.update(_ :+ e),
                   _ => IO.unit,
-                  xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs.empty
+                  xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs.empty,
+                  referenceBuild = ReferenceBuild.Release11_1
                 )
                 .product(log.get)
                 .map { (resumed, events) =>

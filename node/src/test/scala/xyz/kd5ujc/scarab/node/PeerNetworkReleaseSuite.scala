@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{IO, Ref, Resource}
@@ -68,7 +69,7 @@ class PeerNetworkReleaseSuite extends FailsOnUncaught:
           lost <- Ref.of[IO, Vector[PeerError]](Vector.empty)
           fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
           following <- CountDownLatch[IO](addresses.size)
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           peers <- InMemoryPeers.create(magic)
           _ <- addresses.traverse_(peers.serve(_, handlers))
           manager <- ConnectionManager.create[IO]()

@@ -384,7 +384,11 @@ class FileNameLocaleSuite extends CatsEffectSuite:
           IO(List(0, 1, 100000).flatMap(ChunkNo.of).map(_.stem)),
           Handle
             .allow[HaskellImmutableError](
-              HaskellImmutableReader[IO](dir, slots).blocks().compile.count.map(_.asRight)
+              HaskellImmutableReader[IO](dir, slots, ReferenceBuild.Leios)
+                .blocks()
+                .compile
+                .count
+                .map(_.asRight)
             )
             .rescue(e => IO.pure(e.asLeft[Long]))
         ).tupled

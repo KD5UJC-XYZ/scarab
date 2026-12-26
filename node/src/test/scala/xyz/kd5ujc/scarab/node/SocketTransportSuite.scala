@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.Supervisor
@@ -179,7 +180,7 @@ class SocketTransportSuite extends FailsOnUncaught:
       outbound <- Resource.eval {
         given Handle[IO, NodeError] = scope
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           metrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
           given Stateful[IO, PeerMetrics[PeerNetwork.Addr]] = RefStateful(metrics)
           hot = OutboundPeers.Hot[IO](

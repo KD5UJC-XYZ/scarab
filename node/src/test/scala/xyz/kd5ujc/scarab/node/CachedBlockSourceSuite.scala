@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.Supervisor
@@ -66,7 +67,7 @@ class CachedBlockSourceSuite extends FailsOnUncaught:
         given Handle[IO, NodeError] = node
         supervisors.use { (supervisor, monitors) =>
           for
-            pool <- BlockPool.create[IO]
+            pool <- BlockPool.ofDefaultBuild[IO]
             _ <- supervisor.supervise(pool.fetchCoordinator.run)
             transport <- InMemoryPeers.create(magic)
             source = InMemoryPeers.address(1)
@@ -243,7 +244,7 @@ class CachedBlockSourceSuite extends FailsOnUncaught:
               firstEnded <- Deferred[IO, Unit]
               secondStarted <- Deferred[IO, Unit]
               activations <- Ref.of[IO, Int](0)
-              pool <- BlockPool.create[IO]
+              pool <- BlockPool.ofDefaultBuild[IO]
               _ <- supervisor.supervise(pool.fetchCoordinator.run)
               events <- Ref.of[IO, Vector[Event[PeerNetwork.Addr]]](Vector.empty)
               cursor = Resource.eval(Ref.of[IO, Int](0)).map { position =>

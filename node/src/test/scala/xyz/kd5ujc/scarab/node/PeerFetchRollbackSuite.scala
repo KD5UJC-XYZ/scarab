@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.mtl.{Handle, Raise, Stateful}
@@ -179,7 +180,7 @@ class PeerFetchRollbackSuite extends FailsOnUncaught:
               ForgedChain.geometry,
               initialViews = Map(base.hash -> SelectView.of(base))
             )
-            pool <- BlockPool.create[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
+            pool <- BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
             connection = NodeToNodeConnection(15, chainSync, blockFetch, mux)
             outcome <- LimitOnPatience
               .resource[IO](LeakyBucket.Config.disabled, IO.unit, error => IO(fail(error.message)))

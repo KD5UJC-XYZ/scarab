@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.Applicative
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.{Handle, Raise, Tell}
@@ -179,7 +181,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
       stored <- Ref.of[IO, Map[Bytes, Bytes]](Map.empty)
       refused <- Ref.of[IO, Set[Bytes]](Set.empty)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
+        .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
       // the block is in the received log before it is processed (`BlockSelection.Before.prepare`)
       admitted <- admitAll(pool, delivered, d => stored.update(_.updated(d.header.hash, d.block)))
       (seen, after) = admitted
@@ -204,7 +206,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
   test("without a received log the pool holds every processed body, each counted once") {
     for
       delivered <- largeBlocks(16)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       admitted <- admitAll(pool, delivered, _ => IO.unit)
       (_, after) = admitted
     yield assertEquals(
@@ -220,7 +222,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
       stored <- Ref.of[IO, Map[Bytes, Bytes]](Map(block.header.hash -> block.block))
       refused <- Ref.of[IO, Set[Bytes]](Set.empty)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
+        .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
       _ <- processAll(pool, delivered)
       processed <- pool.processedSnapshot
       p = processed(block.header.hash)
@@ -246,7 +248,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
       stored <- Ref.of[IO, Map[Bytes, Bytes]](delivered.map(d => d.header.hash -> d.block).toMap)
       refused <- Ref.of[IO, Set[Bytes]](Set.empty)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
+        .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
       _ <- processAll(pool, delivered)
       processed <- pool.processedSnapshot
       _ <- IO(assertEquals(processed.keySet, delivered.map(_.header.hash).toSet))
@@ -266,7 +268,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
   test("without a received log a processed block keeps its body in memory") {
     for
       delivered <- blocks(2)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- processAll(pool, delivered)
       processed <- pool.processedSnapshot
       bodies <- delivered.traverse(d => pool.body(d.header.hash, processed(d.header.hash)))
@@ -281,7 +283,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
       stored <- Ref.of[IO, Map[Bytes, Bytes]](delivered.map(d => d.header.hash -> d.block).toMap)
       refused <- Ref.of[IO, Set[Bytes]](Set.empty)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
+        .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
       _ <- pool.seedRecoveredMetadata(delivered.map(_.metadata))
       processed <- pool.processedSnapshot
       bodies <- delivered.traverse(d => pool.body(d.header.hash, processed(d.header.hash)))
@@ -370,8 +372,8 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
               given Log[IO] = collecting(lines)
               for
                 pool <- BlockPool
-                  .create[IO](BlockPool.FetchPolicy(), IO.pure(local), recovered(log))
-                _ <- Main.seedReceived(pool, Some(log), epochSlots)
+                  .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), recovered(log))
+                _ <- Main.seedReceived(pool, Some(log), epochSlots, ReferenceBuild.Leios)
                 processed <- pool.processedSnapshot
               yield processed
             }
@@ -420,10 +422,10 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
                 ref(other.header) -> wrong
               )
               for
-                _ <- Main.restoreReceived(log, resumed, epochSlots)
+                _ <- Main.restoreReceived(log, resumed, epochSlots, ReferenceBuild.Leios)
                 pool <- BlockPool
-                  .create[IO](BlockPool.FetchPolicy(), IO.pure(local), recovered(log))
-                _ <- Main.seedReceived(pool, Some(log), epochSlots)
+                  .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), recovered(log))
+                _ <- Main.seedReceived(pool, Some(log), epochSlots, ReferenceBuild.Leios)
                 kept <- log.refs
                 processed <- pool.processedSnapshot
               yield (kept.map(_.hash).toSet, processed.keySet)
@@ -451,7 +453,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
       stored <- Ref.of[IO, Map[Bytes, Bytes]](delivered.map(d => d.header.hash -> d.block).toMap)
       refused <- Ref.of[IO, Set[Bytes]](Set.empty)
       pool <- BlockPool
-        .create[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
+        .ofDefaultBuild[IO](BlockPool.FetchPolicy(), IO.pure(local), journal(stored, refused))
       _ <- pool.seedRecoveredMetadata(delivered.map(_.metadata))
       lost = delivered.head.header.hash
       before <- pool.processedSnapshot
@@ -480,7 +482,7 @@ class ProcessedBodiesSuite extends FailsOnUncaught:
         )
         .fold(e => fail(e.toString), identity)
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       first <- pool.seedRecoveredMetadata(Vector(metadata(1, 2, 1)))
       before <- pool.processedSnapshot
       closing <- pool.seedRecoveredMetadata(Vector(metadata(3, 9, 3), metadata(2, 1, 2)))

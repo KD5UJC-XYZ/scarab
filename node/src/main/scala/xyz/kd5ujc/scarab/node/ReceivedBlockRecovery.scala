@@ -26,50 +26,30 @@ private[scarab] object ReceivedBlockRecovery:
     * (the block decodes, its header names the record's point and its body is the header's), its
     * refusal told apart as a block that does not decode or one that decodes and is corrupt.
     */
-  def startUp(byronEpochSlots: BigInt): ReceivedBlocks.Check =
-    (expected, raw) =>
-      refusing(expected, raw, byronEpochSlots, None, BlockTransport.decodeEraTx).void
-
-  /** [[startUp]] for `build`. */
   def startUp(byronEpochSlots: BigInt, build: ReferenceBuild): ReceivedBlocks.Check =
     (expected, raw) =>
-      refusing(expected, raw, byronEpochSlots, Some(build), BlockTransport.decodeEraTx).void
+      refusing(expected, raw, byronEpochSlots, build, BlockTransport.decodeEraTx).void
 
   private[node] def startUpWith(
       byronEpochSlots: BigInt,
+      build: ReferenceBuild,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): ReceivedBlocks.Check =
-    (expected, raw) => refusing(expected, raw, byronEpochSlots, None, readTx).void
+    (expected, raw) => refusing(expected, raw, byronEpochSlots, build, readTx).void
 
-  def checked(
-      expected: BlockRef,
-      raw: Bytes,
-      byronEpochSlots: BigInt
-  ): Either[StorageError, BlockPool.Delivered] =
-    checkedWith(expected, raw, byronEpochSlots, None, BlockTransport.decodeEraTx)
-
-  /** [[checked]] for `build`. */
   def checked(
       expected: BlockRef,
       raw: Bytes,
       byronEpochSlots: BigInt,
       build: ReferenceBuild
   ): Either[StorageError, BlockPool.Delivered] =
-    checkedWith(expected, raw, byronEpochSlots, Some(build), BlockTransport.decodeEraTx)
+    checkedWith(expected, raw, byronEpochSlots, build, BlockTransport.decodeEraTx)
 
   private[node] def checkedWith(
       expected: BlockRef,
       raw: Bytes,
       byronEpochSlots: BigInt,
-      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
-  ): Either[StorageError, BlockPool.Delivered] =
-    checkedWith(expected, raw, byronEpochSlots, None, readTx)
-
-  private def checkedWith(
-      expected: BlockRef,
-      raw: Bytes,
-      byronEpochSlots: BigInt,
-      build: Option[ReferenceBuild],
+      build: ReferenceBuild,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[StorageError, BlockPool.Delivered] =
     refusing(expected, raw, byronEpochSlots, build, readTx).leftMap {
@@ -84,25 +64,14 @@ private[scarab] object ReceivedBlockRecovery:
     * a Dijkstra block whose body, does not decode, or whose header's fields are not the punishment
     * view's, is refused, as that check refuses it.
     */
-  def seeded(raw: Bytes, byronEpochSlots: BigInt): Either[StorageError, BlockPool.DeliveredHeader] =
-    seededWith(raw, byronEpochSlots, None)
-
-  /** [[seeded]] for `build`. */
   def seeded(
       raw: Bytes,
       byronEpochSlots: BigInt,
       build: ReferenceBuild
   ): Either[StorageError, BlockPool.DeliveredHeader] =
-    seededWith(raw, byronEpochSlots, Some(build))
-
-  private def seededWith(
-      raw: Bytes,
-      byronEpochSlots: BigInt,
-      build: Option[ReferenceBuild]
-  ): Either[StorageError, BlockPool.DeliveredHeader] =
     for
-      header <- build
-        .fold(Block.decodeHeader(raw, byronEpochSlots))(Block.decodeHeader(raw, byronEpochSlots, _))
+      header <- Block
+        .decodeHeader(raw, byronEpochSlots, build)
         .leftMap(StorageError.Corrupt("received block", _))
       leios <- leiosOf(header, raw, byronEpochSlots, build)
         .leftMap(StorageError.Corrupt("received block", _))
@@ -119,12 +88,12 @@ private[scarab] object ReceivedBlockRecovery:
       header: Header,
       raw: Bytes,
       byronEpochSlots: BigInt,
-      build: Option[ReferenceBuild]
+      build: ReferenceBuild
   ): Either[ChainError, LeiosBlockInfo] =
     header.era match
       case Era.Dijkstra =>
-        build
-          .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
+        Block
+          .decode(raw, byronEpochSlots, build)
           .map(LeiosBlockInfo.of)
       case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
           Era.Conway =>
@@ -141,12 +110,12 @@ private[scarab] object ReceivedBlockRecovery:
       expected: BlockRef,
       raw: Bytes,
       byronEpochSlots: BigInt,
-      build: Option[ReferenceBuild],
+      build: ReferenceBuild,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[VolatileStore.Refusal, BlockPool.Delivered] =
     for
-      block <- build
-        .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
+      block <- Block
+        .decode(raw, byronEpochSlots, build)
         .leftMap(e => VolatileStore.Refusal.Undecodable(StorageError.Corrupt("received block", e)))
       header = block.header
       actual = BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary)

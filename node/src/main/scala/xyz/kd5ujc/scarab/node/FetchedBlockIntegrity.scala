@@ -11,15 +11,12 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
   * decoded, is what the forest reads its Leios fields from ([[BlockPool.Delivered.checked]]).
   */
 private[node] object FetchedBlockIntegrity:
-  def check(header: Header, raw: Bytes): Either[PeerError.ProtocolProblem, Block] =
-    checkWith(header, raw, None, BlockTransport.decodeEraTx)
-
   def check(
       header: Header,
       raw: Bytes,
       build: ReferenceBuild
   ): Either[PeerError.ProtocolProblem, Block] =
-    checkWith(header, raw, Some(build), BlockTransport.decodeEraTx)
+    checkWith(header, raw, build, BlockTransport.decodeEraTx)
 
   /** The check of a block a peer sent: a body that is not the announced header's is refused before
     * its contents are decoded ([[BlockTransport.fetchedWith]]).
@@ -27,32 +24,18 @@ private[node] object FetchedBlockIntegrity:
   def fetched(
       header: Header,
       raw: Bytes,
-      build: Option[ReferenceBuild]
+      build: ReferenceBuild
   ): Either[PeerError.ProtocolProblem, Block] =
     BlockTransport
-      .fetchedWith(header, raw, build, BlockTransport.decodeEraTx)
+      .fetchedWith(header, raw, Some(build), BlockTransport.decodeEraTx)
       .leftMap(PeerError.ProtocolProblem.FetchedBlockIntegrity(_))
 
   private[node] def checkWith(
       header: Header,
       raw: Bytes,
-      build: Option[ReferenceBuild]
-  ): Either[PeerError.ProtocolProblem, Block] =
-    checkWith(header, raw, build, BlockTransport.decodeEraTx)
-
-  private[node] def checkWith(
-      header: Header,
-      raw: Bytes,
-      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
-  ): Either[PeerError.ProtocolProblem, Block] =
-    checkWith(header, raw, None, readTx)
-
-  private[node] def checkWith(
-      header: Header,
-      raw: Bytes,
-      build: Option[ReferenceBuild],
+      build: ReferenceBuild,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[PeerError.ProtocolProblem, Block] =
     BlockTransport
-      .checkWith(header, raw, build, readTx)
+      .checkWith(header, raw, Some(build), readTx)
       .leftMap(PeerError.ProtocolProblem.FetchedBlockIntegrity(_))

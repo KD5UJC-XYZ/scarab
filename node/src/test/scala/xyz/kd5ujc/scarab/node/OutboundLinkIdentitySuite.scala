@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Supervisor
@@ -113,7 +114,7 @@ class OutboundLinkIdentitySuite extends FailsOnUncaught:
       fixture <- supervisors.evalMap { (supervisor, monitors) =>
         given Handle[IO, NodeError] = node
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           _ <- supervisor.supervise(pool.fetchCoordinator.run)
           transport <- InMemoryPeers.create(serverMagic)
           _ <- transport.serve(peer, handlers)

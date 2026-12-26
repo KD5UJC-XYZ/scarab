@@ -385,10 +385,6 @@ object ChainServer:
   /** The header of a whole block, its body's contents not decoded ([[Block.decodeHeader]]). For
     * Byron the size hint is the block's byte size.
     */
-  def headerOfBlock(byronEpochSlots: BigInt): HeaderOf =
-    raw => Block.decodeHeader(raw, byronEpochSlots).map(toNtNHeader)
-
-  /** [[headerOfBlock]] for `build`. */
   def headerOfBlock(byronEpochSlots: BigInt, build: ReferenceBuild): HeaderOf =
     raw => Block.decodeHeader(raw, byronEpochSlots, build).map(toNtNHeader)
 

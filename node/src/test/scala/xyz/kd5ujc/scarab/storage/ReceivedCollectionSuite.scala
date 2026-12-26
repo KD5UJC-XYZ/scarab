@@ -11,6 +11,7 @@ import java.nio.file.{Files as JFiles, NoSuchFileException}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node as CborNode, Value}
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, BlockRules}
 import xyz.kd5ujc.scarab.ledger.{
@@ -108,7 +109,8 @@ class ReceivedCollectionSuite extends FailsOnUncaught:
   private val config = ChainStorage.Config(
     SnapshotPolicy.EverySlots(1_000_000),
     byronEpochSlots = epochSlots,
-    receivedFileBlocks = 1
+    receivedFileBlocks = 1,
+    referenceBuild = ReferenceBuild.Leios
   )
 
   private def typed[A](body: Handle[IO, NodeError] ?=> IO[A]): IO[A] =

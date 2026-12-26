@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronEpochStats, FollowState, Foll
 import xyz.kd5ujc.scarab.ledger.{Block, EpochGeometry, Header, Prepared, Verdicts}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.consensus.*
 import xyz.kd5ujc.scarab.ledger.LeaderCheck
 import xyz.kd5ujc.scarab.ledger.LedgerView
@@ -177,6 +177,9 @@ object NodeRules:
             yield Entry.Entering(first, ledger, cfg, glob)
           case _ => Right(Entry.Within(config, globals))
 
+  // every build reads a Byron block alike, and a block of another era is refused here
+  private val byronReading = ReferenceBuild.Release11_1
+
   /** The Byron chain-follow state and the follow state after a Byron block (Byron has no new-epoch
     * state). A Byron block after a Shelley-based one is refused.
     */
@@ -195,7 +198,9 @@ object NodeRules:
         (),
         BlockFailure.ByronAfterShelley
       )
-      decoded <- Block.decode(raw, cfg.ledger.epochSlots).leftMap(BlockFailure.Decode(_))
+      decoded <- Block
+        .decode(raw, cfg.ledger.epochSlots, byronReading)
+        .leftMap(BlockFailure.Decode(_))
       block <- decoded match
         case b: Block.Byron => Right(b)
         case b              => Left(BlockFailure.EraAnnounced(b.era, Era.Byron))

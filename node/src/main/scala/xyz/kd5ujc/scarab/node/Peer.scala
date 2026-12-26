@@ -392,10 +392,13 @@ object Peer:
       referenceBuild: Option[ReferenceBuild] = None
   ):
     /** The build a header of `era` is read under, its envelope decoded and the block it names
-      * checked against it: the one the settings name, else the one the reading that names none
-      * takes for the era ([[Header.defaultBuildFor]]).
+      * checked against it: the one the settings name, else, for a session of no node (a capture
+      * whose command line names no build), the Leios build's for Dijkstra and release 11.1's
+      * before.
       */
-    def read(era: Era): ReferenceBuild = referenceBuild.getOrElse(Header.defaultBuildFor(era))
+    def read(era: Era): ReferenceBuild = referenceBuild.getOrElse(
+      if era == Era.Dijkstra then ReferenceBuild.Leios else ReferenceBuild.Release11_1
+    )
 
     /** The build a session's own pool takes its fetch decisions under ([[ownPool]]): the one the
       * session reads Dijkstra under ([[read]]), the era whose blocks can claim a Leios certificate,
@@ -943,7 +946,7 @@ object Peer:
                                 allocation.certRbOf(header.hash, settings.read(header.era))
                               )
                               BlockPool.Delivered
-                                .fetched(header, raw, matched, settings.referenceBuild)
+                                .fetched(header, raw, matched, settings.read(header.era))
                             }
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
                             _ <- (sentAt.get, F.monotonic).tupled.flatMap { (from, now) =>

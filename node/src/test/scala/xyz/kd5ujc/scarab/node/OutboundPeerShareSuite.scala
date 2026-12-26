@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Supervisor
@@ -98,7 +99,7 @@ class OutboundPeerShareSuite extends FailsOnUncaught:
       built <- Resource.eval {
         given Handle[IO, NodeError] = node
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           idle <- Deferred[IO, Unit]
           manager <- ConnectionManager.create[IO](
             ConnectionManager.Limits(timeWait = Duration.Zero, outboundIdle = 1.hour),

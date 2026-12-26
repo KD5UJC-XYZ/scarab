@@ -46,7 +46,7 @@
   },
   "def storage.ChainStorage.certifiesPromotedEb": {
    "class": "Mirror",
-   "digest": "d046220802f1c0e8",
+   "digest": "b3c0e5e59e9af565",
    "evidence": [
     "LeiosBackgroundSuite"
    ],
@@ -67,7 +67,7 @@
   },
   "def storage.ChainStorage.fieldsOf": {
    "class": "Mirror",
-   "digest": "4fd68baa8f098977",
+   "digest": "a5c2e80e8bd0e1e0",
    "evidence": [
     "ReceivedBlocksSuite",
     "ChainServerSuite",

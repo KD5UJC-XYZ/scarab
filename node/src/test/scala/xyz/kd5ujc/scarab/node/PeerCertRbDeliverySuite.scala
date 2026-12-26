@@ -430,7 +430,8 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       outcome <- LeiosClaimCheck.precheck[IO](
         claims,
         (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
-        _ => IO.pure(CertRb.Unrevealed)
+        _ => IO.pure(CertRb.Unrevealed),
+        ReferenceBuild.Leios
       )(admission.delivered.header, admission.taken.block, admission.matched)
       _ <- IO(
         assertEquals(

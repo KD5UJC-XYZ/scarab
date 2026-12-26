@@ -55,6 +55,7 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.protocol.{
+  ReferenceBuild,
   ChainSync,
   ChainSyncFixtures,
   EbPoint,

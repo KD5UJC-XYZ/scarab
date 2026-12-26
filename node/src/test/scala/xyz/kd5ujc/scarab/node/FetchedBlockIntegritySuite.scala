@@ -7,6 +7,7 @@ import cats.effect.{IO, Ref}
 import cats.mtl.{Ask, Handle, Raise}
 import cats.syntax.traverse.*
 import fs2.io.file.Files as Fs2Files
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError}
@@ -1275,9 +1276,9 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     val leiosConfig = ChainStorage.Config(
       snapshotPolicy = SnapshotPolicy.EverySlots(100000),
       byronEpochSlots = BigInt(21600),
-      referenceBuild = Some(ReferenceBuild.Leios)
+      referenceBuild = ReferenceBuild.Leios
     )
-    val rel11_1Config = leiosConfig.copy(referenceBuild = Some(ReferenceBuild.Release11_1))
+    val rel11_1Config = leiosConfig.copy(referenceBuild = ReferenceBuild.Release11_1)
 
     for
       // 1. MempoolSync target (`Main.mempoolTarget`) decodes with `environment.globals.referenceBuild`.
@@ -1366,7 +1367,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
                       noEvents,
                       _ => IO.unit,
                       AcquiredLeiosEbs.empty,
-                      referenceBuild = Some(ReferenceBuild.Leios)
+                      referenceBuild = ReferenceBuild.Leios
                     )
                     resumed11_1 <- ChainStorage.resume[IO, Unit](
                       recovered,
@@ -1377,7 +1378,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
                       noEvents,
                       _ => IO.unit,
                       AcquiredLeiosEbs.empty,
-                      referenceBuild = Some(ReferenceBuild.Release11_1)
+                      referenceBuild = ReferenceBuild.Release11_1
                     )
                   yield (resumedLeios.map(_.ref), resumed11_1.map(_.ref))
                 }
@@ -1477,12 +1478,12 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
 
     assertEquals(
       LeiosBackground.Info
-        .of(BigInt(21600), Some(ReferenceBuild.Leios))(leiosOnlyBlock)
+        .of(BigInt(21600), ReferenceBuild.Leios)(leiosOnlyBlock)
         .map(_.hash),
       Right(ref.hash)
     )
     assertEquals(
-      LeiosBackground.Info.of(BigInt(21600), Some(ReferenceBuild.Release11_1))(leiosOnlyBlock),
+      LeiosBackground.Info.of(BigInt(21600), ReferenceBuild.Release11_1)(leiosOnlyBlock),
       Left(rel11_1Refusal)
     )
 
@@ -1503,7 +1504,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     val leiosConfig = ChainStorage.Config(
       snapshotPolicy = SnapshotPolicy.EverySlots(100000),
       byronEpochSlots = BigInt(21600),
-      referenceBuild = Some(ReferenceBuild.Leios)
+      referenceBuild = ReferenceBuild.Leios
     )
 
     Fs2Files.forAsync[IO].tempDirectory.use { dir =>
@@ -1594,7 +1595,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
               Handle
                 .allow[NodeError](
                   ChainStorage
-                    .certifiesPromotedEb[IO](leios, BigInt(21600), Some(build))
+                    .certifiesPromotedEb[IO](leios, BigInt(21600), build)
                     .apply(leiosOnlyBlock, leiosOnlyBlock)
                     .map(Right(_))
                 )

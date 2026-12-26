@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import cats.mtl.{Raise, Stateful}
 import cats.mtl.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.ledger.{Header, NodeError, PeerError, ValidationError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}

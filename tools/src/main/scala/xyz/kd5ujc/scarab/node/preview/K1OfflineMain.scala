@@ -268,7 +268,7 @@ object K1OfflineMain extends IOApp:
               Some(loaded.identity),
               confirmLegacy = false,
               byronEpochSlots = loaded.geometry.byron.epochSlots,
-              referenceBuild = Some(ReferenceBuild.Default)
+              referenceBuild = ReferenceBuild.Default
             )
             .flatMap(NetworkIdentityFile.admit[IO](resolvedDbFs, loaded.identity, _)) *>
           PlutusVmDatabase.mark[IO](resolvedDb, c.plutusVm) *>
@@ -369,14 +369,18 @@ object K1OfflineMain extends IOApp:
                           keepSnapshots = 2,
                           byronEpochSlots = setup.geometry.byron.epochSlots,
                           progressEvery = 10000,
-                          identity = Some(setup.identity)
+                          identity = Some(setup.identity),
+                          referenceBuild = ReferenceBuild.Default
                         ),
                         rules,
                         setup.mirrorStart,
                         events,
                         backing,
                         raw => cache.warm[IO](raw, setup.praos)
-                      )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots))
+                      )(
+                        ReceivedBlockRecovery
+                          .startUp(setup.geometry.byron.epochSlots, ReferenceBuild.Default)
+                      )
                       .use(_ => IO.unit)
                   }
               )
