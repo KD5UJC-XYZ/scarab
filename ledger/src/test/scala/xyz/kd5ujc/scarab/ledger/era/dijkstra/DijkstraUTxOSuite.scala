@@ -12,21 +12,22 @@ import xyz.kd5ujc.scarab.ledger.dijkstra.{
   DijkstraTxOut as FlatTxOut
 }
 import xyz.kd5ujc.scarab.ledger.era.{
-  EraTxError,
-  CollectError,
-  PlutusWithContext,
-  SubOnly,
   AlonzoUTxO,
   BabbageUTxO,
   BothLevels,
+  CollectError,
   EraScript,
   EraTx,
   EraTxBody,
+  EraTxError,
   EraTxWits,
   EraUTxO,
   IsPhase2Valid,
   PParams,
+  PlutusWithContext,
+  SubOnly,
   TxLevel,
+  TxOut,
   UTxO
 }
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, LedgerStateGen}
@@ -712,6 +713,40 @@ class DijkstraUTxOSuite extends FunSuite:
       "consumed without sub-transactions",
       DijkstraUTxO.dijkstraConsumedWithoutSubTransactions(pp, none, top)
     )(3 -> 3)
+  }
+
+  test("what each body of a batch consumes is worked out when the sum comes to it") {
+    // `foldMap'` over the sub-transactions (`Dijkstra/UTxO.hs:100-113`, cardano-ledger 89d02d31)
+    // holds one subtotal at a time, and so did the loop here before the sums were in sorted maps
+    val build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release12_0
+    def body(id: Int, subs: Vector[String]) =
+      s"a${if subs.isEmpty then 2 else 4}0081825820${f"$id%02x" * 32}00" +
+        s"018182581d60${"cd" * 28}1a000f4240" +
+        (if subs.isEmpty then "" else s"020017${f"${0x80 + subs.size}%02x"}${subs.mkString}")
+    val subs = Vector(2, 3).map(id => s"83${body(id, Vector.empty)}a0f6")
+    val top = DijkstraTx
+      .inBlockFor(build)(node(hex(s"84${body(1, subs)}a0f6f5")))
+      .fold(e => fail(e.toString), _.body)
+    val asked = Vector.newBuilder[TxIn]
+    // a set of many outputs, of which each input is looked up, that keeps what it is asked for
+    val outputs = new scala.collection.immutable.AbstractMap[TxIn, TxOut[Dijkstra]]:
+      override def size: Int = 100
+      override def knownSize: Int = 100
+      def get(in: TxIn): Option[TxOut[Dijkstra]] =
+        asked += in
+        None
+      def iterator: Iterator[(TxIn, TxOut[Dijkstra])] = Iterator.empty
+      def removed(in: TxIn): Map[TxIn, TxOut[Dijkstra]] = this
+      def updated[V >: TxOut[Dijkstra]](in: TxIn, out: V): Map[TxIn, V] = Map(in -> out)
+    val values =
+      DijkstraUTxO.consumedValues(testnetPParams, _ => None, UTxO[Dijkstra](outputs), top)
+    val inputs = Vector(1, 2, 3).map(id => TxIn(hex(f"$id%02x" * 32), 0))
+    assertEquals(asked.result(), Vector.empty)
+    (1 to 3).foreach { taken =>
+      val _ = values.next()
+      assertEquals(asked.result(), inputs.take(taken))
+    }
+    assert(!values.hasNext)
   }
 
   test(
