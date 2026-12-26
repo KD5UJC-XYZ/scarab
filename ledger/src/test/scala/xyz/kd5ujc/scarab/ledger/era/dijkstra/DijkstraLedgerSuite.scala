@@ -1920,6 +1920,7 @@ class DijkstraLedgerSuite extends FunSuite:
     )
 
   test("each injection into LEDGER equals the reference's composition") {
+    given LegacyModeWithdrawals = LegacyModeWithdrawals.of(ReferenceBuild.Leios)
     def into[F](f: F)(using i: InjectLedgerFailure[F, Dijkstra]): LedgerPredFailure[Dijkstra] =
       i.injectFailure(f)
     val missing = Map(account -> Coin(1))
@@ -2044,27 +2045,27 @@ class DijkstraLedgerSuite extends FunSuite:
   }
 
   test("the constructors the reference calls impossible for LEDGER have no injection") {
-    // the control: a constructor LEDGER reaches has one, in the same form
+    // the control: a constructor LEDGER reaches has one, in the same form, the build's rule given
     assertEquals(
       compileErrors(
-        "summon[InjectLedgerFailure[ConwayLedgerPredFailure.ConwayTreasuryValueMismatch[Dijkstra], Dijkstra]]"
+        "def one(using LegacyModeWithdrawals) = summon[InjectLedgerFailure[ConwayLedgerPredFailure.ConwayTreasuryValueMismatch[Dijkstra], Dijkstra]]"
       ),
       ""
     )
     // `error "Impossible"` (`Dijkstra/Rules/Ledger.hs:538, 541`, cardano-ledger 9df9f98c)
     assert(
       compileErrors(
-        "summon[InjectLedgerFailure[ConwayLedgerPredFailure.ConwayWdrlNotDelegatedToDRep[Dijkstra], Dijkstra]]"
+        "def one(using LegacyModeWithdrawals) = summon[InjectLedgerFailure[ConwayLedgerPredFailure.ConwayWdrlNotDelegatedToDRep[Dijkstra], Dijkstra]]"
       ).nonEmpty
     )
     assert(
       compileErrors(
-        "summon[InjectLedgerFailure[ConwayLedgerPredFailure.ConwayMempoolFailure[Dijkstra], Dijkstra]]"
+        "def one(using LegacyModeWithdrawals) = summon[InjectLedgerFailure[ConwayLedgerPredFailure.ConwayMempoolFailure[Dijkstra], Dijkstra]]"
       ).nonEmpty
     )
     assert(
       compileErrors(
-        "summon[InjectLedgerFailure[ConwayLedgerPredFailure[Dijkstra], Dijkstra]]"
+        "def one(using LegacyModeWithdrawals) = summon[InjectLedgerFailure[ConwayLedgerPredFailure[Dijkstra], Dijkstra]]"
       ).nonEmpty
     )
     // and DELEGS's failure has no value at Dijkstra (`:551`)
@@ -2463,7 +2464,46 @@ class DijkstraLedgerSuite extends FunSuite:
       case other => fail(s"$other")
   }
 
+  test("incomplete withdrawals injected into LEDGER and MEMPOOL are the build's failure of them") {
+    val mismatches =
+      cats.data.NonEmptyMap.one(account, Mismatch[RelEQ, Coin](Coin(1), Coin(2)))
+    def injected(build: ReferenceBuild): Vector[MempoolPredFailure[Dijkstra]] =
+      given LegacyModeWithdrawals = LegacyModeWithdrawals.of(build)
+      val conway = new ConwayLedgerPredFailure.ConwayIncompleteWithdrawals[Dijkstra](mismatches)
+      val shelley = ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals[Dijkstra](mismatches)
+      Vector(
+        DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
+          InjectLedgerFailure.dijkstraConway.injectFailure(conway)
+        ),
+        DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
+          InjectLedgerFailure.dijkstraShelley.injectFailure(shelley)
+        ),
+        InjectMempoolFailure.dijkstraConway.injectFailure(conway)
+      )
+    def expected(failure: EntitiesPredFailure[Dijkstra]): Vector[MempoolPredFailure[Dijkstra]] =
+      Vector.fill(3)(
+        DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
+          DijkstraLedgerPredFailure.DijkstraEntitiesFailure[Dijkstra](failure)
+        )
+      )
+    // `Dijkstra/Rules/Ledger.hs:543` and `:553`, cardano-ledger 9df9f98c
+    Vector(ReferenceBuild.Leios, ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach {
+      build =>
+        assertEquals(
+          injected(build),
+          expected(EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(mismatches)),
+          build.toString
+        )
+    }
+    // `Dijkstra/Rules/Ledger.hs:558` and `:568`, cardano-ledger 89d02d31
+    assertEquals(
+      injected(ReferenceBuild.Release12_0),
+      expected(EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode(mismatches))
+    )
+  }
+
   test("each injection into MEMPOOL equals the reference's, and there are only its three") {
+    given LegacyModeWithdrawals = LegacyModeWithdrawals.of(ReferenceBuild.Leios)
     def into[F](f: F)(using i: InjectMempoolFailure[F, Dijkstra]): MempoolPredFailure[Dijkstra] =
       i.injectFailure(f)
     val utxo = DijkstraUtxoPredFailure.InputSetEmptyUTxO[Dijkstra]()

@@ -643,7 +643,9 @@ object InjectLedgerFailure:
     * `conwayToDijkstraLedgerPredFailure`, on the constructors it maps
     * ([[DijkstraLedger.ConwayFailure]]).
     */
-  given dijkstraConway: InjectLedgerFailure[DijkstraLedger.ConwayFailure[Dijkstra], Dijkstra] with
+  given dijkstraConway(using
+      LegacyModeWithdrawals
+  ): InjectLedgerFailure[DijkstraLedger.ConwayFailure[Dijkstra], Dijkstra] with
     def injectFailure(
         failure: DijkstraLedger.ConwayFailure[Dijkstra]
     ): LedgerPredFailure[Dijkstra] =
@@ -652,7 +654,9 @@ object InjectLedgerFailure:
   /** `Dijkstra/Rules/Ledger.hs:126-127`, cardano-ledger 9df9f98c:
     * `shelleyToDijkstraLedgerPredFailure`.
     */
-  given dijkstraShelley: InjectLedgerFailure[ShelleyLedgerPredFailure[Dijkstra], Dijkstra] with
+  given dijkstraShelley(using
+      LegacyModeWithdrawals
+  ): InjectLedgerFailure[ShelleyLedgerPredFailure[Dijkstra], Dijkstra] with
     def injectFailure(failure: ShelleyLedgerPredFailure[Dijkstra]): LedgerPredFailure[Dijkstra] =
       DijkstraLedger.shelleyToDijkstraLedgerPredFailure(failure)
 

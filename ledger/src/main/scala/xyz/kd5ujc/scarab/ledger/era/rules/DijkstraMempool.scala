@@ -74,7 +74,9 @@ object InjectMempoolFailure:
   /** `Dijkstra/Rules/Mempool.hs:91-95`, cardano-ledger 9df9f98c, on the constructors it maps
     * ([[DijkstraMempool.ConwayFailure]]).
     */
-  given dijkstraConway: InjectMempoolFailure[DijkstraMempool.ConwayFailure[Dijkstra], Dijkstra] with
+  given dijkstraConway(using
+      LegacyModeWithdrawals
+  ): InjectMempoolFailure[DijkstraMempool.ConwayFailure[Dijkstra], Dijkstra] with
     def injectFailure(
         failure: DijkstraMempool.ConwayFailure[Dijkstra]
     ): MempoolPredFailure[Dijkstra] =
@@ -132,7 +134,7 @@ object DijkstraMempool:
     */
   def conwayToDijkstraMempoolPredFailure(
       failure: ConwayFailure[Dijkstra]
-  ): DijkstraMempoolPredFailure[Dijkstra] = failure match
+  )(using LegacyModeWithdrawals): DijkstraMempoolPredFailure[Dijkstra] = failure match
     case ConwayLedgerPredFailure.ConwayMempoolFailure(MempoolProblem.AllInputsSpent) =>
       DijkstraMempoolPredFailure.AllInputsAreSpent()
     case ConwayLedgerPredFailure.ConwayMempoolFailure(problem) =>

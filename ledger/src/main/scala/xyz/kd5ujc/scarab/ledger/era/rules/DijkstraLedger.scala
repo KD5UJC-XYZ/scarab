@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.rules
 
 import cats.{Id, Monad}
-import cats.data.Chain
+import cats.data.{Chain, NonEmptyMap}
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraStAnnTx, DijkstraUTxO}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
+  AccountAddress,
   Coin,
   Dijkstra,
   EpochNo,
@@ -236,11 +237,11 @@ object DijkstraLedger:
   /** `conwayToDijkstraLedgerPredFailure` (`Dijkstra/Rules/Ledger.hs:530-543`, cardano-ledger
     * 9df9f98c), on [[ConwayFailure]]: UTXOW's and GOV's failures as Dijkstra's constructors of
     * them, CERTS's in ENTITIES', the accounts missing ENTITIES' own and the incomplete withdrawals
-    * ENTITIES' inexact ones in the legacy mode.
+    * ENTITIES' failure of `withdrawals` in the legacy mode ([[incompleteWithdrawals]]).
     */
   def conwayToDijkstraLedgerPredFailure(
       failure: ConwayFailure[Dijkstra]
-  ): DijkstraLedgerPredFailure[Dijkstra] = failure match
+  )(using withdrawals: LegacyModeWithdrawals): DijkstraLedgerPredFailure[Dijkstra] = failure match
     case ConwayLedgerPredFailure.ConwayUtxowFailure(f) =>
       DijkstraLedgerPredFailure.DijkstraUtxowFailure(f)
     case ConwayLedgerPredFailure.ConwayCertsFailure(f) =>
@@ -256,17 +257,29 @@ object DijkstraLedger:
         EntitiesPredFailure.WithdrawalAccountsMissing(ws)
       )
     case ConwayLedgerPredFailure.ConwayIncompleteWithdrawals(ws) =>
-      DijkstraLedgerPredFailure.DijkstraEntitiesFailure(
-        EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(ws)
-      )
+      DijkstraLedgerPredFailure.DijkstraEntitiesFailure(incompleteWithdrawals(ws))
+
+  /** Withdrawals that do not drain their accounts, as ENTITIES' failure of them in the legacy mode:
+    * `WithdrawalAmountsInexactInLegacyMode` up to the Leios build (`Dijkstra/Rules/Ledger.hs:543`
+    * and `:553`, cardano-ledger 9df9f98c), `WithdrawalPositiveNonDrainingAmountsInLegacyMode` in
+    * 12.0 (`Dijkstra/Rules/Ledger.hs:558` and `:568`, cardano-ledger 89d02d31).
+    */
+  private def incompleteWithdrawals(
+      ws: NonEmptyMap[AccountAddress, Mismatch[RelEQ, Coin]]
+  )(using withdrawals: LegacyModeWithdrawals): EntitiesPredFailure[Dijkstra] = withdrawals match
+    case LegacyModeWithdrawals.Draining =>
+      EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(ws)
+    case LegacyModeWithdrawals.DrainingOrZero =>
+      EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode(ws)
 
   /** `shelleyToDijkstraLedgerPredFailure` (`Dijkstra/Rules/Ledger.hs:545-553`, cardano-ledger
     * 9df9f98c): DELEGS's failure, which the reference calls impossible (`error`), has no value at
-    * Dijkstra ([[DelegsPredFailure]]), as at Conway.
+    * Dijkstra ([[DelegsPredFailure]]), as at Conway. The incomplete withdrawals are
+    * [[incompleteWithdrawals]].
     */
   def shelleyToDijkstraLedgerPredFailure(
       failure: ShelleyLedgerPredFailure[Dijkstra]
-  ): DijkstraLedgerPredFailure[Dijkstra] = failure match
+  )(using withdrawals: LegacyModeWithdrawals): DijkstraLedgerPredFailure[Dijkstra] = failure match
     case ShelleyLedgerPredFailure.UtxowFailure(x) =>
       DijkstraLedgerPredFailure.DijkstraUtxowFailure(x)
     case ShelleyLedgerPredFailure.DelegsFailure(x) => x
@@ -275,9 +288,7 @@ object DijkstraLedger:
         EntitiesPredFailure.WithdrawalAccountsMissing(x)
       )
     case ShelleyLedgerPredFailure.ShelleyIncompleteWithdrawals(x) =>
-      DijkstraLedgerPredFailure.DijkstraEntitiesFailure(
-        EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(x)
-      )
+      DijkstraLedgerPredFailure.DijkstraEntitiesFailure(incompleteWithdrawals(x))
 
   /** `validateAllRefScriptSize` (`Dijkstra/Rules/Ledger.hs:346-362`, cardano-ledger 9df9f98c): the
     * reference scripts of the batch, the top level's and each sub-transaction's
@@ -444,7 +455,11 @@ object DijkstraLedger:
           txBody,
           env.ledgerAccount.treasury
         )(using b, summon[BothLevels[TxLevel.Top]])
-      )(conwayToDijkstraLedgerPredFailure)
+      )(
+        conwayToDijkstraLedgerPredFailure(_)(using
+          LegacyModeWithdrawals.of(globals.ledger.referenceBuild)
+        )
+      )
       _ <- test(validateAllRefScriptSize(pp, originalUtxo, tx))(identity)
       _ <- t.isValid(tx) match
         case IsPhase2Valid.Phase2Valid =>
