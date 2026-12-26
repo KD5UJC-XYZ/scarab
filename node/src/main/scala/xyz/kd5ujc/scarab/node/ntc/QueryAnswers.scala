@@ -43,6 +43,7 @@ import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, EraViews, InEra, Read}
 import xyz.kd5ujc.scarab.models.runtime.Codec
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellStateCodecs,
+  LedgerFileCodecs,
   LeiosStateCodecs,
   Params,
   Record,
@@ -1232,30 +1233,42 @@ object QueryAnswers:
 
   /** The chain-dependent state of the protocol the chain runs, as the reference serialises its
     * `ChainDepState` (`DebugChainDepState`): TPraos's from Shelley to Alonzo, Praos's from Babbage,
-    * Praos's in Dijkstra of release builds, and Praos2's in Dijkstra of the Leios build
-    * (`PolyPraosState` at version 1, PolyPraos.hs:368-419, ouroboros-consensus 2416493b).
+    * Praos's in Dijkstra of release builds, and Praos2's in Dijkstra of the Leios build, each in
+    * the form of the build ([[chainDepCodecs]]).
     */
   private def encodeChainDepState[E <: EraTag](
       era: ShelleyBasedEra[E],
       dep: ChainDepStateResult[E],
       build: ReferenceBuild
-  ): Either[Unanswered, Bytes] = era match
-    case ShelleyBasedEra.SShelley => HaskellStateCodecs.tpraosState.answer(dep)
-    case ShelleyBasedEra.SAllegra => HaskellStateCodecs.tpraosState.answer(dep)
-    case ShelleyBasedEra.SMary    => HaskellStateCodecs.tpraosState.answer(dep)
-    case ShelleyBasedEra.SAlonzo  => HaskellStateCodecs.tpraosState.answer(dep)
-    case ShelleyBasedEra.SBabbage => HaskellStateCodecs.praosState.answer(dep)
-    case ShelleyBasedEra.SConway  => HaskellStateCodecs.praosState.answer(dep)
-    case ShelleyBasedEra.SDijkstra =>
-      build match
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-          dep match
-            case DijkstraChainDepState.Praos(p)  => HaskellStateCodecs.praosState.answer(p)
-            case DijkstraChainDepState.Praos2(_) => Left(Unanswered.Unsupported)
-        case ReferenceBuild.Leios =>
-          dep match
-            case DijkstraChainDepState.Praos(_)  => Left(Unanswered.Unsupported)
-            case DijkstraChainDepState.Praos2(p) => LeiosStateCodecs.praos2State.answer(p)
+  ): Either[Unanswered, Bytes] =
+    val codecs = chainDepCodecs(build)
+    era match
+      case ShelleyBasedEra.SShelley => codecs.tpraosState.answer(dep)
+      case ShelleyBasedEra.SAllegra => codecs.tpraosState.answer(dep)
+      case ShelleyBasedEra.SMary    => codecs.tpraosState.answer(dep)
+      case ShelleyBasedEra.SAlonzo  => codecs.tpraosState.answer(dep)
+      case ShelleyBasedEra.SBabbage => codecs.praosState.answer(dep)
+      case ShelleyBasedEra.SConway  => codecs.praosState.answer(dep)
+      case ShelleyBasedEra.SDijkstra =>
+        build match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+            dep match
+              case DijkstraChainDepState.Praos(p)  => codecs.praosState.answer(p)
+              case DijkstraChainDepState.Praos2(_) => Left(Unanswered.Unsupported)
+          case ReferenceBuild.Leios =>
+            dep match
+              case DijkstraChainDepState.Praos(_)  => Left(Unanswered.Unsupported)
+              case DijkstraChainDepState.Praos2(p) => codecs.praos2State.answer(p)
+
+  /** The codecs whose TPraos and Praos states `build` answers with. The release builds write a
+    * version around each state and Praos's last slot by its constructor
+    * (`Protocol/Praos.hs:310-321`, `Protocol/TPraos.hs:283-288`, ouroboros-consensus 82ecba32 and
+    * 88ae3dbc). rc-2026w51 writes neither, in every era (`Protocol/PolyPraos.hs:385-415`,
+    * `Protocol/TPraos.hs:318-324`, ee9649b0), and its `cardano-cli` reads no other form.
+    */
+  private def chainDepCodecs(build: ReferenceBuild): LedgerFileCodecs = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HaskellStateCodecs
+    case ReferenceBuild.Leios                                    => LeiosStateCodecs
 
   /** The default vote of a pool: DefaultNo (0), DefaultAbstain (1) or DefaultNoConfidence (2), by
     * the DRep the pool's reward account delegates to.
