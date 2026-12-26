@@ -32,7 +32,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.Follower
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.node.{MirrorRules, NodeHeaderRules, NodeHeaderState}
-import xyz.kd5ujc.scarab.node.RefStateful
+import xyz.kd5ujc.scarab.node.{RefStateful, StartFloor}
 import xyz.kd5ujc.scarab.node.mempool.ConwayPools
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -159,6 +159,23 @@ trait ForgeFixture:
         .map(_.toBigInt)
     }
 
+  /** When a harness's node started, which bounds the slots its forger signs ([[StartFloor]],
+    * #1970).
+    */
+  enum Started:
+    /** A millisecond before the onset of the slot the clock reads when the forger is made: a node
+      * that has run since before the test, so that it may sign the slot the test begins in.
+      */
+    case Before
+
+    /** At the clock's reading when the forger is made: it signs no slot that had begun by then. */
+    case Now
+
+    /** At `floor`, read by the test before the forger is made, as the node's entry point reads its
+      * start before the run's setup and storage.
+      */
+    case At(floor: StartFloor)
+
   final class Harness(
       val follower: Follower[IO, MirrorState],
       val forger: Forger[IO, MirrorState],
@@ -192,6 +209,7 @@ trait ForgeFixture:
       rulesThrow: Option[Throwable] = None,
       storageFailure: Option[StorageError] = None,
       clock: Option[IO[Instant]] = None,
+      started: Started = Started.Before,
       unbounded: Boolean = false,
       known: Option[BigInt => Boolean] = None,
       enabled: Boolean = true,
@@ -353,6 +371,14 @@ trait ForgeFixture:
       // `live` drives the real loop on the test clock from slot 5000; otherwise steps are manual.
       // horizon: a live loop over a chain left at genesis while the clock is thousands of slots on:
       // the era history at that tip would not translate the slot, so such tests lift the horizon
+      wall = clock.getOrElse(
+        if live then IO.realTimeInstant.map(_.plusSeconds(5000).plusMillis(offsetMillis))
+        else IO.pure(Instant.EPOCH)
+      )
+      floor <- started match
+        case Started.Before   => StartFloor.read(wall.map(beforeOnset(praos.geometry, _)))
+        case Started.Now      => StartFloor.read(wall)
+        case Started.At(read) => IO.pure(read)
       forger <- Forger.create[IO, MirrorState](
         praos,
         rulesGlobals,
@@ -363,13 +389,9 @@ trait ForgeFixture:
         mempool,
         headerRules.getOrElse(NodeHeaderRules[MirrorState](reaching, rulesGlobals)),
         sink,
+        floor,
         forecastWindow = Some(forecastWindow),
-        now = clock.orElse(
-          Some(
-            if live then IO.realTimeInstant.map(_.plusSeconds(5000).plusMillis(offsetMillis))
-            else IO.pure(Instant.EPOCH)
-          )
-        ),
+        now = Some(wall),
         sleep = if live then None else Some(_ => IO.unit),
         horizon = known
           .map(k => (_: VolatileChain[MirrorState], slot: BigInt) => k(slot))
@@ -383,6 +405,10 @@ trait ForgeFixture:
         evaluated = evaluated
       )
     yield new Harness(follower, forger, ref, mempool, seen, raws, stamped)
+
+  /** A millisecond before the onset of the slot `geometry` puts `at` in. */
+  def beforeOnset(geometry: xyz.kd5ujc.scarab.ledger.EpochGeometry, at: Instant): Instant =
+    geometry.slotStart(geometry.slotAt(at)).minusMillis(1)
 
   def withHandle[A](f: Handle[IO, NodeError] ?=> IO[A]): IO[A] =
     Handle.allow[NodeError](f).rescue(e => IO.raiseError(new RuntimeException(e.message)))
@@ -428,6 +454,7 @@ trait ForgeFixture:
       case ForgeEvent.Loop(t: ForgeTrace.ForgedInvalidBlock)    => t.slot
       case ForgeEvent.Failed(slot, _)                           => slot
       case ForgeEvent.Defect(slot, _, _)                        => slot
+      case ForgeEvent.StartSlotSkipped(slot, _, _)              => slot
     }
 
   /** The names of the loop's traces of `slot`, in order: the constructors of `TraceForgeEvent`. */

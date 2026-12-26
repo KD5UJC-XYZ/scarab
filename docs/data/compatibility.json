@@ -1908,7 +1908,8 @@
           "ConwaySnapshotSuite",
           "ConwayForgeTickSuite",
           "DijkstraEraPathSuite",
-          "DijkstraCertifySuite"
+          "DijkstraCertifySuite",
+          "StartSlotSuite"
         ],
         "issues": [
           82,
@@ -1919,7 +1920,8 @@
           919,
           987,
           1024,
-          1101
+          1101,
+          1970
         ]
       },
       "page": "docs/compatibility/block-forging.md"

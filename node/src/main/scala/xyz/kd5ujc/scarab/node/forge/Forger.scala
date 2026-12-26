@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.{ClockProblem, NodeError}
 import xyz.kd5ujc.scarab.ledger.VrfCert
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash}
-import xyz.kd5ujc.scarab.node.{Fatal, Follower, NodeHeaderState, SessionEnd}
+import xyz.kd5ujc.scarab.node.{Fatal, Follower, NodeHeaderState, SessionEnd, StartFloor}
 import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HardForkConfig, Praos, PraosConfig, TPraos}
 import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
@@ -224,6 +224,15 @@ enum ForgeEvent:
     */
   case Discarded(slot: BigInt, reason: DiscardReason, hash: Option[Bytes])
 
+  /** The pool leads `slot`, but the slot had begun when the node started, `started`, so it forges
+    * no block for it: nothing the node persists says whether the process before signed one (an
+    * approved Deviation, #1970; the reference forges in the slot its forging thread starts in).
+    * `now` is the clock's reading as the slot is given up: a `started` later than it is a start
+    * read on a clock that was ahead, which holds back every slot up to it until the clock passes it
+    * or the node is started again.
+    */
+  case StartSlotSkipped(slot: BigInt, started: Instant, now: Instant)
+
 /** Why an attempt at a slot was discarded ([[ForgeEvent.Discarded]]). */
 enum DiscardReason:
   /** The block context at the slot's onset is not the one the block was built on. */
@@ -298,6 +307,9 @@ trait ForgeEvents[F[_]]:
   *   stability window (`SL.stabilityWindow`) of `ledgerViewForecastAt`.
   * @param now
   *   `now` for tests; the real clock by default.
+  * @param started
+  *   The node's start, read once by its entry point before anything else: the forger signs no block
+  *   for a slot that had begun by then ([[Signable]], an approved Deviation, #1970).
   * @param unknownSlotBackoff
   *   How long the clock waits before it asks again while the current slot is unknown.
   * @param horizon
@@ -346,6 +358,7 @@ final class Forger[F[_]: Async, S](
     events: ForgeEvents[F],
     forecastWindow: BigInt,
     now: F[Instant],
+    started: StartFloor,
     sleep: FiniteDuration => F[Unit],
     unknownSlotBackoff: FiniteDuration,
     horizon: (VolatileChain[S], BigInt) => Boolean,
@@ -1796,6 +1809,17 @@ final class Forger[F[_]: Async, S](
         .at(slot, period, key.start, inputs)
         .fold(proceed(()))(why => hold.giveUp(ForgeTrace.NodeCannotForge(slot, why)))
       _ <- hold.say(ForgeTrace.NodeIsLeader(slot))
+      // a slot that had begun when the node started is not signed, whatever the clock reads
+      // now: the process before may have signed it (#1970)
+      signable <- Signable
+        .of(started, geometry, forecastable)
+        .fold(
+          EitherT.left[Signable](
+            now
+              .flatMap(at => hold.line(ForgeEvent.StartSlotSkipped(slot, started.reading, at)))
+              .as(Why.Refused)
+          )
+        )(proceed)
       // the boundary is the expensive part of the tick (#131): off the compute pool, as the
       // epoch's leader view is
       _ <- looked match
@@ -1911,7 +1935,7 @@ final class Forger[F[_]: Async, S](
       // `NodeKernel/Forge.hs:283-292, 306, 679-684` at ouroboros-consensus d6856cd1)
       ids = body.refusedIds
       _ <- perform(pause(Forger.Point.Signing(slot)))
-      signed <- perform(assemble(context, forecastable, ticked.params, cert, vrf, body, admitted))
+      signed <- perform(assemble(context, signable, ticked.params, cert, vrf, body, admitted))
         .flatMap(_.fold(disabled)(proceed))
         .flatMap(_.fold(_ => unpublished, proceed))
         .flatMap(_.fold(d => hold.defect(slot, epoch, d, ids), proceed))
@@ -2268,17 +2292,18 @@ final class Forger[F[_]: Async, S](
       case LedgerMempoolEra.SMary    => transitional(Era.Mary)
       case LedgerMempoolEra.SAlonzo  => transitional(Era.Alonzo)
 
-  /** Build and sign the block (`forgeBlock`). The checks here are Scarab's own and never refuse a
-    * block the steps before let through: the key's window, and the body size and the decoding of
-    * the block just built, which only a bug of ours can fail ([[ForgeDefect]]; the body is checked
-    * before the key evolves or signs). None: forging was disabled meanwhile, or a reload installed
-    * another VRF key than `vrf`, which proved `cert`, or installed credentials once the slot had
-    * passed ([[HotKeys.Installed]]); nothing was signed, as the reference's forging thread ends
-    * when its block forging is replaced.
+  /** Build and sign the block (`forgeBlock`) for the slot of `signable`, which began after the node
+    * started. The checks here are Scarab's own and never refuse a block the steps before let
+    * through: the key's window, and the body size and the decoding of the block just built, which
+    * only a bug of ours can fail ([[ForgeDefect]]; the body is checked before the key evolves or
+    * signs). None: forging was disabled meanwhile, or a reload installed another VRF key than
+    * `vrf`, which proved `cert`, or installed credentials once the slot had passed
+    * ([[HotKeys.Installed]]); nothing was signed, as the reference's forging thread ends when its
+    * block forging is replaced.
     */
   private def assemble(
       context: Forger.Context[S],
-      forecastable: Forecastable,
+      signable: Signable,
       params: ProtocolParams,
       cert: VrfCert,
       vrf: Bytes,
@@ -2288,47 +2313,44 @@ final class Forger[F[_]: Async, S](
       Handle[F, NodeError],
       Raise[F, Fatal]
   ): F[Option[Either[NotAdmitted, Either[ForgeDefect, (Forger.Built, Long)]]]] =
-    val slot = forecastable.slot
+    val forecastable = signable.at
+    val slot = signable.slot
     val kesPeriod = kesPeriodOf(slot)
     def signedWith(c: HotKeys.Signer)(using
         Raise[F, Fatal]
     ): F[Either[NotAdmitted, Either[ForgeError, (Bytes, Bytes, Int, BigInt)]]] =
       val start = c.opCert.kesPeriod
-      val header =
-        for _ <- Either.cond(
-            start <= kesPeriod && kesPeriod < start + config.maxKesEvolutions,
-            (),
-            ForgeError.KeyPeriodOutOfRange(kesPeriod, start, config.maxKesEvolutions)
-          )
-        yield body.headerBody(
-          context.blockNo,
-          slot,
-          context.base.tipRef.map(_.hash),
-          c.coldVkey,
-          c.vrf,
-          cert,
-          c.opCert,
-          protocolVersion
+      val header = HotKeys.HeaderInputs(
+        body,
+        context.blockNo,
+        context.base.tipRef.map(_.hash),
+        cert,
+        protocolVersion
+      )
+      if !(start <= kesPeriod && kesPeriod < start + config.maxKesEvolutions) then
+        F.pure(
+          Right(Left(ForgeError.KeyPeriodOutOfRange(kesPeriod, start, config.maxKesEvolutions)))
         )
-      header match
-        case Left(e)           => F.pure(Right(Left(e)))
-        case Right(headerBody) =>
-          // the key at the slot's period before it signs in it: as it is where it is there, else
-          // moved there, only by an attempt admitted at the slot, and written back (§5.5)
-          hot.evolvedFor(c, forecastable, admitted).flatMap {
-            case Left(early)     => F.pure(Left(early))
-            case Right(Left(e))  => F.pure(Right(Left(e)))
-            case Right(Right(_)) =>
-              // a key erased meanwhile refuses to sign, as it refuses to evolve
-              F.blocking(c.kes.sign(headerBody))
-                .map(signed =>
-                  Right(
-                    signed
-                      .leftMap(ForgeError.KesEvolution(_))
-                      .map((headerBody, _, c.kes.period, c.opCert.sequence))
-                  )
+      else
+        // the key at the slot's period before it signs in it: as it is where it is there, else
+        // moved there, only by an attempt admitted at the slot, and written back (§5.5)
+        hot.evolvedFor(c, forecastable, admitted).flatMap {
+          case Left(early)     => F.pure(Left(early))
+          case Right(Left(e))  => F.pure(Right(Left(e)))
+          case Right(Right(_)) =>
+            // a key erased meanwhile refuses to sign, as it refuses to evolve
+            pause(Forger.Point.KesSign(slot)) *> F
+              .blocking(c.signed(signable, header))
+              .map(signed =>
+                Right(
+                  signed
+                    .leftMap(ForgeError.KesEvolution(_))
+                    .map((headerBody, signature) =>
+                      (headerBody, signature, c.kes.period, c.opCert.sequence)
+                    )
                 )
-          }
+              )
+        }
     // the header, the key's evolution and the signature all use the credentials of one moment: a
     // reload (SIGHUP) waits until the block is signed; the generation of those credentials goes
     // with the block, so that it is handed over only while they are in force
@@ -2641,6 +2663,11 @@ object Forger:
 
     /** The forging fiber has claimed a slot and is about to make its early attempt. */
     case Woke(slot: BigInt)
+
+    /** A forge holds the key at the slot's period, under its lease, and is about to sign the
+      * block's header with it: the forger's only KES signature.
+      */
+    case KesSign(slot: BigInt)
 
     /** A forge has its block context and the slot's ledger view, and is about to update the KES key
       * and make the leader check again.
@@ -3598,6 +3625,9 @@ object Forger:
 
   /** @param headerRules
     *   The rules a peer's header is checked with, for the header of each forged block.
+    * @param started
+    *   The node's start ([[StartFloor]]): the forger signs no block for a slot that had begun by
+    *   then.
     * @param source
     *   Where the KES key is written back after evolving and read from again at a reload; none: the
     *   key is kept in memory only, as the Haskell node does.
@@ -3635,6 +3665,7 @@ object Forger:
       mempool: Mempool[F],
       headerRules: HeaderRules[S, NodeHeaderState],
       events: ForgeEvents[F],
+      started: StartFloor,
       preparedForging: PreparationLeadSlots,
       forecastWindow: Option[BigInt] = None,
       now: Option[F[Instant]] = None,
@@ -3697,6 +3728,7 @@ object Forger:
           events,
           forecastWindow.getOrElse(config.geometry.stabilityWindow.toBigInt),
           clockNow,
+          started,
           sleeping,
           unknownSlotBackoff,
           horizon.getOrElse(Forger.withinHorizon[S]),

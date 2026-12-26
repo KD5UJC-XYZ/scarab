@@ -115,6 +115,15 @@ enum LeiosKernelEvent[+E]:
     */
   case NotVoted(point: EbPoint, reason: LeiosNotVotedReason[E])
 
+  /** The node did not vote for the endorser block: its election's vote window had opened when the
+    * node started, `started` ([[LeiosVotingRun.Votable]], an approved Deviation, #1970). Said once
+    * the window is open, where the reference casts its votes, in place of them, and only while the
+    * round is still current, as the voter concludes it; `now` is the clock's reading then. Both are
+    * picoseconds since the Unix epoch, as the voter's clock reads ([[LeiosVoterEnv.now]]): a
+    * `started` later than `now` is a start read on a clock that was ahead.
+    */
+  case WindowOpenAtStart(point: EbPoint, started: BigInt, now: BigInt)
+
 /** What the node's voter reads and does (`VotingEnv`, ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/Voting.hs:137-150`): the wall clock, in picoseconds since the Unix
   * epoch (`systemTimeCurrent`); the election of a slot as the immutable tip forecasts it
@@ -155,6 +164,23 @@ object LeiosVotingRun:
     case Unchanged
     case Changed(wanted: Option[CurrentRound])
 
+  /** A vote round whose election's vote window opened after the node started ([[StartFloor]]), the
+    * only rounds the node signs votes in (an approved Deviation, #1970): a process started again
+    * within a window it had voted in does not vote there again, whatever the age of the
+    * announcement it accepts again, since nothing the node persists says whether it voted. The
+    * reference's voter starts with the slot floor 0 and votes in a window already open
+    * (ouroboros-consensus ee9649b0 `Leios/Voting.hs:253-254, 465-478`); after a restart it is held
+    * back only by the announcement's age, which is then past L_hdr (`AnnouncedLate`, `:418-426`;
+    * the window opens 3 L_hdr after the onset, `LeiosNotify/Client/State.hs:536-546`). Made only by
+    * [[Votable.of]]; a vote is signed only over its round's announcing block ([[signed]]).
+    */
+  final class Votable private (val round: CurrentRound)
+
+  object Votable:
+    /** `round`, if its window opened after `started`. */
+    def of(started: StartFloor, round: CurrentRound): Option[Votable] =
+      Option.when(started.precedes(round.election.window.fromPicos))(new Votable(round))
+
   /** What a node that votes runs the thread with: its voting keys, and its subscription to the
     * node's acquisitions (`votingSubscribeAcquiredEbTxs`, a body acquired arming nothing). Only an
     * acquisition opens a round, and none is emitted twice, so the subscription is made before
@@ -177,12 +203,15 @@ object LeiosVotingRun:
     * reads the subscription. Each round's closing timer is a fiber of the thread's own supervisor,
     * which marks the round closed before it wakes the keeper, so that a closed round is ended
     * before it can become current, as the reference's keeper tries `windowEnded` before
-    * `currentRoundChanged`. The voter ([[voter]]) works on the current round.
+    * `currentRoundChanged`. The voter ([[voter]]) works on the current round, and signs votes only
+    * in an election whose window opened after `started`, the node's start, the value the forger
+    * takes too ([[Votable]]).
     */
   def run[F[_], E](
       env: LeiosVoterEnv[F, E],
       voting: Option[Voting[F]],
-      trace: LeiosKernelEvent[E] => F[Unit]
+      trace: LeiosKernelEvent[E] => F[Unit],
+      started: StartFloor
   )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     voting match
       case None => trace(LeiosKernelEvent.VotingDisabled)
@@ -203,7 +232,7 @@ object LeiosVotingRun:
               .compile
               .drain
           val keeping = keeper(env, keys.toVector, trace, acquired, timers, wakes, current, rounds)
-          val deciding = voter(env, trace, current)
+          val deciding = voter(env, trace, current, started)
           // every loop is joined here, and none ends but by the thread's end or a defect
           F.both(tips, F.both(concluded, F.both(keeping, deciding))).void
         }
@@ -351,7 +380,8 @@ object LeiosVotingRun:
   private def voter[F[_], E](
       env: LeiosVoterEnv[F, E],
       trace: LeiosKernelEvent[E] => F[Unit],
-      current: SignallingRef[F, Option[CurrentRound]]
+      current: SignallingRef[F, Option[CurrentRound]],
+      started: StartFloor
   )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     // `awaitCurrent` (`:361-365`)
     val awaitCurrent: F[Option[CurrentRound]] =
@@ -363,6 +393,14 @@ object LeiosVotingRun:
     // `conclude` (`:414-417`): written whatever the variable holds by now
     def conclude(c: CurrentRound, voted: Boolean): F[Unit] =
       current.set(Some(c.copy(voted = Some(voted))))
+    // the round concluded as `voted` says only while it is still the current round and no
+    // conclusion was written for it: whether it was
+    def claimed(c: CurrentRound, voted: Boolean): F[Boolean] =
+      current.modify {
+        case Some(now) if now.key == c.key && now.voted.isEmpty =>
+          (Some(now.copy(voted = Some(voted))), true)
+        case other => (other, false)
+      }
     def notVoted(c: CurrentRound, reason: LeiosNotVotedReason[E]): F[Unit] =
       trace(LeiosKernelEvent.NotVoted(c.point, reason)) *> conclude(c, false)
     val onset = (c: CurrentRound) => c.election.view.onsetPicos
@@ -382,24 +420,32 @@ object LeiosVotingRun:
           if _ then WhetherContinue.ContinueValidating else WhetherContinue.StopValidating
         )
     // once the window opened (ouroboros-consensus e77b540d `Voting.hs:471-482`): a last look for an
-    // equivocation; then the votes of every seat decided on while the round is still current, which
-    // concludes it, so the keeper raises the floor past its slot whatever the vote state answers;
-    // no longer current, nothing is traced, and the round's end says why (`endedReason`). Each vote
-    // is then traced and added (`castVote`, `:397-406`).
+    // equivocation; then, in a window that opened after the node started (#1970, otherwise the
+    // round is concluded without a vote, and that said once, while it is still current), the votes
+    // of every seat decided on while the round is still current, which concludes it, so the keeper
+    // raises the floor past its slot whatever the vote state answers; no longer current, nothing is
+    // traced, and the round's end says why (`endedReason`). Each vote is then traced and added
+    // (`castVote`, `:397-406`).
     def castVotes(c: CurrentRound): F[Unit] =
       env.announcements.get.flatMap { ann =>
         if ann.isEquivocated(c.announcing) then notVoted(c, LeiosNotVotedReason.Equivocated)
         else
-          current
-            .modify {
-              case Some(now) if now.key == c.key && now.voted.isEmpty =>
-                (Some(now.copy(voted = Some(true))), true)
-              case other => (other, false)
-            }
-            .ifM(
-              c.election.seats
-                .traverse_((key, seat) => signed(c, key, seat).flatMap(castVote(env, trace, c, _))),
-              F.unit
+          Votable
+            .of(started, c)
+            .fold(
+              claimed(c, false).ifM(
+                env.now.flatMap(now =>
+                  trace(LeiosKernelEvent.WindowOpenAtStart(c.point, started.picos, now))
+                ),
+                F.unit
+              )
+            )(votable =>
+              claimed(c, true).ifM(
+                c.election.seats.traverse_((key, seat) =>
+                  signed(votable, key, seat).flatMap(castVote(env, trace, c, _))
+                ),
+                F.unit
+              )
             )
       }
     // `voteIn` (`:372-406`)
@@ -440,16 +486,17 @@ object LeiosVotingRun:
     awaitCurrent.flatMap(_.traverse_(voteIn)).foreverM[Unit]
 
   /** The vote of one seat the node's keys hold in the round's election, signed over the hash of the
-    * block that announced it (`votes`, ouroboros-consensus e77b540d `Voting.hs:477-478`). The
-    * reference decides on the list while the round is current and signs each vote as it is cast,
-    * the list being lazy; so the round is claimed first and each vote signed just before its
-    * `castVote`. A key that cannot sign is a defect of this node.
+    * block that announced it (`votes`, ouroboros-consensus e77b540d `Voting.hs:477-478`), a round
+    * whose window opened after the node started ([[Votable]]). The reference decides on the list
+    * while the round is current and signs each vote as it is cast, the list being lazy; so the
+    * round is claimed first and each vote signed just before its `castVote`. A key that cannot sign
+    * is a defect of this node.
     */
-  private def signed[F[_]](c: CurrentRound, key: VotingKey, seat: SeatId)(using
+  private def signed[F[_]](v: Votable, key: VotingKey, seat: SeatId)(using
       F: Temporal[F],
       defect: Raise[F, LeiosVotingDefect]
   ): F[Vote] =
-    Vote.sign(key.secret, seat, c.announcing) match
+    Vote.sign(key.secret, seat, v.round.announcing) match
       case Left(cause) =>
         defect.raise[LeiosVotingDefect, Vote](LeiosVotingDefect.Signing(seat, cause))
       case Right(vote) => F.pure(vote)

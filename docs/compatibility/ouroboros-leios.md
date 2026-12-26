@@ -23,6 +23,24 @@ what the tip announced can be selected once that endorser block's closure is hel
 block it announced, and a rc-2026w49 node serving the rest. Before the change Scarab stayed at block 43,967, also after a
 restart that held the 38 blocks after it; with the change, on that same database, it selected all 38, to the node's tip.
 
+## No vote in a window open at the start
+
+The voting thread signs votes only in an election whose window opens after the node started, the start the node
+reads once as it begins and the forger takes too (#1970, an approved Deviation, the decisions register's row of
+2026-12-25; the forger likewise signs no block for the slot the node started in, [block forging](block-forging.md)).
+A round whose window had opened is validated as before, and where the reference would cast its votes the node logs
+`leiosWindowOpenAtStart` instead, with the start and the clock's reading, while the round is still current. A start
+read on a clock that was ahead holds back the windows that open before it, until the clock passes it or the node is
+started again. The reference's voter starts
+with the slot floor 0 and votes in a window already open (ouroboros-consensus ee9649b0
+`Ouroboros/Consensus/Leios/Voting.hs` 253-254, 465-478), and nothing persisted says whether a process before voted
+there. After a restart it is held back only by the announcement's age: the announcement is accepted again, and by
+the time the window opens, 3 L_hdr after the onset (`MiniProtocol/LeiosNotify/Client/State.hs` 536-546), it is past
+L_hdr and refused as `AnnouncedLate` (`Voting.hs` 418-426), which `LeiosVotingElectionSuite`'s restarting
+scenarios exercise. The floor is a second guard that does not depend on that age. `LeiosVotingRunSuite` starts the
+thread at seeded times before, at and after a window's opening, and has the tip move on while the voter takes its
+last look: a round no longer current is neither concluded by the voter nor said skipped.
+
 ## Leios certificates at a block's arrival
 
 A block whose Leios certificate the arrival check rejects is invalid, as rc-2026w49's `checkLeiosCert` makes it

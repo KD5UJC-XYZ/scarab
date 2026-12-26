@@ -54,6 +54,7 @@ class LogGoldenSuite extends CatsEffectSuite:
     def tell(line: Line) = lines.update(_ :+ line)
 
   private val build = NodeEvent.Build("0.1.0", "3.3.8", "1.10.7", "0123abcd")
+  private val startedAt = java.time.Instant.parse("2026-10-16T11:59:58.250Z")
 
   private val logged: IO[Vector[Line]] =
     Ref.of[IO, Vector[Line]](Vector.empty).flatMap { lines =>
@@ -62,10 +63,18 @@ class LogGoldenSuite extends CatsEffectSuite:
       for
         sched <- SchedulingStats.create[IO]
         _ <- sched.timer(70L) *> sched.step("rules", 40000000L)
-        _ <- node(NodeEvent.Started(build, peers, setup.genesis, setup.config, Some(topology)))
         _ <- node(
-          NodeEvent
-            .Started(build, peers, setup.genesis, xyz.kd5ujc.scarab.node.NodeConfig.empty, None)
+          NodeEvent.Started(build, peers, setup.genesis, setup.config, Some(topology), startedAt)
+        )
+        _ <- node(
+          NodeEvent.Started(
+            build,
+            peers,
+            setup.genesis,
+            xyz.kd5ujc.scarab.node.NodeConfig.empty,
+            None,
+            startedAt
+          )
         )
         _ <- blstReports.traverse_(r => node(NodeEvent.Blst(r)))
         _ <- node(
