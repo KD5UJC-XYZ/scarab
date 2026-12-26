@@ -180,7 +180,7 @@
   },
   "def node.W49NodeEgress.config": {
    "class": "Gap",
-   "digest": "4fe44e29e777dc78",
+   "digest": "648fb933c1e2285f",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
@@ -243,11 +243,11 @@
   },
   "def node.W49NodeEgress.writers": {
    "class": "Mirror",
-   "digest": "b597340b19ca19a3",
+   "digest": "ee4afcd2115ef72a",
    "evidence": [
     "W49NodeEgressSuite"
    ],
-   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered. An ordinary release's writer is the mux's own, one SDU a write; the 12.0 build's is the batch writer where its configuration states a poll interval, which its muxer waits out once its queue is empty.",
+   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered. The writer of 11.1 and 11.2 is the mux's own, one SDU a write; the 12.0 build's is the batch writer at every poll interval, zero and the default among them, and the interval is only what its muxer waits out once its queue is empty.",
    "structure": "same",
    "upstream": [
     {

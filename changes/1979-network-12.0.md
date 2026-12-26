@@ -19,8 +19,9 @@
   the Dijkstra genesis is required, and `PreparedForging` and the Leios announcement age limits are taken from it.
   `--network` reads each network's published configuration for cardano-node 12.0.0, now built in with its Dijkstra
   genesis. The other builds read the files they did.
-- Under the `12.0` build `ProtocolIdleTimeout` sets how long an unused connection stays open and `EgressPollInterval`
-  how long a node-to-node connection's writer waits between batches, at most 200 ms. A flat file's
+- Under the `12.0` build a node-to-node connection's writer sends what is queued in batches; `EgressPollInterval` sets
+  how long it waits once the queue is empty, at most 200 ms and none by default, and `ProtocolIdleTimeout` how long an
+  unused connection stays open. A flat file's
   `TxSubmissionLogicVersion` is checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0
   no longer reads is accepted, and a transaction submission window it would stop at is refused at start.
 - A node that finds no common version in a peer's or a local client's handshake reports the versions it offered, those the

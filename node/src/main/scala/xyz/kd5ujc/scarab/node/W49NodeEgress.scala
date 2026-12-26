@@ -88,18 +88,17 @@ object W49NodeEgress:
     F
   ] => NegotiatedEgress.Writer[F]
 
-  /** The writer of each node-to-node connection. An ordinary release's polls where its settings
-    * give an interval, which the 12.0 build's do: `muxer` writes a batch of the queued SDUs and,
-    * once the queue is empty, waits out the rest of the interval (ouroboros-network e1d9cb90
-    * `network-mux/src/Network/Mux/Egress.hs:178-229`), as W49's writer without a budget does.
+  /** The writer of each node-to-node connection, the mux's own where there is none. 12.0's batch
+    * writer is W49's without a budget, whatever the interval.
     */
   def writers[F[_]](
       mode: ReferenceBuild.Egress,
       pollInterval: FiniteDuration,
       budget: Option[ForConnection[F]]
   ): Option[ForConnection[F]] = mode match
-    case ReferenceBuild.Egress.Ordinary =>
-      Option.when(pollInterval > Duration.Zero)(_ => NegotiatedEgress.Unscheduled(pollInterval))
+    case ReferenceBuild.Egress.Ordinary => None
+    case ReferenceBuild.Egress.Batched =>
+      Some(_ => NegotiatedEgress.Unscheduled(pollInterval))
     case ReferenceBuild.Egress.W49 =>
       Some(budget.getOrElse(_ => NegotiatedEgress.Unscheduled(pollInterval)))
 
@@ -112,7 +111,7 @@ object W49NodeEgress:
       mbps: Double,
       rotationSeed: Long
   ): Option[W49EgressBudget.Config] = mode match
-    case ReferenceBuild.Egress.Ordinary => None
+    case ReferenceBuild.Egress.Ordinary | ReferenceBuild.Egress.Batched => None
     case ReferenceBuild.Egress.W49 =>
       Option.unless(mbps <= 0)(
         W49EgressBudget.Config(

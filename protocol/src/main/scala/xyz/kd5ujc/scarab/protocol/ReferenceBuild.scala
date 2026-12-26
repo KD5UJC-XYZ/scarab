@@ -118,7 +118,8 @@ enum ReferenceBuild(
           "89d02d31f78cb8116866d10683f08e78c8d40e59",
           "89d02d31f78cb8116866d10683f08e78c8d40e59",
           "ea09ca5b783e3a71c3d71a131235d0fa053ab900"
-        )
+        ),
+        ReferenceBuild.Egress.Batched
       )
 
   /** An unstable build is meant for use with `ExperimentalHardForksEnabled`: without it, the node
@@ -131,9 +132,19 @@ enum ReferenceBuild(
     s"$name (${stability.label}, cardano-node ${pins.nodeShort})"
 
 object ReferenceBuild:
-  /** The wire writer selected by the reference's diffusion configuration. */
+  /** The writer of a build's node-to-node connections. */
   enum Egress derives CanEqual:
-    case Ordinary, W49
+    /** One SDU a write. */
+    case Ordinary
+
+    /** The queued SDUs in batches, with the wait after the queue empties that the configuration
+      * states, none by default (`muxer`, ouroboros-network e1d9cb90
+      * `network-mux/src/Network/Mux/Egress.hs:178-229`).
+      */
+    case Batched
+
+    /** Batches too, scheduled within an egress budget unless the configuration turns it off. */
+    case W49
 
   /** What the node runs without `--reference-build`. */
   val Default: ReferenceBuild = Release11_1

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
 import xyz.kd5ujc.scarab.protocol.{ConnectionState, ReferenceBuild}
@@ -69,16 +70,22 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             connection =>
               for
                 unbudgeted <- NegotiatedEgress.prepare(free(connection))
-                polling <- NegotiatedEgress.prepare(
-                  release(ReferenceBuild.Release12_0, 0.1)
-                    .getOrElse(fail("12.0's writer does not poll"))(connection)
+                batched <- List(0.1, 0.0).traverse(seconds =>
+                  NegotiatedEgress.prepare(
+                    release(ReferenceBuild.Release12_0, seconds)
+                      .getOrElse(fail("12.0 has no batch writer"))(connection)
+                  )
                 )
                 scheduled <- NegotiatedEgress.prepare(funded(connection))
               yield
-                assertEquals(polling.scheduling, Mux.Unscheduled[IO](interval))
-                assert(release(ReferenceBuild.Release12_0, 0).isEmpty)
-                assert(release(ReferenceBuild.Release11_1, 0.1).isEmpty)
-                assert(release(ReferenceBuild.Release11_2, 0.1).isEmpty)
+                assertEquals(
+                  batched.map(_.scheduling),
+                  List(interval, Duration.Zero).map(Mux.Unscheduled[IO](_))
+                )
+                for
+                  build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+                  seconds <- List(0.1, 0.0)
+                do assert(release(build, seconds).isEmpty, build.name)
                 assertEquals(unbudgeted.scheduling, Mux.Unscheduled[IO](interval))
                 assertEquals(mode, DiffusionMode.InitiatorOnly)
                 assert(resolver.isEmpty)

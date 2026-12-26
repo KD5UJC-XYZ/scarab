@@ -120,7 +120,7 @@ private[node] object W49FreshBytes:
       setup: NodeSetup,
       selected: F[VolatileChain[S]]
   ): F[Option[W49FreshBytes[F]]] = mode match
-    case ReferenceBuild.Egress.Ordinary => Sync[F].pure(None)
+    case ReferenceBuild.Egress.Ordinary | ReferenceBuild.Egress.Batched => Sync[F].pure(None)
     case ReferenceBuild.Egress.W49 =>
       for
         initial <- selected
@@ -143,7 +143,7 @@ private[node] object W49FreshBytes:
       start: Instant,
       maximum: F[BigInt]
   ): F[Option[W49FreshBytes[F]]] = mode match
-    case ReferenceBuild.Egress.Ordinary => Sync[F].pure(None)
+    case ReferenceBuild.Egress.Ordinary | ReferenceBuild.Egress.Batched => Sync[F].pure(None)
     case ReferenceBuild.Egress.W49 =>
       Ref
         .of[F, State](State(tip, 0))

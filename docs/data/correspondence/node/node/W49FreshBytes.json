@@ -92,7 +92,7 @@
   },
   "def node.W49FreshBytes.create": {
    "class": "Mirror",
-   "digest": "7cced1a05b2ec9ea",
+   "digest": "440700866b13b761",
    "structure": "same",
    "upstream": [
     {
@@ -109,7 +109,7 @@
   },
   "def node.W49FreshBytes.forChain": {
    "class": "Gap",
-   "digest": "8d93655e2fe64d4e",
+   "digest": "7304f561646e38c2",
    "note": "Local integration covers selected header, fetch, forge and next-slot caps at the Byron/Shelley and Conway/Dijkstra boundaries. The pure native credit replay does not compare the timing of ledger or fetch publication between two running nodes.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
