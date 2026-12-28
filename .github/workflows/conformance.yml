@@ -101,9 +101,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The newest whose reports job succeeded: the run itself is red while its drift job is.
+          # The newest before this one whose reports job succeeded: the run itself is red while its drift job is.
+          # 40 nightly runs are more than the artifacts' 30 days of retention.
           runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow conformance.yml --branch main \
-            --event schedule --status completed --limit 10 --json databaseId --jq '.[].databaseId') || runs=
+            --event schedule --status completed --limit 40 --json databaseId \
+            --jq ".[].databaseId | select(. < $GITHUB_RUN_ID)") || runs=
           for previous_run in $runs; do
             wrote=$(gh run view "$previous_run" --repo "$GITHUB_REPOSITORY" --json jobs \
               --jq '.jobs[] | select(.name == "write and check the reports") | .conclusion') || wrote=

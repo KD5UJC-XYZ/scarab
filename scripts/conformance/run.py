@@ -312,8 +312,11 @@ def finish(scenario: Scenario, era: str | None, raw: Path, context: Context, out
         outcome.detail = f"the report is not standard JSON: {error}"
         record["validation"] = {"schema": scenario.schema, "valid": False, "checks": [outcome.detail]}
         return outcome
-    schema = score.report_schema(context.host["site"], scenario.id)
-    errors = validate(report, schema)
+    site = context.host["site"]
+    schema = json.loads((site / scenario.schema).read_text(encoding="utf-8"))
+    strict = validate(report, schema)
+    unlisted = score.unlisted_results(site, scenario.id)
+    errors = validate(report, score.report_schema(site, scenario.id)) if unlisted else strict
     checks = scenario.checks(report, context, era) if isinstance(report, dict) else ["the report is not an object"]
     if isinstance(report, dict) and "implementation_commit" in schema.get("properties", {}):
         if report.get("implementation_commit") != context.commit:
@@ -323,9 +326,12 @@ def finish(scenario: Scenario, era: str | None, raw: Path, context: Context, out
     outcome.checks = errors[:20] + checks
     record["validation"] = {
         "schema": scenario.schema, "site_commit": context.pins["site"].spec["commit"],
-        "schema_errors": len(errors), "checks": checks, "entries": outcome.entries,
+        "schema_errors": len(strict), "checks": checks, "entries": outcome.entries,
         "valid": not errors and not checks,
     }
+    if strict and not errors:
+        # the errors are all of results the site's fixtures expect and its schema does not list
+        record["validation"]["accepted_results"] = list(unlisted)
     if errors or checks:
         outcome.detail = f"{len(errors)} schema errors, {len(checks)} failed checks"
         return outcome

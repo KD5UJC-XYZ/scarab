@@ -90,23 +90,29 @@ def expected_result(expected: Any) -> Any:
 
 
 def report_schema(site: Path, scenario: str) -> Any:
-    """The scenario's report schema at the site checkout. A ledger-rules result may also be any result a fixture of
-    the site expects: the schema lists the results by hand, and at 03e2ce3a it lacks four predicates that the fixtures
+    """The scenario's report schema at the site checkout, widened for ledger-rules by `unlisted_results`."""
+    schema = _json(site / SCENARIOS[scenario].schema)
+    for result in unlisted_results(site, scenario):
+        schema["properties"]["scenarios"]["items"]["properties"]["result"]["oneOf"].append({"const": result})
+    return schema
+
+
+def unlisted_results(site: Path, scenario: str) -> tuple[str, ...]:
+    """The results that the site's ledger-rules fixtures expect and its report schema leaves out: the schema lists the results by hand, and at 03e2ce3a it lacks four predicates that the fixtures
     of the same commit expect (00384, 00390, 00394 and 00395), which other nodes report and the site counts as met,
     since its build validates no report against the schema."""
-    schema = _json(site / SCENARIOS[scenario].schema)
     if scenario != "ledger-rules":
-        return schema
+        return ()
+    schema = _json(site / SCENARIOS[scenario].schema)
     try:
         listed = schema["properties"]["scenarios"]["items"]["properties"]["result"]["oneOf"]
         known = {option["const"] for option in listed}
     except (KeyError, TypeError):
-        return schema
+        return ()
     fixtures = site / "scenarios" / "ledger-rules" / "fixtures" / "scenarios"
     documents = [document for path in fixtures.glob("*.json") if isinstance(document := _json(path), dict)]
     expected = {expected_result(document.get("expected", "Pass")) for document in documents}
-    listed.extend({"const": result} for result in sorted(expected - known - {"failed"}))
-    return schema
+    return tuple(sorted(expected - known - {"failed"}))
 
 
 @dataclass(frozen=True)
@@ -319,8 +325,12 @@ def budget_value(value: Any) -> Any:
 
 
 def uplc(report: dict, expectations: tuple[dict, ...]) -> Score:
+    return Score(sum(uplc_met(report, expectations)), len(expectations))
+
+
+def uplc_met(report: dict, expectations: tuple[dict, ...]) -> tuple[bool, ...]:
     """Each expectation takes an unused reported vector of its id, one of its Plutus and protocol versions if
-    there is one, else the first; it is met when the versions agree, the results agree and, where it expects a
+    there is one, else the first; whether each is met, in their order: it is when the versions agree, the results agree and, where it expects a
     budget, the budgets agree (03e2ce3a scenarios/uplc-conformance/build.py:37-76)."""
     items = _items(report, "scenarios")
     if any(isinstance(item.get("id"), (list, dict)) for item in items):
@@ -329,7 +339,7 @@ def uplc(report: dict, expectations: tuple[dict, ...]) -> Score:
     for item in items:
         reported[item.get("id")].append(item)
     used = set()
-    met = 0
+    met = []
     for expected in expectations:
         candidates = [(index, item) for index, item in enumerate(reported.get(expected["id"], []))
                       if (expected["id"], index) not in used]
@@ -346,8 +356,8 @@ def uplc(report: dict, expectations: tuple[dict, ...]) -> Score:
             expected.get("evaluation"))
         budget = expected.get("budget") is None or (
             versions and budget_value(item.get("budget")) == expected.get("budget"))
-        met += int(evaluation and budget)
-    return Score(met, len(expectations))
+        met.append(evaluation and budget)
+    return tuple(met)
 
 
 def _number(value: Any) -> bool:
@@ -565,7 +575,7 @@ def results(latest: Path, site: Site) -> Results:
     scenario's ratio over their number, in that order (03e2ce3a scripts/build.py:38-47). A scenario is scored by
     its Conway report when that can be read, else by the first other era that can (03e2ce3a
     scripts/build_common.py:439-441), in the order of the node's report URLs in its `nodes/<id>/metadata.json`;
-    the site has no entry for Scarab at that commit, and this takes Scarab's own order (`SCENARIOS`)."""
+    Scarab's names Conway, then Dijkstra (03e2ce3a nodes/scarab/metadata.json:8-11), the order of `SCENARIOS`."""
     rows = []
     ratios = []
     for scenario in site.scenarios:

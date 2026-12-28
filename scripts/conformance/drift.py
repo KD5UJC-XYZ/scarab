@@ -12,7 +12,11 @@ each one found is a failure (exit status 1), as is a check that could not be mad
     the score though nothing in Scarab changed;
   * the published reports (`latest/` in the reports repository) are of the pinned corpora;
   * no sample or fixture that the published report meets is missed by this run's report. The published report is the
-    baseline, not the night before, so a regression stays a failure until it is fixed or published.
+    baseline, not the night before, so a regression stays a failure until it is fixed or published. A published
+    report that leaves out what the run reports, or that cannot be compared with it, is a failure too.
+
+A change of Amaru's fixtures that the site has not taken over is a note and no failure: the site then marks the report
+outdated, and scores it by its own copy as before.
 
 It changes nothing: moving a pin is a reviewed commit, and publishing is `publish.py`'s, on demand. GitHub is read
 with `gh`.
@@ -31,7 +35,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conformance import inputs as fetching, outcomes, score  # noqa: E402
 from conformance.publish import RAW  # noqa: E402
-from conformance.scenarios import label  # noqa: E402
+from conformance.scenarios import SCENARIOS, label  # noqa: E402
 from conformance.summarize import INVALID, checked, explanation, run_items  # noqa: E402
 
 # What of each pinned repository decides a score: a directory, and its entries that do. A page, a README or a
@@ -49,6 +53,8 @@ WATCHED = {
 # The pin whose commit a report of the scenario names as its `dataset_commit`.
 CORPUS = {"cbor-decoding": "cbor-dataset", "ledger-rules": "ledger-rules-documents"}
 COMPARED = ("cbor-decoding", "ledger-rules", "uplc-conformance")
+# Where the site asks for the newest ledger-rules corpus (03e2ce3a scenarios/ledger-rules/build.py:9-22).
+AMARU_FIXTURES = "crates/amaru-ledger/tests/data/transaction/scenarios"
 FAILED = (*INVALID, subprocess.CalledProcessError)
 
 
@@ -78,6 +84,11 @@ def stale_pins(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh)
             head = api(f"repos/{repository}/commits/HEAD")["sha"]
             if head == pinned:
                 continue
+            if name == "site":
+                old, new = (set(entries(api, repository, commit, "scenarios")) for commit in (pinned, head))
+                if old != new:
+                    problems.append(f"the site's scenarios changed after {pinned[:9]}: "
+                                    f"{', '.join(sorted(old ^ new))} at {head[:9]}")
             for directory, watched in directories.items():
                 old, new = (entries(api, repository, commit, directory) for commit in (pinned, head))
                 changed = [entry for entry in watched if old.get(entry) != new.get(entry)]
@@ -89,12 +100,35 @@ def stale_pins(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh)
     return problems
 
 
-def missed(scenario: str, report: dict, site: score.Site) -> set[str]:
-    """The samples or fixtures a report of the corpus does not meet, by name."""
-    if scenario == "cbor-decoding":
-        return set(outcomes.cbor(report)["mismatch_samples"])
-    return {identifier for identifier, expected in site.ledger.items()
-            if score.ledger(report, {identifier: expected}).met == 0}
+def notes(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh) -> list[str]:
+    """Whether the site marks a report of the pinned ledger-rules corpus outdated, which changes no score."""
+    spec = pins["ledger-rules-documents"].spec
+    query = f"repos/{spec['repository']}/commits?path={AMARU_FIXTURES}&per_page=1"
+    try:
+        own, newest = (api(query + at)[0]["sha"] for at in (f"&sha={spec['commit']}", ""))
+    except (*FAILED, IndexError) as error:
+        return [f"whether Amaru's fixtures changed could not be read: {explanation(error)}"]
+    return [] if own == newest else [f"the site marks the `ledger-rules` report outdated, though it scores it as before: "
+                                     f"Amaru's fixtures changed at {newest[:9]}, after the pinned {spec['commit'][:9]}"]
+
+
+def _vector(item: dict) -> str:
+    return f"{item.get('id')} (Plutus {item.get('plutus_version')}, protocol {item.get('protocol_version')})"
+
+
+def verdicts(scenario: str, report: dict, site: score.Site) -> dict[str, bool]:
+    """Whether the report meets each fixture or vector the site expects and it reports, by name."""
+    if scenario == "ledger-rules":
+        reported = {str(item.get("id", ""))[:5] for item in report["scenarios"]}
+        return {identifier: score.ledger(report, {identifier: expected}).met == 1
+                for identifier, expected in site.ledger.items() if identifier in reported}
+    reported = {_vector(item) for item in report["scenarios"]}
+    return {_vector(expected): met for expected, met in zip(site.uplc, score.uplc_met(report, site.uplc), strict=True)
+            if _vector(expected) in reported}
+
+
+def listed(items: list[str]) -> str:
+    return ", ".join(f"`{item}`" for item in items[:5]) + (", ..." if len(items) > 5 else "")
 
 
 def compared(scenario: str, era: str | None, now: dict, before: dict, site: score.Site,
@@ -106,23 +140,34 @@ def compared(scenario: str, era: str | None, now: dict, before: dict, site: scor
         if before.get("dataset_commit") != pinned:
             return [f"the published `{name}` is of the corpus {str(before.get('dataset_commit'))[:9]}, not the pinned "
                     f"{pinned[:9]}: publish a new report"]
-        lost = sorted(missed(scenario, now, site) - missed(scenario, before, site))
-        shown = ", ".join(f"`{item}`" for item in lost[:5]) + (", ..." if len(lost) > 5 else "")
-        return [f"`{name}` misses {len(lost)} that the published report meets: {shown}"] if lost else []
-    met, was = (score.score_report(report, scenario, era, site).met for report in (now, before))
-    return [f"`{name}` meets {met}, the published report {was}"] if met < was else []
+    for report in (now, before):
+        score.score_report(report, scenario, era, site)  # raises when the site could not read it as this era's
+    if scenario == "cbor-decoding":
+        comparison = outcomes.compare(now, before)
+        if comparison["status"] != "compared":
+            raise ValueError(comparison["reason"])
+        lost, absent = comparison["new_mismatches"], []
+    else:
+        ours, theirs = verdicts(scenario, now, site), verdicts(scenario, before, site)
+        lost = sorted(item for item, met in theirs.items() if met and not ours.get(item, False))
+        absent = sorted(set(ours) - set(theirs))
+    problems = [f"`{name}` misses {len(lost)} that the published report meets: {listed(lost)}"] if lost else []
+    if absent:
+        problems.append(f"the published `{name}` leaves out {len(absent)} that this run reports: {listed(absent)}: "
+                        "publish a new report")
+    return problems
 
 
 def regressions(directory: Path, site: score.Site, pins: dict[str, fetching.Pin],
                 latest: Callable[[str], bytes] = published) -> list[str]:
-    """This run's reports against the published ones; a scenario of the run without a report is a problem too."""
+    """This run's reports against the published ones, of every scenario and era compared; one the run has no report
+    of is a problem too."""
     problems = []
-    for item in run_items(directory)[1]:
-        scenario, era = item.get("scenario"), item.get("era")
-        if scenario not in COMPARED:
-            continue
+    items = {(item.get("scenario"), item.get("era")): item for item in run_items(directory)[1]}
+    for scenario, era in ((scenario, era) for scenario in COMPARED for era in SCENARIOS[scenario].eras):
         name = label(scenario, era)
         try:
+            item = items.get((scenario, era), {"detail": "the run has no outcome of it"})
             if item.get("status") != "report":
                 raise ValueError(str(item.get("detail") or "the run gave no report"))
             now, _ = checked(directory, item, name)
@@ -149,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     print("# Drift from the published score\n")
     print("\n".join(f"- {problem}" for problem in problems) if problems
           else "None: the pins are current, and the published reports are of them and met by this run.")
+    print("".join(f"\nNote: {note}.\n" for note in notes(pins)), end="")
     return int(bool(problems))
 
 

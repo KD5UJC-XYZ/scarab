@@ -37,7 +37,10 @@ python3 -I -B scripts/conformance/run.py ledger-rules uplc-conformance cbor-deco
 3. It runs the tool in a container of the image with no network, the checkout, the dependency cache and the inputs
    read-only.
 4. It checks the report: standard JSON (no `NaN` or infinities), valid against the scenario's `schema.json` at the
-   pinned site commit, and, with `implementation_commit` in the schema, naming the checkout's commit. It also
+   pinned site commit, and, with `implementation_commit` in the schema, naming the checkout's commit. A
+   `ledger-rules` result that the site's fixtures expect and its schema does not list is accepted: the provenance
+   then counts the errors against the schema as it is in `schema_errors`, and names these results in
+   `accepted_results`. It also
    checks that the report covers the corpus, matching results as the site does: in `ledger-rules` each fixture
    once; in `uplc-conformance` each vector once by id, language and protocol version, none without a verdict; in
    `cbor-decoding` exactly the samples of the era. `uplc-turbo` has no such check, since its tool leaves out a
@@ -84,11 +87,14 @@ result for as failed. The score therefore falls when the corpus grows, though no
 run checks for it with `scripts/conformance/drift.py`, and its `drift` job is red, with the reasons in the summary of
 the reports job, while any of these holds:
 
-- a corpus, or the site's scoring, changed upstream after the commit pinned in `scripts/conformance/pins.json`: move
+- a corpus, the site's scoring or its list of scenarios changed upstream after the commit pinned in `scripts/conformance/pins.json`: move
   the pin ([Moving to a newer corpus](#moving-to-a-newer-corpus));
-- a published report is of another corpus than the pinned one: publish;
+- a published report is of another corpus than the pinned one, or leaves out what the night's run reports: publish;
 - a sample or fixture the published report meets is missed by the night's run: fix it, or publish the lower result;
-- one of these could not be checked.
+- one of these could not be checked, or the run has no report of a scenario or era.
+
+A change of Amaru's fixtures that the site has not copied is noted without a failure: the site then marks the
+`ledger-rules` report outdated, and scores it by its own copy as before.
 
 The baseline is the published report, not the night before, so a regression does not pass unseen after one night.
 `uplc-turbo` is not compared, since the nightly run measures it on any CPU.
@@ -96,9 +102,8 @@ The baseline is the published report, not the night before, so a regression does
 ## Nightly CBOR detector
 
 The workflow runs `cbor-decoding` nightly, with both complete pinned era corpora and all normalisation
-vectors, beside `ledger-rules` and `uplc-conformance`, and `uplc-turbo` in a job of its own (below). It does not publish reports automatically or add a required
-PR check. The job's summary gives the
-conformance verdict; a successful report-generation job alone is not a conformance pass. Reports, provenance,
+vectors, beside `ledger-rules` and `uplc-conformance`, and `uplc-turbo` in a job of its own (below). It does not
+publish reports automatically or add a required PR check. The job's summary gives the conformance verdict; a successful report-generation job alone is not a conformance pass. Reports, provenance,
 outcome summaries and diagnostic logs have bounded workflow-artifact retention. The workflow reads the artifact of
 the most recent nightly run whose reports job succeeded, for comparison. A first run, expired/missing artifact or
 incompatible corpus gives an unknown comparison; local comparisons can use two retained run directories with `summarize.py --previous`.

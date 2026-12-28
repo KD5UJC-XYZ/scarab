@@ -451,6 +451,28 @@ class RunTest(unittest.TestCase):
             self.assertIn("xyz.kd5ujc.scarab.owner=owner-1", text)
             self.assertIn("-Xms4g -Xmx4g", text)
 
+    def test_a_result_the_fixtures_expect_and_the_schema_leaves_out_is_recorded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Site(Path(tmp, "site")).root
+            ledger = site / "scenarios" / "ledger-rules"
+            (ledger / "fixtures" / "scenarios" / "00002-b.json").write_text(
+                json.dumps({"expected": {"predicate": "Unlisted"}}))
+            schema = json.loads((ledger / "schema.json").read_text())
+            schema["properties"]["scenarios"]["items"]["properties"] = {"result": {"oneOf": [{"const": "pass"}]}}
+            (ledger / "schema.json").write_text(json.dumps(schema))
+            raw = Path(tmp, "report.json")
+            for result, status, accepted in (("pass", "report", None), ("Unlisted", "report", ["Unlisted"]),
+                                             ("Other", "failed", None)):
+                with self.subTest(result):
+                    report = ledger_report(["00001", "00002"])
+                    report["scenarios"][1]["result"] = result
+                    raw.write_text(json.dumps(report))
+                    record = before_finish()
+                    outcome = run.finish(scenarios.SCENARIOS["ledger-rules"], None, raw, context(site), Path(tmp), record)
+                    self.assertEqual(outcome.status, status, outcome.checks)
+                    self.assertEqual(record["validation"].get("accepted_results"), accepted)
+                    self.assertEqual(record["validation"]["schema_errors"] > 0, result != "pass")
+
     def test_finish_names_a_valid_report_and_nothing_else(self):
         with tempfile.TemporaryDirectory() as tmp:
             site = Site(Path(tmp, "site")).root
