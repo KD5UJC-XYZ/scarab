@@ -183,9 +183,8 @@ The fault is OpenJDK's [JDK-8385993](https://bugs.openjdk.org/browse/JDK-8385993
 duplicate [JDK-8393049](https://bugs.openjdk.org/browse/JDK-8393049) has a small reproducer). When C2 splits a field
 read over two merged allocations, the read can come before the store that sets the field, so it gives the field's zero
 value: null for a reference, which throws where it is used, but **0 or `false` for a primitive, with no exception**. Its
-fix is in JDK 28; as of 2026-12-28 it is in no JDK 25 or JDK 27 release. Temurin 25.0.4.1 and 25.0.5.1 both fail the
-reproducer; Temurin 27.0.1.1 passes it, through a change of the graph's shape and not the fix, so passing the
-reproducer alone does not make a JDK safe.
+fix is in JDK 28. JDK 27 passes the reproducer without the fix, because another change alters the graph's shape, so
+passing the reproducer does not make a JDK safe; [findings.md](../findings.md) has the releases measured.
 
 | JVM | Where the options are set |
 |---|---|
