@@ -87,8 +87,8 @@ result for as failed. The score therefore falls when the corpus grows, though no
 run checks for it with `scripts/conformance/drift.py`, and its `drift` job is red, with the reasons in the summary of
 the reports job, while any of these holds:
 
-- a corpus, the site's scoring or its list of scenarios changed upstream after the commit pinned in `scripts/conformance/pins.json`: move
-  the pin ([Moving to a newer corpus](#moving-to-a-newer-corpus));
+- a corpus, the site's scoring, its list of scenarios or its registration of Scarab changed upstream after the
+  commit pinned in `scripts/conformance/pins.json`: move the pin ([Moving to a newer corpus](#moving-to-a-newer-corpus));
 - a published report is of another corpus than the pinned one, or leaves out what the night's run reports: publish;
 - a sample or fixture the published report meets is missed by the night's run: fix it, or publish the lower result;
 - one of these could not be checked, or the run has no report of a scenario or era.

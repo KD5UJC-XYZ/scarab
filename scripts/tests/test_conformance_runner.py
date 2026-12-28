@@ -457,6 +457,8 @@ class RunTest(unittest.TestCase):
             ledger = site / "scenarios" / "ledger-rules"
             (ledger / "fixtures" / "scenarios" / "00002-b.json").write_text(
                 json.dumps({"expected": {"predicate": "Unlisted"}}))
+            (ledger / "fixtures" / "scenarios" / "00001-a.json").write_text(
+                json.dumps({"expected": {"predicate": "UnlistedAndUnused"}}))
             schema = json.loads((ledger / "schema.json").read_text())
             schema["properties"]["scenarios"]["items"]["properties"] = {"result": {"oneOf": [{"const": "pass"}]}}
             (ledger / "schema.json").write_text(json.dumps(schema))

@@ -331,7 +331,8 @@ def finish(scenario: Scenario, era: str | None, raw: Path, context: Context, out
     }
     if strict and not errors:
         # the errors are all of results the site's fixtures expect and its schema does not list
-        record["validation"]["accepted_results"] = list(unlisted)
+        used = {item["result"] for item in report["scenarios"]}
+        record["validation"]["accepted_results"] = [result for result in unlisted if result in used]
     if errors or checks:
         outcome.detail = f"{len(errors)} schema errors, {len(checks)} failed checks"
         return outcome

@@ -28,6 +28,7 @@ import json
 import subprocess
 import sys
 import urllib.request
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -38,17 +39,19 @@ from conformance.publish import RAW  # noqa: E402
 from conformance.scenarios import SCENARIOS, label  # noqa: E402
 from conformance.summarize import INVALID, checked, explanation, run_items  # noqa: E402
 
-# What of each pinned repository decides a score: a directory, and its entries that do. A page, a README or a
-# preview report changes none.
+# What of each pinned repository decides a score: a directory, and its entries that do, Scarab's registration with
+# its report URLs among them. A page, a README or a preview report changes none.
 WATCHED = {
     "site": {
         "scripts": ("build.py", "build_common.py"),
+        "nodes/scarab": ("metadata.json",),
         "scenarios/cbor-decoding": ("build.py", "scenario.json", "schema.json"),
         "scenarios/ledger-rules": ("build.py", "scenario.json", "schema.json", "fixtures"),
         "scenarios/uplc-conformance": ("build.py", "scenario.json", "schema.json", "expectations.json"),
         "scenarios/uplc-turbo": ("build.py", "scenario.json", "schema.json"),
     },
-    "cbor-dataset": {"dataset": ("conway", "dijkstra", "normalization")},
+    # EraSpec.hs names the byte-exact rules, which `DatasetCheck.byteExact` repeats.
+    "cbor-dataset": {"dataset": ("conway", "dijkstra", "normalization"), "app/Generation": ("EraSpec.hs",)},
 }
 # The pin whose commit a report of the scenario names as its `dataset_commit`.
 CORPUS = {"cbor-decoding": "cbor-dataset", "ledger-rules": "ledger-rules-documents"}
@@ -75,6 +78,17 @@ def entries(api: Callable[[str], object], repository: str, commit: str, director
     return {entry["name"]: entry["sha"] for entry in listing}
 
 
+def scenarios_changed(api: Callable[[str], object], repository: str, pinned: str, head: str) -> list[str]:
+    """The scenarios the site has at one of the commits alone: the directories with a `scenario.json`, as it finds
+    them (03e2ce3a scripts/build_common.py:466-474)."""
+    def directories(commit: str) -> set[str]:
+        listing = api(f"repos/{repository}/contents/scenarios?ref={commit}")
+        return {entry["name"] for entry in listing if entry["type"] == "dir"}
+    old, new = directories(pinned), directories(head)
+    return sorted(name for name in old ^ new
+                  if "scenario.json" in entries(api, repository, pinned if name in old else head, f"scenarios/{name}"))
+
+
 def stale_pins(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh) -> list[str]:
     """What changed upstream, after a pinned commit, of what decides a score."""
     problems = []
@@ -85,10 +99,9 @@ def stale_pins(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh)
             if head == pinned:
                 continue
             if name == "site":
-                old, new = (set(entries(api, repository, commit, "scenarios")) for commit in (pinned, head))
-                if old != new:
-                    problems.append(f"the site's scenarios changed after {pinned[:9]}: "
-                                    f"{', '.join(sorted(old ^ new))} at {head[:9]}")
+                changed = scenarios_changed(api, repository, pinned, head)
+                if changed:
+                    problems.append(f"the site's scenarios changed after {pinned[:9]}: {', '.join(changed)} at {head[:9]}")
             for directory, watched in directories.items():
                 old, new = (entries(api, repository, commit, directory) for commit in (pinned, head))
                 changed = [entry for entry in watched if old.get(entry) != new.get(entry)]
@@ -113,18 +126,27 @@ def notes(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh) -> l
 
 
 def _vector(item: dict) -> str:
-    return f"{item.get('id')} (Plutus {item.get('plutus_version')}, protocol {item.get('protocol_version')})"
+    """A vector's identity as JSON writes it, so that a version given as a text and as a number stay two."""
+    plutus, protocol = (json.dumps(item.get(field)) for field in ("plutus_version", "protocol_version"))
+    return f"{item.get('id')} (Plutus {plutus}, protocol {protocol})"
 
 
 def verdicts(scenario: str, report: dict, site: score.Site) -> dict[str, bool]:
-    """Whether the report meets each fixture or vector the site expects and it reports, by name."""
+    """Whether the report meets each fixture or vector the site expects and it gives a result for, by name; a vector
+    expected again under one identity is named by its place among them."""
     if scenario == "ledger-rules":
-        reported = {str(item.get("id", ""))[:5] for item in report["scenarios"]}
+        reported = {str(item.get("id", ""))[:5] for item in report["scenarios"]
+                    if isinstance(item.get("result"), str)}
         return {identifier: score.ledger(report, {identifier: expected}).met == 1
                 for identifier, expected in site.ledger.items() if identifier in reported}
-    reported = {_vector(item) for item in report["scenarios"]}
-    return {_vector(expected): met for expected, met in zip(site.uplc, score.uplc_met(report, site.uplc), strict=True)
-            if _vector(expected) in reported}
+    reported = Counter(_vector(item) for item in report["scenarios"] if item.get("evaluation") is not None)
+    seen, found = Counter(), {}
+    for expected, met in zip(site.uplc, score.uplc_met(report, site.uplc), strict=True):
+        name = _vector(expected)
+        seen[name] += 1
+        if seen[name] <= reported[name]:
+            found[name if seen[name] == 1 else f"{name}, number {seen[name]}"] = met
+    return found
 
 
 def listed(items: list[str]) -> str:

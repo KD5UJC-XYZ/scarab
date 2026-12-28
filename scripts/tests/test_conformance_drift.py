@@ -41,7 +41,12 @@ def upstream(changed=(), head=HEAD, added=()):
             return {"sha": head}
         directory, commit = path.split("/contents/", 1)[1].split("?ref=")
         if directory == "scenarios":
-            return [{"name": name, "sha": commit} for name in ("ledger-rules", *(added if commit == head else ()))]
+            found = [{"name": "ledger-rules", "type": "dir"}, *(added if commit == head else ())]
+            return [{"sha": commit, **entry} for entry in found]
+        if directory == "scenarios/block-rules":
+            return [{"name": "scenario.json", "sha": commit}]
+        if directory == "scenarios/drafts":
+            return [{"name": "README.md", "sha": commit}]
         names = next(d[directory] for d in drift.WATCHED.values() if directory in d)
         return [{"name": name, "sha": commit if f"{directory}/{name}" in changed else "same"}
                 for name in (*names, "README.md")]
@@ -61,9 +66,15 @@ class PinsTest(unittest.TestCase):
         self.assertEqual(len(drift.stale_pins(PINS, upstream({"scripts/build_common.py"}))), 1)
 
     def test_a_scenario_added_to_the_site_is_named(self):
-        found = drift.stale_pins(PINS, upstream(added=("block-rules",)))
+        found = drift.stale_pins(PINS, upstream(added=({"name": "block-rules", "type": "dir"},)))
         self.assertEqual(len(found), 1, found)
         self.assertIn("block-rules", found[0])
+        other = ({"name": "README.md", "type": "file"}, {"name": "drafts", "type": "dir"})
+        self.assertEqual(drift.stale_pins(PINS, upstream(added=other)), [], "neither is a scenario")
+
+    def test_the_registration_and_the_byte_exact_rules_are_watched(self):
+        for path in ("nodes/scarab/metadata.json", "app/Generation/EraSpec.hs"):
+            self.assertEqual(len(drift.stale_pins(PINS, upstream({path}))), 1, path)
 
     def test_a_change_of_amarus_fixtures_is_a_note(self):
         pinned = PINS["ledger-rules-documents"].spec["commit"]
@@ -106,9 +117,19 @@ class ReportsTest(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("`a (Plutus 3, protocol 10)`", found[0])
 
+    def test_a_vector_expected_twice_and_a_version_of_another_type_are_told_apart(self):
+        twice = score.Site((), {}, (VECTORS[0], VECTORS[0]), ())
+        report = {**vectors(a="ok"), "scenarios": [VECTORS[0], VECTORS[0]]}
+        lost = {**report, "scenarios": [{**VECTORS[0], "evaluation": "no"}, VECTORS[0]]}
+        self.assertEqual(len(drift.compared("uplc-conformance", None, lost, report, twice, PINS)), 1)
+        text = {**report, "scenarios": [{**VECTORS[0], "protocol_version": "10"}, VECTORS[0]]}
+        self.assertIn("leaves out 1", drift.compared("uplc-conformance", None, report, text, twice, PINS)[-1])
+
     def test_a_published_report_that_leaves_out_what_the_run_reports_is_to_be_replaced(self):
         for scenario, now, before in (("uplc-conformance", vectors(a="ok", b="ok"), vectors(a="ok")),
-                                      ("ledger-rules", ledger(_00001="pass", _00002="x"), ledger(_00001="pass"))):
+                                      ("ledger-rules", ledger(_00001="pass", _00002="x"), ledger(_00001="pass")),
+                                      ("ledger-rules", ledger(_00001="pass", _00002="FeeTooSmallUTxO"),
+                                       ledger(_00001="pass", _00002=None))):
             found = self.compared(scenario, None, now, before)
             self.assertEqual(len(found), 1, found)
             self.assertIn("leaves out 1", found[0])
