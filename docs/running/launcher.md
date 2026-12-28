@@ -179,6 +179,14 @@ a loop, eight JVMs for each setting), 2 runs of 8 failed with the JVM's defaults
 measured mitigation of that reproduction, not a proof that no other code is affected. `-XX:-DoEscapeAnalysis` also
 gave none of 8; it turns off more of C2's optimisation than the option chosen.
 
+The fault is OpenJDK's [JDK-8385993](https://bugs.openjdk.org/browse/JDK-8385993), in every JDK from 23 (its
+duplicate [JDK-8393049](https://bugs.openjdk.org/browse/JDK-8393049) has a small reproducer). When C2 splits a field
+read over two merged allocations, the read can come before the store that sets the field, so it gives the field's zero
+value: null for a reference, which throws where it is used, but **0 or `false` for a primitive, with no exception**. Its
+fix is in JDK 28; as of 2026-12-28 it is in no JDK 25 or JDK 27 release. Temurin 25.0.4.1 and 25.0.5.1 both fail the
+reproducer; Temurin 27.0.1.1 passes it, through a change of the graph's shape and not the fix, so passing the
+reproducer alone does not make a JDK safe.
+
 | JVM | Where the options are set |
 |---|---|
 | the release image and the Nix apps | this launcher, in either diagnostics mode, after its memory options and before its own arguments |
@@ -198,8 +206,10 @@ anything.
 
 A JVM started any other way gets none of this: `java -cp ... xyz.kd5ujc.scarab.node.Main`, `java -jar` of the fat JAR
 (its manifest cannot carry JVM options), and `docker run --entrypoint java <image>`, which replaces the launcher. Put
-the two options on its command line, as the commands of these guides do. An argument after them wins, so
-`-XX:+ReduceAllocationMerges` on the launcher's command line turns the workaround off again; do not.
+the two options on its command line, as the commands of these guides do. A node of `run` or `follow` whose JVM (of JDK
+23 or later) lacks them logs the warning `jitWorkaroundMissing` at start; it asks the JVM, not the
+command line. An argument after the two options wins, so `-XX:+ReduceAllocationMerges` on the launcher's command line
+turns the workaround off again; do not.
 
 To check a running node: a JVM the launcher started has no attach mechanism ([above](#what-it-sets)) and the release
 image has no `jcmd`, so read its command line, which must hold both options with no later `-XX:+ReduceAllocationMerges`:

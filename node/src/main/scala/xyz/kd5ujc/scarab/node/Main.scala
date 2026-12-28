@@ -1901,6 +1901,9 @@ object Main extends IOApp:
     def startFrom(setup: NodeSetup, startedAt: StartFloor)(using
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
     ): IO[ExitCode] = for
+      _ <- JitWorkaround
+        .running[IO]
+        .flatMap(JitWorkaround.assess(_).traverse_(Log[IO].emit[NodeEvent](_)))
       layout <- referenceLayout(
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
