@@ -1,0 +1,31 @@
+network	algorithm	rule	input_bytes	inputs_are	w_bytes	witness_object_bytes	sizeTxF_at_1500_inputs	max_inputs_per_tx	txs_per_block	max_outputs_per_block	outputs_per_hour_at_f	hours_per_million	note
+quantum-dingo	ML-DSA-44	ledger	36	output index below 24	3810	3740	60530	1714	4	6856	1234080	0.81	computed
+quantum-dingo	ML-DSA-44	reference	36	output index below 24	3810	3740	60530	1714	4	6829	1229220	0.81	computed
+quantum-dingo	ML-DSA-44	ledger	38	output index 256 or more	3810	3740	60530	1624	4	6496	1169280	0.86	computed
+quantum-dingo	ML-DSA-44	reference	38	output index 256 or more	3810	3740	60530	1624	4	6470	1164600	0.86	computed
+mainnet	ML-DSA-44	reference	36	output index below 24	3810	3740	60530	349	6	1839	331020	3.02	computed; mainnet has no native post-quantum witnesses: arithmetic only
+mainnet	ML-DSA-44	reference	38	output index 256 or more	3810	3740	60530	330	6	1742	313560	3.19	computed; mainnet has no native post-quantum witnesses: arithmetic only
+quantum-dingo	ML-DSA-65	ledger	36	output index below 24	5339	5269	62059	1672	4	6688	1203840	0.83	computed
+quantum-dingo	ML-DSA-65	reference	36	output index below 24	5339	5269	62059	1672	4	6659	1198620	0.83	computed
+quantum-dingo	ML-DSA-65	ledger	38	output index 256 or more	5339	5269	62059	1584	4	6336	1140480	0.88	computed
+quantum-dingo	ML-DSA-65	reference	38	output index 256 or more	5339	5269	62059	1584	4	6309	1135620	0.88	computed
+mainnet	ML-DSA-65	reference	36	output index below 24	5339	5269	62059	306	6	1584	285120	3.51	computed; mainnet has no native post-quantum witnesses: arithmetic only
+mainnet	ML-DSA-65	reference	38	output index 256 or more	5339	5269	62059	290	6	1500	270000	3.70	computed; mainnet has no native post-quantum witnesses: arithmetic only
+quantum-dingo	ML-DSA-87	ledger	36	output index below 24	7297	7227	64017	1617	4	6468	1164240	0.86	computed
+quantum-dingo	ML-DSA-87	reference	36	output index below 24	7297	7227	64017	1617	4	6442	1159560	0.86	computed
+quantum-dingo	ML-DSA-87	ledger	38	output index 256 or more	7297	7227	64017	1532	4	6128	1103040	0.91	computed
+quantum-dingo	ML-DSA-87	reference	38	output index 256 or more	7297	7227	64017	1532	4	6103	1098540	0.91	computed
+mainnet	ML-DSA-87	reference	36	output index below 24	7297	7227	64017	252	5	1260	226800	4.41	computed; mainnet has no native post-quantum witnesses: arithmetic only
+mainnet	ML-DSA-87	reference	38	output index 256 or more	7297	7227	64017	239	5	1195	215100	4.65	computed; mainnet has no native post-quantum witnesses: arithmetic only
+quantum-dingo	SLH-DSA-SHA2-128s	ledger	36	output index below 24	7965	7896	64685	1599	4	6396	1151280	0.87	computed
+quantum-dingo	SLH-DSA-SHA2-128s	reference	36	output index below 24	7965	7896	64685	1599	4	6367	1146060	0.87	computed
+quantum-dingo	SLH-DSA-SHA2-128s	ledger	38	output index 256 or more	7965	7896	64685	1515	4	6059	1090620	0.92	computed
+quantum-dingo	SLH-DSA-SHA2-128s	reference	38	output index 256 or more	7965	7896	64685	1515	4	6032	1085760	0.92	computed
+mainnet	SLH-DSA-SHA2-128s	reference	36	output index below 24	7965	7896	64685	233	5	1165	209700	4.77	computed; mainnet has no native post-quantum witnesses: arithmetic only
+mainnet	SLH-DSA-SHA2-128s	reference	38	output index 256 or more	7965	7896	64685	221	5	1105	198900	5.03	computed; mainnet has no native post-quantum witnesses: arithmetic only
+quantum-dingo	FN-DSA-512	ledger	36	output index below 24	1641	1571	58361	1774	4	7096	1277280	0.78	computed
+quantum-dingo	FN-DSA-512	reference	36	output index below 24	1641	1571	58361	1774	4	7070	1272600	0.79	computed
+quantum-dingo	FN-DSA-512	ledger	38	output index 256 or more	1641	1571	58361	1681	4	6724	1210320	0.83	computed
+quantum-dingo	FN-DSA-512	reference	38	output index 256 or more	1641	1571	58361	1681	4	6698	1205640	0.83	computed
+mainnet	FN-DSA-512	reference	36	output index below 24	1641	1571	58361	409	6	2200	396000	2.53	computed; mainnet has no native post-quantum witnesses: arithmetic only
+mainnet	FN-DSA-512	reference	38	output index 256 or more	1641	1571	58361	387	6	2084	375120	2.67	computed; mainnet has no native post-quantum witnesses: arithmetic only

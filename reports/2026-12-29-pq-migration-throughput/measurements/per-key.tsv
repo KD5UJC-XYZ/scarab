@@ -1,0 +1,26 @@
+algorithm	outputs_per_key	sizeTxF	fee	qd_txs_per_block_reference	qd_outputs_per_block_reference	qd_txs_per_block_ledger	qd_outputs_per_block_ledger	mainnet_txs_per_block	mainnet_outputs_per_block	note
+ML-DSA-44	2	3880	326101	67	134	67	134	22	44	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-44	10	4168	338773	62	620	62	620	21	210	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-44	100	7485	484721	34	3400	35	3500	11	1100	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-44	1000	41530	1982701	6	6000	6	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-44	1500	60530	2818701	4	6000	4	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-65	2	5409	393377	48	96	48	96	16	32	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-65	10	5697	406049	45	450	46	460	15	150	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-65	100	9014	551997	28	2800	29	2900	9	900	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-65	1000	43059	2049977	6	6000	6	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-65	1500	62059	2885977	4	6000	4	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-87	2	7367	479529	35	70	35	70	12	24	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-87	10	7655	492201	34	340	34	340	11	110	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-87	100	10972	638149	23	2300	23	2300	8	800	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-87	1000	45017	2136129	5	5000	5	5000	0	0	sizes measured (built, not all submitted); per-block counts computed
+ML-DSA-87	1500	64017	2972129	4	6000	4	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+SLH-DSA-SHA2-128s	2	8035	508921	32	64	32	64	11	22	sizes measured (built, not all submitted); per-block counts computed
+SLH-DSA-SHA2-128s	10	8323	521593	31	310	31	310	10	100	sizes measured (built, not all submitted); per-block counts computed
+SLH-DSA-SHA2-128s	100	11640	667541	22	2200	22	2200	7	700	sizes measured (built, not all submitted); per-block counts computed
+SLH-DSA-SHA2-128s	1000	45685	2165521	5	5000	5	5000	0	0	sizes measured (built, not all submitted); per-block counts computed
+SLH-DSA-SHA2-128s	1500	64685	3001521	4	6000	4	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+FN-DSA-512	2	1711	230665	152	304	153	306	51	102	sizes measured (built, not all submitted); per-block counts computed
+FN-DSA-512	10	1999	243337	130	1300	131	1310	44	440	sizes measured (built, not all submitted); per-block counts computed
+FN-DSA-512	100	5316	389285	49	4900	49	4900	16	1600	sizes measured (built, not all submitted); per-block counts computed
+FN-DSA-512	1000	39361	1887265	6	6000	6	6000	0	0	sizes measured (built, not all submitted); per-block counts computed
+FN-DSA-512	1500	58361	2723265	4	6000	4	6000	0	0	sizes measured (built, not all submitted); per-block counts computed

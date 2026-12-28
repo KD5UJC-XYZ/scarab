@@ -1,0 +1,17 @@
+run	window	node	slots	checks	slots_without_check	lateness_ms_p50	p99	max	cpuStarvation_lines
+t1	w1	scarab	532	532	0	1	4	86	0
+t1	w1	scarab2	532	-	-	-	-	-	0
+t1	w1-drain	scarab	54	54	0	1	2	4	0
+t1	w1-drain	scarab2	54	-	-	-	-	-	0
+t1	w2	scarab	393	393	0	1	7	109	1
+t1	w2	scarab2	393	-	-	-	-	-	2
+t1	w2-drain	scarab	139	139	0	1	4	59	0
+t1	w2-drain	scarab2	139	-	-	-	-	-	0
+t1	w3	scarab	1275	1275	0	1	2	53	0
+t1	w3	scarab2	1275	-	-	-	-	-	0
+t1	w3-drain	scarab	97	97	0	1	1	2	0
+t1	w3-drain	scarab2	97	-	-	-	-	-	0
+t1	w4	scarab	29	29	0	1	4	4	0
+t1	w4	scarab2	29	-	-	-	-	-	0
+t1	whole run	scarab	4756	4756	0	1	5	580	2
+t1	whole run	scarab2	4756	-	-	-	-	-	4

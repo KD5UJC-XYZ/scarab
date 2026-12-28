@@ -1,0 +1,36 @@
+algorithm	inputs	sizeTxF_B	fee_lovelace	witness_object_bytes	note
+ML-DSA-44	1				not built: one 1-ada input less the fee is below the minimum output
+ML-DSA-44	2	3880	326101	3740	built offline, not submitted
+ML-DSA-44	10	4168	338773	3740	built offline, not submitted
+ML-DSA-44	100	7485	484721	3740	built offline, not submitted
+ML-DSA-44	1000	41530	1982701	3740	built offline, not submitted
+ML-DSA-44	1500	60530	2818701	3740	built offline, not submitted
+ML-DSA-65	1				not built: one 1-ada input less the fee is below the minimum output
+ML-DSA-65	2	5409	393377	5269	built offline, not submitted
+ML-DSA-65	10	5697	406049	5269	built offline, not submitted
+ML-DSA-65	100	9014	551997	5269	built offline, not submitted
+ML-DSA-65	1000	43059	2049977	5269	built offline, not submitted
+ML-DSA-65	1500	62059	2885977	5269	built offline, not submitted
+ML-DSA-87	1				not built: one 1-ada input less the fee is below the minimum output
+ML-DSA-87	2	7367	479529	7227	built offline, not submitted
+ML-DSA-87	10	7655	492201	7227	built offline, not submitted
+ML-DSA-87	100	10972	638149	7227	built offline, not submitted
+ML-DSA-87	1000	45017	2136129	7227	built offline, not submitted
+ML-DSA-87	1500	64017	2972129	7227	built offline, not submitted
+SLH-DSA-SHA2-128s	1				not built: one 1-ada input less the fee is below the minimum output
+SLH-DSA-SHA2-128s	2	8035	508921	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	10	8323	521593	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	100	11640	667541	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	1000	45685	2165521	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	1500	64685	3001521	7896	built offline, not submitted
+FN-DSA-512	1				not built: one 1-ada input less the fee is below the minimum output
+FN-DSA-512	2	1711	230665	1571	built offline, not submitted
+FN-DSA-512	10	1999	243337	1571	built offline, not submitted
+FN-DSA-512	100	5316	389285	1571	built offline, not submitted
+FN-DSA-512	1000	39361	1887265	1571	built offline, not submitted
+FN-DSA-512	1500	58361	2723265	1571	built offline, not submitted
+ML-DSA-44	1624	65094	3019517	3740	built offline; model check: 3,810 + 56,720 (inputs 1-1,500) + 24 x 36 + 100 x 37 = 65,094
+ML-DSA-65	1584	65143	3021673	5269	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
+ML-DSA-87	1532	65177	3023169	7227	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
+SLH-DSA-SHA2-128s	1515	65225	3025281	7896	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
+FN-DSA-512	1681	65034	3016877	1571	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
