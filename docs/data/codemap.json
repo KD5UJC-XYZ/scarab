@@ -8,7 +8,7 @@
     "uplc": "Scarab's own UPLC evaluator, the node's default Plutus evaluator (ADR 0027)",
     "plutus": "Plutus evaluation algebra and Scarab's own evaluator interpreter",
     "plutus-scalus": "Optional Scalus Plutus VM backend behind --plutus-vm scalus (default scarab), downstream of plutus with uplc/plutus/ledger free of org.scalus (ADR 0027, ADR 0020)",
-    "scalus-ledger-eval": "Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43)",
+    "tools/scalus-ledger-eval": "Isolated evaluation-only Conway ledger-rules cross-check module against scalus-cardano-ledger, off node's runtime classpath (issue #43)",
     "ledger": "Blocks, transactions, rules, native ledger state",
     "ledger-engine": "The ledger's verdict on one transaction for programs that run no node: a surface over the rules of `ledger`",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
@@ -2102,7 +2102,7 @@
       ]
     },
     {
-      "module": "scalus-ledger-eval",
+      "module": "tools/scalus-ledger-eval",
       "path": "scalus/ledger",
       "responsibility": "Evaluation-only three-way Conway ledger-rules, script-context, and Dugite PV 11 cross-checks comparing Scarab, scalus-cardano-ledger, and Haskell reference expectations",
       "entryPoints": [

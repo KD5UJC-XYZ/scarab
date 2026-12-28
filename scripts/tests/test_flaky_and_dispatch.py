@@ -80,8 +80,10 @@ class FlakyCase(unittest.TestCase):
         self.assertEqual(len(ft.plan([flake], [], lambda n, u: False, {}, early)), 1)
 
     def test_suites_map_to_the_module_of_their_test_file(self):
-        files = ["node/src/test/scala/xyz/kd5ujc/scarab/node/PipelineBackpressureSuite.scala", "node/src/main/A.scala"]
-        self.assertEqual(ft.suite_modules(files), {"PipelineBackpressureSuite": "node"})
+        files = ["node/src/test/scala/xyz/kd5ujc/scarab/node/PipelineBackpressureSuite.scala", "node/src/main/A.scala",
+                 "tools/scalus-ledger-eval/src/test/scala/x/NestedSuite.scala"]
+        self.assertEqual(ft.suite_modules(files), {"PipelineBackpressureSuite": "node",
+                                                   "NestedSuite": "scalus-ledger-eval"})
 
 
 class DispatchCase(unittest.TestCase):

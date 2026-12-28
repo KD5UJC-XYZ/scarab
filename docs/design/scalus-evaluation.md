@@ -19,7 +19,7 @@ identified for potential upstream collaboration on `scalus-cardano-ledger`.
   `1.5.0+339-86b3bfa6-SNAPSHOT`, forbidden on release builds). It is wired into `node` behind the
   opt-in `--plutus-vm scalus` flag (`--plutus-vm scarab` remains the default); `uplc`, `plutus`,
   and `ledger` stay free of `org.scalus`.
-- `scalus-ledger-eval` is an isolated evaluation-only module depending on `plutus-scalus`,
+- `scalus-ledger-eval` (in `tools/`) is an isolated evaluation-only module depending on `plutus-scalus`,
   `ledger`, `storage`, `tools`, and `org.scalus:scalus-cardano-ledger_3`. On the snapshot lane,
   both `scalus_3` and `scalus-cardano-ledger_3` (JAR and POM) plus `scalus-crypto-jni` are
   verified against the SHA-256 digests pinned in `project/scalus-snapshot.json`.

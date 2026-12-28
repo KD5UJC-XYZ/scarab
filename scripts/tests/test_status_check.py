@@ -194,7 +194,8 @@ class VocabularyCase(unittest.TestCase):
     def test_areas_are_the_code_map_modules_and_the_three_outside_them(self):
         modules = [m if isinstance(m, str) else m["name"]
                    for m in json.loads((ROOT / "docs/data/codemap.json").read_text(encoding="utf-8"))["modules"]]
-        self.assertEqual(status.AREAS, (*modules, "build", "scripts", "docs"))
+        self.assertEqual(status.AREAS, (*(m.rsplit("/", 1)[-1] for m in modules), "build", "scripts", "docs"))
+        self.assertIn("scalus-ledger-eval", status.AREAS, "a module under tools/ has no slash in its label")
 
     def test_process_lists_the_same_labels_and_milestones(self):
         text = (ROOT / "docs/process.md").read_text(encoding="utf-8")

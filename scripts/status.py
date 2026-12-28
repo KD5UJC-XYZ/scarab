@@ -60,9 +60,10 @@ OUTSIDE_MODULES = ("build", "scripts", "docs")
 
 
 def module_areas(codemap: Path = CODEMAP) -> tuple[str, ...]:
-    """One area per sbt module of the code map (generated from build.sbt), then the areas outside the modules."""
+    """One area per sbt module of the code map (generated from build.sbt), named by the last part of its directory,
+    then the areas outside the modules."""
     modules = json.loads(codemap.read_text(encoding="utf-8"))["modules"]
-    return tuple(m if isinstance(m, str) else m["name"] for m in modules) + OUTSIDE_MODULES
+    return tuple((m if isinstance(m, str) else m["name"]).rsplit("/", 1)[-1] for m in modules) + OUTSIDE_MODULES
 
 
 def decisions_cited(text: str) -> frozenset[int]:

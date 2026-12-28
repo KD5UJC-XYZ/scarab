@@ -72,6 +72,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference_inventory as ri  # noqa: E402
+import scala_modules  # noqa: E402
 
 ROOT = ri.ROOT
 REASONS = ('tracing', 'test-only', 'tooling', 'other-build', 'not-run', 'other')
@@ -403,7 +404,7 @@ def check_cited(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
 
 def suites(root: Path) -> set[str]:
     found: set[str] = set()
-    for path in root.glob('*/src/test/**/*.scala'):
+    for path in scala_modules.glob(root, 'src/test/**/*.scala'):
         found.update(SUITE.findall(path.read_text(encoding='utf-8', errors='replace')))
     return found
 

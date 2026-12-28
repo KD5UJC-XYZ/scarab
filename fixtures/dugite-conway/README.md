@@ -23,7 +23,7 @@ evaluation-only module `scalus-ledger-eval` to cross-check Scarab's Conway rules
 
 ## Consuming tests and assertions
 
-- `scalus-ledger-eval/src/test/scala/xyz/kd5ujc/scarab/scalus/ledger/DugiteConwayCrossCheckSuite.scala`:
+- `tools/scalus-ledger-eval/src/test/scala/xyz/kd5ujc/scarab/scalus/ledger/DugiteConwayCrossCheckSuite.scala`:
   streams all 932 `LEDGER` cases (comparing Scarab and Scalus's `scalus-cardano-ledger` three-way
   against the dumped Haskell `st_out` on bridged cases) and all 533 `NEWEPOCH` cases (comparing
   Scarab's native Conway epoch transition against the dumped Haskell `st_out`), asserting
