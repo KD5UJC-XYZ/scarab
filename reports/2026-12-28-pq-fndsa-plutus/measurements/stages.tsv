@@ -1,0 +1,11 @@
+stage	what	cpu_9_blocks	mem_9_blocks	cpu_8_blocks	mem_8_blocks
+setup	the 97 Keccak definitions; the three Data arguments; lengths and headers	44766474	135002	-	-
+key-masks	a 32 KB pattern and the masks expanded from it (fixed permutations, cell widenings); the key's 14-bit values as 16-bit cells	308842332	206812	-	-
+key-transform	every key value below q; h = inverse NTT of the key (go-fn-dsa keeps h in NTT form)	1080257828	523665	-	-
+decode	s2 from the 625-byte compressed field, every canonical-encoding check	954737750	1589583	-	-
+mu	SHAKE256(SHAKE256(pk, 64) || 00 00 || msg, 64): 7 + 1 permutations	1975345338	5048316	-	-
+setup-to-mu	the five stages above together (v2; v0 in the 8-block columns)	4363949722	7503378	4363911241	7503378
+hash-to-point	SHAKE256(nonce || mu) blocks, rejection at 61445, 512 values mod q	2871983720	5891868	2519225181	5229078
+lattice	s1 = c - s2*h mod (x^512+1, q); |s1_i| <= 840; s2 != 0; the two squared norms	1050223658	126087	1050223658	126087
+norm-check	the sum of the two norms at most 34034726, and the result	305045	1003	305045	1003
+total	the bare verifier, cases v2 (9 blocks) and v0 (8 blocks) of cases/main.tsv, 32-byte messages	8286462145	13522336	7933665125	12859546

@@ -1,0 +1,37 @@
+FN-DSA-512 verification for Plutus V3, in the variant quantum-dingo's native FN-DSA-512 witnesses use (go-fn-dsa
+v0.3.0), prototype of 2026-12-28. Derived in part from improve.blue (github.com/Ryun1/improve.blue, commit
+4b34c450659331003222f9aceda164a4cef1c519). Apache License 2.0: LICENSE here is the repository's. Upstream NOTICE:
+"improve.blue / Copyright 2026 the improve.blue contributors / Licensed under the Apache License, Version 2.0."
+Submissions to its challenges are contributed under Apache-2.0 (challenges/plutus-falcon-512/RULES.md).
+
+This is a prototype, not audited. The challenge says of its example wrapper, used here unchanged: it is not an audited
+contract or a recommended design. Do not deploy it. The same holds for everything here.
+
+Borrowed unchanged:
+- keccak/keccak_try14.defs: 97 UPLC definitions, the sequential Keccak-f[1600] of maxalexweber1-try14-20261214
+  (challenge plutus-ml-dsa-44), as cardanobikes-greedy-20261215 (challenge plutus-falcon-512) extracted them from that
+  entry's program with its uplc/extract.py. ramosn-falcon-stride carries the same file. sha256
+  24ca6098684c2217522632ab62986fcd873333edd924f4a72f624585d5c157a0. gen/shake.py reads it as data; no Python of either
+  submission was run.
+- wrapper/wrapper.uplc and wrapper/wrapper.flat.hex: the plutus-falcon-512 challenge's example vault,
+  challenges/plutus-falcon-512/judge/wrapper/.
+
+Approaches taken from earlier work, with new code here:
+- gen/shake.py drives try14's engine (its raw 400-byte state, absorb, squeeze and output) as
+  cardanobikes-greedy-20261215 documents it.
+- gen/intt.py and gen/perm.py compute the inverse NTT of the key as a group convolution on packed integers, with fixed
+  permutations as networks of delta swaps whose masks are expanded from control bits, after the approach of
+  logicalmechanism-try-20261210's ML-DSA-44 generator (challenge plutus-ml-dsa-44). The model for FN-DSA-512's 512
+  values, the networks, the kernels and the reductions here are new.
+- gen/lattice.py's packed-integer product and its sums of squares from one product follow techniques the
+  plutus-falcon-512 entries cardanobikes-try-20261214, cardanobikes-v3-20261214 and cardanobikes-quarters-20261214 use
+  (Kronecker substitution is a classic technique). The code is new.
+
+New here: gen/uplcb.py, prog.py, simd.py, perm.py, intt_model.py, intt.py, decode.py, h2p.py, lattice.py, verify.py,
+emit.py and cborhash.py; shake.py (the sponge on try14's engine); build.sh; and scripts/, the programs build.sh writes.
+
+ref/fndsa_ref.py is a Python model of go-fn-dsa v0.3.0's verification (github.com/pornin/go-fn-dsa, released into the
+public domain under the Unlicense), written here from its fndsa/ sources. It is the oracle of the tests.
+
+Script hashes (Plutus V3): verifier 4939f5510f61b9f7f9ee402173338611f9b13f69dd073e85e18c0d21, vault
+c36916303b9b79d150dd971abcdb984ee8959f04c5c0909c692a06df.
