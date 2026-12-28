@@ -429,11 +429,13 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
       val kesFile = dir.resolve("kes.skey")
       val certificate = dir.resolve("node.cert")
       Files.writeString(certificate, "not a certificate")
-      // the certificate cannot be read: the KES key read before it is erased
-      val read = Sum6KesSigning.generate(hex("7b" * 32)).toOption.get
-      val unread = KesFiles.readHotWith(kesFile, certificate, _ => Right(read))
+      // the certificate cannot be read: the KES key, read after it, is not read at all
+      val unread = KesFiles.readHotWith(
+        kesFile,
+        certificate,
+        (_, _) => fail("the KES key was read before its certificate")
+      )
       assert(unread.isLeft, s"$unread")
-      assert(read.isForgotten, "the KES key read before an unreadable certificate was kept")
       // the credentials do not belong together: the KES key is erased with the VRF key
       val vrf = dir.resolve("vrf.skey")
       val vrfKey = Draft03Prover.SigningKey.fromSeed(hex("7c" * 32)).toOption.get

@@ -142,6 +142,20 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   private def rightOrFail[A](value: Either[ForgeError, A]): A =
     value.fold(error => fail(error.message), identity)
 
+  /** The recovery a start makes of the key file of `f`, whose certificate is the one installed. */
+  private def recovered(f: Files3): Either[ForgeError, Sum6KesSigning.SigningKey] =
+    KesFiles.recover(f.kes, certified(f))
+
+  private def recoveredWith(
+      f: Files3,
+      ops: KesFiles.FileOps,
+      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey] = KeyFiles.kesSigningKey(_)
+  ): Either[ForgeError, Sum6KesSigning.SigningKey] =
+    KesFiles.recoverWith(f.kes, ops, KesFiles.Successor.OfCertificate(certified(f)), parsed)
+
+  private def certified(f: Files3): Bytes =
+    rightOrFail(KeyFiles.opCert(f.cert.toString, Files.readString(f.cert)))._1.hotVkey
+
   /** The rename protocol: the write-back where there is no atomic exchange, and recovery. */
   private trait Renaming extends KesFiles.FileOps:
     override def exchange(next: Path, file: Path): KesFiles.Exchange =
@@ -199,7 +213,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         assertEquals(KesFiles.stage(f.kes, evolved), Right(()))
         assertEquals(f.onDisk.period, 0)
         assert(Files.exists(f.next))
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(9))
+        assertEquals(recovered(f).map(_.period), Right(9))
         assert(!Files.exists(f.next))
         assertEquals(KeyFiles.kesSigningKey("k", Files.readString(f.kes)).map(_.period), Right(9))
       }
@@ -215,7 +229,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         assertEquals(KesFiles.stage(f.kes, evolved), Right(()))
         assertEquals(KesFiles.scrub(f.kes), Right(()))
         assert(Files.readAllBytes(f.kes).forall(_ == 0), "the old key is overwritten")
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(12))
+        assertEquals(recovered(f).map(_.period), Right(12))
         assert(!Files.exists(f.next))
         assertEquals(f.onDisk.period, 12)
       }
@@ -374,7 +388,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           case other => fail(s"expected typed pre-erase sync failure, found $other")
         assertEquals(Files.readAllBytes(f.kes).toVector, before)
         assert(Files.exists(f.next), "the validated replacement remains staged")
-        assertEquals(KesFiles.recoverWith(f.kes, new Renaming {}).map(_.period), Right(5))
+        assertEquals(recoveredWith(f, new Renaming {}).map(_.period), Right(5))
       }
     }
   }
@@ -459,9 +473,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           else if mainPeriod == 0 then assertEquals(f.onDisk.period, 0)
           else assertEquals(f.onDisk.period, mainPeriod)
           assertEquals(Files.exists(f.next), hasStage, s"stage presence at $boundary")
-          val recovered = rightOrFail(KesFiles.recover(f.kes))
-          assertEquals(recovered.period, 8, s"recovery after $boundary")
-          recovered.forget()
+          val again = rightOrFail(recovered(f))
+          assertEquals(again.period, 8, s"recovery after $boundary")
+          again.forget()
           assert(!Files.exists(f.next))
         }
       }
@@ -495,9 +509,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
             case other => fail(s"expected injected failure at $boundary, found $other")
           assertEquals(f.onDisk.period, mainPeriod, s"the key file at $boundary")
           assert(Files.exists(f.next), s"stage or predecessor present at $boundary")
-          val recovered = rightOrFail(KesFiles.recover(f.kes))
-          assertEquals(recovered.period, 8, s"recovery after $boundary")
-          recovered.forget()
+          val again = rightOrFail(recovered(f))
+          assertEquals(again.period, 8, s"recovery after $boundary")
+          again.forget()
           assert(!Files.exists(f.next))
           evolved.forget()
         }
@@ -709,7 +723,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         evolved.evolveTo(5)
         assertEquals(KesFiles.stage(f.kes, evolved), Right(()))
         Files.move(f.kes, f.dir.resolve("moved-away"))
-        KesFiles.recover(f.kes) match
+        recovered(f) match
           case Left(
                 ForgeError.KeyFile(_, ForgeKeyProblem.Io(_: java.nio.file.NoSuchFileException))
               ) =>
@@ -763,7 +777,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           val crash = new Renaming:
             override def checkpoint(at: KesFileBoundary): Unit =
               if at == boundary then throw new IOException(s"crash at $at")
-          KesFiles.recoverWith(f.kes, crash) match
+          recoveredWith(f, crash) match
             case Left(ForgeError.KesFileFailure(_, _, _)) => ()
             case other => fail(s"expected injected recovery failure at $boundary, found $other")
           if boundary == KesFileBoundary.PredecessorScrubCompleted ||
@@ -774,9 +788,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
             boundary == KesFileBoundary.DirectoryForcedAfterRename
           then assertEquals(f.onDisk.period, 9)
           else assertEquals(f.onDisk.period, 0)
-          val recovered = rightOrFail(KesFiles.recover(f.kes))
-          assertEquals(recovered.period, 9, s"retry after $boundary")
-          recovered.forget()
+          val again = rightOrFail(recovered(f))
+          assertEquals(again.period, 9, s"retry after $boundary")
+          again.forget()
           assert(!Files.exists(f.next))
         }
       }
@@ -800,6 +814,187 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
+  // ---- recovery beside a damaged key file, and erasures that fail (#1401)
+
+  /** The seeds of the key's periods before `period`, as the leaves of the period-0 key hold them:
+    * what no file may hold once the key has moved on.
+    */
+  private def leafSeed(h: HotCredentials): String = h.kes.toBytes.take(32).hex
+
+  private def holds(file: Path, seed: String): Boolean =
+    Files.exists(file) &&
+      new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1).contains(seed)
+
+  private enum Crashing:
+    case WritingBack, Recovering
+
+  test("no crash point of either protocol loses the key or takes it back a period") {
+    def crashing(renames: Boolean, boundary: KesFileBoundary): KesFiles.FileOps =
+      def at(b: KesFileBoundary): Unit =
+        if b == boundary then throw new IOException(s"crash at $b")
+      if renames then
+        new Renaming:
+          override def checkpoint(b: KesFileBoundary): Unit = at(b)
+      else
+        new Swapping:
+          override def checkpoint(b: KesFileBoundary): Unit = at(b)
+    val points =
+      for
+        renames <- Vector(true, false)
+        crashing <- Crashing.values.toVector
+        boundary <- KesFileBoundary.values.toVector
+      yield (renames, crashing, boundary)
+    points
+      .traverse { (renames, doing, boundary) =>
+        withDir { f =>
+          IO {
+            val clue = s"renames $renames, $doing, $boundary"
+            val installed = hotFor(TestLedger.key(), 66, 0, 0)
+            val oldSeed = leafSeed(installed)
+            f.install(installed)
+            val evolved = f.onDisk
+            evolved.evolveTo(8)
+            val ops = crashing(renames, boundary)
+            val crashed = doing match
+              case Crashing.WritingBack =>
+                KesFiles.persistWith(f.kes, evolved, ops) match
+                  case Persisted.Failed(_)  => true
+                  case Persisted.Written(_) => false
+                  case other                => fail(s"$clue: $other")
+              case Crashing.Recovering =>
+                assertEquals(KesFiles.stage(f.kes, evolved), Right(()), clue)
+                recoveredWith(f, ops).isLeft
+            // what a start finds: the new key, whole, and once it is read, no file with the old one
+            val first = rightOrFail(recovered(f))
+            assertEquals(first.period, 8, clue)
+            assertEquals(f.onDisk.period, 8, clue)
+            assert(!Files.exists(f.next), clue)
+            assert(!holds(f.kes, oldSeed), s"$clue: the period-0 seed is in the key file")
+            // a second start finds the same
+            assertEquals(rightOrFail(recovered(f)).period, 8, clue)
+            crashed
+          }
+        }
+      }
+      // a boundary the protocol does not have is not crossed; each of its own is
+      .map(crashed => assertEquals(crashed.count(identity), 4 * 7 + 2))
+  }
+
+  test("a crash in the middle of the erasure of the key file leaves its successor to recover") {
+    // the erased bytes reach the disk in any order: the head zero and the tail old, or the reverse
+    Vector[Array[Byte] => Array[Byte]](
+      old => new Array[Byte](512) ++ old.drop(512),
+      old => old.dropRight(512) ++ new Array[Byte](512),
+      old => old.take(512) ++ new Array[Byte](512) ++ old.drop(1024)
+    ).traverse_ { torn =>
+      withDir { f =>
+        IO {
+          f.install(hotFor(TestLedger.key(), 67, 0, 0))
+          val evolved = f.onDisk
+          evolved.evolveTo(3)
+          assertEquals(KesFiles.stage(f.kes, evolved), Right(()))
+          Files.write(f.kes, torn(Files.readAllBytes(f.kes)))
+          assertEquals(recovered(f).map(_.period), Right(3))
+          assertEquals(f.onDisk.period, 3)
+          assert(!Files.exists(f.next))
+        }
+      }
+    }
+  }
+
+  test("a key file damaged after the exchange is not replaced by its predecessor") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 68, 0, 0))
+        val evolved = f.onDisk
+        evolved.evolveTo(8)
+        val crash = new Swapping:
+          override def checkpoint(at: KesFileBoundary): Unit =
+            if at == KesFileBoundary.AtomicExchangeCompleted then throw new IOException("crash")
+        assert(KesFiles.persistWith(f.kes, evolved, crash).isInstanceOf[Persisted.Failed])
+        // the period-8 key is in the key file, the period-0 key at the stage's name
+        val predecessor = Files.readAllBytes(f.next).toVector
+        val damaged = Files.readAllBytes(f.kes).dropRight(40)
+        Files.write(f.kes, damaged)
+        def refused(got: Either[ForgeError, Any]): Unit = got match
+          case Left(ForgeError.KeyFile(file, ForgeKeyProblem.Json(_))) =>
+            assertEquals(file, f.kes.toString)
+          case other => fail(s"expected the key file's own refusal, found $other")
+        refused(recovered(f))
+        refused(KesFiles.readHot(f.kes, f.cert))
+        refused(KesFiles.reread(f.vrf, f.kes, f.cert))
+        assertEquals(Files.readAllBytes(f.kes).toVector, damaged.toVector)
+        assertEquals(Files.readAllBytes(f.next).toVector, predecessor)
+        // the key in memory, further on than both, is still written
+        assert(KesFiles.persist(f.kes, evolved).isInstanceOf[Persisted.Written])
+        assertEquals(f.onDisk.period, 8)
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("a stage of a key the certificate does not name never replaces a damaged key file") {
+    withDir { f =>
+      IO {
+        val named = hotFor(TestLedger.key(), 69, 0, 0)
+        f.install(named)
+        val foreign = hotFor(TestLedger.key(), 70, 0, 0).kes
+        foreign.evolveTo(9)
+        assertEquals(KesFiles.stage(f.kes, foreign), Right(()))
+        assertEquals(KesFiles.scrub(f.kes), Right(()))
+        val stage = Files.readAllBytes(f.next).toVector
+        assert(recovered(f).isLeft)
+        assert(Files.readAllBytes(f.kes).forall(_ == 0), "the key file is as it was")
+        assertEquals(Files.readAllBytes(f.next).toVector, stage, "the stage is as it was")
+        // the write-back puts the key in memory there, not the stage
+        named.kes.evolveTo(2)
+        assert(KesFiles.persist(f.kes, named.kes).isInstanceOf[Persisted.Written])
+        assertEquals(f.onDisk.verificationKey, named.kes.verificationKey)
+        assertEquals(f.onDisk.period, 2)
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("a stage that cannot be erased is a typed failure, and is left for the next attempt") {
+    val unwritable = new Swapping:
+      override def write(channel: FileChannel, bytes: ByteBuffer, position: Long): Int =
+        throw new IOException("injected erasure failure")
+    val unforced = new Swapping:
+      override def forcePredecessorFile(channel: FileChannel): Unit =
+        throw new IOException("injected erasure sync failure")
+    def failure(error: ForgeError, operation: KesFileOperation, f: Files3): Unit = error match
+      case ForgeError.KesFileFailure(file, found, KesFileFailureCause.FileSystem(_)) =>
+        assertEquals(file, f.next.toString)
+        assertEquals(found, operation)
+      case other => fail(s"expected the erasure's failure, found $other")
+    Vector(unwritable -> KesFileOperation.ScrubWrite, unforced -> KesFileOperation.ScrubSync)
+      .traverse_ { (ops, operation) =>
+        withDir { f =>
+          IO {
+            val h = hotFor(TestLedger.key(), 71, 0, 0)
+            f.install(h)
+            val evolved = f.onDisk
+            evolved.evolveTo(5)
+            assert(KesFiles.persist(f.kes, evolved).isInstanceOf[Persisted.Written])
+            // the predecessor a crash after the exchange left at the stage's name
+            assertEquals(KesFiles.stage(f.kes, h.kes), Right(()))
+            recoveredWith(f, ops) match
+              case Left(error) => failure(error, operation, f)
+              case Right(_)    => fail("the failed erasure was not reported")
+            assert(Files.exists(f.next), "the stage was removed without its erasure")
+            KesFiles.persistWith(f.kes, evolved, ops) match
+              case Persisted.Failed(error) => failure(error, operation, f)
+              case other                   => fail(s"expected a failed write-back, found $other")
+            assert(Files.exists(f.next), "the stage was removed without its erasure")
+            // the next start erases it
+            assertEquals(recovered(f).map(_.period), Right(5))
+            assert(!Files.exists(f.next))
+          }
+        }
+      }
+  }
+
   test("a torn or foreign staging file is destroyed and the key in the file stands") {
     withDir { f =>
       IO {
@@ -810,18 +1005,18 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         KesFiles.persist(f.kes, key)
         // torn: the crash came while the new key was being written
         Files.writeString(f.next, """{"type": "KesSigningKey_ed25519_kes_2^6", "cborHex": "5902""")
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(3))
+        assertEquals(recovered(f).map(_.period), Right(3))
         assert(!Files.exists(f.next))
         // foreign: a complete key, but another KES key
         val other = hotFor(TestLedger.key(), 6, 0, 0).kes
         other.evolveTo(8)
         KesFiles.stage(f.kes, other)
-        assertEquals(KesFiles.recover(f.kes).map(_.verificationKey), Right(h.kes.verificationKey))
+        assertEquals(recovered(f).map(_.verificationKey), Right(h.kes.verificationKey))
         assert(!Files.exists(f.next))
         // stale: the same key at an earlier period than the file's
         val stale = hotFor(TestLedger.key(), 5, 0, 0).kes
         KesFiles.stage(f.kes, stale)
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(3))
+        assertEquals(recovered(f).map(_.period), Right(3))
         assert(!Files.exists(f.next))
       }
     }
@@ -1930,19 +2125,19 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         def stageDefect(path: Path) =
           if path == f.next then Left(defect) else KeyFiles.kesSigningKey(path)
         assertEquals(
-          KesFiles.recoverWith(f.kes, new Renaming {}, stageDefect).map(_.period),
+          recoveredWith(f, new Renaming {}, stageDefect).map(_.period),
           Left(defect),
           "a defect in the stage's read"
         )
         assertEquals(
-          KesFiles.recoverWith(f.kes, new Renaming {}, _ => Left(defect)).map(_.period),
+          recoveredWith(f, new Renaming {}, _ => Left(defect)).map(_.period),
           Left(defect),
           "a defect in both reads, as a JDK without SHA-512 gives"
         )
         assertEquals(Files.readAllBytes(f.kes).toVector, key, "the key file is as it was")
         assertEquals(Files.readAllBytes(f.next).toVector, stage, "the stage is as it was")
         // once the reads are judged, the replacement completes as before
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(9))
+        assertEquals(recovered(f).map(_.period), Right(9))
         assert(!Files.exists(f.next))
       }
     }
@@ -1961,7 +2156,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         val read = f.onDisk
         def withRead(path: Path) =
           if path == f.kes then Right(read) else KeyFiles.kesSigningKey(path)
-        KesFiles.recoverWith(f.kes, refuseReadback, withRead) match
+        recoveredWith(f, refuseReadback, withRead) match
           case Left(ForgeError.KesFileFailure(_, KesFileOperation.StageReadback, _)) => ()
           case other => fail(s"expected the stage readback's failure, found $other")
         assert(read.isForgotten, "the key read was kept after the recovery failed")
@@ -1969,7 +2164,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         val broken = new IllegalStateException("a stage read that threw")
         def throwing(path: Path) = if path == f.kes then Right(again) else throw broken
         assertEquals(
-          intercept[IllegalStateException](KesFiles.recoverWith(f.kes, new Renaming {}, throwing)),
+          intercept[IllegalStateException](recoveredWith(f, new Renaming {}, throwing)),
           broken
         )
         assert(again.isForgotten, "the key read was kept after the recovery threw")
@@ -1982,21 +2177,21 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       IO {
         f.install(hotFor(TestLedger.key(), 5, 0, 0))
         Files.write(f.next, Array[Byte](0x7b, 0xff.toByte, 0x7d))
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(0))
+        assertEquals(recovered(f).map(_.period), Right(0))
         assert(!Files.exists(f.next), "the stage that is no key file is gone")
       }
     }
   }
 
-  test("a key file that is not UTF-8 is replaced by its valid stage") {
+  test("a key file whose erasure was cut short, no longer UTF-8, is replaced by its valid stage") {
     withDir { f =>
       IO {
         f.install(hotFor(TestLedger.key(), 5, 0, 0))
         val evolved = f.onDisk
         evolved.evolveTo(9)
         assertEquals(KesFiles.stage(f.kes, evolved), Right(()))
-        Files.write(f.kes, Array[Byte](0xc3.toByte, 0x28))
-        assertEquals(KesFiles.recover(f.kes).map(_.period), Right(9))
+        Files.write(f.kes, Array[Byte](0, 0xc3.toByte, 0x28))
+        assertEquals(recovered(f).map(_.period), Right(9))
         assert(!Files.exists(f.next))
         assertEquals(f.onDisk.period, 9)
       }
@@ -2010,7 +2205,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         val key = Files.readAllBytes(f.kes).toVector
         // a directory where the stage would be: its read fails (EISDIR) for every user, root too
         Files.createDirectory(f.next)
-        KesFiles.recover(f.kes) match
+        recovered(f) match
           case Left(ForgeError.KeyFile(_, ForgeKeyProblem.Io(_: IOException))) => ()
           case other => fail(s"expected the stage read's I/O failure, found $other")
         assertEquals(Files.readAllBytes(f.kes).toVector, key, "the key file is as it was")
@@ -2038,7 +2233,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         def readAgain(path: Path) =
           if path == f.kes && reads.incrementAndGet() > 1 then Right(appeared)
           else KeyFiles.kesSigningKey(path)
-        KesFiles.recoverWith(f.kes, goes, readAgain) match
+        recoveredWith(f, goes, readAgain) match
           case Left(
                 ForgeError.KeyFile(_, ForgeKeyProblem.Io(_: java.nio.file.NoSuchFileException))
               ) =>

@@ -103,7 +103,9 @@ has to change both before they run out. The node does four things for that; a dr
   `kesWrittenByRename` once. Neither writes to a key file that is not there (see "Dynamic block forging").
   Recovery applies
   the same readback and pre-erasure directory force; a valid `.next` is retained and retried if rename fails,
-  and a retry after a post-rename sync failure forces the main directory entry again. Thus process-crash recovery
+  and a retry after a post-rename sync failure forces the main directory entry again. An erasure that fails is a
+  persistence failure too, at a start, a reload or a write-back, and the file it could not erase keeps its name, so
+  that the next start tries again; see "When the KES key file and its stage disagree" below. Thus process-crash recovery
   has a complete replacement after predecessor erasure. Power-loss durability depends on the filesystem,
   mount, device and storage controller honoring file and directory force and same-filesystem atomic rename;
   unsupported or failed directory force is surfaced as a typed persistence failure. Injected tests do not
@@ -357,6 +359,30 @@ certificate. The devnet scenario `dynamic-forging` runs the off-and-on cycle bes
 
 The devnet scenario `kes-rotate` (below) runs all of this unattended: a short KES period, a small
 `maxKESEvolutions`, the driver on a loop, several rotations while the node forges beside two Haskell pools.
+
+### When the KES key file and its stage disagree
+
+A start and a SIGHUP read the operational certificate first and then `kes.skey`, and put right what an interrupted
+write-back left beside it, a stage at `kes.skey.next`. A stage of the same key at the same period or a later one
+replaces the key file; any other stage beside a key file that can be read is erased and removed. When the key file
+cannot be read as a key, its stage replaces it only if both hold:
+
+- the stage's verification key is the one the operational certificate names;
+- the key file holds a zero byte, which no envelope does: Scarab was erasing it, and erases a key file only once the
+  stage beside it, the later key, is on disk.
+
+Otherwise a start is refused with the key file's own error, a SIGHUP is refused and the node keeps the credentials it
+has (`kesReloadRefused`), and both files stay as they are. The stage may then hold an *earlier* period than the damaged file did
+(the predecessor, after the exchange), or another key. To recover, install a new KES key and certificate ("Rotating
+the KES key" above), and remove `kes.skey.next` with them. Do not rename the stage over the key file: a key of an
+earlier period in use again is what the write-back exists to prevent.
+
+If the node reports that it could not erase `kes.skey.next` (operation `ScrubWrite` or `ScrubSync`), the file still
+holds a KES key, perhaps of an earlier period, and was not removed. Correct the cause (a full, read-only or failing
+disk, or permissions) and start the node again, which erases it.
+
+One case remains that no rule on the two files can tell apart: damage from outside that puts zeros in the key file
+while the predecessor lies at the stage's name, between the exchange and the predecessor's erasure.
 
 ### Keys in memory
 

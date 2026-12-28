@@ -34,5 +34,14 @@
   "object node.forge.KesFiles.AtomicExchange": null,
   "trait node.forge.KesFiles.FileOps": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.KesFiles.Successor#admits",
+    "enum node.forge.KesFiles.Successor"
+   ],
+   "reason": "recovery of Scarab's own write-back of the KES key (ADR 0015), which the reference does not have"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KesFiles.scala"
 }
