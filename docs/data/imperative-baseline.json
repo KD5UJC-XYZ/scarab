@@ -4,10 +4,6 @@
   "codec/src/main/scala/xyz/kd5ujc/scarab/codec/Cbor.scala": {
    "catch": 2,
    "try": 2
-  },
-  "crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/vrf/TimingProbeMain.scala": {
-   "catch": 1,
-   "try": 1
   }
  }
 }

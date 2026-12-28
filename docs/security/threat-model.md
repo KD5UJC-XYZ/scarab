@@ -171,7 +171,7 @@ report a finding privately when [SECURITY.md](../../SECURITY.md#reporting) route
 [import-tests]: ../../storage/src/test/scala/xyz/kd5ujc/scarab/storage/ReferenceSnapshotImportSuite.scala
 [mithril-tests]: ../../node/src/test/scala/xyz/kd5ujc/scarab/storage/MithrilBootstrapSuite.scala
 [export-tests]: ../../storage/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotExportPublicationSuite.scala
-[timing]: ../../crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/vrf/TimingProbeMain.scala
+[timing]: ../../tools/src/main/scala/xyz/kd5ujc/scarab/crypto/vrf/TimingProbeMain.scala
 [guard]: ../../scripts/check_crypto_guard.py
 
 [draft-math]: ../../crypto/src/main/java/xyz/kd5ujc/scarab/crypto/vrf/Draft03Math.java

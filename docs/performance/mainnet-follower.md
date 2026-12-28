@@ -426,7 +426,7 @@ before claiming an improvement.
 
 ## 32. Timing probe for the crypto math (#234)
 
-`TimingProbeMain` (`crypto`, package `vrf`, diagnostic tool — never called by the node) measures
+`TimingProbeMain` (`tools`, package `crypto.vrf`, diagnostic tool — never called by the node) measures
 the crypto math for secret-dependent timing with a dudect-style protocol: a fixed-secret class
 and a random-secret class, a fresh pre-generated random-class input per sample, percentile
 bucketing of the two timing distributions, and Welch's t per bucket. JVM timing is noisy, so
@@ -442,7 +442,7 @@ Run on an idle machine (an interactive session's scheduler noise raises the floo
 
 <!-- register:listing perf-34.c1 -->
 ```
-sbt "crypto/runMain xyz.kd5ujc.scarab.crypto.vrf.TimingProbeMain [samples [buckets [repetitions]]]"
+sbt "tools/runMain xyz.kd5ujc.scarab.crypto.vrf.TimingProbeMain [samples [buckets [repetitions]]]"
 ```
 <!-- /register -->
 
