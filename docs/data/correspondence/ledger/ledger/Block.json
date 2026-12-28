@@ -94,6 +94,13 @@
   },
   {
    "definitions": [
+    "class ledger.Block.Commitment",
+    "def ledger.Block.decodeCommitted"
+   ],
+   "reason": "the era, the point and the body hash of a fetched block compared before its body's contents are decoded, an approved deviation (docs/decisions/networking-and-local-clients.md, #1403): the reference's BlockFetch codec decodes the block and then its client compares (Ouroboros/Network/BlockFetch/Client.hs)"
+  },
+  {
+   "definitions": [
     "def ledger.Block.decodeHeader"
    ],
    "reason": "the header of a whole block read without decoding its body's contents, for the node's ChainSync server, through the envelope and header code Block.decode and LeiosBlock.read use: the reference's ChainSync server reads a stored block's header bytes alone, at the offset and size its storage indexes keep (getBinaryBlockInfo, ouroboros-consensus Cardano/Node.hs getHfcBinaryBlockInfo; readHeader, ImmutableDB/Impl/Iterator.hs), which Scarab's immutable index does not keep"

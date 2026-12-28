@@ -88,6 +88,50 @@ object BlockTransport:
       case (_, Some(b))                   => Block.decodeShelley(raw, b)
     ).leftMap(BlockTransportError.Decode(_)).flatMap(matchesWith(announced, _, readTx, layout))
 
+  /** [[checkWith]] of a block a peer sent, the era, the point and the body hash compared before the
+    * body's contents are decoded: bytes that are not the announced block's are refused without
+    * reading a transaction. It accepts what [[checkWith]] accepts; of a block with more than one
+    * fault, it names the mismatch with the header first. The recovery of stored blocks keeps
+    * [[checkWith]], which tells a block that does not decode from a corrupt one in the reference's
+    * order. A Byron body is decoded first here too, as its proof is over the decoded payloads.
+    */
+  private[scarab] def fetchedWith(
+      announced: Header,
+      raw: Bytes,
+      build: Option[ReferenceBuild],
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[BlockTransportError, Block] =
+    val epochSlots = announced match
+      case byron: Header.Byron => Some(byron.epochSlots)
+      case _: Header.Shelley   => None
+    Block
+      .decodeCommitted(raw, epochSlots, build)(BlockTransportError.Decode(_))(found =>
+        names(announced, found.header) *> ((announced, found.bodyHash) match
+          case (header: Header.Shelley, Some(actual)) => commits(header, actual)
+          case _                                      => Right(()))
+      )
+      .flatMap(matchesWith(announced, _, readTx, build.fold(StateLayout.Node11_1)(StateLayout.of)))
+
+  /** The block's header is of the announced era and at the announced point. */
+  private def names(announced: Header, actual: Header): Either[BlockTransportError, Unit] =
+    Either.cond(
+      actual.era == announced.era,
+      (),
+      BlockTransportError.WrongEra(announced.era, actual.era)
+    ) *> Either.cond(
+      actual.point == announced.point,
+      (),
+      BlockTransportError.WrongHeader(announced.point, actual.point)
+    )
+
+  /** The announced header's body hash is `actual`. */
+  private def commits(header: Header.Shelley, actual: Bytes): Either[BlockTransportError, Unit] =
+    Either.cond(
+      actual == header.bodyHash,
+      (),
+      BlockTransportError.WrongBodyHash(header.bodyHash, actual)
+    )
+
   /** The checks of a decoded block against the header announced. A Dijkstra block's transactions
     * unread for a defect of the node's ([[LeiosBlock.unread]]) are none of them: such a block
     * passes here, and its application withholds it.
@@ -102,16 +146,7 @@ object BlockTransport:
       layout: StateLayout = StateLayout.Node11_1
   ): Either[BlockTransportError, Block] =
     for
-      _ <- Either.cond(
-        block.era == announced.era,
-        (),
-        BlockTransportError.WrongEra(announced.era, block.era)
-      )
-      _ <- Either.cond(
-        block.header.point == announced.point,
-        (),
-        BlockTransportError.WrongHeader(announced.point, block.header.point)
-      )
+      _ <- names(announced, block.header)
       _ <- (announced, block) match
         case (header: Header.Shelley, body: Block.Shelley) =>
           // Native TxSeq decoding constructs transaction bodies, witnesses and auxiliary data
@@ -126,22 +161,13 @@ object BlockTransport:
              body.transactions.traverse_(tx =>
                decodeBlockTx(tx, body.era, announced.era, readTx, layout)
              )
-          ) *>
-            Either.cond(
-              body.bodyHash == header.bodyHash,
-              (),
-              BlockTransportError.WrongBodyHash(header.bodyHash, body.bodyHash)
-            )
+          ) *> commits(header, body.bodyHash)
         // `blockMatchesHeader` of Praos2 (ouroboros-consensus 2416493b
         // `Shelley/Ledger/Block.hs:224-231`): the body hash, the certificate flag, and no
         // certificate with transactions; the body size is BBODY's. The transactions were decoded
         // whole with the block ([[LeiosBlock]]).
         case (header: Header.Shelley, body: Block.Dijkstra) =>
-          Either.cond(
-            body.bodyHash == header.bodyHash,
-            (),
-            BlockTransportError.WrongBodyHash(header.bodyHash, body.bodyHash)
-          ) *> body.block.faults
+          commits(header, body.bodyHash) *> body.block.faults
             .collectFirst {
               case f @ (LeiosBlock.Fault.CertificateFlagDiffers(_, _) |
                   LeiosBlock.Fault.CertificateWithTransactions(_)) =>

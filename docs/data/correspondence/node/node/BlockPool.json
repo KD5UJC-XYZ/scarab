@@ -103,6 +103,12 @@
   },
   {
    "definitions": [
+    "def node.BlockPool.Delivered.recoveredWith"
+   ],
+   "reason": "the check of a stored block, its transactions decoded before its body hash is compared as the reference's VolatileDB parser orders them, kept apart from Delivered.checkedWith, which compares the hash of a fetched block first (#1403)"
+  },
+  {
+   "definitions": [
     "object node.BlockPool.Matched",
     "val node.BlockPool.Delivered#matched",
     "val node.BlockPool.Matched.unrevealed"
