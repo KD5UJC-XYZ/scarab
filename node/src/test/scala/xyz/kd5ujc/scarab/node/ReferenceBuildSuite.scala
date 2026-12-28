@@ -188,8 +188,10 @@ class ReferenceBuildSuite extends FunSuite:
     do
       val text = s"""{"$key":$value}"""
       assertEquals(
-        NodeConfig.parse(ReferenceBuild.Release12_0)(text).map(_.settings.leios),
-        default,
+        NodeConfig
+          .parse(ReferenceBuild.Release12_0)(text)
+          .map(c => (c.settings.leios, c.ignoredKeys)),
+        default.map((_, List(key))),
         text
       )
     Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach {

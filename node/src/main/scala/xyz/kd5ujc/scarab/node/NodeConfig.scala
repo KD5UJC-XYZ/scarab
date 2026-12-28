@@ -693,12 +693,17 @@ object NodeConfig:
       val recognised = build match
         case ReferenceBuild.Leios =>
           topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
-        // 12.0 reads no adaptive setting; the three keys it adds, `PerasEnabled`,
+        // 12.0 reads no adaptive setting and no egress budget; the three keys it adds, `PerasEnabled`,
         // `TxSubmissionMaxUnacknowledgedTxIds` and `TxSubmissionMaxTxIdsToRequest` (cardano-node
         // d9ee5c7a `Configuration/POM.hs:375,460-463`), are still to come (#1979)
         case ReferenceBuild.Release12_0 =>
           topLevelKeys(build) --
-            Set("LeiosDbConfig", "LeiosMinOfferLead", "LeiosAdaptiveEndorsements")
+            Set(
+              "EgressBudgetMbps",
+              "LeiosDbConfig",
+              "LeiosMinOfferLead",
+              "LeiosAdaptiveEndorsements"
+            )
         case ReferenceBuild.Release11_1 =>
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
             RpcListenerKeys
