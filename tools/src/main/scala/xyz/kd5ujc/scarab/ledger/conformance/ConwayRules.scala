@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.conformance
 
+import cats.Order
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -46,6 +47,8 @@ import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCbor, RefusalPresentationError}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{ConwayCodecs, HaskellStateCodecs, UtxoCodecs, Wire}
+
+import scala.collection.immutable.SortedSet
 
 /** The rules of the Conway corpus, each mapped to the decoder Scarab reads that structure with in a
   * Conway block, at the dataset's decoder version ([[DecoderVersion.high]], 11), and to the
@@ -554,7 +557,7 @@ object ConwayRules:
     "certificates" -> DatasetRule(
       "CborRead.oset of ConwayTxCert, non-empty",
       Reach.Direct,
-      Writing.Encoder("ConwayFailureCbor.certificate, each in an OSet's framing written here")
+      Writing.Encoder("ConwayFailureCbor.certificate in Wire.setOf, in the body's order")
     )(b =>
       tree(At.certificates)(b).flatMap(n =>
         ledger(
@@ -871,16 +874,23 @@ object ConwayRules:
 
   /** The certificates of a body as the reference writes them, `EncCBOR (OSet a)`
     * (`libs/cardano-data/src/Data/OSet/Strict.hs:112-113`, cardano-ledger f649f975): tag 258, then
-    * the certificates in their order with the framing of `encodeStrictSeq`. The node keeps a body's
-    * bytes and never writes this set, so only the framing is this harness's: each certificate is
-    * written by the production encoder ([[writeCertificate]]).
+    * the certificates in their order with the framing of `encodeStrictSeq`, which from version 9
+    * are a set's own (`encodeSet`, `Encoder.hs:479-491`). The node keeps a body's bytes and has no
+    * encoder of this set as one: it is put together here from two production encoders, a set's
+    * ([[Wire.setOf]]), over each certificate's place, and a certificate's ([[writeCertificate]]).
     */
   private def writeCertificates(cs: Vector[ConwayTxCert]): Either[Unwritten, Bytes] =
     cs.traverse(writeCertificate)
-      .flatMap(written(Wire.writeOnly[Vector[Bytes]]("OSet TxCert") { (items, out) =>
-        out.tag(258)
-        out.variableArray(items.size)(items.foreach(out.raw))
-      }))
+      .map(items =>
+        SortedSet.from(items.zipWithIndex)(using Order.by[(Bytes, Int), Int](_._2).toOrdering)
+      )
+      .flatMap(
+        written(
+          Wire.setOf(Wire.writeOnly[(Bytes, Int)]("TxCert")((item, out) => out.raw(item._1)))(using
+            Order.by(_._2)
+          )
+        )
+      )
 
   private def plutusScript(site: DecodeField) =
     DatasetRule(

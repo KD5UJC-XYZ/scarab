@@ -861,7 +861,21 @@ class CborDatasetSuite extends FunSuite:
     "babbage-transaction-output"
   )
 
-  test("every byte-exact rule is a rule of both eras, so none is compared in normal form") {
+  test("the byte-exact rules are the dataset's, and rules of both eras") {
+    // `mkByteExactRule` and `mkByteExactAnnotatorRule` (`app/Generation/EraSpec.hs:102-118, 215-233`,
+    // cardano-cbor-dataset a5ce5c28), by directory
+    assertEquals(
+      DatasetCheck.byteExact,
+      Set(
+        "header",
+        "transaction-body",
+        "transaction-witness-set",
+        "native-script",
+        "plutus-data",
+        "redeemers",
+        "auxiliary-data"
+      )
+    )
     assertEquals(DatasetCheck.byteExact -- ConwayRules.rules.keySet, Set.empty[String])
     assertEquals(DatasetCheck.byteExact -- DijkstraRules.rules.keySet, Set.empty[String])
   }
