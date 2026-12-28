@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-28",
+  "driver": "oracle/shipped_verify.c, by oracle/run-shipped.sh",
+  "compiler": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
+  "image": "rust@sha256:e12566d5abc17a0da741628782cdb504b68b8961f5bfcf677936bf3e8b32de29 (Debian bookworm), no network",
+  "runs": [
+    {
+      "referenceBuild": "11.1",
+      "node": "cardano-node 11.1.3",
+      "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+      "executableSha256": "ee396604345cc07c7169391ef3f5364886d4b7fe0d539aff6919b470e7a336c3",
+      "executable": "the release archive's executable, pinned in scripts/prepare_reference_image.py",
+      "verifierDefinitions": 1,
+      "bundledCbitsSymbols": 0,
+      "results": {
+        "vectors.tsv": {
+          "rows": 2021,
+          "verified": 3,
+          "refused": 2018,
+          "differences": 0
+        },
+        "additional.tsv": {
+          "rows": 2338,
+          "verified": 3,
+          "refused": 2335,
+          "differences": 0
+        },
+        "torsion.tsv": {
+          "rows": 294,
+          "verified": 137,
+          "refused": 157,
+          "differences": 0
+        }
+      }
+    },
+    {
+      "referenceBuild": "11.2",
+      "node": "cardano-node 11.2.4",
+      "revision": "206291115de9cc2c6661827e60748468062f421b",
+      "executableSha256": "811e12bbc9bb035fa8f840d3fdab205abd53a2a46031a4eb05f434451f189ceb",
+      "executable": "the release archive's executable, pinned in scripts/prepare_reference_image.py",
+      "verifierDefinitions": 1,
+      "bundledCbitsSymbols": 0,
+      "results": {
+        "vectors.tsv": {
+          "rows": 2021,
+          "verified": 3,
+          "refused": 2018,
+          "differences": 0
+        },
+        "additional.tsv": {
+          "rows": 2338,
+          "verified": 3,
+          "refused": 2335,
+          "differences": 0
+        },
+        "torsion.tsv": {
+          "rows": 294,
+          "verified": 137,
+          "refused": 157,
+          "differences": 0
+        }
+      }
+    },
+    {
+      "referenceBuild": "leios",
+      "node": "cardano-node 11.3.0.164 (rc-2026w51)",
+      "revision": "644be6202a64dda12d2d622b90a712af0aeccc6d",
+      "executableSha256": "e04a4b36e6efd54ddb2f0b30dd568db9c4fb8694ec22bff0f7c214be14931852",
+      "executable": "/usr/local/bin/cardano-node of ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:2123455446621cab3b2f2bbfc73b4234c8915f3a8c236643565a0d71d1f59df5",
+      "verifierDefinitions": 1,
+      "bundledCbitsSymbols": 0,
+      "results": {
+        "vectors.tsv": {
+          "rows": 2021,
+          "verified": 3,
+          "refused": 2018,
+          "differences": 0
+        },
+        "additional.tsv": {
+          "rows": 2338,
+          "verified": 3,
+          "refused": 2335,
+          "differences": 0
+        },
+        "torsion.tsv": {
+          "rows": 294,
+          "verified": 137,
+          "refused": 157,
+          "differences": 0
+        }
+      }
+    },
+    {
+      "referenceBuild": null,
+      "node": "cardano-node 12.0.0",
+      "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+      "executableSha256": "c47f8679677e4b11ced2c0d7b5e16701ada6bb8952983e56aebd73b55a00edb3",
+      "executable": "/opt/reference/bin/cardano-node of a locally prepared image; not a pin of this repository at the time of the run",
+      "verifierDefinitions": 1,
+      "bundledCbitsSymbols": 0,
+      "results": {
+        "vectors.tsv": {
+          "rows": 2021,
+          "verified": 3,
+          "refused": 2018,
+          "differences": 0
+        },
+        "additional.tsv": {
+          "rows": 2338,
+          "verified": 3,
+          "refused": 2335,
+          "differences": 0
+        },
+        "torsion.tsv": {
+          "rows": 294,
+          "verified": 137,
+          "refused": 157,
+          "differences": 0
+        }
+      }
+    }
+  ]
+}

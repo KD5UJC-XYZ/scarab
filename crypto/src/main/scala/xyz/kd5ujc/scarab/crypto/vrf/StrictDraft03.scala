@@ -12,9 +12,9 @@ import cats.syntax.either.*
   * output, the leader threshold and the key's registration are its callers'.
   *
   * Public inputs only, variable-time, and not independently audited (#230). Its agreement with the
-  * reference is the finite corpus of `fixtures/vrf` (`StrictDraft03Suite`), compared with a source
-  * build of that fork, not with a node's shipped binary; the corpus holds no accepted proof under a
-  * mixed-order public key (`fixtures/vrf/README.md`).
+  * reference is the finite corpus of `fixtures/vrf` (`StrictDraft03Suite`), proofs with a
+  * mixed-order key or Gamma among it, compared with a source build of that fork and with the
+  * verifier inside the reference nodes' released executables (`fixtures/vrf/README.md`).
   */
 object StrictDraft03:
   val MaxAlphaBytes: Int = 1024 * 1024

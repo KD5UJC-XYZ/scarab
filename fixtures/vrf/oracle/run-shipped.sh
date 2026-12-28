@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Compiles shipped_verify.c, runs it on a released cardano-node executable for every fixed-size row of vectors.tsv,
+# additional.tsv and torsion.tsv, and compares the verdicts and outputs with the recorded ones.
+# Expects, read-only: /node, the executable, and /vrf, the directory fixtures/vrf. Run with no network.
+set -eu
+gcc --version | head -1
+sha256sum /node
+gcc -O1 -Wall -Wextra -Werror -o /tmp/shipped_verify /vrf/oracle/shipped_verify.c
+check() {
+  /tmp/shipped_verify /node < "/vrf/$1" > /tmp/actual.tsv
+  grep -v "$(printf '\tMALFORMED')\$" "/vrf/$2" > /tmp/expected.tsv
+  cmp /tmp/expected.tsv /tmp/actual.tsv
+  echo "$1: $(wc -l < /tmp/actual.tsv) rows equal $2"
+}
+check vectors.tsv expected.tsv
+check additional.tsv additional-results.tsv
+check torsion.tsv torsion-results.tsv
