@@ -2713,7 +2713,8 @@ object Main extends IOApp:
       val headers = headerChecks(run, instruments, rules, chain)
       // the voting thread's copies of the start-up keys, made before the forger's hot keys take the
       // credentials and erase theirs ([[forge.HotKeys.create]]): the thread votes on with the keys of
-      // start-up after a reload, as the reference's does; the copies are erased however the run ends
+      // start-up after a reload, where the reference's takes the new ones for each new round
+      // ([[LeiosVotingRun.ownKeys]]); the copies are erased however the run ends
       LeiosVotingRun
         .ownKeys[IO](run.leios.flatMap(_ => run.credentials).fold(Vector.empty)(_.voting))
         .use { votingKeys =>
@@ -3203,9 +3204,10 @@ object Main extends IOApp:
       // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-499`)
       leiosElections <- leiosFetch.traverse(_ => LeiosVoteElections.create[IO](rules.rules.seated))
       // the voting thread of a Leios build, over the node's one vote state, with the voting keys of the credentials read at
-      // start-up, also for a node started as non-producing (`topLevelConfigVotingKeys`,
-      // `Cardano/Node.hs:836-840` at ouroboros-consensus 2416493b, forked by the node kernel,
-      // `NodeKernel.hs:655-671`): its failure stops the node, as the reference's is linked to it
+      // start-up, also for a node started as non-producing, which votes with none in the reference
+      // (`Cardano/Node/Run.hs:422-423`, cardano-node 644be620; the gap [[LeiosVotingRun.ownKeys]]
+      // describes); forked by the node kernel (`NodeKernel.hs:691-693`, ouroboros-consensus
+      // ee9649b0): its failure stops the node, as the reference's is linked to it
       // the node's own votes are judged as a peer's are, against their election's committee as the
       // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
       // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as

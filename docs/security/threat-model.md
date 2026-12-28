@@ -96,7 +96,8 @@ credentials at a time: an evaluation of the VRF key leases the generation in for
 a reload installs the next at once, and a superseded, disabled or refused generation's keys are
 erased when the last evaluation under them ends; a start as non-producing erases the start-up keys
 at once (`HotKeys`, `Generations`). The Leios voting thread, which votes with the keys of start-up
-for as long as the node runs, has copies of its own, made before the hot keys take the credentials and
+for as long as the node runs (a gap: the reference takes the keys in force for each new round, see
+[forging.md](../running/forging.md#keys-in-memory)), has copies of its own, made before the hot keys take the credentials and
 erased when the run ends, however it ends (`LeiosVotingRun.ownKeys`). The curve arithmetic's own intermediates (immutable field
 elements and points, of VRF proving and of the KES leaves alike) are not erased, nor are copies a
 garbage collector made before the zeroing, values the JIT kept in registers, or what the kernel's
