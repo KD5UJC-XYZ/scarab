@@ -26,6 +26,8 @@ class StrictDraft03Suite extends munit.FunSuite:
   private val originalExpected = lines("expected.tsv")
   private val additionalRows = lines("additional.tsv")
   private val additionalExpected = lines("additional-results.tsv")
+  private val torsionRows = lines("torsion.tsv")
+  private val torsionExpected = lines("torsion-results.tsv")
   private def registerCorpus(
       name: String,
       rows: Vector[String],
@@ -77,6 +79,42 @@ class StrictDraft03Suite extends munit.FunSuite:
     3,
     0
   )
+  registerCorpus(
+    "torsion source-oracle and shipped verifiers",
+    torsionRows,
+    torsionExpected,
+    294,
+    137,
+    0
+  )
+  test("torsion corpus: every construction gives its verdict, and each refusal is for its reason") {
+    import StrictDraft03.Rejection.{ChallengeMismatch, SmallOrderPublicKey}
+    // the first and the last part of a row's id name its construction (fixtures/vrf/oracle/torsion_cases.c)
+    val constructions = torsionRows.map { row =>
+      val p = row.split("\t", -1)
+      val id = p(0).split("/")
+      val reason = StrictDraft03.verify(bytes(p(1)), bytes(p(2)), bytes(p(3))) match
+        case Verified(_)     => None
+        case Rejected(cause) => Some(cause)
+        case other           => fail(s"${p(0)}: $other")
+      val form = Option(id.last).filter(Set("negated", "subtracted"))
+      (id.head, form, reason)
+    }
+    assertEquals(
+      constructions.groupMapReduce(identity)(_ => 1)(_ + _),
+      Map[(String, Option[String], Option[StrictDraft03.Rejection]), Int](
+        ("control", None, None) -> 4,
+        ("key", Some("negated"), None) -> 42,
+        ("key", Some("subtracted"), Some(ChallengeMismatch)) -> 42,
+        ("gamma", Some("negated"), None) -> 42,
+        ("gamma", Some("subtracted"), Some(ChallengeMismatch)) -> 42,
+        ("both", Some("negated"), None) -> 49,
+        ("both", Some("subtracted"), Some(ChallengeMismatch)) -> 49,
+        ("small-gamma", None, Some(ChallengeMismatch)) -> 16,
+        ("small-key", None, Some(SmallOrderPublicKey)) -> 8
+      )
+    )
+  }
   for (op, count) <- Vector("d" -> 612, "u" -> 519, "e" -> 240, "t" -> 2055) do
     test(s"archived instrumented native helper $op: $count comparisons") {
       val all = lines("helpers.tsv")

@@ -129,8 +129,9 @@ and VrfUtil.java at commit 45906b783973b4c44ac6883253af26bdd07bc1b4 under MIT.
 The full CCL copyright/permission notice is retained in
 fixtures/vrf/licenses/CCL-LICENSE. Cardano sodium source-derived public
 fixtures retain the ISC notice in fixtures/vrf/licenses/sodium-LICENSE.
-Bouncy Castle's notice is retained alongside it. No native binary, prover,
-signer or keygen is bundled.
+Bouncy Castle's notice is retained alongside it. No native binary, signer or
+keygen is bundled; oracle/torsion_cases.c there, which makes proofs from throwaway
+scalars through the library's public functions, is Scarab's own.
 
 Ed25519 witnesses (fixtures/witness): public-only sodium, speccheck, Wycheproof
 and ledger fixture projections with their ISC, Apache-2.0 and MIT/CC0/BSD
