@@ -198,7 +198,8 @@ erases, removes, completes or locks, and works on the staging directory through 
   would reach the file under its other name. A backup made with hard links therefore keeps the old KES key.
 - A FIFO, a device or a file over 1 MiB in place of `.lock`, `rotation.json`, `last-counter` or a certificate ends the
   run with status 4, and so does a link in place of `.lock` or `rotation.json`: remove it and run again.
-- `node.cert` of the generation in use, and `last-counter`, may be links of the operator's.
+- `node.cert` of the generation in use may be a link of the operator's. `last-counter` is read through a link too, and
+  the next confirmed rotation puts a file in the link's place.
 - `docker run -v` takes the staging directory by path. The driver compares the path with its descriptor before and
   after each command and stops when they differ (status 4), but a node that exchanges the directory while a container
   starts can have that container write its new `kes.vkey`, `kes.skey`, `issue.counter` or `node.cert` into another

@@ -199,10 +199,10 @@ def write_all(fd, data):
 MAX_READ = 1 << 20
 
 
-def read_regular(path, dir_fd=None, follow=False):
+def read_regular(path, dir_fd=None, follow=False, limit=MAX_READ):
     """The text of a small regular file where the node, or another tool, can write; FileNotFoundError if there is none.
-    A FIFO would hold the run for ever and a device has no end, so what was opened must be a regular file of at most
-    `MAX_READ` bytes. `follow` is for a file the operator may have put behind a link."""
+    A FIFO would hold the run for ever and a device has no end, so what was opened must be a regular file, of at most
+    `limit` bytes (None: any size, for a log). `follow` is for a file the operator may have put behind a link."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW), dir_fd=dir_fd)
     except FileNotFoundError:
@@ -213,12 +213,12 @@ def read_regular(path, dir_fd=None, follow=False):
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise RotationError(EXIT_CONFIG, f"{path} is not a regular file")
         with os.fdopen(fd, "rb", closefd=False) as file:
-            data = file.read(MAX_READ + 1)
+            data = file.read(-1 if limit is None else limit + 1)
     finally:
         os.close(fd)
-    if len(data) > MAX_READ:
-        raise RotationError(EXIT_CONFIG, f"{path} is larger than {MAX_READ} bytes")
-    return data.decode()
+    if limit is not None and len(data) > limit:
+        raise RotationError(EXIT_CONFIG, f"{path} is larger than {limit} bytes")
+    return data.decode(errors="replace")
 
 
 @contextlib.contextmanager
@@ -450,7 +450,10 @@ class Node:
     def log_lines(self, since):
         """The node's JSON log lines from `since` (an ISO-8601 UTC time) on."""
         if self.s.log_file:
-            text = self.s.log_file.read_text(errors="replace") if self.s.log_file.exists() else ""
+            try:
+                text = read_regular(self.s.log_file, follow=True, limit=None)
+            except FileNotFoundError:
+                text = ""
         else:
             done = self.runner(["docker", "logs", "--since", since, self.s.container],
                                capture_output=True, text=True)
@@ -522,7 +525,13 @@ def generate(s, cli, key_dir, name, counter, period):
         staging.mkdir(mode=0o700)
         try:
             with directory(staging.name, key_fd, os.O_NOFOLLOW) as staging_fd:
-                return stage(s, cli, staging, key_fd, staging_fd, name, counter, period)
+                try:
+                    return stage(s, cli, staging, key_fd, staging_fd, name, counter, period)
+                except BaseException:
+                    # wherever the node may have moved the directory: a new key, and perhaps its certificate, are in it
+                    for child in sorted(os.listdir(staging_fd)):
+                        _scrub_at(staging_fd, child)
+                    raise
         except BaseException as error:
             scrub(staging)
             if isinstance(error, OSError):

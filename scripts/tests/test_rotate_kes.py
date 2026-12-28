@@ -354,6 +354,19 @@ class ScrubTest(DriverTest):
             if kept is not None:
                 planted.write_text(kept)
 
+    def test_a_log_file_that_is_a_fifo_ends_the_run(self):
+        log = self.keys / "node.log"
+        os.mkfifo(log)
+        node = rk.Node(rk.dataclasses.replace(self.settings, log_file=log), cli=None)
+        with self.assertRaises(rk.RotationError) as caught:
+            node.log_lines("2026")
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+        log.unlink()
+        self.assertEqual(node.log_lines("2026"), [])  # not written yet
+        line = json.dumps({"event": "kesReloaded", "at": "2026-12-28T00:00:00.000Z"})
+        log.write_bytes(b"\xff not JSON\n" * rk.MAX_READ + line.encode() + b"\n")  # a log has no size limit
+        self.assertEqual([e["event"] for e in node.log_lines("2026")], ["kesReloaded"])
+
     def test_a_lock_that_is_a_fifo_someone_reads_is_refused(self):
         os.mkfifo(self.keys / ".lock")
         reader = os.open(self.keys / ".lock", os.O_RDONLY | os.O_NONBLOCK)
@@ -443,7 +456,7 @@ class ScrubTest(DriverTest):
             self.go(fakes)
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
         self.assertEqual(files(), before)
-        self.assertEqual(sorted(p.name for p in (self.keys / "aside").iterdir()), ["READY", "kes.skey", "node.cert"])
+        self.assertEqual(list((self.keys / "aside").iterdir()), [])  # the signed pair is erased where it was moved to
         self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
         self.assertFalse((self.keys / "rotation.json").exists())
         self.assertEqual(fakes.signals, 0)
