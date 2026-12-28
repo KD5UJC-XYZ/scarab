@@ -896,10 +896,10 @@ object Main extends IOApp:
   // own names are checked once `follow` has read its setup, so this catches the names read before
   // that or never checked (the genesis files read first, those of the import commands)
   /** Whether `--forge` with `--plutus-vm scalus` is allowed. The shipping CLI (`Main.run` and
-    * `Main.parse`) always uses [[ForgingVmPolicy.Production]] and refuses Scalus forging until
-    * Level 4 genesis replays and an ADR 0027 amendment lift the gate; only the devnet-only test
-    * entry point in `tools` passes [[ForgingVmPolicy.DevnetTestOnly]] (ADR 0027, amendment of
-    * 2026-12-14).
+    * `Main.parse`) always uses [[ForgingVmPolicy.Production]] and refuses Scalus forging: block
+    * production with Scalus waits for the full Scalus mode (ADR 0027, amendment of 2026-12-25).
+    * Only the devnet-only test entry point in `tools` passes [[ForgingVmPolicy.DevnetTestOnly]]
+    * (ADR 0027, amendment of 2026-12-14).
     */
   private[scarab] enum ForgingVmPolicy:
     case Production

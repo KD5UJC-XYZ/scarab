@@ -192,8 +192,9 @@ enum ConfigProblem:
   /** A `--plutus-vm` value that names no Plutus evaluator this build knows (#43). */
   case PlutusVmUnknown(cause: xyz.kd5ujc.scarab.plutus.UnknownPlutusVm)
 
-  /** `--forge` combined with `--plutus-vm scalus`, refused until Level 4 genesis replays and
-    * forging gates pass on the shipping Scalus artifact (ADR 0027, amendment of 2026-12-14).
+  /** `--forge` combined with `--plutus-vm scalus`, refused whatever gates the Scalus artifact
+    * passes: block production with Scalus waits for the full Scalus mode, in which Scalus's ledger
+    * rules and VM run together (ADR 0027, amendment of 2026-12-25).
     */
   case PlutusVmForgingUnsupported(vm: xyz.kd5ujc.scarab.plutus.PlutusVm)
 
@@ -280,8 +281,8 @@ enum ConfigProblem:
         "configuration's DatabasePath"
     case PlutusVmUnknown(cause) => s"--plutus-vm: ${cause.message}"
     case PlutusVmForgingUnsupported(vm) =>
-      s"--forge cannot be used with --plutus-vm ${vm.name} until Level 4 genesis replays and " +
-        "forging gates pass (ADR 0027)"
+      s"--forge cannot be used with --plutus-vm ${vm.name}: block production with Scalus waits " +
+        "for the full Scalus mode (ADR 0027)"
     case PlutusVmBuildUnsupported(vm, build, release) =>
       s"--plutus-vm ${vm.name} does not support reference build ${build.name} " +
         s"($release) on this Scalus artifact (ADR 0027)"
