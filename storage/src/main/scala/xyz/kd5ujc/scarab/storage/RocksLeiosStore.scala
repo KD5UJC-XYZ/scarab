@@ -342,6 +342,10 @@ final class RocksLeiosStore[F[_]] private (
       receipted(point, committed)(promoted =>
         if isPromoted(point, promoted) then Right(None) else insertedTxs(point, key, txs)
       )((within, stored) => confirmedTxs(within, point, key, stored, txs))
+    case LeiosWrite.TxsLanded(point, txs) =>
+      writing(promoted =>
+        if isPromoted(point, promoted) then Right(()) else insertedTxs(point, key, txs).void
+      ).flatTap(_ => committed)
 
   /** [[insertedBody]], or nothing written at a point promotion has passed. */
   private def insertedUnlessPromoted(

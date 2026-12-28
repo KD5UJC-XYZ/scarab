@@ -745,6 +745,34 @@ class BudgetRepliesSuite extends FailsOnUncaught:
     )
   )
 
+  dirs.test("transactions are settled as their write commits, with no receipt read")(dir =>
+    stored(dir / "leios").use(store =>
+      for
+        ctx <- context(
+          landing(
+            store
+          )(
+            [R] =>
+              (write: LeiosWrite[R], land: IO[R]) =>
+                write match
+                  // the reference's `writeTxs` resolves with nothing once the insert is done
+                  case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.Txs(_, _) =>
+                    IO.raiseError[R](new AssertionError("a receipt was asked for"))
+                  case LeiosWrite.EbBodyOffsets(_, _, _, _) | LeiosWrite.TxsLanded(_, _) => land
+          ),
+          point
+        )
+        _ <- ctx.receive(peer, fixture)
+        request <- ctx.closureRequest(point)
+        _ <- ctx.receiveTxs(peer, request, fixture.txs)
+        whole <- LeiosStoreSuite.ok(store.lookupEbClosure(point))
+        notes <- ctx.notes
+      yield
+        assertEquals(whole.map(_.map(_._2)), Some(fixture.txs))
+        assertEquals(notes, Vector(Note.Body(point), Note.Closure(point)))
+    )
+  )
+
   test("the store's failure is the node's: the handling stops and settles nothing") {
     for
       ctx <- context(BudgetFailingStore(LeiosStoreError.Closed), point)

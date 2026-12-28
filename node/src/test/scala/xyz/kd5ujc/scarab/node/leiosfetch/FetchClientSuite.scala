@@ -679,13 +679,14 @@ object FetchClientSuite:
     override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
         Raise[IO, LeiosStoreError]
     ): IO[LeiosPromise[IO, R]] = write match
-      case LeiosWrite.Txs(_, _) => poll(parked.pass) *> super.submit(write, poll)
+      case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) =>
+        poll(parked.pass) *> super.submit(write, poll)
       case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) =>
         super.submit(write, poll)
     override def trySubmit[R](write: LeiosWrite[R])(using
         Raise[IO, LeiosStoreError]
     ): IO[LeiosSubmission[IO, R]] = write match
-      case LeiosWrite.Txs(_, _) => IO.pure(LeiosSubmission.Full())
+      case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) => IO.pure(LeiosSubmission.Full())
       case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) =>
         super.trySubmit(write)
 
@@ -698,6 +699,7 @@ object FetchClientSuite:
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
             case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+            case LeiosWrite.TxsLanded(_, _)                                           => land
             case LeiosWrite.Txs(_, _) =>
               gate.pass.as(TxWriteReceipt.BodyPresent(SortedSet.empty, SortedSet(0, 1)))
     )

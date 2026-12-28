@@ -85,7 +85,7 @@
   },
   "def node.leiosbudget.BudgetReplies#transactions": {
    "class": "Improvement",
-   "digest": "500a8c2c674facf7",
+   "digest": "d8f743a228c7cb9b",
    "evidence": [
     "BudgetRepliesSuite"
    ],

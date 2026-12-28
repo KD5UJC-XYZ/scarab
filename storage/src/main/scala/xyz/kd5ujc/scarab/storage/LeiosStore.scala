@@ -102,6 +102,12 @@ enum LeiosWrite[R]:
     */
   case Txs(point: EbPoint, txs: SortedMap[Int, Bytes]) extends LeiosWrite[TxWriteReceipt]
 
+  /** [[Txs]], done once the write has committed, with no receipt read (`writeTxs` of cardano-node
+    * 12.0.0, ouroboros-consensus ea09ca5b `Storage/LeiosDB/Impl/SQLite.hs:276-279`): at once at a
+    * point promotion had passed when the write ran. What the point holds is not told.
+    */
+  case TxsLanded(point: EbPoint, txs: SortedMap[Int, Bytes]) extends LeiosWrite[Unit]
+
   def point: EbPoint
 
 /** What an accepted write gives once it is done (`Promise`, ouroboros-consensus ee9649b0

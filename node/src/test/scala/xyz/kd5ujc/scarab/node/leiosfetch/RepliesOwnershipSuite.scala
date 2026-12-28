@@ -653,14 +653,16 @@ object RepliesOwnershipSuite:
         LeiosPromise(bodies.as(BodyWriteReceipt.BodyPresent(SortedSet.empty).asRight))
       case LeiosWrite.EbBodyOffsets(_, _, _, _) =>
         LeiosPromise(bodies.as(SortedSet.empty[Int].asRight))
-      case LeiosWrite.Txs(_, _) => LeiosPromise(txs.map(_.asRight))
+      case LeiosWrite.Txs(_, _)       => LeiosPromise(txs.map(_.asRight))
+      case LeiosWrite.TxsLanded(_, _) => LeiosPromise(txs.as(().asRight))
 
     override def submit[R](write: LeiosWrite[R], poll: Poll[IO])(using
         Raise[IO, LeiosStoreError]
     ): IO[LeiosPromise[IO, R]] = write match
       case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) =>
         IO.pure(promised(write))
-      case LeiosWrite.Txs(_, _) => poll(room.sequence_).as(promised(write))
+      case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) =>
+        poll(room.sequence_).as(promised(write))
 
     override def trySubmit[R](write: LeiosWrite[R])(using
         Raise[IO, LeiosStoreError]

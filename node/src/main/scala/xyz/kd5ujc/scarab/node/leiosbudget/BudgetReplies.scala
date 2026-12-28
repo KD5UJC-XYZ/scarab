@@ -320,7 +320,9 @@ final class BudgetReplies[F[_], P](
         )
       )
       handled <- stored(
-        written(LeiosWrite.Txs(point, SortedMap.from(ingested.map((off, _, raw) => off -> raw))))
+        written(
+          LeiosWrite.TxsLanded(point, SortedMap.from(ingested.map((off, _, raw) => off -> raw)))
+        )
       )(_ =>
         for
           // once the write landed, so that the cache holds a transaction only once the store does

@@ -330,7 +330,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     def landing[R](write: LeiosWrite[R])(land: IO[R])(using Raise[IO, LeiosStoreError]): IO[R] =
       write match
         case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => gate *> land
-        case LeiosWrite.Txs(_, _)                                                 => land
+        case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _)                    => land
 
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>
     rig(dir / "leios").use { (node, store, acquired) =>

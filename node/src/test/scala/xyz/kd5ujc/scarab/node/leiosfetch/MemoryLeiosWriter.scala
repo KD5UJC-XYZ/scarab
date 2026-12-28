@@ -63,6 +63,8 @@ final class MemoryLeiosWriter private (
           if passed(point) then IO.pure(TxWriteReceipt.BodyUnavailable)
           else add(point, txs.keySet).as(TxWriteReceipt.BodyPresent(txs.keySet, SortedSet.empty))
         )
+      case LeiosWrite.TxsLanded(point, txs) =>
+        told(Write.Txs(point, txs.keySet), add(point, txs.keySet).void.unlessA(passed(point)))
 
   override def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using
       Raise[IO, LeiosStoreError]

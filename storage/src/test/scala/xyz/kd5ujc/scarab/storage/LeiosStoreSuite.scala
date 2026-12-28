@@ -1123,6 +1123,40 @@ class LeiosStoreSuite extends FailsOnUncaught:
       )
   }
 
+  dirs.test("transactions whose write reads no receipt land while receipts are held back") { dir =>
+    // the write of cardano-node 12.0.0 (`WriteTxs`, ouroboros-consensus ea09ca5b
+    // `Storage/LeiosDB/Impl/SQLite.hs:276-279`)
+    val (at, passed) = (point(15, 1), point(5, 2))
+    store(dir / "leios").use(s =>
+      ok(
+        for
+          _ <- s.writeEbBody(at, body(2), Vector.empty, SortedMap.empty)
+          _ <- s.writeEbBody(passed, body(2), Vector.empty, SortedMap.empty)
+          _ <- s.promoteToImmutable(slot(6), Vector.empty)
+          landed <- IO.ref(false)
+          // between a truncation's deletion and its end no receipt can be read
+          _ <- s.truncateImmutableThen(slot(6))(
+            ok(s.write(LeiosWrite.TxsLanded(at, txsOf(2)))).timeout(10.seconds) *> landed.set(true),
+            IO.unit
+          )
+          // at a point promotion passed the write is done at once, and writes nothing
+          _ <- s.write(LeiosWrite.TxsLanded(passed, txsOf(2)))
+          during <- landed.get
+          stored <- (s.stored(Volatile, at), s.stored(Volatile, passed)).tupled
+        yield
+          assert(during)
+          // the rows are those of the write that reads a receipt
+          assertEquals(
+            stored,
+            (
+              Some(body(2).encoded -> txsOf(2)),
+              Some(body(2).encoded -> SortedMap.empty[Int, Bytes])
+            )
+          )
+      )
+    )
+  }
+
   dirs.test("a truncation canceled once its rows are deleted still moves the promoted slot") {
     dir =>
       // after the commit, cancellation must not leave the matching boundary update undone
