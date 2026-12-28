@@ -18,7 +18,8 @@
   state is now refused on reading, as the reference refuses it, and so is a relay in a form the build does not take.
   The node's default snapshot check (`--snapshot-check structure`) writes such a state, and on restore the snapshot
   counts as undecodable, so the fallback deletes it with its checkpoint and tries an older one; `--snapshot-check full`
-  refuses to write it. Importing a reference database whose state holds such a pool is refused, and nothing is
-  published. The one genesis in the repository that gives pools relays
+  refuses to write it. `import-ledger-snapshot` (and `import-mithril`, which imports the same `state` file) refuses
+  a reference ledger snapshot whose state holds such a pool, and publishes nothing; `import-haskell-db`, which reads
+  only a database's blocks, is unaffected. The one genesis in the repository that gives pools relays
   (`fixtures/reference/ntc-wallet-peers-11.1.3/peer-relays`: five relays, the longest DNS name 14 bytes) reads as
   before.
