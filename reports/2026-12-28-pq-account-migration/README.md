@@ -1,4 +1,4 @@
-# Whole-account migration on quantum-dingo: every credential of a classical account moved to native post-quantum keys
+# Account migration on quantum-dingo: an emulated classical account's credentials moved to native post-quantum keys
 
 **Status: draft.** The lab run is complete. The public sequence ran on quantum-dingo on 2026-12-28, in epoch 10, as four transactions, and all four are on chain. This is an unaudited prototype, run with test funds.
 
@@ -9,7 +9,7 @@ An account is more than a payment key. It also has:
 
 A committee member or a pool operator holds further credentials. quantum-dingo (magic 165, Dijkstra era, protocol 12) takes only post-quantum key witnesses, from genesis.
 
-This report asks, role by role, whether a post-quantum key hash can be the credential, with a native post-quantum witness authorising it. It then moves whole accounts, credential by credential, until no Ed25519 key can move anything the account held.
+This report asks, role by role, whether a post-quantum key hash can be the credential, with a native post-quantum witness authorising it. It then moves an account's payment, stake and DRep credentials to post-quantum keys, credential by credential. On the local network it also replaces a committee member's classical cold credential, and a pool's owner and reward account. It does not move every kind of authority an account can hold: [What cannot be migrated](#what-cannot-be-migrated-and-why) lists what is left behind.
 
 quantum-dingo refuses every Ed25519 witness, so the "classical account" here is built from Plutus V3 scripts that check an Ed25519 signature. There is one script per key: payment, stake, DRep and committee cold. This widens the [2026-12-23 guard migration](../2026-12-23-pq-guard-migration/README.md) from spending to certificates, withdrawals and votes. On mainnet these credentials would be Ed25519 key hashes, with no script, no redeemer and no collateral.
 
@@ -17,18 +17,19 @@ The table below gives figures measured on the local network described under [Loc
 
 | Account | Transaction | What it does | Size | Fee (ada) | Signatures |
 |---|---|---|---|---|---|
-| C1 | setup | classical account: register the stake credential, delegate it to a pool, register a DRep, delegate votes to it | 6,693 B | 0.525910 | ML-DSA-44 (sponsor), 5 Ed25519 in redeemers |
-| C1 | m1 | funds to a post-quantum base address; register an ML-DSA-44 stake key, delegate it, register an SLH-DSA DRep, delegate votes to it | 16,640 B | 0.904194 | ML-DSA-44 ×2, SLH-DSA, 1 Ed25519 in a redeemer |
-| C1 | m2 | withdraw the classical balance (100,000 ada, a returned proposal deposit), deregister the classical stake credential, retire the classical DRep | 9,504 B | 0.617582 | ML-DSA-44 ×2 (sponsor, PQ payment key), 3 Ed25519 in redeemers |
-| C2 | one transaction | everything above at once: spend, withdraw, deregister, retire, register an FN-DSA stake key and an ML-DSA-65 DRep, delegate both | 13,584 B | 0.818197 | ML-DSA-44 (sponsor), FN-DSA, ML-DSA-65, 4 Ed25519 in redeemers |
+| C1 | setup | classical account: register the stake credential, delegate it to a pool, register a DRep, delegate votes to it | 6,693 B | 0.525910 | ML-DSA-44 (sponsor); 5 Ed25519 redeemers, 3 distinct signatures |
+| C1 | m1 | funds to a post-quantum base address; register an ML-DSA-44 stake key, delegate it, register an SLH-DSA DRep, delegate votes to it | 16,640 B | 0.904194 | ML-DSA-44 ×2, SLH-DSA; 1 Ed25519 redeemer |
+| C1 | m2 | withdraw the classical balance (100,000 ada, a returned proposal deposit), deregister the classical stake credential, retire the classical DRep | 9,504 B | 0.617582 | ML-DSA-44 ×2 (sponsor, PQ payment key); 3 Ed25519 redeemers, 2 distinct signatures |
+| C2 | one transaction | everything above at once: spend, withdraw (0 ada), deregister, retire, register an FN-DSA stake key and an ML-DSA-65 DRep, delegate both | 13,584 B | 0.818197 | ML-DSA-44 (sponsor), FN-DSA, ML-DSA-65; 4 Ed25519 redeemers, 3 distinct signatures |
 | Committee | update | Update Committee action: remove the classical cold credential, add an SLH-DSA cold key | 4,038 B | 0.335053 | ML-DSA-44 |
 | Committee | new hot key | the new SLH-DSA cold key authorises an ML-DSA-44 hot key | 11,817 B | 0.677329 | SLH-DSA, ML-DSA-44 |
-| Pool | update | re-register the pool: owner FN-DSA to ML-DSA-65; reward account classical script to ML-DSA-65 key | 7,112 B | 0.470309 | FN-DSA (cold), ML-DSA-65 (new owner) |
+| Pool | update | re-register the pool with its FN-DSA cold key and pool ID: owner FN-DSA to ML-DSA-65; reward account classical script to ML-DSA-65 key | 7,112 B | 0.470309 | FN-DSA (cold), ML-DSA-65 (new owner) |
 
-- **Sponsor.** The sponsor is a post-quantum key that pays collateral for the classical scripts. Its witness covers the transaction body.
-- **Redeemers.** Each classical script spent 51-54k memory and 132-171M steps.
-- **Size.** Every transaction fits quantum-dingo's 65,536-byte limit. Four exceed mainnet's 16,384 bytes:
-  - C1-m1 (16,640 B) and its public counterpart m1 (16,633 B), by about 250 B, because the SLH-DSA DRep's signature is 7,856 B;
+- **Sponsor.** The sponsor is a post-quantum key whose output is the collateral for the classical scripts. Collateral is taken only if a script fails, and none failed. The sponsor's witness signs the whole transaction body.
+- **Redeemers.** Each classical script spent 51-54k memory and 132-171M steps. The same script signing the same message gives the same Ed25519 signature, so a transaction can carry fewer distinct signatures than redeemers.
+- **Witness bytes.** In the tables and the TSV files, a witness counts its key object and its signature object, without CBOR framing: 3,740 B for ML-DSA-44 (1,316 + 2,424). An Ed25519 redeemer counts 64 B each time it appears.
+- **Size.** Every transaction fits quantum-dingo's 65,536-byte limit. Five exceed mainnet's 16,384 bytes:
+  - C1-m1 (16,640 B) and the public sequence's m1, rehearsed (16,636 B) and sent (16,633 B), each by about 250 B, because the SLH-DSA DRep's signature is 7,856 B;
   - two committee-update votes that batch five voters each: five DReps (26,291 B), and two DReps with three pools (18,420 B).
 
 ## Can a post-quantum key be the credential?
@@ -65,25 +66,42 @@ For one account that starts classical: a base address (Ed25519 payment, Ed25519 
    - Spend every output at the classical address to a base address whose payment and stake parts are new PQ keys.
    - Register the PQ stake key, delegate it to the same pool, register a PQ DRep, and delegate the PQ stake key's votes to it.
    - The new DRep votes again on the open actions. The old DRep's votes stay until it retires.
-2. **Wait.**
-   - Rewards for the classical stake credential keep arriving for the snapshots taken before phase 1. The last snapshot that holds its stake is the one taken at the start of phase 1's epoch. By the ledger's reward schedule, its rewards are paid at the third epoch boundary after phase 1. This was not observed here, because member rewards were zero.
-   - A proposal deposit returns to the account named in the proposal when the action is enacted or expires, at most `govActionLifetime` epochs after submission (6 on quantum-dingo).
+2. **Wait until nothing more is owed to the old credentials.** Both conditions can be read from the chain.
+   - **Rewards.** The old stake credential is owed a reward for every snapshot that holds stake for it. A snapshot is taken at each epoch boundary, and its rewards are paid at the third boundary after it. Phase 1 moves the account's outputs but leaves the credential registered and delegated, and its reward balance counts as its stake. A reward that falls due after deregistration goes to the treasury.
+     - So withdraw the balance, and check that no output carries the old stake credential.
+     - Then wait for three epoch boundaries in a row at which nothing is credited to it. Any credit, a reward or a returned deposit, restarts the count. After the third, nothing more is owed.
+     - Sources: S `rules/StakeDistribution.scala:20-40`, `rules/DijkstraSnap.scala:11-24`, `rules/Rewards.scala:178-187`, `era/rules/Tick.scala:84-113`, `rules/NewEpoch.scala:120-135`. This is derived from the rules and was not run, because member rewards were zero in the lab.
+   - **Proposal deposits.** A deposit is paid at the epoch boundary at which its action is removed. The action may be enacted, expire, or be dropped because another action was enacted. The deposit goes to the return account if that account is registered at that boundary, and to the treasury if it is not (S `era/rules/Epoch.scala:63-100, 245-289`). So wait until every action that names the old account is gone from the proposals and its deposit has been credited.
+     - An action proposed in epoch p that is never ratified has `expiresAfter` = p + govActionLifetime (S `era/rules/Gov.scala:186-200`). The ratification set up at the boundary into epoch E marks it expired once `expiresAfter` < E (S `era/DRepPulser.scala:132-170`, `era/rules/Ratify.scala:322-324`). The next boundary applies it. So the deposit is paid at the boundary into p + govActionLifetime + 2. With quantum-dingo's lifetime of 6, which the lab shared, an action proposed in epoch 0 is paid at the boundary into epoch 8.
+     - In the lab, C1's and C2's Info actions were proposed in epoch 0 (slots 320 and 327), and both were removed at the epoch-8 boundary. C1's deposit was credited to its classical account. C2's went to the treasury. Removal because another action was enacted was not run.
 3. **Phase 2, one transaction (C1-m2).** Withdraw the classical reward account's whole balance, deregister the classical stake credential (the deposit refund goes to the transaction), and retire the classical DRep. This is the old keys' last signature.
 
-**One transaction (C2).** The whole sequence also fits in one transaction. It applies when the account has no rewards pending and no open proposal returning to it: withdraw all, deregister, retire, then register and delegate the new credentials. The ledger applies withdrawals before certificates (S `era/rules/DijkstraCerts.scala:820-821`, G `ledger/conway/rules.go:3671-3703`), so the drained account can be deregistered in the same transaction.
+**One transaction (C2).** The whole sequence also fits in one transaction: withdraw all, deregister, retire, then register and delegate the new credentials. The ledger applies withdrawals before certificates (S `era/rules/DijkstraCerts.scala:820-824`, G `ledger/conway/rules.go:3671-3703`), so the drained account can be deregistered in the same transaction.
+
+C2 shows that this transaction is valid. It does not show that nothing is lost:
+- it withdrew 0 ada while its 100,000-ada proposal was still open;
+- that deposit went to the treasury when the action expired.
+
+One transaction loses nothing only when both conditions of step 2 already hold.
 
 **Order inside a transaction.** With any Plutus V1-V3 script needed, as the classical scripts are here, Dijkstra applies the "legacy mode": every withdrawal must equal the balance (S `era/rules/DijkstraCerts.scala:623-627`). A partial withdrawal from a PQ key account was accepted alone and refused next to a classical script.
 
 ## What cannot be migrated, and why
 
-- **The classical reward balance.** Only the classical stake credential can withdraw it, because a withdrawal needs the credential's own witness (row 1). Until phase 2, whoever can sign for the old key can take that balance.
-- **Proposal deposits.** A proposal names its return account and cannot be changed.
-  - If the classical account is deregistered before the action finishes, the deposit goes to the treasury. In the lab, C2's one-transaction migration ran while its 100,000-ada proposal was open. When the action expired, the treasury rose by 100,056.034948 ada on all five nodes; over the two epochs before, it had risen by about 60 ada an epoch.
+These were run unless marked **read**.
+
+- **The classical reward balance.** Only the classical stake credential can withdraw it, because a withdrawal needs the credential's own witness (row 1). Until phase 2, whoever can sign for the old key can take that balance. A reward that falls due after phase 2 goes to the treasury (step 2).
+- **Proposal deposits.** A proposal names its return account, which cannot be changed.
+  - If that account is not registered when the action is removed, the deposit goes to the treasury. In the lab, C2 deregistered its classical account in epoch 5 while its 100,000-ada proposal was open. At the epoch-8 boundary the treasury rose by 100,056.034948 ada. At the two boundaries before, it had risen by 60.101518 and 60.129910 ada (`measurements/lab-state-reads.tsv`).
   - Otherwise the old key must withdraw the deposit, as C1's phase 2 did with its 100,000 ada.
 - **Votes and delegators of a DRep.** A new DRep is a new identity. Retiring the old one removes its votes on open actions and its delegators' delegations (row 2, read; in the lab the retired DRep had no vote on an open action and no other delegator). Delegators other than the account itself must re-delegate on their own.
-- **A pool's identity.** The pool ID is the hash of the cold key. quantum-dingo has no certificate that replaces a cold key, so a pool with a classical cold key cannot keep its ID. It would register a new pool, and its delegators would move. quantum-dingo's pools have PQ cold keys from genesis, so the lab shows only the owner and reward-account moves. KES and VRF keys are out of scope.
-- **A committee cold credential.** A member cannot change its own key-hash cold credential. That takes an Update Committee action, with a 100,000-ada deposit and ratification by DReps and pools.
+- **A pool's identity.** The pool ID is the hash of the cold key. quantum-dingo has no certificate that replaces a cold key, so a pool with a classical cold key cannot keep its ID. It would register a new pool, and its delegators would move. The lab's pool kept its FN-DSA cold key and ID, and moved only its owner and reward account. KES and VRF keys are out of scope.
+- **A committee cold credential.** A member cannot change its own key-hash cold credential. That takes an Update Committee action, with a 100,000-ada deposit and ratification by DReps and pools. Removing one member does not stop a hot credential that another elected member also authorised (row 5, read).
 - **Old addresses keep receiving.** An output to an Ed25519 key-hash address was accepted. Nothing can spend it on quantum-dingo, and on mainnet only the old key could. Funds sent to an old address after migration need the old key, or are stuck.
+- **Scripts and datums that name old key hashes.** A native script, a Plutus validator or a datum that names an Ed25519 key hash moves away from it only through its own alternatives or update logic. A changed script has a different hash and so a different address (G `ledger/common/script.go:544-546, 1436`). A reference script stays on its output until that output is spent, and clients that pin the output reference must change it. **read**
+- **Minting policies and assets.** A token's identity includes the hash of its policy. Moving tokens to a PQ address protects their spending, not the minting and burning that a key-bound policy controls. A PQ policy mints different tokens (#1371 lines 1424-1426, 1451-1460). **read**
+- **Pointer and Byron addresses.** A pointer address names a stake registration by its position on chain, not by a key, and from Conway its stake is not counted (S `rules/EraLedger.scala:309-340`). A Byron address is spent with a bootstrap witness, which quantum-dingo refuses (G `ledger/common/pq.go:66-90`). **read**
+- **Collateral.** A wallet's collateral inputs and its collateral-return address are credentials to move too. The lab used one PQ collateral input, the sponsor's.
 
 ## Local network
 
@@ -203,12 +221,22 @@ cd ../signed-by && aiken build           # signed_by: 161 B, hash fdefae317c4a77
 ## What this does not show
 
 - **Mainnet's classical credentials.** On mainnet the classical side would be Ed25519 key witnesses. Here it is Plutus scripts that check Ed25519 signatures. The classical transactions therefore carry scripts (690 B each on the local network, 687 B on the public one), redeemers and collateral that mainnet's would not. The PQ side is native.
-- **#1346's mechanism.** quantum-dingo has none of its features: no PQ witness at witness-set key 9, no domain tag, no accepted-algorithms parameter, no tagged addresses, and no certificate that migrates a DRep or pool to a new credential. The migration here is the one #1371 §2.4.4 describes: new registrations, with the old ones wound down. No DRep or pool keeps its identity.
-- **Staking rewards.** No member reward was paid in the lab. Withdrawal of a non-zero balance by the classical key was shown with a returned proposal deposit, which sits in the same reward account.
+- **Mainnet's withdrawal rule.** After Conway's bootstrap phase, a withdrawal from a key-hash reward account needs that account to delegate its votes to a DRep (S `era/rules/Ledger.scala:298-317, 431-433`). Dijkstra removes that check (S `era/rules/DijkstraLedger.scala:104-108`), and quantum-dingo runs Dijkstra. On mainnet the old key must withdraw while the old credential still delegates its votes. Retiring its DRep in an earlier transaction clears that delegation (row 2). **read**
+- **#1346's mechanism.** quantum-dingo has none of its features: no PQ witness at witness-set key 9, no domain tag, no accepted-algorithms parameter, no tagged addresses, and no certificate that migrates a DRep or pool to a new credential.
+  - The stake sequence here is the one #1371 §2.4.4 describes (lines 1261-1276): a new registration, with the old one wound down.
+  - The DRep is a new DRep, the option that #1371 weighs against keeping delegations (lines 1317-1344).
+  - The pool tested kept its cold key and ID. A pool with a classical cold key could not.
+- **Staking rewards.** No member reward was paid in the lab, so the reward condition of step 2 was not exercised. Withdrawal of a non-zero balance by the classical key was shown with a returned proposal deposit, which sits in the same reward account.
 - **A pool's cold key.** It was not migrated; quantum-dingo has no certificate for it.
+- **Holders without their own DRep.** The sequence registers a new DRep. A holder who delegates to someone else's DRep, or to a predefined voting option (CIP-1694), only delegates the new stake credential's votes again (#1371 lines 1263-1266). This was not run.
+- **Wallets.** The run did not exercise any of these through a wallet: discovery, change-address rotation, signing, or governance-key discovery through a wallet connector (CIP-30, CIP-95).
 - **The Haskell node and ledger.** They were not run. The implementations compared are Dingo and Scarab.
-- **The classical script's message.** It does not cover the redeemers, datums or transaction id. The sponsor's PQ witness covers the body. The script is not reviewed or audited.
-- **The public network's scope.** One account was migrated publicly, in C1's shape. Everything else ran on the local network only: C2's single transaction, the committee and pool migrations, and every negative case.
+- **The classical script's message.** It signs a projection of the V3 TxInfo.
+  - The redeemers and the transaction id are outside it, because the body commits to the redeemers. The datum map is left out by choice; inline datums are part of the signed outputs.
+  - Body fields that TxInfo does not carry are not signed either, among them the collateral inputs, the collateral return and the auxiliary data hash.
+  - The sponsor's PQ witness signs the whole body. So would a mainnet Ed25519 witness.
+  - The script is not reviewed or audited.
+- **The public network's scope.** One account was migrated publicly. Its classical credentials were scripts, created and closed in the same epoch, with nothing to withdraw. Everything else ran on the local network only: C2's single transaction, the committee and pool migrations, and every negative case.
 - **Not reviewed or audited.** Nothing here is reviewed or audited, and everything ran with test funds.
 
 ## Files and provenance
