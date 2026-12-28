@@ -71,7 +71,12 @@ payloads, copied out of the input); `Value$UInt` 217 MB; the rest `Arr`, `Vector
 `Tuple2` and `Object[]`.
 
 To reproduce: build in the JDK image, `export node/Test/fullClasspath`, then
-`java -Xmx<n>m -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main <cbor|ledger|v4|written|tape|votes> <snapshot>`;
+
+```sh
+java -Xmx<n>m -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
+  -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main <cbor|ledger|v4|written|tape|votes> <snapshot>
+```
+
 `SAMPLE=1` forces a full GC every 200 ms and keeps the largest live set, `HOLD=1` keeps the result for
 `jcmd <pid> GC.class_histogram`, `VOTES=<n>` sets the synthetic map's size.
 

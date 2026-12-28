@@ -602,7 +602,13 @@ interpreter reachable.
 <!-- /register -->
 
 **To repeat.** In the JDK container, export the full classpath of the `tools` module through `scripts/sbtw` and
-run, for each table, `java -Xmx768m -XX:+UseG1GC -cp <classpath> xyz.kd5ujc.scarab.plutus.ProgramCacheHeapMain`
+run, for each table,
+
+```sh
+java -Xmx768m -XX:+UseG1GC -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
+  -cp <classpath> xyz.kd5ujc.scarab.plutus.ProgramCacheHeapMain <arguments>
+```
+
 with `leios` (table 1), `programs 40` (table 2), `fold 10` (table 3) and `cache 512` (table 4).
 
 ## 63. The evaluator's allocation per builtin application and per operand (#1411)

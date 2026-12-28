@@ -190,6 +190,25 @@ class DiscoveryTest(unittest.TestCase):
             'Prose: `java -cp x xyz.kd5ujc.scarab.node.Main` is not a command.\n')
         self.assertEqual(self.found(documents=documents), [])
 
+    def test_the_documents_of_every_directory_are_read(self):
+        for path in ("docs/performance/sync-and-scheduling.md", "docs/design/memory-lean-decoding.md",
+                     "docs/performance/memory-and-snapshots.md", "docs/performance/rewards-and-evaluation.md",
+                     "fixtures/preprod/README.md"):
+            with self.subTest(path=path):
+                text = self.documents[path]
+                self.assertIn(check.SPELLED, text)
+                bare = {**self.documents, path: text.replace(check.SPELLED, "")}
+                found = self.found(documents=bare)
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith(path + ":"), found)
+
+    def test_only_the_timing_program_is_documented_without_the_options(self):
+        for program, count in (("SecretPathTiming", 0), ("SecretPathTimingMain", 1)):
+            with self.subTest(program=program):
+                text = f"```sh\njava -Xbatch -cp x xyz.kd5ujc.scarab.crypto.vrf.{program} 5\n```\n"
+                found = self.found(documents={**self.documents, "docs/design/new.md": text})
+                self.assertEqual(len(found), count, found)
+
     def test_every_recorded_entry_says_why(self):
         for path, entry in check.LAUNCHERS.items():
             with self.subTest(path=path):

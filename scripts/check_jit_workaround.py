@@ -24,7 +24,7 @@
    of either kind left out). An exempt launch records why it is left alone.
 3. **Every documented command that starts Scarab's code carries them**: in the documents of `DOCUMENTS`, a command of
    a fenced block (continued lines joined) that starts `java` on an `xyz.kd5ujc.scarab.` class or a `-jar` names the
-   options in order, or starts through `scarab-jvm`.
+   options in order, or starts through `scarab-jvm`. The secret-path timing program is the one exception.
 """
 from __future__ import annotations
 
@@ -55,8 +55,9 @@ PYTHON_COMMAND = re.compile(r"^\s*(?:exec\s+)?(?:\S*/)?java\s+-")
 SBT_OPTIONS = re.compile(r"\bjavaOptions\b|\bwithRunJVMOptions\b")
 CODE_SUFFIXES = (".scala", ".sbt", ".java")
 CODE_WORDS = ('"java"', "'java'", "bin/java", "javaOptions", "withRunJVMOptions")
-DOCUMENTS = ("README.md", "CONTRIBUTING.md", "docs/running.md", "docs/running/*.md", "docs/nix.md",
-             "docs/reproducible-builds.md", "docs/leios.md")
+DOCUMENTS = ("README.md", "CONTRIBUTING.md", "docs/**/*.md", "fixtures/**/*.md")
+# The program whose documented command leaves the options out, for the reason of `scripts/secret_timing.py` in LAUNCHERS.
+DOCUMENTED_BARE = "xyz.kd5ujc.scarab.crypto.vrf.SecretPathTiming"
 FENCE = re.compile(r"^\s*(```|~~~)")
 DOC_START = re.compile(r"""(?:^|[\s;&|(`'"])(?:exec\s+)?(?:\S*/)?java\s+(?:-|"|\$|@)""")
 
@@ -360,7 +361,8 @@ def document_problems(path: str, text: str) -> list[str]:
             continue
         command, pending = pending + line, ""
         if (DOC_START.search(command) and ("xyz.kd5ujc.scarab." in command or " -jar " in command)
-                and SPELLED not in command and "scarab-jvm" not in command):
+                and SPELLED not in command and "scarab-jvm" not in command
+                and DOCUMENTED_BARE not in command.split()):
             found.append(f"{path}:{start}: a documented JVM of Scarab's code without `{SPELLED}` (#1521)")
     return found
 

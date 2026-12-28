@@ -131,8 +131,13 @@ value. The write at `-Xmx3g` passes before and after; its time under load varied
 build and is not a measurement.
 
 **To repeat.** `export node/Test/fullClasspath`, then
-`java -Xmx6g -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main spam <V4 snapshot> 648752 <out>` and
-`... Memory94Main <ledger|v4|written> <out> [genesis-dir]` (the V4 snapshot of a preprod node, or any other: the spam is
+
+```sh
+java -Xmx6g -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
+  -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main spam <V4 snapshot> 648752 <out>
+```
+
+and `... Memory94Main <ledger|v4|written> <out> [genesis-dir]` (the V4 snapshot of a preprod node, or any other: the spam is
 put into its Conway gov state).
 
 ## 21. The MemPack `TxOut` against the stored CBOR value (#143, Step D stage S1)
