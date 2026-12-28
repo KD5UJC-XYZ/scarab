@@ -84,7 +84,7 @@ What each case exercised (run):
 
   Run: an enacted action's deposit went to a PQ account, an expired action's to C1's classical account, and C2's to the treasury.
 - **Treasury withdrawals.** An enacted treasury withdrawal pays the account it names, whatever the action's return account (S `era/rules/Epoch.scala:119-143`).
-- **Unregistered accounts.** A reward, pool deposit, proposal deposit or treasury withdrawal for an account that is not registered when the payment is applied goes to the treasury (S `rules/NewEpoch.scala:121-139`, `era/rules/Epoch.scala:63-100, 119-143`, `rules/PoolReap.scala:173-192`; D `ledger/epochengine/reward_calculation.go:650-700, 3158-3162`, `ledger/epochengine/poolreap.go:104-136`).
+- **Unregistered accounts.** A reward, pool deposit or proposal deposit for an account that is not registered when the payment is applied goes to the treasury; a treasury withdrawal for such an account stays in the treasury (S `rules/NewEpoch.scala:121-139`, `era/rules/Epoch.scala:63-100, 119-143`, `rules/PoolReap.scala:173-192`; D `ledger/epochengine/reward_calculation.go:650-700, 3158-3162`, `ledger/epochengine/poolreap.go:104-136`).
 
 This report gives no procedure that is sufficient to retire the old credential without loss. That needs the account's full inventory of roles, and it was not exercised here.
 
@@ -135,7 +135,7 @@ Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurement
 - **State.** Where a quantity was read on more than one node, every node returned the same value. The TSV names the nodes of each read.
   - Read on both implementations: on all five nodes in epochs 1, 2 and 4 and at slot 4853 of epoch 8; on the Dingo relay and the Scarab pool in epochs 5 and 7; and the final address reads, on four nodes.
   - Read on one implementation only: in epoch 6, the treasury, reserves and rehearsal stake accounts (Scarab pool) and the rehearsal addresses (Dingo relay); at the end, the registrations, treasury, reserves and DRep state (Dingo relay).
-  - Asked for DRep state, Scarab returned an unsupported-query response and closed the connection. It answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here). The published DRep values are from the Dingo relay alone.
+  - Asked for DRep state, Scarab logged the query as unsupported and closed the connection. It answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here). The published DRep values are from the Dingo relay alone.
   - Stake snapshots were read on at least one Dingo node and one Scarab node; those reads are not published.
 - **Rewards.**
   - At every read, member rewards were zero: the delegating accounts' balances grew only by returned deposits. The three genesis pools' own reward accounts held 113.6 to 128.0 ada by epoch 5.
