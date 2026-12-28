@@ -189,13 +189,31 @@ class HandoffPropertySuite extends FailsOnUncaught:
         taker <- lower.take.start
         offerer <- handoff.tryOffer(1).start
         _ <- offerer.cancel
-        outcome <- offerer.join
-        // the clock moves only when no fiber can run, so the taker has the value here, or waits
-        got <- taker.joinWithNever.timeoutTo(1.second, IO.pure(0)).map(v => Option.when(v > 0)(v))
+        offered <- offerer.join.flatMap {
+          case Outcome.Succeeded(answer) => answer.map(Some(_))
+          case Outcome.Canceled()        => IO.none
+          case Outcome.Errored(e)        => IO.raiseError(e)
+        }
+        // the clock moves only when no fiber can run, so the taker has ended here, or waits; an end
+        // that is not a value fails the test, and is not taken for the wait
+        got <- taker.join
+          .map(Some(_))
+          .timeoutTo(1.second, IO.none)
+          .flatMap(
+            _.traverse(_.embed(IO.raiseError(new IllegalStateException("the taker is canceled"))))
+          )
         held <- lower.tryTake
+        // a taker that still waits takes the next value
+        _ <- IO.whenA(got.isEmpty)(
+          (handoff.tryOffer(2), taker.joinWithNever).flatMapN((answer, value) =>
+            IO(assertEquals((answer, value), (Handoff.Offered.Taken, 2), s"seed $seed: the next"))
+          )
+        )
       yield
-        assertEquals(held, None, s"seed $seed: held, with a fiber waiting; the offer, $outcome")
+        assertEquals(held, None, s"seed $seed: held, with a fiber waiting; the offer, $offered")
         assert(got.forall(_ == 1), s"seed $seed: $got")
+        assert(offered.forall(_ == Handoff.Offered.Taken), s"seed $seed: the offer, $offered")
+        assert(offered.isEmpty || got.nonEmpty, s"seed $seed: taken, and not delivered")
         got.nonEmpty
     }
   }
