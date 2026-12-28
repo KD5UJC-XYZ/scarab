@@ -296,9 +296,10 @@ trait CertStateCodecs extends NodeTypeCodecs:
     * network as the reference reads them ([[relays]], [[rewardAccount]], #1967), and then as the
     * reference reads the field that codec keeps unread: the metadata is `DecCBOR PoolMetadata` at
     * the state's version and in this layout's build ([[PoolMetadata.read]]: a record of a `Url`,
-    * bounded by the version, its text chunked only in the Leios layout from version 12, and a
-    * hash). Reading the metadata and the account's network so was decided by the owner on
-    * 2026-11-19 (#85 item 38).
+    * bounded by the version, and a hash; from version 12 the text is also taken chunked in the 11.2
+    * and Leios layouts, where of the pins only 11.2's takes it, the Leios layout's difference
+    * recorded on #1967). Reading the metadata and the account's network so was decided by the owner
+    * on 2026-11-19 (#85 item 38).
     *
     * They hold the voting key's place of this layout: the 11.1 layout has none; in the Leios layout
     * from version 12 a key is the third of ten items (`decodeStakePoolParamsFlat`, `:746-771`: a
