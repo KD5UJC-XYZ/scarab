@@ -9,7 +9,7 @@
   "decided_at": "2026-12-25T20:35:00Z",
   "decision": "The owner approved the storage format change adding the state layout StateLayout.Node12 for --reference-build 12.0 together with the build value, which stays refused at start until its rules are in: the state file under version 3 and the packed form of multi-asset values, no migration, and the files of the 11.1, 11.2 and Leios builds keeping their format; on the condition asked, that before the change merges the layout is checked against a file a running cardano-node 12.0.0 wrote. The times are recorded to the minute; the question was repeated at 20:35 UTC.",
   "question": "Do you approve adding the new `12.0` state layout to Scarab's storage format, together with the `12.0` build itself, which stays refused at start until its rules are in? (End of the question as asked. The message around it said: the `state` file starts with version 3 instead of 2, and multi-asset values are saved in 12.0's more compact form; the files of the 11.1, 11.2 and Leios builds keep their format; there is no migration, a `12.0` node starting from its own sync or from a snapshot a 12.0 node made; the alternative is to reuse the Leios layout, which would let a `12.0` node load a Leios snapshot; and before the change merges, the layout is checked against a file a running cardano-node 12.0.0 wrote.)",
-  "surface_sha256": "4861b17b9cee411c49c6d65315d8aa1531eb9263f927664ece246762d4f9c4b3"
+  "surface_sha256": "bf7b5a8ebd49ca5f22108687ca4648aad4219ea57391bcca70946805e0b947ce"
  },
  "surface": {
   "fixtures": {
@@ -242,7 +242,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Record.scala": "3cc9db95616e5b058f27d41da49f4a273699cc46ab98cb7b2dc9f1e6a7939c46",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ReferenceLayout.scala": "7fb8eb33d0255c0bd5a3341155825f136ac71f89b342550f3980e3dc91c7690b",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/RewardCodecs.scala": "513101c2bf3cd1730b13cc222ab9e2a880d03fd0bc8c5d0ab22da54f4d6f107f",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotCodecs.scala": "deb7ca9c242401ed0553f760d86886423d541b7faff5992db95b92ef8db0fb55",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotCodecs.scala": "49ba975cbeee57de444e4317360d843043bfd12923f55b2d0d01ffc82161bc48",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/VocabularyCodecs.scala": "d9f29bc82aa2c53db970e9b65f6fdb091cb7387831ac0da8cc228afdc0a572ba",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Wire.scala": "19909c1f40720d56945bfe3b1fa69c83aa57f48b8b73ac23f88a33501b84538f"
   },

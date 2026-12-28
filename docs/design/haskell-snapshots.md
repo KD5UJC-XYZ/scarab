@@ -983,7 +983,9 @@ A stake snapshot inside the mark, set or go is a definite list, as 12.0.0 reads 
 (`State/SnapShots.hs:344-372`, cardano-ledger 48bf9494): of two fields, which is what it writes, or of the older three, stake,
 delegations and pools, of which it keeps the stake that has a delegation. The layout reads both and writes two; the
 other layouts read two fields only, in either length form. A delegated stake of zero in the older form is refused, where
-12.0.0 keeps it and then writes a state it does not read back. The other records of that file take either length form
+12.0.0 keeps it and then writes a state it does not read back. A repeated key in the maps of either form is refused at
+every version, before Conway too, as `decodeVMap` refuses it (`Binary/Decoding/Decoder.hs:868-877`, cardano-ledger
+48bf9494); the other layouts keep the last entry before Conway. The other records of that file take either length form
 (`decodeRecordNamedT`) and are read so.
 
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra

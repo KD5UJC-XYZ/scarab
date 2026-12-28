@@ -346,7 +346,9 @@ class Node12LayoutSuite extends ScalaCheckSuite:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
-  private def readSnapShot(codecs: LedgerFileCodecs, bytes: Bytes): Either[Kind, SnapShot] =
+  private def readSnapShot(codecs: LedgerFileCodecs, bytes: Bytes)(using
+      ProtVer
+  ): Either[Kind, SnapShot] =
     codecs.snapShot.decodeBytes(bytes, HaskellState.limits).left.map(_.kind)
 
   private val node12Families: Vector[LedgerFileCodecs] =
@@ -374,11 +376,9 @@ class Node12LayoutSuite extends ScalaCheckSuite:
       codecs <- node12Families
       form <- Vector("9fff", "9fa0a0ff", "9fa0a0a0ff")
     do
-      assert(
-        readSnapShot(codecs, hex(form)) match
-          case Left(Kind.TypeMismatch("definite array", _)) => true
-          case _                                            => false
-        ,
+      assertEquals(
+        readSnapShot(codecs, hex(form)),
+        Left(Kind.TypeMismatch("definite array", "indefinite array")),
         form
       )
   }
@@ -439,4 +439,37 @@ class Node12LayoutSuite extends ScalaCheckSuite:
           case _                                => false
       )
     }
+  }
+
+  test("a repeated key in a snapshot's maps is refused at every version, by the 12.0 layout only") {
+    val twice = "a2" + staking("01") + "01" + staking("01") + "02"
+    val entry = staking("01") + "82" + "01" + "581c" + poolId
+    val captured = snapshots("dijkstra-1259").set.pools
+    val (id, held) = captured.headOption.getOrElse(fail("no pool"))
+    def pool(codecs: LedgerFileCodecs, p: StakePoolSnapShot)(using ProtVer): String =
+      "581c" + id.bytes.hex + codecs.stakePoolSnapShot.write(p).fold(v => fail(v.render), _.hex)
+    val repeated = Left(Kind.DuplicateKey("1 repeated"))
+    Vector(ShelleyBasedEra.SBabbage, ShelleyBasedEra.SConway).foreach { era =>
+      given ProtVer = Versions.eraLow(era)
+      node12Families.foreach { codecs =>
+        val pools = pool(codecs, held)
+        Vector(
+          "83" + twice + "a0a0",
+          "83a0" + delegations("01", "01") + "a0",
+          "83a0a0" + "a2" + pools + pools,
+          "82" + "a2" + entry + entry + "a0",
+          "82a0" + "a2" + pools + pools
+        ).foreach(form => assertEquals(readSnapShot(codecs, hex(form)), repeated, s"$era $form"))
+      }
+    }
+    // the other layouts, below version 9: the last entry wins, as before
+    given ProtVer = Versions.eraLow(ShelleyBasedEra.SBabbage)
+    Vector[LedgerFileCodecs](HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs).foreach(
+      codecs =>
+        assertEquals(
+          readSnapShot(codecs, hex("82" + "a2" + entry + entry + "a0"))
+            .map(_.activeStake.entries.size),
+          Right(1)
+        )
+    )
   }

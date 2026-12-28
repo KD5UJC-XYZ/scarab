@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
+import cats.Order
 import cats.syntax.bifunctor.*
 import cats.syntax.traverse.*
 import scala.collection.immutable.{SortedMap, SortedSet}
@@ -56,7 +57,19 @@ trait SnapshotCodecs extends GovStateCodecs:
 
   /** `ActiveStake` (`Stake.hs:146-148` (cardano-ledger f649f975), a newtype over the map). */
   given activeStake(using ProtVer): Codec[ActiveStake] =
-    mapOf(credential[Staking], stakeWithDelegation).imap(ActiveStake(_))(_.entries)
+    vMapOf(credential[Staking], stakeWithDelegation).imap(ActiveStake(_))(_.entries)
+
+  /** The maps the reference holds as a `VMap`: those of a stake snapshot, in either form. 12.0.0's
+    * `decodeVMap` refuses a repeated key at every decoder version (`Decoding/Decoder.hs:868-877`,
+    * cardano-ledger 48bf9494), so the 12.0 layout reads them as [[mapOf]] does from version 9; the
+    * other layouts read them at their own version, below which the last entry wins.
+    */
+  private def vMapOf[K: Order, V](key: Codec[K], value: Codec[V])(using
+      ProtVer
+  ): Codec[SortedMap[K, V]] = stateLayout match
+    case StateLayout.Node12 =>
+      mapOf(key, value)(using summon[Order[K]], Versions.eraLow(ShelleyBasedEra.SConway))
+    case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => mapOf(key, value)
 
   /** The `Int` count of delegators (`SnapShots.hs:175`, cardano-ledger f649f975): a non-negative
     * number below 2^63, as the mirror keeps it in a word.
@@ -158,7 +171,7 @@ trait SnapshotCodecs extends GovStateCodecs:
     * ([[node12SnapShot]]).
     */
   given snapShot(using ProtVer): Codec[SnapShot] =
-    val pools = mapOf(keyHash[StakePool], stakePoolSnapShot)
+    val pools = vMapOf(keyHash[StakePool], stakePoolSnapShot)
     val record = Record.of[SnapShot]((activeStake, pools))
     stateLayout match
       case StateLayout.Node12 => node12SnapShot(record, pools)
@@ -177,8 +190,8 @@ trait SnapshotCodecs extends GovStateCodecs:
       record: Codec[SnapShot],
       pools: Codec[SortedMap[KeyHash[StakePool], StakePoolSnapShot]]
   )(using ProtVer): Codec[SnapShot] = new Codec[SnapShot]:
-    private val stake = mapOf(credential[Staking], compactCoin)
-    private val delegations = mapOf(credential[Staking], keyHash[StakePool])
+    private val stake = vMapOf(credential[Staking], compactCoin)
+    private val delegations = vMapOf(credential[Staking], keyHash[StakePool])
 
     private def delegated(
         n: Node,
@@ -192,9 +205,14 @@ trait SnapshotCodecs extends GovStateCodecs:
         )
         .bimap(e => DecodeError.at(n, Kind.Domain(e)), rows => ActiveStake(Sorted.map(rows)))
 
-    def decode(n: Node): Decoded[SnapShot] = n.value match
-      case Value.Arr(_) if n.isIndefinite => Left(Codec.mismatch("definite array", n))
-      case Value.Arr(Vector(_, _))        => record.decode(n)
+    // an indefinite list is refused by its head, before a field is read, as `decodeListLen` does
+    def decode(n: Node): Decoded[SnapShot] =
+      if n.isIndefinite && n.items.nonEmpty then
+        Left(DecodeError.at(n, Kind.TypeMismatch("definite array", "indefinite array")))
+      else fields(n)
+
+    private def fields(n: Node): Decoded[SnapShot] = n.value match
+      case Value.Arr(Vector(_, _)) => record.decode(n)
       case Value.Arr(Vector(held, to, ps)) =>
         for
           amounts <- stake.decode(held).at("stake")
