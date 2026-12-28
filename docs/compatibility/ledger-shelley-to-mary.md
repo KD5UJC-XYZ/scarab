@@ -41,8 +41,8 @@ accumulated with LEDGERS's failures), for a block whose header was not validated
 an earlier build's run with `--header-first off`, a flag #1577 removed) a TPraos header failure (the reference applies
 the ledger first), and a block delivered by BlockFetch or read back from the received log, which the flat block decoder
 reads first, so a block with two faults can be refused for that decoder's cause (#85). The mempool and local submission
-of these eras stay on the flat rules.
+of these eras apply a transaction with the era's LEDGER rule, as the reference's `ApplyTx` does (`LedgerMempoolRun`, #1668).
 
 ## Explicitly unchecked or unconfirmed
 
-devnet only: no Shelley to Mary mainnet blocks are replayed (Preview starts in Alonzo); the Allegra/Mary minimum-output test is lenient for values with assets exactly as the 11.1.3 reference is (it differs from the specification text); small comparison counts per era
+the mainnet replay from genesis compares the reference's ledger projections at the epoch boundaries of these eras (Shelley 28, Allegra 15, Mary 39: [evidence log](evidence-log-6.md), at `a2072cd1c` as the `11.1` build), not each block's verdict, and it replays only valid blocks, so a rule that accepts too much passes it; the `11.2` build's arms of these eras are not replayed; the Allegra/Mary minimum-output test is lenient for values with assets exactly as the 11.1.3 reference is (it differs from the specification text); small comparison counts per era
