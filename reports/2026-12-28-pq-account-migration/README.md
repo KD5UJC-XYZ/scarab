@@ -60,10 +60,10 @@ An address records the address form and whether each credential is a key or a sc
 
 ## The migration sequence
 
-The sequence run here starts from a classical account: a base address (Ed25519 payment, Ed25519 stake), the stake credential registered and delegated to a pool and to a DRep, a balance in its reward account, and a DRep.
+The sequence run here starts from a classical account: a base address (Ed25519 payment, Ed25519 stake), the stake credential registered and delegated to a pool and to a DRep, and a DRep. C1's classical reward account read zero at each read up to epoch 7; its 100,000-ada balance arrived between the phases.
 
 1. **Phase 1, one transaction (C1-m1).** Every output at the classical address went to a base address whose payment and stake parts are new PQ keys. The PQ stake key was registered and delegated to the same pool, and a PQ DRep was registered, with the PQ stake key's votes delegated to it.
-2. **Votes, in separate transactions (lab only).** The new DRep voted on the open actions alone (`c1-vote-qd`), and next to the old DRep (`mixed-drep-votes`). The old DRep's votes stay until it retires.
+2. **Votes, in separate transactions (lab only).** The new DRep voted on C1's Info action (`propose-c1#0`) alone (`c1-vote-qd`), and next to the old DRep (`mixed-drep-votes`). That action expired at the epoch-8 boundary, before phase 2 retired the old DRep.
 3. **Phase 2, one transaction (C1-m2).** The classical reward account's whole balance was withdrawn, the classical stake credential deregistered (its deposit refund going to the transaction), and the classical DRep retired.
 
 What each case exercised (run):
@@ -72,17 +72,19 @@ What each case exercised (run):
 - **C2.** One transaction did everything: withdraw all (0 ada), deregister, retire, then register and delegate the new credentials. The ledger applies withdrawals before certificates (S `era/rules/DijkstraCerts.scala:820-824`, G `ledger/conway/rules.go:3671-3703`), so the drained account can be deregistered in the same transaction. The transaction was valid, but a payment was lost. C2's classical account was the return account of an open Info action proposed in epoch 0, and at the epoch-8 boundary its 100,000-ada deposit went to the treasury.
 - **The two Info actions** have no parent action. Both were removed at the epoch-8 boundary, which is their own expiry with a lifetime of 6 (below).
 
-**Payments that can still reach an old reward account after its funds move** (read, not run):
-- **Member rewards.** Stake in a snapshot is paid at the third epoch boundary after it. The reward account's balance counts as stake, and so does any output that still carries the stake credential, so a later credit or a later output extends this (S `rules/StakeDistribution.scala:31-39`, `rules/DijkstraSnap.scala:11-24`, `rules/Rewards.scala:178-187`; D `ledger/epochengine/reward_calculation.go:3902-3917`).
-- **Operator rewards and the pool deposit.** An account named as a pool's reward account, in its current or pending parameters, receives the pool's leader reward and, when the pool retires, its deposit (S `rules/Rewards.scala:250-258`, `rules/PoolReap.scala:150-195`; D `ledger/epochengine/poolreap.go:104-136`).
-- **Proposal deposits.** A deposit returns when its action is removed (S `era/rules/Epoch.scala:63-100, 245-289`; D `ledger/governance/epoch.go:403-438`). That happens in one of three ways:
-  - by the action's own expiry: for an action proposed in epoch p, at the boundary into p + govActionLifetime + 2 (S `era/rules/Gov.scala:186-200, 472-477`, `era/rules/Epoch.scala:325-333`, `era/rules/Ratify.scala:322-324`);
-  - with its parent, if the parent is removed first;
-  - when a competing action is enacted.
+**Payments that can still reach an old reward account after its funds move.** This list is read from the pinned sources, was not exercised except where marked, and is not claimed to be exhaustive.
+- **Member rewards.** If a reward is earned for stake in a snapshot (the credential delegated to a pool that pays its members a positive reward), it is paid at the third epoch boundary after the snapshot. The reward account's balance counts as stake, and so does any output that still carries the stake credential, so a later credit or a later output extends this (S `rules/StakeDistribution.scala:31-39`, `rules/DijkstraSnap.scala:11-24`, `rules/Rewards.scala:178-187`; D `ledger/epochengine/reward_calculation.go:3902-3917`).
+- **Operator rewards.** A pool's leader reward goes to the reward account in the pool's parameters as the snapshot the reward is computed from recorded them. So a former reward account can still be paid after it has left the pool's current and pending parameters (S `rules/Rewards.scala:185-187, 250-258`).
+- **Pool deposit.** A retiring pool's deposit goes to the reward account of its active parameters at the reap. Dijkstra reaps before pending parameters take effect (S `rules/DijkstraPoolReap.scala:8-16, 54-65`, `rules/PoolReap.scala:150-195`; D `ledger/epochengine/poolreap.go:104-136`). Run: the lab's pool, updated in epoch 3 and retired at the boundary into epoch 7, paid its deposit to the ML-DSA-65 account its update had set.
+- **Direct deposits.** A Dijkstra transaction can credit a reward account directly (body key 25). Registration is checked after the transaction's certificates; if the account is not registered, the transaction fails and nothing goes to the treasury (S `era/rules/DijkstraCerts.scala:846-854`; G `ledger/dijkstra/rules.go:3187-3209`; D `ledger/dijkstra_direct_deposit.go:74-102`).
+- **Proposal deposits.** A deposit returns when its action is removed (S `era/rules/Epoch.scala:63-100, 245-289`). That happens in one of three ways:
+  - when the action is enacted (D `ledger/governance/enact.go:199-210`);
+  - at its own expiry: for an action proposed in epoch p, at the boundary into p + govActionLifetime + 2 (S `era/rules/Gov.scala:186-200, 472-477`, `era/rules/Epoch.scala:325-333`, `era/rules/Ratify.scala:322-324`; D `ledger/governance/epoch.go:403-438`);
+  - with its branch: an expiring action takes its descendants with it, and an enacted action takes its competing siblings and their descendants, while enacting a parent keeps its children (S `era/Proposals.scala:455-461`; D `ledger/governance/epoch.go:475-481`).
 
-  The last two are in S `era/Proposals.scala:455-463` and D `ledger/governance/epoch.go:475-493`.
+  Run: an enacted action's deposit went to a PQ account, an expired action's to C1's classical account, and C2's to the treasury.
 - **Treasury withdrawals.** An enacted treasury withdrawal pays the account it names, whatever the action's return account (S `era/rules/Epoch.scala:119-143`).
-- **Unregistered accounts.** A payment of any of these kinds to an account that is no longer registered goes to the treasury (S `rules/NewEpoch.scala:121-139`, `era/rules/Epoch.scala:63-100, 119-143`, `rules/PoolReap.scala:173-192`; D `ledger/epochengine/reward_calculation.go:650-700`, `ledger/epochengine/poolreap.go:104-136`).
+- **Unregistered accounts.** A reward, pool deposit, proposal deposit or treasury withdrawal for an account that is not registered when the payment is applied goes to the treasury (S `rules/NewEpoch.scala:121-139`, `era/rules/Epoch.scala:63-100, 119-143`, `rules/PoolReap.scala:173-192`; D `ledger/epochengine/reward_calculation.go:650-700, 3158-3162`, `ledger/epochengine/poolreap.go:104-136`).
 
 This report gives no procedure that is sufficient to retire the old credential without loss. That needs the account's full inventory of roles, and it was not exercised here.
 
@@ -92,7 +94,7 @@ This report gives no procedure that is sufficient to retire the old credential w
 
 Each item is marked **run** where the lab or the public sequence showed it, and **read** where it rests on the cited rules.
 
-- **The classical reward balance.** Only the classical stake credential can withdraw it, because a withdrawal needs the credential's own witness (row 1, **read**). A withdrawal from a PQ account signed by another key was refused (**run**). Until phase 2, whoever can sign for the old key can take that balance. A payment that reaches it after phase 2 goes to the treasury (above, **read**).
+- **The classical reward balance.** Only the classical stake credential can withdraw it, because a withdrawal needs the credential's own witness (row 1, **read**). A withdrawal from a PQ account signed by another key was refused (**run**). Until phase 2, whoever can sign for the old key can take that balance. An epoch payment to it goes to the treasury if the account is not registered when the payment is applied, and a direct deposit to an unregistered account fails (above, **read**).
 - **Proposal deposits.** A proposal names its return account, which cannot be changed.
   - If that account is not registered when the action is removed, the deposit goes to the treasury (**read**). In the lab, C2 deregistered its classical account in epoch 5 while its 100,000-ada proposal was open. At the epoch-8 boundary the treasury rose by 100,056.034948 ada. At the two boundaries before, it had risen by 60.101518 and 60.129910 ada (**run**, `measurements/lab-state-reads.tsv`; the epoch-6 value was read on the Scarab pool only).
   - If it is registered, only the old key can withdraw the deposit, as C1's phase 2 did with its 100,000 ada (**run**).
@@ -133,7 +135,7 @@ Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurement
 - **State.** Where a quantity was read on more than one node, every node returned the same value. The TSV names the nodes of each read.
   - Read on both implementations: on all five nodes in epochs 1, 2 and 4 and at slot 4853 of epoch 8; on the Dingo relay and the Scarab pool in epochs 5 and 7; and the final address reads, on four nodes.
   - Read on one implementation only: in epoch 6, the treasury, reserves and rehearsal stake accounts (Scarab pool) and the rehearsal addresses (Dingo relay); at the end, the registrations, treasury, reserves and DRep state (Dingo relay).
-  - Scarab was not asked for DRep state: it answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here).
+  - Asked for DRep state, Scarab returned an unsupported-query response and closed the connection. It answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here). The published DRep values are from the Dingo relay alone.
   - Stake snapshots were read on at least one Dingo node and one Scarab node; those reads are not published.
 - **Rewards.**
   - At every read, member rewards were zero: the delegating accounts' balances grew only by returned deposits. The three genesis pools' own reward accounts held 113.6 to 128.0 ada by epoch 5.
