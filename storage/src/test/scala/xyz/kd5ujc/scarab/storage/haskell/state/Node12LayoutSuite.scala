@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.models.runtime.DecodeError.Kind
-import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
+import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation, DecodeError}
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.UtxoStore
 
@@ -340,4 +340,103 @@ class Node12LayoutSuite extends ScalaCheckSuite:
     assert(refused(Node12StateCodecs.individualPoolStake, keyed))
     val bytes = LeiosStateCodecs.individualPoolStake.encodeUnchecked(keyed)
     assert(Node12StateCodecs.individualPoolStake.decodeBytes(bytes, HaskellState.limits).isLeft)
+  }
+
+  // ---- the snapshot's two forms (`State/SnapShots.hs:344-372`, cardano-ledger 48bf9494)
+
+  private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
+
+  private def readSnapShot(codecs: LedgerFileCodecs, bytes: Bytes): Either[Kind, SnapShot] =
+    codecs.snapShot.decodeBytes(bytes, HaskellState.limits).left.map(_.kind)
+
+  private val node12Families: Vector[LedgerFileCodecs] =
+    Vector(Node12StateCodecs, NativeNode12StateCodecs)
+
+  test("an empty snapshot is a definite list of two maps or of three, and no other length") {
+    node12Families.foreach { codecs =>
+      Vector("82a0a0", "83a0a0a0").foreach { form =>
+        val read = readSnapShot(codecs, hex(form))
+        assertEquals(read, Right(SnapShot.empty), form)
+        assertEquals(read.map(codecs.snapShot.encodeUnchecked(_).hex), Right("82a0a0"), form)
+      }
+      Vector("80" -> 0, "81a0" -> 1, "84a0a0a0a0" -> 4).foreach((form, size) =>
+        assertEquals(
+          readSnapShot(codecs, hex(form)),
+          Left(Kind.BadArity(DecodeError.Arity.OneOf(2, 3), size)),
+          form
+        )
+      )
+    }
+  }
+
+  test("a snapshot of indefinite length is refused by the 12.0 layout, with any fields") {
+    for
+      codecs <- node12Families
+      form <- Vector("9fff", "9fa0a0ff", "9fa0a0a0ff")
+    do
+      assert(
+        readSnapShot(codecs, hex(form)) match
+          case Left(Kind.TypeMismatch("definite array", _)) => true
+          case _                                            => false
+        ,
+        form
+      )
+  }
+
+  test("the other layouts read a snapshot as before: two fields, definite or not") {
+    Vector[LedgerFileCodecs](HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs).foreach {
+      codecs =>
+        Vector("82a0a0", "9fa0a0ff").foreach(form =>
+          assertEquals(readSnapShot(codecs, hex(form)), Right(SnapShot.empty), form)
+        )
+        assertEquals(
+          readSnapShot(codecs, hex("83a0a0a0")),
+          Left(Kind.BadArity(DecodeError.Arity.Exactly(2), 3))
+        )
+    }
+  }
+
+  private val poolId = "aa" * 28
+  private def staking(b: String): String = "8200581c" + b * 28
+  private def delegations(of: String*): String =
+    s"a${of.size}" + of.map(staking(_) + "581c" + poolId).mkString
+
+  test("the three-field form keeps the stake that is delegated, and is written as two fields") {
+    // 5 lovelace of 01, delegated; 7 of 02, not delegated; 03 delegated, without stake
+    val old = hex(
+      "83" + "a2" + staking("01") + "05" + staking("02") + "07" +
+        delegations("01", "03") + "a0"
+    )
+    val two = "82" + "a1" + staking("01") + "82" + "05" + "581c" + poolId + "a0"
+    node12Families.foreach { codecs =>
+      val read = readSnapShot(codecs, old).fold(k => fail(k.toString), identity)
+      assertEquals(codecs.snapShot.encodeUnchecked(read).hex, two)
+      assertEquals(readSnapShot(codecs, hex(two)), Right(read))
+    }
+  }
+
+  test("the three-field form: the pools of a 12.0.0 snapshot are read as in the two-field form") {
+    val held = snapshots("dijkstra-1259").set
+    val codecs = Node12StateCodecs
+    val pools = Wire.mapOf(codecs.keyHash[StakePool], codecs.stakePoolSnapShot)
+    val stake = Wire.mapOf(codecs.credential[Staking], codecs.compactCoin)
+    val to = Wire.mapOf(codecs.credential[Staking], codecs.keyHash[StakePool])
+    val entries = held.activeStake.entries
+    assert(held.pools.nonEmpty && entries.nonEmpty)
+    val old = hex("83") ++ stake.encodeUnchecked(entries.transform((_, s) => s.stake.value)) ++
+      to.encodeUnchecked(entries.transform((_, s) => s.delegation)) ++
+      pools.encodeUnchecked(held.pools)
+    assertEquals(readSnapShot(codecs, old), Right(held))
+  }
+
+  test("the three-field form refuses a delegated stake of zero and drops one not delegated") {
+    val stake = "a1" + staking("01") + "00"
+    node12Families.foreach { codecs =>
+      assertEquals(readSnapShot(codecs, hex("83" + stake + "a0a0")), Right(SnapShot.empty))
+      assert(
+        readSnapShot(codecs, hex("83" + stake + delegations("01") + "a0")) match
+          case Left(Kind.Domain(_: VocabError)) => true
+          case _                                => false
+      )
+    }
   }

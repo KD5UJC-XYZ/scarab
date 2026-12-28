@@ -978,6 +978,13 @@ address of a network above 1 is refused wherever the state holds one (`Address.h
 (`Conway/Governance/Proposals.hs:404-412`, cardano-ledger 89d02d31). The readers of the other layouts keep the first proposal, as 11.1.3 and 11.2.4 do; rc-2026w51 refuses it
 too (cardano-ledger 8261c3ff), which the Leios layout's reader does not yet.
 
+A stake snapshot inside the mark, set or go is a definite list, as 12.0.0 reads its length with `decodeListLen`
+(`State/SnapShots.hs:344-372`, cardano-ledger 48bf9494): of two fields, which is what it writes, or of the older three, stake,
+delegations and pools, of which it keeps the stake that has a delegation. The layout reads both and writes two; the
+other layouts read two fields only, in either length form. A delegated stake of zero in the older form is refused, where
+12.0.0 keeps it and then writes a state it does not read back. The other records of that file take either length form
+(`decodeRecordNamedT`) and are read so.
+
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
 (`fixtures/haskell-state-12.0`), `state` and `tables` read and written byte for byte; `PackedMultiAssetSuite`, the laws of the
 packed form and upstream's golden value; and `fixtures/snapshot-v10-bodies/node12-conway.cbor`, a V10 body recorded as

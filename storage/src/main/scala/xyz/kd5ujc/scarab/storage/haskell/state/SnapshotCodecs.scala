@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
+import cats.syntax.bifunctor.*
 import cats.syntax.traverse.*
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{
@@ -153,10 +154,60 @@ trait SnapshotCodecs extends GovStateCodecs:
       )
 
   /** `SnapShot` (`SnapShots.hs:290-296`): `[active stake, pools]`. The older three-field shape
-    * (`SnapShots.hs:310-325`, cardano-ledger f649f975) is not read.
+    * (`SnapShots.hs:310-325`, cardano-ledger f649f975) is read in the 12.0 layout only
+    * ([[node12SnapShot]]).
     */
   given snapShot(using ProtVer): Codec[SnapShot] =
-    Record.of[SnapShot]((activeStake, mapOf(keyHash[StakePool], stakePoolSnapShot)))
+    val pools = mapOf(keyHash[StakePool], stakePoolSnapShot)
+    val record = Record.of[SnapShot]((activeStake, pools))
+    stateLayout match
+      case StateLayout.Node12 => node12SnapShot(record, pools)
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => record
+
+  /** `SnapShot` as 12.0.0 reads it (`State/SnapShots.hs:344-372`, cardano-ledger 48bf9494): its
+    * length is read with `decodeListLen`, so the list is definite, of two fields or of the older
+    * three, `[stake, delegations, pools]`, which it turns into the first: the stake of each
+    * credential that has a delegation, with that delegation; stake without one and delegations
+    * without stake are dropped. It writes two (`:336-342`), as `record` does.
+    *
+    * A delegated stake of zero is refused: the reference keeps it as a `NonZero` unchecked
+    * (`unsafeNonZero`, `:366`), which it then writes in the two-field form and does not read back.
+    */
+  private def node12SnapShot(
+      record: Codec[SnapShot],
+      pools: Codec[SortedMap[KeyHash[StakePool], StakePoolSnapShot]]
+  )(using ProtVer): Codec[SnapShot] = new Codec[SnapShot]:
+    private val stake = mapOf(credential[Staking], compactCoin)
+    private val delegations = mapOf(credential[Staking], keyHash[StakePool])
+
+    private def delegated(
+        n: Node,
+        held: SortedMap[Credential[Staking], CompactCoin],
+        to: SortedMap[Credential[Staking], KeyHash[StakePool]]
+    ): Decoded[ActiveStake] =
+      held.toVector
+        .flatMap((c, amount) => to.get(c).map((c, amount, _)))
+        .traverse((c, amount, pool) =>
+          NonZero.from(amount).map(some => c -> StakeWithDelegation(some, pool))
+        )
+        .bimap(e => DecodeError.at(n, Kind.Domain(e)), rows => ActiveStake(Sorted.map(rows)))
+
+    def decode(n: Node): Decoded[SnapShot] = n.value match
+      case Value.Arr(_) if n.isIndefinite => Left(Codec.mismatch("definite array", n))
+      case Value.Arr(Vector(_, _))        => record.decode(n)
+      case Value.Arr(Vector(held, to, ps)) =>
+        for
+          amounts <- stake.decode(held).at("stake")
+          byCredential <- delegations.decode(to).at("delegations")
+          active <- delegated(held, amounts, byCredential).at("stake")
+          byPool <- pools.decode(ps).at("pools")
+        yield SnapShot(active, byPool)
+      case Value.Arr(xs) =>
+        Left(DecodeError.at(n, Kind.BadArity(DecodeError.Arity.OneOf(2, 3), xs.size)))
+      case _ => Left(Codec.mismatch("array", n))
+
+    def encode(a: SnapShot, out: Writer): Unit = record.encode(a, out)
+    override def check(a: SnapShot): Option[ConstraintViolation] = record.check(a)
 
   /** `LeiosSeat` (cardano-ledger cf400247 `Binary/Encoding/EncCBOR.hs:496-500`,
     * `Binary/Decoding/DecCBOR.hs:743-744`): `[weight, verification key]`, the weight a `Rational`,
