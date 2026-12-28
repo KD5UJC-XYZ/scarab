@@ -1,0 +1,8 @@
+validator	script_B (CBOR byte string)	script_hash	parameters
+in_script.ed_slh	2572	91539f69c8e6e0282ec34cbe164acd151cb1e5a3179a98f901c216a6	network,ed,pk_seed,pk_root
+in_script.keyhash_slh	2629	b73c06c44fef4eab31bb28e1a16e5e2139de8875d98abb48bfa8fb94	network,ed_hash,pk_seed,pk_root
+native_signer.both	531	a5566c4f80f6c7e56b5825ae253cbcc8cab82699de3b4f16c1990d5a	network,ed,pq
+native_signer.deferred	640	6026d2638865d794fbe1cab88382f04cd37d3791f85403176735d034	network,ed,pq,t
+native_signer.either	531	8b1bda93574838f5e9c3db754ef7745c91660f5afffcf2b64bbe2a75	network,ed,pq
+native_signer.sunset	639	483f7674676555e63b51cb56cab94b5f3739c21d6ac6e2c073ccc421	network,ed,pq,t
+native_signer.two_of_three	578	125543c59399a80701a253319887ec4d76bb0bf7b38ea7e2db9729bf	network,ed,pq_a,pq_b

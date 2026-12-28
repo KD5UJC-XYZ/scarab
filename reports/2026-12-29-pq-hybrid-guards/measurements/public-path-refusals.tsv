@@ -1,0 +1,6 @@
+case	builder profile	input	refusal (nothing was built)
+1	public	the public profile at magic 42	public hyb is for magic 165 only
+2	rehearsal	the lab's own guards, not pinned	guard both-44 both a339a21aa6e240d40765287a3fb976af4f2aa0d0bccccb2c4a854bf1 is not pinned
+3	rehearsal	a lab negative spec (n-a-no-ed)	spec "n-a-no-ed" is not allowed on a public network
+4	rehearsal	the public pub-sunset-ed spec (invalid-hereafter 1,800 slots ahead)	spec pub-sunset-ed: sha256 e855000b... is not the pinned cd2240d4...
+5	rehearsal	the public keys and guards	guard pub-both-44 both 1b4e1051... is not pinned

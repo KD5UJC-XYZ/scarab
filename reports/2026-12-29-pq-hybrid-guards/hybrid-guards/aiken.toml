@@ -1,0 +1,10 @@
+name = "scarab-demo/hybrid-guards"
+version = "0.1.0"
+compiler = "v1.1.21"
+plutus = "v3"
+description = "Hybrid classical and post-quantum spending guards for the quantum-dingo hybrid-guard demo: Ed25519 checked in the script, a post-quantum key as a native required signer or verified in the script"
+
+[[dependencies]]
+name = "aiken-lang/stdlib"
+version = "v2.2.0"
+source = "github"
