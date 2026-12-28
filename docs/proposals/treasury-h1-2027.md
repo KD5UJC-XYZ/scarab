@@ -6,7 +6,7 @@
 Three things are still open, and I’ll settle them before I file:
 
 - **Administrator:** I’ve asked Intersect to act as administrator. It hasn’t agreed yet.
-- **Outside assurer:** I need to name the independent engineer who will confirm each milestone. I estimate US$15,000 for this work, and I don’t have a quote yet.
+- **Outside assurer:** I need to name the independent engineer who will confirm milestones after the first. I estimate US$15,000 for this work, and I don’t have a quote yet.
 - **Milestone values:** the amount released at each milestone depends on how the administrator pays the security reviewer.
 
 ## Summary
@@ -37,22 +37,22 @@ I call these agreements **smart workflows**. They’re like smart contracts, but
 
 OttoChannels is built from two Apache-2.0 projects of mine. [OttoChain](https://github.com/scasplte2/ottochain) is the prototype: it runs agreements as state machines today, but it was built for a different network and an earlier rules language. [DiLF4S](https://github.com/KD5UJC-XYZ/dilf4s) is the toolkit that OttoChannels is built with. Its rules language, the JLVM, has Scala, Rust and TypeScript versions that agree on all 3,764 shared test cases as of December 25.
 
-**What this request pays to build:** an agreement engine for Cardano that keeps OttoChain’s design, the Cardano validators that hold and release funds, the hosted service, and the metering interface. OttoChain’s example agreements are checked again before reuse, because the current JLVM can give an older program a different answer.
+**What this request pays to build:** an agreement engine for Cardano that keeps OttoChain’s design, the Cardano validators that hold and release funds, the hosted service, and the metering interface.
 
 ### How an agreement runs
 
 1. The parties lock funds in a Cardano script and sign the opening terms.
 2. They move through the steps off-chain, and each step is recorded and signed.
-3. When a step moves value, a Cardano transaction carries it out. Generic Plutus validators check the signatures, the agreed state and the deadlines.
+3. They settle on Cardano at agreed points, where validators check the signatures, the agreed state and the deadlines.
 4. The agreement closes with a final payout. If someone submits an old state, another party can answer with a newer one.
 
-There is no token, no new consensus network and no separate chain. New kinds of agreement don’t need new on-chain code, because every template uses the same validators.
+There is no token and no separate chain, and new kinds of agreement shouldn’t need new on-chain code.
 
-**Hosted first.** Version one runs as a service, so parties don’t have to stay online. The operator puts the steps in order. Moving value needs the signatures of the parties it affects, and a timeout lets any party close and recover its remaining share if the operator stops. These are design goals. They are set out in a written threat model, checked in the design review and tested on a testnet. The same validators also support agreements where every party signs every state, with no operator. That is where later versions are headed: from one operator, to a committee, to none.
+**Hosted first.** Version one runs as a service, so parties don’t have to stay online. The operator puts the steps in order, but moving value needs the signatures of the parties it affects. The design uses a timeout so that any party can close and recover its remaining share if the operator stops. Agreements where every party signs can also run without an operator, and later versions can move further that way.
 
-**Metering that works with any payment method.** Each step reports what it cost to run, in units fixed by the rules rather than by the operator. Any party can replay the step and check the number. A separate adapter then turns that cost into a payment. This term delivers the interface and one adapter, for ada. Others, such as x402, can follow.
+**Metering that works with any payment method.** Each step reports what it cost to run, in units set by the rules, so any party can check the number. Ada comes first, and other methods, such as x402, can follow.
 
-**Works beside any node.** The layer connects to Cardano through a small prototype interface. Scarab will serve it directly, and an adapter will run the same agreement beside cardano-node. I will submit a Cardano Problem Statement so that other teams can shape the interface.
+**Works beside any node.** The layer connects to Cardano through a small interface, so it can run beside cardano-node as well as Scarab. I’d like to shape that interface with other teams through a Cardano Problem Statement.
 
 ## 3. First use cases
 
@@ -74,7 +74,7 @@ Correct execution can’t prove that an inspection happened or that an agent’s
 | [Subbit](https://github.com/kompact-io/subbit-xyz) | One-way payment channels | Another payment method for frequent small charges |
 | [Midgard](https://anastasia-labs.github.io/midgard/midgard.pdf) | A rollup with open membership | A different balance, since agreements here involve known parties |
 
-My longer goal is to be a part of a complete stack for working on Cardano: a node, a contract language, a layer 2 and the services on top. I’d rather collaborate on what other teams are pursuing than recreate it. I already take part in the [node conformance working group](https://github.com/pragma-org/node-diversity-conformance), where alternative-node teams define shared tests, and I’ll continue to contribute to CPSs and CIPs where I am able. No part of the budget depends on another team. If one of the projects above turns out to be a better host for agreements than the design proposed here, the closeout report will say so.
+My longer goal is to be a part of a complete stack for working on Cardano: a node, a contract language, a layer 2 and the services on top. I’d rather collaborate on what other teams are pursuing than recreate it. I already take part in the [node conformance working group](https://github.com/pragma-org/node-diversity-conformance), where alternative-node teams define shared tests, and I’ll continue to contribute to CPSs and CIPs where I am able. No part of the budget depends on another team.
 
 ## 5. Business model and life after the grant
 
@@ -84,7 +84,7 @@ My longer goal is to be a part of a complete stack for working on Cardano: a nod
 
 **Who might pay first:** agent platforms on Cardano, developers who want escrow for multi-step work, and businesses with approvals that cross company lines. The interviews in milestone A3 test this. I’m not giving prices or revenue targets, because I have no evidence for them yet.
 
-**What happens if an operator stops.** Customers need a way out before they need a reason to use it. The interface between customer and operator is published, so another operator can take over or a customer can host its own. Every agreement can close on Cardano without the operator’s help after its timeout.
+**What happens if an operator stops.** The design lets an agreement close on Cardano after a timeout without the operator’s help, and lets a customer change operators or host its own.
 
 After six months I will report what was delivered and ask to be judged on it. There is no automatic renewal. Later work would need a new request, a paying partner, or both. If nothing further is funded, I intend to keep Scarab compatible with public networks as best I can.
 
@@ -109,7 +109,7 @@ The node also helps the product. Fast sync makes it quicker to set up and recove
 
 ## 7. Plan and milestones
 
-Two tracks run side by side under one lead. I expect the node track to settle into review within about a month, which frees most of my time for agreements. The node track also integrates a KES agent, which keeps block-signing keys in a separate process.
+Two tracks run side by side under one lead. I expect the node track to settle into review within about a month, which frees most of my time for agreements.
 
 | Milestone | Months | Accepted when |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ Scripts hold test funds only in this term. A mainnet pilot would need a full cod
 
 ## 8. Security review
 
-The review reserve is US$250,000, and it is a ceiling. Written bids set the final price. Peer node projects approved in 2026 budgeted US$500,000 each for outside reviews ([Dingo](https://github.com/blinklabs-io/treasury-proposal/blob/main/docs/proposal.md), [Amaru](https://www.cardanokorea.com/governance/proposal/134)), so this review is aimed at the parts where a mistake would do the most harm:
+The review reserve is US$250,000, and written bids set the final price. Peer node projects approved in 2026 budgeted US$500,000 each for outside reviews ([Dingo](https://github.com/blinklabs-io/treasury-proposal/blob/main/docs/proposal.md), [Amaru](https://www.cardanokorea.com/governance/proposal/134)), so this review is aimed at the parts where a mistake would do the most harm:
 
 - **Signing and secrets:** how keys are created, used, replaced and erased.
 - **Native code:** memory handling and input checks in the libraries Scarab calls.
@@ -136,7 +136,7 @@ The review reserve is US$250,000, and it is a ceiling. Written bids set the fina
 
 The reserve also covers a retest of the fixes, a second look at the Leios changes near closeout, and the design review of the agreement layer in milestone A1. A full audit of the on-chain code belongs to a later request, before any mainnet pilot.
 
-Reviewers are compared on written scope, effort, schedule, exclusions, independence and time reserved for the retest. If bids show that a proper review costs more than the reserve and contingency can cover, the scope, timing or request is revised in public. Mainnet readiness is never accepted without the review. The scope, findings and retest results are published, with security details held back where needed.
+Reviewers are compared on scope, schedule and independence. If bids show that a proper review costs more than the reserve and contingency can cover, the scope, timing or request is revised in public. Mainnet readiness is never accepted without the review. The scope, findings and retest results are published, with security details held back where needed.
 
 ## 9. Budget
 
@@ -170,17 +170,17 @@ I’ve asked Intersect to act as administrator. It hasn’t agreed yet, and I wo
 
 **Independent audits of the money.** US$14,000 is set aside for this, as Article II, Section 7(4) of the [Cardano Constitution](https://cardano.org/constitution/) requires. It pays for an audit at the midpoint and another at closeout, by a party independent of me and of the administrator.
 
-**How a payment is released.** I submit a milestone form with its evidence. The outside assurer confirms the milestone, and the administrator gives the final sign-off. The contract then releases the funds once the payment date is reached.
+**How a payment is released.** I submit a milestone form with its evidence. From the second milestone on, the outside assurer confirms the work. The administrator gives the final sign-off, and the contract releases the funds.
 
 **The review reserve.** I want the reviewer paid directly, so that I never control that money.
 
-**Safeguards on the ada.** Funds waiting to be spent stay in separate accounts that anyone can audit. They aren’t delegated to a stake pool, and their vote is set to abstain. Unused funds return to the treasury within 30 days of closeout, or automatically when the contract expires.
+**Safeguards on the ada.** Funds waiting to be spent stay in separate accounts that anyone can audit. They aren’t delegated to a stake pool, and their vote is set to abstain. Unused funds return to the treasury within 30 days of closeout.
 
 **Extra time.** If the outside review runs late, N3 and N4 can be extended without more money, and my pay still stops at six months.
 
 **Reporting.** Monthly reports cover spending, results, problems and what comes next. Every milestone has published evidence tied to a specific version of the code.
 
-**Funding history.** Neither I nor KD5UJC.XYZ LLC has received treasury ada or other funding for this work in the past 24 months. A Catalyst Fund 10 proposal for a Scala node was not approved.
+**Funding history.** Neither I nor KD5UJC.XYZ LLC has ever received funding from the Cardano treasury. A Catalyst Fund 10 proposal for a Scala node was not approved.
 
 ## 11. Risks and closeout
 
@@ -198,7 +198,7 @@ I’ve asked Intersect to act as administrator. It hasn’t agreed yet, and I wo
 | The ada price falls | A fixed request, a set order for cuts and a monthly check |
 | Treasury room or its limit changes | Checked again just before filing. The filing will say which limit and budget area the request counts against |
 
-At closeout the code, tests and guides stay public under Apache-2.0. The handover package covers how to build, release, run and recover Scarab, what is known to be missing, and how to repeat the evidence. The final report states what ongoing maintenance would cost.
+At closeout the code, tests and guides stay public under Apache-2.0. The handover package covers how to build, run and maintain Scarab.
 
 ## Questions you might have
 
@@ -214,4 +214,4 @@ At closeout the code, tests and guides stay public under Apache-2.0. The handove
 
 **Why ask now?** The prototype and the node both exist, Leios is being tested now, and agent payments are early enough that shared, open standards can still shape them. The request is limited to six months and ends with a public recommendation.
 
-The filed version will add the technical appendices: the comparison with other nodes, the detailed settlement design and the full evidence tables.
+The filed version will add technical appendices.
