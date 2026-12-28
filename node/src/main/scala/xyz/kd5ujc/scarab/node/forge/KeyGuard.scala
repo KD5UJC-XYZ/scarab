@@ -106,7 +106,9 @@ object KeyGuard:
     Resource.eval(permissions(vrf, events)) *> held(kes, lock).void
 
   /** The VRF key's permission check alone, as the reference runs it before it reads the genesis and
-    * the credentials (cardano-node 11.1.3, `cardano-node/src/Cardano/Node/Run.hs` 193-194).
+    * the credentials (cardano-node 11.1.3, `cardano-node/src/Cardano/Node/Run.hs` 193-194; the same
+    * at 12.0.0, 210). It checks no other credential file, and none again at a SIGHUP
+    * (`updateBlockForging`, 11.1.3 the same file 626; 12.0.0, 662), so neither does the node.
     */
   def permissions[F[_]: Sync](vrf: Path, events: ForgeEvents[F])(using
       Raise[F, ForgeError]
