@@ -4,6 +4,7 @@
    "definitions": [
     "class node.JitWorkaround.Jvm",
     "def node.JitWorkaround.assess",
+    "def node.JitWorkaround.merges",
     "def node.JitWorkaround.running",
     "enum node.JitWorkaround.Merges",
     "object node.JitWorkaround",

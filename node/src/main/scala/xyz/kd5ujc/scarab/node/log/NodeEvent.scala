@@ -565,7 +565,8 @@ object NodeEvent:
       EventKind.JitWorkaroundMissing.line(
         "vm" -> jvm.name.asJson,
         "version" -> jvm.version.asJson,
-        "options" -> xyz.kd5ujc.scarab.node.JitWorkaround.Options.asJson,
+        "reduceAllocationMerges" -> jvm.merges.label.asJson,
+        "recommendedOptions" -> xyz.kd5ujc.scarab.node.JitWorkaround.Options.asJson,
         "issue" -> "https://github.com/KD5UJC-XYZ/scarab/issues/1521".asJson
       )
     case PlutusCrypto(report) =>

@@ -22,9 +22,11 @@
    sbt setting replaces `javaOptions`, and every forked group's `runJVMOptions` include `jdk25Flags`, but for the
    regression test of `JIT_DEFAULT_GROUPS`, whose `testGrouping` must fork it with `jdk25FlagsJitDefaults` (comments
    of either kind left out). An exempt launch records why it is left alone.
-3. **Every documented command that starts Scarab's code carries them**: in the documents of `DOCUMENTS`, a command of
-   a fenced block (continued lines joined) that starts `java` on an `xyz.kd5ujc.scarab.` class or a `-jar` names the
-   options in order, or starts through `scarab-jvm`. The secret-path timing program is the one exception.
+3. **Every documented command that starts Scarab's code carries them**: in the documents of `DOCUMENTS`, each command of
+   a fenced block (continued lines joined, the commands of one line apart) that starts `java`, also as a container's
+   `--entrypoint`, on an `xyz.kd5ujc.scarab.` class or a `-jar` names the options in order, or starts through
+   `scarab-jvm`. The secret-path timing program is the one exception. A command written inline in prose is not read,
+   since prose also names commands that are not to be run: write one that is as a fenced block.
 """
 from __future__ import annotations
 
@@ -59,7 +61,10 @@ DOCUMENTS = ("README.md", "CONTRIBUTING.md", "docs/**/*.md", "fixtures/**/*.md")
 # The program whose documented command leaves the options out, for the reason of `scripts/secret_timing.py` in LAUNCHERS.
 DOCUMENTED_BARE = "xyz.kd5ujc.scarab.crypto.vrf.SecretPathTiming"
 FENCE = re.compile(r"^\s*(```|~~~)")
-DOC_START = re.compile(r"""(?:^|[\s;&|(`'"])(?:exec\s+)?(?:\S*/)?java\s+(?:-|"|\$|@)""")
+DOC_START = re.compile(r"""(?:^|[\s;&|(`'"])(?:exec\s+)?(?:\S*/)?java\s+(?:-|"|\$|@)|--entrypoint[ =]["']?(?:\S*/)?java\b""")
+# Where one command of a documented line ends and the next begins; `<a|b>` and `2>&1` are inside one.
+DOC_END = re.compile(r"&&|\|\||;|\s[|&](?:\s|$)")
+DOC_MAIN = re.compile(r"(?:^|\s)(-jar|xyz\.kd5ujc\.scarab\.[\w.$]+)(?=\s|$)")
 
 
 def contiguous(options: Iterable[str]) -> bool:
@@ -285,6 +290,9 @@ LAUNCHERS: dict[str, Launcher] = {
         1, check_quoted_options, "the terminal-depth probe's JVM"),
     "node/src/test/scala/xyz/kd5ujc/scarab/node/LogExitSuite.scala": Launcher(
         1, check_quoted_options, "the log's exit tests' JVMs: the node, and the log's exit probe"),
+    "node/src/test/scala/xyz/kd5ujc/scarab/node/JitWorkaroundStartSuite.scala": Launcher(
+        1, None, "exempt: the node started with and without the options, to see its warning of a JVM that lacks them "
+                 "(#1618); it applies no block"),
     "plutus-scalus/src/test/scala/xyz/kd5ujc/scarab/plutus/scalus/ScalusNativeCryptoIsolationSuite.scala": Launcher(
         1, check_quoted_options, "the shadowed-library native crypto isolation probe's JVM"),
 }
@@ -343,6 +351,13 @@ def sites(path: str, text: str) -> list[str]:
     return [line for line in logical_lines(text) if not COMMENT.match(line) and SHELL_START.search(line)]
 
 
+def starts_bare(command: str) -> bool:
+    """Whether the one command `command` starts Scarab's code in a JVM without the options (point 3)."""
+    main = DOC_MAIN.search(command)  # what the JVM runs: the first of a `-jar` and a class
+    return (DOC_START.search(command) is not None and main is not None and main.group(1) != DOCUMENTED_BARE
+            and SPELLED not in command and "scarab-jvm" not in command)
+
+
 def document_problems(path: str, text: str) -> list[str]:
     found, block = [], False
     numbered = list(enumerate(text.splitlines(), start=1))
@@ -360,9 +375,7 @@ def document_problems(path: str, text: str) -> list[str]:
             pending += line.rstrip()[:-1] + " "
             continue
         command, pending = pending + line, ""
-        if (DOC_START.search(command) and ("xyz.kd5ujc.scarab." in command or " -jar " in command)
-                and SPELLED not in command and "scarab-jvm" not in command
-                and DOCUMENTED_BARE not in command.split()):
+        if any(map(starts_bare, DOC_END.split(command))):
             found.append(f"{path}:{start}: a documented JVM of Scarab's code without `{SPELLED}` (#1521)")
     return found
 

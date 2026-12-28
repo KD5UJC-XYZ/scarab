@@ -26,18 +26,19 @@ object JitWorkaround:
     */
   private val FirstAffected = 23
 
-  /** The JVM's own answer about the option. */
-  enum Merges:
+  /** The JVM's own answer about the option, and its name in the log. */
+  enum Merges(val label: String):
     /** C2 does not reduce allocation merges. */
-    case Off
+    case Off extends Merges("off")
 
     /** It does. */
-    case On
+    case On extends Merges("on")
 
-    /** The JVM does not say. HotSpot hides a diagnostic option that is not unlocked, so it has its
-      * default, which is on.
+    /** The JVM does not say, so the option is taken as missing. HotSpot hides a diagnostic option
+      * that is not unlocked, which then has its default, on; a JVM that is no HotSpot, or an image
+      * without the `jdk.management` module, cannot be asked.
       */
-    case Hidden
+    case NotReported extends Merges("notReported")
 
   final case class Jvm(name: String, version: String, feature: Int, merges: Merges)
 
@@ -55,14 +56,26 @@ object JitWorkaround:
       System.getProperty("java.vm.name"),
       Runtime.version.toString,
       Runtime.version.feature,
-      Either
-        .catchOnly[IllegalArgumentException](
-          Option(ManagementFactory.getPlatformMXBean(classOf[HotSpotDiagnosticMXBean]))
-            .map(_.getVMOption("ReduceAllocationMerges").getValue)
-        )
-        .toOption
-        .flatten
-        .flatMap(_.toBooleanOption)
-        .fold(Merges.Hidden)(on => if on then Merges.On else Merges.Off)
+      merges(HotSpot.reduceAllocationMerges)
     )
   )
+
+  /** What `answer`, the option's value, says. The question only informs, so no failure of it may
+    * stop the start: one that is no defect of the JVM's own (an `OutOfMemoryError`) is no answer. A
+    * `LinkageError`, which `catchNonFatal` lets through, is what a missing module gives.
+    */
+  private[node] def merges(answer: => Option[String]): Merges =
+    Either
+      .catchOnly[LinkageError](Either.catchNonFatal(answer).toOption.flatten)
+      .toOption
+      .flatten
+      .flatMap(_.toBooleanOption)
+      .fold(Merges.NotReported)(on => if on then Merges.On else Merges.Off)
+
+  /** The one place that names a class of the optional module `jdk.management`: an object of its
+    * own, so that the class is first looked for inside [[merges]].
+    */
+  private object HotSpot:
+    def reduceAllocationMerges: Option[String] =
+      Option(ManagementFactory.getPlatformMXBean(classOf[HotSpotDiagnosticMXBean]))
+        .flatMap(bean => Option(bean.getVMOption("ReduceAllocationMerges").getValue))
