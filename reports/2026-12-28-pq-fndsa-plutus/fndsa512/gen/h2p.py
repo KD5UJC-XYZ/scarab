@@ -13,7 +13,7 @@ from prog import Cells, reduce_q, Q
 from uplcb import *
 
 ACCEPT = 5 * Q
-MAXB = 15                 # blocks the length patterns cover (beyond the CPU budget anyway)
+MAXB = 15                 # blocks the length patterns cover (every tested 14-block case exceeded the budget)
 
 
 def build(p, seed, pre="h", out=None):
