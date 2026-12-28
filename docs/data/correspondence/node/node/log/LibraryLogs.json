@@ -24,6 +24,15 @@
  "glue": [
   {
    "definitions": [
+    "class node.log.LibraryRoute",
+    "def node.log.LibraryRoute#emit",
+    "def node.log.LibraryRoute#enabled",
+    "def node.log.LibraryRoute#open"
+   ],
+   "reason": "Scarab's plumbing of the libraries' SLF4J lines: the way to the log, closed only when no thread is on it (ADR 0028, amendment of 2026-12-28, #1147); held by StandardStreamSuite; no upstream counterpart"
+  },
+  {
+   "definitions": [
     "def node.log.LibraryLogs.logged"
    ],
    "reason": "a library's SLF4J line with no log open, written to stderr with control, Unicode format and separator code points escaped through Render.humanValue (#1825)"

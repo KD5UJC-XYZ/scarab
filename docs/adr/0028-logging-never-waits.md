@@ -1,6 +1,6 @@
 # 0028. Logging never waits: a bounded queue per sink, and a line that does not fit is dropped and counted
 
-- **Status**: Accepted; amended 2026-12-16
+- **Status**: Accepted; amended 2026-12-16 and 2026-12-28
 - **Date**: 2026-12-16
 - **Issue**: #1147
 
@@ -247,3 +247,36 @@ discarded (counted) or unconfirmed (counted). The owner decided it in the chat s
   cannot keep the JVM alive, but a finalizer that waits can. The child-process tests stall stdout only, establish
   the blocked write first, then trigger the shutdown, and measure from the trigger: the exit must come within the
   drain's deadline, the summary's bound, `SinkReports`' release and a margin.
+
+## Amendment (2026-12-28): one step at the closing, and one turn per destination
+
+The decisions above are unchanged. This amendment settles what happens where two of their parts meet: a line offered
+as the log closes, a write that returns as its sink is cut off, and two writers that lead to one place. Each was a
+race the first implementation left open (#1147).
+
+- **The sinks stop taking lines in one step.** The log's closing shuts every queue under the lock the offers of a
+  line are made under. So the closing cannot split an offer: a line is offered to every sink that admits it, or, once
+  the log is closing, to none. A threshold, a sampling or a full queue still keeps a line from one sink alone.
+- **A write's acknowledgement and its sink's cutoff are one step each.** Whichever comes first decides. A write
+  acknowledged first is written or failed, and a failure is counted and reported with its cause. A write that returns
+  after the cutoff stays unconfirmed: its outcome is neither counted nor reported, so no line has two outcomes, and
+  no report is offered once `SinkReports` has ended.
+- **What writes to one destination takes turns there.** stdout and stderr each have one owner in the process
+  (`StandardStream`): its descriptor, and the turn held for one write. The sinks write through it. What is said outside
+  the log (`SinkReports`, a failed start's line, the runtime's warning and a library's line with no log open) goes
+  through `System.err` at stderr's turn; a stream a program put in its place is written directly, without that turn. A
+  turn is held by a thread that may block, never by a fiber that logs.
+  - A log file that leads to stdout or stderr (`--log-file /dev/stdout`, or the file `>>` redirects to) is opened as any
+    log file is, takes that stream's turn, and never turns over. Nor does any other path that is no regular file. A
+    rotation would replace the path.
+  - Two descriptors are one destination when their device and inode are the same. A character device counts only where
+    its number is one terminal's: two masters of pseudo-terminals share the identity of `/dev/ptmx`, and two sessions'
+    terminals that of `/dev/tty`. Destinations whose identity is not established are apart: their lines may mix, but a
+    stalled one cannot hold back the other.
+- **A library's line never meets a closed route.** Handing an event to the log and closing the way to it exclude each
+  other, so the dispatcher behind it is released only when no thread is on its way there. Only that submission is
+  exclusive: the event's line is made in the dispatcher.
+
+**Tests.** The two races are run under `TestControl` over seeds that reach both of their ways (`LogClosingSuite`). The
+child-process form also covers stdout and stderr stalled at once, stdout closed, SIGTERM, and large lines into one
+pipe or file from the sinks, a log file and a failed start together (`LogExitSuite`).

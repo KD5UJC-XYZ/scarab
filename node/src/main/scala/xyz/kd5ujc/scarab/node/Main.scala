@@ -144,6 +144,7 @@ import xyz.kd5ujc.scarab.node.log.{
   PlutusVmSelection,
   Severity,
   Sink,
+  StandardStream,
   Traced
 }
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
@@ -1830,10 +1831,13 @@ object Main extends IOApp:
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
     * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195). The write is waited for at most
     * [[FailedStartBound]], then abandoned, never cancelled or joined, as the log's own summary at
-    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end.
+    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end. It
+    * takes its turn with what else writes to stderr ([[log.StandardStream]]).
     */
-  private def failedStart(text: String): IO[Unit] =
-    StallDiagnostics.bounded[IO](FailedStartBound)(IO.consoleForIO.errorln(s"scarab: $text"))
+  private[node] def failedStart(text: String): IO[Unit] =
+    StallDiagnostics.bounded[IO](FailedStartBound)(
+      IO.blocking(StandardStream.errorln(s"scarab: $text"))
+    )
 
   /** How long a failed start's line waits for stderr: the bound of the log's summary. */
   private val FailedStartBound = 1.second

@@ -1,0 +1,28 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.log.Destination",
+    "class node.log.Destinations",
+    "class node.log.StandardStream",
+    "class node.log.Turn",
+    "def node.log.Destination.of",
+    "def node.log.Destination.terminal",
+    "def node.log.Destinations#at",
+    "def node.log.Destinations#stdout",
+    "def node.log.Destinations.read",
+    "def node.log.StandardStream#write",
+    "def node.log.StandardStream.errorln",
+    "def node.log.Turn#apply",
+    "object node.log.Destination",
+    "object node.log.Destinations",
+    "object node.log.StandardStream",
+    "val node.log.StandardStream#turn",
+    "val node.log.StandardStream.Err",
+    "val node.log.StandardStream.Out"
+   ],
+   "reason": "Logging never waits (ADR 0028, amendment of 2026-12-28, #1147): the process's stdout and stderr, whole lines one at a time for everything that writes to one destination; the reference's stdout backend is the only writer of its lines and has no file sink (hermod-tracing 3d7aeb85 trace-dispatcher/src/Cardano/Logging/Tracer/Standard.hs 66-81), so there is no counterpart; held by StandardStreamSuite and LogExitSuite"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/StandardStream.scala"
+}

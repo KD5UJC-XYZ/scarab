@@ -1641,6 +1641,7 @@
       "entryPoints": [
         "Log",
         "LogRouter",
+        "StandardStream",
         "NodeEvent",
         "Render",
         "EventKind",
@@ -1652,6 +1653,8 @@
         "LogDocsSuite",
         "PeerSelectionLinesSuite",
         "LogNeverWaitsSuite",
+        "LogClosingSuite",
+        "StandardStreamSuite",
         "LogExitSuite"
       ],
       "docs": [
