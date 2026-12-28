@@ -42,8 +42,10 @@ private[ntc] final case class LeiosCommitteeResult(
   * Shelley-based era (`answerPureBlockQuery`, `Shelley/Ledger/Query.hs:467-470`,
   * ouroboros-consensus 2416493b) and writes them at the era's lowest version (`LC.toEraCBOR @era`,
   * `:969-970`), with the ledger's encoders of the Leios build's state (cardano-ledger 9df9f98c), so
-  * with [[LeiosStateCodecs]]. Only a session of the Leios build reads them, so the state is of that
-  * build's layout; a part of another layout is refused by the codecs' checks.
+  * with [[LeiosStateCodecs]]. A session of the 12.0 build reads them too, of a state of its own
+  * layout, whose future pool parameters are written with that layout's codec
+  * ([[CertStateAnswers.votingPoolParams]]); a part of another layout is refused by the codecs'
+  * checks.
   */
 object LeiosQueryAnswers:
   /** `queryStakePoolState` (`Api/State/Query.hs:630-660`, cardano-ledger 9df9f98c): the registered

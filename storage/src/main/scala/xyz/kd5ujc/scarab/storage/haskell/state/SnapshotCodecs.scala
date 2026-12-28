@@ -171,7 +171,7 @@ trait SnapshotCodecs extends GovStateCodecs:
     * without stake are dropped. It writes two (`:336-342`), as `record` does.
     *
     * A delegated stake of zero is refused: the reference keeps it as a `NonZero` unchecked
-    * (`unsafeNonZero`, `:366`), which it then writes in the two-field form and does not read back.
+    * (`unsafeNonZero`, `:367`), which it then writes in the two-field form and does not read back.
     */
   private def node12SnapShot(
       record: Codec[SnapShot],

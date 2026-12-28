@@ -946,7 +946,7 @@ cardano-node 11.1.3's, three items, at versions 16 to 22 (`EraHistory.answered`)
 
 `12.0` names cardano-node 12.0.0 (cardano-ledger 89d02d31, its core and mary packages 48bf9494; ouroboros-consensus
 ea09ca5b). Its layout, `StateLayout.Node12`, is a storage format change the owner approved on 2026-12-25. It has the
-Leios layout's records and differs from it in two things:
+Leios layout's records and writes two things otherwise:
 
 - the `state` file is version 3, and the reference's reader takes no other (`Storage/LedgerDB/Snapshots.hs:463-478`,
   ouroboros-consensus ea09ca5b);
@@ -970,7 +970,8 @@ only definite strings, at every version (`Binary/Decoding/Decoder.hs:354-362, 13
 of the addresses and names of relays. Hashes, credentials, reward accounts and an anchor's URL are still read in chunks
 too, as in the other layouts.
 
-Three things the other layouts' readers take, 12.0.0 refuses and so does this layout, typed. The relays of every pool,
+Besides the stake snapshot, below, there are three things the other layouts' readers take, 12.0.0 refuses and so does
+this layout, typed. The relays of every pool,
 registered or in parameters with a voting key or without, are read as `DecCBOR StakePoolRelay` reads them
 (`State/StakePool.hs:493-508`, cardano-ledger 48bf9494), where the others check those of keyed parameters only. An account
 address of a network above 1 is refused wherever the state holds one (`Address.hs:930-933, 947-948`, cardano-ledger
