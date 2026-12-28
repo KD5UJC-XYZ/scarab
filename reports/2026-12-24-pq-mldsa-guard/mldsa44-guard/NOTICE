@@ -20,3 +20,8 @@ CHANGED (our change, 2026-12-24):
   (src/vault.py). Script hash b4cd5e738914ceb70d9c524777df9fb9fdc85c933c36356321ab77c1.
 
 New here: src/cut_tr.py, src/vault.py, src/datum.py (the off-chain datum helper).
+
+Made here on 2026-12-28, with no change to either program:
+- record-vault.flat.hex and record-vault.cbor.hex are the challenge's wrapper, unchanged, applied to the record verifier,
+  unchanged (src/vault.py with record/wrapper.flat.hex and record/colll78-v8-20261218.verifier.flat.hex). 11,142 B flat,
+  11,145 B as CBOR. Script hash 1698071566e89edd091cb85eeea59c65433ba26f92921ee98f325da7.
