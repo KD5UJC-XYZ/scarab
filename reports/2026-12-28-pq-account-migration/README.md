@@ -125,13 +125,15 @@ Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurement
 
 - **Valid transactions.** 68 valid transactions were sent: 33 through a Dingo pool and 35 through the Scarab pool. All five nodes held each one when checked, except two native-script locks whose outputs the next step had already spent; both are in blocks.
 - **Blocks.** The 68 transactions are in 66 blocks. Scarab forged 22 of them, holding 23 transactions, and Dingo forged 44, holding 45. Scarab's include C2's setup, the PQ hot-key authorisation, the committee members' vote, the test pool's registration and retirement, and the rehearsed public m1 and m2. Of the 488 blocks up to slot 4943 on the Dingo relay's chain, Scarab forged 173 (that block list is not published).
-- **Final state** (`measurements/lab-state-reads.tsv`, epoch 8):
-  - The classical addresses of C1 and C2 hold nothing.
-  - Their classical stake credentials, and the test pool's former classical reward account, are deregistered. Their classical DReps are not registered.
+- **Final state** (`measurements/lab-state-reads.tsv`, read at the slot-4930 tip in epoch 8):
+  - The classical addresses of C1 and C2 hold nothing (read on two Dingo and two Scarab nodes).
+  - Their classical stake credentials, and the test pool's former classical reward account, are deregistered, and their classical DReps are not registered (read on the Dingo relay only).
   - The classical committee member is removed: after the update, it could not authorise a hot key (`measurements/lab-negatives.tsv`).
   - The five tips ended equal, at slot 4930, `fbc4ee38…`.
-- **State.** At each read, every node read returned the same values. A read covered either all five nodes, or the Dingo relay and the Scarab pool. The TSV says which, read by read.
-  - DRep state was read from the Dingo relay only. Scarab answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here).
+- **State.** Where a quantity was read on more than one node, every node returned the same value. The TSV names the nodes of each read.
+  - Read on both implementations: on all five nodes in epochs 1, 2 and 4 and at slot 4853 of epoch 8; on the Dingo relay and the Scarab pool in epochs 5 and 7; and the final address reads, on four nodes.
+  - Read on one implementation only: in epoch 6, the treasury, reserves and rehearsal stake accounts (Scarab pool) and the rehearsal addresses (Dingo relay); at the end, the registrations, treasury, reserves and DRep state (Dingo relay).
+  - Scarab was not asked for DRep state: it answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here).
   - Stake snapshots were read on at least one Dingo node and one Scarab node; those reads are not published.
 - **Rewards.**
   - At every read, member rewards were zero: the delegating accounts' balances grew only by returned deposits. The three genesis pools' own reward accounts held 113.6 to 128.0 ada by epoch 5.
