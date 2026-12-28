@@ -134,10 +134,12 @@ The stages are permissionless, and each is a pure function of its input. So a th
 
 - **Who can remove the data.** The certificate output and the matrix pieces sit at ordinary key addresses, so their holder can spend them at any time; the holder of a certificate token can also burn it. While a vault's certificate (or, at -65, a piece) is gone, the vault cannot be spent.
 - **How it comes back.** Nothing is lost for good. The names are deterministic, so anyone can register the same key again and get the same n. At -65, anyone can also post the matrix again, from the chain or computed from pk: the vault checks the pieces by hash, not by who posted them or where.
-- **What that costs.** Registering again costs the registration's fees and deposits again.
-  - At -44: 2.212149 ada of fees and a 71.033110 ada deposit.
-  - At -65: 9.831512 ada of fees for stages A to C, the two pieces and the burns of TA and TB (1.304173 of it for the burns). The certificate and the pieces then hold 285.041850 ada of deposits, and TA and TB hold another 2.301540 ada until they are burnt.
-  - If only one -65 piece is gone, posting it again is enough: one piece transaction (1.722265 ada of fees, 137.441590 ada of deposit), with no new registration.
+- **What that costs.** These are the published transactions' fees and deposits; a repeat's would differ slightly with its inputs and change.
+  - At -44, a lost certificate: the registration again, 2.212149 ada of fees and a 71.033110 ada deposit.
+  - At -65, a lost certificate: stages A to C again, 5.082809 ada of fees and a 10.158670 ada certificate deposit. Pieces that are still there are reused. While TA and TB are still unburnt, stage C alone is enough (1.385634 ada); PC reads them as reference inputs.
+  - At -65, a lost piece: one piece transaction (1.722265 ada of fees, 137.441590 ada of deposit), with no new registration.
+  - Burning TA and TB is cleanup, not part of a registration: 1.304173 ada of fees, which returns their 2.301540 ada of deposits.
+  - Repeating the whole published -65 sequence, both pieces and both burns included, costs 9.831512 ada of fees.
   - The deposits are returned when the outputs are spent.
 - **Mitigations.**
   - A spender need not rely on someone else's copy. At -65 they can post the pieces themselves and name them in the redeemer; at -44 (where the vault takes the first reference input holding n) they can register the key again.
