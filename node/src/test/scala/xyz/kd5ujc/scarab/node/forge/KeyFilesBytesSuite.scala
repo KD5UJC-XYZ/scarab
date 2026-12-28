@@ -18,7 +18,8 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeKeyProblem,
   Header,
   KesFileFailureCause,
-  KesFileOperation
+  KesFileOperation,
+  KeyCborProblem
 }
 
 /** The key files read and written as bytes against the readers and the writer they replaced. A VRF,
@@ -505,6 +506,45 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     val taken = voting
     assertEquals(KeyFiles.erasedUnless(taken, Right(()))(_ => true), Right(()))
     assert(!taken.exists(_.secret.isForgotten))
+  }
+
+  private def blsEnvelope(description: String, cbor: String): String =
+    s"""{"type": "${KeyFiles.BlsSigningKeyType}", "description": "$description", "cborHex": "$cbor"}"""
+
+  test("a BLS file read by its JSON leaves no key of it when a later envelope is refused") {
+    // the escape in the first description sends the file to the reader of its JSON
+    val scalar = blsKeys(0).toBytes
+    val text = "[" + blsEnvelope("\\u00e9", head(32) + scalar.hex) + ", " +
+      blsEnvelope("", head(32) + "00" * 32) + "]"
+    val bytes = Bytes.wrap(text.getBytes(StandardCharsets.UTF_8))
+    val made = scala.collection.mutable.ArrayBuffer.empty[BlsSecret]
+    val read = KeyFiles.blsSigningKeysWith("f", bytes)(payload =>
+      BlsSecret.fromBytes(payload).map { key =>
+        made += key
+        key
+      }
+    )
+    assert(read.isLeft, "the zero scalar is refused")
+    assertEquals(made.map(_.isForgotten).toVector, Vector(true))
+    assertEquals(made.map(_.toBytes).toVector, Vector(hex("00" * 32)))
+  }
+
+  test("a BLS key in a byte string of indefinite length is refused, read either way") {
+    val chunked = "5f" + head(32) + blsKeys(0).toBytes.hex + "ff"
+    temp { file =>
+      List("", "\\u00e9").foreach { description =>
+        Files.writeString(file, blsEnvelope(description, chunked))
+        assertEquals(
+          KeyFiles.loadBlsSigningKeys(file).map(_ => ()),
+          Left(
+            ForgeError.KeyFile(
+              file.toString,
+              ForgeKeyProblem.Cbor(KeyCborProblem.IndefiniteString)
+            )
+          )
+        )
+      }
+    }
   }
 
   test("the KES and voting keys read for credentials that are not taken are erased") {

@@ -876,6 +876,16 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     LeiosVotingRun
       .ownKeys[IO](Vector(ours(1), erased))
       .use(own => IO(assertEquals(own.void, Left(BlsError.KeyForgotten)))) *>
+      // the copy made beside it is erased at once, not when the run ends
+      IO.defer {
+        val made = scala.collection.mutable.ArrayBuffer.empty[VotingKey]
+        LeiosVotingRun
+          .ownKeysWith[IO](Vector(ours(1), erased))(_.duplicate.map { copy =>
+            made += copy
+            copy
+          })
+          .use(_ => IO(assertEquals(made.map(_.secret.isForgotten).toVector, Vector(true))))
+      } *>
       LeiosVotingRun
         .ownKeys[IO](Vector.empty)
         .use(own => IO(assertEquals(own.map(_.isEmpty), Right(true))))

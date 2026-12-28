@@ -168,6 +168,7 @@
   {
    "definitions": [
     "def node.LeiosVotingRun.ownKeys",
+    "def node.LeiosVotingRun.ownKeysWith",
     "type node.LeiosVotingRun.OwnKeys"
    ],
    "reason": "The voting thread's own copies of the keys read at start, erased when the run ends (#1401): the forger's hot keys erase theirs at a reload, where the reference's voting thread keeps the keys it was started with."

@@ -104,7 +104,8 @@ private[scarab] object KeyText:
 
   /** Read the envelopes of `source`, a file that holds one or a JSON array of them, as [[read]]
     * reads one. Only a file whose every envelope that reader would take is read in place, so that
-    * one that is refused is refused as the reader of the whole file refuses it.
+    * one that is refused is refused as the reader of the whole file refuses it; one whose CBOR is a
+    * string of indefinite length is that reader's too, which refuses it for a BLS key.
     */
   def readSeveral[F: Public, K: Public](source: Source, expected: String)(
       make: Array[Byte] => Either[F, K]
@@ -125,7 +126,14 @@ private[scarab] object KeyText:
           // every envelope is known to be readable before a key of one is made
           utf8(s)(text).toOption
             .flatMap(_ => flats(t))
-            .flatMap(_.traverse(fields => payload(s, t, fields).tupleLeft(fields)))
+            .flatMap(
+              _.traverse(fields =>
+                Option
+                  .when(definiteString(t, fields))(fields)
+                  .flatMap(payload(s, t, _))
+                  .tupleLeft(fields)
+              )
+            )
             .fold(Several.Other(Bytes.fromArray(t)))(found =>
               Several.Each(found.map { (fields, key) =>
                 if isOfType(t, fields, expected) then Envelope.Payload(make(s.array(key)))
@@ -237,6 +245,12 @@ private[scarab] object KeyText:
           key
         }
       )
+
+  /** Whether the hex of `fields` does not begin with the head of an indefinite byte string, `5f`.
+    */
+  private def definiteString(t: Array[Byte], fields: Fields): Boolean =
+    fields.hexEnd - fields.hexAt < 2 || !isHex(t(fields.hexAt)) || !isHex(t(fields.hexAt + 1)) ||
+      decoded(t, fields.hexAt) != 0x5f.toByte
 
   /** The parts `(start, length)` of the byte string the CBOR item `c` is, as the text reader's
     * decoder (`Cbor.decode` with its default limits) reads one: a definite string, its head of any

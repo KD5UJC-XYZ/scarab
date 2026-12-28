@@ -9,7 +9,7 @@ import java.nio.file.{Files, Path}
 import scala.util.control.Exception.allCatch
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.consensus.leios.VotingKey
-import xyz.kd5ujc.scarab.crypto.bls.SecretKey
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, SecretKey}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.ledger.{
@@ -209,14 +209,21 @@ object KeyFiles:
     * text envelope, each a BLS signing key. The file is JSON to its end before an envelope is read,
     * every envelope is read before the type of one is checked, and the first element that is no
     * envelope is refused for its own fault. An empty array is no key, so the node does not vote.
+    * When one of them is refused, the keys made of the others are erased.
     */
   def blsSigningKeys(file: String, bytes: Bytes): Either[ForgeError, Vector[SecretKey]] =
+    blsSigningKeysWith(file, bytes)(SecretKey.fromBytes)
+
+  /** [[blsSigningKeys]] with each key made by `make`, a seam for the suites. */
+  private[forge] def blsSigningKeysWith(file: String, bytes: Bytes)(
+      make: Bytes => Either[BlsError, SecretKey]
+  ): Either[ForgeError, Vector[SecretKey]] =
     for
       read <- AesonFile
         .decodeStrict(bytes)(_.asRight[ForgeKeyProblem])(syntax(bytes))
         .flatMap(envelopes)
         .leftMap(ForgeError.KeyFile(file, _))
-      keys <- read.traverse((typ, raw) => blsSigningKey(file, typ, raw))
+      keys <- allOrNone(read.map((typ, raw) => blsSigningKey(file, typ, raw, make)))(_.forget())
     yield keys
 
   // `parseBlsJson`
@@ -227,14 +234,27 @@ object KeyFiles:
       case found @ (JsonKind.String | JsonKind.Number | JsonKind.Boolean | JsonKind.Null) =>
         Left(ForgeKeyProblem.Json(KeyJsonProblem.NotEnvelopes(found)))
 
-  private def blsSigningKey(file: String, typ: String, raw: Bytes): Either[ForgeError, SecretKey] =
+  private def blsSigningKey(
+      file: String,
+      typ: String,
+      raw: Bytes,
+      make: Bytes => Either[BlsError, SecretKey]
+  ): Either[ForgeError, SecretKey] =
     for
       _ <- ofType(file, KeyEnvelopeType.BlsSigningKey, typ)
       payload <- byteString(file, raw)
-      key <- SecretKey
-        .fromBytes(payload)
-        .leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
+      // `decodeFixedSized` is `decodeBytes`, which takes a definite string only (cardano-base
+      // 0e095885 `cardano-binary/src/Cardano/Binary/FixedSizeCodec.hs:51-52`)
+      _ <- Either.cond(
+        !raw.headOption.contains(IndefiniteByteString),
+        (),
+        ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(KeyCborProblem.IndefiniteString))
+      )
+      key <- make(payload).leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
     yield key
+
+  // the head of a CBOR byte string of indefinite length
+  private val IndefiniteByteString = 0x5f.toByte
 
   /** The voting keys of the file `source` gives, named `file`: none if its bytes cannot be read.
     * Flat envelopes are read in place ([[KeyText.readSeveral]]), any other file by

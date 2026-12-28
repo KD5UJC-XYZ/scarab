@@ -198,14 +198,24 @@ object LeiosVotingRun:
 
   /** Copies of `keys` for the voting thread, whose keys are those of the node's start whatever the
     * forger's owner does with its own; erased when the scope ends, by an error and a cancellation
-    * too. When one key cannot be copied, no copy of the others is left.
+    * too. When one key cannot be copied, the copies of the others are erased at once.
     */
-  def ownKeys[F[_]](keys: Vector[VotingKey])(using F: Sync[F]): Resource[F, OwnKeys] =
+  def ownKeys[F[_]: Sync](keys: Vector[VotingKey]): Resource[F, OwnKeys] =
+    ownKeysWith(keys)(_.duplicate)
+
+  /** [[ownKeys]] with each key copied by `copy`, a seam for the suites. */
+  private[node] def ownKeysWith[F[_]](keys: Vector[VotingKey])(
+      copy: VotingKey => Either[BlsError, VotingKey]
+  )(using F: Sync[F]): Resource[F, OwnKeys] =
     Resource
-      .make(F.delay(keys.map(_.duplicate)))(copies =>
-        F.delay(copies.foreach(_.foreach(_.forget())))
-      )
-      .map(_.sequence.map(NonEmptyVector.fromVector))
+      .make(F.delay {
+        val made = keys.map(copy)
+        made.sequence.leftMap { failed =>
+          made.foreach(_.foreach(_.forget()))
+          failed
+        }
+      })(copies => F.delay(copies.foreach(_.foreach(_.forget()))))
+      .map(_.map(NonEmptyVector.fromVector))
 
   /** `runLeiosVoting` with the node's `voting`: none traces [[LeiosKernelEvent.VotingDisabled]] and
     * ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845` at

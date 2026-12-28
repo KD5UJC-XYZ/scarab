@@ -26,10 +26,10 @@
   "val node.forge.PoolCredentials#vrfKeyHash": null
  },
  "entries": {
-  "def node.forge.KeyFiles.blsSigningKeys": {
+  "def node.forge.KeyFiles.blsSigningKeysWith": {
    "class": "Gap",
-   "digest": "9889a4b55e16809d",
-   "note": "the file as a JSON value to its end, then one envelope or an array of them, the first bad element refused for its own fault, then each envelope's type and key; an envelope's description, which the reference requires, is not read",
+   "digest": "20f69124bf4b7c85",
+   "note": "the file as a JSON value to its end, then one envelope or an array of them, the first bad element refused for its own fault, then each envelope's type and key, in a definite byte string; an envelope's description, which the reference requires, is not read",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1233",
    "structure": "differs",
    "upstream": [
@@ -57,6 +57,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.forge.KeyFiles.blsSigningKeys"
+   ],
+   "reason": "blsSigningKeysWith with the keys made by SecretKey.fromBytes; the maker is a parameter there for the suites"
+  },
   {
    "definitions": [
     "def node.forge.KeyFiles.blsSigningKeysRead"

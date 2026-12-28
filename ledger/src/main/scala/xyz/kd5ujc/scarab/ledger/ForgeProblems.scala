@@ -180,6 +180,10 @@ enum KeyCborProblem(val text: String):
       extends KeyCborProblem("reserved additional information or invalid indefinite item")
   case StringChunk
       extends KeyCborProblem("indefinite strings require definite chunks of the same type")
+
+  /** A string of indefinite length where the key's reader takes a definite one only. */
+  case IndefiniteString
+      extends KeyCborProblem("an indefinite-length string where a definite one is required")
   case InvalidText extends KeyCborProblem("invalid text")
   case UnmatchedMapKey extends KeyCborProblem("a map has an unmatched key")
   case SimpleValue extends KeyCborProblem("invalid or unsupported simple value")
