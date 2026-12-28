@@ -176,6 +176,30 @@ class ReferenceBuildSuite extends FunSuite:
     assertEquals(ReferenceBuild.Release12_0.egress, ReferenceBuild.Egress.Ordinary)
   }
 
+  test("the 12.0 configuration takes any value of the Leios keys its node does not read") {
+    // neither key is in cardano-node d9ee5c7a, whose flat reader is
+    // `cardano-node/src/Cardano/Node/Configuration/POM.hs:354-443`
+    val default =
+      NodeConfig.parse(ReferenceBuild.Release12_0)("{}").map(_.settings.leios)
+    assert(default.isRight)
+    for
+      key <- Vector("LeiosAdaptiveEndorsements", "EgressBudgetMbps")
+      value <- Vector("false", "[]", "\"x\"", "null", "{\"Enabled\":1}")
+    do
+      val text = s"""{"$key":$value}"""
+      assertEquals(
+        NodeConfig.parse(ReferenceBuild.Release12_0)(text).map(_.settings.leios),
+        default,
+        text
+      )
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach {
+      build =>
+        Vector("""{"LeiosAdaptiveEndorsements":false}""", """{"EgressBudgetMbps":"x"}""").foreach(
+          text => assert(NodeConfig.parse(build)(text).isLeft, s"${build.name}: $text")
+        )
+    }
+  }
+
   test("each build's pins are registered in docs/data/reference-pins.json, naming this source") {
     val source = "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
     val pins = parser

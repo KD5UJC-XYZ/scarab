@@ -48,7 +48,12 @@ object LeiosSettings:
   ): Either[ConfigError, LeiosSettings] =
     for
       poll <- pollInterval(k, build, build.egress)
-      egress <- k.realFloat("EgressBudgetMbps")
+      // 12.0 reads neither this key nor `LeiosAdaptiveEndorsements`, so it takes any value of them
+      // (none in cardano-node d9ee5c7a or ouroboros-consensus ea09ca5b)
+      egress <- build match
+        case ReferenceBuild.Release12_0 => Right(None)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          k.realFloat("EgressBudgetMbps")
       database <- build match
         case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Right(None)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => readReleaseBackend(k)
@@ -57,19 +62,14 @@ object LeiosSettings:
           k.optional[Boolean]("PreparedForging")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           k.word64("LeiosMinOfferLead").as(None)
-      adaptive <- k
-        .obj("LeiosAdaptiveEndorsements")
-        .flatMap(
-          _.traverse(fields =>
-            build match
-              case ReferenceBuild.Leios => readAdaptive(fields)
-              // a key 12.0 does not read (none in cardano-node d9ee5c7a or ouroboros-consensus ea09ca5b)
-              case ReferenceBuild.Release12_0 => Right(None)
-              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-                validateReleaseAdaptive(fields).as(None)
-          )
-        )
-        .map(_.flatten)
+      adaptive <- build match
+        case ReferenceBuild.Release12_0 => Right(None)
+        case ReferenceBuild.Leios =>
+          k.obj("LeiosAdaptiveEndorsements").flatMap(_.flatTraverse(readAdaptive))
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          k.obj("LeiosAdaptiveEndorsements")
+            .flatMap(_.traverse(validateReleaseAdaptive))
+            .as(None)
       ages <- build match
         case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => announcementAges(k, build)
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
