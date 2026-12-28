@@ -68,6 +68,12 @@ class PinsTest(unittest.TestCase):
         self.assertIn("dataset/ changed in conway", found[1])
         self.assertEqual(len(drift.stale_pins(PINS, upstream({"scripts/build_common.py"}))), 1)
 
+    def test_a_listing_cut_at_its_limit_is_not_a_pass(self):
+        files = tuple({"name": f"{number}.md", "type": "file"} for number in range(drift.LISTING_LIMIT))
+        found = drift.stale_pins(PINS, upstream(added=files))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("could not be compared", found[0])
+
     def test_a_scenario_added_to_the_site_is_named(self):
         found = drift.stale_pins(PINS, upstream(added=({"name": "block-rules", "type": "dir"},)))
         self.assertEqual(len(found), 1, found)
@@ -77,7 +83,8 @@ class PinsTest(unittest.TestCase):
         self.assertIn("becomes", drift.stale_pins(PINS, upstream(becomes=True))[0], "a directory given a scenario.json")
 
     def test_the_registration_and_the_byte_exact_rules_are_watched(self):
-        for path in ("nodes/scarab/metadata.json", "app/Generation/EraSpec.hs", "app/Generation/Rule.hs"):
+        for path in ("nodes/scarab/metadata.json", "app/Generation/EraSpec.hs", "app/Generation/Rule.hs",
+                     "app/Generation/Normalize.hs"):
             self.assertEqual(len(drift.stale_pins(PINS, upstream({path}))), 1, path)
 
     def test_a_change_of_amarus_fixtures_is_a_note(self):
@@ -150,6 +157,11 @@ class ReportsTest(unittest.TestCase):
             found = self.compared(scenario, era, now, before)
             self.assertEqual(len(found), 1, found)
             self.assertIn("misses 1 that this run meets", found[0])
+
+    def test_a_result_neither_report_meets_is_no_drift(self):
+        for scenario, now, before in (("ledger-rules", ledger(_00001="pass", _00002="other"), ledger(_00001="pass")),
+                                      ("uplc-conformance", vectors(a="ok", b="no"), vectors(a="ok"))):
+            self.assertEqual(self.compared(scenario, None, now, before), [], scenario)
 
     def test_a_published_report_the_site_cannot_read_or_of_another_scope_is_refused(self):
         whole = ledger(_00001="pass")

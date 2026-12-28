@@ -50,14 +50,17 @@ WATCHED = {
         "scenarios/uplc-conformance": ("build.py", "scenario.json", "schema.json", "expectations.json"),
         "scenarios/uplc-turbo": ("build.py", "scenario.json", "schema.json"),
     },
-    # EraSpec.hs names the byte-exact rules, which `DatasetCheck.byteExact` repeats, and Rule.hs says what they are.
-    "cbor-dataset": {"dataset": ("conway", "dijkstra", "normalization"), "app/Generation": ("EraSpec.hs", "Rule.hs")},
+    # EraSpec.hs names the byte-exact rules, which `DatasetCheck.byteExact` repeats, Rule.hs says what they are, and
+    # Normalize.hs is the normal form the other rules are compared in (`CborNormalForm`).
+    "cbor-dataset": {"dataset": ("conway", "dijkstra", "normalization"),
+                     "app/Generation": ("EraSpec.hs", "Rule.hs", "Normalize.hs")},
 }
 # The pin whose commit a report of the scenario names as its `dataset_commit`.
 CORPUS = {"cbor-decoding": "cbor-dataset", "ledger-rules": "ledger-rules-documents"}
 COMPARED = ("cbor-decoding", "ledger-rules", "uplc-conformance")
 # Where the site asks for the newest ledger-rules corpus (03e2ce3a scenarios/ledger-rules/build.py:9-22).
 AMARU_FIXTURES = "crates/amaru-ledger/tests/data/transaction/scenarios"
+LISTING_LIMIT = 1000
 FAILED = (*INVALID, subprocess.CalledProcessError)
 
 
@@ -70,20 +73,25 @@ def published(name: str) -> bytes:
         return response.read()
 
 
+def directory_listing(api: Callable[[str], object], repository: str, commit: str, directory: str) -> list[dict]:
+    """A directory at a commit; GitHub cuts a listing at 1,000 entries, and a cut one says nothing of what is absent."""
+    listing = api(f"repos/{repository}/contents/{directory}?ref={commit}")
+    if not isinstance(listing, list) or len(listing) >= LISTING_LIMIT:
+        raise ValueError(f"{repository} has no directory {directory} at {commit[:9]} that can be listed whole")
+    return listing
+
+
 def entries(api: Callable[[str], object], repository: str, commit: str, directory: str) -> dict[str, str]:
     """The Git object of each entry of a directory at a commit."""
-    listing = api(f"repos/{repository}/contents/{directory}?ref={commit}")
-    if not isinstance(listing, list):
-        raise ValueError(f"{repository} has no directory {directory} at {commit[:9]}")
-    return {entry["name"]: entry["sha"] for entry in listing}
+    return {entry["name"]: entry["sha"] for entry in directory_listing(api, repository, commit, directory)}
 
 
 def scenarios_changed(api: Callable[[str], object], repository: str, pinned: str, head: str) -> list[str]:
     """The scenarios the site has at one of the commits alone: the directories with a `scenario.json`, as it finds
     them (03e2ce3a scripts/build_common.py:466-474)."""
     def directories(commit: str) -> dict[str, str]:
-        listing = api(f"repos/{repository}/contents/scenarios?ref={commit}")
-        return {entry["name"]: entry["sha"] for entry in listing if entry["type"] == "dir"}
+        return {entry["name"]: entry["sha"] for entry in directory_listing(api, repository, commit, "scenarios")
+                if entry["type"] == "dir"}
     old, new = directories(pinned), directories(head)
 
     def scored(commit: str, found: dict[str, str], name: str) -> bool:
