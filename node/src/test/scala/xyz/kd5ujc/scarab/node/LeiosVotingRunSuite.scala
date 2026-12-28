@@ -891,6 +891,26 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .use(own => IO(assertEquals(own.map(_.isEmpty), Right(true))))
   }
 
+  test("a copy made before one whose copying throws is erased") {
+    val made = scala.collection.mutable.ArrayBuffer.empty[VotingKey]
+    val defect = new RuntimeException("injected")
+    LeiosVotingRun
+      .ownKeysWith[IO](ours)(key =>
+        if made.nonEmpty then throw defect
+        else
+          key.duplicate.map { copy =>
+            made += copy
+            copy
+          }
+      )
+      .use(_ => IO.unit)
+      .attempt
+      .map { ended =>
+        assertEquals(ended, Left(defect))
+        assertEquals(made.map(_.secret.isForgotten).toVector, Vector(true))
+      }
+  }
+
   test("without voting keys the thread says it is disabled and ends, and nothing is voted") {
     for
       run <- created

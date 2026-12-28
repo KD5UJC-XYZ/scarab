@@ -223,7 +223,9 @@ object KeyFiles:
         .decodeStrict(bytes)(_.asRight[ForgeKeyProblem])(syntax(bytes))
         .flatMap(envelopes)
         .leftMap(ForgeError.KeyFile(file, _))
-      keys <- allOrNone(read.map((typ, raw) => blsSigningKey(file, typ, raw, make)))(_.forget())
+      keys <- madeInTurn(read, (key: SecretKey) => key.forget())((typ, raw) =>
+        blsSigningKey(file, typ, raw, make)
+      )
     yield keys
 
   // `parseBlsJson`
@@ -248,10 +250,13 @@ object KeyFiles:
       _ <- Either.cond(
         !raw.headOption.contains(IndefiniteByteString),
         (),
-        ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(KeyCborProblem.IndefiniteString))
+        indefinite(file)
       )
       key <- make(payload).leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
     yield key
+
+  private def indefinite(file: String): ForgeError =
+    ForgeError.KeyFile(file, ForgeKeyProblem.Cbor(KeyCborProblem.IndefiniteString))
 
   // the head of a CBOR byte string of indefinite length
   private val IndefiniteByteString = 0x5f.toByte
@@ -264,7 +269,10 @@ object KeyFiles:
       file: String,
       source: KeyText.Source
   ): Either[Throwable, Either[ForgeError, Vector[SecretKey]]] =
-    KeyText.readSeveral(source, KeyEnvelopeType.BlsSigningKey.text)(SecretKey.fromPayload) match
+    KeyText.readSeveral(source, KeyEnvelopeType.BlsSigningKey.text)(
+      SecretKey.fromPayload,
+      _.forget()
+    ) match
       case KeyText.Several.Unreadable(cause) => Left(cause)
       case KeyText.Several.Other(bytes)      => Right(blsSigningKeys(file, bytes))
       case KeyText.Several.Each(read) =>
@@ -274,6 +282,7 @@ object KeyFiles:
               made.leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
             case KeyText.Envelope.WrongType(found) =>
               Left(wrongType(file, KeyEnvelopeType.BlsSigningKey, found))
+            case KeyText.Envelope.IndefiniteString => Left(indefinite(file))
           })(_.forget())
         )
 
@@ -285,6 +294,16 @@ object KeyFiles:
       made.foreach(_.foreach(forget))
       refused
     }
+
+  /** A key of each of `from`, made by `make` one after the other, or the first failure: the keys
+    * made before it are erased, also when `make` throws.
+    */
+  private[node] def madeInTurn[E, A, K](from: Vector[A], forget: K => Unit)(
+      make: A => Either[E, K]
+  ): Either[E, Vector[K]] =
+    from.foldM(Vector.empty[K])((made, next) =>
+      erasing(() => made.foreach(forget), make(next).map(made :+ _))(_ => true)
+    )
 
   /** The voting keys of a `--shelley-bls-key` file, each with its verification key. A failure to
     * read the file (`BS.readFile`, `Cardano/Node/Protocol/Shelley.hs:332`, cardano-node b004fe0c),
@@ -491,9 +510,9 @@ object KeyFiles:
     erasing(() => voting.foreach(_.forget()), result)(keeps)
 
   @SuppressWarnings(Array("org.wartremover.warts.Throw"))
-  private def erasing[A](forget: () => Unit, result: => Either[ForgeError, A])(
+  private def erasing[E, A](forget: () => Unit, result: => Either[E, A])(
       keeps: A => Boolean
-  ): Either[ForgeError, A] =
+  ): Either[E, A] =
     allCatch.either(result) match
       case Right(computed) =>
         if !computed.exists(keeps) then forget()

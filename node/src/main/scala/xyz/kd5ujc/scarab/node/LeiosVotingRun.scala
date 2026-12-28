@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   WhetherContinue
 }
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.node.forge.KeyFiles
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -198,7 +199,13 @@ object LeiosVotingRun:
 
   /** Copies of `keys` for the voting thread, whose keys are those of the node's start whatever the
     * forger's owner does with its own; erased when the scope ends, by an error and a cancellation
-    * too. When one key cannot be copied, the copies of the others are erased at once.
+    * too. When one key cannot be copied, the copies made before it are erased at once.
+    *
+    * This is a gap: the reference seats each new round with the keys its forging threads hold by
+    * then, none once forging is disabled (`keepVoteRounds`, ouroboros-consensus ee9649b0
+    * `Ouroboros/Consensus/Leios/Voting.hs:275-287`, and `blockForgingController`,
+    * `NodeKernel.hs:833-844, 1023-1027`), and its thread waits for the first keys
+    * (`Voting.hs:223-225`).
     */
   def ownKeys[F[_]: Sync](keys: Vector[VotingKey]): Resource[F, OwnKeys] =
     ownKeysWith(keys)(_.duplicate)
@@ -208,13 +215,9 @@ object LeiosVotingRun:
       copy: VotingKey => Either[BlsError, VotingKey]
   )(using F: Sync[F]): Resource[F, OwnKeys] =
     Resource
-      .make(F.delay {
-        val made = keys.map(copy)
-        made.sequence.leftMap { failed =>
-          made.foreach(_.foreach(_.forget()))
-          failed
-        }
-      })(copies => F.delay(copies.foreach(_.foreach(_.forget()))))
+      .make(
+        F.delay(KeyFiles.madeInTurn(keys, (made: VotingKey) => made.forget())(copy))
+      )(copies => F.delay(copies.foreach(_.foreach(_.forget()))))
       .map(_.map(NonEmptyVector.fromVector))
 
   /** `runLeiosVoting` with the node's `voting`: none traces [[LeiosKernelEvent.VotingDisabled]] and

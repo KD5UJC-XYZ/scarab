@@ -10,6 +10,7 @@ import java.nio.file.{Path, StandardOpenOption}
 import scala.annotation.tailrec
 import scala.util.Using
 import scala.util.Using.Releasable
+import scala.util.control.Exception.allCatch
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 
 /** The cardano-cli text envelope of a signing key, `{"type": ..., "description": ..., "cborHex":
@@ -61,6 +62,11 @@ private[scarab] object KeyText:
     /** An envelope of another type, `found`. */
     case WrongType(found: String)
 
+    /** An envelope of the expected type whose CBOR is a byte string of indefinite length, of which
+      * no key is made: the reader of its JSON refuses it too, after its type.
+      */
+    case IndefiniteString
+
   /** What a read of a file of several envelopes found. */
   enum Several[+F, +K]:
     /** The bytes could not be read. */
@@ -104,17 +110,21 @@ private[scarab] object KeyText:
 
   /** Read the envelopes of `source`, a file that holds one or a JSON array of them, as [[read]]
     * reads one. Only a file whose every envelope that reader would take is read in place, so that
-    * one that is refused is refused as the reader of the whole file refuses it; one whose CBOR is a
-    * string of indefinite length is that reader's too, which refuses it for a BLS key.
+    * one that is refused is refused as the reader of the whole file refuses it. One whose CBOR is a
+    * string of indefinite length is read in place too ([[Envelope.IndefiniteString]]), so that the
+    * keys beside it are not read as text. When a `make` throws, the keys made before it are given
+    * to `forget`.
     */
   def readSeveral[F: Public, K: Public](source: Source, expected: String)(
-      make: Array[Byte] => Either[F, K]
+      make: Array[Byte] => Either[F, K],
+      forget: K => Unit
   ): Several[F, K] =
-    Scratch.within(s => readSeveralIn(s, source, expected)(make))
+    Scratch.within(s => readSeveralIn(s, source, expected)(make, forget))
 
   /** [[readSeveral]] in the scratch `s`. */
   private[scarab] def readSeveralIn[F, K](s: Scratch, source: Source, expected: String)(
-      make: Array[Byte] => Either[F, K]
+      make: Array[Byte] => Either[F, K],
+      forget: K => Unit
   ): Several[F, K] =
     scala.util
       .Try(source(s))
@@ -127,17 +137,16 @@ private[scarab] object KeyText:
           utf8(s)(text).toOption
             .flatMap(_ => flats(t))
             .flatMap(
-              _.traverse(fields =>
-                Option
-                  .when(definiteString(t, fields))(fields)
-                  .flatMap(payload(s, t, _))
-                  .tupleLeft(fields)
-              )
+              _.traverse(fields => payload(s, t, fields).tupleLeft(fields))
             )
             .fold(Several.Other(Bytes.fromArray(t)))(found =>
-              Several.Each(found.map { (fields, key) =>
-                if isOfType(t, fields, expected) then Envelope.Payload(make(s.array(key)))
-                else Envelope.WrongType(typeOf(t, fields))
+              Several.Each(found.foldLeft(Vector.empty[Envelope[F, K]]) {
+                case (made, (fields, key)) =>
+                  made :+ (
+                    if !isOfType(t, fields, expected) then Envelope.WrongType(typeOf(t, fields))
+                    else if indefinite(t, fields) then Envelope.IndefiniteString
+                    else Envelope.Payload(owning(made, forget)(make(s.array(key))))
+                  )
               })
             )
       )
@@ -246,11 +255,25 @@ private[scarab] object KeyText:
         }
       )
 
-  /** Whether the hex of `fields` does not begin with the head of an indefinite byte string, `5f`.
+  /** Whether the byte string [[payload]] found in the envelope `fields` is one of indefinite
+    * length: its head is `5f`.
     */
-  private def definiteString(t: Array[Byte], fields: Fields): Boolean =
-    fields.hexEnd - fields.hexAt < 2 || !isHex(t(fields.hexAt)) || !isHex(t(fields.hexAt + 1)) ||
-      decoded(t, fields.hexAt) != 0x5f.toByte
+  private def indefinite(t: Array[Byte], fields: Fields): Boolean =
+    decoded(t, fields.hexAt) == 0x5f.toByte
+
+  /** `next`; when it throws, whatever it throws, the keys of `made` are forgotten first and its
+    * `Throwable` passed on as it came (ERR-4), the reason for the suppression.
+    */
+  @SuppressWarnings(Array("org.wartremover.warts.Throw"))
+  private def owning[F, K, A](made: Vector[Envelope[F, K]], forget: K => Unit)(next: => A): A =
+    allCatch.either(next) match
+      case Right(value) => value
+      case Left(thrown) =>
+        made.foreach {
+          case Envelope.Payload(key)                             => key.foreach(forget)
+          case Envelope.WrongType(_) | Envelope.IndefiniteString => ()
+        }
+        throw thrown
 
   /** The parts `(start, length)` of the byte string the CBOR item `c` is, as the text reader's
     * decoder (`Cbor.decode` with its default limits) reads one: a definite string, its head of any
