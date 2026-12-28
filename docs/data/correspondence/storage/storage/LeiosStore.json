@@ -465,6 +465,12 @@
   },
   {
    "definitions": [
+    "def storage.LeiosStore#foldTxBatches"
+   ],
+   "reason": "the reads of one LeiosFetch transactions request a window at a time, all through one read of the store and the one partition readPartition decides for it, so that the server stops part way, the approved deviation of #1968; serveTxs reads a request's offsets in one batchRetrieveTxs"
+  },
+  {
+   "definitions": [
     "def storage.LeiosStore#scanEbPoints"
    ],
    "reason": "the volatile points, for the tests; the reader of the pin has no such read (its 2416493b had testScanEbPoints)"

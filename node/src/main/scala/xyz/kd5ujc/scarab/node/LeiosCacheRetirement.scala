@@ -32,6 +32,7 @@ final class LeiosCacheRetirement[F[_]: FlatMap](cache: LeiosTxCache[F], store: L
     lookupEbBody,
     lookupEbClosure,
     batchRetrieveTxs,
+    foldTxBatches,
     scanEbPoints,
     scanCompleteEbClosuresNotOlderThanSlot,
     garbageCollect,

@@ -86,8 +86,9 @@ one writer allowance. One semaphore covers the inbox, staged per-channel queues 
 write, so importing work never frees admission capacity. The default message ceiling is 2500000
 bytes; an explicit positive `Mux.Config.maxMessageBytes` also sets the aggregate segmentation
 bound, independently of the uint16 SDU bound. LeiosFetch's messages have no ceiling but a byte
-array's, as the reference's mux sends any message (`Mux.Config.sendLimit`): its answer of
-transactions is as large as the request names, and the receiving client's limit applies. Protocol-specific ingress and receive limits remain
+array's, as the reference's mux sends any message (`Mux.Config.sendLimit`). Its server answers a
+request of at most 500,000 bytes of transactions, the most the reference's client asks for in one, and ends the
+connection beyond it (#1968, `LeiosFetchStoreHandler`); the receiving client's limit applies. Protocol-specific ingress and receive limits remain
 separate. `send` waits for a credit. No additional byte budget is introduced without a measured need.
 Node-to-client's separate queue ceiling is 4294967295 bytes, matching the reference local-interface
 allowance; it should not be described as an unbounded queue.

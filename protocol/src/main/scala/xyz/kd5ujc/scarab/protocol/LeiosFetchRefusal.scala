@@ -19,6 +19,13 @@ enum LeiosFetchRefusal:
     */
   case UnknownTxsRequested(point: EbPoint, offsets: Vector[Int])
 
+  /** The transactions the request names pass `bound` bytes, the most the reference's client asks
+    * for in one request (`maxLeiosTxsRequestBytesSize`, ouroboros-consensus ee9649b0
+    * `MiniProtocol/LeiosFetch/Type.hs:214-221`). Scarab's own: the reference's server answers any
+    * request whole (approved deviation, decisions register, 2026-12-25, #1968).
+    */
+  case TxsRequestTooLarge(point: EbPoint, bound: Long)
+
   /** The store failed (the reference's `LeiosDbException`, traced as `TraceLeiosPeerDbException`).
     */
   case Store(cause: DomainError)
@@ -27,6 +34,8 @@ enum LeiosFetchRefusal:
     case UnknownBlockRequested(p) => s"the endorser block ${LeiosFetchRefusal.text(p)} is not held"
     case UnknownTxsRequested(p, offsets) =>
       s"the endorser block ${LeiosFetchRefusal.text(p)} has no transaction at ${offsets.mkString(", ")}"
+    case TxsRequestTooLarge(p, bound) =>
+      s"the transactions asked of the endorser block ${LeiosFetchRefusal.text(p)} pass $bound bytes"
     case Store(cause) => s"the endorser-block store failed: $cause"
 
 object LeiosFetchRefusal:
