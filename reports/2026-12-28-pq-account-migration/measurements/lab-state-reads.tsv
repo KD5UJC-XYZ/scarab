@@ -1,0 +1,69 @@
+epoch	slot	slot_source	nodes_read	quantity	value
+1	-	not recorded; epoch from the read time	all five	treasury	0
+1	-	not recorded; epoch from the read time	all five	reserves	100000000000
+2	1468	recorded with the read	all five	C1 classical stake script	registered=true reward=0 pool=1584a99d
+2	1468	recorded with the read	all five	C1 PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+2	1468	recorded with the read	all five	C2 classical stake script	registered=true reward=0 pool=0271a1e1
+2	1468	recorded with the read	all five	test pool's former reward account (classical script)	registered=true reward=0 pool=-
+2	1468	recorded with the read	all five	treasury	61841588
+2	1468	recorded with the read	all five	reserves	99857232869
+4	-	not recorded; epoch from the read time	all five	C1 classical stake script	registered=true reward=0 pool=1584a99d
+4	-	not recorded; epoch from the read time	all five	C1 PQ stake key (ML-DSA-44)	registered=true reward=100000000000 pool=1584a99d
+4	-	not recorded; epoch from the read time	all five	C2 classical stake script	registered=true reward=0 pool=0271a1e1
+4	-	not recorded; epoch from the read time	all five	matrix stake key (ML-DSA-65)	registered=true reward=0 pool=0271a1e1
+4	-	not recorded; epoch from the read time	all five	matrix stake key (ML-DSA-87)	registered=true reward=0 pool=0271a1e1
+4	-	not recorded; epoch from the read time	all five	matrix stake key (FN-DSA)	registered=true reward=0 pool=0271a1e1
+4	-	not recorded; epoch from the read time	all five	matrix stake key (SLH-DSA)	registered=true reward=0 pool=0271a1e1
+4	-	not recorded; epoch from the read time	all five	treasury	167738272
+4	-	not recorded; epoch from the read time	all five	reserves	99587855369
+5	3022	recorded with the read	Dingo relay, Scarab pool	C1 classical stake script	registered=true reward=0 pool=1584a99d
+5	3022	recorded with the read	Dingo relay, Scarab pool	C2 classical stake script	registered=true reward=0 pool=0271a1e1
+5	3022	recorded with the read	Dingo relay, Scarab pool	C1 PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+5	3022	recorded with the read	Dingo relay, Scarab pool	matrix stake key (ML-DSA-65)	registered=true reward=0 pool=0271a1e1
+5	3022	recorded with the read	Dingo relay, Scarab pool	matrix stake key (ML-DSA-87)	registered=true reward=0 pool=0271a1e1
+5	3022	recorded with the read	Dingo relay, Scarab pool	matrix stake key (FN-DSA)	registered=true reward=0 pool=0271a1e1
+5	3022	recorded with the read	Dingo relay, Scarab pool	matrix stake key (SLH-DSA)	registered=true reward=0 pool=0271a1e1
+5	3022	recorded with the read	Dingo relay, Scarab pool	test pool's former reward account (classical script)	registered=true reward=0 pool=-
+5	3022	recorded with the read	Dingo relay, Scarab pool	treasury	225232183
+5	3022	recorded with the read	Dingo relay, Scarab pool	reserves	99431741774
+5	3170	recorded with the read	Dingo relay, Scarab pool	reward account of genesis pool 1584a99d	registered=true reward=124793544 pool=1584a99d
+5	3170	recorded with the read	Dingo relay, Scarab pool	reward account of genesis pool 0271a1e1	registered=true reward=127981709 pool=0271a1e1
+5	3170	recorded with the read	Dingo relay, Scarab pool	reward account of genesis pool 5f2aa54e	registered=true reward=113647520 pool=5f2aa54e
+5	3170	recorded with the read	Dingo relay, Scarab pool	C1 PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+5	3170	recorded with the read	Dingo relay, Scarab pool	treasury	225232183
+5	3170	recorded with the read	Dingo relay, Scarab pool	reserves	99431741774
+6	-	not recorded; epoch from the read time	Dingo relay	rehearsal classical base address	0 outputs, 0 lovelace
+6	-	not recorded; epoch from the read time	Dingo relay	rehearsal PQ base address	1 outputs, 525953391 lovelace
+6	-	not recorded; epoch from the read time	Dingo relay	rehearsal sponsor address	1 outputs, 30000000 lovelace
+6	-	not recorded; epoch from the read time	Scarab pool	rehearsal classical stake script	registered=false reward=0 pool=-
+6	-	not recorded; epoch from the read time	Scarab pool	rehearsal PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+6	-	not recorded; epoch from the read time	Scarab pool	treasury	285333701
+6	-	not recorded; epoch from the read time	Scarab pool	reserves	99266900224
+7	4230	recorded with the read	Dingo relay, Scarab pool	matrix stake key (ML-DSA-65)	registered=true reward=500000000 pool=0271a1e1
+7	4230	recorded with the read	Dingo relay, Scarab pool	C1 PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+7	4230	recorded with the read	Dingo relay, Scarab pool	C1 classical stake script	registered=true reward=0 pool=1584a99d
+7	4230	recorded with the read	Dingo relay, Scarab pool	C2 classical stake script	registered=false reward=0 pool=-
+7	4230	recorded with the read	Dingo relay, Scarab pool	test pool's former reward account (classical script)	registered=false reward=0 pool=-
+7	4230	recorded with the read	Dingo relay, Scarab pool	treasury	345463611
+7	4230	recorded with the read	Dingo relay, Scarab pool	reserves	99092881027
+8	4853	recorded with the read	all five	C1 classical stake script	registered=true reward=100000000000 pool=1584a99d
+8	4853	recorded with the read	all five	C2 classical stake script	registered=false reward=0 pool=-
+8	4853	recorded with the read	all five	C1 PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+8	4853	recorded with the read	all five	treasury	100401498559
+8	4853	recorded with the read	all five	reserves	98939843547
+8	4930	the five tips, read right after	Dingo relay	C1 classical stake script	registered=false reward=0 pool=-
+8	4930	the five tips, read right after	Dingo relay	C2 classical stake script	registered=false reward=0 pool=-
+8	4930	the five tips, read right after	Dingo relay	test pool's former reward account (classical script)	registered=false reward=0 pool=-
+8	4930	the five tips, read right after	Dingo relay	C1 PQ stake key (ML-DSA-44)	registered=true reward=0 pool=1584a99d
+8	4930	the five tips, read right after	Dingo relay	C2 PQ stake key (FN-DSA)	registered=true reward=0 pool=0271a1e1
+8	4930	the five tips, read right after	Dingo relay	treasury	100401498559
+8	4930	the five tips, read right after	Dingo relay	reserves	98939843547
+8	4930	the five tips, read right after	Dingo relay	C1 classical DRep script	DRep not registered
+8	4930	the five tips, read right after	Dingo relay	C2 classical DRep script	DRep not registered
+8	4930	the five tips, read right after	Dingo relay	C1 PQ DRep (SLH-DSA)	DRep registered, deposit 500000000, expiry epoch 28, 1 delegator
+8	4930	the five tips, read right after	Dingo relay	C2 PQ DRep (ML-DSA-65)	DRep registered, deposit 500000000, expiry epoch 25, 1 delegator
+8	4930	the five tips, read right after	Dingo relay, Dingo pool 2, Scarab pool, Scarab follower	C1 classical base address	0 outputs, 0 lovelace
+8	4930	the five tips, read right after	Dingo relay, Dingo pool 2, Scarab pool, Scarab follower	C2 classical base address	0 outputs, 0 lovelace
+8	4930	the five tips, read right after	Dingo relay, Dingo pool 2, Scarab pool, Scarab follower	C1 PQ base address	1 outputs, 199494594576 lovelace
+8	4930	the five tips, read right after	Dingo relay, Dingo pool 2, Scarab pool, Scarab follower	C2 PQ base address	1 outputs, 99494602909 lovelace
+8	4930	the five tips, read right after	all five	tip	slot 4930 fbc4ee387402c1ab0edb47a873c4105b306ae6b0d21218e070a36d23fc577c49

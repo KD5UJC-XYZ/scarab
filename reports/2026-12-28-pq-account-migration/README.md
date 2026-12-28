@@ -101,28 +101,29 @@ Its genesis differed from quantum-dingo's in these ways:
 - maxLovelaceSupply was 2M ada, which left reserves of 100,000 ada;
 - two committee members of ours were added, one key and one classical script.
 
-Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurements/lab-negatives.tsv`.
+Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurements/lab-negatives.tsv`. The state reads are in `measurements/lab-state-reads.tsv`.
 
 - **Valid transactions.** 68 valid transactions were sent: 33 through a Dingo pool and 35 through the Scarab pool. All five nodes held each one when checked, except two native-script locks whose outputs the next step had already spent; both are in blocks.
-- **Blocks.** Scarab forged 23 of the blocks holding these transactions, Dingo the other 45. Scarab's include C2's setup, the PQ hot-key authorisation, the committee members' vote, the test pool's registration and retirement, and the rehearsed public m1 and m2. Of the 488 blocks up to slot 4943, Scarab forged 173.
-- **Final state.**
+- **Blocks.** The 68 transactions are in 66 blocks. Scarab forged 22 of them, holding 23 transactions, and Dingo forged 44, holding 45. Scarab's include C2's setup, the PQ hot-key authorisation, the committee members' vote, the test pool's registration and retirement, and the rehearsed public m1 and m2. Of the 488 blocks up to slot 4943 on the Dingo relay's chain, Scarab forged 173 (that block list is not published).
+- **Final state** (`measurements/lab-state-reads.tsv`, epoch 8):
   - The classical addresses of C1 and C2 hold nothing.
-  - Their classical stake credentials, DReps and the pool's former classical reward account are deregistered.
-  - The classical committee member is removed.
+  - Their classical stake credentials, and the test pool's former classical reward account, are deregistered. Their classical DReps are not registered.
+  - The classical committee member is removed: after the update, it could not authorise a hot key (`measurements/lab-negatives.tsv`).
   - The five tips ended equal, at slot 4930, `fbc4ee38…`.
-- **State.** At every read, the nodes read returned identical values:
-  - all five nodes for registration, delegation, reward balances, treasury and reserves;
-  - at least one Dingo node and one Scarab node for stake snapshots and address holdings.
-
-  DRep state was read from the Dingo nodes only. Scarab answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here).
-- **Rewards.** Member rewards were zero throughout, on all five nodes. With reserves of 100,000 ada, each lab pool earns less per epoch than CIP-23's effective cost, which from protocol 12 is at least minPoolCost (340 ada). The leader therefore takes all of it (S `state/Rewards.scala:290-293`; Dingo not read). The non-zero balances withdrawn in the lab are deposits returned to reward accounts.
+- **State.** At each read, every node read returned the same values. A read covered either all five nodes, or the Dingo relay and the Scarab pool. The TSV says which, read by read.
+  - DRep state was read from the Dingo relay only. Scarab answers that query in Conway but not in Dijkstra, following its reading of the reference's query table (S `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala:399-424`, not checked against the reference here).
+  - Stake snapshots were read on at least one Dingo node and one Scarab node; those reads are not published.
+- **Rewards.**
+  - At every read, member rewards were zero: the delegating accounts' balances grew only by returned deposits. The three genesis pools' own reward accounts held 113.6 to 128.0 ada by epoch 5.
+  - Our explanation is derived and not measured. With rho 0.003 and reserves of at most 100,000 ada, monetary expansion is at most 300 ada an epoch. After the treasury's 20%, and with the lab's fees of at most 9.21 ada an epoch, at most about 247 ada an epoch is left for all pools together. That is below CIP-23's effective cost, which from protocol 12 is at least minPoolCost (340 ada). A pool whose reward does not exceed its cost pays its members nothing (S `rules/Rewards.scala:146-167, 182-235`, the cost clamp at `state/Rewards.scala:290-293`; Dingo not read).
+  - The non-zero balances withdrawn in the lab are returned deposits.
 - **Negative cases.** There were 29, and all five nodes refused each one:
 
 | Case | Dingo | Scarab |
 |---|---|---|
 | Ed25519 vkey witness: in place of a PQ witness, as an extra witness, or for an Ed25519 key-hash credential (3 cases) | rule 18: not a post-quantum object | `InvalidWitnessesUTXOW` |
 | a required witness omitted: Ed25519 key-hash stake registration; PQ certificate, withdrawal by another key, required signer, pool retirement, new pool owner (6 cases) | rule 14: missing vkey witness | `MissingVKeyWitnessesUTXOW` (same hashes) |
-| a key object relabelled (ML-DSA-44 to algId 0, ML-DSA-65 to ML-DSA-87); an ML-DSA-44 key sent without its object header (1,312 B) | refused at decode | refused at decode |
+| a key object relabelled (ML-DSA-44 to algId 0, ML-DSA-65 to ML-DSA-87); an ML-DSA-44 key sent without its object header (1,312 B) | decode error: neither a 32-byte key nor a post-quantum key object | local submission refused (connection closed); no event logged |
 | tampered or replayed classical signature; Plutus `signed_by` with the wrong key | script failed, error called | `CekError ErrorTerm` |
 | a redeemer omitted for one of two classical certificates | rules 17 and 34: missing redeemer | `MissingRedeemers`, `CollectErrors NoRedeemer` |
 | vote delegation to an unregistered DRep; vote by an unregistered DRep; proposal with an unregistered return account | rules 54, 58, 9 | `DelegateeDRepNotRegisteredDELEG`, `VotersDoNotExist`, `ProposalReturnAccountDoesNotExist` |
@@ -134,16 +135,20 @@ Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurement
 
 ## The public sequence
 
-One classical account was migrated on quantum-dingo in two phases, in C1's shape. The keys are new, and the scripts are applied to `quantum-dingo/account-migration-v1:magic=165`. The account delegates to a quantum-dingo genesis pool run with Dingo, `614780f0a3a15bcb96c60601763bb150bb2fd23725cef9a757b1f63c`, and the test wallet funds it.
+One account was migrated on quantum-dingo in C1's shape, within epoch 10:
+- its payment, stake and DRep credentials were classical scripts, set up in the same epoch;
+- it was closed at m2 with a withdrawal of 0 ada.
 
-All four transactions were sent through a Dingo node on 2026-12-28 between 18:59 and 19:15 UTC, in epoch 10, and all four are on chain:
+The keys are new, and the scripts are applied to `quantum-dingo/account-migration-v1:magic=165`. The account delegates to a quantum-dingo genesis pool run with Dingo, `614780f0a3a15bcb96c60601763bb150bb2fd23725cef9a757b1f63c`, and the test wallet funds it.
+
+All four transactions were sent through a Dingo node on 2026-12-28 between 18:59 and 19:15 UTC, and all four are on chain:
 
 | Step | What | Transaction | Size | Fee (ada) | Witness bytes | Slot | Block | Issuer (tag) |
 |---|---|---|---|---|---|---|---|---|
 | fund | the wallet pays 1,030 ada to the classical base address and 30 ada to the sponsor | `292021109a6656c941c01384f234e598149b7e969c9bb681e07171f3e3e24d74` | 3,982 B | 0.332589 | ML-DSA-44 3,740 | 900,191 | 43,328 `8f799abf` | `614780f0…` (69) |
-| setup | classical stake registration, pool delegation, DRep registration, vote delegation | `757bdf5537a4c61dc6a346e0fdd5c7ec7ae6b958d63a3b647f5e856d5cd478d6` | 6,680 B | 0.525321 | ML-DSA-44 3,740; Ed25519 320 in 5 redeemers | 900,422 | 43,335 `904bfa32` | `614780f0…` (69) |
-| m1 | funds to the PQ base address; PQ stake key (ML-DSA-44) and DRep (SLH-DSA), both delegations | `e875208fb0e911ad1a2753ee60cfb2589646000812e698549c38f38f02d344c9` | 16,633 B | 0.903883 | ML-DSA-44 7,480; SLH-DSA 7,896; Ed25519 64 in 1 redeemer | 900,777 | 43,349 `0faaf745` | `614780f0…` (69) |
-| m2 | withdraw the classical balance (0 ada), deregister the classical stake credential, retire the classical DRep | `6c2ef7d29d5aabf664f96e7f1d9798635548edc087400d4eca03f62e866a729f` | 9,482 B | 0.616604 | ML-DSA-44 7,480; Ed25519 192 in 3 redeemers | 901,183 | 43,366 `6404212d` | `96f50359…` (67) |
+| setup | classical stake registration, pool delegation, DRep registration, vote delegation | `757bdf5537a4c61dc6a346e0fdd5c7ec7ae6b958d63a3b647f5e856d5cd478d6` | 6,680 B | 0.525321 | ML-DSA-44 3,740; 5 Ed25519 redeemers (320), 3 distinct signatures | 900,422 | 43,335 `904bfa32` | `614780f0…` (69) |
+| m1 | funds to the PQ base address; PQ stake key (ML-DSA-44) and DRep (SLH-DSA), both delegations | `e875208fb0e911ad1a2753ee60cfb2589646000812e698549c38f38f02d344c9` | 16,633 B | 0.903883 | ML-DSA-44 7,480; SLH-DSA 7,896; 1 Ed25519 redeemer (64) | 900,777 | 43,349 `0faaf745` | `614780f0…` (69) |
+| m2 | withdraw the classical balance (0 ada), deregister the classical stake credential, retire the classical DRep | `6c2ef7d29d5aabf664f96e7f1d9798635548edc087400d4eca03f62e866a729f` | 9,482 B | 0.616604 | ML-DSA-44 7,480; 3 Ed25519 redeemers (192), 2 distinct signatures | 901,183 | 43,366 `6404212d` | `96f50359…` (67) |
 
 Per-transaction rows are in `results.tsv`, and the transactions are in `transactions/` as CBOR.
 
@@ -160,16 +165,15 @@ Per-transaction rows are in `results.tsv`, and the transactions are in `transact
 - **Deposits.** The classical deposits (502 ada) were paid at setup and refunded at m2. The PQ deposits (502 ada) remain.
 - **Balances.**
   - The account received 1,030 ada. It ends with 1,027.954192 ada: 525.954192 ada in one output at its PQ base address, and 502 ada in PQ deposits. The difference of 2.045808 ada is the fees of setup, m1 and m2.
-  - The sponsor still holds its 30 ada; no collateral was taken.
+  - The sponsor still holds its 30 ada; its output was the collateral, and none was taken.
   - The wallet paid 1,060.332589 ada.
-- **Rewards.** The classical reward balance was 0 when m2 was built and sent. All four transactions are in epoch 10, which ends at slot 950,400. A stake snapshot is taken only at an epoch boundary, so none can have held the classical stake credential (derived from the slots).
-- **Observers.** Three nodes were followed: the Dingo node, a Scarab node (the network's Scarab pool) and a Bean node.
-  - Before each submission, the Dingo node's tip was advancing and the three were at the same tip.
-  - For two minutes after each inclusion, the Scarab and Dingo nodes extended past the block with the same hash, and the Bean node's tip passed its block number.
-  - None of the three rolled back or refused a block, in those follows or in a last read over the whole sequence (18:58 to 19:21 UTC).
+- **Rewards.** The classical reward balance was 0 when m2 was built and sent. The classical stake credential was registered at slot 900,422 and deregistered at slot 901,183, both in epoch 10, which ends at slot 950,400. A stake snapshot is taken only at an epoch boundary, so none held stake for it (derived from the slots).
+- **Observers** (`measurements/public-observers.tsv`). Three nodes following the network were read: the Dingo node, a Scarab node (the network's Scarab pool) and a Bean node.
+  - Before each submission, the Scarab and Dingo nodes reported the same tip (slot and hash), and the Bean node the same slot and the block number the Scarab node reported.
+  - In the two minutes after each inclusion, the Scarab and Dingo nodes' logs showed each of them extending the block with its hash, with no rollback and no refused block. The Bean node's tip passed the block's number.
+  - A last read of the Scarab and Dingo logs, from 18:58 to 19:21 UTC, also found no rollback and no refused block.
   - None of the four blocks was forged by the Scarab pool.
-  - The Scarab pool's mempool took each transaction from its first peer. Its other refusals of them were duplicate copies from further peers (`AllInputsAreSpent`): the copy was already in its mempool.
-- **Final state.** It was read from the Dingo node at slot 901,571, after m2.
+- **Final state** (`measurements/public-final-state.tsv`). It was read from the Dingo node at slot 901,571, after m2.
   - Nothing remains under the classical credentials:
     - the classical base address and the payment script's enterprise address hold nothing;
     - the classical stake script is deregistered, with no reward account and no delegation;
@@ -212,6 +216,10 @@ cd ../signed-by && aiken build           # signed_by: 161 B, hash fdefae317c4a77
 - `classical-account/`: the Ed25519 account script (ours), with `aiken.toml` and `aiken.lock`.
 - `signed-by/`: the `extra_signatories` probe (ours).
 - `scripts/`: the applied public scripts and their parameters.
-- `measurements/lab-transactions.tsv`: every valid lab transaction, with its lab txid, what it does, size, fee, witness bytes by algorithm, redeemer units, deposits, refunds, withdrawals, the implementation it was sent to, how many nodes held it, and the block that holds it.
+- `measurements/lab-transactions.tsv`: every valid lab transaction. A row has the lab txid and what the transaction does, its size and fee, witness bytes by algorithm, and redeemer units. It also has deposits, refunds and withdrawals, the implementation it was sent to, how many nodes held it, and the block that holds it.
 - `measurements/lab-negatives.tsv`: every negative, with each implementation's reason.
-- `results.tsv`: the four public transactions. Each row has the transaction id and what it does; its size and fee; witness bytes by algorithm; redeemer units, used and declared; deposits, refunds and withdrawals; and its slot, block, issuer prefix and tag, with the seconds from submission to block.\n- `transactions/`: the four public transactions as CBOR (`pub-fund.cbor`, `pub-setup.cbor`, `pub-m1.cbor`, `pub-m2.cbor`).
+- `measurements/lab-state-reads.tsv`: the lab's state reads by epoch, with the nodes read. They cover treasury, reserves, registrations, reward balances, DRep state, address holdings and the final tips, by role.
+- `results.tsv`: the four public transactions. A row has the transaction id and what it does, its size and fee, witness bytes by algorithm, and redeemer units, used and declared. It also has deposits, refunds and withdrawals, and its slot, block, issuer prefix and tag, with the seconds from submission to block.
+- `measurements/public-observers.tsv`: for each public block, the observers' tips before submission and after the two-minute follow, by role, and the last read.
+- `measurements/public-final-state.tsv`: the public account's registrations, DRep state and address holdings after m2.
+- `transactions/`: the four public transactions as CBOR (`pub-fund.cbor`, `pub-setup.cbor`, `pub-m1.cbor`, `pub-m2.cbor`).

@@ -1,0 +1,10 @@
+read_at_slot	node	what	credential_hash	value
+901571	Dingo node	classical stake credential (script)	a7cc03409781a63022606abbd92aeb8348dcffaf2ed1e4eaed17aa5b	not registered (no reward account, no delegation)
+901571	Dingo node	PQ stake credential (ML-DSA-44 key)	62b4bdb56b869f18cff3d524e01ea10788a27596f4516649a7fdc1fa	registered, reward balance 0, delegated to pool 614780f0a3a15bcb96c60601763bb150bb2fd23725cef9a757b1f63c
+901571	Dingo node	classical DRep (script)	3a750e2aa00a5f59263d2c0931cc20bf153768b5875d26c553193307	not registered
+901571	Dingo node	PQ DRep (SLH-DSA key)	546c8dae85af511766ff0fa324ec4561e3c49ac23f3d8ecb9a47dd5d	registered, deposit 500000000, expiry epoch 30, delegators: key 62b4bdb56b869f18cff3d524e01ea10788a27596f4516649a7fdc1fa
+901571	Dingo node	classical base address	-	0 outputs, 0 lovelace
+901571	Dingo node	classical payment script, enterprise address	-	0 outputs, 0 lovelace
+901571	Dingo node	PQ base address	-	1 outputs, 525954192 lovelace
+901571	Dingo node	PQ payment key, enterprise address	-	0 outputs, 0 lovelace
+901571	Dingo node	sponsor address (ML-DSA-44 key)	-	1 outputs, 30000000 lovelace
