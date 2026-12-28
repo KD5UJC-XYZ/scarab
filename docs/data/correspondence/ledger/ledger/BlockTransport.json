@@ -5,6 +5,28 @@
   "enum ledger.BlockTransportError": null,
   "object ledger.BlockTransport": null
  },
+ "entries": {
+  "def ledger.BlockTransport.fetchedWith": {
+   "class": "Deviation",
+   "digest": "08b311e2d917283d",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1403",
+   "note": "compares the era, the point and the body hash before the body's contents are decoded, where the reference's codec decodes the block and its client compares afterwards; the same blocks are accepted. DetachedRecordsReferenceSuite holds it to the check that decodes first, on the block bodies whose verdicts and hashes the reference recorded; a comparison of the refusal of a block with two faults is outstanding.",
+   "record": "docs/decisions.md#networking-and-local-clients",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/BlockFetch/Client.hs",
+     "lines": [
+      253,
+      258
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "blockFetchClient"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

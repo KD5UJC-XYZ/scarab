@@ -95,6 +95,28 @@ class DetachedRecordsReferenceSuite extends FunSuite:
       )
   }
 
+  test("a fetched block body the reference accepts is accepted as the check that decodes first") {
+    val bodies = rows.filter(row => row.kind == Kind.BlockBody && row.accepted)
+    assert(bodies.nonEmpty, "no accepted block body")
+    for row <- bodies do
+      val hash = row.bodyHash
+        .toRight("no recorded body hash")
+        .flatMap(Bytes.fromHex(_).leftMap(_.message))
+        .fold(e => fail(s"${row.name}: $e"), identity)
+      val raw = block(row.era, row.raw, hash)
+      Block.decodeShelley(raw) match
+        case Right(b: Block.Shelley) =>
+          val announced = b.header
+          assertEquals(announced.bodyHash, hash, row.name)
+          assertEquals(
+            BlockTransport.fetchedWith(announced, raw, None, BlockTransport.decodeEraTx),
+            Right(b),
+            row.name
+          )
+          assertEquals(BlockTransport.check(announced, raw), Right(b), row.name)
+        case other => fail(s"${row.name}: expected a Shelley-based block, got $other")
+  }
+
   for row <- rows do
     test(s"${row.name}") {
       scarab(row) match
@@ -190,17 +212,17 @@ object DetachedRecordsReferenceSuite:
 
   /** A block of `era` around `body`, the parts after its header: `[tag, [header, body...]]` with a
     * header of the era's shape (TPraos 15 fields before Babbage, Praos 10 from it) that
-    * [[Header.fromRaw]] reads; no rule runs on it.
+    * [[Header.fromRaw]] reads and `bodyHash` in its field; no rule runs on it.
     */
-  def block(era: Era, body: Bytes): Bytes =
+  def block(era: Era, body: Bytes, bodyHash: Bytes = Bytes(Vector.fill(32)(0x05.toByte))): Bytes =
     val vrf = "82" + bytes(64, "01") + bytes(80, "02")
     val common = "01" + "02" + "f6" + bytes(32, "03") + bytes(32, "04")
     val fields =
       if era.ordinal < Era.Babbage.ordinal then
-        "8f" + common + vrf + vrf + "00" + bytes(32, "05") + bytes(32, "06") + "00" + "00" +
+        "8f" + common + vrf + vrf + "00" + "5820" + bodyHash.hex + bytes(32, "06") + "00" + "00" +
           bytes(64, "07") + "02" + "00"
       else
-        "8a" + common + vrf + "00" + bytes(32, "05") +
+        "8a" + common + vrf + "00" + "5820" + bodyHash.hex +
           ("84" + bytes(32, "06") + "00" + "00" + bytes(64, "07")) + "82" + "09" + "00"
     val header = "82" + fields + bytes(448, "08")
     val parts = if era.ordinal >= Era.Alonzo.ordinal then "85" else "84"

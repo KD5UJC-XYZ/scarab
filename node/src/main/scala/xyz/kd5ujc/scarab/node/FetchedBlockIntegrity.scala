@@ -21,6 +21,18 @@ private[node] object FetchedBlockIntegrity:
   ): Either[PeerError.ProtocolProblem, Block] =
     checkWith(header, raw, Some(build), BlockTransport.decodeEraTx)
 
+  /** The check of a block a peer sent: a body that is not the announced header's is refused before
+    * its contents are decoded ([[BlockTransport.fetchedWith]]).
+    */
+  def fetched(
+      header: Header,
+      raw: Bytes,
+      build: Option[ReferenceBuild]
+  ): Either[PeerError.ProtocolProblem, Block] =
+    BlockTransport
+      .fetchedWith(header, raw, build, BlockTransport.decodeEraTx)
+      .leftMap(PeerError.ProtocolProblem.FetchedBlockIntegrity(_))
+
   private[node] def checkWith(
       header: Header,
       raw: Bytes,

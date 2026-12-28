@@ -198,6 +198,35 @@ object Block:
       readHeader(_, Some(byronEpochSlots), DecoderVersion.of, Some(build))
     )
 
+  /** What a block commits to, read without its body's contents. */
+  private[ledger] enum Commitment:
+    /** A Byron block's header alone: its proof is over the decoded payloads. */
+    case Byron(header: Header.Byron)
+
+    /** The header, and the digest of the body as received that `block_body_hash` names. */
+    case Shelley(header: Header.Shelley, bodyHash: Bytes)
+
+  /** [[decode]] (without `byronEpochSlots`, [[decodeShelley]]) with the block's [[Commitment]] put
+    * to `commits` before the body's contents are read: a block it refuses costs the parse of its
+    * CBOR, its header and its digest, and none of its transactions is decoded.
+    */
+  private[ledger] def decodeCommitted[E](
+      raw: Bytes,
+      byronEpochSlots: Option[BigInt],
+      build: Option[ReferenceBuild]
+  )(refused: ChainError => E)(commits: Commitment => Either[E, Unit]): Either[E, Block] =
+    val shape = build.fold(DetachedRecords.Shapes.block)(
+      DetachedRecords.Shapes.blockAt(DecoderVersion.of, _)
+    )
+    DetachedRecords.read(raw, limits, shape)(e => refused(fail(LedgerDecodeError.Syntax(e))))(
+      root =>
+        for
+          commitment <- commitment(root, byronEpochSlots, DecoderVersion.of, build).leftMap(refused)
+          _ <- commits(commitment)
+          block <- read(root, byronEpochSlots, DecoderVersion.of, build).leftMap(refused)
+        yield block
+    )
+
   /** A block whose transactions hold a `RecD` record written as an empty indefinite list is read as
     * the reference reads it, its parts spanning the fields after the list ([[DetachedRecords]]).
     */
@@ -285,6 +314,34 @@ object Block:
           body <- segregated(parts, era, at(era))
         yield Shelley(era, header, body.transactions, body.size, body.hash, body.segments)
       case Enveloped.Dijkstra => LeiosBlock.read(root).map(Dijkstra(_))
+    }
+
+  /** [[read]] up to the header, and the digest of the body after it, whose contents are not read.
+    */
+  private def commitment(
+      root: Node,
+      byronEpochSlots: Option[BigInt],
+      at: Era => DecoderVersion,
+      explicitBuild: Option[ReferenceBuild]
+  ): Either[ChainError, Commitment] =
+    envelope(root, byronEpochSlots, explicitBuild).flatMap {
+      case Enveloped.Byron(boundary, n, epochSlots) =>
+        byron(boundary, n, epochSlots).map((header, _) => Commitment.Byron(header))
+      case Enveloped.Shelley(Era.Dijkstra, n) =>
+        val build = explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra))
+        for
+          parts <- array(n, 2)
+          header <- Header.fromRaw(Era.Dijkstra, parts(0).original, at(Era.Dijkstra), build)
+        yield Commitment.Shelley(header, Blake2b.hash256.hash(parts(1).original))
+      case Enveloped.Shelley(era, n) =>
+        val build = explicitBuild.getOrElse(Header.defaultBuildFor(era))
+        shelley(era, at(era), n, build).map((header, parts) =>
+          Commitment.Shelley(header, segregatedHash(parts.drop(1).map(_.original)))
+        )
+      case Enveloped.Dijkstra =>
+        LeiosBlock
+          .commitment(root)
+          .map((header, bodyHash) => Commitment.Shelley(header.dijkstraView, bodyHash))
     }
 
   /** [[read]] up to the header: the same envelope and the same header, and nothing after it. */
@@ -556,6 +613,12 @@ object Block:
       segments: Vector[Bytes]
   )
 
+  /** The digest of a segregated body: the hash of its segments' hashes, over their bytes as
+    * received.
+    */
+  private def segregatedHash(segments: Vector[Bytes]): Bytes =
+    Blake2b.hash256.hash(Bytes(segments.flatMap(s => Blake2b.hash256.hash(s).value)))
+
   private[ledger] def segregated(
       parts: Vector[Node],
       era: Era,
@@ -595,7 +658,7 @@ object Block:
         Transaction(bodies(i).original, witnesses(i).original, aux.get(i), !invalid.contains(i))
       ),
       components.map(_.size.toLong).sum,
-      Blake2b.hash256.hash(Bytes(components.flatMap(c => Blake2b.hash256.hash(c).value))),
+      segregatedHash(components),
       components
     )
 

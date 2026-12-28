@@ -942,9 +942,8 @@ object Peer:
                               val matched = BlockPool.Matched.Validated(
                                 allocation.certRbOf(header.hash, settings.read(header.era))
                               )
-                              settings.referenceBuild.fold(
-                                BlockPool.Delivered.checked(header, raw, matched)
-                              )(BlockPool.Delivered.checked(header, raw, matched, _))
+                              BlockPool.Delivered
+                                .fetched(header, raw, matched, settings.referenceBuild)
                             }
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
                             _ <- (sentAt.get, F.monotonic).tupled.flatMap { (from, now) =>

@@ -97,6 +97,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.BlockPool.Delivered.fetched"
+   ],
+   "reason": "Delivered.checked of a block a peer sent, by FetchedBlockIntegrity.fetched (#1403)"
+  },
+  {
+   "definitions": [
     "def node.BlockPool.Delivered.checkedWith"
    ],
    "reason": "test injection seam for BlockTransport projection-failure handling (#85)"

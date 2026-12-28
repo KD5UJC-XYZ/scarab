@@ -672,6 +672,12 @@ object LeiosBlock:
     */
   private[ledger] def header(root: Node): Either[ChainError, LeiosHeader] = framed(root).map(_._1)
 
+  /** The header of a block already read as a tree of items, and the digest of its body as received,
+    * whose contents are not decoded ([[Block.decodeCommitted]]).
+    */
+  private[ledger] def commitment(root: Node): Either[ChainError, (LeiosHeader, Bytes)] =
+    framed(root).map((header, body) => header -> Blake2b.hash256.hash(body.original))
+
   /** The envelope, the block's two parts and its header: what [[read]] and [[header]] share. */
   private def framed(root: Node): Either[ChainError, (LeiosHeader, Node)] =
     for

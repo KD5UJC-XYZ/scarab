@@ -918,9 +918,26 @@ object BlockPool:
         build: Option[ReferenceBuild],
         readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
     ): Either[PeerError.ProtocolProblem, Delivered] =
-      for
-        decoded <- FetchedBlockIntegrity.checkWith(header, block, build, readTx)
-        view <- DiffusionPunishment
+      FetchedBlockIntegrity
+        .checkWith(header, block, build, readTx)
+        .flatMap(of(header, block, matched, _))
+
+    /** [[checked]] of a block a peer sent ([[FetchedBlockIntegrity.fetched]]). */
+    def fetched(
+        header: Header,
+        block: Bytes,
+        matched: Matched,
+        build: Option[ReferenceBuild]
+    ): Either[PeerError.ProtocolProblem, Delivered] =
+      FetchedBlockIntegrity.fetched(header, block, build).flatMap(of(header, block, matched, _))
+
+    private def of(
+        header: Header,
+        block: Bytes,
+        matched: Matched,
+        decoded: Block
+    ): Either[PeerError.ProtocolProblem, Delivered] =
+      for view <- DiffusionPunishment
           .view(header)
           .leftMap(PeerError.ProtocolProblem.InvalidPunishmentHeader(_))
       yield new Delivered(
