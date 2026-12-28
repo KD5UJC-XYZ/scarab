@@ -16,10 +16,15 @@ ACCEPT = 5 * Q
 MAXB = 15                 # blocks the length patterns cover (beyond the CPU budget anyway)
 
 
-def build(p, seed, pre="h"):
+def build(p, seed, pre="h", out=None):
     """Bindings on p; seed: term of nonce || mu (104 bytes). Needs pSeed (>= 32 KB), the
     Keccak definitions and kOutM. Returns (bytes, int) names of c as 512 40-bit cells in slot
-    layout, values in [0, q)."""
+    layout, values in [0, q).
+
+    out(m, a) is a test hook: the term of the next 136 output bytes, from the m481 form m of
+    the state and the term a of the bytes squeezed so far (None for the first block). None,
+    the default, is SHAKE256's own output, kOutM(m)."""
+    kout = out or (lambda m, a: ap("kOutM", m))
     LP = 136 * MAXB + 8
     p8 = p.bind(pre + "p8", sl(I(0), I(LP), "pSeed"))
     o16 = p.bind(pre + "o16", shl(p8, I(-15)))
@@ -42,10 +47,10 @@ def build(p, seed, pre="h"):
     more = lam(["hs", "hM", "hA", "hK"],
                iff(eqi("hK", I(0)), constr(0, "hM", "hA"),
                    let("hM2", ap("m481", ap("m523", "hM")),
-                       ap("hs", "hs", "hM2", cat("hA", ap("kOutM", "hM2")), sub("hK", I(1))))))
+                       ap("hs", "hs", "hM2", cat("hA", kout("hM2", "hA")), sub("hK", I(1))))))
     p.bind(pre + "More", more)
     m1 = p.bind(pre + "M1", ap("m481", ap("kAbsorb", seed)))
-    r8 = p.bind(pre + "r8", ap(pre + "More", pre + "More", m1, ap("kOutM", m1), I(7)))
+    r8 = p.bind(pre + "r8", ap(pre + "More", pre + "More", m1, kout(m1, None), I(7)))
     # while fewer than 512 kept: one more block
     grow = lam(["hg", "hR"], case("hR", lam(["hM", "hA"], lets([
         ("hL", ln("hA"))],

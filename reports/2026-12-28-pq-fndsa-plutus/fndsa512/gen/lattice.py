@@ -23,9 +23,10 @@ BOUND = 34034726
 KZ = (1 << 35) - ((1 << 35) % Q) + 6144
 
 
-def build(p, cl, m1640, hI, s2v, ci, pre="L"):
+def build(p, cl, m1640, hI, s2v, ci, pre="L", zero_check=True):
     """Bindings and checks on p. cl: Cells(512, 5); m1640: 16->40 dilation masks; hI: h as
-    an integer (cells in [0, 2q]); s2v: 16-bit cells 6144 + s2; ci: c as an integer."""
+    an integer (cells in [0, 2q]); s2v: 16-bit cells 6144 + s2; ci: c as an integer.
+    zero_check=False leaves out the s2 != 0 check: a test build only (verify.py probe-nozero)."""
     binds, s2x = simd.dilate(cat(s2v, rep(I(1536), I(0))), 512, 16, 40, m1640, pre + "s")
     for nm, t in binds:
         p.bind(nm, t)
@@ -42,7 +43,8 @@ def build(p, cl, m1640, hI, s2v, ci, pre="L"):
     p.check(eqb(andt(t1, bit20), bit20))
     p.check(eqi(popc(andt(t2, bit20)), I(0)))
     # s2 != 0 (go-fn-dsa: norm1 < -norm2 in uint32 is false when norm2 = 0)
-    p.check(iff(eqi(s2i, cl.const(6144)), FALSE, TRUE))
+    if zero_check:
+        p.check(iff(eqi(s2i, cl.const(6144)), FALSE, TRUE))
     # squared norms: for each 512-value vector, V times V reversed; the coefficient of
     # B^511 is the sum of squares (all coefficients are below 2^30 in magnitude)
     lo8 = cl.lo_mask(8)

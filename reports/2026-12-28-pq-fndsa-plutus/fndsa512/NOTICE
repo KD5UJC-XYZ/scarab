@@ -29,6 +29,8 @@ Approaches taken from earlier work, with new code here:
 
 New here: gen/uplcb.py, prog.py, simd.py, perm.py, intt_model.py, intt.py, decode.py, h2p.py, lattice.py, verify.py,
 emit.py and cborhash.py; shake.py (the sponge on try14's engine); build.sh; and scripts/, the programs build.sh writes.
+Also new, for the tests only: gen/probe_cases.py, jobs.py, spends.py and replay_check.py, and replay.sh.
+plutusv3-costs.json is data: quantum-dingo's PlutusV3 cost model, as its nodes reported it on 2026-12-28.
 
 ref/fndsa_ref.py is a Python model of go-fn-dsa v0.3.0's verification (github.com/pornin/go-fn-dsa, released into the
 public domain under the Unlicense), written here from its fndsa/ sources. It is the oracle of the tests.

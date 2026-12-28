@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Checks replay.sh's runs in OUT against the published measurements, and writes the probe tables.
+
+  - the public spends' key, message and signature (OUT/public-spends.tsv), against cases/public-spends.tsv;
+  - the 158 cases (cases/main.tsv): the verifier's verdicts and units on plutigo (OUT/main-*.out),
+    go-fn-dsa's verdicts (OUT/main-go.tsv) and the Python model's, against measurements/offline-cases.tsv;
+  - the probe build: OUT/probe-overhead.tsv, its cost over the verifier with a zero mask (constant per
+    block count; a + b * blocks is the line through the two counts measured, 8 and 9);
+    OUT/wrapper-overhead.tsv, the vault's cost over the bare verifier on the two public spends;
+    OUT/blocks-probe.tsv, every probe case with its cost less the probe's overhead (the verifier's cost
+    had SHAKE256 given that output) and that plus the wrapper's overhead on the public spends (a vault
+    spend with one output). Each is compared with its copy in measurements/.
+
+    python3 -B -I gen/replay_check.py OUT
+"""
+import csv
+import filecmp
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.join(HERE, "..", "..")
+sys.path.insert(0, os.path.join(HERE, "..", "ref"))
+sys.path.insert(0, HERE)
+import fndsa_ref as F  # noqa: E402
+import jobs as J  # noqa: E402
+
+MEM, STEPS = 16_500_000, 10_000_000_000
+
+
+def rd(path, key="id"):
+    return {r[key]: r for r in csv.DictReader(open(path, encoding="ascii"), delimiter="\t")}
+
+
+def write(path, cols, rows):
+    with open(path, "w", encoding="ascii") as f:
+        f.write("\t".join(cols) + "\n")
+        for r in rows:
+            f.write("\t".join(str(r[c]) for c in cols) + "\n")
+
+
+def model(r):
+    pk, msg, sig = (bytes.fromhex(r[k]) for k in ("pk", "msg", "sig"))
+    if r["iface"] == "mu":
+        return F.verify_mu(pk, msg, sig) if len(msg) == 64 else False
+    if len(pk) != F.KEY_SIZE or len(sig) != F.SIG_SIZE or pk[0] != 0x09 or sig[0] != 0x39:
+        return False
+    pfx = F.PURE if r["iface"] == "full" else J.prefix(r["iface"], bytes.fromhex(r["pfx"]))
+    return F.verify(pk, msg, sig, pfx)
+
+
+def main():
+    out = sys.argv[1]
+    bad = []
+    cases = rd(os.path.join(TOP, "cases", "main.tsv"))
+    pub = rd(os.path.join(TOP, "measurements", "offline-cases.tsv"))
+    run = {}
+    for v in ("full", "pfx", "mu"):
+        run.update(rd(os.path.join(out, f"main-{v}.out")))
+    go = rd(os.path.join(out, "main-go.tsv"))
+    for i, p in pub.items():
+        r = run[i]
+        got = ("true" if r["verdict"] == "unit" else "false", r["cpu"], r["mem"], go[i]["go"],
+               "true" if model(cases[i]) else "false")
+        want = (p["plutigo"], p["plutigo_cpu"], p["plutigo_mem"], p["go_fn_dsa"], p["python"])
+        if got != want:
+            bad.append(("case", i, got, want))
+    print(f"cases: {len(pub)} replayed, {sum(1 for b in bad if b[0] == 'case')} differ")
+
+    zero = rd(os.path.join(out, "zero.out"))
+    rows, per = [], {}
+    for i, z in zero.items():
+        b = int(pub[i]["h2p_blocks"])
+        d = (int(z["cpu"]) - int(pub[i]["plutigo_cpu"]), int(z["mem"]) - int(pub[i]["plutigo_mem"]))
+        per.setdefault(b, set()).add(d)
+        rows.append({"id": i, "h2p_blocks": b, "verifier_steps": pub[i]["plutigo_cpu"], "verifier_mem": pub[i]["plutigo_mem"],
+                     "probe_steps": z["cpu"], "probe_mem": z["mem"], "overhead_steps": d[0], "overhead_mem": d[1]})
+    assert sorted(per) == [8, 9] and all(len(v) == 1 for v in per.values()), per
+    (s8, m8), (s9, m9) = per[8].pop(), per[9].pop()
+    ov = lambda k: (s8 + (k - 8) * (s9 - s8), m8 + (k - 8) * (m9 - m8))
+    write(os.path.join(out, "probe-overhead.tsv"), list(rows[0]), rows)
+    print(f"probe overhead: {s8 - 8 * (s9 - s8)} + {s9 - s8} * blocks steps, {m8 - 8 * (m9 - m8)} + {m9 - m8} * blocks memory")
+
+    sp = rd(os.path.join(out, "spends.out"))
+    ev = rd(os.path.join(TOP, "measurements", "evaluations.tsv"), "step")
+    wr = [{"step": k, "txid": ev[k]["txid"], "vault_steps": ev[k]["cek_steps"], "vault_mem": ev[k]["cek_mem"],
+           "bare_steps": sp[k]["cpu"], "bare_mem": sp[k]["mem"],
+           "wrapper_steps": int(ev[k]["cek_steps"]) - int(sp[k]["cpu"]), "wrapper_mem": int(ev[k]["cek_mem"]) - int(sp[k]["mem"])}
+          for k in sorted(sp)]
+    write(os.path.join(out, "wrapper-overhead.tsv"), list(wr[0]), wr)
+    ws, wm = max(r["wrapper_steps"] for r in wr), max(r["wrapper_mem"] for r in wr)
+
+    pc = rd(os.path.join(TOP, "cases", "probe.tsv"))
+    pr, pn = rd(os.path.join(out, "probe.out")), rd(os.path.join(out, "probe-nozero.out"))
+    rows = []
+    for i, c in pc.items():
+        r, n = pr[i], pn[i]
+        row = {"id": i, "kind": c["kind"], "blocks": c["blocks"], "rejected": c["rejected"], "python": c["python"],
+               "probe": r["verdict"], "probe_steps": r["cpu"], "probe_mem": r["mem"],
+               "nozero": n["verdict"], "nozero_steps": n["cpu"], "nozero_mem": n["mem"]}
+        if c["kind"] in ("min", "max") and r["verdict"] == "unit":
+            o = ov(int(c["blocks"]))
+            bs, bm = int(r["cpu"]) - o[0], int(r["mem"]) - o[1]
+            row.update(verifier_steps=bs, verifier_mem=bm, vault_steps=bs + ws, vault_mem=bm + wm,
+                       vault_fits="yes" if bs + ws <= STEPS and bm + wm <= MEM else "no")
+        else:
+            row.update(verifier_steps="-", verifier_mem="-", vault_steps="-", vault_mem="-", vault_fits="-")
+        if r["verdict"] != c["expect"] or n["verdict"] != ("unit" if c["kind"] == "s2zero" else c["expect"]):
+            bad.append(("probe", i, r["verdict"], n["verdict"], c["expect"]))
+        rows.append(row)
+    write(os.path.join(out, "blocks-probe.tsv"), list(rows[0]), rows)
+    if not filecmp.cmp(os.path.join(out, "public-spends.tsv"), os.path.join(TOP, "cases", "public-spends.tsv"), shallow=False):
+        bad.append(("table", "public-spends.tsv"))
+    for t in ("probe-overhead.tsv", "wrapper-overhead.tsv", "blocks-probe.tsv"):
+        if not filecmp.cmp(os.path.join(out, t), os.path.join(TOP, "measurements", t), shallow=False):
+            bad.append(("table", t))
+    for b in bad:
+        print("DIFFERS", *b)
+    print("identical to measurements/" if not bad else f"{len(bad)} differences")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
