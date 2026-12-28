@@ -7,6 +7,7 @@ Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -69,12 +70,34 @@ def vkey_text(key):
     return envelope("KesVerificationKey_ed25519_kes_2^6", b"\x58\x20" + key)
 
 
+def skey_text(hot):
+    """A KES signing key of the real size, from which the fake node tells whose it is: that of the key `hot`."""
+    return envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + hot * 19)
+
+
+def key_in(path):
+    """The verification key of the signing key in `path`, None if the content is not a key's."""
+    try:
+        cbor = bytes.fromhex(json.loads(path.read_text())["cborHex"])
+    except ValueError:
+        return None
+    return cbor[3:35] if len(cbor) == 611 else None
+
+
+FIRST = bytes(32)  # the key of the first generation
+
+
 class Fakes:
-    """A cardano-cli that writes the files the real one writes, and a node with a tip, a counter and a log."""
+    """A cardano-cli that writes the files the real one writes, and a node with a tip, a counter and a log. The node
+    tells pairs apart by their keys, as the real one does and its log does not. Signalled, it reads the pair `current`
+    names; it keeps the one in force when it refuses another, and has forged with one it takes at once, so that the
+    chain has its counter."""
+    keys = None  # the key directory, given by `DriverTest.go`
 
     def __init__(self, tip_slot, on_chain, reply="taken", tip=True):
         self.tip_slot, self.on_chain, self.reply, self.tip_known = tip_slot, on_chain, reply, tip
         self.signals, self.generated = 0, 0
+        self.in_force, self.events = FIRST, []
         self.issued = None  # (counter, period) the fake cli was asked for
         self.cold_vkey = COLD
         self.mounts = {}  # the mounts of each cardano-cli command, by its name
@@ -85,9 +108,9 @@ class Fakes:
         self.mounts[args[1]] = list(mounts)
         if args[1] == "key-gen-KES":
             self.generated += 1
-            self.hot = bytes([self.generated]) * 32
+            self.hot = os.urandom(32)
             (work / "kes.vkey").write_text(vkey_text(self.hot))
-            (work / "kes.skey").write_text("secret key %d" % self.generated)
+            (work / "kes.skey").write_text(skey_text(self.hot))
         elif args[1] == "new-counter":
             self.counter = int(args[args.index("--counter-value") + 1])
             (work / "issue.counter").write_text("counter")
@@ -103,15 +126,41 @@ class Fakes:
     def on_chain_counter(self, cert_text):
         return self.on_chain
 
+    def log(self, event, **fields):
+        self.events.append({"event": event, "at": rk.utc_now(), **fields})
+
+    def loaded(self):
+        """The pair in `current` as `KesFiles.scala` reads it: the certificate and the key, or None for a file that is
+        not there, and for a key that is not the certificate's or not a key at all."""
+        cert, key, stage = (self.keys / "current" / n for n in ("node.cert", "kes.skey", "kes.skey.next"))
+        if not (cert.is_file() and key.is_file()):
+            return None, None
+        hot = key_in(key) or (key_in(stage) if stage.is_file() else None)
+        cert = rk.parse_opcert(cert.read_text())
+        return cert, hot if hot == cert.hot_vkey else None
+
+    def take(self, event="kesReloaded"):
+        cert, hot = self.loaded()
+        if cert is None:
+            self.in_force = None
+            self.log("blockForgingUpdate", enabled="DisabledBlockForging")
+        elif hot is None:
+            self.log("kesReloadRefused", kind="KeyNotCertified", message="no")
+        else:
+            self.in_force = hot
+            if self.on_chain is not None:
+                self.on_chain = max(self.on_chain, cert.counter)
+            self.log(event, opCertCounter=cert.counter, kesStart=cert.start_period)
+
     def hangup(self):
         self.signals += 1
+        if self.reply == "taken":
+            self.take()
+        elif self.reply == "refused":
+            self.log("kesReloadRefused", kind="Counter", message="no")
 
     def log_lines(self, since):
-        if self.reply == "taken" and self.issued:
-            return [{"event": "kesReloaded", "at": since, "opCertCounter": self.issued[0], "kesStart": self.issued[1]}]
-        if self.reply == "refused":
-            return [{"event": "kesReloadRefused", "at": since, "kind": "Counter", "message": "no"}]
-        return []
+        return [e for e in self.events if e["at"] >= since]
 
 
 class DriverTest(unittest.TestCase):
@@ -125,18 +174,30 @@ class DriverTest(unittest.TestCase):
         (root / "cold" / "cold.skey").write_text("cold secret")
         (root / "cold" / "cold.vkey").write_text(vkey_text(COLD))
         (root / "shelley-genesis.json").write_text(json.dumps({"slotsPerKESPeriod": 100, "maxKESEvolutions": 20}))
-        gen = self.keys / "gen-000000-00000000"
-        gen.mkdir()
-        (gen / "kes.skey").write_text("the first key")
-        (gen / "node.cert").write_text(opcert_text(bytes(32), 0, 0))
-        rk.switch_link(self.keys, gen.name)
+        self.pair("gen-000000-00000000", FIRST, 0, 0)
+        rk.switch_link(self.keys, "gen-000000-00000000")
+        # a clock on which no two events have one time, whatever the machine's does
+        ticks = itertools.count()
+        clock = mock.patch.object(rk, "utc_now", lambda: "2026-12-28T{:02d}:{:02d}:{:02d}Z".format(
+            *(lambda n: (n // 3600, n // 60 % 60, n % 60))(next(ticks))))
+        clock.start()
+        self.addCleanup(clock.stop)
         self.settings = rk.Settings(
             key_dir=self.keys, cold_skey=root / "cold" / "cold.skey", cold_vkey=root / "cold" / "cold.vkey",
             socket=root / "node.socket", shelley_genesis=root / "shelley-genesis.json", testnet_magic=42,
             container="producer", log_file=None, signal_command=[], cli_image="image", user="1000:1000",
             threshold=5, confirm_timeout=0.2, poll=0, state_file=self.keys / "last-counter")
 
+    def pair(self, name, hot, counter, start):
+        """A generation of the key directory, whole."""
+        gen = self.keys / name
+        gen.mkdir()
+        (gen / "kes.skey").write_text(skey_text(hot))
+        (gen / "node.cert").write_text(opcert_text(hot, counter, start))
+        return gen
+
     def go(self, fakes, **changes):
+        fakes.keys = self.keys
         settings = rk.dataclasses.replace(self.settings, **changes)
         return rk.run(settings, cli=fakes, node=fakes)
 
@@ -536,7 +597,7 @@ class ScrubTest(DriverTest):
             self.go(Fakes(tip_slot=1650, on_chain=0, reply="refused"))
         self.assertEqual(caught.exception.status, rk.EXIT_REFUSED)
         self.assertEqual(rk.current_generation(self.keys), first.name)
-        self.assertEqual((first / "kes.skey").read_text(), "the first key")
+        self.assertEqual((first / "kes.skey").read_text(), skey_text(FIRST))
         self.assertTrue((first / "node.cert").is_file())
 
     def test_a_link_a_crash_left_unmoved_is_removed_and_its_target_kept(self):
@@ -544,7 +605,7 @@ class ScrubTest(DriverTest):
         left.symlink_to("gen-000000-00000000")
         self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
         self.assertFalse(left.is_symlink())
-        self.assertEqual((self.keys / "current" / "kes.skey").read_text(), "the first key")
+        self.assertEqual((self.keys / "current" / "kes.skey").read_text(), skey_text(FIRST))
 
     def exchange(self, after, real=False):
         """Rotate with a node that puts a link to a directory outside, or that directory itself (`real`), in the staging
@@ -642,7 +703,6 @@ class ScrubTest(DriverTest):
             (self.keys / "rotation.json").write_text(
                 json.dumps({"old": old, "new": "gen-000000-00000000", "counter": 0, "startPeriod": 0}))
             fakes = Fakes(tip_slot=1650, on_chain=0)
-            fakes.issued = (0, 0)  # the node would confirm it
             with self.assertRaises(rk.RotationError) as caught:
                 self.go(fakes)
             self.assertEqual(caught.exception.status, rk.EXIT_CONFIG, old)
@@ -676,6 +736,7 @@ class ScrubTest(DriverTest):
 
     def status_of_main(self, node, **changes):
         """What the process ends with, the settings and the fakes given in place of the command line."""
+        node.keys = self.keys
         settings = rk.dataclasses.replace(self.settings, **changes)
         with mock.patch.object(rk, "parse_args", return_value=settings), \
                 mock.patch.object(rk, "Cli", return_value=node), mock.patch.object(rk, "Node", return_value=node), \
@@ -768,7 +829,8 @@ class RotationTest(DriverTest):
         self.assertEqual((self.keys / "last-counter").read_text().strip(), "1")
         new = self.keys / "current"
         self.assertEqual(rk.parse_opcert((new / "node.cert").read_text()).start_period, 16)
-        self.assertTrue((new / "kes.skey").read_text().startswith("secret key"))
+        self.assertEqual(key_in(new / "kes.skey"), fakes.hot)
+        self.assertEqual(fakes.in_force, fakes.hot)
         # nothing left to do now: the new certificate has 20 periods
         self.assertEqual(self.go(fakes), rk.EXIT_OK)
         self.assertEqual(fakes.signals, 1)
@@ -828,13 +890,9 @@ class RotationTest(DriverTest):
     def test_a_crash_before_the_link_moved_is_finished(self):
         fakes = Fakes(tip_slot=1650, on_chain=0)
         # the state a crash leaves between recording the rotation and switching the link
-        new = self.keys / "gen-000001-00000016"
-        new.mkdir()
-        (new / "kes.skey").write_text("secret key")
-        (new / "node.cert").write_text(opcert_text(bytes([1]) * 32, 1, 16))
+        new = self.pair("gen-000001-00000016", bytes([1]) * 32, 1, 16)
         (self.keys / "rotation.json").write_text(
             json.dumps({"old": "gen-000000-00000000", "new": new.name, "counter": 1, "startPeriod": 16}))
-        fakes.issued = (1, 16)
         self.assertEqual(self.go(fakes), rk.EXIT_OK)
         self.assertEqual(rk.current_generation(self.keys), new.name)
         self.assertEqual(self.generations(), [new.name])
