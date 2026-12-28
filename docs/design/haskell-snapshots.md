@@ -960,9 +960,11 @@ Each layout part has a `Node12` case of its own with the Leios fields, so that n
 and a `12.0` node cannot take up a Leios node's snapshot. The snapshot format stays V10, whose header records `12.0`; the
 UTxO store does not hold the packed form. There is no migration.
 
-On bytes the reference never writes, the reader of the packed form differs from the reference's in three points: the
-reference does not check the order and builds a broken map from keys out of order, which Scarab refuses, typed; it keeps
-an asset of quantity zero, which Scarab drops; and it keeps a policy without assets, which Scarab drops. 12.0.0 reads
+The reader and the writer of the packed form keep an asset of quantity zero and a policy without assets, as the
+reference does; an output is in the ada-only form only when it has no policy at all. On bytes the reference never writes,
+the reader differs from the reference's in one point, an Improvement: the reference does not check the order and builds,
+from keys out of order, a map that does not find them, where Scarab refuses the bytes, typed. The ledger's rules take an
+output's value in its canonical form, without such assets and policies (`MultiAssetValue.of`). 12.0.0 reads
 only definite strings, at every version (`Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`, cardano-ledger
 89d02d31). The layout requires that of a voting key and its proof of possession, of a pool's metadata URL and hash, and
 of the addresses and names of relays. Hashes, credentials, reward accounts and an anchor's URL are still read in chunks

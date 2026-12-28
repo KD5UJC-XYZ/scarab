@@ -64,17 +64,17 @@ private[ledger] object PackedMultiAsset:
   private def descending[A](held: Map[Bytes, A]): Vector[(Bytes, A)] =
     held.toVector.sortBy(_._1)(using Ordering[Bytes].reverse)
 
-  /** The representation of `assets`, none when they hold nothing (zero quantities and empty
-    * policies are dropped first, as the ledger's value never holds them). A policy id that is not
-    * of 28 bytes is refused before anything is sized.
+  /** The representation of `assets`, none when there is no policy (`compactMaryValue`,
+    * `Value.hs:577-590`, cardano-ledger 48bf9494). It holds what the map holds, a zero quantity and
+    * a policy without assets among them (`packMultiAssetM`, `Value.hs:853-887`). A policy id that
+    * is not of 28 bytes is refused before anything is sized.
     */
   def build(assets: Map[Bytes, Map[Bytes, BigInt]]): Result[Option[Bytes]] =
     descending(assets)
       .traverse((policy, names) =>
         if policy.size != PolicySize then Left(Failure.BadMultiAsset(MultiAssetFault.PolicySize))
-        else descending(names.filter(_._2.signum != 0)).traverse(asset.tupled).map(policy -> _)
+        else descending(names).traverse(asset.tupled).map(policy -> _)
       )
-      .map(_.filter(_._2.nonEmpty))
       .map(policies => Option.when(policies.nonEmpty)(packed(policies)))
 
   private def packed(policies: Vector[(Bytes, Vector[Asset])]): Bytes =
@@ -95,11 +95,12 @@ private[ledger] object PackedMultiAsset:
     out.result
 
   /** The assets of a representation (`unpackMultiAssetM`, `Value.hs:887-921`, cardano-ledger
-    * 48bf9494), which nothing may follow. A quantity in more bytes than it needs is read, as the
-    * reference reads it, but a zero one is dropped, where the reference keeps it. Policies or names
-    * that do not descend are refused: the reference builds its maps in the order read without a
-    * look at it (`replicateDistinctDescM`, `libs/cardano-data/src/Data/MapExtras.hs:363-368`), so
-    * of such bytes, which it never writes, it makes a map that does not find its own keys.
+    * 48bf9494), which nothing may follow. As the reference does, it keeps a zero quantity and a
+    * policy without assets, and reads a quantity in more bytes than it needs. Policies or names
+    * that do not descend are refused, where the reference builds its maps in the order read without
+    * a look at it (`replicateDistinctDescM`, `libs/cardano-data/src/Data/MapExtras.hs:363-368`), so
+    * that of such bytes, which it never writes, it makes a map that does not find its own keys: an
+    * Improvement (#1979).
     */
   def read(rep: Bytes): Result[Map[Bytes, Map[Bytes, BigInt]]] =
     val in = Unpacker.of(rep)
@@ -107,12 +108,11 @@ private[ledger] object PackedMultiAsset:
       policies <- entries(in, MultiAssetFault.PoliciesNotDescending)(
         in.raw(PolicySize)
           .flatMap(policy =>
-            entries(in, MultiAssetFault.NamesNotDescending)(readAsset(in))
-              .map(held => policy -> held.filter(_._2.signum != 0))
+            entries(in, MultiAssetFault.NamesNotDescending)(readAsset(in)).map(policy -> _)
           )
       )
       _ <- in.finished
-    yield policies.filter(_._2.nonEmpty)
+    yield policies
 
   private def readAsset(in: Unpacker): Result[(Bytes, BigInt)] =
     for

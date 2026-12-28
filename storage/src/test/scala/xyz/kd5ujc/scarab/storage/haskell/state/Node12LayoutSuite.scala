@@ -11,12 +11,14 @@ import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{Bound, EraLedgerState}
 import xyz.kd5ujc.scarab.ledger.{StoredProposals, TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.mempack.{MultiAssetForm, TxOutMemPack}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.models.runtime.DecodeError.Kind
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
 import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.storage.UtxoStore
 
 /** The `state` layout of the cardano-node 12.0 line and the tables beside it
   * ([[StateLayout.Node12]], #1979): snapshots a 12.0.0 node wrote in Conway and in Dijkstra, with
@@ -119,6 +121,33 @@ class Node12LayoutSuite extends ScalaCheckSuite:
         assert(tablesOf(name, dijkstra, layout).isLeft, s"$layout")
       }
     }
+  }
+
+  test("an asset of quantity zero and a policy without assets go through the store unchanged") {
+    val (outputs, _) = tablesOf("conway-239", dijkstra = false, StateLayout.Node12)
+      .fold(e => fail(e.toString), identity)
+    val address = outputs.headOption.getOrElse(fail("no output"))._2.address.raw
+    def id(b: Int): Bytes = Bytes.fromArray(Array.fill(28)(b.toByte))
+    // 100 lovelace, a policy without assets and one with an asset of quantity zero
+    val rep = Bytes.fromArray(Array[Byte](2)) ++ id(3) ++ Bytes.fromArray(Array[Byte](0)) ++
+      id(1) ++ Bytes.fromArray(Array[Byte](1, 4, 0, 0x61))
+    val value = Bytes.fromArray(Array[Byte](0, address.size.toByte)) ++ address ++
+      Bytes.fromArray(Array[Byte](1, 100, rep.size.toByte)) ++ rep
+    val out = TxOutMemPack
+      .decode[Conway](value, MultiAssetForm.Packed)
+      .fold(e => fail(e.toString), identity)
+    assertEquals(
+      out.value.assets,
+      Map(
+        id(3) -> Map.empty[Bytes, BigInt],
+        id(1) -> Map(Bytes.fromArray(Array[Byte](0x61)) -> BigInt(0))
+      )
+    )
+    val stored = UtxoStore.Coding
+      .decodeValue(UtxoStore.Coding.encodeValue(out))
+      .fold(e => fail(e.toString), identity)
+    assertEquals(stored, out)
+    assertEquals(TxOutMemPack.encode[Conway](stored, MultiAssetForm.Packed), Right(value))
   }
 
   private def snapshots(name: String): SnapShots =

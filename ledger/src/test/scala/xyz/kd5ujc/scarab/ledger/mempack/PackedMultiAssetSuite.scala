@@ -57,7 +57,7 @@ class PackedMultiAssetSuite extends ScalaCheckSuite:
   // the first and last quantity of each width, and any other
   private val genQuantity: Gen[BigInt] =
     val edges = Vector(0, 8, 16, 32).map(BigInt(1) << _) ++
-      Vector(8, 16, 32, 63, 64).map(b => (BigInt(1) << b) - 1) :+ (BigInt(1) << 63)
+      Vector(0, 8, 16, 32, 63, 64).map(b => (BigInt(1) << b) - 1) :+ (BigInt(1) << 63)
     Gen.oneOf(
       Gen.oneOf(edges),
       Gen.choose(0, 63).flatMap(b => Gen.choose(0L, Long.MaxValue).map(l => (BigInt(l) >> b) + 1))
@@ -86,7 +86,8 @@ class PackedMultiAssetSuite extends ScalaCheckSuite:
         .map(_.toMap)
     )
 
-  private val small = genAssets(Gen.choose(0, 6), Gen.choose(1, 6))
+  // zero quantities and policies without assets among them, which the form holds as any other
+  private val small = genAssets(Gen.choose(0, 6), Gen.choose(0, 6))
 
   test("the value of the reference's golden states is packed and read as they have it") {
     // `golden/cardano/disk/LedgerState_Mary` to `LedgerState_Dijkstra`, ouroboros-consensus ea09ca5b
@@ -207,15 +208,43 @@ class PackedMultiAssetSuite extends ScalaCheckSuite:
       built(hex("00" * 64), 1),
       Left(Failure.BadMultiAsset(MultiAssetFault.NameTooLong))
     )
-    // zero quantities, and a policy left with none, are no assets
-    assertEquals(built(Bytes.empty, 0), Right(None))
-    assertEquals(PackedMultiAsset.build(Map(policy(1) -> Map.empty)), Right(None))
     assertEquals(
       TxOutMemPack.encodeParts[Allegra](
         parts(Value(1, Map(policy(1) -> Map(Bytes.empty -> BigInt(1))))),
         MultiAssetForm.Packed
       ),
       Left(Failure.NotInEra(Feature.MultiAssetValue, xyz.kd5ujc.scarab.protocol.Era.Allegra))
+    )
+  }
+
+  test("a zero quantity and a policy without assets are kept, and written back to their bytes") {
+    val rep = hex(
+      "03" + policy(3).hex + "00" + policy(2).hex + "02" + "04" + "05" + "62" +
+        "04" + "00" + "61" + policy(1).hex + "01" + "00" + "00"
+    )
+    val assets: Assets = Map(
+      policy(3) -> Map.empty,
+      policy(2) -> Map(text("b") -> BigInt(5), text("a") -> BigInt(0)),
+      policy(1) -> Map(Bytes.empty -> BigInt(0))
+    )
+    assertEquals(PackedMultiAsset.read(rep), Right(assets))
+    assertEquals(PackedMultiAsset.build(assets), Right(Some(rep)))
+    // of these too the output has assets: the coin alone is the form of a value without a policy
+    Vector[Assets](Map(policy(3) -> Map.empty), Map(policy(1) -> Map(Bytes.empty -> BigInt(0))))
+      .foreach { held =>
+        val value = parts(Value(100, held))
+        val bytes = right(TxOutMemPack.encodeParts[Conway](value, MultiAssetForm.Packed))
+        assertEquals(bytes.drop(31).take(2).hex, "0164")
+        assertEquals(
+          TxOutMemPack.decodeParts[Conway](bytes, MultiAssetForm.Packed),
+          Right(value)
+        )
+      }
+    assertEquals(PackedMultiAsset.build(Map.empty), Right(None))
+    // the flat form has no place for them, as before
+    assertEquals(
+      TxOutMemPack.encodeParts[Conway](parts(Value(100, Map(policy(3) -> Map.empty)))),
+      TxOutMemPack.encodeParts[Conway](parts(Value(100, Map.empty)))
     )
   }
 

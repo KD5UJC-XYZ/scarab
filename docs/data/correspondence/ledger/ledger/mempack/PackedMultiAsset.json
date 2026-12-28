@@ -2,8 +2,8 @@
  "entries": {
   "def ledger.mempack.PackedMultiAsset.build": {
    "class": "Mirror",
-   "digest": "4c65ac053801b2c4",
-   "note": "the size first, then the policies and names in descending order, each quantity in the least of 1, 2, 4 or 8 bytes; a name longer than the header's six bits hold is refused, typed",
+   "digest": "9c347d7d6a1e4fc9",
+   "note": "the size first, then the policies and names in descending order, each quantity in the least of 1, 2, 4 or 8 bytes, a zero quantity and a policy without assets among them; none for a map without a policy, as compactMaryValue; a name longer than the header's six bits hold is refused, typed",
    "structure": "same",
    "upstream": [
     {
@@ -30,8 +30,8 @@
   },
   "def ledger.mempack.PackedMultiAsset.read": {
    "class": "Mirror",
-   "digest": "d73dd60b981bb44b",
-   "note": "keys out of order, of which the reference makes a broken map without a look at them, are refused, typed, and a zero quantity is dropped: neither is in bytes the reference writes",
+   "digest": "d53bf2a52b6653f5",
+   "note": "keys out of order, of which the reference makes a broken map without a look at them, are refused, typed: they are not in bytes the reference writes; a zero quantity and a policy without assets are kept",
    "structure": "same",
    "upstream": [
     {

@@ -3413,13 +3413,19 @@ object Targets:
 
   /** The MemPack `TxOut` of a LedgerDB `tables` file, in every era's grammar. The node imports and
     * exports this format; these seeds exercise externally produced snapshot values. The seeds are
-    * the real outputs of the preprod snapshot in `fixtures/mempack`; an output that decodes must
-    * pack and decode again to itself.
+    * the real outputs of the preprod snapshot in `fixtures/mempack`, and one in the packed form of
+    * the 12.0 layout (#1979) with a policy without assets and an asset of quantity zero; an output
+    * that decodes must pack and decode again to itself, in either form.
     */
   private val mempackTxOut: Vector[Target] =
     import scala.jdk.CollectionConverters.*
-    import xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack
-    import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Conway, Mary, Shelley}
+    import xyz.kd5ujc.scarab.ledger.mempack.{MultiAssetForm, TxOutMemPack}
+    import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Conway, Dijkstra, Mary, Shelley}
+    val packed = Bytes
+      .fromHex(
+        "001d60" + "11" * 28 + "0164" + "3e" + "02" + "03" * 28 + "00" + "01" * 28 + "01" + "040061"
+      )
+      .fold(e => throw new Violation(s"mempack-txout: $e"), identity)
     def seeds: Vector[Array[Byte]] =
       java.nio.file.Files
         .readAllLines(java.nio.file.Path.of("fixtures/mempack/preprod-conway-sample.tsv"))
@@ -3436,9 +3442,25 @@ object Targets:
           all.foreach(b =>
             TxOutMemPack.decodeParts[Conway](Bytes.fromArray(b)).foreach(TxOutMemPack.toTxOut)
           )
-          all ++ Corpus.tricky
+          req(
+            TxOutMemPack.decodeParts[Conway](packed, MultiAssetForm.Packed).exists { p =>
+              TxOutMemPack.encodeParts[Conway](p, MultiAssetForm.Packed) == Right(packed)
+            },
+            "mempack-txout: the packed seed does not read and write as itself"
+          )
+          (all :+ packed.toArray) ++ Corpus.tricky
         ,
         probe("mempack-txout") { b =>
+          TxOutMemPack.decodeParts[Dijkstra](b, MultiAssetForm.Packed).foreach { p =>
+            hit("mempack-txout")
+            req(
+              TxOutMemPack
+                .encodeParts[Dijkstra](p, MultiAssetForm.Packed)
+                .flatMap(TxOutMemPack.decodeParts[Dijkstra](_, MultiAssetForm.Packed)) == Right(p),
+              "a packed MemPack output does not decode as itself after packing"
+            )
+            TxOutMemPack.toTxOutOf[Dijkstra](p)
+          }
           TxOutMemPack.decodeParts[Conway](b).foreach { p =>
             hit("mempack-txout")
             req(
