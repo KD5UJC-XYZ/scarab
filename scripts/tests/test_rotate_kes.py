@@ -146,11 +146,12 @@ class Fakes:
 
     def loaded(self):
         """The pair in `current` as `KesFiles.scala` reads it: the certificate and the key, or None for a file that is
-        not there, and for a key that is not the certificate's or not a key at all."""
+        not there, and for a key that is not the certificate's or not a key at all. A stage counts beside a key file that
+        was being overwritten with zeros."""
         cert, key, stage = (self.keys / "current" / n for n in ("node.cert", "kes.skey", "kes.skey.next"))
         if not (cert.is_file() and key.is_file()):
             return None, None
-        hot = key_in(key) or (key_in(stage) if stage.is_file() else None)
+        hot = key_in(key) or (key_in(stage) if stage.is_file() and b"\0" in key.read_bytes() else None)
         cert = rk.parse_opcert(cert.read_text())
         return cert, hot if hot == cert.hot_vkey else None
 
@@ -1280,6 +1281,12 @@ class RecoveryTest(DriverTest):
                 key.write_bytes(bytes(key.stat().st_size))
             elif what == "key cut short":
                 key.write_text(envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + bytes(100)))
+            elif what == "key damaged, not erased":  # its stage may be of an earlier period
+                (gen / "kes.skey.next").write_text(key.read_text())
+                key.write_text(key.read_text()[:500])
+            elif what == "stage of another key":
+                (gen / "kes.skey.next").write_text(skey_text(FIRST))
+                key.write_bytes(bytes(100))
             elif what == "key of another pair":  # whose stage is the right one: the node does not look at it
                 key.rename(gen / "kes.skey.next")
                 key.write_text(skey_text(FIRST))
@@ -1292,6 +1299,7 @@ class RecoveryTest(DriverTest):
                 (gen / "node.cert").unlink()
 
         for what in ("only the stage left", "key overwritten", "key cut short", "key of another pair", "key too large",
+                     "key damaged, not erased", "stage of another key",
                      "certificate a FIFO", "certificate gone"):
             for link in (self.OLD, self.NEW):  # as the run was stopped, and as its next run then left it
                 with self.subTest(what, link=link):
@@ -1378,10 +1386,11 @@ class RecoveryTest(DriverTest):
         self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
         self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
 
-    def test_a_damaged_key_with_its_stage_is_a_pair_the_node_can_load(self):
+    def test_a_key_that_was_being_erased_with_its_stage_is_a_pair_the_node_can_load(self):
         gen = self.recorded(self.OLD)
-        (gen / "kes.skey").rename(gen / "kes.skey.next")
-        (gen / "kes.skey").write_bytes(bytes(100))
+        key = (gen / "kes.skey").read_bytes()
+        (gen / "kes.skey.next").write_bytes(key)
+        (gen / "kes.skey").write_bytes(bytes(100) + key[100:])  # a part of the zeros reached the disk
         node = self.node()
         self.assertEqual(self.status(node), rk.EXIT_OK)
         self.assertEqual((node.in_force, self.generations()), (self.HOT, [self.NEW]))

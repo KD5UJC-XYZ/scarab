@@ -474,19 +474,25 @@ def read_rotation(key_dir):
 
 
 def loadable(generation):
-    """Whether the node can start with the pair in `generation`: the key is that of the certificate. The rule for a key
-    and its stage is that of `recoverWith` in KesFiles.scala: a stage (`.next`) replaces a key whose content is not a
-    key's, and never one that is not there. An error in reading a file says nothing about the pair, and ends the run."""
-    def held(name, parse):
-        text = read_regular(generation / name, follow=True)
+    """Whether the node can start with the pair in `generation`: the key is that of the certificate. A stage (`.next`)
+    counts only as the successor of a key file the node was erasing, by the rule of its recovery in KesFiles.scala: the
+    key file is there, holds no key and has a zero byte, which the erasure writes and no envelope has. Beside any other
+    damage the stage may be of an earlier period. An error in reading a file says nothing about the pair, and ends the
+    run."""
+    def read(name):
+        return read_regular(generation / name, follow=True)
+
+    def held(text, parse):
         try:
             return parse(text)
         except (ValueError, LookupError, TypeError, RecursionError):
             return None
 
     try:
-        cert = held("node.cert", parse_opcert)
-        hot = held("kes.skey", skey_vkey) or held("kes.skey.next", skey_vkey)
+        cert, key = held(read("node.cert"), parse_opcert), read("kes.skey")
+        hot = held(key, skey_vkey)
+        if hot is None and "\0" in key:
+            hot = held(read("kes.skey.next"), skey_vkey)
     except (FileNotFoundError, Unusable):
         return False
     return cert is not None and hot == cert.hot_vkey
