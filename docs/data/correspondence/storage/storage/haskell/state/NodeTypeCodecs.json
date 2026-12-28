@@ -241,44 +241,75 @@
    ]
   },
   "def storage.haskell.state.NodeTypeCodecs#relays": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "b225eaa7480c1749",
    "evidence": [
     "StateRelaysAccountsSuite",
     "HaskellStateCodecSuite"
    ],
-   "note": "a pool's relays (spsRelays, sppRelays), read as DecCBOR (StrictSeq StakePoolRelay) reads them at the state's version and in this layout's build (PoolRelays.fromState: a sequence of relays of tags 0 to 2, the DNS name bounded by the version, an address chunked only in the 11.1 and 11.2 layouts from version 12 and a name only in the 11.2 layout from version 12, as each build's cardano-ledger-binary reads them), each refusal typed (LedgerDecodeError.PoolRelay); the bytes read are kept and written as the reference writes the relays (ConwayCodecs.poolRelays). Before #1967 any array was kept unread.",
+   "note": "a pool's relays (spsRelays, sppRelays: a StrictSeq StakePoolRelay, which DecShareCBOR StakePoolState and decodeStakePoolParamsFlat read with decCBOR), read as DecCBOR (StrictSeq a) reads them in each build's cardano-ledger-binary (decodeStrictSeq: an array of a definite or an indefinite length, its relays read in order), each relay by PoolRelays.fromState at the state's version and in this layout's build (relays of tags 0 to 2, the DNS name bounded by the version, an address chunked only in the 11.1 and 11.2 layouts from version 12 and a name only in the 11.2 layout from version 12), each refusal typed (LedgerDecodeError.PoolRelay); the bytes read are kept and written as the reference writes the relays (ConwayCodecs.poolRelays). Before #1967 any array was kept unread. The structure is decodeStrictSeq's; the entry is a Gap because its verdict on each relay is PoolRelays.fromState's, whose entry is a Gap until the probe its record lists is a corpus.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1967#issuecomment-8080113142",
    "structure": "same",
    "upstream": [
     {
-     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
      "lines": [
       406,
-      421
+      407
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "DecCBOR StakePoolRelay"
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
     },
     {
-     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
      "lines": [
-      443,
-      458
+      1154,
+      1157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeStrictSeq"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      469,
+      470
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "29a7d65663f476909981d2757da2b07f16d21040",
-     "symbol": "DecCBOR StakePoolRelay"
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
     },
     {
-     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
      "lines": [
-      493,
-      508
+      1144,
+      1147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "decodeStrictSeq"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      470,
+      471
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
-     "symbol": "DecCBOR StakePoolRelay"
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1140,
+      1143
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "decodeStrictSeq"
     }
    ]
   },
