@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import gzip
 import hashlib
-import json
 import zlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -51,10 +50,7 @@ class Pinned:
         return Pinned(root, score.Site.read(root))
 
     def schema(self, scenario: Scenario) -> Any:
-        try:
-            return json.loads((self.root / scenario.schema).read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            raise score.ScoreError(f"the site's {scenario.schema} cannot be read: {error}") from error
+        return score.report_schema(self.root, scenario.id)
 
 
 def sha256(data: bytes) -> str:

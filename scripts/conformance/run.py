@@ -56,7 +56,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from conformance import inputs as fetching, provenance  # noqa: E402
+from conformance import inputs as fetching, provenance, score  # noqa: E402
 from conformance.scenarios import (EVALUATORS, PRODUCTION, SCENARIOS, Context, Scenario,  # noqa: E402
                                    compressed_bytes, label, provenance_name, report_date, report_name)
 from conformance.schema import UnsupportedSchema, loads, validate  # noqa: E402
@@ -312,8 +312,7 @@ def finish(scenario: Scenario, era: str | None, raw: Path, context: Context, out
         outcome.detail = f"the report is not standard JSON: {error}"
         record["validation"] = {"schema": scenario.schema, "valid": False, "checks": [outcome.detail]}
         return outcome
-    schema_path = context.host["site"] / scenario.schema
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    schema = score.report_schema(context.host["site"], scenario.id)
     errors = validate(report, schema)
     checks = scenario.checks(report, context, era) if isinstance(report, dict) else ["the report is not an object"]
     if isinstance(report, dict) and "implementation_commit" in schema.get("properties", {}):

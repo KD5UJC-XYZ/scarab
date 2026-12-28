@@ -145,7 +145,7 @@ class PinsTest(unittest.TestCase):
         pins = inputs.load_pins()
         needed = {name for scenario in scenarios.SCENARIOS.values() for name in scenario.inputs}
         self.assertLessEqual(needed, set(pins), "every scenario input is pinned")
-        self.assertEqual(pins["site"].directory, "site-628006278309")
+        self.assertEqual(pins["site"].directory, "site-03e2ce3a189f")
 
     def test_malformed_pins_are_refused(self):
         bad = [

@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conformance import inputs, score  # noqa: E402
+from conformance.schema import validate  # noqa: E402
 from conformance_site import (ABSENT, benchmark, cbor_report, gzipped, ledger_report, turbo_report,  # noqa: E402
                               uplc_report, vector, write_report, write_site)
 
@@ -140,7 +141,7 @@ def item(bench="a.flat", **fields):
 
 
 class TurboTest(unittest.TestCase):
-    """62800627 scenarios/uplc-turbo/build.py: within twice the budget or within 200 µs (CPU) or 320 KiB (memory)."""
+    """03e2ce3a scenarios/uplc-turbo/build.py: within twice the budget or within 200 µs (CPU) or 320 KiB (memory)."""
 
     def met(self, **fields):
         return score.benchmark_met(item(**fields))
@@ -226,7 +227,7 @@ class TurboTest(unittest.TestCase):
 
 
 class UplcTest(unittest.TestCase):
-    """62800627 scenarios/uplc-conformance/build.py:37-76."""
+    """03e2ce3a scenarios/uplc-conformance/build.py:37-76."""
 
     def test_whitespace_and_budget_text_are_read_as_the_site_reads_them(self):
         expected = (vector("a", '(program 1.0.0 [ (con string "a  b") , (con unit ()) ])', {"cpu": 7, "mem": -2}),)
@@ -259,7 +260,7 @@ class UplcTest(unittest.TestCase):
 
 
 class LedgerTest(unittest.TestCase):
-    """62800627 scenarios/ledger-rules/build.py:46-60 and 93-107."""
+    """03e2ce3a scenarios/ledger-rules/build.py:46-60 and 93-107."""
 
     def test_expected_results(self):
         for expected, result in LEDGER_KINDS[1:] + (("pass", "failed"), (None, "failed")):
@@ -292,7 +293,7 @@ def legacy_report(**fields):
 
 
 class CborTest(unittest.TestCase):
-    """The site's parser of CBOR reports (62800627 scripts/build_common.py:256-346 and 380-381) and its scoring
+    """The site's parser of CBOR reports (03e2ce3a scripts/build_common.py:262-369 and 403-404) and its scoring
     (scenarios/cbor-decoding/build.py:104-115)."""
 
     def test_version_2_every_sample_counts_and_a_true_outcome_is_met(self):
@@ -348,7 +349,7 @@ class CborTest(unittest.TestCase):
 
 
 class ReadTest(unittest.TestCase):
-    """What the site cannot read of any scenario (62800627 scripts/build_common.py:179-180 and 325-341)."""
+    """What the site cannot read of any scenario (03e2ce3a scripts/build_common.py:180-181 and 340-356)."""
 
     def test_unreadable_files_and_reports(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -452,6 +453,24 @@ class PercentTest(unittest.TestCase):
     def test_values_that_are_not_finite_or_huge_read_as_javascript_writes_them(self):
         self.assertEqual([score.percent(r) for r in (math.nan, math.inf, -math.inf, -1.5e21, 2e300)],
                          ["NaN%", "99.99%", "-Infinity%", "-1.5e+23%", "99.99%"])
+
+
+class ReportSchemaTest(unittest.TestCase):
+    """A ledger-rules result the site's fixtures expect is valid, whether or not its schema lists it."""
+    def test_a_predicate_the_fixtures_expect_is_added_and_no_other(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_site(tmp, {
+                "00001-a": ABSENT, "00002-b": {"predicate": "InvalidMetadata"},
+                "00003-c": {"predicate": "FeeTooSmallUTxO"}, "00004-d": {}}, [], [])
+            path = root / "scenarios" / "ledger-rules" / "schema.json"
+            path.write_text(json.dumps({"properties": {"scenarios": {"items": {"properties": {"result": {
+                "oneOf": [{"const": "pass"}, {"const": "FeeTooSmallUTxO"}]}}}}}}))
+            schema = score.report_schema(root, "ledger-rules")
+            result = schema["properties"]["scenarios"]["items"]["properties"]["result"]
+            self.assertEqual([option["const"] for option in result["oneOf"]],
+                             ["pass", "FeeTooSmallUTxO", "InvalidMetadata"])
+            self.assertEqual(validate("InvalidMetadata", result), [])
+            self.assertTrue(validate("PoolMetadataHashTooBig", result))
 
 
 if __name__ == "__main__":
