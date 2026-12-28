@@ -1706,7 +1706,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
   }
 
   test(
-    "local projection failures withhold judgment on live fetch and recovery without hiding body hash"
+    "local projection failures withhold judgment on fetch, local check and recovery without hiding body hash"
   ) {
     val (block, raw) = originals
       .find { (b, bytes) =>
@@ -1731,6 +1731,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       ) => Either[EraTxError, Unit] =
         (_, _, _) => Left(cause)
       assertEquals(BlockTransport.checkWith(block.header, raw, readTx), Right(block))
+      assertEquals(BlockTransport.fetchedWith(block.header, raw, None, readTx), Right(block))
       assertEquals(FetchedBlockIntegrity.checkWith(block.header, raw, readTx), Right(block))
       assert(ReceivedBlockRecovery.checkedWith(ref, raw, epochSlots, readTx).isRight)
       assertEquals(ReceivedBlockRecovery.startUpWith(epochSlots, readTx)(ref, raw), Right(()))
@@ -1769,8 +1770,12 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           ) =>
         ()
       case other => fail(s"expected FetchedBlockIntegrity WrongBodyHash, got $other")
-    assert(calls.get() > afterTransport, "projection tx reader did not run on live fetch")
-    val afterFetch = calls.get()
+    assert(calls.get() > afterTransport, "projection tx reader did not run on the local check")
+    val afterCheck = calls.get()
+    BlockTransport.fetchedWith(badHashBlock.header, badHashRaw, None, projRead) match
+      case Left(BlockTransportError.WrongBodyHash(_, _)) => ()
+      case other => fail(s"expected WrongBodyHash of the fetched block, got $other")
+    assertEquals(calls.get(), afterCheck, "a fetched block's transaction was read before its hash")
     ReceivedBlockRecovery.checkedWith(badHashRef, badHashRaw, epochSlots, projRead) match
       case Left(
             StorageError.Corrupt(
@@ -1780,7 +1785,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           ) =>
         ()
       case other => fail(s"expected Corrupt WrongBodyHash on recovery, got $other")
-    assert(calls.get() > afterFetch, "projection tx reader did not run on recovery")
+    assert(calls.get() > afterCheck, "projection tx reader did not run on recovery")
 
     val eraFault: (
         Block.Transaction,

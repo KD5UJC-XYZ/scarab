@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   BlockTransportError,
   ChainError,
+  Header,
   NodeError,
   PeerError,
   StorageError,
@@ -172,15 +173,44 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def node[A](body: Handle[IO, NodeError] ?=> IO[A]): IO[A] =
     Handle.allow[NodeError](body).rescue(e => IO.raiseError(new RuntimeException(e.message)))
 
-  /** A peer that answers the first block range with bytes that are not a CBOR item, and honestly
-    * after that. The deferred value records a malformed block actually streamed.
+  /** What a lying peer sends in place of a block, and the refusal the session names. */
+  private enum Garbled:
+    /** Bytes that are not a CBOR item. */
+    case NotCbor
+
+    /** The announced header with a body that is not its own and does not decode either (a witness
+      * set without a transaction). The hash is compared first on the peer's receive path alone, so
+      * the refusal tells which check that path calls.
+      */
+    case AnotherBody
+
+    def of(raw: Bytes): Bytes = this match
+      case NotCbor => Bytes(Vector(0xff.toByte))
+      case AnotherBody =>
+        val header = headerOf(raw).raw
+        // the block's list and tag, and the list of its parts: a byte each
+        raw.take(3) ++ header ++ Bytes
+          .fromHex("8081a0a080")
+          .fold(e => fail(e.message), identity)
+
+    def refusedAs(error: BlockTransportError): Boolean = (this, error) match
+      case (NotCbor, _: BlockTransportError.Decode)            => true
+      case (AnotherBody, _: BlockTransportError.WrongBodyHash) => true
+      case _                                                   => false
+
+  private def headerOf(raw: Bytes): Header.Shelley = Block.decodeShelley(raw) match
+    case Right(block: Block.Shelley) => block.header
+    case other                       => fail(s"expected a Shelley-based block, got $other")
+
+  /** A peer that answers the first block range with garbled blocks, and honestly after that. The
+    * deferred value records a block of that range and what was streamed in its place.
     */
-  private def garbling(
+  private def garbling(garbled: Garbled)(
       honest: ServerHandlers[IO, NtNHeader]
-  ): IO[(ServerHandlers[IO, NtNHeader], Deferred[IO, Bytes])] =
+  ): IO[(ServerHandlers[IO, NtNHeader], Deferred[IO, (Bytes, Bytes)])] =
     (
       Ref.of[IO, Int](0),
-      Deferred[IO, Bytes]
+      Deferred[IO, (Bytes, Bytes)]
     ).mapN { (answered, malformed) =>
       val handlers = new ServerHandlers[IO, NtNHeader](
         honest.codec,
@@ -195,9 +225,11 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               honest.blocks.range(from, to).map {
                 case Right(found) if n == 0 =>
                   Right(found.evalMap {
-                    case BlockFetchServer.IteratorResult.Block(at, _) =>
-                      val raw = Bytes(Vector(0xff.toByte))
-                      malformed.complete(raw).as(BlockFetchServer.IteratorResult.Block(at, raw))
+                    case BlockFetchServer.IteratorResult.Block(at, original) =>
+                      val raw = garbled.of(original)
+                      malformed
+                        .complete((original, raw))
+                        .as(BlockFetchServer.IteratorResult.Block(at, raw))
                     case other => IO.pure(other)
                   })
                 case other => other
@@ -360,145 +392,160 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  test(
-    "a malformed transported body loses its peer before ledger admission: the other peer continues"
-  ) {
-    TestControl.executeEmbed(
-      node {
-        for
-          chainRef <- Ref.of[IO, VolatileChain[MirrorState]](
-            VolatileChain.genesis(ForgedChain.geometry.k.toInt, forged.genesis)
-          )
-          given Stateful[IO, VolatileChain[MirrorState]] = RefStateful(chainRef)
-          seen <- Ref.of[IO, Vector[FollowerEvent]](Vector.empty)
-          rejected <- Deferred[IO, Unit]
-          healthyReady <- Deferred[IO, Unit]
-          events = new FollowerEvents[IO]:
-            def emit(event: FollowerEvent) =
-              seen.update(_ :+ event) *> (event match
-                case FollowerEvent.Reconnecting(
-                      PeerError.Protocol(
-                        PeerError.ProtocolProblem
-                          .FetchedBlockIntegrity(_: BlockTransportError.Decode)
-                      ),
-                      _
-                    ) =>
-                  rejected.complete(()).void
-                case _ => IO.unit)
-          follower <- Follower.create[IO, MirrorState](
-            ForgedChain.rules,
-            events,
-            ForgedChain.geometry
-          )
-          metrics <- Metrics.create[IO](Catalogue.all)
-          measured <- EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported)(using
-            summon,
-            metrics
-          )
-          lost <- Reconnects.create[IO](events.alongside(measured.follower))
-          fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
-          pool <- WorkerTesting.pool(follower)
-          garbled <- serving(forged.raws).flatMap(garbling)
-          (bad, malformed) = garbled
-          good <- serving(forged.raws)
-          peers <- InMemoryPeers.create(magic)
-          first = InMemoryPeers.address(1)
-          second = InMemoryPeers.address(2)
-          // Force the healthy peer to attempt intersection first. Without the rejection gate it can
-          // supply every shared block, leaving the malformed peer untested (CI regression #181).
-          _ <- peers.serve(first, intersectAfter(healthyReady.get, bad)) *>
-            peers.serve(
-              second,
-              intersectAfter(healthyReady.complete(()).void *> rejected.get, good)
+  for garbled <- Garbled.values.toList do
+    test(
+      s"a malformed transported body ($garbled) loses its peer before ledger admission: the other peer continues"
+    ) {
+      TestControl.executeEmbed(
+        node {
+          for
+            chainRef <- Ref.of[IO, VolatileChain[MirrorState]](
+              VolatileChain.genesis(ForgedChain.geometry.k.toInt, forged.genesis)
             )
-          manager <- ConnectionManager.create[IO](noTimeWait)
-          last = forged.headers.last
-          hot = OutboundPeers.Hot[IO](
-            magic = magic,
-            network = NodeToNode.Settings(),
-            peer = Peer.Settings(
-              tcp,
-              magic,
-              readAhead = 8,
-              byronEpochSlots = ForgedChain.geometry.byron.epochSlots
-            ),
-            follow = (peer, track) => follower.session(peer, track),
-            heightSnapshot = xyz.kd5ujc.scarab.node.ChainSyncHeights.origin,
-            headers = None,
-            transactions = None,
-            observe = None,
-            pool = pool,
-            versus = follower.versus,
-            lost = lost,
-            fatal = f => fatals.update(_ :+ f)
-          )
-          view = new PeerNetwork.ChainView[IO]:
-            def tip = chainRef.get.map(c => c.tipRef.map(t => (t.slot, t.hash.hashCode.toLong)))
-            def geometry = IO.pure(ForgedChain.geometry)
-          local = RootConfig(false, DiffusionMode.InitiatorAndResponder, Provenance.Outbound, false)
-          roots = PeerNetwork.Roots(
-            List(TestRoots.group(2, 2, List(first -> local, second -> local))),
-            TestRoots.none,
-            None,
-            UseLedgerPeers.Disabled
-          )
-          modeRef <- Ref.of[IO, FetchMode](FetchMode.BulkSync)
-          network = PeerNetwork.resource[IO](
-            PeerNetwork.Settings(roots, Targets.relay, seed = 7L),
-            peers,
-            manager,
-            OutboundPeers.Config(repromoteDelay = 1.second),
-            hot,
-            view,
-            modeRef,
-            _ => IO.unit,
-            (_, _) => IO.unit,
-            _ => IO.unit,
-            _ => IO.unit,
-            GsmRunner.Marker.none[IO],
-            LedgerPeersSource.none[IO]
-          )
-          _ <- network
-            .flatTap(_ => FetchTesting.decisions(pool) *> WorkerTesting.selection(follower, pool))
-            .use { net =>
-              net.run.background.use { _ =>
-                eventually("our chain reaches the tip")(chainRef.get.map(_.tip))(_ == last.point) *>
-                  // Native transport decoding precedes ChainDB admission: this exact typed protocol
-                  // failure forgets its sender without poisoning the valid announced header hash.
-                  eventually("the lying peer is lost")(seen.get)(_.exists {
-                    case FollowerEvent.Reconnecting(
-                          PeerError.Protocol(
-                            PeerError.ProtocolProblem
-                              .FetchedBlockIntegrity(_: BlockTransportError.Decode)
-                          ),
-                          _
-                        ) =>
-                      true
-                    case _ => false
-                  }) *>
-                  net.fatal.tryGet.map(fault => assertEquals(fault, None))
+            given Stateful[IO, VolatileChain[MirrorState]] = RefStateful(chainRef)
+            seen <- Ref.of[IO, Vector[FollowerEvent]](Vector.empty)
+            rejected <- Deferred[IO, Unit]
+            healthyReady <- Deferred[IO, Unit]
+            events = new FollowerEvents[IO]:
+              def emit(event: FollowerEvent) =
+                seen.update(_ :+ event) *> (event match
+                  case FollowerEvent.Reconnecting(
+                        PeerError.Protocol(
+                          PeerError.ProtocolProblem
+                            .FetchedBlockIntegrity(error)
+                        ),
+                        _
+                      ) if garbled.refusedAs(error) =>
+                    rejected.complete(()).void
+                  case _ => IO.unit)
+            follower <- Follower.create[IO, MirrorState](
+              ForgedChain.rules,
+              events,
+              ForgedChain.geometry
+            )
+            metrics <- Metrics.create[IO](Catalogue.all)
+            measured <- EventMetrics.create[IO](HotDemotionGauges.Rule.Unexported)(using
+              summon,
+              metrics
+            )
+            lost <- Reconnects.create[IO](events.alongside(measured.follower))
+            fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
+            pool <- WorkerTesting.pool(follower)
+            lying <- serving(forged.raws).flatMap(garbling(garbled))
+            (bad, malformed) = lying
+            good <- serving(forged.raws)
+            peers <- InMemoryPeers.create(magic)
+            first = InMemoryPeers.address(1)
+            second = InMemoryPeers.address(2)
+            // Force the healthy peer to attempt intersection first. Without the rejection gate it can
+            // supply every shared block, leaving the malformed peer untested (CI regression #181).
+            _ <- peers.serve(first, intersectAfter(healthyReady.get, bad)) *>
+              peers.serve(
+                second,
+                intersectAfter(healthyReady.complete(()).void *> rejected.get, good)
+              )
+            manager <- ConnectionManager.create[IO](noTimeWait)
+            last = forged.headers.last
+            hot = OutboundPeers.Hot[IO](
+              magic = magic,
+              network = NodeToNode.Settings(),
+              peer = Peer.Settings(
+                tcp,
+                magic,
+                readAhead = 8,
+                byronEpochSlots = ForgedChain.geometry.byron.epochSlots
+              ),
+              follow = (peer, track) => follower.session(peer, track),
+              heightSnapshot = xyz.kd5ujc.scarab.node.ChainSyncHeights.origin,
+              headers = None,
+              transactions = None,
+              observe = None,
+              pool = pool,
+              versus = follower.versus,
+              lost = lost,
+              fatal = f => fatals.update(_ :+ f)
+            )
+            view = new PeerNetwork.ChainView[IO]:
+              def tip = chainRef.get.map(c => c.tipRef.map(t => (t.slot, t.hash.hashCode.toLong)))
+              def geometry = IO.pure(ForgedChain.geometry)
+            local = RootConfig(
+              false,
+              DiffusionMode.InitiatorAndResponder,
+              Provenance.Outbound,
+              false
+            )
+            roots = PeerNetwork.Roots(
+              List(TestRoots.group(2, 2, List(first -> local, second -> local))),
+              TestRoots.none,
+              None,
+              UseLedgerPeers.Disabled
+            )
+            modeRef <- Ref.of[IO, FetchMode](FetchMode.BulkSync)
+            network = PeerNetwork.resource[IO](
+              PeerNetwork.Settings(roots, Targets.relay, seed = 7L),
+              peers,
+              manager,
+              OutboundPeers.Config(repromoteDelay = 1.second),
+              hot,
+              view,
+              modeRef,
+              _ => IO.unit,
+              (_, _) => IO.unit,
+              _ => IO.unit,
+              _ => IO.unit,
+              GsmRunner.Marker.none[IO],
+              LedgerPeersSource.none[IO]
+            )
+            _ <- network
+              .flatTap(_ => FetchTesting.decisions(pool) *> WorkerTesting.selection(follower, pool))
+              .use { net =>
+                net.run.background.use { _ =>
+                  eventually("our chain reaches the tip")(chainRef.get.map(_.tip))(
+                    _ == last.point
+                  ) *>
+                    // Native transport decoding precedes ChainDB admission: this exact typed protocol
+                    // failure forgets its sender without poisoning the valid announced header hash.
+                    eventually("the lying peer is lost")(seen.get)(_.exists {
+                      case FollowerEvent.Reconnecting(
+                            PeerError.Protocol(
+                              PeerError.ProtocolProblem
+                                .FetchedBlockIntegrity(error)
+                            ),
+                            _
+                          ) =>
+                        garbled.refusedAs(error)
+                      case _ => false
+                    }) *>
+                    net.fatal.tryGet.map(fault => assertEquals(fault, None))
+                }
               }
-            }
-          served <- malformed.tryGet
-          stopped <- fatals.get
-          invalid <- pool.invalidBlocks.snapshot
-          logged <- seen.get.map(_.count(_.isInstanceOf[FollowerEvent.Reconnecting]))
-          counted <- metrics.snapshot.map(
-            _.families
-              .get(Catalogue.peerReconnects.name)
-              .collect { case f: Family.Counter => f.series.values.sum }
-          )
-        yield
-          assertEquals(served, Some(Bytes(Vector(0xff.toByte))))
-          assertEquals(stopped, Vector.empty[Fatal])
-          assertEquals(invalid.entries, Map.empty)
-          // every logged reconnect is counted (issue 351)
-          assert(logged >= 1)
-          assertEquals(counted, Some(logged.toDouble))
-      },
-      seed = Some("MTM=")
-    )
-  }
+            served <- malformed.tryGet
+            stopped <- fatals.get
+            invalid <- pool.invalidBlocks.snapshot
+            logged <- seen.get.map(_.count(_.isInstanceOf[FollowerEvent.Reconnecting]))
+            counted <- metrics.snapshot.map(
+              _.families
+                .get(Catalogue.peerReconnects.name)
+                .collect { case f: Family.Counter => f.series.values.sum }
+            )
+          yield
+            val (original, sent) = served.getOrElse(fail("no garbled block was streamed"))
+            // the check that decodes first names the decoding failure of either
+            FetchedBlockIntegrity.check(headerOf(original), sent) match
+              case Left(
+                    PeerError.ProtocolProblem.FetchedBlockIntegrity(_: BlockTransportError.Decode)
+                  ) =>
+                ()
+              case other => fail(s"expected a decoding failure, got $other")
+            assertEquals(stopped, Vector.empty[Fatal])
+            assertEquals(invalid.entries, Map.empty)
+            // every logged reconnect is counted (issue 351)
+            assert(logged >= 1)
+            assertEquals(counted, Some(logged.toDouble))
+        },
+        seed = Some("MTM=")
+      )
+    }
 
   // A writer that throws (`NetworkError.Defect`) no longer stops the node: it ends that connection,
   // uncharged (issue 567; `PeerSuite`, `PeerDefectPolicySuite`).
