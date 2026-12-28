@@ -89,8 +89,10 @@ the reports job, while any of these holds:
 
 - a corpus, the site's scoring, its list of scenarios or its registration of Scarab changed upstream after the
   commit pinned in `scripts/conformance/pins.json`: move the pin ([Moving to a newer corpus](#moving-to-a-newer-corpus));
-- a published report is of another corpus than the pinned one, or leaves out what the night's run reports: publish;
-- a sample or fixture the published report meets is missed by the night's run: fix it, or publish the lower result;
+- a published report is of another corpus than the pinned one: publish;
+- a sample, fixture or vector the published report meets is missed by the night's run: fix it, or publish the lower
+  result;
+- one the published report misses is met by the night's run: publish;
 - one of these could not be checked, or the run has no report of a scenario or era.
 
 A change of Amaru's fixtures that the site has not copied is noted without a failure: the site then marks the

@@ -11,9 +11,10 @@ each one found is a failure (exit status 1), as is a check that could not be mad
     of the CBOR dataset. The site counts every fixture a report leaves out as failed, so a corpus that grew lowers
     the score though nothing in Scarab changed;
   * the published reports (`latest/` in the reports repository) are of the pinned corpora;
-  * no sample or fixture that the published report meets is missed by this run's report. The published report is the
-    baseline, not the night before, so a regression stays a failure until it is fixed or published. A published
-    report that leaves out what the run reports, or that cannot be compared with it, is a failure too.
+  * the published reports meet the same samples, fixtures and vectors as this run's, by the site's own scoring
+    (`score.py`). One the run misses is a regression, and one it alone meets is a report to publish. The published
+    report is the baseline, not the night before, so a difference stays a failure until it is fixed or published. A
+    published report that cannot be compared with the run's is a failure too.
 
 A change of Amaru's fixtures that the site has not taken over is a note and no failure: the site then marks the report
 outdated, and scores it by its own copy as before.
@@ -28,7 +29,6 @@ import json
 import subprocess
 import sys
 import urllib.request
-from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -50,8 +50,8 @@ WATCHED = {
         "scenarios/uplc-conformance": ("build.py", "scenario.json", "schema.json", "expectations.json"),
         "scenarios/uplc-turbo": ("build.py", "scenario.json", "schema.json"),
     },
-    # EraSpec.hs names the byte-exact rules, which `DatasetCheck.byteExact` repeats.
-    "cbor-dataset": {"dataset": ("conway", "dijkstra", "normalization"), "app/Generation": ("EraSpec.hs",)},
+    # EraSpec.hs names the byte-exact rules, which `DatasetCheck.byteExact` repeats, and Rule.hs says what they are.
+    "cbor-dataset": {"dataset": ("conway", "dijkstra", "normalization"), "app/Generation": ("EraSpec.hs", "Rule.hs")},
 }
 # The pin whose commit a report of the scenario names as its `dataset_commit`.
 CORPUS = {"cbor-decoding": "cbor-dataset", "ledger-rules": "ledger-rules-documents"}
@@ -81,12 +81,15 @@ def entries(api: Callable[[str], object], repository: str, commit: str, director
 def scenarios_changed(api: Callable[[str], object], repository: str, pinned: str, head: str) -> list[str]:
     """The scenarios the site has at one of the commits alone: the directories with a `scenario.json`, as it finds
     them (03e2ce3a scripts/build_common.py:466-474)."""
-    def directories(commit: str) -> set[str]:
+    def directories(commit: str) -> dict[str, str]:
         listing = api(f"repos/{repository}/contents/scenarios?ref={commit}")
-        return {entry["name"] for entry in listing if entry["type"] == "dir"}
+        return {entry["name"]: entry["sha"] for entry in listing if entry["type"] == "dir"}
     old, new = directories(pinned), directories(head)
-    return sorted(name for name in old ^ new
-                  if "scenario.json" in entries(api, repository, pinned if name in old else head, f"scenarios/{name}"))
+
+    def scored(commit: str, found: dict[str, str], name: str) -> bool:
+        return name in found and "scenario.json" in entries(api, repository, commit, f"scenarios/{name}")
+    return sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name)
+                  and scored(pinned, old, name) != scored(head, new, name))
 
 
 def stale_pins(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh) -> list[str]:
@@ -101,7 +104,8 @@ def stale_pins(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh)
             if name == "site":
                 changed = scenarios_changed(api, repository, pinned, head)
                 if changed:
-                    problems.append(f"the site's scenarios changed after {pinned[:9]}: {', '.join(changed)} at {head[:9]}")
+                    problems.append(f"the site's scenarios changed after {pinned[:9]}, at {head[:9]}: "
+                                    + ", ".join(changed))
             for directory, watched in directories.items():
                 old, new = (entries(api, repository, commit, directory) for commit in (pinned, head))
                 changed = [entry for entry in watched if old.get(entry) != new.get(entry)]
@@ -121,32 +125,19 @@ def notes(pins: dict[str, fetching.Pin], api: Callable[[str], object] = gh) -> l
         own, newest = (api(query + at)[0]["sha"] for at in (f"&sha={spec['commit']}", ""))
     except (*FAILED, IndexError) as error:
         return [f"whether Amaru's fixtures changed could not be read: {explanation(error)}"]
-    return [] if own == newest else [f"the site marks the `ledger-rules` report outdated, though it scores it as before: "
-                                     f"Amaru's fixtures changed at {newest[:9]}, after the pinned {spec['commit'][:9]}"]
-
-
-def _vector(item: dict) -> str:
-    """A vector's identity as JSON writes it, so that a version given as a text and as a number stay two."""
-    plutus, protocol = (json.dumps(item.get(field)) for field in ("plutus_version", "protocol_version"))
-    return f"{item.get('id')} (Plutus {plutus}, protocol {protocol})"
+    return [] if own == newest else [
+        "the site marks the `ledger-rules` report outdated, though it scores it as before: Amaru's fixtures changed at "
+        f"{newest[:9]}, after the pinned {spec['commit'][:9]}"]
 
 
 def verdicts(scenario: str, report: dict, site: score.Site) -> dict[str, bool]:
-    """Whether the report meets each fixture or vector the site expects and it gives a result for, by name; a vector
-    expected again under one identity is named by its place among them."""
+    """Whether the report meets each fixture or vector the site expects, as the site scores it. A vector is named by
+    its place in the expectations too, since one identity can be expected more than once."""
     if scenario == "ledger-rules":
-        reported = {str(item.get("id", ""))[:5] for item in report["scenarios"]
-                    if isinstance(item.get("result"), str)}
         return {identifier: score.ledger(report, {identifier: expected}).met == 1
-                for identifier, expected in site.ledger.items() if identifier in reported}
-    reported = Counter(_vector(item) for item in report["scenarios"] if item.get("evaluation") is not None)
-    seen, found = Counter(), {}
-    for expected, met in zip(site.uplc, score.uplc_met(report, site.uplc), strict=True):
-        name = _vector(expected)
-        seen[name] += 1
-        if seen[name] <= reported[name]:
-            found[name if seen[name] == 1 else f"{name}, number {seen[name]}"] = met
-    return found
+                for identifier, expected in site.ledger.items()}
+    return {f"{expected['id']} (expectation {place})": met for place, (expected, met)
+            in enumerate(zip(site.uplc, score.uplc_met(report, site.uplc), strict=True))}
 
 
 def listed(items: list[str]) -> str:
@@ -168,15 +159,15 @@ def compared(scenario: str, era: str | None, now: dict, before: dict, site: scor
         comparison = outcomes.compare(now, before)
         if comparison["status"] != "compared":
             raise ValueError(comparison["reason"])
-        lost, absent = comparison["new_mismatches"], []
+        lost, gained = comparison["new_mismatches"], comparison["resolved_mismatches"]
     else:
         ours, theirs = verdicts(scenario, now, site), verdicts(scenario, before, site)
-        lost = sorted(item for item, met in theirs.items() if met and not ours.get(item, False))
-        absent = sorted(set(ours) - set(theirs))
+        lost = [item for item, met in theirs.items() if met and not ours[item]]
+        gained = [item for item, met in ours.items() if met and not theirs[item]]
     problems = [f"`{name}` misses {len(lost)} that the published report meets: {listed(lost)}"] if lost else []
-    if absent:
-        problems.append(f"the published `{name}` leaves out {len(absent)} that this run reports: {listed(absent)}: "
-                        "publish a new report")
+    if gained:
+        problems.append(f"the published `{name}` misses {len(gained)} that this run meets: {listed(gained)}: publish a "
+                        "new report")
     return problems
 
 
