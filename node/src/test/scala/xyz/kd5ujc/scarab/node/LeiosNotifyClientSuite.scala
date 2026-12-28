@@ -931,7 +931,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             Left(PeerError.LeiosNotify(LeiosNotifyFault.VoteTooLate(voted, election, 74.seconds)))
           )
           assert(counted.isEmpty)
-          assert(left.votes.isEmpty)
+          assert(left.votes.toMap.isEmpty)
       }
   }
 

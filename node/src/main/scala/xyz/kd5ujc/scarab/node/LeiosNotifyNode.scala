@@ -26,7 +26,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VoteTally,
   VoteWindow
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 import xyz.kd5ujc.scarab.ledger.{
   HeaderDefect,
   HeaderError,
@@ -397,8 +397,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
         case Left(defect) =>
           PeerError.LeiosVoteElectionUndecided(at, defect).raise[F, VoteElection[TipCommittee]]
       }
-      def seated(committee: TipCommittee, seat: SeatId) =
-        committee.committee.seat(seat).isDefined
+      def seats(committee: TipCommittee) = committee.committee
 
   /** One vote `MsgLeiosVotes` accepted, added to the vote state in its turn (`addVote`,
     * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-237`, from

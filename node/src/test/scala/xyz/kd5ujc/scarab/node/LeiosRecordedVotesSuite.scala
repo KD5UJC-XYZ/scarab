@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosVoteCheck,
   VoteElection
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, right}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -83,8 +83,14 @@ class LeiosRecordedVotesSuite extends FailsOnUncaught:
     val slot = None
     def onset(at: Word64): Option[BigInt] = Some(onsetOf(at))
     def election(at: Word64): VoteElection[Unit] = VoteElection.Leios((), periods)
-    // every vote of the corpus was counted, so its seat was in the committee
-    def seated(committee: Unit, seat: SeatId): Boolean = true
+    def seats(committee: Unit): Committee = corpusSeats
+
+  /** Every vote of the corpus was counted, so its seat was in the committee: a seat for each index
+    * up to the highest the corpus names.
+    */
+  private lazy val corpusSeats: Committee =
+    val seats = recorded.map(_.vote.voter.index).max + 1
+    right(Committee.honoured(Vector.fill(seats)(Seat(Weight.zero, None))))
 
   test("the corpus holds the votes of every announcement, from more than one peer of each node") {
     assertEquals(recorded.size, 48)
