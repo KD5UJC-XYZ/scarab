@@ -18,3 +18,8 @@ overlay-slot headers have no threshold check (by definition); TPraos forging not
 The [shared KES arithmetic boundary checks](consensus-praos-headers.md#kes-arithmetic-boundaries) preserve the reference’s rejection of overflowing windows.
 
 The [OCERT KES relative-period handling](consensus-praos-headers.md#kes-relative-periods) preserves the deployed reference verifier's path without Int narrowing.
+
+## VRF verification
+
+Both certificates are verified by the verifier of the Praos headers, with the evidence given
+[there](consensus-praos-headers.md#vrf-verification) (#1402).

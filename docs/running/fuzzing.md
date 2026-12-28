@@ -215,10 +215,11 @@ and 1.4.0 `ac2e12a4` `:197-201`), and a redeem witness directly, through `verify
 (`Cardano/Crypto/Signing/Redeem/Signature.hs:98-104`). These cardano-crypto-wrapper files are those of 1.7.0.0 and
 1.8.0.0, at the commits CHaP records for them; `ByronEd25519` cites the rest of the path. Also not compared: KES
 signing and the Sum6 tree; and the output of a proof that does not verify, which Scarab's main sources never
-compute. The oracle is a source build of the pinned commit, not the release binary, so the agreement is with that
-source compiled by gcc, not with the shipped compiler's output.
+compute. The oracle is a source build of the pinned commit, not the release binary, so the agreement of these runs is
+with that source compiled by gcc. For the VRF the shipped executables themselves were run on the committed corpus, with
+the same verdicts ([fixtures/vrf](../../fixtures/vrf/README.md#the-shipped-verifier)); for Ed25519 they were not.
 
-**Which native code the reference uses.** Both reference releases take Ed25519 and the VRF from the Cardano fork of
+**Which native code the reference uses.** The reference releases take Ed25519 and the VRF from the Cardano fork of
 libsodium, IntersectMBO/libsodium at `dbb48cce5429cb6585c9034f002568964f1ce567`:
 
 - cardano-node 11.1.3 and 11.2.1, at the release revisions [reference-image.md](../reference-image.md) names:
@@ -238,6 +239,18 @@ libsodium, IntersectMBO/libsodium at `dbb48cce5429cb6585c9034f002568964f1ce567`:
   `_crypto_sign_ed25519_verify_detached` calls `sc25519_is_canonical`, `ge25519_has_small_order`,
   `ge25519_is_canonical` and `ge25519_has_small_order` before decoding the key, which is the branch built
   without `ED25519_COMPAT` (libsodium `dbb48cce`, `src/libsodium/crypto_sign/ed25519/ref10/open.c:30-39`).
+- For the VRF the same holds of cardano-node 11.2.4 (`206291115`), of the Leios build rc-2026w51 (`644be620`) and of 12.0.0
+  (`d9ee5c7a`), checked on 2026-12-28. Their `flake.lock` resolves `iohkNix` to iohk-nix `cea7b9b1`, `cea7b9b1` and
+  `0e907d37`, whose input `sodium` is `dbb48cce`, and those revisions build `libsodium-vrf` from it as the two above do.
+  Each executable, 11.1.3's too, links cardano-crypto-praos 2.2.4.0, defines `crypto_vrf_ietfdraft03_verify` once and has
+  no `cardano_ge25519_*`, `cardano_crypto_vrf_*` or `cardano_core_h2c_*` symbol. In its code there is one direct call of
+  that function, from the worker of `Cardano.Crypto.VRF.Praos.verify`, and no other use of its address. So the C
+  sources linked are the fork's and not the bundled `cbits`; the bundled `vrf03/verify.c` (cardano-base `060819b5`) is
+  in any case the fork's file but for includes and the prefix of the names. The fork's revision is read from the
+  lock files and iohk-nix, since a binary names no source revision: no binary was rebuilt, and that the Leios image was
+  built through its node's flake is not established.
+- The header rules reach that function through `VRF StandardCrypto = PraosVRF` (`Cardano/Protocol/Crypto.hs:48` at
+  cardano-ledger `f649f975`, `526942ec` and `8261c3ff`, the ledgers of 11.1.3, 11.2.4 and rc-2026w51).
 
 Being static, the images hold no library to take out, so the oracle is built from source.
 `scripts/sodium_oracle.py` fetches GitHub's archive of that commit (`codeload.github.com/IntersectMBO/libsodium`,

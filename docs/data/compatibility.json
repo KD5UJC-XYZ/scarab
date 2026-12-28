@@ -536,7 +536,14 @@
           "PraosHeaderValidationSuite",
           "PraosLeaderThresholdSuite",
           "PraosVrfCertificateSuite",
-          "ProviderDefectSuite"
+          "ProviderDefectSuite",
+          "StrictDraft03Suite"
+        ],
+        "paths": [
+          "fixtures/vrf/README.md"
+        ],
+        "issues": [
+          1402
         ]
       },
       "page": "docs/compatibility/consensus-praos-headers.md"
@@ -549,7 +556,14 @@
       "evidence": {
         "suites": [
           "TPraosSuite",
-          "ProviderDefectSuite"
+          "ProviderDefectSuite",
+          "StrictDraft03Suite"
+        ],
+        "paths": [
+          "fixtures/vrf/README.md"
+        ],
+        "issues": [
+          1402
         ]
       },
       "page": "docs/compatibility/consensus-tpraos-headers.md"
