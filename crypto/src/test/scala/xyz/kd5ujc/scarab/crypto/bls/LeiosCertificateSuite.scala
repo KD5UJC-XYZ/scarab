@@ -330,7 +330,7 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     val (_, victim) = keys(3)
     val (rogueSk, rogueBase) = key(9999)
     // rogue key = [x]G2 - victim; the sum victim + rogue is [x]G2, whose secret the attacker knows.
-    val rogueP = new P2(rogueSk.blst).add(victim.point.to_jacobian().neg())
+    val rogueP = right(rogueSk.lent(new P2(_))).add(victim.point.to_jacobian().neg())
     val rogueKey = right(VerificationKey.fromBytes(Bytes.wrap(rogueP.serialize())))
     assertNotEquals(rogueKey, rogueBase)
     val forged = right(MinSig.sign(rogueSk, h.signable))

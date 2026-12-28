@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.crypto.secret
 
+import cats.syntax.all.*
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -9,7 +10,7 @@ import java.nio.file.{Path, StandardOpenOption}
 import scala.annotation.tailrec
 import scala.util.Using
 import scala.util.Using.Releasable
-import xyz.kd5ujc.scarab.codec.Cbor
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 
 /** The cardano-cli text envelope of a signing key, `{"type": ..., "description": ..., "cborHex":
   * ...}` whose `cborHex` is the hex of the CBOR byte string of the key, read and written as bytes
@@ -52,6 +53,29 @@ private[scarab] object KeyText:
     /** Not such an envelope: its text, for the text reader. */
     case Other(text: String)
 
+  /** One of the envelopes of a file of several, which were all read in place. */
+  enum Envelope[+F, +K]:
+    /** An envelope of the expected type: what its payload made. */
+    case Payload(key: Either[F, K])
+
+    /** An envelope of another type, `found`. */
+    case WrongType(found: String)
+
+  /** What a read of a file of several envelopes found. */
+  enum Several[+F, +K]:
+    /** The bytes could not be read. */
+    case Unreadable(cause: Throwable)
+
+    /** One flat envelope, or a JSON array of them, each with well formed hex of a CBOR byte string:
+      * what the read made of each, in their order.
+      */
+    case Each(read: Vector[Envelope[F, K]])
+
+    /** Not such a file: a copy of its bytes, for the reader of its JSON to say what it is; nothing
+      * erases it.
+      */
+    case Other(file: Bytes)
+
   /** The bytes of `file`, read as `Files.readString` reads them, with its failures to open or read
     * it; whether they are UTF-8 is [[read]]'s to say ([[Read.NotUtf8]]).
     */
@@ -76,6 +100,38 @@ private[scarab] object KeyText:
       .fold(
         Read.Unreadable(_),
         text => utf8(s)(text).fold(Read.NotUtf8(_), parsed(s, expected, make))
+      )
+
+  /** Read the envelopes of `source`, a file that holds one or a JSON array of them, as [[read]]
+    * reads one. Only a file whose every envelope that reader would take is read in place, so that
+    * one that is refused is refused as the reader of the whole file refuses it.
+    */
+  def readSeveral[F: Public, K: Public](source: Source, expected: String)(
+      make: Array[Byte] => Either[F, K]
+  ): Several[F, K] =
+    Scratch.within(s => readSeveralIn(s, source, expected)(make))
+
+  /** [[readSeveral]] in the scratch `s`. */
+  private[scarab] def readSeveralIn[F, K](s: Scratch, source: Source, expected: String)(
+      make: Array[Byte] => Either[F, K]
+  ): Several[F, K] =
+    scala.util
+      .Try(source(s))
+      .toEither
+      .fold(
+        Several.Unreadable(_),
+        text =>
+          val t = s.array(text)
+          // every envelope is known to be readable before a key of one is made
+          utf8(s)(text).toOption
+            .flatMap(_ => flats(t))
+            .flatMap(_.traverse(fields => payload(s, t, fields).tupleLeft(fields)))
+            .fold(Several.Other(Bytes.fromArray(t)))(found =>
+              Several.Each(found.map { (fields, key) =>
+                if isOfType(t, fields, expected) then Envelope.Payload(make(s.array(key)))
+                else Envelope.WrongType(typeOf(t, fields))
+              })
+            )
       )
 
   /** The text of an envelope of type `typ` and description `description` around the CBOR byte
@@ -142,25 +198,45 @@ private[scarab] object KeyText:
   ): Read[F, K] =
     val t = s.array(text)
     flat(t).fold(Read.Other(new String(t, StandardCharsets.UTF_8))) { fields =>
-      val hexLength = fields.hexEnd - fields.hexAt
-      if !(fields.hexAt until fields.hexEnd).forall(i => isHex(t(i))) || hexLength % 2 != 0 then
-        Read.Other(new String(t, StandardCharsets.UTF_8))
-      else if !sameBytes(t, fields.typeAt, fields.typeEnd, ascii(expected)) then
-        Read.WrongType(
-          new String(t, fields.typeAt, fields.typeEnd - fields.typeAt, StandardCharsets.UTF_8)
-        )
+      if !hexed(t, fields) then Read.Other(new String(t, StandardCharsets.UTF_8))
+      else if !isOfType(t, fields, expected) then Read.WrongType(typeOf(t, fields))
       else
-        val cbor = s.buffer(hexLength / 2)
-        (0 until hexLength / 2).foreach(i => s.array(cbor)(i) = decoded(t, fields.hexAt + 2 * i))
-        chunksOf(s.array(cbor)).fold(Read.Other(new String(t, StandardCharsets.UTF_8))) { chunks =>
+        payload(s, t, fields).fold(Read.Other(new String(t, StandardCharsets.UTF_8)))(key =>
+          Read.Payload(make(s.array(key)))
+        )
+    }
+
+  private def hexed(t: Array[Byte], fields: Fields): Boolean =
+    (fields.hexEnd - fields.hexAt) % 2 == 0 &&
+      (fields.hexAt until fields.hexEnd).forall(i => isHex(t(i)))
+
+  private def isOfType(t: Array[Byte], fields: Fields, expected: String): Boolean =
+    sameBytes(t, fields.typeAt, fields.typeEnd, ascii(expected))
+
+  private def typeOf(t: Array[Byte], fields: Fields): String =
+    new String(t, fields.typeAt, fields.typeEnd - fields.typeAt, StandardCharsets.UTF_8)
+
+  /** The bytes of the CBOR byte string whose hex the envelope `fields` holds, in a buffer of `s`;
+    * none if it is no hex, or no such byte string.
+    */
+  private def payload(s: Scratch, t: Array[Byte], fields: Fields): Option[s.Buffer] =
+    val length = (fields.hexEnd - fields.hexAt) / 2
+    Option
+      .when(hexed(t, fields)) {
+        val cbor = s.buffer(length)
+        (0 until length).foreach(i => s.array(cbor)(i) = decoded(t, fields.hexAt + 2 * i))
+        s.array(cbor)
+      }
+      .flatMap(cbor =>
+        chunksOf(cbor).map { chunks =>
           val key = s.buffer(chunks.map(_._2).sum)
           chunks.foldLeft(0) { case (at, (from, length)) =>
-            System.arraycopy(s.array(cbor), from, s.array(key), at, length)
+            System.arraycopy(cbor, from, s.array(key), at, length)
             at + length
           }
-          Read.Payload(make(s.array(key)))
+          key
         }
-    }
+      )
 
   /** The parts `(start, length)` of the byte string the CBOR item `c` is, as the text reader's
     * decoder (`Cbor.decode` with its default limits) reads one: a definite string, its head of any
@@ -217,17 +293,40 @@ private[scarab] object KeyText:
   private val HexKey = ascii("cborHex")
 
   private def flat(t: Array[Byte]): Option[Fields] =
-    val open = space(t, 0)
+    flatAt(t, space(t, 0)).collect { case (fields, after) if after == t.length => fields }
+
+  /** The flat envelope whose brace is at `open`, and where what follows it and its whitespace
+    * begins.
+    */
+  private def flatAt(t: Array[Byte], open: Int): Option[(Fields, Int)] =
     Option
       .when(open < t.length && t(open) == '{')(space(t, open + 1))
       .flatMap(members(t, _, None, None))
+
+  /** The flat envelopes of a text that is one, or a JSON array of them and of nothing else. */
+  private def flats(t: Array[Byte]): Option[Vector[Fields]] =
+    val open = space(t, 0)
+    def closes(at: Int): Boolean =
+      at < t.length && t(at) == ']' && space(t, at + 1) == t.length
+    @tailrec def elements(at: Int, found: Vector[Fields]): Option[Vector[Fields]] =
+      flatAt(t, at) match
+        case None => None
+        case Some((fields, after)) =>
+          if closes(after) then Some(found :+ fields)
+          else if after < t.length && t(after) == ',' then
+            elements(space(t, after + 1), found :+ fields)
+          else None
+    if open < t.length && t(open) == '[' then
+      val first = space(t, open + 1)
+      if closes(first) then Some(Vector.empty) else elements(first, Vector.empty)
+    else flat(t).map(Vector(_))
 
   @tailrec private def members(
       t: Array[Byte],
       at: Int,
       typ: Option[(Int, Int)],
       hex: Option[(Int, Int)]
-  ): Option[Fields] =
+  ): Option[(Fields, Int)] =
     val member =
       for
         key <- string(t, at)
@@ -247,11 +346,11 @@ private[scarab] object KeyText:
           val after = space(t, value._2 + 1)
           if after < t.length && t(after) == ',' then
             members(t, space(t, after + 1), nextType, nextHex)
-          else if after < t.length && t(after) == '}' && space(t, after + 1) == t.length then
+          else if after < t.length && t(after) == '}' then
             for
               (ta, te) <- nextType
               (ha, he) <- nextHex
-            yield Fields(ta, te, ha, he)
+            yield (Fields(ta, te, ha, he), space(t, after + 1))
           else None
 
   /** The first character and the closing quote of the string that opens at `at`, if it is one

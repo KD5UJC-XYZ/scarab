@@ -30,7 +30,17 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VotingKey,
   WhetherContinue
 }
-import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatId, Vote, Weight}
+import xyz.kd5ujc.scarab.crypto.bls.{
+  BlsError,
+  Certificate,
+  Committee,
+  MinSig,
+  RbHash,
+  Seat,
+  SeatId,
+  Vote,
+  Weight
+}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -832,6 +842,43 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(atOpening, Vector.empty)
       assertEquals(voted, Vector.empty)
       assertEquals(reasons, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
+  }
+
+  test("the thread's copies of the keys sign once the keys they are of are erased, until its end") {
+    def signs(k: VotingKey): Boolean = MinSig.sign(k.secret, Bytes.empty).isRight
+    // the end of the run, a failure of it, and its cancellation
+    List(IO.unit, IO.raiseError(new RuntimeException("the run failed")), IO.canceled).traverse_ {
+      end =>
+        val fresh = keys.take(2).map(k => right(VotingKey.of(right(k._1.duplicate))))
+        for
+          held <- Ref.of[IO, Vector[VotingKey]](Vector.empty)
+          during <- Ref.of[IO, Vector[Boolean]](Vector.empty)
+          scope <- LeiosVotingRun
+            .ownKeys[IO](fresh)
+            .use { own =>
+              val copies = right(own).fold(Vector.empty)(_.toVector)
+              held.set(copies) *> IO(fresh.foreach(_.forget())) *>
+                IO(copies.map(signs)).flatMap(during.set) *> end
+            }
+            .start
+          _ <- scope.join
+          signed <- during.get
+          copies <- held.get
+        yield
+          assertEquals(signed, Vector(true, true), "the copies sign without the keys")
+          assertEquals(copies.map(_.secret.isForgotten), Vector(true, true), "erased at the end")
+    }
+  }
+
+  test("a voting key erased before the thread's copy is made is a typed failure, not a silence") {
+    val erased = right(VotingKey.of(right(keys(0)._1.duplicate)))
+    erased.forget()
+    LeiosVotingRun
+      .ownKeys[IO](Vector(ours(1), erased))
+      .use(own => IO(assertEquals(own.void, Left(BlsError.KeyForgotten)))) *>
+      LeiosVotingRun
+        .ownKeys[IO](Vector.empty)
+        .use(own => IO(assertEquals(own.map(_.isEmpty), Right(true))))
   }
 
   test("without voting keys the thread says it is disabled and ends, and nothing is voted") {

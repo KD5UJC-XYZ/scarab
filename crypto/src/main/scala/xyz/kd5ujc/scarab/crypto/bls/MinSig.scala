@@ -1,49 +1,104 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.crypto.bls
 
-import java.math.BigInteger
+import java.util.Arrays
 import xyz.kd5ujc.scarab.codec.Bytes
 import cats.syntax.either.*
+import scala.util.Using
+import scala.util.Using.Releasable
 import supranational.blst.{BLST_ERROR, P1, P1_Affine, P2, P2_Affine, SecretKey as BlstSecretKey}
 
 /** A voting secret key: a non-zero scalar below the group order. The value never appears in
   * `toString`. Equality is not provided on purpose (compare derived [[VerificationKey]]s).
+  *
+  * The key keeps its scalar in one array, which [[forget]] zeroes; the key then signs nothing more
+  * ([[BlsError.KeyForgotten]]). Each use lends the scalar to blst as a `SecretKey` of the binding,
+  * whose storage is a Java `long[]` with no destructor (blst v0.3.17 `bindings/blst.swg:453-475`),
+  * and zeroes it when the use ends, on failure too. Uses and the erasure hold this key's monitor,
+  * so none returns while another still holds the scalar.
+  *
+  * What this does not cover: the copies the binding's native code takes of those arrays for a call
+  * (`GetLongArrayElements` and `GetByteArrayElements`, the same file `:480-485, 551-557`) and frees
+  * without clearing them, what blst itself leaves on the native stack and in registers, copies a
+  * moving collector made of an array before it was zeroed, and [[toBytes]], a copy its caller owns.
   */
-final class SecretKey private (private val scalar: Bytes):
-  /** The 32-byte big-endian scalar (the form in a `BlsSigningKey_...` text envelope). */
-  def toBytes: Bytes = scalar
-  private[bls] def blst: BlstSecretKey =
-    val sk = new BlstSecretKey()
-    sk.from_bendian(scalar.toArray)
-    sk
+final class SecretKey private (scalar: Array[Byte]):
+  // FUN-2 (d): the scalar is zeroed in place by forget; reads and the erasure hold this monitor
+  @SuppressWarnings(Array("org.wartremover.warts.Var"))
+  private var forgotten = false
+
+  /** The 32-byte big-endian scalar (the form in a `BlsSigningKey_...` text envelope), zero once the
+    * key is forgotten: a copy its caller owns, which nothing erases. The node writes no such file,
+    * so no main code calls it.
+    */
+  def toBytes: Bytes = synchronized(Bytes.fromArray(scalar))
+
+  /** Zero the scalar: the key signs nothing more. A [[duplicate]] is its owner's. */
+  def forget(): Unit = synchronized {
+    Arrays.fill(scalar, 0.toByte)
+    forgotten = true
+  }
+
+  def isForgotten: Boolean = synchronized(forgotten)
+
+  /** The same key with a scalar of its own, for another owner to use and to forget. */
+  def duplicate: Either[BlsError, SecretKey] = synchronized {
+    Either.cond(!forgotten, new SecretKey(scalar.clone()), BlsError.KeyForgotten)
+  }
+
+  /** `use` with the key as blst takes it, valid for the call only; an exception of the native
+    * library is its [[BlsError.Backend]].
+    */
+  private[bls] def lent[A](use: BlstSecretKey => A): Either[BlsError, A] = synchronized {
+    if forgotten then Left(BlsError.KeyForgotten)
+    else
+      MinSig.guard(Using.resource(new BlstSecretKey()) { sk =>
+        sk.from_bendian(scalar)
+        use(sk)
+      }(using SecretKey.wiped))
+  }
+
   override def toString: String = "SecretKey(<secret>)"
 
 object SecretKey:
   val size: Int = 32
 
-  /** The order of the prime-order subgroup (r of BLS12-381). */
-  private val order = new BigInteger(
-    "73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001",
-    16
-  )
+  /** The order of the prime-order subgroup (r of BLS12-381), big-endian. */
+  private val order: Array[Byte] =
+    BigInt("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001", 16).toByteArray
+
+  private val zero: Array[Byte] = new Array[Byte](size)
+
+  /** The storage of the binding's key zeroed: `from_bendian` writes the scalar it is given over it.
+    */
+  private val wiped: Releasable[BlstSecretKey] = _.from_bendian(zero)
 
   /** Key generation exactly as cardano-base: `blst_keygen(ikm = seed, info = "")`. */
   def generate(seed: Seed): Either[BlsError, SecretKey] =
     MinSig
-      .guard {
-        val sk = new BlstSecretKey()
+      .guard(Using.resource(new BlstSecretKey()) { sk =>
         sk.keygen(seed.bytes.toArray)
         sk.to_bendian()
-      }
-      .flatMap(raw => fromBytes(Bytes.wrap(raw)))
+      }(using wiped))
+      .flatMap(owned)
 
   /** Strict decode of a big-endian scalar: 32 bytes, non-zero, below the group order. */
   def fromBytes(bytes: Bytes): Either[BlsError, SecretKey] =
-    if bytes.size != size then Left(BlsError.WrongLength(Operand.SecretKey, size, bytes.size))
-    else
-      val v = new BigInteger(1, bytes.toArray)
-      if v.signum == 0 || v.compareTo(order) >= 0 then Left(BlsError.InvalidScalar)
-      else Right(new SecretKey(bytes.compact))
+    owned(bytes.toArray)
+
+  /** [[fromBytes]] of an array its caller owns and erases, of which the key takes a copy. */
+  def fromPayload(payload: Array[Byte]): Either[BlsError, SecretKey] = owned(payload.clone())
+
+  /** The key of `scalar`, an array made for it, which is zeroed if it is refused. */
+  private def owned(scalar: Array[Byte]): Either[BlsError, SecretKey] =
+    val refusal =
+      if scalar.length != size then
+        Some(BlsError.WrongLength(Operand.SecretKey, size, scalar.length))
+      else if Arrays.equals(scalar, zero) || Arrays.compareUnsigned(scalar, order) >= 0 then
+        Some(BlsError.InvalidScalar)
+      else None
+    refusal.foreach(_ => Arrays.fill(scalar, 0.toByte))
+    refusal.toLeft(new SecretKey(scalar))
 
 /** A voting verification key: a finite point of G2 on the curve (MinSig). Its encoding is the
   * uncompressed ZCash form, 192 bytes ([[bytes]]: the wire, the ledger state and the key hash,
@@ -82,7 +137,7 @@ object VerificationKey:
     )
 
   def derive(sk: SecretKey): Either[BlsError, VerificationKey] =
-    MinSig.guard(new P2(sk.blst).to_affine()).flatMap(of)
+    sk.lent(new P2(_).to_affine()).flatMap(of)
 
 /** A signature: a point of G1, 48 bytes compressed (MinSig). [[Signature.fromBytes]] holds it to
   * the subgroup and away from the identity; [[Signature.decoded]], the certificate's reading, does
@@ -152,8 +207,9 @@ object ProofOfPossession:
   *
   * Pure from the caller's side: every function is a total function of its arguments returning a
   * [[BlsError]] on failure. blst is called through jblst (ADR 0025); its handles are used as local
-  * accumulators only and never shared. The native code is not audited by this repository and is not
-  * guaranteed constant-time in this binding; do not sign with real long-lived keys from this code.
+  * accumulators only and never shared; the one that holds a secret scalar is zeroed after each use
+  * ([[SecretKey]]). The native code is not audited by this repository and is not guaranteed
+  * constant-time in this binding; do not sign with real long-lived keys from this code.
   */
 object MinSig:
   /** `BLS_SIG_` + hash-to-curve suite of the signature group (G1) + `_POP_` (RFC draft 06, 4.2.3).
@@ -246,7 +302,7 @@ object MinSig:
   ): Either[BlsError, P1_Affine] =
     // no augmentation: the overload without it, not a null array, which the JNI glue of blst v0.3.17
     // reads (issue 651)
-    guard(new P1().hash_to(message.toArray, dst).sign_with(sk.blst).to_affine())
+    sk.lent(key => new P1().hash_to(message.toArray, dst).sign_with(key).to_affine())
 
   def verify(vk: VerificationKey, message: Bytes, sig: Signature): Either[BlsError, Unit] =
     verifyUnder(vk, message, sig.point, signatureDst)

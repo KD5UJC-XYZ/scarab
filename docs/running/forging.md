@@ -386,14 +386,16 @@ while the predecessor lies at the stage's name, between the exchange and the pre
 
 ### Keys in memory
 
-A forging node holds its VRF signing key and its current KES key in the JVM heap for as long as it runs; so does a
-node started with `--start-as-non-producing-node`, which reads its key files at start. Whatever writes the process's
+A forging node holds its VRF signing key, its current KES key and any BLS voting keys (`--shelley-bls-key`) in the
+JVM heap for as long as it runs; so does a node started with `--start-as-non-producing-node`, which reads its key files at start. Whatever writes the process's
 memory to disk can write the keys with it: a core file or a heap dump holds the whole heap, and a crash report, a
 swapped-out page or a hibernation image holds whatever was in the memory it covers. (The KES key file is on disk by
 design, see "Rotating the KES key" above; this section is about the copies in memory.) The node does not lock the heap
 in memory, and cannot erase every copy of a key in it: the collector moves objects and leaves the earlier copies in
 memory it has not reused yet, which no program can address, and locking the whole process would pin a heap of
-gigabytes and the stores' native memory. [ADR 0024](../adr/0024-adopt-the-upstream-kes-agent.md) accepts that copy;
+gigabytes and the stores' native memory. What the node does erase is each key's own array, when a reload replaces it
+or forging is disabled, and the working storage of each use; the
+[threat model](../security/threat-model.md) lists what that leaves. [ADR 0024](../adr/0024-adopt-the-upstream-kes-agent.md) accepts that copy;
 what follows keeps it off disk.
 
 **The launcher.** The release image and the Nix network apps start the node through `scripts/scarab-jvm`, which sets

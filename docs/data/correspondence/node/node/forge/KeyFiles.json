@@ -2,7 +2,6 @@
  "baseline": {
   "class node.forge.HotCredentials": null,
   "class node.forge.PoolCredentials": null,
-  "def node.forge.KeyFiles.blsVotingKeys": null,
   "def node.forge.KeyFiles.erasedUnless": null,
   "def node.forge.KeyFiles.kesEnvelope": null,
   "def node.forge.KeyFiles.kesSigningKey": null,
@@ -12,7 +11,6 @@
   "def node.forge.KeyFiles.loadWith": null,
   "def node.forge.KeyFiles.opCert": null,
   "def node.forge.KeyFiles.read": null,
-  "def node.forge.KeyFiles.readBls": null,
   "def node.forge.KeyFiles.vrfSigningKey": null,
   "def node.forge.KeyFiles.vrfSigningKeyRead": null,
   "def node.forge.PoolCredentials#hot": null,
@@ -58,5 +56,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.KeyFiles.blsSigningKeysRead"
+   ],
+   "reason": "the bytes of a key file read in place, so that no copy is left; what is accepted and refused is blsSigningKeys's"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala"
 }

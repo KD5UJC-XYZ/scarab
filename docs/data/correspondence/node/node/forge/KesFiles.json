@@ -37,6 +37,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.forge.KesFiles.rereadWith"
+   ],
+   "reason": "The seam of the suites on reread: the reader of the voting keys as a parameter."
+  },
+  {
+   "definitions": [
     "def node.forge.KesFiles.Successor#admits",
     "enum node.forge.KesFiles.Successor"
    ],

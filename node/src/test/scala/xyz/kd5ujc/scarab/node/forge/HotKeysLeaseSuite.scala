@@ -11,6 +11,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.VotingKey
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, BlsFixtures, MinSig}
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.crypto.vrf.{Draft03Prover, PraosVrfCertificate}
 import xyz.kd5ujc.scarab.ledger.ForgeError
@@ -295,6 +297,74 @@ class HotKeysLeaseSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       assert(!erased(p.creds.vrf))
       assertEquals(inUse, HotKeys.Signer.of(p.creds))
       assert(!inUse.kes.isForgotten)
+  }
+
+  private def votingKey(n: Int): VotingKey =
+    BlsFixtures.right(VotingKey.of(BlsFixtures.key(n)._1))
+
+  /** What the files of `p` hold, with `voting`. */
+  private def withVoting(p: Pool, seed: Int, voting: VotingKey): HotKeySource.Read[IO] =
+    HotKeySource.Read.Found(
+      HotCredentials(kesOf(seed), p.creds.opCert, p.creds.coldVkey),
+      p.vrfRead,
+      IO.unit,
+      Vector(voting)
+    )
+
+  test(
+    "a reload erases the voting keys it supersedes and keeps those it installs; a copy made " +
+      "before, as the voting thread's is, still signs"
+  ) {
+    val p = pool(kesStart = 50, seed = 48)
+    val (start, next) = (votingKey(31), votingKey(32))
+    val threads = BlsFixtures.right(start.duplicate)
+    for
+      files <- Ref.of[IO, HotKeySource.Read[IO]](withVoting(p, 48, next))
+      source = new HotKeySource[IO]:
+        def read = HotKeySource.reading(files.get.map(Right(_)))
+        def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+      hot <- HotKeys.create[IO](
+        p.creds.copy(voting = Vector(start)),
+        Some(source),
+        config,
+        _ => IO.unit
+      )
+      before <- IO(start.secret.isForgotten)
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
+      inUse <- currentHot(hot)
+      kept <- IO(next.secret.isForgotten)
+      // the files are gone: forging is disabled, and the keys in force are erased
+      _ <- files.set(HotKeySource.Read.Absent(Path.of("kes.skey")))
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
+    yield
+      assert(!before)
+      assertEquals(inUse.voting.map(_.verification), Vector(next.verification))
+      assert(start.secret.isForgotten, "the superseded voting key was kept")
+      assert(!kept, "the installed voting key was erased")
+      assert(next.secret.isForgotten, "the voting key of disabled credentials was kept")
+      assertEquals(MinSig.sign(start.secret, alpha), Left(BlsError.KeyForgotten))
+      val signed = BlsFixtures.right(MinSig.sign(threads.secret, alpha))
+      assertEquals(MinSig.verify(start.verification, alpha, signed), Right(()))
+  }
+
+  test("a refused reload erases the voting keys it read and keeps those in force") {
+    val p = pool(kesStart = 50, seed = 49)
+    val stranger = pool(kesStart = 50, seed = 50)
+    val (start, theirs) = (votingKey(33), votingKey(34))
+    val source = new HotKeySource[IO]:
+      def read = HotKeySource.reading(IO.pure(Right(withVoting(stranger, 50, theirs))))
+      def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Unchanged)
+    for
+      hot <- HotKeys.create[IO](
+        p.creds.copy(voting = Vector(start)),
+        Some(source),
+        config,
+        _ => IO.unit
+      )
+      _ <- ok(hot.reload(50, Some(0), IO.pure(HotKeys.From.Slot(0))))
+    yield
+      assert(theirs.secret.isForgotten, "the refused read's voting key was kept")
+      assert(!start.secret.isForgotten, "the voting key in force was erased")
   }
 
   test("disabling forging erases the keys in force once the evaluations under them end") {

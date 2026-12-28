@@ -84,15 +84,20 @@ each evolution overwrites where the new period cannot use it and `forget` zeroes
 load, evolution and signing keep the hashes of the seed halves (a Blake2b-256 of its own) and the
 leaves' Ed25519 keys, scalars and nonces (the vendored constant-time arithmetic) in such storage,
 an evolution builds each period's key there and puts it in place whole, and its signing, evolving
-and forgetting hold the key's monitor until their storage is zeroed. The VRF and KES key files are
-read and written as bytes (`secret.KeyText`), through native memory zeroed before it is freed and a
+and forgetting hold the key's monitor until their storage is zeroed. A BLS voting key
+([MinSig][minsig]) keeps its 32-byte scalar in one array, which `forget` zeroes; each use lends it to
+the native library in a key of the binding, whose storage is on the JVM heap and is zeroed when the
+use ends; the binding's native code copies the scalar for each call and frees those copies without
+clearing them. The VRF, KES and BLS key files are read, and the KES key file written, as bytes (`secret.KeyText`), through native memory zeroed before it is freed and a
 scratch, with no `String` of the key, except an envelope that is not flat, or whose hex or CBOR the
 text reader refuses, which is read as text as before. `scripts/check_crypto_guard.py` holds these
 packages to the secret path's rules. The node's hot keys own the keys once read, one generation of
 credentials at a time: an evaluation of the VRF key leases the generation in force for its duration,
 a reload installs the next at once, and a superseded, disabled or refused generation's keys are
 erased when the last evaluation under them ends; a start as non-producing erases the start-up keys
-at once (`HotKeys`, `Generations`). The curve arithmetic's own intermediates (immutable field
+at once (`HotKeys`, `Generations`). The Leios voting thread, which votes with the keys of start-up
+for as long as the node runs, has copies of its own, made before the hot keys take the credentials and
+erased when the run ends, however it ends (`LeiosVotingRun.ownKeys`). The curve arithmetic's own intermediates (immutable field
 elements and points, of VRF proving and of the KES leaves alike) are not erased, nor are copies a
 garbage collector made before the zeroing, values the JIT kept in registers, or what the kernel's
 page cache and the file system keep of a key file. No claim of complete JVM erasure or constant-time
@@ -173,6 +178,7 @@ report a finding privately when [SECURITY.md](../../SECURITY.md#reporting) route
 [export-tests]: ../../storage/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotExportPublicationSuite.scala
 [timing]: ../../tools/src/main/scala/xyz/kd5ujc/scarab/crypto/vrf/TimingProbeMain.scala
 [guard]: ../../scripts/check_crypto_guard.py
+[minsig]: ../../crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/bls/MinSig.scala
 
 [draft-math]: ../../crypto/src/main/java/xyz/kd5ujc/scarab/crypto/vrf/Draft03Math.java
 [point-math]: ../../crypto/src/main/java/xyz/kd5ujc/scarab/crypto/vrf/Ed25519Point.java

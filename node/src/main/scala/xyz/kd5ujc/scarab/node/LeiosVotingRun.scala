@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{Outcome, Ref, Resource, Temporal}
+import cats.effect.{Outcome, Ref, Resource, Sync, Temporal}
 import cats.effect.std.{Queue, Supervisor}
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VotingKey,
   WhetherContinue
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, RbHash, SeatId, Vote}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -190,6 +190,22 @@ object LeiosVotingRun:
       keys: NonEmptyVector[VotingKey],
       acquired: Queue[F, LeiosAcquisition]
   )
+
+  /** The thread's copies of the voting keys ([[ownKeys]]): none for a node that has no voting key,
+    * and why a key could not be copied.
+    */
+  type OwnKeys = Either[BlsError, Option[NonEmptyVector[VotingKey]]]
+
+  /** Copies of `keys` for the voting thread, whose keys are those of the node's start whatever the
+    * forger's owner does with its own; erased when the scope ends, by an error and a cancellation
+    * too. When one key cannot be copied, no copy of the others is left.
+    */
+  def ownKeys[F[_]](keys: Vector[VotingKey])(using F: Sync[F]): Resource[F, OwnKeys] =
+    Resource
+      .make(F.delay(keys.map(_.duplicate)))(copies =>
+        F.delay(copies.foreach(_.foreach(_.forget())))
+      )
+      .map(_.sequence.map(NonEmptyVector.fromVector))
 
   /** `runLeiosVoting` with the node's `voting`: none traces [[LeiosKernelEvent.VotingDisabled]] and
     * ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845` at

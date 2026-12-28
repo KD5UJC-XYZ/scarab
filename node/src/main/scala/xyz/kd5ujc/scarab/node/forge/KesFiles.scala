@@ -882,6 +882,16 @@ object KesFiles:
       opCertFile: Path,
       blsFile: Option[Path] = None
   ): Either[ForgeError, Reread] =
+    rereadWith(vrfFile, kesFile, opCertFile, blsFile, KeyFiles.loadBlsSigningKeys)
+
+  /** [[reread]] with the voting keys read by `readVoting`, a seam for the suites. */
+  private[forge] def rereadWith(
+      vrfFile: Path,
+      kesFile: Path,
+      opCertFile: Path,
+      blsFile: Option[Path],
+      readVoting: Path => Either[ForgeError, Vector[VotingKey]]
+  ): Either[ForgeError, Reread] =
     def present(file: Path)(read: => Either[ForgeError, Reread]): Either[ForgeError, Reread] =
       if exists(file) then read else Right(Reread.Absent(file))
     // the voting keys after the VRF key, as cardano-node b004fe0c reads them
@@ -891,15 +901,18 @@ object KesFiles:
     // (`Run.hs:713-714`)
     def voting(read: Vector[VotingKey] => Either[ForgeError, Reread]): Either[ForgeError, Reread] =
       blsFile.fold(read(Vector.empty)) { file =>
-        KeyFiles.readBls(file) match
+        readVoting(file) match
           case Left(ForgeError.KeyFile(_, ForgeKeyProblem.Io(_: java.io.IOException))) =>
             Right(Reread.Absent(file))
-          case Left(other)  => Left(other)
-          case Right(bytes) => KeyFiles.blsVotingKeys(file, bytes).flatMap(read)
+          case Left(other) => Left(other)
+          case Right(keys) => KeyFiles.erasedUnless(keys, read(keys))(kept)
       }
+    // a read that finds no credentials, or throws, erases the keys it read
+    def kept(reread: Reread): Boolean = reread match
+      case Reread.Found(_, _, _) => true
+      case Reread.Absent(_)      => false
     present(vrfFile) {
       KeyFiles.vrfSigningKey(vrfFile).flatMap { vrf =>
-        // a read that finds no credentials, or throws, erases the VRF key it read
         KeyFiles.erasedUnless(
           vrf,
           voting { keys =>
@@ -915,9 +928,6 @@ object KesFiles:
               }
             }
           }
-        ) {
-          case Reread.Found(_, _, _) => true
-          case Reread.Absent(_)      => false
-        }
+        )(kept)
       }
     }

@@ -197,7 +197,7 @@ object HotKeySource:
   /** The credentials a read found, and their keys, which the scope of the read owns (#1418):
     * whoever reads a key owns it until it is installed in the credentials in force, whose key it
     * then is, or erased. When the scope ends, on failure and on cancellation too, the keys the
-    * reload has not taken are erased: both if it took none, the file's KES key if it kept the KES
+    * reload has not taken are erased: all if it took none, the file's KES key if it kept the KES
     * key in use ([[HotKeys.Succession]]). Made only by [[reading]].
     */
   final class Candidate[F[_]] private[HotKeySource] (
@@ -215,7 +215,7 @@ object HotKeySource:
     /** The end of the read's scope: the keys not taken, erased. */
     private[HotKeySource] def released(using F: Sync[F]): F[Unit] =
       taken.get.flatMap {
-        case None                                   => HotKeys.erased(credentials.kes, vrf)
+        case None                                   => HotKeys.erased(credentials.kes, vrf, voting)
         case Some(HotKeys.Succession.KeepingKes(_)) => F.delay(credentials.kes.forget())
         case Some(HotKeys.Succession.FromFiles)     => F.unit
       }
@@ -865,26 +865,33 @@ object HotKeys:
       case FromFiles      => None
       case KeepingKes(in) => Some(in)
 
-  /** `kes` and `vrf` erased: their material zeroed in place. */
+  /** `kes`, `vrf` and `voting` erased: their material zeroed in place. */
   private[forge] def erased[F[_]: Sync](
       kes: Sum6KesSigning.SigningKey,
-      vrf: Draft03Prover.SigningKey
+      vrf: Draft03Prover.SigningKey,
+      voting: Vector[VotingKey]
   ): F[Unit] =
     Sync[F].delay {
       kes.forget()
       vrf.forget()
+      voting.foreach(_.forget())
     }
 
   /** The keys of `c` erased. */
-  private[forge] def erased[F[_]: Sync](c: PoolCredentials): F[Unit] = erased(c.kes, c.vrf)
+  private[forge] def erased[F[_]: Sync](c: PoolCredentials): F[Unit] =
+    erased(c.kes, c.vrf, c.voting)
 
-  /** The keys of `c`, superseded by a reload's `succession`, erased: its VRF key, and its KES key
-    * unless the new credentials keep it.
+  /** The keys of `c`, superseded by a reload's `succession`, erased: its VRF key and voting keys,
+    * and its KES key unless the new credentials keep it.
     */
   private[forge] def retired[F[_]: Sync](succession: Succession)(c: PoolCredentials): F[Unit] =
     succession match
-      case Succession.FromFiles     => erased(c)
-      case Succession.KeepingKes(_) => Sync[F].delay(c.vrf.forget())
+      case Succession.FromFiles => erased(c)
+      case Succession.KeepingKes(_) =>
+        Sync[F].delay {
+          c.vrf.forget()
+          c.voting.foreach(_.forget())
+        }
 
   /** The key of `credentials`, at `relative` to its certificate and so at the KES period
     * `kesPeriod`, confirmed by a slot that passed the forecast check whose period is not earlier:

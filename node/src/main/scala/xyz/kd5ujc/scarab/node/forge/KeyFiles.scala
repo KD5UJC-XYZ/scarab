@@ -88,10 +88,10 @@ object PoolCredentials:
 /** The cardano-cli text envelopes: `{"type": ..., "description": ..., "cborHex": ...}` whose
   * `cborHex` is the CBOR encoding of the payload.
   *
-  * The VRF and KES signing keys are read from their files as bytes ([[KeyText]]): a flat envelope
-  * of the expected type is read in place, and its key decoded and copied out of storage that is
-  * zeroed once the key is made, so that no `String`, `Json` or `Bytes` holds a copy of it. An
-  * envelope that is not flat is read as text, by the readers below that take a text, with the
+  * The VRF, KES and BLS signing keys are read from their files as bytes ([[KeyText]]): a flat
+  * envelope of the expected type is read in place, and its key decoded and copied out of storage
+  * that is zeroed once the key is made, so that no `String`, `Json` or `Bytes` holds a copy of it.
+  * An envelope that is not flat is read as text, by the readers below that take a text, with the
   * results and failures they always had.
   */
 object KeyFiles:
@@ -236,30 +236,53 @@ object KeyFiles:
         .leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
     yield key
 
-  /** The bytes of a `--shelley-bls-key` file (`BS.readFile`,
-    * `Cardano/Node/Protocol/Shelley.hs:332`, cardano-node b004fe0c): any failure to read them is
-    * the reference's `CredentialsReadError`.
+  /** The voting keys of the file `source` gives, named `file`: none if its bytes cannot be read.
+    * Flat envelopes are read in place ([[KeyText.readSeveral]]), any other file by
+    * [[blsSigningKeys]], with its results and refusals.
     */
-  def readBls(file: Path): Either[ForgeError, Array[Byte]] =
-    Either
-      .catchNonFatal(Files.readAllBytes(file))
-      .leftMap(e => ForgeError.KeyFile(file.toString, ForgeKeyProblem.Io(e)))
+  private[forge] def blsSigningKeysRead(
+      file: String,
+      source: KeyText.Source
+  ): Either[Throwable, Either[ForgeError, Vector[SecretKey]]] =
+    KeyText.readSeveral(source, KeyEnvelopeType.BlsSigningKey.text)(SecretKey.fromPayload) match
+      case KeyText.Several.Unreadable(cause) => Left(cause)
+      case KeyText.Several.Other(bytes)      => Right(blsSigningKeys(file, bytes))
+      case KeyText.Several.Each(read) =>
+        Right(
+          allOrNone(read.map {
+            case KeyText.Envelope.Payload(made) =>
+              made.leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
+            case KeyText.Envelope.WrongType(found) =>
+              Left(wrongType(file, KeyEnvelopeType.BlsSigningKey, found))
+          })(_.forget())
+        )
 
-  /** The voting keys of the bytes of a `--shelley-bls-key` file, each with its verification key.
-    * The bytes are read in place, not copied: the caller does not write to them.
+  /** Every key of `made`, or the first failure, with the keys made beside it erased. */
+  private def allOrNone[K](made: Vector[Either[ForgeError, K]])(
+      forget: K => Unit
+  ): Either[ForgeError, Vector[K]] =
+    made.sequence.leftMap { refused =>
+      made.foreach(_.foreach(forget))
+      refused
+    }
+
+  /** The voting keys of a `--shelley-bls-key` file, each with its verification key. A failure to
+    * read the file (`BS.readFile`, `Cardano/Node/Protocol/Shelley.hs:332`, cardano-node b004fe0c),
+    * which is the reference's `CredentialsReadError`, is [[ForgeKeyProblem.Io]], and nothing else
+    * is.
     */
-  def blsVotingKeys(file: Path, bytes: Array[Byte]): Either[ForgeError, Vector[VotingKey]] =
-    val name = file.toString
-    for
-      secrets <- blsSigningKeys(name, Bytes.wrap(bytes))
-      keys <- secrets.traverse(k =>
-        VotingKey.of(k).leftMap(e => ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e)))
-      )
-    yield keys
-
-  /** The voting keys of a `--shelley-bls-key` file, read. */
   def loadBlsSigningKeys(file: Path): Either[ForgeError, Vector[VotingKey]] =
-    readBls(file).flatMap(blsVotingKeys(file, _))
+    val name = file.toString
+    blsSigningKeysRead(name, KeyText.file(file))
+      .leftMap(unreadable(name))
+      .flatten
+      .flatMap(secrets =>
+        // a key whose verification key cannot be derived leaves none of them behind
+        secrets.traverse(VotingKey.of).leftMap { e =>
+          secrets.foreach(_.forget())
+          ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e))
+        }
+      )
 
   /** The KES key as `cardano-cli node key-gen-KES` writes it (the 608-byte period-0 key), or as
     * [[KesFiles]] writes it back after evolving (the same envelope; the period is read off the
@@ -384,13 +407,16 @@ object KeyFiles:
   ): Either[ForgeError, PoolCredentials] =
     loadWith(vrfFile, kesFile, opCertFile, blsFile, KesFiles.readHot)
 
-  /** [[load]] with the KES key and certificate read by `readHot`, a seam for the suites. */
+  /** [[load]] with the KES key and certificate read by `readHot` and the voting keys by
+    * `readVoting`, a seam for the suites.
+    */
   private[forge] def loadWith(
       vrfFile: Path,
       kesFile: Path,
       opCertFile: Path,
       blsFile: Option[Path],
-      readHot: (Path, Path) => Either[ForgeError, HotCredentials]
+      readHot: (Path, Path) => Either[ForgeError, HotCredentials],
+      readVoting: Path => Either[ForgeError, Vector[VotingKey]] = loadBlsSigningKeys(_)
   ): Either[ForgeError, PoolCredentials] =
     vrfSigningKey(vrfFile).flatMap { vrf =>
       erasedUnless(
@@ -399,11 +425,16 @@ object KeyFiles:
           // the voting keys after the VRF key and before the KES key and the certificate, as
           // `readLeaderCredentialsSingleton` reads them (`Cardano/Node/Protocol/Shelley.hs:187-201`,
           // cardano-node b004fe0c)
-          keys <- blsFile.traverse(loadBlsSigningKeys).map(_.getOrElse(Vector.empty))
-          hot <- readHot(kesFile, opCertFile)
-          credentials = PoolCredentials(vrf, hot.kes, hot.opCert, hot.coldVkey, keys)
-          // credentials that do not belong together are not taken: their KES key is erased too
-          _ <- erasedUnless(hot.kes, PoolCredentials.check(credentials))(_ => true)
+          keys <- blsFile.traverse(readVoting).map(_.getOrElse(Vector.empty))
+          credentials <- erasedUnless(
+            keys,
+            for
+              hot <- readHot(kesFile, opCertFile)
+              credentials = PoolCredentials(vrf, hot.kes, hot.opCert, hot.coldVkey, keys)
+              // credentials that do not belong together are not taken: their KES key is erased too
+              _ <- erasedUnless(hot.kes, PoolCredentials.check(credentials))(_ => true)
+            yield credentials
+          )(_ => true)
         yield credentials
       )(_ => true)
     }
@@ -429,6 +460,15 @@ object KeyFiles:
       keeps: A => Boolean
   ): Either[ForgeError, A] =
     erasing(() => kes.forget(), result)(keeps)
+
+  /** [[erasedUnless]] for the voting keys read for `result`: erased unless `result` keeps them. */
+  private[forge] def erasedUnless[A](
+      voting: Vector[VotingKey],
+      result: => Either[ForgeError, A]
+  )(
+      keeps: A => Boolean
+  ): Either[ForgeError, A] =
+    erasing(() => voting.foreach(_.forget()), result)(keeps)
 
   @SuppressWarnings(Array("org.wartremover.warts.Throw"))
   private def erasing[A](forget: () => Unit, result: => Either[ForgeError, A])(

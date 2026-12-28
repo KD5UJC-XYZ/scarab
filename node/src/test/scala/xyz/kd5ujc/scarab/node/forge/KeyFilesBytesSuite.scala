@@ -8,6 +8,8 @@ import org.scalacheck.Prop.forAllNoShrink
 import xyz.kd5ujc.scarab.codec.Bytes
 import java.nio.ByteBuffer
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.consensus.leios.VotingKey
+import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, SecretKey as BlsSecret}
 import xyz.kd5ujc.scarab.crypto.kes.{LegacySum6KesSigning, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
@@ -19,13 +21,13 @@ import xyz.kd5ujc.scarab.ledger.{
   KesFileOperation
 }
 
-/** The key files read and written as bytes against the readers and the writer they replaced. A VRF
-  * or KES key file read by its bytes gives what the text readers give on the file's text, read with
-  * `Files.readString`: the same key, or the same failure, rendered alike, on generated envelopes
-  * (layouts, member orders and extra members, escapes, duplicates, case and parity of the hex, CBOR
-  * heads and sizes, types, trailing text) and on bytes that are not UTF-8. A KES key file the node
-  * writes, staged or in place, holds the bytes the previous writer wrote ([[LegacyKeyFiles]]), at
-  * every period, so the format of `kes.skey` is unchanged.
+/** The key files read and written as bytes against the readers and the writer they replaced. A VRF,
+  * KES or BLS key file read by its bytes gives what the text readers give on the file's text, read
+  * with `Files.readString`: the same key, or the same failure, rendered alike, on generated
+  * envelopes (layouts, member orders and extra members, escapes, duplicates, case and parity of the
+  * hex, CBOR heads and sizes, types, trailing text) and on bytes that are not UTF-8. A KES key file
+  * the node writes, staged or in place, holds the bytes the previous writer wrote
+  * ([[LegacyKeyFiles]]), at every period, so the format of `kes.skey` is unchanged.
   */
 class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
   override def scalaCheckTestParameters =
@@ -41,6 +43,8 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     }
   private val vrfKeys: Vector[Draft03Prover.SigningKey] =
     Vector("01", "7f", "c3").map(b => Draft03Prover.SigningKey.fromSeed(hex(b * 32)).toOption.get)
+
+  private val blsKeys: Vector[BlsSecret] = Vector(1, 2, 3).map(BlsFixtures.key(_)._1)
 
   private def head(n: Int): String =
     if n < 24 then f"${0x40 + n}%02x" else if n < 256 then f"58$n%02x" else f"59$n%04x"
@@ -204,6 +208,65 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
         )
       }
     }
+  }
+
+  /** Files of BLS keys: an envelope, or an array of up to three, some with a scalar that is none.
+    */
+  private val blsFile: Gen[String] =
+    val one = Gen
+      .frequency(
+        12 -> Gen.oneOf(blsKeys).map(_.toBytes),
+        1 -> Gen.const(hex("00" * 32)),
+        1 -> Gen.const(hex("ff" * 32)),
+        1 -> Gen.const(hex("01" * 33))
+      )
+      .flatMap(k =>
+        Gen.frequency(
+          4 -> plain(KeyFiles.BlsSigningKeyType, k),
+          1 -> varied(KeyFiles.BlsSigningKeyType, k)
+        )
+      )
+    val array =
+      for
+        ws <- whitespace
+        n <- Gen.choose(0, 3)
+        each <- Gen.listOfN(n, one)
+        close <- Gen.frequency(8 -> Gen.const("]"), 1 -> Gen.oneOf(",]", "", "] x", ", 5]"))
+      yield s"$ws[$ws" + each.mkString(s"$ws,$ws") + ws + close + ws
+    Gen.frequency(1 -> one, 2 -> array)
+
+  property("a BLS key file read by its bytes gives what the reader of its JSON gives") {
+    temp { file =>
+      forAllNoShrink(blsFile) { text =>
+        Files.writeString(file, text)
+        def seen(r: Either[ForgeError, Vector[Bytes]]) = r.left.map(typed)
+        assertEquals(
+          seen(KeyFiles.loadBlsSigningKeys(file).map(_.map(_.secret.toBytes))),
+          seen(
+            KeyFiles
+              .blsSigningKeys(file.toString, Bytes.wrap(Files.readAllBytes(file)))
+              .map(_.map(_.toBytes))
+          ),
+          text
+        )
+      }
+    }
+  }
+
+  test("the generated BLS key files are read in place, and by their JSON, each often") {
+    val inPlace = (1 to 400).flatMap { i =>
+      blsFile(Gen.Parameters.default, org.scalacheck.rng.Seed(i.toLong)).map { text =>
+        KeyText.readSeveral(
+          s => s.adopt(text.getBytes(StandardCharsets.UTF_8)),
+          KeyFiles.BlsSigningKeyType
+        )(BlsSecret.fromPayload) match
+          case KeyText.Several.Each(_)           => true
+          case KeyText.Several.Other(_)          => false
+          case KeyText.Several.Unreadable(cause) => fail("unreadable", cause)
+      }
+    }
+    assert(inPlace.count(identity) >= 100, s"${inPlace.count(identity)} in place")
+    assert(inPlace.count(!_) >= 100, s"${inPlace.count(!_)} by their JSON")
   }
 
   test("the generated envelopes are read in place, by their type, and as text, each often") {
@@ -423,7 +486,28 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     }
   }
 
-  test("a KES key read for credentials that are not taken is erased") {
+  test("voting keys read for credentials that are not taken are erased, and those taken kept") {
+    def voting = Vector(4, 5).map(n => BlsFixtures.right(VotingKey.of(BlsFixtures.key(n)._1)))
+    val refusal = ForgeError.KeyFile(
+      "f",
+      ForgeKeyProblem.Bls(
+        BlsFixtures.right(
+          BlsSecret.fromBytes(hex("00" * 32)).swap
+        )
+      )
+    )
+    val refused = voting
+    assertEquals(KeyFiles.erasedUnless(refused, Left(refusal))((_: Unit) => true), Left(refusal))
+    assert(refused.forall(_.secret.isForgotten))
+    val unused = voting
+    assertEquals(KeyFiles.erasedUnless(unused, Right(()))(_ => false), Right(()))
+    assert(unused.forall(_.secret.isForgotten))
+    val taken = voting
+    assertEquals(KeyFiles.erasedUnless(taken, Right(()))(_ => true), Right(()))
+    assert(!taken.exists(_.secret.isForgotten))
+  }
+
+  test("the KES and voting keys read for credentials that are not taken are erased") {
     val dir = Files.createTempDirectory("kes-erased")
     try
       val kesFile = dir.resolve("kes.skey")
@@ -466,6 +550,31 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
         s"$mismatched"
       )
       assert(held.isForgotten, "the KES key of credentials that were refused was kept")
+      // so are the voting keys, at a start and at a reload
+      def voting = Vector(6, 7).map(n => BlsFixtures.right(VotingKey.of(BlsFixtures.key(n)._1)))
+      def erased(keys: Vector[VotingKey]) = keys.map(_.secret.isForgotten)
+      val bls = dir.resolve("bls.skey")
+      val atStart = voting
+      val refused =
+        KeyFiles.loadWith(
+          vrf,
+          kesFile,
+          certificate,
+          Some(bls),
+          KesFiles.readHot,
+          _ => Right(atStart)
+        )
+      assert(refused.isLeft, s"$refused")
+      assertEquals(erased(atStart), Vector(true, true))
+      val reread = (keys: Vector[VotingKey]) =>
+        KesFiles.rereadWith(vrf, kesFile, certificate, Some(bls), _ => Right(keys))
+      val damaged = voting
+      assert(reread(damaged).isLeft)
+      assertEquals(erased(damaged), Vector(true, true))
+      Files.delete(certificate)
+      val absent = voting
+      assertEquals(reread(absent), Right(KesFiles.Reread.Absent(certificate)))
+      assertEquals(erased(absent), Vector(true, true))
       // credentials that are taken keep their KES key
       assert(!other.isForgotten)
     finally
