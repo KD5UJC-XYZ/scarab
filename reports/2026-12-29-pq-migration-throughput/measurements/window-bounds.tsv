@@ -1,0 +1,8 @@
+window	route	start	end	start_is	end_is
+w1	ML-DSA-44 sweeps	2026-12-28T22:01:06.918295Z	2026-12-28T22:09:58.214706Z	the harness started the pusher	the pusher exited after its last acceptance (last acceptance 22:09:56.955Z)
+w1-drain	ML-DSA-44 sweeps (drain)	2026-12-28T22:09:58.214706Z	2026-12-28T22:10:52.702722Z	end of w1	the harness saw every node's mempool empty (first empty sample 22:10:49Z)
+w2	SLH-DSA-SHA2-128s sweeps	2026-12-28T22:10:55.369222Z	2026-12-28T22:17:28.908274Z	the harness started the pusher	the last accepted submission; the pusher's connection to the Scarab pool then timed out, its later attempts on that connection failed at once, and it was stopped by hand
+w2-drain	SLH-DSA-SHA2-128s sweeps (drain)	2026-12-28T22:17:28.908274Z	2026-12-28T22:19:47Z	end of w2	the first sample with every node's mempool empty, set by hand
+w3	split ML-DSA-44 spends	2026-12-28T22:23:59.923657Z	2026-12-28T22:45:14.428300Z	the harness started the pusher	the pusher exited after its last acceptance (last acceptance 22:45:13.363Z)
+w3-drain	split ML-DSA-44 spends (drain)	2026-12-28T22:45:14.428300Z	2026-12-28T22:46:51.228367Z	end of w3	the harness saw every node's mempool empty (first empty sample 22:46:48Z)
+w4	ML-DSA-65, ML-DSA-87 and FN-DSA-512 sweeps (mixed, six transactions)	2026-12-28T22:46:51.257403Z	2026-12-28T22:47:20.812551Z	the harness started the pusher	the harness saw every node's mempool empty (all six accepted by 22:46:51.791Z; no separate drain)

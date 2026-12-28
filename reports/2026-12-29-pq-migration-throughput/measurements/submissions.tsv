@@ -1,0 +1,9 @@
+window	target	files_queued	files_attempted	files_accepted	files_timed_out	files_not_attempted	attempts	attempts_refused_by_node	attempts_failed_in_harness	first_attempt	last_acceptance
+w1	Dingo pool	60	60	60	0	0	962	902	0	2026-12-28T22:01:07.147Z	2026-12-28T22:08:54.636Z
+w1	Scarab pool	60	60	60	0	0	60	0	0	2026-12-28T22:01:07.149Z	2026-12-28T22:09:56.954Z
+w2	Dingo pool	64	64	64	0	0	723	659	0	2026-12-28T22:10:55.615Z	2026-12-28T22:17:12.700Z
+w2	Scarab pool	64	55	54	1	9	521	0	467	2026-12-28T22:10:55.617Z	2026-12-28T22:17:28.908Z
+w3	Dingo pool	300	300	300	0	0	1204	904	0	2026-12-28T22:24:00.112Z	2026-12-28T22:31:39.616Z
+w3	Scarab pool	300	300	300	0	0	300	0	0	2026-12-28T22:24:00.114Z	2026-12-28T22:45:13.362Z
+w4	Dingo pool	3	3	3	0	0	3	0	0	2026-12-28T22:46:51.521Z	2026-12-28T22:46:51.724Z
+w4	Scarab pool	3	3	3	0	0	3	0	0	2026-12-28T22:46:51.523Z	2026-12-28T22:46:51.791Z

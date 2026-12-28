@@ -1,239 +1,124 @@
-run	node	impl	epoch	slot	window	forge_outcome	txs_forged	on_final_chain	block_hash_at_slot_by_other
-t1	pool1	Dingo	0	8	outside	no forge line		no	
-t1	pool1	Dingo	0	9	outside	no forge line		no	
-t1	pool1	Dingo	0	62	outside	forged	0	yes	
-t1	pool1	Dingo	0	105	outside	forged	0	yes	
-t1	pool1	Dingo	0	167	outside	forged	4	yes	
-t1	pool1	Dingo	0	248	outside	forged	4	yes	
-t1	pool1	Dingo	0	270	outside	forged	4	yes	
-t1	pool1	Dingo	0	314	outside	forged	4	yes	
-t1	pool1	Dingo	0	356	outside	forged	4	yes	
-t1	pool1	Dingo	0	381	outside	forged	4	yes	
-t1	pool1	Dingo	0	469	outside	forged	4	yes	
-t1	pool1	Dingo	0	664	outside	forged	4	yes	
-t1	pool1	Dingo	0	707	outside	forged	4	yes	
-t1	pool1	Dingo	0	716	outside	forged	4	yes	
-t1	pool1	Dingo	0	744	outside	forged	4	yes	
-t1	pool1	Dingo	0	880	outside	forged	4	yes	
-t1	pool1	Dingo	0	903	outside	forged	4	yes	
-t1	pool1	Dingo	0	967	outside	forged	4	yes	
-t1	pool1	Dingo	0	995	outside	forged	4	yes	
-t1	pool1	Dingo	0	1017	outside	forged	4	yes	
-t1	pool1	Dingo	0	1042	outside	forged	4	yes	
-t1	pool1	Dingo	0	1093	outside	forged	4	yes	
-t1	pool1	Dingo	0	1111	outside	forged	4	yes	
-t1	pool1	Dingo	0	1198	outside	forged	4	yes	
-t1	pool1	Dingo	0	1228	outside	forged	4	yes	
-t1	pool1	Dingo	0	1415	outside	forged	4	yes	
-t1	pool1	Dingo	0	1426	outside	forged	4	yes	
-t1	pool1	Dingo	0	1440	outside	forged	4	yes	
-t1	pool1	Dingo	0	1497	outside	forged	0	yes	
-t1	pool1	Dingo	0	1637	outside	forged	1	yes	
-t1	pool1	Dingo	0	1640	outside	forged	0	yes	
-t1	pool1	Dingo	0	1685	outside	forged	1	yes	
-t1	pool1	Dingo	0	1896	outside	forged	0	yes	
-t1	pool1	Dingo	0	1986	w1	forged	4	yes	
-t1	pool1	Dingo	0	1995	w1	forged	4	yes	
-t1	pool1	Dingo	0	2087	w1	forged	4	yes	
-t1	pool1	Dingo	0	2153	w1	forged	4	yes	
-t1	pool1	Dingo	0	2279	w1	forged	4	yes	
-t1	pool1	Dingo	0	2417	w1	forged	4	yes	
-t1	pool1	Dingo	0	2444	w1	forged	4	yes	
-t1	pool1	Dingo	0	2532	w1-drain	forged	4	yes	
-t1	pool1	Dingo	0	2569	w2	forged	4	yes	
-t1	pool1	Dingo	0	2594	w2	forged	4	yes	
-t1	pool1	Dingo	0	2604	w2	forged	4	yes	
-t1	pool1	Dingo	0	2610	w2	forged	4	yes	
-t1	pool1	Dingo	0	2688	w2	forged	4	yes	
-t1	pool1	Dingo	0	2702	w2	forged	4	yes	
-t1	pool1	Dingo	0	2806	w2	forged	4	yes	
-t1	pool1	Dingo	0	2876	w2	forged	4	yes	
-t1	pool1	Dingo	0	2931	w2	forged	4	yes	
-t1	pool1	Dingo	0	2943	w2-drain	forged	4	yes	
-t1	pool1	Dingo	0	3272	outside	forged	0	yes	
-t1	pool1	Dingo	0	3351	w3	forged	10	yes	
-t1	pool1	Dingo	0	3432	w3	forged	10	yes	
-t1	pool1	Dingo	0	3518	w3	forged	10	yes	
-t1	pool1	Dingo	0	3523	w3	forged	10	yes	
-t1	pool1	Dingo	1	3658	w3	forged	10	yes	
-t1	pool1	Dingo	1	3735	w3	forged	10	yes	
-t1	pool1	Dingo	1	3740	w3	forged	10	yes	
-t1	pool1	Dingo	1	3749	w3	forged	10	yes	
-t1	pool1	Dingo	1	3762	w3	forged	10	yes	
-t1	pool1	Dingo	1	3783	w3	forged	10	yes	
-t1	pool1	Dingo	1	3820	w3	forged	10	yes	
-t1	pool1	Dingo	1	3859	w3	forged	10	yes	
-t1	pool1	Dingo	1	3893	w3	forged	10	yes	
-t1	pool1	Dingo	1	3948	w3	forged	10	yes	
-t1	pool1	Dingo	1	4000	w3	forged	10	yes	
-t1	pool1	Dingo	1	4081	w3	forged	10	yes	
-t1	pool1	Dingo	1	4093	w3	forged	10	yes	
-t1	pool1	Dingo	1	4149	w3	forged	10	yes	
-t1	pool1	Dingo	1	4184	w3	forged	10	yes	
-t1	pool1	Dingo	1	4306	w3	forged	10	yes	
-t1	pool1	Dingo	1	4396	w3	forged	10	yes	
-t1	pool1	Dingo	1	4429	w3	forged	10	yes	
-t1	pool1	Dingo	1	4477	w3	forged	10	yes	
+run	node	impl	epoch	slot	window	producer_log_record	txs_in_record	block_of_this_producer_on_exported_chain	other_block_on_exported_chain_at_slot
+t1	pool1	Dingo	0	1986	w1	forged	4	yes	-
+t1	pool1	Dingo	0	1995	w1	forged	4	yes	-
+t1	pool1	Dingo	0	2087	w1	forged	4	yes	-
+t1	pool1	Dingo	0	2153	w1	forged	4	yes	-
+t1	pool1	Dingo	0	2279	w1	forged	4	yes	-
+t1	pool1	Dingo	0	2417	w1	forged	4	yes	-
+t1	pool1	Dingo	0	2444	w1	forged	4	yes	-
+t1	pool1	Dingo	0	2532	w1-drain	forged	4	yes	-
+t1	pool1	Dingo	0	2569	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2594	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2604	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2610	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2688	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2702	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2806	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2876	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2931	w2	forged	4	yes	-
+t1	pool1	Dingo	0	2943	w2-drain	forged	4	yes	-
+t1	pool1	Dingo	0	3351	w3	forged	10	yes	-
+t1	pool1	Dingo	0	3432	w3	forged	10	yes	-
+t1	pool1	Dingo	0	3518	w3	forged	10	yes	-
+t1	pool1	Dingo	0	3523	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3658	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3735	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3740	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3749	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3762	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3783	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3820	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3859	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3893	w3	forged	10	yes	-
+t1	pool1	Dingo	1	3948	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4000	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4081	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4093	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4149	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4184	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4306	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4396	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4429	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4477	w3	forged	10	yes	-
 t1	pool1	Dingo	1	4480	w3	forged	10	no	0b286abe8d0b277c13ee1e98c8fe05a7196f61bd2caf189139b492f2e7065cc2
-t1	pool1	Dingo	1	4481	w3	forged	10	yes	
-t1	pool1	Dingo	1	4650	w3-drain	forged	10	yes	
-t1	pool1	Dingo	1	4690	w3-drain	forged	10	yes	
-t1	pool1	Dingo	1	4756	outside	forged	0	yes	
-t1	pool2	Dingo	0	8	outside	no forge line		no	
-t1	pool2	Dingo	0	129	outside	forged	1	yes	
-t1	pool2	Dingo	0	261	outside	forged	4	yes	
-t1	pool2	Dingo	0	303	outside	forged	4	yes	
-t1	pool2	Dingo	0	425	outside	forged	4	yes	
-t1	pool2	Dingo	0	468	outside	forged	4	yes	
-t1	pool2	Dingo	0	518	outside	forged	4	yes	
-t1	pool2	Dingo	0	535	outside	forged	4	yes	
-t1	pool2	Dingo	0	671	outside	forged	4	yes	
-t1	pool2	Dingo	0	704	outside	forged	4	yes	
-t1	pool2	Dingo	0	707	outside	forged	4	no	d286948c2502e717a875a9a2ff1bc90fcc1bdb0a3c66f0c5bfaeb95ce2d8ba13
-t1	pool2	Dingo	0	772	outside	forged	4	yes	
-t1	pool2	Dingo	0	818	outside	forged	4	yes	
-t1	pool2	Dingo	0	849	outside	forged	4	yes	
-t1	pool2	Dingo	0	850	outside	forged	4	yes	
-t1	pool2	Dingo	0	870	outside	forged	4	yes	
-t1	pool2	Dingo	0	947	outside	forged	4	yes	
-t1	pool2	Dingo	0	1103	outside	forged	4	yes	
-t1	pool2	Dingo	0	1136	outside	forged	4	yes	
-t1	pool2	Dingo	0	1198	outside	forged	4	no	533beca535d9fe2a33ca353f67ab7ed8948023b55858dba5606473d5c17bc5a4
-t1	pool2	Dingo	0	1237	outside	forged	4	yes	
-t1	pool2	Dingo	0	1241	outside	forged	4	yes	
-t1	pool2	Dingo	0	1343	outside	forged	4	yes	
-t1	pool2	Dingo	0	1383	outside	forged	4	yes	
-t1	pool2	Dingo	0	1464	outside	forged	0	yes	
-t1	pool2	Dingo	0	1468	outside	forged	0	yes	
-t1	pool2	Dingo	0	1538	outside	forged	1	yes	
-t1	pool2	Dingo	0	1547	outside	forged	0	yes	
-t1	pool2	Dingo	0	1754	outside	forged	1	yes	
-t1	pool2	Dingo	0	1996	w1	forged	4	yes	
-t1	pool2	Dingo	0	2157	w1	forged	4	yes	
-t1	pool2	Dingo	0	2313	w1	forged	4	yes	
-t1	pool2	Dingo	0	2330	w1	forged	4	yes	
-t1	pool2	Dingo	0	2356	w1	forged	4	yes	
-t1	pool2	Dingo	0	2389	w1	forged	4	yes	
-t1	pool2	Dingo	0	2406	w1	forged	4	yes	
-t1	pool2	Dingo	0	2423	w1	forged	4	yes	
-t1	pool2	Dingo	0	2431	w1	forged	4	yes	
-t1	pool2	Dingo	0	2479	w1	forged	4	yes	
-t1	pool2	Dingo	0	2501	w1-drain	forged	4	yes	
-t1	pool2	Dingo	0	2628	w2	forged	4	yes	
-t1	pool2	Dingo	0	2738	w2	forged	4	yes	
-t1	pool2	Dingo	0	2763	w2	forged	4	yes	
-t1	pool2	Dingo	0	2800	w2	forged	4	yes	
-t1	pool2	Dingo	0	2837	w2	forged	4	yes	
-t1	pool2	Dingo	0	2856	w2	forged	4	yes	
-t1	pool2	Dingo	0	2907	w2	forged	4	yes	
-t1	pool2	Dingo	0	3066	w2-drain	forged	4	yes	
-t1	pool2	Dingo	0	3082	outside	forged	0	yes	
-t1	pool2	Dingo	0	3111	outside	forged	0	yes	
-t1	pool2	Dingo	0	3154	outside	forged	0	yes	
-t1	pool2	Dingo	0	3162	outside	forged	0	yes	
-t1	pool2	Dingo	0	3206	outside	forged	0	yes	
-t1	pool2	Dingo	0	3251	outside	forged	0	yes	
-t1	pool2	Dingo	0	3260	outside	forged	0	yes	
-t1	pool2	Dingo	0	3265	outside	forged	0	yes	
-t1	pool2	Dingo	0	3400	w3	forged	10	yes	
-t1	pool2	Dingo	0	3450	w3	forged	10	yes	
-t1	pool2	Dingo	0	3563	w3	forged	10	yes	
-t1	pool2	Dingo	0	3588	w3	forged	10	yes	
-t1	pool2	Dingo	0	3590	w3	forged	10	yes	
-t1	pool2	Dingo	1	3607	w3	forged	10	yes	
-t1	pool2	Dingo	1	3713	w3	forged	10	yes	
-t1	pool2	Dingo	1	3736	w3	forged	10	yes	
-t1	pool2	Dingo	1	3782	w3	forged	10	yes	
-t1	pool2	Dingo	1	3936	w3	forged	10	yes	
-t1	pool2	Dingo	1	3940	w3	forged	10	yes	
-t1	pool2	Dingo	1	3969	w3	forged	10	yes	
-t1	pool2	Dingo	1	4048	w3	forged	10	yes	
-t1	pool2	Dingo	1	4092	w3	forged	10	yes	
-t1	pool2	Dingo	1	4109	w3	forged	10	yes	
-t1	pool2	Dingo	1	4145	w3	forged	10	yes	
-t1	pool2	Dingo	1	4173	w3	forged	10	yes	
-t1	pool2	Dingo	1	4175	w3	forged	10	yes	
-t1	pool2	Dingo	1	4217	w3	forged	10	yes	
-t1	pool2	Dingo	1	4270	w3	forged	10	yes	
-t1	pool2	Dingo	1	4466	w3	forged	10	yes	
-t1	pool2	Dingo	1	4699	w4	forged	4	yes	
-t1	pool2	Dingo	1	4736	outside	forged	0	yes	
-t1	pool2	Dingo	1	4755	outside	forged	0	yes	
-t1	scarab	Scarab	0	23	outside	forged	0	yes	
-t1	scarab	Scarab	0	80	outside	forged	0	yes	
-t1	scarab	Scarab	0	136	outside	forged	0	yes	
-t1	scarab	Scarab	0	218	outside	forged	4	yes	
-t1	scarab	Scarab	0	230	outside	forged	4	yes	
-t1	scarab	Scarab	0	257	outside	forged	4	yes	
-t1	scarab	Scarab	0	285	outside	forged	4	yes	
-t1	scarab	Scarab	0	333	outside	forged	4	yes	
-t1	scarab	Scarab	0	334	outside	forged	4	yes	
-t1	scarab	Scarab	0	471	outside	forged	4	yes	
-t1	scarab	Scarab	0	619	outside	forged	4	yes	
-t1	scarab	Scarab	0	641	outside	forged	4	yes	
-t1	scarab	Scarab	0	674	outside	forged	4	yes	
-t1	scarab	Scarab	0	727	outside	forged	4	yes	
-t1	scarab	Scarab	0	750	outside	forged	4	yes	
-t1	scarab	Scarab	0	772	outside	forged	4	no	3e8b435b8ceef8d1b04cd1284e89f7295c20c5db6ec0a9d0ae942b6cafeea3bd
-t1	scarab	Scarab	0	904	outside	forged	4	yes	
-t1	scarab	Scarab	0	1001	outside	forged	4	yes	
-t1	scarab	Scarab	0	1069	outside	forged	4	yes	
-t1	scarab	Scarab	0	1149	outside	forged	4	yes	
-t1	scarab	Scarab	0	1174	outside	forged	4	yes	
-t1	scarab	Scarab	0	1200	outside	forged	4	yes	
-t1	scarab	Scarab	0	1273	outside	forged	4	yes	
-t1	scarab	Scarab	0	1278	outside	forged	4	yes	
-t1	scarab	Scarab	0	1339	outside	forged	4	yes	
-t1	scarab	Scarab	0	1443	outside	forged	2	yes	
-t1	scarab	Scarab	0	1450	outside	forged	0	yes	
-t1	scarab	Scarab	0	1451	outside	forged	0	yes	
-t1	scarab	Scarab	0	1474	outside	forged	0	yes	
-t1	scarab	Scarab	0	1478	outside	forged	0	yes	
-t1	scarab	Scarab	0	1512	outside	forged	0	yes	
-t1	scarab	Scarab	0	1570	outside	forged	1	yes	
-t1	scarab	Scarab	0	1685	outside	forged	1	no	1d88486f8458e4dd498741a47a89cfcaaf231315060d1af7c948ecdd87aa3968
-t1	scarab	Scarab	0	1797	outside	forged	1	yes	
-t1	scarab	Scarab	0	1841	outside	forged	0	yes	
-t1	scarab	Scarab	0	1847	outside	forged	0	yes	
-t1	scarab	Scarab	0	1949	outside	forged	0	yes	
-t1	scarab	Scarab	0	1955	w1	forged	4	yes	
-t1	scarab	Scarab	0	1965	w1	forged	4	yes	
-t1	scarab	Scarab	0	2040	w1	forged	4	yes	
-t1	scarab	Scarab	0	2112	w1	forged	4	yes	
-t1	scarab	Scarab	0	2141	w1	forged	4	yes	
-t1	scarab	Scarab	0	2247	w1	forged	4	yes	
-t1	scarab	Scarab	0	2303	w1	forged	4	yes	
-t1	scarab	Scarab	0	2334	w1	forged	4	yes	
-t1	scarab	Scarab	0	2369	w1	forged	4	yes	
-t1	scarab	Scarab	0	2434	w1	forged	4	yes	
-t1	scarab	Scarab	0	2443	w1	forged	4	yes	
-t1	scarab	Scarab	0	2558	w2	forged	4	yes	
-t1	scarab	Scarab	0	2581	w2	forged	4	yes	
-t1	scarab	Scarab	0	2590	w2	forged	4	yes	
-t1	scarab	Scarab	0	2661	w2	forged	4	yes	
-t1	scarab	Scarab	0	2662	w2	forged	4	yes	
-t1	scarab	Scarab	0	2798	w2	forged	4	yes	
-t1	scarab	Scarab	0	2833	w2	forged	4	yes	
-t1	scarab	Scarab	0	2888	w2	forged	4	yes	
-t1	scarab	Scarab	0	2915	w2	forged	4	yes	
-t1	scarab	Scarab	0	3054	w2-drain	forged	4	yes	
-t1	scarab	Scarab	0	3063	w2-drain	forged	4	yes	
-t1	scarab	Scarab	0	3069	w2-drain	forged	2	yes	
-t1	scarab	Scarab	0	3105	outside	forged	0	yes	
-t1	scarab	Scarab	0	3142	outside	forged	0	yes	
-t1	scarab	Scarab	0	3186	outside	forged	0	yes	
-t1	scarab	Scarab	0	3307	outside	forged	0	yes	
-t1	scarab	Scarab	1	3667	w3	forged	10	yes	
-t1	scarab	Scarab	1	3748	w3	forged	10	yes	
-t1	scarab	Scarab	1	3850	w3	forged	10	yes	
-t1	scarab	Scarab	1	3938	w3	forged	10	yes	
-t1	scarab	Scarab	1	3968	w3	forged	10	yes	
-t1	scarab	Scarab	1	4178	w3	forged	10	yes	
-t1	scarab	Scarab	1	4361	w3	forged	10	yes	
-t1	scarab	Scarab	1	4421	w3	forged	10	yes	
-t1	scarab	Scarab	1	4456	w3	forged	10	yes	
-t1	scarab	Scarab	1	4480	w3	forged	10	yes	
-t1	scarab	Scarab	1	4539	w3	forged	10	yes	
-t1	scarab	Scarab	1	4572	w3	forged	10	yes	
-t1	scarab	Scarab	1	4596	w3	forged	10	yes	
-t1	scarab	Scarab	1	4722	w4	forged	2	yes	
+t1	pool1	Dingo	1	4481	w3	forged	10	yes	-
+t1	pool1	Dingo	1	4650	w3-drain	forged	10	yes	-
+t1	pool1	Dingo	1	4690	w3-drain	forged	10	yes	-
+t1	pool2	Dingo	0	1996	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2157	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2313	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2330	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2356	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2389	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2406	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2423	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2431	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2479	w1	forged	4	yes	-
+t1	pool2	Dingo	0	2501	w1-drain	forged	4	yes	-
+t1	pool2	Dingo	0	2628	w2	forged	4	yes	-
+t1	pool2	Dingo	0	2738	w2	forged	4	yes	-
+t1	pool2	Dingo	0	2763	w2	forged	4	yes	-
+t1	pool2	Dingo	0	2800	w2	forged	4	yes	-
+t1	pool2	Dingo	0	2837	w2	forged	4	yes	-
+t1	pool2	Dingo	0	2856	w2	forged	4	yes	-
+t1	pool2	Dingo	0	2907	w2	forged	4	yes	-
+t1	pool2	Dingo	0	3066	w2-drain	forged	4	yes	-
+t1	pool2	Dingo	0	3400	w3	forged	10	yes	-
+t1	pool2	Dingo	0	3450	w3	forged	10	yes	-
+t1	pool2	Dingo	0	3563	w3	forged	10	yes	-
+t1	pool2	Dingo	0	3588	w3	forged	10	yes	-
+t1	pool2	Dingo	0	3590	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3607	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3713	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3736	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3782	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3936	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3940	w3	forged	10	yes	-
+t1	pool2	Dingo	1	3969	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4048	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4092	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4109	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4145	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4173	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4175	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4217	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4270	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4466	w3	forged	10	yes	-
+t1	pool2	Dingo	1	4699	w4	forged	4	yes	-
+t1	scarab	Scarab	0	1955	w1	forged	4	yes	-
+t1	scarab	Scarab	0	1965	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2040	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2112	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2141	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2247	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2303	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2334	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2369	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2434	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2443	w1	forged	4	yes	-
+t1	scarab	Scarab	0	2558	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2581	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2590	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2661	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2662	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2798	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2833	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2888	w2	forged	4	yes	-
+t1	scarab	Scarab	0	2915	w2	forged	4	yes	-
+t1	scarab	Scarab	0	3054	w2-drain	forged	4	yes	-
+t1	scarab	Scarab	0	3063	w2-drain	forged	4	yes	-
+t1	scarab	Scarab	0	3069	w2-drain	forged	2	yes	-
+t1	scarab	Scarab	1	3667	w3	forged	10	yes	-
+t1	scarab	Scarab	1	3748	w3	forged	10	yes	-
+t1	scarab	Scarab	1	3850	w3	forged	10	yes	-
+t1	scarab	Scarab	1	3938	w3	forged	10	yes	-
+t1	scarab	Scarab	1	3968	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4178	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4361	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4421	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4456	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4480	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4539	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4572	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4596	w3	forged	10	yes	-
+t1	scarab	Scarab	1	4722	w4	forged	2	yes	-
