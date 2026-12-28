@@ -768,8 +768,8 @@ final class OutboundPeers[F[_]: Async, A] private (
                 results <- link.warm.applications
                   .startHot(
                     hot.transactions.nonEmpty,
-                    leiosFetch = hot.leios.isDefined,
-                    leiosNotify = hot.notifyInitiator(link.leiosPeer).isDefined
+                    leiosFetch = hot.leiosOf(link).isDefined,
+                    leiosNotify = hot.notifyInitiator(link).isDefined
                   )
                 _ <- session.result.complete(results.chainSync)
                 _ <- link.phase.set(Phase.Hot(session))
@@ -958,17 +958,18 @@ final class OutboundPeers[F[_]: Async, A] private (
                 trust,
                 Some(result => session.result.complete(result).void),
                 Some(served(peer, key.activationGeneration)),
-                hot.leios.map(_.initiator(link.leiosPeer, link.warm.keepAliveRtt)),
-                hot.notifyInitiator(link.leiosPeer)
+                hot.leiosOf(link).map(_.initiator(link.leiosPeer, link.warm.keepAliveRtt)),
+                hot.notifyInitiator(link)
               )
               .map(_ -> key)
           )
           .use { (connection, sourceKey) =>
             // the Leios build's ChainSync client runs inside the peer's registration, which it shares
             // with the connection's LeiosFetch and LeiosNotify clients (`withLeiosFetchPeerIfLeios`,
-            // `Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147` at ouroboros-consensus ee9649b0)
+            // `Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147` at ouroboros-consensus
+            // ee9649b0), and outside any where its version has no Leios mini-protocols
             def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
-              hot.leios.fold(use(None))(_.chainSyncOf(link.leiosPeer)(l => use(Some(l))))
+              hot.leiosOf(link).fold(use(None))(_.chainSyncOf(link.leiosPeer)(l => use(Some(l))))
             withLeios { leios =>
               // Classify and publish terminal outcomes before `startHotProtocols` unwinds: its
               // Leios client finalizers complete their protocol handles on unwind and wake the
@@ -1535,9 +1536,16 @@ object OutboundPeers:
       egress: Option[W49NodeEgress.ForConnection[F]] = None,
       muxCounters: Option[MuxCounters[F]] = None
   ):
-    /** The LeiosNotify client of `connection` 's activation, where the build runs one. */
-    def notifyInitiator(connection: LeiosPeer): Option[LeiosNotifyInitiator[F]] =
-      (leios, leiosNotify).mapN(_.notifyInitiator(connection, _))
+    /** The endorser-block fetch over `link`, where the version its connection agreed on has the
+      * Leios mini-protocols: a peer without them offers no endorser block and is asked for none
+      * (`withLeiosFetchPeerIfLeios`, `Ouroboros/Consensus/Network/NodeToNode.hs:1144-1147` of
+      * ouroboros-consensus ee9649b0).
+      */
+    private[node] def leiosOf(link: Link[F]): Option[LeiosFetchNode[F]] = link.warm.leios.run(leios)
+
+    /** The LeiosNotify client of an activation of `link`, where its version has one. */
+    private[node] def notifyInitiator(link: Link[F]): Option[LeiosNotifyInitiator[F]] =
+      (leiosOf(link), leiosNotify).mapN(_.notifyInitiator(link.leiosPeer, _))
 
   /** A connection of ours, and what its owner can do to it.
     *

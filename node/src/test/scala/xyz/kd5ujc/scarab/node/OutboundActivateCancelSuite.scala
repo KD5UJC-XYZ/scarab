@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.ledger.{GenesisInternalProblem, LeiosHeader, NodeError,
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, NtNHeader, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, NtNHeader, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStoreError, UnexpectedLeiosStore}
@@ -128,8 +128,14 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
     val bundle = build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HotBundle.Release
       case ReferenceBuild.Leios                                    => HotBundle.Leios
-    val client = NodeToNode.Settings(bundle = bundle).sharing(build).offering(build)
-    val server = client.serving(NodeToNodeServer.Settings(bundle = bundle))
+    // the Leios mini-protocols are of version 16 and later ([[HotBundle.leiosAt]])
+    val version = build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => NtnVersion.LatestReleased
+      case ReferenceBuild.Leios                                    => NtnVersion.V16
+    val client =
+      NodeToNode.Settings(bundle = bundle, maxVersion = version).sharing(build).offering(build)
+    val server =
+      client.serving(NodeToNodeServer.Settings(bundle = bundle, maxVersion = version))
     (client, server)
 
   private def rig(

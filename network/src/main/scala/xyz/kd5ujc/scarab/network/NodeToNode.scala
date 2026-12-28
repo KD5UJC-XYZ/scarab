@@ -137,6 +137,11 @@ final class WarmConnection[F[_], P, A] private[network] (
     val stopEstablished: F[Unit],
     noInitiatorResult: A
 ):
+  /** The Leios mini-protocols of the version the connection agreed on: a hot activation starts the
+    * clients of these only.
+    */
+  val leios: LeiosProtocols = settings.bundle.leiosAt(version)
+
   /** Start the hot protocols as the initiator side of each. With `transactions` the node offers
     * those transactions over TxSubmission2 for the life of the resource. `blockFetchEnded` is a
     * resource-owned retirement hook; it retains no caller error capability.
@@ -520,7 +525,10 @@ object NodeToNode:
         .fold(
           Resource.eval(
             mux.installApplication(
-              NodeToNodeServer.applicationProtocols(agreed.data.peerSharing, settings.bundle),
+              NodeToNodeServer.applicationProtocols(
+                agreed.data.peerSharing,
+                settings.bundle.leiosAt(agreed.version)
+              ),
               Set.empty
             )
           )
@@ -530,7 +538,8 @@ object NodeToNode:
             handlers,
             settings.serving(),
             peerSharing = agreed.data.peerSharing,
-            initiators = true
+            initiators = true,
+            leios = settings.bundle.leiosAt(agreed.version)
           )
         }
       warm <- warmWithResults(
@@ -601,7 +610,10 @@ object NodeToNode:
         .fold(
           writer.traverse_(_.agreed(handle.dataFlow, Async[F].pure(false))) *> Resource.eval(
             mux.installApplication(
-              NodeToNodeServer.applicationProtocols(agreed.data.peerSharing, settings.bundle),
+              NodeToNodeServer.applicationProtocols(
+                agreed.data.peerSharing,
+                settings.bundle.leiosAt(agreed.version)
+              ),
               Set.empty
             )
           ) *> NodeToNodeServer.published(connection, handle).void
@@ -613,7 +625,8 @@ object NodeToNode:
               settings.serving(server),
               peerSharing = agreed.data.peerSharing,
               initiators = true,
-              responders = Some(responders)
+              responders = Some(responders),
+              leios = settings.bundle.leiosAt(agreed.version)
             ) *> NodeToNodeServer.published(connection, handle).flatMap {
               case Some(Announcement.Announced)              => announced(handle)
               case Some(Announcement.ByAcceptingSide) | None => Resource.unit[F]

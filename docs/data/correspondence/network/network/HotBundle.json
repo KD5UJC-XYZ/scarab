@@ -1,12 +1,33 @@
 {
  "entries": {
+  "def network.HotBundle#leiosAt": {
+   "class": "Mirror",
+   "digest": "412066393c990530",
+   "evidence": [
+    "LeiosVersionSuite"
+   ],
+   "note": "the Leios build has the Leios mini-protocols from version 16; a release build never has them",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1693,
+      1695
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "versionHasLeios"
+    }
+   ]
+  },
   "def network.HotBundle#protocols": {
    "class": "Mirror",
-   "digest": "ee683a40aa113d67",
+   "digest": "6f16ecbbfb7ec808",
    "evidence": [
     "LeiosFetchRegistrationSuite"
    ],
-   "note": "leiosNotifyMiniProtocolNum and leiosFetchMiniProtocolNum",
+   "note": "leiosNotifyMiniProtocolNum and leiosFetchMiniProtocolNum, as the channels the multiplexer has before the version is known; what a connection installs and starts is leiosAt's",
    "structure": "same",
    "upstream": [
     {
@@ -49,6 +70,24 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "initiatorAndResponder"
+    }
+   ]
+  },
+  "enum network.LeiosProtocols": {
+   "class": "Mirror",
+   "digest": "d14b617c0066d7cf",
+   "note": "both Leios mini-protocols of a connection or neither, by its version",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1697,
+      1714
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosProtocols"
     }
    ]
   },
@@ -109,6 +148,13 @@
     "enum network.LeiosClient"
    ],
    "reason": "The stops of an activation's two Leios clients, LeiosFetch's before LeiosNotify's. The reference publishes one Terminate that every hot protocol reads, so it has no order to state."
+  },
+  {
+   "definitions": [
+    "def network.LeiosProtocols#numbers",
+    "def network.LeiosProtocols#run"
+   ],
+   "reason": "the numbers of a connection's Leios mini-protocols, and what the node runs only where it has them: the reference tests versionHasLeios where it builds each"
   },
   {
    "definitions": [

@@ -78,7 +78,7 @@ object NodeToNodeServer:
       bundle: HotBundle = HotBundle.Release
   )
 
-  /** The multiplexer's mini-protocols of a connection whose bundle is `bundle`. */
+  /** The multiplexer's mini-protocols of a connection whose bundle is `bundle`, at any version. */
   private[network] def protocols(bundle: HotBundle): Set[Int] = Protocol ++ bundle.protocols
 
   val Protocol: Set[Int] = Set(
@@ -103,9 +103,9 @@ object NodeToNodeServer:
 
   private[network] def applicationProtocols(
       peerSharing: Boolean,
-      bundle: HotBundle = HotBundle.Release
+      leios: LeiosProtocols = LeiosProtocols.Absent
   ): Set[Int] =
-    application(peerSharing).toSortedSet ++ bundle.protocols
+    application(peerSharing).toSortedSet ++ leios.numbers
 
   /** The temperature of a responder's mini-protocol in the reference's bundle (`TemperatureBundle`,
     * cardano-diffusion `NodeToNode.hs` 252-325, ouroboros-network `c5117705`): ChainSync,
@@ -123,7 +123,8 @@ object NodeToNodeServer:
     * `InboundGovernor.hs` 430-435), and its mux returns a finished job's trailing bytes to the
     * ingress queue that starts it (network-mux `Mux.hs` 345-351). With `peerSharing` (the
     * connection agreed to it) the PeerSharing server runs too, on the established temperature like
-    * KeepAlive.
+    * KeepAlive. `leios` are the Leios mini-protocols of the version it agreed on
+    * ([[HotBundle.leiosAt]]).
     */
   def start[F[_]: Async, P](
       mux: Mux[F],
@@ -131,7 +132,8 @@ object NodeToNodeServer:
       settings: Settings = Settings(),
       peerSharing: Boolean = false,
       initiators: Boolean = false,
-      responders: Option[Responders[F]] = None
+      responders: Option[Responders[F]] = None,
+      leios: LeiosProtocols = LeiosProtocols.Absent
   )(using Raise[F, NetworkError]): Resource[F, Unit] =
     // each server fiber runs in an error scope of its own and ends the connection with the reason,
     // counted as the failure of `protocol` 's responder
@@ -144,7 +146,7 @@ object NodeToNodeServer:
           _.fold(mux.miniProtocolFailed(protocol, Mux.Role.Responder, _), _ => Async[F].unit)
         )
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
-    val installed = applicationProtocols(peerSharing, settings.bundle)
+    val installed = applicationProtocols(peerSharing, leios)
     val diffusion = handlers.diffusion.map(_.of(mux.connectionId))
     // The mux returns a finished responder's unread suffix to ingress only once both its
     // queued and held writes have drained (network-mux Network/Mux.hs:550-569 at 7732e7ec).
@@ -227,10 +229,8 @@ object NodeToNodeServer:
       // the Leios build's LeiosNotify server, hot and started on demand (`aLeiosNotifyServer`,
       // `NodeToNode.hs` 1891-1909 and 2081-2089 at ouroboros-consensus 2416493b), each run with
       // replies of its own (`leiosNotifyServer`, `NodeToNode.hs:1489-1505` at ee9649b0)
-      _ <- Option
-        .when(settings.bundle == HotBundle.Leios)(
-          handlers.leiosNotify.getOrElse(LeiosNotifyServer.silent[F]())
-        )
+      _ <- leios
+        .run(Some(handlers.leiosNotify.getOrElse(LeiosNotifyServer.silent[F]())))
         .traverse_ { replies =>
           channel(Protocols.LeiosNotify).flatMap { notify =>
             guarded("leios-notify", Protocols.LeiosNotify)(
@@ -242,8 +242,8 @@ object NodeToNodeServer:
         }
       // the Leios build's LeiosFetch server, hot and started on demand (`aLeiosFetchServer`,
       // `NodeToNode.hs` 1937-1951 and 2090-2098 at ouroboros-consensus 2416493b)
-      _ <- handlers.leiosFetch
-        .filter(_ => settings.bundle == HotBundle.Leios)
+      _ <- leios
+        .run(handlers.leiosFetch)
         .traverse_ { handler =>
           channel(Protocols.LeiosFetch).flatMap { fetch =>
             guarded("leios-fetch", Protocols.LeiosFetch)(
@@ -544,7 +544,8 @@ object NodeToNodeServer:
             settings,
             agreed.data.peerSharing,
             initiators = !agreed.data.initiatorOnly,
-            responders = Some(responders)
+            responders = Some(responders),
+            leios = settings.bundle.leiosAt(agreed.version)
           ) *> published(connection, Negotiated(mux, agreed)).flatMap {
             case Some(Announcement.Announced)              => negotiated(agreed, mux)
             case Some(Announcement.ByAcceptingSide) | None => Resource.unit[F]

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.Resource
 import cats.mtl.Raise
-import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersionTable}
+import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersion, NtnVersionTable}
 
 /** The hot mini-protocols a build adds to the node-to-node bundle. A release build adds none, so
   * its connections carry the protocols they always did and an SDU of another one ends them. The
@@ -16,10 +16,25 @@ enum HotBundle derives CanEqual:
   case Release
   case Leios
 
-  /** The mini-protocols this build adds, each in both directions. */
+  /** The mini-protocols this build adds on a connection of some version, each in both directions:
+    * what the multiplexer has channels for before the handshake agreed on a version. A connection
+    * then installs and starts those of its version only ([[leiosAt]]).
+    */
   def protocols: Set[Int] = this match
-    case Release => Set.empty
-    case Leios   => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+    case Release => LeiosProtocols.Absent.numbers
+    case Leios   => LeiosProtocols.NotifyAndFetch.numbers
+
+  /** The Leios mini-protocols of a connection that agreed on version `version`: the Leios build's
+    * from version 16 (`versionHasLeios`, `leiosProtocols`,
+    * `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714` of ouroboros-consensus ee9649b0), so
+    * that a peer of an earlier version never gets a message of a protocol it does not know.
+    */
+  def leiosAt(version: Int): LeiosProtocols = this match
+    case Release => LeiosProtocols.Absent
+    case Leios =>
+      NtnVersion.known(version) match
+        case Some(NtnVersion.V16 | NtnVersion.V17)        => LeiosProtocols.NotifyAndFetch
+        case Some(NtnVersion.V14 | NtnVersion.V15) | None => LeiosProtocols.Absent
 
   /** The node-to-node versions this build's network knows ([[NtnVersionTable]]). */
   def versions: NtnVersionTable = this match
@@ -30,6 +45,24 @@ enum HotBundle derives CanEqual:
   def suite: Handshake.Suite = this match
     case Release => Handshake.Suite.NodeToNode
     case Leios   => Handshake.Suite.LeiosNodeToNode
+
+/** The Leios mini-protocols of one connection, which its bundle and the version it agreed on decide
+  * ([[HotBundle.leiosAt]]): both or neither (`leiosProtocols`,
+  * `Ouroboros/Consensus/Network/NodeToNode.hs:1697-1714` of ouroboros-consensus ee9649b0).
+  */
+enum LeiosProtocols derives CanEqual:
+  case Absent
+  case NotifyAndFetch
+
+  /** Their numbers. */
+  def numbers: Set[Int] = this match
+    case Absent         => Set.empty
+    case NotifyAndFetch => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+
+  /** What the node runs for them, where the connection has them. */
+  def run[A](part: => Option[A]): Option[A] = this match
+    case Absent         => None
+    case NotifyAndFetch => part
 
 /** A Leios client of the connections' hot activations, the peer's side of whose state it holds
   * while it runs: made for one activation, run in it, and released once how it ended is recorded.
