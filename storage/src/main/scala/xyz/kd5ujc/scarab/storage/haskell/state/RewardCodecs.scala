@@ -39,9 +39,11 @@ trait RewardCodecs extends SnapshotCodecs:
   /** `Likelihood` (`PoolRank.hs:101-103` (cardano-ledger f649f975), a `StrictSeq LogWeight`). */
   given likelihood: Codec[Likelihood] = seqOf(logWeight).imap(Likelihood(_))(_.weights)
 
-  /** `NonMyopic` (`PoolRank.hs:245-250`, cardano-ledger f649f975): `[likelihoods, reward pot]`. */
+  /** `NonMyopic` (`PoolRank.hs:245-250`, cardano-ledger f649f975): `[likelihoods, reward pot]`, the
+    * likelihoods a `VMap` ([[vMapOf]]; `PoolRank.hs:242`, cardano-ledger 89d02d31).
+    */
   given nonMyopic(using ProtVer): Codec[NonMyopic] =
-    Record.of[NonMyopic]((mapOf(keyHash[StakePool], likelihood), coin))
+    Record.of[NonMyopic]((vMapOf(keyHash[StakePool], likelihood), coin))
 
   /** `RewardType` (`Rewards.hs:50-52`, cardano-ledger f649f975): the word 0 (member) or 1 (leader).
     */
@@ -77,7 +79,9 @@ trait RewardCodecs extends SnapshotCodecs:
       (deltaCoin, negated, mapOf(credential[Staking], rewardSet), negated, nonMyopic)
     )
 
-  /** `RewardSnapShot` (`RewardUpdate.hs:177-189`, cardano-ledger f649f975): eight fields. */
+  /** `RewardSnapShot` (`RewardUpdate.hs:177-189`, cardano-ledger f649f975): eight fields, the
+    * likelihoods a `VMap` ([[vMapOf]]; `RewardUpdate.hs:169`, cardano-ledger 89d02d31).
+    */
   given rewardSnapShot(using ProtVer): Codec[RewardSnapShot] =
     Record.of[RewardSnapShot](
       (
@@ -87,7 +91,7 @@ trait RewardCodecs extends SnapshotCodecs:
         coin,
         coin,
         coin,
-        mapOf(keyHash[StakePool], likelihood),
+        vMapOf(keyHash[StakePool], likelihood),
         mapOf(credential[Staking], rewardSet)
       )
     )
@@ -109,11 +113,12 @@ trait RewardCodecs extends SnapshotCodecs:
   /** `FreeVars` (`RewardUpdate.hs:211-245`): `[registered, total stake, protocol version, pool
     * reward info]` in the 11.1 layout (cardano-ledger f649f975), and in the Leios layout the
     * minimum pool cost and margin between the version and the pool reward info (cardano-ledger
-    * 2db03976).
+    * 2db03976). The pool reward info is a `VMap` ([[vMapOf]]; `RewardUpdate.hs:217`, cardano-ledger
+    * 89d02d31).
     */
   given rewardFreeVars(using ProtVer): Codec[RewardFreeVars] =
     val registered = setOf(credential[Staking])
-    val pools = mapOf(keyHash[StakePool], poolRewardInfo)
+    val pools = vMapOf(keyHash[StakePool], poolRewardInfo)
     stateLayout match
       // cardano-ledger 29a7d656 `Shelley/RewardUpdate.hs`: FreeVars as 11.1's (four fields)
       case StateLayout.Node11_1 | StateLayout.Node11_2 =>
@@ -181,11 +186,12 @@ trait RewardCodecs extends SnapshotCodecs:
     )
 
   /** `RSLP` (`RewardUpdate.hs:332-339`, cardano-ledger f649f975): size, free variables, remaining
-    * stake, answer.
+    * stake, answer. The remaining stake is a `VMap` ([[vMapOf]]; `RewardUpdate.hs:300`,
+    * cardano-ledger 89d02d31).
     */
   given rewardPulser(using ProtVer): Codec[RewardPulser] =
     Record.of[RewardPulser](
-      (rewardPulseSize, rewardFreeVars, mapOf(credential[Staking], stakeWithDelegation), rewardAns)
+      (rewardPulseSize, rewardFreeVars, vMapOf(credential[Staking], stakeWithDelegation), rewardAns)
     )
 
   /** `PulsingRewUpdate` (`RewardUpdate.hs:346-348`, cardano-ledger f649f975): `[0, snapshot,

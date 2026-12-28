@@ -59,12 +59,13 @@ trait SnapshotCodecs extends GovStateCodecs:
   given activeStake(using ProtVer): Codec[ActiveStake] =
     vMapOf(credential[Staking], stakeWithDelegation).imap(ActiveStake(_))(_.entries)
 
-  /** The maps the reference holds as a `VMap`: those of a stake snapshot, in either form. 12.0.0's
-    * `decodeVMap` refuses a repeated key at every decoder version (`Decoding/Decoder.hs:868-877`,
-    * cardano-ledger 48bf9494), so the 12.0 layout reads them as [[mapOf]] does from version 9; the
-    * other layouts read them at their own version, below which the last entry wins.
+  /** The maps the reference holds as a `VMap`: those of a stake snapshot, in either form, and four
+    * of the reward update ([[RewardCodecs]]). 12.0.0's `decodeVMap` refuses a repeated key at every
+    * decoder version (`Decoding/Decoder.hs:868-877`, cardano-ledger 48bf9494), so the 12.0 layout
+    * reads them as [[mapOf]] does from version 9; the other layouts read them at their own version,
+    * below which the last entry wins.
     */
-  private def vMapOf[K: Order, V](key: Codec[K], value: Codec[V])(using
+  protected def vMapOf[K: Order, V](key: Codec[K], value: Codec[V])(using
       ProtVer
   ): Codec[SortedMap[K, V]] = stateLayout match
     case StateLayout.Node12 =>

@@ -3,12 +3,13 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 
 import cats.effect.{Ref, SyncIO}
 import cats.mtl.Handle
+import cats.syntax.bifunctor.*
 import fs2.{Chunk, Stream}
 import java.nio.file.{Files, Path}
 import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.state.{Bound, EraLedgerState}
 import xyz.kd5ujc.scarab.ledger.{StoredProposals, TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.mempack.{MultiAssetForm, TxOutMemPack}
@@ -464,12 +465,119 @@ class Node12LayoutSuite extends ScalaCheckSuite:
     }
     // the other layouts, below version 9: the last entry wins, as before
     given ProtVer = Versions.eraLow(ShelleyBasedEra.SBabbage)
-    Vector[LedgerFileCodecs](HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs).foreach(
-      codecs =>
-        assertEquals(
-          readSnapShot(codecs, hex("82" + "a2" + entry + entry + "a0"))
-            .map(_.activeStake.entries.size),
-          Right(1)
-        )
+    otherFamilies.foreach(codecs =>
+      assertEquals(
+        readSnapShot(codecs, hex("82" + "a2" + entry + entry + "a0"))
+          .map(_.activeStake.entries.size),
+        Right(1)
+      )
     )
+  }
+
+  private val otherFamilies: Vector[LedgerFileCodecs] =
+    Vector(HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs)
+
+  /** A pulsing reward update with one entry in each of the maps the reference holds as a `VMap`, in
+    * the layout of `codecs`, and, for each map by name, the update's bytes with that entry twice.
+    */
+  private def repeatedInUpdate(codecs: LedgerFileCodecs)(using
+      ProtVer
+  ): (PulsingRewUpdate, Vector[(String, Bytes)]) =
+    val (id, held) = snapshots("dijkstra-1259").set.pools.headOption.getOrElse(fail("no pool"))
+    val (key, minimums) = codecs.stateLayout match
+      case StateLayout.Node11_1 => (PoolBlsKey.Node11_1, RewardFreeVars.Minimums.Node11_1)
+      case StateLayout.Node11_2 => (PoolBlsKey.Node11_2, RewardFreeVars.Minimums.Node11_2)
+      case StateLayout.Leios =>
+        (PoolBlsKey.Leios(None), RewardFreeVars.Minimums.Leios(Coin(3), Rational.zero))
+      case StateLayout.Node12 =>
+        (PoolBlsKey.Node12(None), RewardFreeVars.Minimums.Node12(Coin(3), Rational.zero))
+    def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
+    val info = PoolRewardInfo(
+      Rational.zero,
+      Coin(5),
+      held.copy(blsKey = key),
+      right(RewardBlockCount.fromBigInt(1)),
+      LeaderOnlyReward(id, Coin(6))
+    )
+    def weights(w: Float): Likelihood = Likelihood(Vector(LogWeight(w)))
+    val (past, current) = (weights(1.5f), weights(2.5f))
+    val staker = right(codecs.credential[Staking].decodeBytes(hex(staking("01"))))
+    val stake =
+      right(codecs.stakeWithDelegation.decodeBytes(hex("8207" + "581c" + poolId)))
+    val version = summon[ProtVer]
+    val update = PulsingRewUpdate.Pulsing(
+      RewardSnapShot(
+        Coin(1),
+        version,
+        NonMyopic(Sorted.map(Vector(id -> past)), Coin(2)),
+        Coin(1),
+        Coin(1),
+        Coin(1),
+        Sorted.map(Vector(id -> current)),
+        Sorted.empty
+      ),
+      RewardPulser(
+        right(RewardPulseSize.fromBigInt(1)),
+        RewardFreeVars(Sorted.emptySet, Coin(9), version, minimums, Sorted.map(Vector(id -> info))),
+        Sorted.map(Vector(staker -> stake)),
+        RewardAns(Sorted.empty, Sorted.empty)
+      )
+    )
+    def written[A](codec: Codec[A], a: A): String =
+      codec.write(a).fold(v => fail(v.render), _.hex)
+    val whole = written(codecs.pulsingRewUpdate, update)
+    val pool = "581c" + id.bytes.hex
+    val forms = Vector(
+      "non-myopic likelihoods" -> (pool + written(codecs.likelihood, past)),
+      "likelihoods" -> (pool + written(codecs.likelihood, current)),
+      "pool reward information" -> (pool + written(codecs.poolRewardInfo, info)),
+      "stake still to pulse" -> (staking("01") + written(codecs.stakeWithDelegation, stake))
+    ).map { (name, entry) =>
+      val at = whole.indexOf("a1" + entry)
+      assert(at >= 0 && whole.indexOf("a1" + entry, at + 1) < 0, s"$name: not in one place")
+      name -> hex(whole.patch(at, "a2" + entry + entry, 2 + entry.length))
+    }
+    (update, forms)
+
+  test("a repeated key in a reward update's likelihoods, pools and stake: refused by 12.0 only") {
+    def read(codecs: LedgerFileCodecs, bytes: Bytes)(using ProtVer) =
+      codecs.pulsingRewUpdate.decodeBytes(bytes, HaskellState.limits).left.map(_.kind)
+    Vector(ShelleyBasedEra.SBabbage, ShelleyBasedEra.SConway).foreach { era =>
+      given ProtVer = Versions.eraLow(era)
+      node12Families.foreach { codecs =>
+        val (update, forms) = repeatedInUpdate(codecs)
+        assertEquals(read(codecs, codecs.pulsingRewUpdate.encodeUnchecked(update)), Right(update))
+        forms.foreach((name, form) =>
+          assertEquals(read(codecs, form), Left(Kind.DuplicateKey("1 repeated")), s"$era $name")
+        )
+      }
+    }
+    // the other layouts, below version 9: the last entry wins, as before
+    given ProtVer = Versions.eraLow(ShelleyBasedEra.SBabbage)
+    otherFamilies.foreach { codecs =>
+      val (update, forms) = repeatedInUpdate(codecs)
+      forms.foreach((name, form) =>
+        assertEquals(read(codecs, form), Right(update), s"${codecs.stateLayout} $name")
+      )
+    }
+  }
+
+  test("a repeated issuer in a Praos state's certificate counters: refused by 12.0 only") {
+    val nonces = "8100" * 6
+    val issuer = "581c" + poolId
+    val twice = "a2" + issuer + "01" + issuer + "02"
+    def state(codecs: LedgerFileCodecs, counters: String): Bytes = hex(codecs.stateLayout match
+      case StateLayout.Node11_1 | StateLayout.Node11_2 => "820088" + "820105" + counters + nonces
+      case StateLayout.Leios | StateLayout.Node12      => "88" + "8105" + counters + nonces)
+    def read(codecs: LedgerFileCodecs, counters: String): Either[Kind, Vector[BigInt]] =
+      codecs.praosState
+        .decodeBytes(state(codecs, counters), HaskellState.limits)
+        .bimap(_.kind, _.ocertCounters.values.map(_.toBigInt).toVector)
+    (node12Families ++ otherFamilies).foreach(codecs =>
+      assertEquals(read(codecs, "a1" + issuer + "02"), Right(Vector(BigInt(2))))
+    )
+    node12Families.foreach(codecs =>
+      assertEquals(read(codecs, twice), Left(Kind.DuplicateKey("1 repeated")))
+    )
+    otherFamilies.foreach(codecs => assertEquals(read(codecs, twice), Right(Vector(BigInt(2)))))
   }

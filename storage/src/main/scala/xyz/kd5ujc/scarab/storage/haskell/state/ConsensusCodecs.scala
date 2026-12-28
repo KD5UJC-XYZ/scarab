@@ -211,6 +211,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     * whose counts are not those of its window is not writable.
     */
   given pbftState: Codec[PBftState] =
+    given ProtVer = shelleyProtocolVersion
     val keyed = plainMapOf(keyHash[Genesis], signerSlots)
     versionedIn11_1(
       1,
@@ -277,8 +278,16 @@ trait ConsensusCodecs extends EpochStateCodecs:
       arrayIn(stateLayout, withOriginTagged(slotNo))
     case StateLayout.Leios | StateLayout.Node12 => withOriginMaybe(slotNo, stateLayout)
 
-  /** The operational certificate counters of a Praos state, in the plain (definite-length) form. */
+  /** The operational certificate counters of a Praos state, in the plain (definite-length) form.
+    * The plain decoder has no version and refuses a repeated key (`decodeMapSkel`,
+    * `Binary/FromCBOR.hs:499-538`, cardano-base 060819b5; read by `fromCBOR`, `PolyPraos.hs:417`,
+    * ouroboros-consensus ea09ca5b), so the 12.0 layout does; in the other layouts the last entry
+    * wins.
+    */
   private val praosCounters: Codec[SortedMap[KeyHash[BlockIssuer], Word64]] =
+    given ProtVer = stateLayout match
+      case StateLayout.Node12 => Versions.eraLow(ShelleyBasedEra.SConway)
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => shelleyProtocolVersion
     plainMapOf(keyHash[BlockIssuer], word64)
 
   /** The eight fields of a Praos state, as a record. */

@@ -103,12 +103,14 @@ object Envelope:
       case WithOrigin.At(x)  => inner.check(x)
 
   /** A map the plain (`cardano-binary`) encoder writes: always a definite length, where the
-    * ledger's `encodeMap` is indefinite past 23 entries (`mapOf`). Read in either form.
+    * ledger's `encodeMap` is indefinite past 23 entries (`mapOf`). Read in either form, a repeated
+    * key as [[mapOf]] reads it at the version given.
     */
   def plainMapOf[K, V](key: Codec[K], value: Codec[V])(using
-      Order[K]
+      Order[K],
+      ProtVer
   ): Codec[SortedMap[K, V]] =
-    val base = mapOf(key, value)(using summon, ProtVer(Word64.fromUnsigned(2), Word64.zero))
+    val base = mapOf(key, value)
     new Codec[SortedMap[K, V]]:
       def decode(n: Node): Decoded[SortedMap[K, V]] = base.decode(n)
       def encode(a: SortedMap[K, V], out: Writer): Unit =

@@ -985,7 +985,11 @@ delegations and pools, of which it keeps the stake that has a delegation. The la
 other layouts read two fields only, in either length form. A delegated stake of zero in the older form is refused, where
 12.0.0 keeps it and then writes a state it does not read back. A repeated key in the maps of either form is refused at
 every version, before Conway too, as `decodeVMap` refuses it (`Binary/Decoding/Decoder.hs:868-877`, cardano-ledger
-48bf9494); the other layouts keep the last entry before Conway. The other records of that file take either length form
+48bf9494), and so in the reward update's four maps of that type: the non-myopic likelihoods (`Shelley/PoolRank.hs:242`,
+cardano-ledger 89d02d31) and a pulsing update's likelihoods, pool reward information and stake still to pulse
+(`Shelley/RewardUpdate.hs:169, 217, 300`); the other layouts keep the last entry before Conway. The operational
+certificate counters of a Praos state are read by a decoder without versions, which refuses a repeated key too
+(`decodeMapSkel`, `Binary/FromCBOR.hs:499-538`, cardano-base 060819b5); the other layouts keep the last entry. The other records of that file take either length form
 (`decodeRecordNamedT`) and are read so.
 
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
