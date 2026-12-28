@@ -105,14 +105,17 @@ has to change both before they run out. The node does four things for that; a dr
   the same readback and pre-erasure directory force; a valid `.next` is retained and retried if rename fails,
   and a retry after a post-rename sync failure forces the main directory entry again. An erasure that fails is a
   persistence failure too, at a start, a reload or a write-back, and the file it could not erase keeps its name, so
-  that the next start tries again; see "When the KES key file and its stage disagree" below. Thus process-crash recovery
+  that a later write-back or the next start tries again; see "When the KES key file and its stage disagree" below. Thus process-crash recovery
   has a complete replacement after predecessor erasure. Power-loss durability depends on the filesystem,
   mount, device and storage controller honoring file and directory force and same-filesystem atomic rename;
   unsupported or failed directory force is surfaced as a typed persistence failure. Injected tests do not
   reproduce physical power loss. If persistence fails the node reports `kesPersistFailed`, counts
-  `scarab_kes_persist_failures_total`, prevents further signing and stops through its typed fatal
-  policy: storage failure exits 5, an internal durability failure exits 6, and a defect exits 7.
-  Correct the cause and restart; the running process does not retry persistence or resume signing. A
+  `scarab_kes_persist_failures_total` and signs on with the key in memory
+  ([ADR 0015](../adr/0015-kes-key-written-back-and-checked-reload.md#amendment-2026-12-28-a-failed-write-back-does-not-stop-the-node)).
+  It tries again 300 slots later, and at once in a new KES period or after a SIGHUP; each attempt that fails is logged
+  and counted. Correct the cause (permissions, space, the mount): no restart is needed. Until a write-back succeeds
+  the disk holds an earlier key. A write that never returns, as on a hung network mount, holds the key's lock, and
+  the node forges nothing until it returns. A
   file system that keeps old blocks (copy-on-write, journalling) may keep the overwritten key; overwriting is
   not physical secure erasure. Use an encrypted filesystem and restrict key-directory access;
   encryption does not block plaintext reads of a mounted volume. The owner accepts this file-backed
@@ -151,8 +154,8 @@ has to change both before they run out. The node does four things for that; a dr
   waits for it. A credential file that does not exist disables forging instead, as in the reference (see
   "Dynamic block forging" below); a file that disappears between that check and its read is a refusal
   (`Unreadable`), as the reference keeps its forging on such a read error.
-  Other filesystem errors, verifier defects and failures to persist an evolved key are terminal,
-  with their typed cause preserved. An interrupted key update prevents later signing until restart;
+  An I/O error on the KES key file or its stage is a refusal too, logged with `kesPersistFailed` as well. An I/O error
+  on the VRF key or the certificate, and a verifier defect, stop the node, with their typed cause preserved. An interrupted key update prevents later signing until restart;
   cancellation itself remains cancellation.
 - **Alerts.** `cardano_node_metrics_remainingKESPeriods_int`, `currentKESPeriod_int` and
   `operationalCertificate{Start,Expiry}KESPeriod_int` are set with each `stateInfo`, in every slot whose checks
@@ -381,12 +384,12 @@ earlier period in use again is what the write-back exists to prevent.
 
 If the node reports that it could not erase `kes.skey.next` (operation `ScrubWrite` or `ScrubSync`), the file still
 holds a KES key, perhaps of an earlier period, and was not removed. Correct the cause (a full, read-only or failing
-disk, or permissions) and start the node again, which erases it.
+disk, or permissions): a running node erases it at a later write-back, and a start refused for it erases it when run
+again.
 
 A file that an I/O error keeps from being looked up or read is never erased or replaced. At a start the node refuses to
-run; at a SIGHUP or a write-back it stops, with the file's name in the error. Correct the cause and start it again. One
-exception: a file that disappears between a SIGHUP's check that it is there and its read refuses the reload, and the
-node keeps the credentials it has. (A credential file that is not there at that check, or whose lookup fails then,
+run. At a SIGHUP it refuses the reload and keeps the credentials it has, and after a failed write-back it signs on with
+the key in memory and tries again; both log `kesPersistFailed` with the file's name. (A credential file that is not there at that check, or whose lookup fails then,
 disables forging, as in the reference.)
 
 If `kes.skey.next` is a second name of `kes.skey` itself (a hard or a symbolic link), the node removes that name and
