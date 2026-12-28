@@ -1,0 +1,5 @@
+### Changed (conformance tooling, #1476)
+
+- The node-diversity-conformance reports are written against the site at `03e2ce3a` (408 ledger-rules fixtures, 40 more) and the cardano-cbor-dataset at `a5ce5c28` (its Conway corpus regenerated with cardano-node 11.1.3, its rule directories renamed). A certificate set of the Conway corpus is written again, where the report gave 104 samples as failures for want of an encoder.
+- The nightly **Conformance reports** run writes `ledger-rules` and `uplc-conformance` too, and is red while the published score is out of date: a corpus or the site's scoring changed after its pin, a published report is of an older corpus, or the run misses a result the published report meets (`scripts/conformance/drift.py`).
+- A ledger-rules report names four more refusals, `InvalidMetadata`, `PoolMetadataHashTooBig`, `ReferenceInputsNotDisjointFromInputs` and `TreasuryWithdrawalsNetworkIdMismatch`: the site's fixtures expect them and its report schema leaves them out, so the runner's check of a report also takes the results the fixtures expect.

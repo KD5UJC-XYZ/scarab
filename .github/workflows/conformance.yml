@@ -4,7 +4,9 @@ name: Conformance reports
 # Scarab's reports for pragma-org's node-diversity-conformance site, on demand and nightly
 # (docs/running/conformance.md): scripts/conformance/run.py builds the tools in the JDK image, runs each
 # chosen scenario on its pinned inputs and checks the report; the files are kept as a workflow artifact.
-# The nightly run writes cbor-decoding, the CBOR detector, and uplc-turbo. uplc-turbo has a job of its own: its CPU
+# The nightly run writes every scenario and publishes none. Its `drift` job is red when the published score no longer
+# says what the run says: a pin behind its upstream, a published report of an older corpus, or a result the published
+# report meets and the run misses (scripts/conformance/drift.py). uplc-turbo has a job of its own: its CPU
 # times and memory are measured on that job's runner at run.py's own budget (3 CPUs, 8 GB, a 4 GB heap), and only
 # on the reference CPU (scripts/conformance/scenarios.py), since GitHub-hosted runners differ in CPU and the score
 # moves with it; on another CPU the job skips the measurement and stays green, so re-run it for another runner.
@@ -56,6 +58,8 @@ jobs:
     if: ${{ github.event_name == 'schedule' || inputs.ledger-rules || inputs.uplc-conformance || inputs.cbor-decoding }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      drift: ${{ steps.drift.outputs.found }}
     defaults:
       run:
         shell: bash
@@ -78,8 +82,8 @@ jobs:
 
       - name: Write and check the reports
         env:
-          LEDGER_RULES: ${{ inputs.ledger-rules }}
-          UPLC_CONFORMANCE: ${{ inputs.uplc-conformance }}
+          LEDGER_RULES: ${{ github.event_name == 'schedule' || inputs.ledger-rules }}
+          UPLC_CONFORMANCE: ${{ github.event_name == 'schedule' || inputs.uplc-conformance }}
           CBOR_DECODING: ${{ github.event_name == 'schedule' || inputs.cbor-decoding }}
         run: |
           scenarios=()
@@ -97,12 +101,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          previous_run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow conformance.yml --branch main \
-            --event schedule --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty') || previous_run=
-          if [ -n "$previous_run" ]; then
-            gh run download "$previous_run" --repo "$GITHUB_REPOSITORY" --name "conformance-reports-$previous_run" \
-              --dir "$RUNNER_TEMP/conformance-previous" || echo 'Previous CBOR evidence unavailable; comparison will say unknown'
-          fi
+          # The newest whose reports job succeeded: the run itself is red while its drift job is.
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow conformance.yml --branch main \
+            --event schedule --status completed --limit 10 --json databaseId --jq '.[].databaseId') || runs=
+          for previous_run in $runs; do
+            wrote=$(gh run view "$previous_run" --repo "$GITHUB_REPOSITORY" --json jobs \
+              --jq '.jobs[] | select(.name == "write and check the reports") | .conclusion') || wrote=
+            if [ "$wrote" = success ]; then
+              gh run download "$previous_run" --repo "$GITHUB_REPOSITORY" --name "conformance-reports-$previous_run" \
+                --dir "$RUNNER_TEMP/conformance-previous" || echo 'Previous CBOR evidence unavailable; comparison will say unknown'
+              break
+            fi
+          done
 
       - name: Summary
         if: ${{ always() }}
@@ -121,6 +131,19 @@ jobs:
             { echo '```json'; cat "$RUNNER_TEMP/conformance/summary.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Compare with the published reports and the corpora upstream
+        id: drift
+        if: ${{ always() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The verdict is the `drift` job's, so that this job, whose reports the next night reads, stays green.
+        run: |
+          found=false
+          python3 -I -B scripts/conformance/drift.py --out "$RUNNER_TEMP/conformance" \
+            --inputs "$RUNNER_TEMP/conformance-inputs" > "$RUNNER_TEMP/drift.md" || found=true
+          cat "$RUNNER_TEMP/drift.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+
       - name: Keep the reports, their provenance and the logs
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -136,12 +159,29 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  drift:
+    name: the published score is current
+    needs: [reports]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail on drift, or when it could not be checked
+        env:
+          DRIFT: ${{ needs.reports.outputs.drift }}
+        run: |
+          if [ "$DRIFT" != false ]; then
+            echo '::error::the published conformance score is out of date or could not be checked; see the reports job summary'
+            exit 1
+          fi
+
   turbo:
     name: measure uplc-turbo
     if: ${{ github.event_name == 'schedule' || inputs.uplc-turbo }}
-    # A failure here is red on this job, with its reason in the job summary, but leaves the run green: the next
-    # nightly run takes the newest successful scheduled run's CBOR report as its baseline (`--status success` above),
-    # which a failed uplc-turbo must not take away. Its own runner is the one whose CPU the measurement is of.
+    # A failure here is red on this job, with its reason in the job summary, but leaves the run green, so that a
+    # red nightly run is the drift job's verdict or a failed reports job. Its own runner is the one whose CPU the
+    # measurement is of.
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 60

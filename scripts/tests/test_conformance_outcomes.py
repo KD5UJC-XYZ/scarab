@@ -166,7 +166,9 @@ class CborOutcomesTest(unittest.TestCase):
         self.assertIn("CBOR_DECODING: ${{ github.event_name == 'schedule' || inputs.cbor-decoding }}", workflow)
         # A scheduled run has no inputs, so `inputs.publish` is empty and the publish job never runs for it.
         self.assertIn("if: ${{ always() && inputs.publish && ", workflow)
-        self.assertIn('--event schedule --status success', workflow)
+        self.assertIn('--event schedule --status completed', workflow)
+        self.assertIn('select(.name == "write and check the reports")', workflow)
+        self.assertIn("    name: write and check the reports\n", workflow)
         self.assertIn('--previous "$RUNNER_TEMP/conformance-previous"', workflow)
 
 
@@ -346,7 +348,7 @@ def job(name):
     """The text of one job of the workflow."""
     jobs = workflow().split("\njobs:\n", 1)[1]
     return jobs.split(f"\n  {name}:\n", 1)[1].split("\n  publish:\n" if name != "publish" else "\0", 1)[0] \
-        if name != "reports" else jobs.split("  reports:\n", 1)[1].split("\n  turbo:\n", 1)[0]
+        if name != "reports" else jobs.split("  reports:\n", 1)[1].split("\n  drift:\n", 1)[0]
 
 
 class WorkflowTest(unittest.TestCase):
@@ -366,6 +368,17 @@ class WorkflowTest(unittest.TestCase):
         inputs_block = workflow().split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertIn("      uplc-turbo:\n", inputs_block)
         self.assertIn("      uplc-turbo-any-cpu:\n", inputs_block)
+
+    def test_the_nightly_run_writes_every_scored_scenario_and_is_red_on_drift(self):
+        reports = job("reports")
+        for scenario in ("LEDGER_RULES: ${{ github.event_name == 'schedule' || inputs.ledger-rules }}",
+                         "UPLC_CONFORMANCE: ${{ github.event_name == 'schedule' || inputs.uplc-conformance }}"):
+            self.assertIn(scenario, reports)
+        self.assertIn("scripts/conformance/drift.py", reports)
+        drift = workflow().split("\n  drift:\n", 1)[1].split("\n  turbo:\n", 1)[0]
+        self.assertIn("if: ${{ always() && github.event_name == 'schedule' }}", drift)
+        self.assertIn('if [ "$DRIFT" != false ]; then', drift, "a check that did not run is not a pass")
+        self.assertNotIn("continue-on-error", drift)
 
     def test_publication_takes_what_each_job_gave_and_never_an_any_cpu_run(self):
         publish_job = workflow().split("\n  publish:\n", 1)[1]
