@@ -47,7 +47,6 @@ import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCbor, RefusalPresentationError}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{ConwayCodecs, HaskellStateCodecs, UtxoCodecs, Wire}
-
 import scala.collection.immutable.SortedSet
 
 /** The rules of the Conway corpus, each mapped to the decoder Scarab reads that structure with in a
