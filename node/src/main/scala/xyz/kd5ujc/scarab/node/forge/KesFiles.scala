@@ -25,7 +25,7 @@ import java.nio.file.{
   StandardCopyOption,
   StandardOpenOption as Open
 }
-import java.nio.file.attribute.PosixFilePermissions
+import java.nio.file.attribute.{BasicFileAttributes, PosixFilePermissions}
 import scala.annotation.tailrec
 import scala.jdk.OptionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -91,8 +91,9 @@ private[forge] enum KesFileBoundary:
   * is no such exchange, the predecessor is fully overwritten and forced before an atomic rename,
   * after a check that the key file is still there, and the directory is forced after the rename.
   * Recovery (a later start) keeps the rename and its pre-erasure ordering for an existing stage. It
-  * never goes back a period, and installs only the key the operational certificate names
-  * ([[Successor]]); an erasure that fails is a failure, wherever it is made.
+  * installs only the key the operational certificate names, and none of an earlier period unless
+  * damage from outside looks like this node's own erasure ([[Successor]]); an erasure that fails is
+  * a failure, wherever it is made.
   */
 object KesFiles:
   private val ZeroChunkSize = 8192
@@ -106,6 +107,12 @@ object KesFiles:
     def forcePredecessorFile(channel: FileChannel): Unit = force(channel, true)
     def forceDirectoryBeforeErase(channel: FileChannel): Unit = force(channel, true)
     def forceDirectoryAfterRename(channel: FileChannel): Unit = force(channel, true)
+
+    /** Look `file` up, through links: `NoSuchFileException` when it is not there, and any other
+      * exception when that cannot be told ([[there]]).
+      */
+    def lookUp(file: Path): Unit =
+      val _ = Files.readAttributes(file, classOf[BasicFileAttributes])
 
     /** The bytes of the stage, read into a buffer of `s` (see [[KeyText.file]]). */
     def readStage(s: Scratch, file: Path): s.Buffer = KeyText.file(file)(s)
@@ -242,10 +249,11 @@ object KesFiles:
     * meanwhile is not overwritten by the key it replaces.
     */
   def resolved(file: Path): Either[ForgeError, Path] =
-    io(file) {
-      if Files.exists(file) then file.toRealPath()
-      else file.toAbsolutePath.getParent.toRealPath().resolve(file.getFileName)
-    }
+    io(file)(
+      Either
+        .catchOnly[NoSuchFileException](file.toRealPath())
+        .getOrElse(file.toAbsolutePath.getParent.toRealPath().resolve(file.getFileName))
+    )
 
   /** The read of a KES key file, a seam for the suites. */
   private[forge] type Parsed = Path => Either[ForgeError, Sum6KesSigning.SigningKey]
@@ -258,21 +266,54 @@ object KesFiles:
   // A key read only to be looked at is forgotten (its material zeroed) however the look ends.
   private given Releasable[Sum6KesSigning.SigningKey] = _.forget()
 
+  /** Whether `file` is there: absent only when its lookup says so. A lookup that fails in another
+    * way says nothing of the file, and is the failure of its read, where `Files.exists` would
+    * answer false.
+    */
+  private def there(file: Path, ops: FileOps): Either[ForgeError, Boolean] =
+    io(file)(Either.catchOnly[NoSuchFileException](ops.lookUp(file)).isRight)
+
   /** How the write-back's look at the key file or its stage at `file` ended: none if it is not
     * there, also one that went between the check and the read (#918).
     */
-  private def looked(file: Path, parsed: Parsed): Option[Read[KeyStatus]] =
-    Option
-      .when(Files.exists(file))(
-        parsed(file).fold(
+  private def looked(file: Path, ops: FileOps, parsed: Parsed): Option[Read[KeyStatus]] =
+    there(file, ops) match
+      case Left(error)  => Some(Read.Unjudged(error))
+      case Right(false) => None
+      case Right(true) =>
+        val read = parsed(file).fold(
           judged,
           key => Read.Key(Using.resource(key)(k => KeyStatus(k.period, k.verificationKey)))
         )
-      )
-      .filter {
-        case Read.Unjudged(_)              => Files.exists(file)
-        case Read.Key(_) | Read.Refused(_) => true
-      }
+        read match
+          case Read.Unjudged(_) => Option.unless(there(file, ops) == Right(false))(read)
+          case Read.Key(_) | Read.Refused(_) => Some(read)
+
+  /** [[looked]] at the stage of `file`: none, too, if its name was a second one of the key file
+    * itself ([[oneFile]]).
+    */
+  private def lookedAtStage(file: Path, ops: FileOps, parsed: Parsed): Option[Read[KeyStatus]] =
+    oneFile(file) match
+      case Left(error)  => Some(Read.Unjudged(error))
+      case Right(true)  => None
+      case Right(false) => looked(nextOf(file), ops, parsed)
+
+  /** Whether the stage's name leads to the key file itself (a hard or a symbolic link made from
+    * outside), and so to no other key: an exchange would change nothing, and the erasure after it,
+    * or that of the stage, would erase the key file. The second name is then removed and nothing is
+    * erased. Where the key file is itself a link to the stage, that name holds the key and stays.
+    */
+  private def oneFile(file: Path): Either[ForgeError, Boolean] =
+    val next = nextOf(file)
+    // one of the two is not there: they are not one file, and the reader of each says the rest
+    io(next)(
+      Either.catchOnly[NoSuchFileException](Files.isSameFile(next, file)).getOrElse(false)
+    ).flatMap(one =>
+      at(next, KesFileOperation.Cleanup)(
+        if one && !Files.isSymbolicLink(file) then
+          val _ = Files.deleteIfExists(next)
+      ).as(one)
+    )
 
   private def writeAll(
       channel: FileChannel,
@@ -342,11 +383,13 @@ object KesFiles:
     * nothing could find the key's bytes again.
     */
   private def destroy(file: Path, ops: FileOps): Either[ForgeError, Unit] =
-    if !Files.exists(file) then Right(())
-    else
-      overwrite(file, ops).flatMap(_ =>
-        at(file, KesFileOperation.Cleanup)(Files.deleteIfExists(file)).void
-      )
+    there(file, ops).flatMap(
+      if _ then
+        overwrite(file, ops).flatMap(_ =>
+          at(file, KesFileOperation.Cleanup)(Files.deleteIfExists(file)).void
+        )
+      else Right(())
+    )
 
   private def syncDirectory(
       file: Path,
@@ -490,7 +533,7 @@ object KesFiles:
   ): Either[ForgeError, Unit] = stage(file, key, ops)
 
   private def scrub(file: Path, ops: FileOps): Either[ForgeError, Unit] =
-    if Files.exists(file) then overwrite(file, ops) else Right(())
+    there(file, ops).flatMap(if _ then overwrite(file, ops) else Right(()))
 
   private[forge] def scrub(file: Path): Either[ForgeError, Unit] = scrub(file, Nio)
 
@@ -532,15 +575,20 @@ object KesFiles:
             .flatMap(_ => at(file, KesFileOperation.Cleanup)(Files.deleteIfExists(next)).void)
             .as(Some(WriteProtocol.Exchanged))
         // `ENOENT` names either path: the key file, or a stage that went missing meanwhile
-        case Exchange.Absent if Files.exists(file) =>
-          failure(KesFileFailureCause.FileSystem(new NoSuchFileException(next.toString)))
-        case Exchange.Absent => Right(None)
+        case Exchange.Absent =>
+          there(file, ops).flatMap(
+            if _ then
+              failure(KesFileFailureCause.FileSystem(new NoSuchFileException(next.toString)))
+            else Right(None)
+          )
         case Exchange.Unsupported(reason) =>
-          if !Files.exists(file) then Right(None)
-          else
-            scrub(file, ops)
-              .flatMap(_ => commit(file, ops))
-              .as(Some(WriteProtocol.Renamed(reason)))
+          there(file, ops).flatMap(
+            if _ then
+              scrub(file, ops)
+                .flatMap(_ => commit(file, ops))
+                .as(Some(WriteProtocol.Renamed(reason)))
+            else Right(None)
+          )
         case Exchange.Failed(errno) => failure(KesFileFailureCause.Exchange(errno))
         case Exchange.Defect(cause) => failure(KesFileFailureCause.FileSystem(cause))
     )
@@ -581,7 +629,8 @@ object KesFiles:
 
   /** The write-back of `key` ([[persist]]). A key file or a stage that is not judged
     * ([[Read.Unjudged]]) says neither which key it holds nor at which period: its failure is the
-    * answer, before either file is changed.
+    * answer, before either file is changed. So is a lookup that does not say whether one of them is
+    * there ([[there]]).
     */
   private def persistEither(
       file: Path,
@@ -589,14 +638,16 @@ object KesFiles:
       ops: FileOps,
       parsed: Parsed
   ): Either[ForgeError, Persisted] =
-    val next = nextOf(file)
+    def staged = stage(file, key, ops).flatMap(_ => install(file, ops))
     // `filed` is the period of the key in the key file, none if its content is refused
     @tailrec def replacing(
         filed: Option[Int],
         afterRecovery: Boolean
     ): Either[ForgeError, Persisted] =
-      looked(next, parsed) match
+      lookedAtStage(file, ops, parsed) match
         case Some(Read.Unjudged(error)) => Left(error)
+        // a stage that appears meanwhile is not replaced: the new one is only ever created
+        case None => staged
         // the key in memory, which the certificate in force names, vouches for its own stage
         // only: a stage of another key never takes the place of a key file that is damaged
         case Some(Read.Key(s))
@@ -619,13 +670,11 @@ object KesFiles:
                 main match
                   case Left(ended)  => ended
                   case Right(again) => replacing(again, afterRecovery = true)
-        case None | Some(Read.Key(_)) | Some(Read.Refused(_)) =>
-          destroy(next, ops)
-            .flatMap(_ => stage(file, key, ops))
-            .flatMap(_ => install(file, ops))
+        case Some(Read.Key(_)) | Some(Read.Refused(_)) =>
+          destroy(nextOf(file), ops).flatMap(_ => staged)
     // the end of the write-back where the key file says it all, or the period to replace
     def main: Either[Either[ForgeError, Persisted], Option[Int]] =
-      looked(file, parsed) match
+      looked(file, ops, parsed) match
         // a key file moved away is not made again (#918)
         case None                       => Left(Right(Persisted.Absent(file.toString)))
         case Some(Read.Unjudged(error)) => Left(Left(error))
@@ -647,8 +696,7 @@ object KesFiles:
       ops: FileOps,
       parsed: Parsed
   ): Either[ForgeError, Persisted] =
-    val next = nextOf(file)
-    val over = looked(next, parsed) match
+    val over = lookedAtStage(file, ops, parsed) match
       case None                       => Right(false)
       case Some(Read.Unjudged(error)) => Left(error)
       case Some(Read.Refused(_))      => Right(true)
@@ -657,7 +705,7 @@ object KesFiles:
     for
       erases <- over
       _ <- forceReplaced(file, ops)
-      _ <- if erases then destroy(next, ops) else Right(())
+      _ <- if erases then destroy(nextOf(file), ops) else Right(())
     yield Persisted.Unchanged
 
   /** The directory forced after the key file was replaced, so that the replacement is on disk
@@ -752,9 +800,10 @@ object KesFiles:
     * key that may be the only one left is destroyed. Beside a key file that is read, a stage of
     * another key, or one at an earlier period, is destroyed, and so is a stage whose content is
     * refused; the directory is forced before a predecessor is, since an exchange may have left it
-    * there. A file that is not judged ([[Read.Unjudged]]: it could not be read, or its reader met a
-    * defect) leaves both files as they are, and its error is the answer. A key read here and not
-    * returned is forgotten however the recovery ends, by an error or by an exception
+    * there. A file that is not judged ([[Read.Unjudged]]: it could not be looked up or read, or its
+    * reader met a defect) leaves both files as they are, and its error is the answer. Where both
+    * names are one file, only the second name goes ([[oneFile]]). A key read here and not returned
+    * is forgotten however the recovery ends, by an error or by an exception
     * ([[KeyFiles.erasedUnless]]).
     */
   private[forge] def recoverWith(
@@ -765,9 +814,7 @@ object KesFiles:
   ): Either[ForgeError, Sum6KesSigning.SigningKey] =
     val next = nextOf(file)
     def read(path: Path): Read[Sum6KesSigning.SigningKey] = parsed(path).fold(judged, Read.Key(_))
-    // a key file that is not there is not made from a stage (#918); the read fails as it is
-    if !Files.exists(next) || !Files.exists(file) then parsed(file)
-    else
+    def both: Either[ForgeError, Sum6KesSigning.SigningKey] =
       read(file) match
         case Read.Key(main) =>
           KeyFiles.erasedUnless(
@@ -775,7 +822,10 @@ object KesFiles:
             successor
               .refuses(main)
               .toLeft(())
-              .flatMap(_ => recoveredFrom(file, read(next), main, ops, parsed))
+              .flatMap(_ => oneFile(file))
+              .flatMap(
+                if _ then Right(main) else recoveredFrom(file, read(next), main, ops, parsed)
+              )
           )(_ eq main)
         case Read.Refused(refused) =>
           read(next) match
@@ -791,6 +841,10 @@ object KesFiles:
             case Read.Refused(_)  => Left(refused)
             case Read.Unjudged(e) => Left(e)
         case Read.Unjudged(error) => Left(error)
+    // a key file that is not there is not made from a stage (#918); the read fails as it is
+    there(file, ops)
+      .flatMap(if _ then there(next, ops) else Right(false))
+      .flatMap(if _ then both else parsed(file))
 
   /** The recovery of `file`, whose key `main` was read, with its stage read as `stage`. */
   private def recoveredFrom(

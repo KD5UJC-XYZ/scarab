@@ -244,14 +244,18 @@ erasure failed was also removed without being erased, and nothing said so.
 The reason: blocks missed until an operator installs a new KES key and certificate are preferred to an earlier key
 in use again.
 
-Two rules are not part of that decision but follow from the persistence failures of decision 1:
+Three rules are not part of that decision but follow from the persistence failures of decision 1:
 
-- **A file that cannot be read at all**, by an I/O error or a defect of the reader, says nothing of its key or period.
+- **A file that cannot be read at all**, by an I/O error or a defect of the reader, says nothing of its key or period,
+  and a file is absent only when its lookup says so: a lookup that fails in another way is a failed read.
   It is never erased and never replaced, by a recovery or by a write-back, and a write-back never reports the
   key as on disk beside one: it is a failed write-back, which stops the node as any other does. Before, a write-back
   replaced a key file it could not read when no stage lay beside it, and passed over a stage it could not read.
 - **A recovery forces the directory before it erases a predecessor**, as a write-back does, and a force that fails is
   the same typed failure.
+- **A stage that is the key file itself under a second name** (a hard or a symbolic link made from outside) holds no
+  other key. The second name is removed and nothing is erased, since an erasure through either name would erase the
+  key file.
 
 **Three limits remain.**
 

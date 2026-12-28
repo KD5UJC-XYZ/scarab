@@ -1075,6 +1075,147 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
+  /** The files as they are, with the lookup of `file` failing without saying whether it is there.
+    */
+  private def lookupFails(file: Path): KesFiles.FileOps = new Swapping:
+    override def lookUp(path: Path): Unit =
+      if path == file then throw new IOException("injected lookup") else super.lookUp(path)
+
+  test("a lookup that fails is not an absence: a recovery and a write-back leave both files") {
+    // the key file at the period of the key in memory, and behind it
+    (Vector(4, 2), Vector[Files3 => Path](_.kes, _.next)).tupled.traverse_ { (filed, which) =>
+      withDir { f =>
+        IO {
+          val h = hotFor(TestLedger.key(), 80, 0, 0)
+          f.install(h)
+          val evolved = f.onDisk
+          evolved.evolveTo(filed)
+          assert(KesFiles.persist(f.kes, evolved).isInstanceOf[Persisted.Written])
+          evolved.evolveTo(4)
+          val file = which(f)
+          val alone = Files.readAllBytes(f.kes).toVector
+          def failed(got: Either[ForgeError, Any]) = got match
+            case Left(ForgeError.KeyFile(named, ForgeKeyProblem.Io(_: IOException))) =>
+              assertEquals(named, file.toString)
+            case other => fail(s"expected the failed lookup of $file, found $other")
+          // with no stage there
+          failed(recoveredWith(f, lookupFails(file)))
+          unread(KesFiles.persistWith(f.kes, evolved, lookupFails(file)), file)
+          assertEquals(Files.readAllBytes(f.kes).toVector, alone)
+          assert(!Files.exists(f.next), "no stage was made")
+          // and with one, of the same key at a later period
+          assertEquals(KesFiles.stage(f.kes, evolvedTo(h, 6)), Right(()))
+          val before = bothOf(f)
+          failed(recoveredWith(f, lookupFails(file)))
+          unread(KesFiles.persistWith(f.kes, evolved, lookupFails(file)), file)
+          assertEquals(bothOf(f), before)
+        }
+      }
+    }
+  }
+
+  test("a stage whose lookup fails refuses a start, and stops the node at a SIGHUP") {
+    val p = pool(kesStart = 50, seed = 15)
+    withDir { f =>
+      f.installPool(p)
+      withHandle {
+        for
+          src <- source(f)
+          h <- harness(p, ledgerWith(p, 1), source = Some(src))
+          // a link to itself: no user can look up where it leads
+          _ <- IO.blocking(Files.createSymbolicLink(f.next, f.next.getFileName))
+          key <- IO.blocking(Files.readAllBytes(f.kes).toVector)
+          _ <- IO.blocking(KeyFiles.load(f.vrf, f.kes, f.cert)).map {
+            case Left(ForgeError.KeyFile(named, ForgeKeyProblem.Io(_: IOException))) =>
+              assertEquals(Path.of(named).getFileName, f.next.getFileName)
+            case other => fail(s"expected the failed lookup of the stage, found $other")
+          }
+          result <- Forger.scoped(h.forger.hot.reload(50, None, IO.pure(HotKeys.From.NextKnown)))
+        yield
+          result match
+            case Left(
+                  xyz.kd5ujc.scarab.node.Fatal
+                    .Storage(xyz.kd5ujc.scarab.ledger.StorageError.Io(_, _))
+                ) =>
+              ()
+            case other => fail(s"expected the node to stop, found $other")
+          assertEquals(Files.readAllBytes(f.kes).toVector, key)
+          assert(Files.isSymbolicLink(f.next))
+      }
+    }
+  }
+
+  test("a stage that appears after its lookup is not replaced by the write-back") {
+    withDir { f =>
+      IO {
+        val h = hotFor(TestLedger.key(), 81, 0, 0)
+        f.install(h)
+        val evolved = f.onDisk
+        evolved.evolveTo(4)
+        assertEquals(KesFiles.stage(f.kes, evolvedTo(h, 6)), Right(()))
+        val before = bothOf(f)
+        val looks = new java.util.concurrent.atomic.AtomicInteger(0)
+        val late = new Swapping:
+          override def lookUp(path: Path): Unit =
+            if path == f.next && looks.incrementAndGet() == 1 then
+              throw new java.nio.file.NoSuchFileException(path.toString)
+            else super.lookUp(path)
+        KesFiles.persistWith(f.kes, evolved, late) match
+          case Persisted.Failed(
+                ForgeError.KesFileFailure(
+                  _,
+                  KesFileOperation.StageWrite,
+                  KesFileFailureCause.FileSystem(_: java.nio.file.FileAlreadyExistsException)
+                )
+              ) =>
+            ()
+          case other => fail(s"expected the stage not to be created, found $other")
+        assertEquals(bothOf(f), before)
+      }
+    }
+  }
+
+  test("a stage that is the key file under a second name loses the name, and nothing is erased") {
+    val links = Vector[Files3 => Path](
+      f => Files.createLink(f.next, f.kes),
+      f => Files.createSymbolicLink(f.next, f.kes)
+    )
+    val protocols = Vector[KesFiles.FileOps](new Swapping {}, new Renaming {})
+    (links, protocols).tupled.traverse_ { (link, ops) =>
+      withDir { f =>
+        IO {
+          f.install(hotFor(TestLedger.key(), 82, 0, 0))
+          val before = Files.readAllBytes(f.kes).toVector
+          val inMemory = f.onDisk
+          def alone(period: Int) =
+            assert(!Files.exists(f.next, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            assertEquals(f.onDisk.period, period)
+          val _ = link(f)
+          assertEquals(recoveredWith(f, ops).map(_.period), Right(0))
+          alone(0)
+          assertEquals(Files.readAllBytes(f.kes).toVector, before)
+          // a write-back of the key the file holds
+          val _ = link(f)
+          assertEquals(KesFiles.persistWith(f.kes, inMemory, ops), Persisted.Unchanged)
+          alone(0)
+          assertEquals(Files.readAllBytes(f.kes).toVector, before)
+          // and of one further on, a crash before it takes the key file's place
+          val _ = link(f)
+          inMemory.evolveTo(3)
+          val crash = new Swapping:
+            override def checkpoint(at: KesFileBoundary): Unit =
+              if at == KesFileBoundary.StagedWriteCompleted then throw new IOException("crash")
+          assert(KesFiles.persistWith(f.kes, inMemory, crash).isInstanceOf[Persisted.Failed])
+          assertEquals(Files.readAllBytes(f.kes).toVector, before)
+          Files.delete(f.next)
+          val _ = link(f)
+          assert(KesFiles.persistWith(f.kes, inMemory, ops).isInstanceOf[Persisted.Written])
+          alone(3)
+        }
+      }
+    }
+  }
+
   test("beside a key file the certificate does not name, neither file is touched") {
     val a = hotFor(TestLedger.key(), 76, 0, 0)
     val b = hotFor(TestLedger.key(), 77, 0, 0)

@@ -383,8 +383,14 @@ If the node reports that it could not erase `kes.skey.next` (operation `ScrubWri
 holds a KES key, perhaps of an earlier period, and was not removed. Correct the cause (a full, read-only or failing
 disk, or permissions) and start the node again, which erases it.
 
-A file that an I/O error keeps from being read is never erased or replaced. At a start the node refuses to run; at a
-SIGHUP or a write-back it stops, with the file's name in the error. Correct the cause and start it again.
+A file that an I/O error keeps from being looked up or read is never erased or replaced. At a start the node refuses to
+run; at a SIGHUP or a write-back it stops, with the file's name in the error. Correct the cause and start it again. One
+exception: a file that disappears between a SIGHUP's check that it is there and its read refuses the reload, and the
+node keeps the credentials it has. (A credential file that is not there at that check, or whose lookup fails then,
+disables forging, as in the reference.)
+
+If `kes.skey.next` is a second name of `kes.skey` itself (a hard or a symbolic link), the node removes that name and
+erases nothing.
 
 Three limits remain:
 
