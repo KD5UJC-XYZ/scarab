@@ -327,7 +327,7 @@ echo "all scripts match"
 
 - **Mainnet's 16,384-byte transaction limit.** The ML-DSA-44 registration (21,837 B), ML-DSA-65 stage B (28,029 B) and the two piece transactions (35,611 B each) exceed it. Every spend fits: 6,590 B and 7,593 B. Ways round it were sized but not built:
   - **ML-DSA-44.** A mint-only registration, with D in two outputs that the vault hashes together.
-    - Without the certificate's inline datum, the public registration would be 5,623 B (computed, before the fee and change are rebalanced). 3,751 B of that is the payer's ML-DSA-44 key witness. With an Ed25519 payer witness instead, it would be about 2.0 KB (estimated).
+    - Without the certificate's inline datum, the public registration would be 5,623 B (computed, before the fee and change are rebalanced). 3,751 B of that is the payer's ML-DSA-44 key witness as the witness set encodes it; its key and signature objects are 1,316 B and 2,424 B, holding the 1,312-byte key and 2,420-byte signature. With an Ed25519 payer witness instead (105 B encoded), it would be about 2.0 KB (estimated).
     - Each half of D (7,856 B) in an output with no token would be 8,151 B at an enterprise address, or 8,179 B at a base address (computed).
   - **ML-DSA-65.** PB would read smp from reference inputs instead of its redeemer.
     - A 16,384-byte transaction shaped like the published piece transactions (an ML-DSA-44 payer witness, one change output) leaves room for 12,075 B of A per piece (computed). So the slots64 form's 61,440 B needs 6 pieces.
