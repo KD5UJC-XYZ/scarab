@@ -61,13 +61,12 @@
    ]
   },
   "def node.leiosbudget.BudgetShared#session": {
-   "class": "Gap",
-   "digest": "25ff4fc649fa5063",
+   "class": "Mirror",
+   "digest": "a0dfe1fa0eb7e0eb",
    "evidence": [
-    "BudgetConnectionSuite"
+    "BudgetOutboundSuite"
    ],
-   "note": "every peer is registered as not a big ledger peer: the connection does not carry the flag",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "note": "registered with the class the governor chose the peer by, as the reference's connection context has it",
    "structure": "same",
    "upstream": [
     {
@@ -130,6 +129,12 @@
     "object node.leiosbudget.BudgetShared"
    ],
    "reason": "the companion object of a type"
+  },
+  {
+   "definitions": [
+    "def node.leiosbudget.BudgetShared#classOf"
+   ],
+   "reason": "the governor's population as the fetch's IsBigLedgerPeer, one type in the reference"
   },
   {
    "definitions": [

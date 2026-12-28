@@ -44,6 +44,7 @@ import xyz.kd5ujc.scarab.network.{
   Protocols
 }
 import xyz.kd5ujc.scarab.network.Peers.*
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.log.LogSamples
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -228,10 +229,12 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
             unmeasured <- LeiosFetchRig.unmeasured
             served = LeiosFetchServer.run(cb, Asked(LeiosFetchStoreHandler(b), asked))
             // the peer's registration ends with its ChainSync client, and this client with it
-            client = typed(node.initiator(connection, unmeasured).client.use(_.run(ca)))
+            client = typed(
+              node.initiator(connection, PeerPopulation.Ordinary, unmeasured).client.use(_.run(ca))
+            )
             kernel = LeiosFetchRig.running(node, Some(slot(120)))
             completed <- (served.background, client.background, kernel).tupled.surround(
-              node.chainSyncOf(connection) { chainSync =>
+              node.chainSyncOf(connection, PeerPopulation.Ordinary) { chainSync =>
                 peer(
                   chainSync.rolledForwardLeios(announcing, after(None)) *>
                     chainSync.rolledForwardLeios(certifying, after(Some(announcing)))

@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.RuntimeError
 import xyz.kd5ujc.scarab.consensus.leios.peerbudget.{BudgetOutstanding, FetchLimits}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import xyz.kd5ujc.scarab.network.{KeepAliveRtt, LeiosInitiator, NetworkError}
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.{
   LeiosAnnouncementToFocus,
   LeiosFetching,
@@ -80,17 +81,24 @@ final class BudgetShared[F[_], P] private (
       eb: ForgedLeiosEb
   ): F[Admission[F]] = forgedEbs.offer((anc.fields.election, eb)).as(Admission.Admitted())
 
+  /** The peer's own class, by which its budget is
+    * ([[xyz.kd5ujc.scarab.consensus.leios.peerbudget.FetchLimits]]).
+    */
+  def classOf(population: PeerPopulation): IsBigLedgerPeer = population match
+    case PeerPopulation.Ordinary  => IsBigLedgerPeer.NotBigLedgerPeer
+    case PeerPopulation.BigLedger => IsBigLedgerPeer.BigLedgerPeer
+
   /** `aLeiosFetchClient`
     * (`ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1501-1524`
     * at ea09ca5b): no request has a deadline of its own, so the round trips `keepAlive` reads are
     * not followed.
     */
-  def session(peer: P, keepAlive: KeepAliveRtt.Reader[F])(using
+  def session(peer: P, population: PeerPopulation, keepAlive: KeepAliveRtt.Reader[F])(using
       raise: Raise[F, NetworkError]
   ): Resource[F, LeiosInitiator.Client[F]] =
     given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
     peers
-      .withRequests(peer, IsBigLedgerPeer.NotBigLedgerPeer)
+      .withRequests(peer, classOf(population))
       .map((id, requests) => LeiosInitiator.Client(client.run(id, requests, _), requests.terminate))
 
   /** The threads of [[BudgetKernel]]

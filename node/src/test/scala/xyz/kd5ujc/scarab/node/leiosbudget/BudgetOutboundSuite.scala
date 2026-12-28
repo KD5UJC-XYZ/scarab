@@ -7,10 +7,23 @@ import cats.mtl.{Handle, Raise, Stateful}
 import cats.syntax.all.*
 import com.comcast.ip4s.*
 import fs2.Stream
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, AnnouncingHeader, ElId, StdGen}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncementFields,
+  AnnouncingHeader,
+  ElId,
+  IsBigLedgerPeer,
+  StdGen
+}
 import xyz.kd5ujc.scarab.ledger.{NodeError, PeerError, StorageError}
 import xyz.kd5ujc.scarab.network.*
-import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, Event, Gsm, Observation, PeerMetrics}
+import xyz.kd5ujc.scarab.network.selection.{
+  DiffusionMode,
+  Event,
+  Gsm,
+  Observation,
+  PeerMetrics,
+  PeerPopulation
+}
 import xyz.kd5ujc.scarab.node.*
 import xyz.kd5ujc.scarab.node.leiosfetch.KernelFault
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{electee, fixture, slot}
@@ -20,7 +33,8 @@ import xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreSuite}
 
 /** The fetch of cardano-node 12.0.0 on the connections the node opened ([[OutboundPeers]]): what
-  * their owner tells the governor of a peer whose client ended for a reason of the node's own.
+  * class the peer is registered with, and what their owner tells the governor of a peer whose
+  * client ended for a reason of the node's own.
   */
 class BudgetOutboundSuite extends FailsOnUncaught:
   private val magic = 42L
@@ -161,6 +175,25 @@ class BudgetOutboundSuite extends FailsOnUncaught:
           use(outbound, node, told)
       )
     yield result
+
+  List(
+    PeerPopulation.Ordinary -> IsBigLedgerPeer.NotBigLedgerPeer,
+    PeerPopulation.BigLedger -> IsBigLedgerPeer.BigLedgerPeer
+  ).foreach((population, expected) =>
+    test(s"a peer the governor activates as $population is registered as $expected")(
+      Settled(settle =>
+        connected(BudgetFailingStore(LeiosStoreError.Closed))((outbound, node, _) =>
+          for
+            activated <-
+              outbound.activate(address, ChainSyncTimeouts.PeerTrust.Untrustable, population)
+            registered <- settle *> node.shared.registry.get.map(_.peers.registered.values.toVector)
+          yield
+            assertEquals(activated, Right(()))
+            assertEquals(registered.map(_.whetherBigLedgerPeer), Vector(expected))
+        )
+      )
+    )
+  )
 
   test("the store's failure ends the connection as the node's: no failure of the peer is told") {
     Settled(settle =>

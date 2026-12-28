@@ -176,7 +176,7 @@ private[selection] final class BigLedgerGuards[A](
       Go(
         Decision(
           withStatus(picked, Status.Activating).copy(rng = next),
-          picked.map(Job.Activate(_)),
+          picked.map(Job.Activate(_, population = PeerPopulation.BigLedger)),
           List(
             Trace.PromoteBigLedger(Temperature.Warm, picked, st.targets.activeBig, big.active.size)
           )

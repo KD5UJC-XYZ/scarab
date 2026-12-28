@@ -21,7 +21,7 @@
   },
   "def node.leiosfetch.FetchShared#session": {
    "class": "Gap",
-   "digest": "a28d7c338d393bbf",
+   "digest": "3e89f67607ba7fd4",
    "note": "every peer is registered as not a big ledger peer; the round trips are followed into the facts, where the reference reads the cell at each admission",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
@@ -80,6 +80,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.FetchShared#classOf"
+   ],
+   "reason": "the class every peer is registered with, whose Gap the entry of session records"
+  },
   {
    "definitions": [
     "def node.leiosfetch.FetchShared#admitAnnouncement",

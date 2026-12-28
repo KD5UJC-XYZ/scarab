@@ -60,7 +60,7 @@
   },
   "def node.LeiosNode#chainSyncOf": {
    "class": "Mirror",
-   "digest": "d582d5f8fe83dc28",
+   "digest": "652c9e886d77ebf5",
    "note": "only a node that runs Leios calls it",
    "structure": "same",
    "upstream": [
@@ -117,8 +117,8 @@
   },
   "def node.LeiosNode#notifyInitiator": {
    "class": "Gap",
-   "digest": "ef0eb6f9ff491c07",
-   "note": "every peer is registered as not a big ledger peer: the connection does not carry the flag",
+   "digest": "79edfa9eb78666a2",
+   "note": "under the Leios build every peer is registered as not a big ledger peer (FetchShared#classOf); the 12.0 build registers it as the governor chose it",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "same",
    "upstream": [
@@ -158,8 +158,8 @@
   },
   "def node.LeiosNode#registered": {
    "class": "Gap",
-   "digest": "112cb27ab484a3a8",
-   "note": "every peer is registered as not a big ledger peer: the connection does not carry the flag",
+   "digest": "07b9e943fe56aaaf",
+   "note": "under the Leios build every peer is registered as not a big ledger peer (FetchShared#classOf); the 12.0 build registers it as the governor chose it",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
    "structure": "differs",
    "upstream": [

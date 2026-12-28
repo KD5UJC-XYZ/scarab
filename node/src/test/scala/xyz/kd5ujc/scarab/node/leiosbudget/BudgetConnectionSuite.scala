@@ -31,6 +31,7 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.ledger.StorageError
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.{
   Fatal,
   LeiosAcquired,
@@ -180,7 +181,8 @@ class BudgetConnectionSuite extends FailsOnUncaught:
                       None,
                       ChainSyncTimeouts.PeerTrust.Untrustable,
                       None,
-                      leiosFetch = Some(node.initiator(connection, warm.keepAliveRtt))
+                      leiosFetch =
+                        Some(node.initiator(connection, PeerPopulation.Ordinary, warm.keepAliveRtt))
                     )
                   )
                   .as(warm.applications)

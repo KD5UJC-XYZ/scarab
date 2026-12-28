@@ -268,7 +268,11 @@ object MockEnvironment:
             (kind, generation) match
               case _ => establish(peer, mode, provenance)
 
-          def activate(peer: Peer, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Peer,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             note(Seen.Env(EnvEvent.Activate(peer))) *> IO.sleep(1.second) *>
               statuses.get.map(_.get(peer)).flatMap {
                 case None =>

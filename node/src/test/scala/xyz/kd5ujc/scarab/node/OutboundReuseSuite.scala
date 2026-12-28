@@ -498,7 +498,10 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 Provenance.Outbound
               )
               handle <- IO.fromEither(established.leftMap(e => new AssertionError(e.toString)))
-              activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+              activated <- handle.activate(
+                ChainSyncTimeouts.PeerTrust.Untrustable,
+                PeerPopulation.Ordinary
+              )
               _ = assertEquals(activated, Right(()))
               _ <- w.intersected.get
               // the ChainSync client ends once the peer has answered its outstanding request; the
@@ -615,7 +618,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 Provenance.Outbound
               )
               handle <- IO.fromEither(established.leftMap(e => new AssertionError(e.toString)))
-              _ <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+              _ <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable, PeerPopulation.Ordinary)
               _ <- Settled.observed(settle, "the hot session ended")(w.reports.get)(_.exists {
                 case Event.Observed(_, Observation.HotEnded(_, _), _, _) => true
                 case _                                                   => false

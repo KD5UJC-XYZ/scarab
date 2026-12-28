@@ -26,6 +26,7 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, right}
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, LeiosNotifyFault, PeerError}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotification, NetworkError, Settled}
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.Reply
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -636,7 +637,7 @@ object LeiosRelaySuite:
         },
         AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
       )
-      node.registered(LeiosPeer(id.toLong, None)).use { registered =>
+      node.registered(LeiosPeer(id.toLong, None), PeerPopulation.Ordinary).use { registered =>
         node.notifyClients.client.use { state =>
           val handling = node.notifyHandling(registered, context, state)
           Handle

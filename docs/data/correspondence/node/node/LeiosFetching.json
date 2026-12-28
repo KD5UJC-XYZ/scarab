@@ -26,6 +26,7 @@
    "definitions": [
     "def node.LeiosFetching#admitAnnouncement",
     "def node.LeiosFetching#admitForged",
+    "def node.LeiosFetching#classOf",
     "def node.LeiosFetching#peers",
     "def node.LeiosFetching#prunedToImmTip",
     "def node.LeiosFetching#session",

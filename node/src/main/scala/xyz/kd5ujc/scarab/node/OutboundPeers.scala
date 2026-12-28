@@ -374,7 +374,7 @@ final class OutboundPeers[F[_]: Async, A] private (
                 generation,
                 warm.peerSharing.isDefined,
                 readConnection(link),
-                trust => activate(peer, link, trust),
+                activate(peer, link, _, _),
                 deactivate(link),
                 close(link),
                 awaitCold(link),
@@ -684,11 +684,12 @@ final class OutboundPeers[F[_]: Async, A] private (
 
   override def activate(
       peer: A,
-      trust: ChainSyncTimeouts.PeerTrust
+      trust: ChainSyncTimeouts.PeerTrust,
+      population: PeerPopulation
   ): F[Either[PeerActionError, Unit]] =
     table.get.map(_.get(peer)).flatMap {
       case None => F.pure(Left(PeerActionError.Inactive(PeerOperation.Activate, PeerStatus.Cold)))
-      case Some(link) => activate(peer, link, trust)
+      case Some(link) => activate(peer, link, trust, population)
     }
 
   private def cancellationError(link: Link[F]): F[NetworkError] =
@@ -751,7 +752,8 @@ final class OutboundPeers[F[_]: Async, A] private (
   private def activate(
       peer: A,
       link: Link[F],
-      trust: ChainSyncTimeouts.PeerTrust
+      trust: ChainSyncTimeouts.PeerTrust,
+      population: PeerPopulation
   ): F[Either[PeerActionError, Unit]] =
     def closeAfterFailure(error: PeerActionError): F[Either[PeerActionError, Unit]] =
       close(link).map {
@@ -769,11 +771,11 @@ final class OutboundPeers[F[_]: Async, A] private (
                   .startHot(
                     hot.transactions.nonEmpty,
                     leiosFetch = hot.leiosOf(link).isDefined,
-                    leiosNotify = hot.notifyInitiator(link).isDefined
+                    leiosNotify = hot.notifyInitiator(link, population).isDefined
                   )
                 _ <- session.result.complete(results.chainSync)
                 _ <- link.phase.set(Phase.Hot(session))
-                runSession = hotSession(peer, link, session, started, trust, results)
+                runSession = hotSession(peer, link, session, started, trust, population, results)
                 supervised <- link.children.supervise(runSession).attempt
                 start <- supervised match
                   case Right(fiber) =>
@@ -912,6 +914,7 @@ final class OutboundPeers[F[_]: Async, A] private (
       session: Session[F],
       started: Deferred[F, Either[PeerActionError, Unit]],
       trust: ChainSyncTimeouts.PeerTrust,
+      population: PeerPopulation,
       results: ProtocolResults.Hot[F, SessionEnd]
   ): F[Unit] =
     def asked: F[Boolean] = session.asked.get
@@ -958,8 +961,10 @@ final class OutboundPeers[F[_]: Async, A] private (
                 trust,
                 Some(result => session.result.complete(result).void),
                 Some(served(peer, key.activationGeneration)),
-                hot.leiosOf(link).map(_.initiator(link.leiosPeer, link.warm.keepAliveRtt)),
-                hot.notifyInitiator(link)
+                hot
+                  .leiosOf(link)
+                  .map(_.initiator(link.leiosPeer, population, link.warm.keepAliveRtt)),
+                hot.notifyInitiator(link, population)
               )
               .map(_ -> key)
           )
@@ -969,7 +974,9 @@ final class OutboundPeers[F[_]: Async, A] private (
             // `Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147` at ouroboros-consensus
             // ee9649b0), and outside any where its version has no Leios mini-protocols
             def withLeios[R](use: Option[LeiosChainSync[F]] => F[R]): F[R] =
-              hot.leiosOf(link).fold(use(None))(_.chainSyncOf(link.leiosPeer)(l => use(Some(l))))
+              hot
+                .leiosOf(link)
+                .fold(use(None))(_.chainSyncOf(link.leiosPeer, population)(l => use(Some(l))))
             withLeios { leios =>
               // Classify and publish terminal outcomes before `startHotProtocols` unwinds: its
               // Leios client finalizers complete their protocol handles on unwind and wake the
@@ -1544,8 +1551,11 @@ object OutboundPeers:
     private[node] def leiosOf(link: Link[F]): Option[LeiosNode.Any[F]] = link.warm.leios.run(leios)
 
     /** The LeiosNotify client of an activation of `link`, where its version has one. */
-    private[node] def notifyInitiator(link: Link[F]): Option[LeiosNotifyInitiator[F]] =
-      (leiosOf(link), leiosNotify).mapN(_.notifyInitiator(link.leiosPeer, _))
+    private[node] def notifyInitiator(
+        link: Link[F],
+        population: PeerPopulation
+    ): Option[LeiosNotifyInitiator[F]] =
+      (leiosOf(link), leiosNotify).mapN(_.notifyInitiator(link.leiosPeer, population, _))
 
   /** A connection of ours, and what its owner can do to it.
     *

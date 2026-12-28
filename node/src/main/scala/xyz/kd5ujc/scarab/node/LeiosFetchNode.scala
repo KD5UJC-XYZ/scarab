@@ -15,7 +15,6 @@ import xyz.kd5ujc.scarab.consensus.{HeaderRules, Praos2}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   EbBounds,
-  IsBigLedgerPeer,
   LeiosAcquisition,
   LeiosClaim,
   LeiosNotifyPeerState,
@@ -40,6 +39,7 @@ import xyz.kd5ujc.scarab.network.{
   LeiosNotifyServer,
   NetworkError
 }
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosbudget.BudgetShared
 import xyz.kd5ujc.scarab.node.leiosfetch.{
@@ -59,8 +59,7 @@ import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
   * share, by the policy it fetches by, `S` ([[LeiosFetching]]), and its store, which the LeiosFetch
   * server answers from. The peers are told apart by their connection ([[LeiosPeer]]), as the
   * reference tells them by `ConnectionId`, and each registration of one is keyed on its own
-  * ([[LeiosPeerLifetimeId]]). Every peer is taken for one that is not a big-ledger peer: the hot
-  * connection is not told (#54).
+  * ([[LeiosPeerLifetimeId]]).
   */
 final class LeiosNode[F[_], +S <: LeiosFetching[F, LeiosPeer]] private[node] (
     val shared: S,
@@ -94,24 +93,30 @@ final class LeiosNode[F[_], +S <: LeiosFetching[F, LeiosPeer]] private[node] (
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147`
     * at ouroboros-consensus ee9649b0).
     */
-  def chainSyncOf[A](connection: LeiosPeer)(use: LeiosChainSync[F] => F[A])(using
+  def chainSyncOf[A](connection: LeiosPeer, population: PeerPopulation)(
+      use: LeiosChainSync[F] => F[A]
+  )(using
       Raise[F, NetworkError]
-  ): F[A] = registered(connection).use(peer => use(chainSync(peer)))
+  ): F[A] = registered(connection, population).use(peer => use(chainSync(peer)))
 
   /** `connection` registered as a peer of the fetch by one of its mini-protocols
-    * ([[leiosfetch.FetchPeers.registered]]).
+    * ([[LeiosPeerOffers.registered]]), of the class the fetch takes one of `population` for.
     */
-  private[node] def registered(connection: LeiosPeer)(using
+  private[node] def registered(connection: LeiosPeer, population: PeerPopulation)(using
       raise: Raise[F, NetworkError]
   ): Resource[F, LeiosPeerLifetimeId[LeiosPeer]] =
     given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
-    shared.peers.registered(connection, IsBigLedgerPeer.NotBigLedgerPeer)
+    shared.peers.registered(connection, shared.classOf(population))
 
   /** The LeiosFetch client of `connection` 's hot activation ([[LeiosFetching.session]]). */
-  def initiator(connection: LeiosPeer, keepAlive: KeepAliveRtt.Reader[F]): LeiosFetchInitiator[F] =
+  def initiator(
+      connection: LeiosPeer,
+      population: PeerPopulation,
+      keepAlive: KeepAliveRtt.Reader[F]
+  ): LeiosFetchInitiator[F] =
     new LeiosFetchInitiator[F]:
       def client(using Raise[F, NetworkError]): Resource[F, LeiosInitiator.Client[F]] =
-        shared.session(connection, keepAlive)
+        shared.session(connection, population, keepAlive)
 
   /** The LeiosNotify client of `connection` 's hot activation (`aLeiosNotifyClient`,
     * `NodeToNode.hs:1463-1488` at ouroboros-consensus ee9649b0): the pipelined client
@@ -121,12 +126,13 @@ final class LeiosNode[F[_], +S <: LeiosFetching[F, LeiosPeer]] private[node] (
     */
   def notifyInitiator(
       connection: LeiosPeer,
+      population: PeerPopulation,
       context: LeiosNotifyContext[F]
   ): LeiosNotifyInitiator[F] =
     new LeiosNotifyInitiator[F]:
       def client(using Raise[F, NetworkError]): Resource[F, LeiosInitiator.Client[F]] =
         for
-          peer <- registered(connection)
+          peer <- registered(connection, population)
           stop <- Resource.eval(Deferred[F, Unit])
         yield
           given LeiosNotify.AnnouncementReader = context.reader

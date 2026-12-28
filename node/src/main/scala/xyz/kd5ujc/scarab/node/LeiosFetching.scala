@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 import xyz.kd5ujc.scarab.consensus.leios.fetch.RuntimeError
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.{KeepAliveRtt, LeiosInitiator, NetworkError}
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosfetch.{Admission, FetchKernel, KernelFault}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, ReferenceBuild}
@@ -107,10 +108,13 @@ trait LeiosFetching[F[_], P](val announcements: SignallingRef[F, LeiosAnnounceSt
       eb: ForgedLeiosEb
   ): F[Admission[F]]
 
+  /** What the fetch registers a peer the governor chose from `population` as. */
+  def classOf(population: PeerPopulation): IsBigLedgerPeer
+
   /** The LeiosFetch client of `peer` 's hot activation, inside the peer's registration. `keepAlive`
     * reads the connection's round trips.
     */
-  def session(peer: P, keepAlive: KeepAliveRtt.Reader[F])(using
+  def session(peer: P, population: PeerPopulation, keepAlive: KeepAliveRtt.Reader[F])(using
       Raise[F, NetworkError]
   ): Resource[F, LeiosInitiator.Client[F]]
 

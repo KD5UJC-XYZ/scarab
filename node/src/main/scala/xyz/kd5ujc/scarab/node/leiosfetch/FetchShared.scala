@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import xyz.kd5ujc.scarab.network.{KeepAliveRtt, LeiosInitiator, NetworkError}
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.{
   LeiosAcquisitions,
   LeiosAnnouncementToFocus,
@@ -97,21 +98,26 @@ final class FetchShared[F[_], P] private (
       .fromBytes(anc.headerHash)
       .fold(F.pure(Admission.Refused[F](Admission.Unadmitted.Failed): Admission[F]))(admit)
 
+  /** Every peer is taken for an ordinary one (#1809): the two have the same credit in
+    * [[xyz.kd5ujc.scarab.consensus.leios.fetch.FetchConfig]].
+    */
+  def classOf(population: PeerPopulation): IsBigLedgerPeer = IsBigLedgerPeer.NotBigLedgerPeer
+
   /** The LeiosFetch client of `peer` 's hot activation (`aLeiosFetchClient`,
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1508-1548`
     * at ee9649b0; [[FetchClient]]), inside the peer's registration. The deadlines of its requests
     * follow the round trips `keepAlive` reads of the connection: what it reads as the client is
     * opened is there before the first request is.
     */
-  def session(peer: P, keepAlive: KeepAliveRtt.Reader[F])(using
+  def session(peer: P, population: PeerPopulation, keepAlive: KeepAliveRtt.Reader[F])(using
       raise: Raise[F, NetworkError]
   ): Resource[F, LeiosInitiator.Client[F]] =
     given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
     for
-      id <- peers.registered(peer, IsBigLedgerPeer.NotBigLedgerPeer)
+      id <- peers.registered(peer, classOf(population))
       measured <- facts.connection
       _ <- following(measured, keepAlive)
-      opened <- facts.client(id, IsBigLedgerPeer.NotBigLedgerPeer, measured)
+      opened <- facts.client(id, classOf(population), measured)
     yield LeiosInitiator.Client(client.run(opened, _), facts.stop(opened))
 
   /** The connection's round trips as `keepAlive` reads them, held with the facts (`originalRtt`,
