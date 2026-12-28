@@ -1,0 +1,3 @@
+record	program_flat_B	program_v3_hash	vector	expect	verdict	steps	mem
+ramosn-falcon-stride	5710	870a409ee6a402e72ca96151b5a70023718064f89383fd1a115b39fc	kat0	true	true	2863891676	5803270
+ramosn-falcon-stride	5710	870a409ee6a402e72ca96151b5a70023718064f89383fd1a115b39fc	kat1	true	true	2869394423	5848676
