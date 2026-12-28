@@ -33,8 +33,8 @@ Notes on the table:
 Sizes are the ledger's measure of a transaction (`sizeTxF`); each CBOR file is one byte longer. Each transaction was sent through a Dingo node, and three nodes' logs were followed for two minutes after its inclusion: a Scarab node (the network's Scarab pool), that Dingo node and a Bean node.
 - The Scarab and Dingo nodes logged extending their chains with each of these blocks, by hash, and both ended at the same tip.
 - The Bean node reported a tip height at or above each block's number: a height, not a read of the block's hash.
-- No node logged a rollback or refused a block.
-- These are observations from the nodes' logs, keyed by block hash in `measurements/public-observers.tsv`.
+- No node logged a rollback. The Scarab and Dingo logs had no line naming a refused or invalid block, and Bean's phase-2 block-refusal counters stayed at 0.
+- These are observations from the nodes' logs and Bean's metrics, counted per block and keyed by block hash in `measurements/public-observers.tsv`.
 
 - **The reference script.** Output `ada84e5f…#0` held the stage-1 vault, script hash `b4cd5e738914ceb70d9c524777df9fb9fdc85c933c36356321ab77c1`, with 48,866,780 lovelace (the minimum for its 11,128-byte script). It was at the enterprise address of a test ML-DSA-44 key, `addr_test1vpdwcer8cmurx9hcu64gjvtcpl68j85kc2e43493scepemqfwa9le`, and was unspent at the end of the run, available to any transaction as a reference input. It was spent on 2026-12-25 by `fb8b8422caa61e864c2e5a2e640ffa343269555884f989ef27263dfea49a6ef2` (slot 588636, block 28005), which returned the deposit less its fee to the wallet.
 - **Script hashes.** Stage 0: `0bcabf750f7ce22592f799df65ec45f7ef161666db8980cd391afde6`. Stage 1: `b4cd5e738914ceb70d9c524777df9fb9fdc85c933c36356321ab77c1`.
@@ -170,7 +170,7 @@ cmp out/record-vault.cbor.hex record-vault.cbor.hex
   - Before each submission, the node it went through reported the 16.5M / 10B limits.
   - Each transaction was sent through a Dingo node and followed as on 2026-12-24. The Scarab and Dingo nodes logged extending their chains with each of these blocks, by hash, and ended at the same tip.
   - The Bean node reported a tip height at or above each block's number (a height, not a hash).
-  - No node logged a rollback or refused a block.
+  - No node logged a rollback. The Scarab and Dingo logs had no line naming a refused or invalid block, and Bean's phase-2 block-refusal counters stayed at 0.
   - None of the six blocks was forged by the network's Scarab pool.
 - **Value (lovelace).** Each vault held 10,000,000. Each spend paid its fee from the vault and sent 7,918,642 to a test ML-DSA-44 key, which sent 7,590,893 back to the wallet. The wallet's balance, read from a node before and after, fell by 55,026,686: the six fees (6,086,636) plus the reference script's deposit (48,940,050). No collateral was taken.
 - **What is left on chain.** Output `2214ccf2…#0` holds the vault as a reference script with 48,940,050 lovelace, the minimum for its 11,145-byte script. It sits at the enterprise address `addr_test1vrgs82rve655az6c9qzvd9r6sma7k7hmtsx7696z5654qnqlmgv28` of a test ML-DSA-44 key, and was unspent at the end of the run: any transaction can use it as a reference input. Both vault outputs are spent.
