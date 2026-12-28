@@ -97,15 +97,15 @@
  "glue": [
   {
    "definitions": [
-    "def node.BlockPool.Delivered.checkedWith"
+    "def node.BlockPool.Delivered.fetched"
    ],
-   "reason": "test injection seam for BlockTransport projection-failure handling (#85)"
+   "reason": "Delivered.checked of a block a peer sent, by FetchedBlockIntegrity.fetched (#1403)"
   },
   {
    "definitions": [
-    "def node.BlockPool.Delivered.recoveredWith"
+    "def node.BlockPool.Delivered.checkedWith"
    ],
-   "reason": "the check of a stored block, its transactions decoded before its body hash is compared as the reference's VolatileDB parser orders them, kept apart from Delivered.checkedWith, which compares the hash of a fetched block first (#1403)"
+   "reason": "test injection seam for BlockTransport projection-failure handling (#85)"
   },
   {
    "definitions": [

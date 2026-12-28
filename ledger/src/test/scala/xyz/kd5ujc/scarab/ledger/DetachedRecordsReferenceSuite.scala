@@ -95,6 +95,27 @@ class DetachedRecordsReferenceSuite extends FunSuite:
       )
   }
 
+  test("a fetched block body the reference accepts is accepted as the check that decodes first") {
+    val bodies = rows.filter(row => row.kind == Kind.BlockBody && row.accepted)
+    assert(bodies.nonEmpty, "no accepted block body")
+    for row <- bodies do
+      val raw = block(row.era, row.raw)
+      val hash = row.bodyHash
+        .toRight("no recorded body hash")
+        .flatMap(Bytes.fromHex(_).leftMap(_.message))
+        .fold(e => fail(s"${row.name}: $e"), identity)
+      Block.decodeShelley(raw) match
+        case Right(b: Block.Shelley) =>
+          val announced = b.header.copy(bodyHash = hash)
+          assertEquals(
+            BlockTransport.fetchedWith(announced, raw, None, BlockTransport.decodeEraTx),
+            Right(b),
+            row.name
+          )
+          assertEquals(BlockTransport.check(announced, raw), Right(b), row.name)
+        case other => fail(s"${row.name}: expected a Shelley-based block, got $other")
+  }
+
   for row <- rows do
     test(s"${row.name}") {
       scarab(row) match

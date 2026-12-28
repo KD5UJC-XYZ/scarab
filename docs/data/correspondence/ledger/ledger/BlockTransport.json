@@ -5,18 +5,34 @@
   "enum ledger.BlockTransportError": null,
   "object ledger.BlockTransport": null
  },
+ "entries": {
+  "def ledger.BlockTransport.fetchedWith": {
+   "class": "Deviation",
+   "digest": "08b311e2d917283d",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1403",
+   "note": "compares the era, the point and the body hash before the body's contents are decoded, where the reference's codec decodes the block and its client compares afterwards; the same blocks are accepted. DetachedRecordsReferenceSuite holds it to the check that decodes first, on the block bodies whose verdicts and hashes the reference recorded; a comparison of the refusal of a block with two faults is outstanding.",
+   "record": "docs/decisions.md#networking-and-local-clients",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/BlockFetch/Client.hs",
+     "lines": [
+      253,
+      258
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "blockFetchClient"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
     "def ledger.BlockTransport.checkWith"
    ],
    "reason": "internal Option[ReferenceBuild] dispatch and projection-failure test seam shared by BlockTransport.check overloads so no-build callers let the fetched block envelope select the fallback decoder instead of guessing from the announced era (#85)"
-  },
-  {
-   "definitions": [
-    "def ledger.BlockTransport.fetchedWith"
-   ],
-   "reason": "the era, the point and the body hash of a fetched block compared before its body's contents are decoded, an approved deviation (docs/decisions/networking-and-local-clients.md, #1403): the reference's BlockFetch codec decodes the block and then its client compares (Ouroboros/Network/BlockFetch/Client.hs)"
   },
   {
    "definitions": [

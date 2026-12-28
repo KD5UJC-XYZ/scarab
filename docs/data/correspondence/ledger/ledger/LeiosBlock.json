@@ -379,7 +379,7 @@
    "definitions": [
     "def ledger.LeiosBlock.commitment"
    ],
-   "reason": "the era, the point and the body hash of a fetched block compared before its body's contents are decoded, an approved deviation (docs/decisions/networking-and-local-clients.md, #1403): the reference's BlockFetch codec decodes the block and then its client compares (Ouroboros/Network/BlockFetch/Client.hs)"
+   "reason": "the header and body digest of a block read before its body's contents, for the check of a fetched block (BlockTransport.fetchedWith, whose entry records the deviation, #1403), through the envelope and header code Block.decode and LeiosBlock.read use"
   },
   {
    "definitions": [

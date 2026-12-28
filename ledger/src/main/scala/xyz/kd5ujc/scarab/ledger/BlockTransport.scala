@@ -90,10 +90,10 @@ object BlockTransport:
 
   /** [[checkWith]] of a block a peer sent, the era, the point and the body hash compared before the
     * body's contents are decoded: bytes that are not the announced block's are refused without
-    * reading a transaction. It accepts what [[checkWith]] accepts; of a block with more than one
-    * fault, it names the mismatch with the header first. The recovery of stored blocks keeps
-    * [[checkWith]], which tells a block that does not decode from a corrupt one in the reference's
-    * order. A Byron body is decoded first here too, as its proof is over the decoded payloads.
+    * reading a transaction. It accepts what [[checkWith]] accepts; of a block whose CBOR, framing
+    * and header can be read, it names a mismatch with the header before a fault of the contents.
+    * Blocks forged here and stored blocks keep [[checkWith]], the reference's order. A Byron body
+    * is still decoded before its proof is checked, as the proof is over the decoded payloads.
     */
   private[scarab] def fetchedWith(
       announced: Header,
@@ -105,11 +105,13 @@ object BlockTransport:
       case byron: Header.Byron => Some(byron.epochSlots)
       case _: Header.Shelley   => None
     Block
-      .decodeCommitted(raw, epochSlots, build)(BlockTransportError.Decode(_))(found =>
-        names(announced, found.header) *> ((announced, found.bodyHash) match
-          case (header: Header.Shelley, Some(actual)) => commits(header, actual)
-          case _                                      => Right(()))
-      )
+      .decodeCommitted(raw, epochSlots, build)(BlockTransportError.Decode(_)) {
+        case Block.Commitment.Byron(header) => names(announced, header)
+        case Block.Commitment.Shelley(header, bodyHash) =>
+          names(announced, header) *> (announced match
+            case expected: Header.Shelley => commits(expected, bodyHash)
+            case _: Header.Byron          => Right(()))
+      }
       .flatMap(matchesWith(announced, _, readTx, build.fold(StateLayout.Node11_1)(StateLayout.of)))
 
   /** The block's header is of the announced era and at the announced point. */

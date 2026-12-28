@@ -198,11 +198,13 @@ object Block:
       readHeader(_, Some(byronEpochSlots), DecoderVersion.of, Some(build))
     )
 
-  /** What a block commits to, read without its body's contents: its header, and the digest of the
-    * body as received that the header's `block_body_hash` names. A Byron block has no such digest
-    * (`None`): its proof is over the decoded payloads.
-    */
-  private[ledger] final case class Commitment(header: Header, bodyHash: Option[Bytes])
+  /** What a block commits to, read without its body's contents. */
+  private[ledger] enum Commitment:
+    /** A Byron block's header alone: its proof is over the decoded payloads. */
+    case Byron(header: Header.Byron)
+
+    /** The header, and the digest of the body as received that `block_body_hash` names. */
+    case Shelley(header: Header.Shelley, bodyHash: Bytes)
 
   /** [[decode]] (without `byronEpochSlots`, [[decodeShelley]]) with the block's [[Commitment]] put
     * to `commits` before the body's contents are read: a block it refuses costs the parse of its
@@ -324,22 +326,22 @@ object Block:
   ): Either[ChainError, Commitment] =
     envelope(root, byronEpochSlots, explicitBuild).flatMap {
       case Enveloped.Byron(boundary, n, epochSlots) =>
-        byron(boundary, n, epochSlots).map((header, _) => Commitment(header, None))
+        byron(boundary, n, epochSlots).map((header, _) => Commitment.Byron(header))
       case Enveloped.Shelley(Era.Dijkstra, n) =>
         val build = explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra))
         for
           parts <- array(n, 2)
           header <- Header.fromRaw(Era.Dijkstra, parts(0).original, at(Era.Dijkstra), build)
-        yield Commitment(header, Some(Blake2b.hash256.hash(parts(1).original)))
+        yield Commitment.Shelley(header, Blake2b.hash256.hash(parts(1).original))
       case Enveloped.Shelley(era, n) =>
         val build = explicitBuild.getOrElse(Header.defaultBuildFor(era))
         shelley(era, at(era), n, build).map((header, parts) =>
-          Commitment(header, Some(segregatedHash(parts.drop(1).map(_.original))))
+          Commitment.Shelley(header, segregatedHash(parts.drop(1).map(_.original)))
         )
       case Enveloped.Dijkstra =>
         LeiosBlock
           .commitment(root)
-          .map((header, bodyHash) => Commitment(header.dijkstraView, Some(bodyHash)))
+          .map((header, bodyHash) => Commitment.Shelley(header.dijkstraView, bodyHash))
     }
 
   /** [[read]] up to the header: the same envelope and the same header, and nothing after it. */

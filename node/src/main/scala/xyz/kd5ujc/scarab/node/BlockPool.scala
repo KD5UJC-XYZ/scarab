@@ -920,41 +920,32 @@ object BlockPool:
     ): Either[PeerError.ProtocolProblem, Delivered] =
       FetchedBlockIntegrity
         .checkWith(header, block, build, readTx)
-        .flatMap(delivered(header, block, matched, _))
+        .flatMap(of(header, block, matched, _))
 
-    /** A stored block checked against its header, its transactions decoded before its body hash is
-      * compared ([[BlockTransport.checkWith]]): the open of the received log tells a block that
-      * does not decode from a corrupt one, as the reference's parser does.
-      */
-    private[node] def recoveredWith(
+    /** [[checked]] of a block a peer sent ([[FetchedBlockIntegrity.fetched]]). */
+    def fetched(
         header: Header,
         block: Bytes,
-        build: Option[ReferenceBuild],
-        readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+        matched: Matched,
+        build: Option[ReferenceBuild]
     ): Either[PeerError.ProtocolProblem, Delivered] =
-      BlockTransport
-        .checkWith(header, block, build, readTx)
-        .leftMap(PeerError.ProtocolProblem.FetchedBlockIntegrity(_))
-        .flatMap(delivered(header, block, Matched.unrevealed, _))
+      FetchedBlockIntegrity.fetched(header, block, build).flatMap(of(header, block, matched, _))
 
-    private def delivered(
+    private def of(
         header: Header,
         block: Bytes,
         matched: Matched,
         decoded: Block
     ): Either[PeerError.ProtocolProblem, Delivered] =
-      DiffusionPunishment
-        .view(header)
-        .bimap(
-          PeerError.ProtocolProblem.InvalidPunishmentHeader(_),
-          view =>
-            new Delivered(
-              header,
-              block,
-              DeliveredHeader(header, view, LeiosBlockInfo.of(decoded)),
-              matched
-            )
-        )
+      for view <- DiffusionPunishment
+          .view(header)
+          .leftMap(PeerError.ProtocolProblem.InvalidPunishmentHeader(_))
+      yield new Delivered(
+        header,
+        block,
+        DeliveredHeader(header, view, LeiosBlockInfo.of(decoded)),
+        matched
+      )
 
   enum Rejection:
     case Forgiven(source: Source)
