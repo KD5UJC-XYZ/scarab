@@ -522,11 +522,28 @@ class RotationTest(DriverTest):
         (said,) = self.warnings(testnet_magic=None)
         self.assertIn("mainnet", said)
         self.assertIn(str(self.settings.cold_skey), said)
+        self.assertIn("name it by digest", said)
+        (said,) = self.warnings(testnet_magic=None, cli_image=rk.CLI_IMAGE)
+        self.assertNotIn("name it by digest", said)
         self.settings.cold_skey.unlink()
         self.assertEqual(self.warnings(testnet_magic=None), [])
 
 
 class SettingsTest(unittest.TestCase):
+    def test_the_images_beside_signing_keys_are_named_by_digest(self):
+        root = SCRIPT.parents[2]
+        default = rk.parse_args(["--key-dir", "/k", "--cold-skey", "/c", "--socket", "/s", "--shelley-genesis", "/g"], {})
+        images = {"--cli-image": default.cli_image}
+        for compose in sorted((root / "ops").rglob("compose*.yaml")):
+            for line in compose.read_text().splitlines():
+                key, _, value = line.strip().partition(":")
+                if key == "image":
+                    images[f"{compose.relative_to(root)}: {value.strip()}"] = value.strip()
+        self.assertGreaterEqual(len(images), 6)
+        for where, image in images.items():
+            self.assertRegex(image, r"^[^@\s]+:[^@\s]+@sha256:[0-9a-f]{64}$", where)
+        self.assertIn(f"ROTATE_KES_CLI_IMAGE={rk.CLI_IMAGE}\n", (SCRIPT.parent / "rotate-kes.env.example").read_text())
+
     def test_flags_beat_the_environment_file_beats_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = pathlib.Path(tmp) / "rotate.env"

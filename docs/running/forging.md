@@ -165,7 +165,7 @@ has to change both before they run out. The node does four things for that; a dr
   container.
 
 **The rotation driver** `scripts/pool/rotate_kes.py` (Python 3 standard library, `cardano-cli` from the
-`ghcr.io/intersectmbo/cardano-node:11.1.3` image through `docker run`) does the cold-key work. Run it from
+`ghcr.io/intersectmbo/cardano-node:11.1.3` image, pinned by digest, through `docker run`) does the cold-key work. Run it from
 a timer: `scripts/pool/rotate-kes.service`, `rotate-kes.timer` and `rotate-kes.env.example` are generic
 systemd examples. The node's key directory has the shape
 
@@ -194,9 +194,10 @@ pair stays).
 **Cold key.** The driver signs with the pool's cold key, so on a *test network* the cold key is online, on the
 machine of the driver; the owner accepts that for a pool whose stake is test stake. It is never mounted into the
 node's container, and of the `cardano-cli` containers only two get a part of it, one file each and read-only: the
-verification key for `node new-counter`, the signing key for `node issue-op-cert`. `--cli-image` is run as the
-local image store holds it (`--pull=never`), and nothing verifies it: name it by digest rather than by tag. The
-driver does not refuse mainnet (no `--testnet-magic`): a run that finds the signing key there prints a `warning`
+verification key for `node new-counter`, the signing key for `node issue-op-cert`. `--cli-image` is run
+from the local image store and never pulled (`--pull=never`). The default names it by digest, so pull that reference
+once before the first run (`rotate-kes.env.example` has it); without it every run ends with status 3 and "No such
+image". An image you name by tag is whatever the store holds under the tag. The driver does not refuse mainnet (no `--testnet-magic`): a run that finds the signing key there prints a `warning`
 line and goes on. A *mainnet* pool keeps the cold key offline: do the same steps by hand
 on the offline machine (`cardano-cli node key-gen-KES`, `node new-counter --counter-value <on-chain + 1>`,
 `node issue-op-cert --kes-period <current period>`), carry only the new `kes.skey` and `node.cert` to the producer

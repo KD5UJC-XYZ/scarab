@@ -52,6 +52,11 @@ import subprocess
 import sys
 import time
 
+# The image that is given the cold key. The digest is what runs, the tag is for the reader; the tag had this digest at
+# the registry on 2026-12-28, and docker/devnet pins the same one.
+CLI_IMAGE = ("ghcr.io/intersectmbo/cardano-node:11.1.3"
+             "@sha256:c526d01a6d5c866a05109f0e79cca6a4c0e90fd359f846cc983a788f320bf570")
+
 EXIT_OK, EXIT_REFUSED, EXIT_UNCONFIRMED, EXIT_NODE_DOWN, EXIT_CONFIG = 0, 1, 2, 3, 4
 
 
@@ -328,7 +333,8 @@ class Cli:
     directory and the key directory, both read-only; the commands of `generate` have the staging directory to write
     in, and of the cold key only the one file each reads, read-only: `new-counter` the verification key and
     `issue-op-cert`, the command that signs, the signing key. The cold key's directory is never mounted.
-    `--pull=never` runs the image the local store has under `--cli-image`, whatever it is: a tag does not say which."""
+    `--pull=never` runs the image the local store has under `--cli-image`: a digest (the default) says which one that
+    is, a tag does not."""
 
     def __init__(self, settings, runner=subprocess.run):
         self.s = settings
@@ -558,8 +564,9 @@ def rotate(s, cli, node):
     if s.testnet_magic is None and s.cold_skey.exists():
         say(step="warning", message=f"this run is for mainnet (no --testnet-magic) and the cold signing key is online, "
                                     f"at {s.cold_skey}: a mainnet pool keeps it offline and issues the certificate by "
-                                    f"hand. Here it is read by whatever image the local store holds as {s.cli_image} "
-                                    f"(--pull=never, nothing verifies it): name the image by digest")
+                                    f"hand. Here it is read by the image {s.cli_image}"
+                                    + ("" if "@sha256:" in s.cli_image else
+                                       ", whatever the local store holds under that name: name it by digest"))
     current = current_generation(key_dir)
     # a rotation that was not confirmed (the previous run crashed or timed out) is finished first
     rotation = read_rotation(key_dir)
@@ -689,7 +696,8 @@ def parse_args(argv, environ):
     p.add_argument("--container", default=default("CONTAINER"), help="the node's container: signalled and read for the reload event")
     p.add_argument("--log-file", default=default("LOG_FILE"), help="read the node's events from this file instead of the container's log")
     p.add_argument("--signal-command", default=default("SIGNAL_COMMAND"), help="command that sends SIGHUP to the node (default docker kill -s HUP)")
-    p.add_argument("--cli-image", default=default("CLI_IMAGE", "ghcr.io/intersectmbo/cardano-node:11.1.3"))
+    p.add_argument("--cli-image", default=default("CLI_IMAGE", CLI_IMAGE),
+                   help="the image cardano-cli runs from; it is given the cold key, so name it by digest, and pull it first")
     p.add_argument("--user", default=default("USER", f"{os.getuid()}:{os.getgid()}"), help="uid:gid of the cardano-cli container")
     p.add_argument("--threshold", type=int, default=int(default("THRESHOLD", 10)), help="rotate when this many KES periods or fewer are left")
     p.add_argument("--confirm-timeout", type=float, default=float(default("CONFIRM_TIMEOUT", 60)), help="seconds to wait for the reload event")
