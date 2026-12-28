@@ -1,6 +1,6 @@
 # Guard migration on quantum-dingo: Ed25519 script guard, then ML-DSA-44 verified in a Plutus V3 script, then native ML-DSA-44
 
-**Status: complete.** All five transactions are on quantum-dingo (2026-12-24, 15:40Z to 15:53Z). What the 10 ada did not spend on fees is back in the wallet. The same five transactions were run first on a local network, with a tampered ML-DSA-44 signature refused there by every node.
+**Status: complete.** All five transactions are on quantum-dingo (2026-12-24, 15:40Z to 15:53Z). What the 10 ada did not spend on fees is back in the wallet. The same five transactions were run first on a local network, with a tampered ML-DSA-44 signature refused there by every node. On 2026-12-28, after quantum-dingo's memory limit per transaction was raised from 14M to 16.5M, the record verifier was also run there without the change ([last section](#2026-12-28-the-unmodified-record-verifier-under-the-165m-limit)).
 
 This demo moves 10 ada through three guards on quantum-dingo (protocol 12, Plutus V3). It is the [2026-12-23 demo](../2026-12-23-pq-guard-migration/README.md) with its middle stage replaced: an ML-DSA-44 signature checked inside a Plutus V3 script with the builtins Plutus has today, in place of SLH-DSA.
 
@@ -16,7 +16,7 @@ This demo moves 10 ada through three guards on quantum-dingo (protocol 12, Plutu
 
 Notes on the table:
 - All figures are from the public transactions. In each script spend, the units were measured on the exact final transaction on three paths: Dingo's ledger path (gouroboros over plutigo), plutigo on the script context alone, and Scarab's evaluator. All three agreed exactly.
-- Each spend declares the measured units plus 3%, rounded up (memory to 100,000, steps to 100,000,000): stage 1 declared 12,600,000 / 7,600,000,000, which is 90.0% / 76.0% of the limits.
+- Each spend declares the measured units plus 3%, rounded up (memory to 100,000, steps to 100,000,000): stage 1 declared 12,600,000 / 7,600,000,000, which is 90.0% / 76.0% of the limits at the time.
 - ML-DSA-44 verification cost depends on the signature. Stage 1's public spend used 12.22M memory; the same spend on the local network, with another signature, used 12.23M. Both lie inside the distribution measured on 1,000 keys (below).
 - Every transaction is under mainnet's 16,384-byte limit. The largest is the one that publishes the reference script (15,060 B). The same stage-1 spend with the script in its witness set was 17,625 B when measured on a local network.
 
@@ -39,7 +39,7 @@ Sizes are the ledger's measure of a transaction (`sizeTxF`); each CBOR file is o
 
 ## The ML-DSA-44 guard
 
-The verifier is improve.blue's record for the plutus-ml-dsa-44 challenge, `colll78-v8-20261218` (by colll78, building on `maxalexweber1-try15-20261215`; Apache-2.0), at improve.blue commit `04340edc0ddbc052a72b2e71e4f81b03e0a544b9`. On the 1,000 vault spends measured below, the record uses 14.12M to 14.28M memory, above this network's 14M limit. One change brings it under:
+The verifier is improve.blue's record for the plutus-ml-dsa-44 challenge, `colll78-v8-20261218` (by colll78, building on `maxalexweber1-try15-20261215`; Apache-2.0), at improve.blue commit `04340edc0ddbc052a72b2e71e4f81b03e0a544b9`. On the 1,000 vault spends measured below, the record uses 14.12M to 14.28M memory, above this network's limit at the time, 14M (16.5M from 2026-12-28). One change brings it under:
 
 - **The change.** FIPS 204 verification starts by hashing the public key: tr = SHAKE256(pk, 64). In this guard, tr is read from the vault output's datum instead of computed. The datum is `Constr 0 [B pk, B tr]` (1,426 bytes as CBOR). Everything else is the record's: the length checks, hint parsing and its count checks, the z norm check, ExpandA, SampleInBall, the arithmetic, UseHint and the final hash. `mldsa44-guard/v8-to-a1.diff` shows the whole change, in the record's own terms (try15's decoder); `mldsa44-guard/src/cut_tr.py` makes it from the record's program.
 - **The saving.** The record absorbs the public key's first six 136-byte blocks in its parallel Keccak and the last four in a scalar sponge. The change removes that scalar tail (three absorptions and one permutation). It saves exactly 1,949,196 memory and 928,764,876 steps on every case measured, as expected for removing work that does not depend on the input.
@@ -52,8 +52,8 @@ The verifier is improve.blue's record for the plutus-ml-dsa-44 challenge, `colll
 | | min | median | p99 | max |
 |---|---:|---:|---:|---:|
 | memory | 12,170,828 | 12,235,608 | 12,303,621 | 12,326,206 |
-| % of 14,000,000 (quantum-dingo) | 86.93% | 87.40% | 87.88% | 88.04% |
-| % of 16,500,000 (mainnet) | 73.76% | 74.16% | 74.57% | 74.70% |
+| % of 14,000,000 (quantum-dingo until 2026-12-28) | 86.93% | 87.40% | 87.88% | 88.04% |
+| % of 16,500,000 (mainnet; quantum-dingo from 2026-12-28) | 73.76% | 74.16% | 74.57% | 74.70% |
 | steps | 7,294,791,873 | 7,331,299,826 | 7,365,592,766 | 7,385,159,798 |
 | % of 10,000,000,000 | 72.95% | 73.31% | 73.66% | 73.85% |
 | the record, memory | 14,120,024 | 14,184,804 | 14,252,817 | 14,275,402 |
@@ -110,3 +110,82 @@ python3 -I src/datum.py PK_HEX             # the vault datum Constr 0 [B pk, B t
 - **The judge's own verify suite was not run** on the changed verifier. The code it exercises beyond the cases above (edges of z and the hint, malformed hint encodings, keys with ρ changed) is the record's, unchanged.
 - **One transaction shape.** One vault input and one output. More outputs add a little to the wrapper's serialiseData and blake2b cost.
 - **Fee and collateral.** As in the 2026-12-23 demo, each script spend also carries the wallet's ML-DSA-44 key witness, which its collateral input needs, so a post-quantum witness is present at every stage. Stage 0 is not quantum-safe: Ed25519 is the starting point of the migration, not a destination.
+
+## 2026-12-28: the unmodified record verifier under the 16.5M limit
+
+At the epoch boundary of 2026-12-28 08:56:32Z, the parameter change `aa93cd86d367b679231eba5498db6006e5c238ae06da34f4ceac310903e5c67d#0` raised quantum-dingo's maxTxExUnits from 14,000,000 / 10,000,000,000 to 16,500,000 / 10,000,000,000, mainnet's values. The record verifier then fits one transaction without A1's change. It was run unmodified, inside the challenge's example wrapper, offline, on two local networks and on quantum-dingo (six transactions, 17:18Z to 17:35Z). All figures in this section are measured unless marked estimated.
+
+**The bytes.**
+- The verifier and the wrapper are `mldsa44-guard/record/colll78-v8-20261218.verifier.flat.hex` and `mldsa44-guard/record/wrapper.flat.hex`, both unchanged. At improve.blue commit `93d0c0b35efb89a8c2358ed68e49acbb19e765ce` (2026-12-28), the challenge's baseline, the record's patch and the wrapper are the same git blobs as at `04340edc`, and the record is still the challenge's last promoted entry.
+- The vault, `mldsa44-guard/record-vault.cbor.hex`, is the wrapper applied to the verifier: 11,142 B flat, 11,145 B as CBOR, script hash `1698071566e89edd091cb85eeea59c65433ba26f92921ee98f325da7` (`mldsa44-guard/record-vault.hash`). The commands below rebuild it byte for byte, and the hash recomputes from the reference script in the publishing transaction.
+- The datum is the wrapper's own, inline `B pk` (1,356 B as CBOR). The redeemer is the raw 2,420-byte signature over blake2b_256(serialiseData([ownRef, outputs])). tr = SHAKE256(pk, 64) is computed on chain, as in FIPS 204, so the datum holds no tr for a reader to check.
+
+```
+cd mldsa44-guard && mkdir -p out
+python3 -B src/vault.py record/wrapper.flat.hex record/colll78-v8-20261218.verifier.flat.hex out/record-vault.flat.hex
+cmp out/record-vault.cbor.hex record-vault.cbor.hex
+```
+
+**Offline.** The vault ran on the 1,000 keys of `measurements/vault-1000-keys.tsv` and on 200 fresh keys, with the same cost model and context shape as above.
+- Memory: 14,120,024 to 14,275,402, which is 85.58% to 86.52% of 16.5M, and over 14M on all 1,200 keys.
+- Steps: 8,223,556,749 to 8,313,924,674, which is 82.24% to 83.14% of 10B.
+- The units were identical on plutigo v0.13.5, gouroboros's ledger path and Scarab's evaluator (e519af4bb). On the 1,000 keys they equal the `v8_*` columns measured on 2026-12-24.
+- 50 tampered spends (10 each of a signature bit, another key's signature, changed outputs, a datum pk bit and a replay on another output) failed on all three.
+- Under the declaration rule used in public (below), the largest case would declare 14,800,000 / 8,600,000,000 (estimated), inside the limit.
+- `measurements/record-vault-2026-12-28.tsv` has the 200 fresh keys and the 50 tampered spends.
+
+**Local networks.** Each had five nodes on magic 42 with quantum-dingo's protocol parameters: three Dingo 14accd2 nodes (a relay and two forging pools) and two Scarab e519af4bb nodes (a forging producer and a follower). One network had maxTxExUnits memory at 16,500,000 and the other at 14,000,000, read live from every node before its run. `results-2026-12-28.tsv` has every transaction sent to either network.
+- **At 16.5M, accepted.** All five nodes held every valid transaction (each node read back the block holding it), and the five tips ended equal.
+  - Vault spend 1 declared exactly its units, 14,196,275 / 8,257,244,685. It was sent to a Scarab node and forged in a Dingo block.
+  - Vault spend 2 declared 14,700,000 / 8,600,000,000 and used 14,200,409 / 8,270,312,616. It was sent to a Dingo node and forged in a Scarab block.
+- **At 16.5M, refused by all five nodes.**
+  - Spend 1 declaring one unit less of memory, then one less of steps: out of budget. The exact declaration was accepted next.
+  - A tampered signature (byte 1000, bit 0): the script fails at 14,232,303 / 8,279,210,116.
+  - A spend declaring 16,500,001 memory: over the limit, a phase-1 refusal.
+- **At 14M, refused by all five nodes.**
+  - The spend declaring the limit, 14,000,000 / 10,000,000,000, needed 14,233,332 / 8,285,925,137 and ran out of budget.
+  - Rebuilt declaring the public rule's 14,700,000 / 8,600,000,000 (it then needed 14,205,640 / 8,267,897,800), it was over the limit, a phase-1 refusal.
+  - So the same spend is accepted at 16.5M and refused at 14M.
+- **Units.** For both accepted spends, four paths gave identical units: Dingo's path (gouroboros over plutigo v0.13.5, as Dingo 14accd2 pins them), plutigo on the script context, gouroboros's ledger path and Scarab's evaluator. For the tampered signature and the two 14M cases, the last three gave identical units, at failure or without a budget limit.
+
+**Public transactions (magic 165).**
+
+| Step | Transaction | Size | Fee (lovelace) | Declared mem / steps | Used mem / steps | Slot | Block | Block time (UTC) | Issuer (CIP-0203 tag) | Seconds to inclusion |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1. publish the vault as a reference script | `2214ccf2fac3fa0441e355aadc391e72b16cc8b3179a89a1497409f3b45710d7` | 15,077 B | 818,769 | | | 894100 | 42998 | 17:18:12 | `96f50359…` (67) | 4 |
+| 2. lock two vaults of 10 ada | `c1d1aa220426e2ddf9b2f44b376181bc370a6c109f5a4e137ef82130262429ff` | 6,688 B | 449,653 | | | 894286 | 43009 | 17:21:18 | `614780f0…` (69) | 8 |
+| 3. vault spend 1 | `094c8d100152fb82fb0406ae365abdb68ce8620f4492d89d8a8203749222ba5c` | 6,558 B | 2,081,358 | 14,700,000 / 8,600,000,000 | 14,233,457 / 8,288,025,609 | 894479 | 43025 | 17:24:31 | `96f50359…` (67) | 13 |
+| 4. vault spend 2 | `27ca94e753cb8cc606eadd32ba22792671769ff39c891e890e5ead3b9f3b35b4` | 6,558 B | 2,081,358 | 14,700,000 / 8,600,000,000 | 14,216,822 / 8,271,292,889 | 894666 | 43036 | 17:27:38 | `96f50359…` (67) | 5 |
+| 5. native ML-DSA-44 spend to the wallet | `797deb538711b42756814bfab1011283a7f8ef7df3f15a51214ee7beb70e7e6e` | 3,872 B | 327,749 | | | 894911 | 43046 | 17:31:43 | `96f50359…` (67) | 56 |
+| 6. native ML-DSA-44 spend to the wallet | `d2c3b18469bc9e2ddf9c039905cf9a674fd8800a1672fd8f1abb8483bbf54335` | 3,872 B | 327,749 | | | 895089 | 43054 | 17:34:41 | `614780f0…` (69) | 5 |
+
+- **Units.** Each spend was built declaring the limits and measured, then rebuilt declaring the measured units plus 3%, rounded up as above. The final transaction was evaluated again on the four paths, which agreed. Spend 1 used 86.26% of the memory limit (101.67% of the old 14M) and 82.88% of the steps. The declaration is 89.09% / 86.00% of the limits.
+- **A spend's fee.** Size 44 × 6,558 + 155,381 = 443,933; memory 14,700,000 × 0.0577 = 848,190; steps 8,600,000,000 × 0.0000721 = 620,060; the reference script 11,145 × 15 = 167,175; and a margin of 2,000.
+- **Sizes and times.** Sizes are `sizeTxF`; each CBOR file in `transactions/2026-12-28/` is one byte longer. Block time is systemStart (2026-12-18T08:56:32Z) plus the slot in seconds. Every transaction is under mainnet's 16,384-byte limit, the largest being the publication (15,077 B). Each id recomputes as blake2b-256 of its file's body bytes.
+- **Observers.** Before each submission, the node it went through reported the 16.5M / 10B limits. Each transaction was sent through a Dingo node and followed as on 2026-12-24: the Scarab and Dingo nodes extended past every one of these blocks with the same hash, and the Bean node's tip passed each block's number, with no rollback and no block refused by any of them. None of the six blocks was forged by the network's Scarab pool.
+- **Value (lovelace).** Each vault held 10,000,000. Each spend paid its fee from the vault and sent 7,918,642 to a test ML-DSA-44 key, which sent 7,590,893 back to the wallet. The wallet's balance fell by 55,026,686: the six fees (6,086,636) plus the reference script's deposit (48,940,050). No collateral was taken.
+- **What is left on chain.** Output `2214ccf2…#0` holds the vault as a reference script with 48,940,050 lovelace, the minimum for its 11,145-byte script. It sits at the enterprise address `addr_test1vrgs82rve655az6c9qzvd9r6sma7k7hmtsx7696z5654qnqlmgv28` of a test ML-DSA-44 key, and was unspent at the end of the run: any transaction can use it as a reference input. Both vault outputs are spent.
+
+**Per vault spend: unmodified, A1 and split.** All three are public spends on quantum-dingo: A1's from this report, the split's from the [2026-12-25 split report](../2026-12-25-pq-mldsa-split/README.md).
+
+| | Unmodified record, spend 1 | A1, tr from the datum (`1b4911f8…`) | Split, vault spend 1 (`6037f77c…`) |
+|---|---:|---:|---:|
+| memory (% of 16.5M) | 14,233,457 (86.26%) | 12,220,497 (74.06%) | 5,815,286 (35.24%) |
+| steps (% of 10B) | 8,288,025,609 (82.88%) | 7,327,420,826 (73.27%) | 3,795,852,664 (37.96%) |
+| declared | 14.7M / 8.6B | 12.6M / 7.6B | 6.1M / 4.0B |
+| size | 6,558 B | 6,558 B | 6,590 B |
+| fee (lovelace) | 2,081,358 | 1,887,833 | 1,202,476 |
+| vault datum | `B pk` | `Constr 0 [B pk, B tr]` | `B n`, a certificate name |
+| once for all keys (lovelace) | the vault as a reference script: fee 818,769, deposit 48,940,050 | the same: fee 818,021, deposit 48,866,780 | P and the vault as reference scripts: fees 1,410,014, deposits 75,593,090 |
+| once per key (lovelace) | nothing | nothing | the registration: fee 2,212,149, certificate deposit 71,033,110 |
+
+- **Against A1.** The unmodified spend uses 2,012,960 more memory (+16.47%) and 960,604,783 more steps (+13.11%), is the same size and pays 193,525 lovelace more (+10.25%). The two public spends sign different messages; on the same 1,000 cases the difference is exactly A1's saving above, 1,949,196 / 928,764,876. What the extra buys is the challenge's vault as published, with nothing in the datum to check.
+- **Against the split.** The unmodified spend uses 2.45× the memory and 2.18× the steps, is 32 B smaller and pays 878,882 lovelace more (+73.09%). It needs no registration, no certificate and no second reference input. Counted in fees, the split's registration is paid back by its cheaper spends from the 3rd spend under one key. Counting the split's two publications as well (3,622,163 of setup fees against 818,769), it is paid back from the 4th. Deposits left on chain for one key: 146,626,200 for the split, 48,940,050 here.
+
+**What was not tested (2026-12-28).**
+- The Haskell node, ledger and evaluator. The units come from Dingo's path, plutigo, gouroboros's ledger path and Scarab's evaluator.
+- A vault spend in a public block forged by the network's Scarab pool. On the local network, a Scarab node forged the block holding spend 2.
+- Messages other than the wrapper's 32-byte hash, more than one vault input or output, and keys beyond the 1,200 measured.
+- A refused transaction on quantum-dingo. The negative cases ran on the local networks only.
+- Reclaiming the reference script's deposit.
+- Review. The vault has not been reviewed or audited, and the caveats on the example wrapper above apply unchanged. Everything ran with test funds.
