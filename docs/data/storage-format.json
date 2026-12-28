@@ -9,7 +9,7 @@
   "decided_at": "2026-12-25T20:35:00Z",
   "decision": "The owner approved the storage format change adding the state layout StateLayout.Node12 for --reference-build 12.0 together with the build value, which stays refused at start until its rules are in: the state file under version 3 and the packed form of multi-asset values, no migration, and the files of the 11.1, 11.2 and Leios builds keeping their format; on the condition asked, that before the change merges the layout is checked against a file a running cardano-node 12.0.0 wrote. The times are recorded to the minute; the question was repeated at 20:35 UTC.",
   "question": "Do you approve adding the new `12.0` state layout to Scarab's storage format, together with the `12.0` build itself, which stays refused at start until its rules are in? (End of the question as asked. The message around it said: the `state` file starts with version 3 instead of 2, and multi-asset values are saved in 12.0's more compact form; the files of the 11.1, 11.2 and Leios builds keep their format; there is no migration, a `12.0` node starting from its own sync or from a snapshot a 12.0 node made; the alternative is to reuse the Leios layout, which would let a `12.0` node load a Leios snapshot; and before the change merges, the layout is checked against a file a running cardano-node 12.0.0 wrote.)",
-  "surface_sha256": "15ab5feff2d612abc887c646ccb079f1c3a8b747533d8f27ad4bbeedb992c0a7"
+  "surface_sha256": "f79c8c1b4aa3f91e3d9449be71d4e3f6d829d520d9cb89453f2caef4683b7cb8"
  },
  "surface": {
   "fixtures": {
@@ -225,7 +225,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV7.scala": "1db1c2781205f65ae9decbc835e34a1118a821bfc53be1128f48eb48224d1add",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV8.scala": "c56ee0253fd57be19c42d7d9f11e517b9a8130d0d79349a3e81db4230ccc2402",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV9.scala": "c137fed393e4dd5f96c9815d4e858fa1929e21bfce75ea9aaa90eb30608668f5",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": "f71832429bf11407506b3545f5a0eff15bf3803a918a5311dbc6e8e91572216b",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": "bc6a52cefea278ed3eb21267f42d63ff7fad8fe2017c38f542f668efb49390b2",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "e274f041f02d81ee359e72123102ab3ead1bc0a28ccc8b858dc88d98959faff1",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "d33d04934b0c815d1ca22b93c6534d09d0afe30aa2ff47913a938199ada51a8a",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "02ad46b874027ac0d586dfff3de910de8bfab7c63e1f9327c6098debd338eb89",

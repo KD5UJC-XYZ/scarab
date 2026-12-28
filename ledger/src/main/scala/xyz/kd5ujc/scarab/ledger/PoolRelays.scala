@@ -302,8 +302,8 @@ object PoolRelays:
     * of tag 0, 1 or 2 of its length, a port in a word of 16 bits, an address a byte string
     * (`decodeBytes`), and a DNS name of at most 64 bytes of UTF-8 below version 9 and 128 from it
     * (`DecCBOR DnsName`, f649f975 `BaseTypes.hs:691-697`, 29a7d656, 8261c3ff and 48bf9494
-    * `:692-698`), its text `decodeString`.
-    * The forms each build's cardano-ledger-binary takes differ:
+    * `:692-698`), its text `decodeString`. The forms each build's cardano-ledger-binary takes
+    * differ:
     *
     *   - 11.1 (048b78d2): an address definite below version 12 and also chunked from it
     *     (`Decoding/Decoder.hs:355-373`), a name definite at every version (`:1614-1615`);

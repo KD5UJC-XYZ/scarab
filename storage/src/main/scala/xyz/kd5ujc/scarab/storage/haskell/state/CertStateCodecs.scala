@@ -330,33 +330,27 @@ trait CertStateCodecs extends NodeTypeCodecs:
     private val flat = poolParams
     private val keyed = poolParamsWithSlot(blsKey)
 
-    /** The parameters and their key, where `n` holds one: in the Leios and 12.0 layouts from version
-      * 12, ten items whose third is a list (`decodeBlsKeyBackwardsCompatible`, `:764-771`). Their
-      * relays, the ninth item, are read as the reference reads them by the parameters' codec
+    /** The parameters and their key, where `n` holds one: in the Leios and 12.0 layouts from
+      * version 12, ten items whose third is a list (`decodeBlsKeyBackwardsCompatible`, `:764-771`).
+      * Their relays, the ninth item, are read as the reference reads them by the parameters' codec
       * ([[relays]]), as those of nine items are.
       */
     private def withKey(n: Node): Option[Decoded[(PoolParams, PoolParamsBlsKey)]] =
+      def read(
+          of: Option[BlsKey] => PoolParamsBlsKey
+      ): Option[Decoded[(PoolParams, PoolParamsBlsKey)]] =
+        n.value match
+          case Value.Arr(xs) if v.atLeast(12) && xs.sizeIs == 10 =>
+            xs.lift(2).map(_.value).collect { case Value.Arr(_) =>
+              keyed.decode(n).map(p => (p.params, of(Some(p.blsKey))))
+            }
+          case _ => None
       stateLayout match
         // the 11.2 layout holds no key: from version 12 its parameters' codec refuses one
         // (`NodeTypeCodecs.poolParams`, cardano-ledger 29a7d656 `State/StakePool.hs:735-765`)
         case StateLayout.Node11_1 | StateLayout.Node11_2 => None
-        case StateLayout.Leios | StateLayout.Node12 =>
-          n.value match
-            case Value.Arr(xs) if v.atLeast(12) && xs.sizeIs == 10 =>
-              xs.lift(2).map(_.value).collect { case Value.Arr(_) =>
-                keyed
-                  .decode(n)
-                  .map(p =>
-                    (
-                      p.params,
-                      stateLayout match
-                        case StateLayout.Node12 => PoolParamsBlsKey.Node12(Some(p.blsKey))
-                        case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
-                          PoolParamsBlsKey.Leios(Some(p.blsKey))
-                    )
-                  )
-              }
-            case _ => None
+        case StateLayout.Leios                           => read(PoolParamsBlsKey.Leios(_))
+        case StateLayout.Node12                          => read(PoolParamsBlsKey.Node12(_))
 
     def decode(n: Node): Decoded[StakePoolParams] =
       withKey(n)

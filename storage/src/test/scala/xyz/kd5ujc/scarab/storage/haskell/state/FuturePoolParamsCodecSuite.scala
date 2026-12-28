@@ -304,15 +304,17 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     )
   }
 
-  test("the 12.0 layout reads no chunked string of a pool's parameters, the Leios layout does") {
+  test("the 12.0 layout reads no chunked string of a pool's parameters, the Leios layout some") {
     // `decodeBytes`, `decodeByteArray` and `decodeString` are definite at every version
-    // (cardano-ledger 89d02d31 `Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`)
+    // (cardano-ledger 89d02d31 `Binary/Decoding/Decoder.hs:354-362, 1383-1384, 1555-1556`). The
+    // Leios layout holds to that in relays only (#1967)
     def split(b: Bytes): String =
       val (x, y) = (b.take(40), b.drop(40))
       f"5f 5828${x.hex} 58${y.size}%02x${y.hex} ff"
     val vk = s"58c0${key.key.hex}"
     val pop = s"5860${key.proofOfPossession.hex}"
     val definite = Vector(vk, pop, "8400 f6 4401020304 f6", "82 6161", s"5820${"07" * 32}")
+    val relayAt = 2
     val chunked = Vector(
       split(key.key),
       split(key.proofOfPossession),
@@ -335,7 +337,9 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
     )
     chunked.indices.foreach { at =>
       val bytes = item(definite.updated(at, chunked(at)))
-      leios.foreach(c => assert(reads(c, bytes).isRight, s"${c.layout} at $at"))
+      leios.foreach(c =>
+        assertEquals(reads(c, bytes).isRight, at != relayAt, s"${c.layout} at $at")
+      )
       node12.foreach(c => assert(reads(c, bytes).isLeft, s"${c.layout} at $at"))
     }
   }
@@ -593,8 +597,8 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
             family.proposal
               .write(info)
               .toOption
-              .map(family.proposal.decodeBytes(_, HaskellState.limits)),
-            Some(Right(info)),
+              .map(family.proposal.decodeBytes(_, HaskellState.limits).toOption),
+            Some(Option.when(network <= 1)(info)),
             name
           )
       }
@@ -602,7 +606,8 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
       Vector(0, 1).foreach(writes(family, _, refusal = false))
       Vector(2, 8, 15).foreach(writes(family, _, refusal = true))
     }
-    // the other layouts keep the bound of the header's low nibble
+    // the other layouts' writers keep the bound of the header's low nibble, and their readers
+    // refuse what is above 1 (#1967)
     Vector(HaskellStateCodecs, Node11_2StateCodecs, LeiosStateCodecs).foreach { family =>
       Vector(0, 1, 2, 15).foreach(writes(family, _, refusal = false))
       writes(family, 16, refusal = true)

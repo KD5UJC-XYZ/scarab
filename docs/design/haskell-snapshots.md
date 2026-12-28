@@ -970,14 +970,14 @@ only definite strings, at every version (`Binary/Decoding/Decoder.hs:354-362, 13
 of the addresses and names of relays. Hashes, credentials, reward accounts and an anchor's URL are still read in chunks
 too, as in the other layouts.
 
-Besides the stake snapshot, below, there are three things the other layouts' readers take, 12.0.0 refuses and so does
-this layout, typed. The relays of every pool,
-registered or in parameters with a voting key or without, are read as `DecCBOR StakePoolRelay` reads them
-(`State/StakePool.hs:493-508`, cardano-ledger 48bf9494), where the others check those of keyed parameters only. An account
-address of a network above 1 is refused wherever the state holds one (`Address.hs:930-933, 947-948`, cardano-ledger
-48bf9494). A governance action id that occurs twice among a state's proposals is refused
-(`Conway/Governance/Proposals.hs:404-412`, cardano-ledger 89d02d31). The readers of the other layouts keep the first proposal, as 11.1.3 and 11.2.4 do; rc-2026w51 refuses it
-too (cardano-ledger 8261c3ff), which the Leios layout's reader does not yet.
+A pool's relays (`State/StakePool.hs:493-508`, cardano-ledger 48bf9494) and an account address's network
+(`Address.hs:930-933, 947-948`, same revision) are read as in every layout (#1967), relays in the forms of the Leios
+layout; here alone the writer refuses an account address of a network above 1 too.
+
+A governance action id that occurs twice among a state's proposals is refused, typed, as 12.0.0 refuses it
+(`Conway/Governance/Proposals.hs:404-412`, cardano-ledger 89d02d31). The readers of the other layouts keep the first
+proposal, as 11.1.3 and 11.2.4 do; rc-2026w51 refuses it too (cardano-ledger 8261c3ff), which the Leios layout's reader
+does not yet.
 
 A stake snapshot inside the mark, set or go is a definite list, as 12.0.0 reads its length with `decodeListLen`
 (`State/SnapShots.hs:344-372`, cardano-ledger 48bf9494): of two fields, which is what it writes, or of the older three, stake,
@@ -999,7 +999,8 @@ of a state before Conway, in the current, previous and future parameters and in 
 reference's decoder below version 9 reads them (`Plutus/CostModels.hs:381-411`, same revision): PlutusV1 and PlutusV2
 only, with 166 and 175 parameters, the last entry of a repeated language kept. Those of an update are written in the
 state encoder's form too, where its other values keep the bytes the transaction had. From Conway on, and in the other
-layouts in every era, any language and any number of parameters is read and a repeated language refused.
+layouts in every era, any language and any number of parameters is read and a repeated language refused, but for a
+pending update before Conway, whose cost models the other layouts keep as the bytes they came in.
 
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
 (`fixtures/haskell-state-12.0`), `state` and `tables` read and written byte for byte; `PackedMultiAssetSuite`, the laws of the
