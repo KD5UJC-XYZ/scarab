@@ -165,7 +165,7 @@ has to change both before they run out. The node does four things for that; a dr
   container.
 
 **The rotation driver** `scripts/pool/rotate_kes.py` (Python 3 standard library, `cardano-cli` from the
-`ghcr.io/intersectmbo/cardano-node:11.1.3` image through `docker run`) does the cold-key work. Run it from
+`ghcr.io/intersectmbo/cardano-node:11.1.3` image, pinned by digest, through `docker run`) does the cold-key work. Run it from
 a timer: `scripts/pool/rotate-kes.service`, `rotate-kes.timer` and `rotate-kes.env.example` are generic
 systemd examples. The node's key directory has the shape
 
@@ -182,25 +182,103 @@ generates a KES pair and a certificate with the next counter (the pool's counter
 `query kes-period-info`) and the current period as its start, checks the certificate, switches `current` to
 the new generation with one atomic rename, sends SIGHUP, waits up to `--confirm-timeout` seconds for the
 `kesReloaded` line (counter and start period equal to the new certificate's) and then overwrites and removes
-the old generation. It is idempotent and crash-safe: the rotation is recorded in `rotation.json` before the link
-moves, the previous generation stays until the node confirmed, and the next run finishes what was left (the
-signal is sent again, which is harmless); a `kesReloadRefused` puts the link back. Exit status: 0 done or
-nothing to do, 1 the node refused (link restored), 2 not confirmed in time (run again), 3 the socket does not
-answer, 4 configuration or tools wrong. When the node's `query kes-period-info` is not answered, the driver
-says so and counts from the last counter it issued (`last-counter`); that fallback can issue a counter the
+the old generation. It can be stopped at any step and run again. The rotation is recorded in `rotation.json` before the
+new generation is moved into place, and there is at most one: until the node has confirmed it, every run offers the same pair again (the
+signal is sent again, which is harmless), erases nothing and issues no other. The confirmation must be the last line on
+the node's credentials since the signal: after `kesReloaded`, a restart (`forgeStarted`), a refusal or forging switched
+off leaves the rotation to the next run. A `kesReloadRefused` puts the link back to the previous pair, if the node can
+load that one, and keeps the new pair, because the node may have taken it after an earlier signal and forged with it.
+Exit status: 0 done or
+nothing to do, 1 the node refused (link restored, new pair kept), 2 not finished (not confirmed in time, not signalled,
+the log not readable, or a state the driver does not decide; the message says which), 3 the socket
+does not answer, 4 configuration or tools wrong, with the link not moved. When the node's `query kes-period-info` is not answered, the driver
+says so and counts from the last counter it issued (the larger of `last-counter` and that of the certificate in use,
+the file being read in this case only); that fallback can issue a counter the
 chain refuses if a rotation was not yet followed by a block, and the node then refuses the reload (typed, the old
 pair stays).
+
+**Settling a rotation by hand.** Statuses 1 and 2 often end by themselves: the next run offers the pair again. They do
+not when the node refuses the new pair for good (`kind` `Expired`; `Counter` with the chain's counter past the pair's,
+or two or more below it), when a file of it is missing or damaged or its key is not the certificate's, or when `current`
+names neither pair. No other pair is issued meanwhile, so settle it before the pair in use runs out:
+
+1. Stop the timer, and see that no run is going on. It stays stopped until the last step. Copy both pairs to a private
+   place outside the key directory. `rotation.json` names them (`old`, `new`; a record of an earlier version may name one
+   pair twice, and there is then no other to try). If the file cannot be read, they are the `gen-...` directories.
+2. Choose the pair whose files are whole and whose counter the chain has (`query kes-period-info`), or one above it. Let
+   `current` name it (`ln -s <generation> keys/next && mv -T keys/next keys/current`), send SIGHUP, and wait for a
+   `kesReloaded` line with the counter and start period of its certificate. On a refusal, read its `kind` and try the
+   other pair.
+3. If the node took one, remove `rotation.json`, move the other generation out of the key directory, and run the driver
+   once. It issues a new pair if one is due.
+4. If the node refused both, it goes on with the credentials it had in memory, if any. A refused reload does not say what
+   a start would do with either pair, so do not restart the node to find out. Leave `current` at a pair whose certificate
+   can be read, remove `rotation.json`, move the other out, and run the driver once. If it issues none, its `checked` line
+   gives the periods left as `remaining`: run it again with `--threshold` at that number or above, and it issues a pair
+   however much time the old one has left. The counter is the one above the chain's, unless a `warning` line says that the
+   node did not report the chain's. If the run ends with status 4 because that pair is in use, wait for the next KES
+   period and repeat; if it does because its directory is there, do as the message says.
+5. Start the timer only when the driver ended with status 0 and the node's last word on its credentials is a
+   `kesReloaded` with the numbers of the certificate in `current`. Status 0 alone says that nothing was due, not that the
+   node has the pair.
+
+Keep the copies until the chain can no longer switch to a fork that has the counter of one of them, since it may be the
+only pair that fork takes. Then erase them: a key can sign from its period to the end of its certificate.
+
+**What the driver checks of a pair.** Before it moves `current`, it looks whether both files can be parsed, and whether
+the key has its length and its last 64 bytes belong to the certificate. It does not check the rest of the key, the
+certificate's signature, window, counter or cold key, or the files' modes. So a previous pair whose key is damaged within is put back
+as if it were good, with status 1, and the node may refuse it, at a start too
+([#2003](https://github.com/KD5UJC-XYZ/scarab/issues/2003)): look for a `kesReloadRefused` after the driver's last signal.
+
+**What the confirmation does not show.** The node's log names a counter and a start period, not a key or the signal it
+answers ([#2003](https://github.com/KD5UJC-XYZ/scarab/issues/2003)). An answer to an earlier signal that is logged only
+after the driver took the time for its own, which it does just before it sends it, passes for the answer to it if the pair
+has the same counter and start period; so does a `kesReloaded` when the refusal after it was dropped from the
+log or not yet written. The driver never issues a pair with the numbers of the one in use, but two others can have the same: a pair made by hand, or one that was moved away when a
+rotation was settled by hand and that the driver then issued anew in the same period. A confirmation also speaks for the chain the node
+has then: after a rollback of the block that first carried the previous counter, the chain takes neither the new pair nor
+one that is still there, and a new one has to be issued by hand.
+
+**What the driver finds in the key directory.** The node writes there, so the driver follows no link in what it
+erases, removes, completes or locks, and works on the staging directory through a descriptor of it.
+
+- A key file with a second name (a hard link) is removed with a `warning` line and not overwritten, because the zeros
+  would reach the file under its other name. A backup made with hard links therefore keeps the old KES key.
+- A FIFO or a device in place of `.lock`, `rotation.json`, `last-counter` or the certificate in use ends the run with
+  status 4. So do a link in place of `.lock` or `rotation.json`, and a file over 1 MiB in place of any of them but
+  `.lock`. Remove it and run again; before you remove a `rotation.json`, copy both pairs to a private place and settle the
+  rotation by hand (above). While a recorded rotation is being finished the status is 2 instead: a pair with such a file is one
+  the node cannot load, and `--log-file` that is no file confirms nothing.
+- `node.cert` of the generation in use may be a link of the operator's. `last-counter` is read through a link too, and
+  the next confirmed rotation puts a file in the link's place. The driver queries the pool's counter with a copy of the
+  certificate, since a container that mounts the key directory cannot follow a link out of it.
+- `docker run -v` takes the staging directory by path. The driver compares the path with its descriptor before and
+  after each command and stops when they differ (status 4), keeping what it finds there as `.exchanged-<random>`, but a node that exchanges the directory while a container
+  starts can have that container write its new `kes.vkey`, `kes.skey`, `issue.counter` or `node.cert` into another
+  directory the rotation user can write. Keep no files of those names beside the cold key.
+- A `.staging-...` directory that a stopped run left, and that is not the pair of `rotation.json`, is erased when it holds only the files of a generation. One that
+  holds anything else, or a file over 1 MiB, is renamed to `.exchanged-<random>` whole, with a `warning` line, and so is
+  such a file in an old generation: look for a KES key in it and remove it by hand.
+- A `gen-...` directory that is not in use and that no `rotation.json` names is never erased: each run names it in a
+  `warning` line. Remove it by hand when nothing needs its key, no link of yours and no fork.
+- None of this holds against a node that exchanges entries while a run is going on: another `.lock` lets a second run
+  in, `kes.vkey` or `issue.counter` changed in the staging directory changes what the cold key signs, and the new pair
+  can be exchanged between its confirmation and the erasure of the old one. That needs a directory the node cannot write
+  ([#2005](https://github.com/KD5UJC-XYZ/scarab/issues/2005)), as does the `docker run -v` case above.
 
 **Cold key.** The driver signs with the pool's cold key, so on a *test network* the cold key is online, on the
 machine of the driver; the owner accepts that for a pool whose stake is test stake. It is never mounted into the
 node's container, and of the `cardano-cli` containers only two get a part of it, one file each and read-only: the
-verification key for `node new-counter`, the signing key for `node issue-op-cert`. `--cli-image` is run as the
-local image store holds it (`--pull=never`), and nothing verifies it: name it by digest rather than by tag. The
-driver does not refuse mainnet (no `--testnet-magic`): a run that finds the signing key there prints a `warning`
+verification key for `node new-counter`, the signing key for `node issue-op-cert`. `--cli-image` is run
+from the local image store and never pulled (`--pull=never`). The default names it by digest, so pull that reference
+once before the first run (`rotate-kes.env.example` has it); without it every run that
+queries the node ends with status 3 and "No such image" (one that only finishes a recorded rotation does not need it). An image you name by tag is whatever the store holds under the tag. The driver does not refuse mainnet (no `--testnet-magic`): a run that finds the signing key there prints a `warning`
 line and goes on. A *mainnet* pool keeps the cold key offline: do the same steps by hand
 on the offline machine (`cardano-cli node key-gen-KES`, `node new-counter --counter-value <on-chain + 1>`,
 `node issue-op-cert --kes-period <current period>`), carry only the new `kes.skey` and `node.cert` to the producer
-as a new `gen-...` directory, switch `current`, and send SIGHUP; the node performs the same checks.
+as a new `gen-...` directory, switch `current`, and send SIGHUP; the node performs the same checks. Keep the previous
+generation until the node logs `kesReloaded` for the new one, and any timer of the driver stopped until then.
 
 Not covered yet: a node that is killed in the middle of a rotation, and a rotation the node refuses, are tested
 in units only, not in a scenario ([#122](https://github.com/KD5UJC-XYZ/scarab/issues/122)); a KES agent that

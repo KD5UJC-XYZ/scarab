@@ -68,7 +68,7 @@ them in the file (`promtool test rules` covers them: `ops/monitoring/server/prom
 | `PoolKesPeriodsCritical` | `remainingKESPeriods_int` < 3, 1 m | critical | The certificate is about to expire: no blocks. Rotate by hand. |
 | `PoolKesRotationStale` | now minus `last_success_timestamp_seconds` > 3 h, 5 m | critical | Three hourly runs without a success. |
 | `PoolKesRotationMetricsMissing` | `absent(last_success_timestamp_seconds)`, 1 h | warning | The two alerts above cannot fire without the file. |
-| `PoolKesRotationFailing` | `last_exit_status != 0`, 10 m | warning | The last run failed; the exit status says why. |
+| `PoolKesRotationFailing` | `last_exit_status != 0`, 10 m | warning | The last run failed; the exit status says why. If 1 or 2 stays, no other pair is issued: [settle the rotation by hand](forging.md). |
 | `PoolKesPersistFailed` | `increase(kes_persist_failures_total[15m]) > 0` | critical | Key persistence failed (`kesPersistFailed`); signing stopped. Repair the cause and restart. |
 | `PoolForgedBlockNotAdopted` | forged minus adopted minus didnt_adopt (latest totals over 30 m, since the process started) > 0, 10 m | critical | A block was forged and neither adopted nor lost. |
 | `PoolBlockLost` | `increase(Forge_didnt_adopt_counter[15m]) > 0` | warning | A slot battle lost at adoption (`didntAdoptBlock`); a block replaced later is `scarab_forge_replaced_total`. |
