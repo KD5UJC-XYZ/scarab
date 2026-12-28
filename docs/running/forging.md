@@ -211,11 +211,13 @@ names neither pair. No other pair is issued meanwhile, so settle it before the p
    other pair.
 3. If the node took one, remove `rotation.json`, move the other generation out of the key directory, and run the driver
    once. It issues a new pair if one is due.
-4. If the node refused both, it goes on with the credentials it had in memory, if any, and a restart finds none it takes.
-   Leave `current` at a pair whose certificate can be read, remove `rotation.json`, move the other out, and run the
-   driver once with `--threshold` at the genesis' `maxKESEvolutions`: it then issues a pair with the counter above the
-   chain's however much time the old one has left. If it ends with status 4 because that pair is already there or in use,
-   wait for the next KES period and repeat.
+4. If the node refused both, it goes on with the credentials it had in memory, if any. A refused reload does not say what
+   a start would do with either pair, so do not restart the node to find out. Leave `current` at a pair whose certificate
+   can be read, remove `rotation.json`, move the other out, and run the driver once. If it issues none, its `checked` line
+   gives the periods left as `remaining`: run it again with `--threshold` at that number or above, and it issues a pair
+   however much time the old one has left. The counter is the one above the chain's, unless a `warning` line says that the
+   node did not report the chain's. If the run ends with status 4 because that pair is in use, wait for the next KES
+   period and repeat; if it does because its directory is there, do as the message says.
 5. Start the timer only when the driver ended with status 0 and the node's last word on its credentials is a
    `kesReloaded` with the numbers of the certificate in `current`. Status 0 alone says that nothing was due, not that the
    node has the pair.
@@ -223,11 +225,17 @@ names neither pair. No other pair is issued meanwhile, so settle it before the p
 Keep the copies until the chain can no longer switch to a fork that has the counter of one of them, since it may be the
 only pair that fork takes. Then erase them: a key can sign from its period to the end of its certificate.
 
+**What the driver checks of a pair.** Before it moves `current`, it looks whether both files can be parsed, and whether
+the key has its length and its last 64 bytes belong to the certificate. It does not check the rest of the key, the
+certificate's signature, window, counter or cold key, or the files' modes. So a previous pair whose key is damaged within is put back
+as if it were good, with status 1, and the node may refuse it, at a start too
+([#2003](https://github.com/KD5UJC-XYZ/scarab/issues/2003)): look for a `kesReloadRefused` after the driver's last signal.
+
 **What the confirmation does not show.** The node's log names a counter and a start period, not a key or the signal it
 answers ([#2003](https://github.com/KD5UJC-XYZ/scarab/issues/2003)). An answer to an earlier signal that is logged only
-after the driver's own, for a pair of the same counter and start period, passes for the answer to it; so does a
-`kesReloaded` when the refusal after it was dropped from the log or not yet written. The driver never issues a pair with
-the numbers of the one in use, but two others can have the same: a pair made by hand, or one that was moved away when a
+after the driver took the time for its own, which it does just before it sends it, passes for the answer to it if the pair
+has the same counter and start period; so does a `kesReloaded` when the refusal after it was dropped from the
+log or not yet written. The driver never issues a pair with the numbers of the one in use, but two others can have the same: a pair made by hand, or one that was moved away when a
 rotation was settled by hand and that the driver then issued anew in the same period. A confirmation also speaks for the chain the node
 has then: after a rollback of the block that first carried the previous counter, the chain takes neither the new pair nor
 one that is still there, and a new one has to be issued by hand.
@@ -249,7 +257,7 @@ erases, removes, completes or locks, and works on the staging directory through 
   after each command and stops when they differ (status 4), keeping what it finds there as `.exchanged-<random>`, but a node that exchanges the directory while a container
   starts can have that container write its new `kes.vkey`, `kes.skey`, `issue.counter` or `node.cert` into another
   directory the rotation user can write. Keep no files of those names beside the cold key.
-- A `.staging-...` directory that a stopped run left is erased when it holds only the files of a generation. One that
+- A `.staging-...` directory that a stopped run left, and that is not the pair of `rotation.json`, is erased when it holds only the files of a generation. One that
   holds anything else, or a file over 1 MiB, is renamed to `.exchanged-<random>` whole, with a `warning` line, and so is
   such a file in an old generation: look for a KES key in it and remove it by hand.
 - A `gen-...` directory that is not in use and that no `rotation.json` names is never erased: each run names it in a

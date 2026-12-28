@@ -28,15 +28,16 @@ writes its evolved KES key back into the generation it read.
 
 Safe to run again after a crash at any step. A rotation is recorded in `rotation.json` before its generation is moved
 into place, and only the node's confirmation ends it: the previous generation is erased then, and no generation is
-before, nor one that no record names. Until then every run
-offers the same pair again, and none issues another. A refused reload puts the link back to the previous pair and keeps
+before, nor one that no record names. Until then every run offers the same pair again, after moving it into place if the
+run that recorded it did not, and none issues another. A refused reload puts the link back to the previous pair and keeps
 the new one, which the node may have taken after an earlier signal and forged with. What the driver cannot tell it leaves
 to the operator (docs/running/forging.md, "Settling a rotation by hand").
 
 Exit status: 0 nothing to do or rotated; 1 the node refused the new credentials (link restored, new pair kept and
 offered again by the next run); 2 not confirmed in time, or not to be decided here (both pairs kept; the message says
 what to do); 3 the node's socket does not answer
-(nothing changed); 4 the configuration or the key directory is wrong (the link was not moved).
+(nothing changed); 4 the configuration or the key directory is wrong (the link was not moved; a pair that was already
+recorded is kept for the next run).
 
 Options are command-line flags or `ROTATE_KES_<FLAG>` variables (`--key-dir` is `ROTATE_KES_KEY_DIR`); an
 `--env-file` of `NAME=value` lines (systemd's `EnvironmentFile` format) supplies them too. Python 3
@@ -279,6 +280,16 @@ def is_entry(dir_fd, name, fd):
     return os.path.samestat(found, os.fstat(fd))
 
 
+def is_there(path):
+    """Whether there is an entry `path`, a link that leads nowhere included. An error in looking is raised:
+    `os.path.lexists` would answer that nothing is there."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def set_aside(dir_fd, name, key_fd=None):
     """Move an entry that is not as the driver made it, or stands where one of the driver's own was, to a name in the key
     directory `key_fd` (default: `dir_fd` is that) which no cleanup touches: neither erased nor followed. For the
@@ -344,8 +355,12 @@ def _scrub_at(parent, name, key_fd):
     if stat.S_ISDIR(found.st_mode):
         fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
         try:
-            for child in sorted(os.listdir(fd)):
+            # the stage of a key first, and its removal forced: beside a key that is zeroed in part, the node would take
+            # it for the key's successor, and it may be of an earlier period
+            for child in sorted(os.listdir(fd), key=lambda name: (not name.endswith(".next"), name)):
                 _scrub_at(fd, child, key_fd)
+                if child.endswith(".next"):
+                    os.fsync(fd)
         finally:
             os.close(fd)
         os.rmdir(name, dir_fd=parent)
@@ -468,19 +483,26 @@ def read_rotation(key_dir):
     if not (is_count(counter) and is_count(start) and rotation["new"] == generation_name(counter, start)):
         raise RotationError(EXIT_CONFIG, f"{path} does not give the counter and the start period of {rotation['new']}")
     old = key_dir / rotation["old"]
-    if os.path.lexists(old) and not old.is_dir():  # it is erased at the end; a stopped run may have done so already
+    if is_there(old) and not old.is_dir():  # it is erased at the end; a stopped run may have done so already
         raise RotationError(EXIT_CONFIG, f"{path} names {rotation['old']}, which is not a directory")
     return rotation
 
 
 def loadable(generation):
-    """Whether the node can start with the pair in `generation`: the key is that of the certificate. A stage (`.next`)
-    counts only as the successor of a key file the node was erasing, by the rule of its recovery in KesFiles.scala: the
-    key file is there, holds no key and has a zero byte, which the erasure writes and no envelope has. Beside any other
-    damage the stage may be of an earlier period. An error in reading a file says nothing about the pair, and ends the
-    run."""
-    def read(name):
-        return read_regular(generation / name, follow=True)
+    """Whether the node can start with the pair in `generation`, as far as the driver looks: both files can be parsed, the
+    key has its length, and its last 64 bytes, the verification keys of its halves, are those of the certificate's key.
+    It does not check the rest of the key against them, nor the certificate's signature, window, counter or cold key (not
+    even that one's length), nor the modes. So the node may refuse a pair this accepts, for example one whose key is
+    damaged within (#2003).
+
+    A stage (`.next`, beside the file that `kes.skey` leads to) counts only as the successor of a key file the node was
+    erasing, by the rule of its recovery in KesFiles.scala: the key file is there, holds no key and has a zero byte,
+    which the erasure writes and no envelope has. Beside any other damage the stage may be of an earlier period. An error
+    in reading a file says nothing about the pair, and ends the run."""
+    key_file = os.path.realpath(generation / "kes.skey")
+
+    def read(path):
+        return read_regular(path, follow=True)
 
     def held(text, parse):
         try:
@@ -489,10 +511,10 @@ def loadable(generation):
             return None
 
     try:
-        cert, key = held(read("node.cert"), parse_opcert), read("kes.skey")
+        cert, key = held(read(generation / "node.cert"), parse_opcert), read(key_file)
         hot = held(key, skey_vkey)
         if hot is None and "\0" in key:
-            hot = held(read("kes.skey.next"), skey_vkey)
+            hot = held(read(key_file + ".next"), skey_vkey)
     except (FileNotFoundError, Unusable):
         return False
     return cert is not None and hot == cert.hot_vkey
@@ -620,7 +642,10 @@ class Node:
 
 
 def utc_now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    """The time as the node writes it, with all the decimals the clock has: a cutoff cut short would let earlier lines
+    in."""
+    seconds, nanos = divmod(time.time_ns(), 10**9)
+    return f"{datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc):%Y-%m-%dT%H:%M:%S}.{nanos:09d}Z"
 
 
 def instant(at):
@@ -672,9 +697,12 @@ def generate(s, cli, key_dir, old, counter, period):
     into place; returns the record."""
     name = generation_name(counter, period)
     with directory(key_dir) as key_fd:
-        if os.path.lexists(key_dir / name):
-            raise RotationError(EXIT_CONFIG, f"{name} is there and no recorded rotation names it: the driver does not "
-                                             f"know whether its key is needed. Move it out of {key_dir} and run again")
+        if is_there(key_dir / name):
+            raise RotationError(EXIT_CONFIG, f"{name} is there and no recorded rotation names it. See first whether a "
+                                             f"credential path in use leads into it (`realpath` of the files in "
+                                             f"{key_dir / 'current'}). If one does, leave it: a run in the next KES period "
+                                             f"issues under another name. If none does, move it out of {key_dir} and run "
+                                             f"again")
         for key in (s.cold_skey, s.cold_vkey):
             if not key.is_file():  # `docker run -v` would make a directory of a path that is not there
                 raise RotationError(EXIT_CONFIG, f"the cold key file {key} is not there (or is not a file)")
@@ -687,7 +715,7 @@ def generate(s, cli, key_dir, old, counter, period):
                     set_aside(key_fd, staging.name)
                     raise RotationError(EXIT_CONFIG, f"{staging} was exchanged for something else as it was made")
                 try:
-                    return stage(s, cli, staging, key_fd, staging_fd, old, name, counter, period)
+                    cert = stage(s, cli, staging, key_fd, staging_fd, counter, period)
                 except BaseException:
                     # wherever the node may have moved the directory: a new key, and perhaps its certificate, are in it
                     for child in sorted(os.listdir(staging_fd)):
@@ -697,14 +725,48 @@ def generate(s, cli, key_dir, old, counter, period):
                     else:
                         set_aside(key_fd, staging.name)
                     raise
+                # Recorded before it is moved into place: a generation without a record is then never one this driver put
+                # there. From here on nothing erases the pair, whatever fails: the next run goes on with it.
+                rotation = {"old": old, "new": name, "counter": cert.counter, "startPeriod": cert.start_period}
+                write_atomic(key_dir / "rotation.json", json.dumps(rotation))
+                publish(key_fd, staging_fd, name)
+                return rotation
         except BaseException as error:
             if isinstance(error, OSError):
                 raise RotationError(EXIT_CONFIG, f"staging {name} failed: {error}") from error
             raise
 
 
-def stage(s, cli, staging, key_fd, staging_fd, old, name, counter, period):
-    """The work of `generate` in the open directory `staging_fd`, the entry `staging` of the key directory `key_fd`.
+def publish(key_fd, staging_fd, name):
+    """Move the complete staging directory of `name`, open as `staging_fd`, into place in the key directory `key_fd`."""
+    os.rename(f".staging-{name}", name, src_dir_fd=key_fd, dst_dir_fd=key_fd)
+    if not is_entry(key_fd, name, staging_fd):
+        set_aside(key_fd, name)
+        raise RotationError(EXIT_CONFIG, f"the staging directory of {name} was exchanged for something else while it was "
+                                         f"moved into place")
+    os.fsync(key_fd)
+
+
+def publish_recorded(key_dir, rotation):
+    """Finish what a run stopped after it had recorded `rotation`: move its pair into place, if the staging directory is
+    there and holds it whole. Whether it did."""
+    staging = key_dir / f".staging-{rotation['new']}"
+    try:
+        with directory(key_dir) as key_fd, directory(staging.name, key_fd, os.O_NOFOLLOW) as staging_fd:
+            if not (is_there(staging / "READY") and loadable(staging)):
+                return False
+            cert = parse_opcert(read_regular("node.cert", staging_fd))
+            if (cert.counter, cert.start_period) != (rotation["counter"], rotation["startPeriod"]):
+                return False
+            publish(key_fd, staging_fd, rotation["new"])
+            return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def stage(s, cli, staging, key_fd, staging_fd, counter, period):
+    """The work of `generate` in the open directory `staging_fd`, the entry `staging` of the key directory `key_fd`: a
+    complete pair, forced to disk; returns its OpCert.
 
     The node can rename that entry and put a link in its place, so the driver names what it reads, removes and
     completes from the descriptors. `docker run -v` takes a path only: the entry is compared with the descriptor
@@ -748,15 +810,7 @@ def stage(s, cli, staging, key_fd, staging_fd, old, name, counter, period):
         os.close(ready)
     os.fsync(staging_fd)
     unchanged()
-    # recorded first: a generation without a record is then never one this driver put there
-    rotation = {"old": old, "new": name, "counter": cert.counter, "startPeriod": cert.start_period}
-    write_atomic(s.key_dir / "rotation.json", json.dumps(rotation))
-    os.rename(staging.name, name, src_dir_fd=key_fd, dst_dir_fd=key_fd)
-    if not is_entry(key_fd, name, staging_fd):
-        set_aside(key_fd, name)
-        raise RotationError(EXIT_CONFIG, f"{staging} was exchanged for something else while it was moved into place")
-    os.fsync(key_fd)
-    return rotation
+    return cert
 
 
 BY_HAND = 'docs/running/forging.md, "Settling a rotation by hand"'
@@ -780,8 +834,8 @@ def settle(s, node, key_dir, rotation):
     if current_generation(key_dir) not in (old, new):
         raise RotationError(EXIT_UNCONFIRMED, f"`current` names neither {old} nor {new}, the pairs of the rotation that "
                                               f"is not finished, and was left as it is: {BY_HAND}")
-    if not os.path.lexists(key_dir / new):
-        # a run stopped before it moved the pair into place, or an earlier version erased it: the node cannot have it
+    if not is_there(key_dir / new) and not publish_recorded(key_dir, rotation):
+        # an earlier version erased it, or it was moved away: there is nothing to offer
         if not go_back(node, key_dir, old, new):
             raise RotationError(EXIT_UNCONFIRMED, f"the new pair {new} is not there, and the node cannot load {old}: {BY_HAND}")
         (key_dir / "rotation.json").unlink()
@@ -937,7 +991,8 @@ def rotate(s, cli, node):
                                          f"too high?")
     rotation = generate(s, cli, key_dir, current, counter, period)
     say(step="issued", **rotation)
-    finish(s, node, key_dir, rotation)
+    if not finish(s, node, key_dir, rotation):
+        raise RotationError(EXIT_UNCONFIRMED, f"{rotation['new']} was gone before it was offered to the node: run again")
     s.observed["rotated"] = True
     return EXIT_OK
 

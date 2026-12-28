@@ -31,6 +31,7 @@ REAL_CERT = ('{"type": "NodeOperationalCertificate", "description": "", "cborHex
              '30684e334d71dc4c25191a865fd84a67ef75895db4f4eac976a384d247a7640949219972662de852f614566a068ab0ff702582009e8ef34'
              '07c2f3f411da6a1d72e1cc0cb79f8fe8fcca221204eb6be41ad7ab4a"}')
 COLD = bytes.fromhex("09e8ef3407c2f3f411da6a1d72e1cc0cb79f8fe8fcca221204eb6be41ad7ab4a")
+CLOCK = rk.utc_now  # the driver's own, which `DriverTest` replaces
 OUTSIDE = "a file outside the key directory"
 
 
@@ -706,11 +707,13 @@ class ScrubTest(DriverTest):
                     self.go(fakes)
                 self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
                 self.assertEqual(files(), before)
-                self.assertEqual(list((self.keys / "aside").iterdir()), [])
-                # and the next run, which erases what is left under the driver's own names, rotates
+                # erased wherever it was moved to, unless it was recorded: nothing erases a recorded pair
+                self.assertEqual(sorted(p.name for p in (self.keys / "aside").iterdir()),
+                                 ["READY", "kes.skey", "node.cert"] if missed else [])
+                # and the next run, which erases what is left under the driver's own names, goes on
                 self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
                 self.assertEqual(files(), before)
-                (self.keys / "aside").rmdir()
+                (self.keys / "aside").rename(pathlib.Path(self.tmp.name) / f"aside-{missed}")
                 (kept,) = self.keys.glob(".exchanged-*")
                 for name in before:
                     (kept / name).unlink()
@@ -721,12 +724,12 @@ class ScrubTest(DriverTest):
         # READY go to the directory the driver made
         fakes, files = self.exchange("issue-op-cert")
         before = files()
-        answers = [True] * 6 + [True, False, False]  # around three commands, before the move; after it, and at the end
+        answers = [True] * 6 + [True, False]  # around three commands, before the move; after it
         with mock.patch.object(rk, "is_entry", side_effect=answers), self.assertRaises(rk.RotationError) as caught:
             self.go(fakes)
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
         self.assertEqual(files(), before)
-        self.assertEqual(list((self.keys / "aside").iterdir()), [])  # the signed pair is erased where it was moved to
+        self.assertEqual(key_in(self.keys / "aside" / "kes.skey"), fakes.hot)  # recorded, and so left alone
         self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
         self.assertEqual(fakes.signals, 0)
         self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
@@ -1150,8 +1153,8 @@ class RecoveryTest(DriverTest):
     def test_a_rotation_stopped_anywhere_is_finished_with_the_pair_it_recorded(self):
         for restarts in (False, True):
             for context, node in self.stopped_everywhere(self.node, 30):
-                recorded = (self.keys / self.NEW).exists()  # there, and so recorded
                 unfinished = (self.keys / "rotation.json").exists()
+                recorded = unfinished or (self.keys / self.NEW).exists()
                 self.assertTrue(unfinished or not recorded or not (self.keys / self.OLD).exists(), context)
                 offered = node.hot if recorded else None
                 if restarts:
@@ -1170,8 +1173,8 @@ class RecoveryTest(DriverTest):
     def test_a_refusal_stopped_anywhere_erases_nothing(self):
         for restarts in (False, True):
             for context, node in self.stopped_everywhere(lambda: self.node("refused"), 25):
-                recorded = (self.keys / self.NEW).exists()
-                whole = self.pairs()
+                recorded = (self.keys / "rotation.json").exists()
+                offered = node.hot if recorded else None
                 if restarts:
                     node.take("forgeStarted")  # it takes what `current` names, refused or not when it was signalled
                 for _ in range(2):
@@ -1180,7 +1183,7 @@ class RecoveryTest(DriverTest):
                     self.assertEqual(rk.current_generation(self.keys), self.OLD, context)
                     self.assertEqual(len(self.pairs()), 2, context)
                     if recorded:
-                        self.assertEqual((self.pairs(), node.generated), (whole, 1), context)
+                        self.assertEqual((self.pairs()[self.NEW][0], node.generated), (offered, 1), context)
                 node.reply = "taken"
                 self.assertEqual(self.status(node), rk.EXIT_OK, context)
                 self.assertEqual(self.pairs(), {self.NEW: (node.hot, 1)}, context)
@@ -1351,6 +1354,143 @@ class RecoveryTest(DriverTest):
         self.assertEqual(self.status(self.node()), rk.EXIT_UNCONFIRMED)
         self.assertTrue((self.keys / "rotation.json").exists())
         self.assertEqual(rk.current_generation(self.keys), self.NEW)
+
+    def stopped_before_the_rename(self):
+        """A node, after a run that was stopped when it had recorded the rotation and not yet moved the pair."""
+        node = self.node()
+        with mock.patch.object(rk.os, "rename", side_effect=Crash), self.assertRaises(Crash):
+            self.status(node)
+        self.assertFalse((self.keys / self.NEW).exists())
+        self.assertTrue((self.keys / "rotation.json").exists())
+        return node
+
+    def test_a_recorded_pair_that_was_not_moved_into_place_is_used(self):
+        for old in ("whole", "damaged"):
+            with self.subTest(old=old):
+                self.fresh()
+                node = self.stopped_before_the_rename()
+                hot = node.hot
+                if old == "damaged":
+                    (self.keys / self.OLD / "kes.skey").write_text("{")
+                self.assertEqual(self.status(node), rk.EXIT_OK)
+                self.assertEqual((node.in_force, node.generated), (hot, 1))
+                self.assertEqual(self.generations(), [self.NEW])
+
+    def test_a_staging_directory_that_is_not_the_recorded_pair_is_not_used(self):
+        for what in ("incomplete", "other numbers", "other key"):
+            with self.subTest(what):
+                self.fresh()
+                node = self.stopped_before_the_rename()
+                staging = self.keys / f".staging-{self.NEW}"
+                if what == "incomplete":
+                    (staging / "READY").unlink()
+                elif what == "other numbers":
+                    (staging / "node.cert").write_text(opcert_text(node.hot, 2, 16))
+                else:
+                    (staging / "kes.skey").write_text(skey_text(FIRST))
+                hot = node.hot
+                self.assertEqual(self.status(node), rk.EXIT_OK)
+                self.assertEqual((node.in_force, node.generated), (node.hot, 2))
+                self.assertNotEqual(node.hot, hot)
+
+    def test_a_recorded_pair_survives_a_failure_to_force_it_to_disk(self):
+        for entry in ("rotation.json", self.NEW):  # after the rename of the record, and of the pair
+            with self.subTest(entry):
+                self.fresh()
+                node, sync = self.node(), os.fsync
+
+                def failing(fd):
+                    if (self.keys / entry).exists() and os.path.samestat(os.fstat(fd), os.stat(self.keys)):
+                        raise OSError(errno.EIO, "Input/output error")
+                    sync(fd)
+
+                with mock.patch.object(rk.os, "fsync", failing):
+                    self.assertEqual(self.status(node), rk.EXIT_CONFIG)
+                hot = node.hot
+                self.assertEqual(self.status(node), rk.EXIT_OK)
+                self.assertEqual((node.in_force, node.generated), (hot, 1))
+
+    def test_an_error_in_looking_for_the_pair_does_not_drop_its_record(self):
+        look = os.lstat
+
+        def failing(path, *args, **kwargs):
+            if str(path).endswith(self.NEW):
+                raise OSError(errno.EIO, "Input/output error", str(path))
+            return look(path, *args, **kwargs)
+
+        self.recorded(self.OLD)
+        node = self.node()
+        with mock.patch.object(rk.os, "lstat", failing):
+            self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+            self.assertTrue((self.keys / "rotation.json").exists())
+            self.assertEqual(node.signals, 0)
+            self.fresh()
+            self.assertEqual(self.status(node), rk.EXIT_CONFIG)  # nor is anything issued under a name not seen to be free
+            self.assertEqual(node.generated, 0)
+
+    def test_only_a_confirmation_counts_as_a_rotation(self):
+        settings = rk.dataclasses.replace(self.settings, observed={})
+        node = self.node()
+        with mock.patch.object(rk, "finish", return_value=False), contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(rk.RotationError) as caught:
+            rk.run(settings, cli=node, node=node)
+        self.assertEqual(caught.exception.status, rk.EXIT_UNCONFIRMED)
+        self.assertNotIn("rotated", settings.observed)
+
+    def test_no_stop_in_the_erasure_leaves_a_stage_beside_an_overwritten_key(self):
+        def prepare():
+            node = self.node()
+            stage = self.keys / self.OLD / "kes.skey.next"  # an exchange of the node's was interrupted: an earlier period
+            stage.write_text(skey_text(FIRST))
+            return node
+
+        stops = 0
+        for context, _ in self.stopped_everywhere(prepare, 30):
+            old = self.keys / self.OLD
+            if (old / "kes.skey").exists() and key_in(old / "kes.skey") is None:
+                stops += 1
+                self.assertFalse((old / "kes.skey.next").exists(), context)
+        self.assertGreater(stops, 0)
+        # and the removal of the stage is forced to disk before the key is touched
+        self.fresh()
+        node, steps, sync, write, unlink = prepare(), [], os.fsync, os.write, os.unlink
+        old, key = os.stat(self.keys / self.OLD), os.stat(self.keys / self.OLD / "kes.skey")
+
+        def synced(fd):
+            steps.append("sync" if os.path.samestat(os.fstat(fd), old) else "")
+            sync(fd)
+
+        def written(fd, data):
+            steps.append("key" if os.path.samestat(os.fstat(fd), key) else "")
+            return write(fd, data)
+
+        def unlinked(path, *args, **kwargs):
+            steps.append("stage gone" if path == "kes.skey.next" else "")
+            unlink(path, *args, **kwargs)
+
+        with mock.patch.object(rk.os, "fsync", synced), mock.patch.object(rk.os, "write", written), \
+                mock.patch.object(rk.os, "unlink", unlinked):
+            self.assertEqual(self.status(node), rk.EXIT_OK)
+        self.assertEqual([step for step in steps if step][:3], ["stage gone", "sync", "key"])
+
+    def test_the_stage_is_looked_for_beside_the_file_a_linked_key_leads_to(self):
+        gen = self.recorded(self.OLD)
+        apart = pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name)) / "hot.skey"
+        key = (gen / "kes.skey").read_bytes()
+        apart.write_bytes(bytes(100) + key[100:])
+        (gen / "kes.skey").unlink()
+        (gen / "kes.skey").symlink_to(apart)
+        self.assertFalse(rk.loadable(gen))
+        (gen / "kes.skey.next").write_bytes(key)
+        self.assertFalse(rk.loadable(gen))
+        apart.with_name("hot.skey.next").write_bytes(key)
+        self.assertTrue(rk.loadable(gen))
+
+    def test_the_time_of_a_signal_has_the_decimals_of_the_clock(self):
+        with mock.patch.object(rk.time, "time_ns", side_effect=[1792292758_023400000, 1792292758_023900001]):
+            first, second = CLOCK(), CLOCK()
+        self.assertEqual((first[-11:], second[-11:]), (".023400000Z", ".023900001Z"))
+        self.assertLess(rk.instant(first), rk.instant(second))
 
     def test_the_link_is_on_disk_before_the_previous_pair_is_overwritten(self):
         # the run that moved it may have been stopped before it forced it there

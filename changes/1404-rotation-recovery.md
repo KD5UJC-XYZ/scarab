@@ -8,6 +8,8 @@
 - **A `gen-...` directory that no `rotation.json` names is no longer erased**; each run names it in a `warning` line, and a
   run that would issue a pair of that name ends with exit status 4. Before, a certificate that `current/node.cert` linked
   to there was lost. `current` moves only to a pair whose key is its certificate's.
+- **A pair that was recorded and not yet moved into place when the run stopped is used by the next run**, so the cold key
+  signs once for it.
 - **A pair the node refuses for good is settled by the operator** (`docs/running/forging.md`, "Settling a rotation by
   hand"); `PoolKesRotationFailing` fires meanwhile. A `rotation.json` of an earlier version is finished the same way.
 - A threshold so high that the pair in use would be issued again ends the run with exit status 4; before, the driver could offer, and on a
