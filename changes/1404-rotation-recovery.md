@@ -5,7 +5,10 @@
   the previous pair if the node can load it, keeps both, and ends with exit status 1; every run offers the recorded pair
   again and issues no other. The confirmation must be the last line on the node's credentials since the signal
   (`forgeStarted` no longer counts), and a log that cannot be read is not an empty one.
+- **A `gen-...` directory that no `rotation.json` names is no longer erased**; each run names it in a `warning` line, and a
+  run that would issue a pair of that name ends with exit status 4. Before, a certificate that `current/node.cert` linked
+  to there was lost. `current` moves only to a pair whose key is its certificate's.
 - **A pair the node refuses for good is settled by the operator** (`docs/running/forging.md`, "Settling a rotation by
   hand"); `PoolKesRotationFailing` fires meanwhile. A `rotation.json` of an earlier version is finished the same way.
-- A threshold so high that the pair in use would be issued again is a `warning`; before, the driver could offer, and on a
+- A threshold so high that the pair in use would be issued again ends the run with exit status 4; before, the driver could offer, and on a
   refusal erase, the only pair.

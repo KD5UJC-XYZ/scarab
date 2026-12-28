@@ -5,6 +5,8 @@ the node are replaced by fakes that write what the real ones write.
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import contextlib
+import errno
+import hashlib
 import importlib.util
 import io
 import itertools
@@ -70,9 +72,19 @@ def vkey_text(key):
     return envelope("KesVerificationKey_ed25519_kes_2^6", b"\x58\x20" + key)
 
 
+SEEDS = {}  # what the signing key of each key made here is filled with
+
+
+def kes_key(seed):
+    """A verification key: the hash of the last 64 bytes of its signing key, as in Sum6KES."""
+    hot = hashlib.blake2b(seed * 2, digest_size=32).digest()
+    SEEDS[hot] = seed
+    return hot
+
+
 def skey_text(hot):
-    """A KES signing key of the real size, from which the fake node tells whose it is: that of the key `hot`."""
-    return envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + hot * 19)
+    """The KES signing key of `hot`, of the real size."""
+    return envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + SEEDS[hot] * 19)
 
 
 def key_in(path):
@@ -81,10 +93,13 @@ def key_in(path):
         cbor = bytes.fromhex(json.loads(path.read_text())["cborHex"])
     except ValueError:
         return None
-    return cbor[3:35] if len(cbor) == 611 else None
+    return hashlib.blake2b(cbor[-64:], digest_size=32).digest() if len(cbor) == 611 else None
 
 
-FIRST = bytes(32)  # the key of the first generation
+# a throwaway key of `cardano-cli node key-gen-KES` (11.1.3): its verification key, and the end of its signing key
+REAL_VKEY, REAL_SKEY_END = "da59fcc3ab08f3316ec2a1bfef52b5d41b570f2f938f7751af2c6e10901dbd41", ("e7551a2debb4b039bad81bb16a6b578186abaf5cbe3f17f7a38c6e360dda33e2"
+                                    "0fb4593e0bc4b7dce292eb5b3f08cc0cd6fce9c28514892d013ab4f9938e40c3")
+FIRST = kes_key(bytes(32))  # the key of the first generation
 
 
 class Fakes:
@@ -108,7 +123,7 @@ class Fakes:
         self.mounts[args[1]] = list(mounts)
         if args[1] == "key-gen-KES":
             self.generated += 1
-            self.hot = os.urandom(32)
+            self.hot = kes_key(os.urandom(32))
             (work / "kes.vkey").write_text(vkey_text(self.hot))
             (work / "kes.skey").write_text(skey_text(self.hot))
         elif args[1] == "new-counter":
@@ -146,6 +161,8 @@ class Fakes:
             self.log("blockForgingUpdate", enabled="DisabledBlockForging")
         elif hot is None:
             self.log("kesReloadRefused", kind="KeyNotCertified", message="no")
+        elif self.on_chain is not None and not self.on_chain <= cert.counter <= self.on_chain + 1:
+            self.log("kesReloadRefused", kind="Counter", message="no")
         else:
             self.in_force = hot
             if self.on_chain is not None:
@@ -383,6 +400,7 @@ class ScrubTest(DriverTest):
 
     def test_the_orphan_cleanup_does_not_follow_links(self):
         gen, sentinel, other = self.planted()
+        gen = gen.rename(gen.with_name(f".staging-{gen.name}"))
         (gen / "kes.skey.bak").rename(gen / "node.cert")  # a link under the name of a generation's file
         (gen / "more").unlink()
         fakes = Fakes(tip_slot=1000, on_chain=0)
@@ -393,23 +411,50 @@ class ScrubTest(DriverTest):
 
     def test_a_leftover_that_holds_anything_else_is_kept_whole(self):
         # what the node put in the place of a directory a stopped run left: only its name is the driver's
-        for name in (".staging-gen-000001-00000016", "gen-000001-00000016"):
-            for extra in ("notes.txt", "kes.vkey"):
-                with self.subTest(name, extra=extra):
-                    planted = self.keys / name
-                    planted.mkdir()
-                    (planted / "kes.skey").write_text("someone else's")
-                    if extra == "kes.vkey":
-                        (planted / extra).mkdir()  # the name of a file, and a directory
-                        (planted / extra / "inside").write_text("kept")
-                    else:
-                        (planted / extra).write_text("kept")
-                    self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
-                    self.assertEqual(self.generations(), ["gen-000000-00000000"])
-                    (kept,) = self.keys.glob(".exchanged-*")
-                    self.assertEqual((kept / "kes.skey").read_text(), "someone else's")
-                    self.assertEqual(sorted(p.name for p in kept.iterdir()), sorted(["kes.skey", extra]))
-                    kept.rename(pathlib.Path(self.tmp.name) / f"{name}-{extra}")
+        for extra in ("notes.txt", "kes.vkey", "node.cert"):
+            with self.subTest(extra):
+                planted = self.keys / ".staging-gen-000001-00000016"
+                planted.mkdir()
+                (planted / "kes.skey").write_text("someone else's")
+                if extra == "kes.vkey":
+                    (planted / extra).mkdir()  # the name of a file, and a directory
+                    (planted / extra / "inside").write_text("kept")
+                else:
+                    (planted / extra).write_text("kept")
+                    if extra == "node.cert":  # the name of a file, and no certificate's size
+                        os.truncate(planted / extra, 1 << 40)
+                self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
+                self.assertEqual(self.generations(), ["gen-000000-00000000"])
+                (kept,) = self.keys.glob(".exchanged-*")
+                self.assertEqual((kept / "kes.skey").read_text(), "someone else's")
+                self.assertEqual(sorted(p.name for p in kept.iterdir()), sorted(["kes.skey", extra]))
+                kept.rename(pathlib.Path(self.tmp.name) / extra)
+
+    def test_a_file_too_large_for_a_key_does_not_hold_up_the_end_of_a_rotation(self):
+        with (self.keys / "gen-000000-00000000" / "kes.skey.next").open("wb") as file:
+            file.write(b"unknown")
+            file.truncate(1 << 40)  # sparse: it takes no room, and to overwrite it would take all there is
+        with bounded():
+            self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
+        self.assertEqual(self.generations(), ["gen-000001-00000016"])
+        (kept,) = self.keys.glob(".exchanged-*")
+        with kept.open("rb") as file:
+            self.assertEqual(file.read(7), b"unknown")
+
+    def test_a_generation_no_record_names_is_kept(self):
+        # the first certificate may be a link of the operator's into it
+        gen = self.keys / "gen-000000-00000000"
+        other = self.pair("gen-000009-00000009", FIRST, 0, 0)
+        (gen / "node.cert").unlink()
+        (gen / "node.cert").symlink_to(f"../{other.name}/node.cert")
+        for tip in (1000, 1650):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(self.go(Fakes(tip_slot=tip, on_chain=0)), rk.EXIT_OK)
+            self.assertIn(f"{other.name} is not in use", out.getvalue())
+            self.assertEqual(key_in(other / "kes.skey"), FIRST)
+            self.assertEqual(rk.parse_opcert((other / "node.cert").read_text()).counter, 0)
+        self.assertEqual(self.generations(), ["gen-000001-00000016", other.name])
 
     def test_a_directory_exchanged_as_it_is_made_is_not_worked_in(self):
         other = pathlib.Path(self.tmp.name) / "elsewhere"
@@ -454,19 +499,35 @@ class ScrubTest(DriverTest):
         self.assertEqual(self.generations(), ["gen-000001-00000016"])
         self.assertEqual(sentinel.read_text(), OUTSIDE)
 
-    def test_a_link_in_place_of_the_new_generation_is_replaced_not_used(self):
+    def test_a_name_that_is_taken_is_refused_before_anything_is_signed(self):
+        name = "gen-000001-00000016"
         other = pathlib.Path(self.tmp.name) / "elsewhere"
         other.mkdir()
-        (other / "READY").write_text("")
-        (other / "node.cert").write_text(opcert_text(bytes([9]) * 32, 1, 16))
-        (self.keys / "gen-000001-00000016").symlink_to(other, target_is_directory=True)
+        (self.keys / name).symlink_to(other, target_is_directory=True)
+        for what in ("a link", "a generation"):
+            with self.subTest(what):
+                fakes = Fakes(tip_slot=1650, on_chain=0)
+                with self.assertRaises(rk.RotationError) as caught:
+                    self.go(fakes)
+                self.assertEqual((caught.exception.status, fakes.generated), (rk.EXIT_CONFIG, 0))
+                self.assertFalse((self.keys / "rotation.json").exists())
+                if what == "a link":
+                    (self.keys / name).unlink()
+                    self.pair(name, kes_key(bytes([9]) * 32), 1, 16)
+        self.assertEqual(key_in(self.keys / name / "kes.skey"), kes_key(bytes([9]) * 32))
+
+    def test_a_link_in_place_of_the_staging_directory_is_replaced_not_used(self):
         (self.keys / ".staging-gen-000001-00000016").symlink_to(self.keys / "nowhere")
-        fakes = Fakes(tip_slot=1650, on_chain=0)
-        self.assertEqual(self.go(fakes), rk.EXIT_OK)
-        self.assertEqual(fakes.generated, 1)
-        self.assertFalse((self.keys / "gen-000001-00000016").is_symlink())
+        self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
         self.assertEqual(self.generations(), ["gen-000001-00000016"])
-        self.assertEqual(sorted(p.name for p in other.iterdir()), ["READY", "node.cert"])
+
+    def test_only_another_run_is_busy(self):
+        for error, status in ((BlockingIOError(errno.EWOULDBLOCK, "held"), rk.EXIT_OK),
+                              (OSError(errno.ENOLCK, "No locks available"), rk.EXIT_CONFIG)):
+            fakes = Fakes(tip_slot=1650, on_chain=0)
+            with self.subTest(error), mock.patch.object(rk.fcntl, "flock", side_effect=error):
+                self.assertEqual(self.status_of_main(fakes), status)
+                self.assertEqual((fakes.generated, fakes.signals), (0, 0))
 
     def test_the_counter_query_reads_a_linked_certificate_through_a_copy(self):
         cert = self.keys / "gen-000000-00000000" / "node.cert"
@@ -666,8 +727,9 @@ class ScrubTest(DriverTest):
         self.assertEqual(files(), before)
         self.assertEqual(list((self.keys / "aside").iterdir()), [])  # the signed pair is erased where it was moved to
         self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
-        self.assertFalse((self.keys / "rotation.json").exists())
         self.assertEqual(fakes.signals, 0)
+        self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
+        self.assertFalse((self.keys / "rotation.json").exists())  # the pair it records was never there
 
     def test_a_genesis_with_a_kes_period_of_no_slots_is_refused(self):
         self.settings.shelley_genesis.write_text(json.dumps({"slotsPerKESPeriod": 0, "maxKESEvolutions": 20}))
@@ -795,6 +857,11 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(rk.generation_name(7, 300), "gen-000007-00000300")
 
 
+    def test_the_verification_key_of_a_signing_key_written_by_cardano_cli(self):
+        text = envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + bytes(544) + bytes.fromhex(REAL_SKEY_END))
+        self.assertEqual(rk.skey_vkey(text).hex(), REAL_VKEY)
+
+
 class RotationTest(DriverTest):
     def test_enough_periods_left_changes_nothing(self):
         fakes = Fakes(tip_slot=1000, on_chain=0)  # period 10: 10 periods left, above the threshold of 5
@@ -831,7 +898,7 @@ class RotationTest(DriverTest):
         self.assertEqual(fakes.issued[0], 10)
 
     def test_the_certificate_in_use_corrects_a_stale_last_counter(self):
-        (self.keys / "gen-000000-00000000" / "node.cert").write_text(opcert_text(bytes(32), 5, 0))
+        (self.keys / "gen-000000-00000000" / "node.cert").write_text(opcert_text(FIRST, 5, 0))
         for noted in ("3\n", None):
             (self.keys / "last-counter").unlink(missing_ok=True)
             if noted:
@@ -876,7 +943,7 @@ class RotationTest(DriverTest):
     def test_a_crash_before_the_link_moved_is_finished(self):
         fakes = Fakes(tip_slot=1650, on_chain=0)
         # the state a crash leaves between recording the rotation and switching the link
-        new = self.pair("gen-000001-00000016", bytes([1]) * 32, 1, 16)
+        new = self.pair("gen-000001-00000016", kes_key(bytes([1]) * 32), 1, 16)
         (self.keys / "rotation.json").write_text(
             json.dumps({"old": "gen-000000-00000000", "new": new.name, "counter": 1, "startPeriod": 16}))
         self.assertEqual(self.go(fakes), rk.EXIT_OK)
@@ -910,8 +977,6 @@ class RotationTest(DriverTest):
     def test_leftovers_of_a_crashed_run_are_erased(self):
         (self.keys / ".staging-gen-000001-00000015").mkdir()
         (self.keys / ".staging-gen-000001-00000015" / "kes.skey").write_text("half a key")
-        (self.keys / "gen-000009-00000009").mkdir()
-        (self.keys / "gen-000009-00000009" / "kes.skey").write_text("an orphan")
         fakes = Fakes(tip_slot=1000, on_chain=0)
         self.assertEqual(self.go(fakes), rk.EXIT_OK)
         self.assertEqual(self.generations(), ["gen-000000-00000000"])
@@ -1006,7 +1071,7 @@ class Dying:
 class RecoveryTest(DriverTest):
     """The run is stopped before every step it takes, and run again: at most one rotation is outstanding, and nothing is
     erased before the node's word."""
-    OLD, NEW, HOT = "gen-000000-00000000", "gen-000001-00000016", bytes([1]) * 32
+    OLD, NEW, HOT = "gen-000000-00000000", "gen-000001-00000016", kes_key(bytes([1]) * 32)
 
     def node(self, reply="taken"):
         node = Fakes(tip_slot=1650, on_chain=0, reply=reply)
@@ -1084,7 +1149,9 @@ class RecoveryTest(DriverTest):
     def test_a_rotation_stopped_anywhere_is_finished_with_the_pair_it_recorded(self):
         for restarts in (False, True):
             for context, node in self.stopped_everywhere(self.node, 30):
-                recorded = (self.keys / "rotation.json").exists()
+                recorded = (self.keys / self.NEW).exists()  # there, and so recorded
+                unfinished = (self.keys / "rotation.json").exists()
+                self.assertTrue(unfinished or not recorded or not (self.keys / self.OLD).exists(), context)
                 offered = node.hot if recorded else None
                 if restarts:
                     node.take("forgeStarted")
@@ -1096,12 +1163,13 @@ class RecoveryTest(DriverTest):
                 self.assertFalse((self.keys / "rotation.json").exists(), context)
                 if recorded:
                     self.assertEqual((node.in_force, node.generated), (offered, 1), context)
+                if unfinished:
                     self.assertEqual((self.keys / "last-counter").read_text(), "1\n", context)
 
     def test_a_refusal_stopped_anywhere_erases_nothing(self):
         for restarts in (False, True):
             for context, node in self.stopped_everywhere(lambda: self.node("refused"), 25):
-                recorded = (self.keys / "rotation.json").exists()
+                recorded = (self.keys / self.NEW).exists()
                 whole = self.pairs()
                 if restarts:
                     node.take("forgeStarted")  # it takes what `current` names, refused or not when it was signalled
@@ -1206,25 +1274,30 @@ class RecoveryTest(DriverTest):
     def test_a_new_pair_an_earlier_version_began_to_erase_is_not_offered(self):
         def damaged(gen, what):
             key = gen / "kes.skey"
-            if what == "directory gone":
-                for child in gen.iterdir():
-                    child.unlink()
-                gen.rmdir()
-            elif what == "only the stage left":
+            if what == "only the stage left":
                 key.rename(gen / "kes.skey.next")
             elif what == "key overwritten":
                 key.write_bytes(bytes(key.stat().st_size))
             elif what == "key cut short":
                 key.write_text(envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + bytes(100)))
+            elif what == "key of another pair":  # whose stage is the right one: the node does not look at it
+                key.rename(gen / "kes.skey.next")
+                key.write_text(skey_text(FIRST))
+            elif what == "key too large":
+                os.truncate(key, 1 << 40)
+            elif what == "certificate a FIFO":
+                (gen / "node.cert").unlink()
+                os.mkfifo(gen / "node.cert")
             else:
                 (gen / "node.cert").unlink()
 
-        for what in ("directory gone", "only the stage left", "key overwritten", "key cut short", "certificate gone"):
+        for what in ("only the stage left", "key overwritten", "key cut short", "key of another pair", "key too large",
+                     "certificate a FIFO", "certificate gone"):
             for link in (self.OLD, self.NEW):  # as the run was stopped, and as its next run then left it
                 with self.subTest(what, link=link):
                     gen = self.recorded(link)
                     damaged(gen, what)
-                    left = sorted(p.name for p in gen.iterdir()) if gen.exists() else None
+                    left = sorted(p.name for p in gen.iterdir())
                     node = self.node()
                     node.in_force = None  # stopped before the signal that switches forging on again
                     for _ in range(2):
@@ -1232,10 +1305,78 @@ class RecoveryTest(DriverTest):
                         self.assertEqual(status, rk.EXIT_UNCONFIRMED)
                         self.assertIn("Settling a rotation by hand", message)
                         self.assertEqual((rk.current_generation(self.keys), node.in_force), (self.OLD, FIRST))
-                        self.assertEqual(sorted(p.name for p in gen.iterdir()) if gen.exists() else None, left)
+                        self.assertEqual(sorted(p.name for p in gen.iterdir()), left)
                     self.settle_by_hand(self.OLD)
                     self.assertEqual(self.status(node), rk.EXIT_OK)
                     self.assertEqual(self.pairs(), {self.NEW: (node.hot, 1)})
+
+    def test_a_file_that_cannot_be_read_says_nothing_about_its_pair(self):
+        self.recorded(self.NEW)
+        node, real = self.node(), os.open
+
+        def failing(path, *args, **kwargs):
+            if str(path).endswith(f"{self.NEW}/kes.skey"):
+                raise OSError(errno.EIO, "Input/output error", str(path))
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(rk.os, "open", failing):
+            self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assertEqual((rk.current_generation(self.keys), node.signals), (self.NEW, 0))
+        self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
+
+    def test_a_record_of_a_pair_that_is_not_there_is_dropped_and_another_issued(self):
+        for link in (self.OLD, self.NEW):
+            with self.subTest(link=link):
+                gen = self.recorded(link)
+                gen.rename(pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name)) / "gone")
+                node = self.node()
+                node.in_force = None
+                self.assertEqual(self.status(node, threshold=0), rk.EXIT_OK)  # not due: only the previous pair is back
+                self.assertEqual((rk.current_generation(self.keys), node.in_force), (self.OLD, FIRST))
+                self.assertFalse((self.keys / "rotation.json").exists())
+                self.assertEqual(self.status(node), rk.EXIT_OK)
+                self.assertEqual(self.pairs(), {self.NEW: (node.hot, 1)})
+        # and with nothing to go back to, nothing is changed
+        gen = self.recorded(self.NEW)
+        gen.rename(pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name)) / "gone")
+        (self.keys / self.OLD / "kes.skey").unlink()
+        self.assertEqual(self.status(self.node()), rk.EXIT_UNCONFIRMED)
+        self.assertTrue((self.keys / "rotation.json").exists())
+        self.assertEqual(rk.current_generation(self.keys), self.NEW)
+
+    def test_the_link_is_on_disk_before_the_previous_pair_is_overwritten(self):
+        # the run that moved it may have been stopped before it forced it there
+        self.recorded(self.NEW)
+        key = os.stat(self.keys / self.OLD / "kes.skey").st_ino
+        steps, sync, write, node = [], os.fsync, os.write, self.node()
+
+        def synced(fd):
+            steps.append("sync" if os.path.samestat(os.fstat(fd), os.stat(self.keys)) else "")
+            sync(fd)
+
+        def written(fd, data):
+            steps.append("erase" if os.fstat(fd).st_ino == key else "")
+            return write(fd, data)
+
+        with mock.patch.object(rk.os, "fsync", synced), mock.patch.object(rk.os, "write", written):
+            self.assertEqual(self.status(node), rk.EXIT_OK)
+        self.assertIn("erase", steps)
+        self.assertIn("sync", steps[:steps.index("erase")])
+
+    def test_a_reload_logged_between_the_look_at_the_log_and_the_signal_confirms_nothing(self):
+        self.recorded(self.NEW)
+        node = self.node("silent")
+        lines = node.log_lines
+
+        def late(since):
+            seen = lines(since)
+            if not node.signals:
+                node.log("kesReloaded", opCertCounter=1, kesStart=16)
+            return seen
+
+        node.log_lines = late
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
 
     def test_a_damaged_key_with_its_stage_is_a_pair_the_node_can_load(self):
         gen = self.recorded(self.OLD)
@@ -1247,7 +1388,7 @@ class RecoveryTest(DriverTest):
 
     def test_a_link_someone_else_moved_stops_the_run(self):
         self.recorded(self.OLD)
-        self.pair("gen-000005-00000005", bytes([5]) * 32, 5, 5)
+        self.pair("gen-000005-00000005", kes_key(bytes([5]) * 32), 5, 5)
         rk.switch_link(self.keys, "gen-000005-00000005")
         node, before = self.node(), self.pairs()
         self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
@@ -1285,16 +1426,30 @@ class RecoveryTest(DriverTest):
                 self.pair(name, self.HOT, 1, 16)
                 rk.switch_link(self.keys, name)
                 node = self.node()  # the pool has not made a block with it
-                self.assertEqual(self.status(node, threshold=30), rk.EXIT_OK)
+                self.assertEqual(self.status(node, threshold=30), rk.EXIT_CONFIG)
                 self.assertEqual((node.generated, node.signals, node.loaded()[1]), (0, 0, self.HOT))
 
     def settle_by_hand(self, name):
-        """What forging.md says, after the node has confirmed the pair `name`."""
+        """What forging.md says of the files: `current` names `name`, the other is elsewhere, and no record is left."""
         rk.switch_link(self.keys, name)
         for gen in self.keys.glob("gen-*"):
             if gen.name != name:
                 gen.rename(pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name)) / gen.name)
         (self.keys / "rotation.json").unlink()
+
+    def test_two_pairs_refused_with_time_left_are_settled_with_a_new_one(self):
+        for old in (self.OLD, self.NEW):  # the second: a record of an earlier version, of one pair twice
+            with self.subTest(old=old):
+                self.recorded(self.NEW, old=old)
+                node = self.node()
+                node.on_chain, node.tip_slot = 5, 1700
+                self.assertEqual(self.status(node), rk.EXIT_REFUSED if old == self.OLD else rk.EXIT_UNCONFIRMED)
+                self.settle_by_hand(self.NEW)
+                self.assertEqual(self.status(node), rk.EXIT_OK)  # not due, which says nothing about the node
+                self.assertEqual((node.generated, node.on_chain), (0, 5))
+                self.assertEqual(self.status(node, threshold=20), rk.EXIT_OK)  # maxKESEvolutions
+                self.assertEqual(self.pairs(), {"gen-000006-00000017": (node.hot, 6)})
+                self.assertEqual(node.in_force, node.hot)
 
     def test_a_pair_that_expired_is_settled_by_hand_and_the_next_run_issues_another(self):
         self.recorded(self.OLD)

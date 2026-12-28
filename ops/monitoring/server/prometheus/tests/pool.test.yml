@@ -56,9 +56,9 @@ tests:
             exp_annotations:
               summary: "h: the rotation driver's last run exited with status 3"
               description: >-
-                Exit status 1 the node refused the new pair (the previous one is in use), 2 the rotation is not finished,
-                3 the node's socket does not answer, 4 configuration or tools wrong. The timer runs it again; see the
-                unit's journal, and docs/running/forging.md if 1 or 2 stays.
+                Exit status 1 the node refused the new pair (the previous link was restored, both pairs were kept), 2 the
+                rotation is not finished, 3 the node's socket does not answer, 4 configuration or tools wrong. The timer
+                runs it again; see the unit's journal, and docs/running/forging.md if 1 or 2 stays.
 
   - interval: 1m
     input_series:
