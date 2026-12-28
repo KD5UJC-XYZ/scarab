@@ -470,8 +470,10 @@ class BudgetRepliesSuite extends FailsOnUncaught:
           case LeiosAcquisition.Eb(_, _, _, _) => IO.unit
         })
         again <- acquire(ctx)
-        settling <- (again(peer) *> IO.never[Unit]).start
-        _ <- (told.get *> settling.cancel).soon
+        // cancelled with the test too, before the store it writes to is closed
+        _ <- Resource
+          .make((again(peer) *> IO.never[Unit]).start)(_.cancel)
+          .use(settling => (told.get *> settling.cancel).soon)
         between <- ctx.notes
         _ <- ctx.assertNoJobLeft(block.point)
         _ <- again(otherPeer)
