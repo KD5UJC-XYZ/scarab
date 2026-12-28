@@ -1,0 +1,10 @@
+name = "scarab-demo/classical-account"
+version = "0.1.0"
+compiler = "v1.1.21"
+plutus = "v3"
+description = "Ed25519 account guard for the whole-account migration demo: one applied copy per classical key (payment, stake, DRep, committee cold)"
+
+[[dependencies]]
+name = "aiken-lang/stdlib"
+version = "v2.2.0"
+source = "github"

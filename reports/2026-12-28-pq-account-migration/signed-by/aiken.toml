@@ -1,0 +1,10 @@
+name = "scarab-demo/signed-by"
+version = "0.1.0"
+compiler = "v1.1.21"
+plutus = "v3"
+description = "Spend check that the transaction's required signers (extra_signatories) hold the key hash h"
+
+[[dependencies]]
+name = "aiken-lang/stdlib"
+version = "v2.2.0"
+source = "github"
