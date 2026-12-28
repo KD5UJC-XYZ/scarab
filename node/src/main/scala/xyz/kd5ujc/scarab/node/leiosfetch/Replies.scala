@@ -37,7 +37,7 @@ import xyz.kd5ujc.scarab.ledger.rules.contramap
 import xyz.kd5ujc.scarab.node.LeiosTxCache
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{
   BodyWriteReceipt,
   LeiosEb,
@@ -106,7 +106,7 @@ final class Replies[F[_], P, A, G, E](
   ): F[Handled] =
     val point = request.point
     val sent = BytesSize.wrap(bytes.size.toLong)
-    F.delay(Replies.validated(request, bytes))
+    F.delay(Replies.validated(request, bytes, ReferenceBuild.Leios))
       .flatMap {
         case Left(fault) =>
           val held = fault match
@@ -720,10 +720,14 @@ object Replies:
     case AcceptedAborting
 
   /** `validateLeiosBlock` (`Client/Replies.hs:470-490` at ee9649b0): the bytes hash to the endorser
-    * block asked for, are within its bound, decode, and list transactions within theirs, in this
-    * order.
+    * block asked for, are within its bound, decode as `build` reads them, and list transactions
+    * within theirs, in this order.
     */
-  def validated(request: FetchRequest.Body, bytes: Bytes): Either[LeiosFetchFault, LeiosEb] =
+  def validated(
+      request: FetchRequest.Body,
+      bytes: Bytes,
+      build: ReferenceBuild
+  ): Either[LeiosFetchFault, LeiosEb] =
     val point = request.point
     val bounds = request.bounds
     val received = EbHash.fromBytes(Blake2b.hash256.hash(bytes))
@@ -740,7 +744,7 @@ object Replies:
         LeiosFetchFault
           .BlockTooBig(point, Word32.wrap(sent.toLong), Word32.wrap(bounds.body.toLong))
       )
-      eb <- LeiosEb.decode(bytes).leftMap(LeiosFetchFault.BlockUndecodable(point, _))
+      eb <- LeiosEb.decode(bytes, build).leftMap(LeiosFetchFault.BlockUndecodable(point, _))
       sizes = eb.transactions.toVector.map(_._2.toLong)
       closure = sizes.sum
       _ <- Either.cond(

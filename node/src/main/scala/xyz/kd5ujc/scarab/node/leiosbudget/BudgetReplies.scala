@@ -38,7 +38,13 @@ import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosfetch.{MVar, Readiness, Replies}
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, LeiosTxHash, TxLocation}
+import xyz.kd5ujc.scarab.protocol.{
+  EbPoint,
+  LeiosFetchFault,
+  LeiosTxHash,
+  ReferenceBuild,
+  TxLocation
+}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosWrite, LocalFill}
 
 import BudgetReplies.{Disposition, Handled}
@@ -101,7 +107,7 @@ final class BudgetReplies[F[_], P](
       .raise[F, Unit]
       .whenA(sent != request.offeredSize)
     // decoded before the state is taken, which the answers of every peer share
-    F.delay(Replies.validated(request, bytes)).flatMap {
+    F.delay(Replies.validated(request, bytes, ReferenceBuild.Release12_0)).flatMap {
       case Left(fault: LeiosFetchFault.BodyHashMismatch) => refused(fault)
       case verdict =>
         outstanding
