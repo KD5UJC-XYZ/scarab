@@ -6,6 +6,7 @@ import scala.util.Using.Releasable
 import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.ForgeKeyProblem
 import cats.syntax.all.*
+import java.io.IOException
 import java.lang.foreign.{
   Arena,
   FunctionDescriptor,
@@ -670,8 +671,10 @@ object KesFiles:
                 main match
                   case Left(ended)  => ended
                   case Right(again) => replacing(again, afterRecovery = true)
+        // the stage may be the predecessor an exchange left, before the directory was forced: the
+        // key file is known to be on disk at its name before the stage's bytes go
         case Some(Read.Key(_)) | Some(Read.Refused(_)) =>
-          destroy(nextOf(file), ops).flatMap(_ => staged)
+          forceReplaced(file, ops).flatMap(_ => destroy(nextOf(file), ops)).flatMap(_ => staged)
     // the end of the write-back where the key file says it all, or the period to replace
     def main: Either[Either[ForgeError, Persisted], Option[Int]] =
       looked(file, ops, parsed) match
@@ -965,6 +968,21 @@ object KesFiles:
     /** The first file, in the reference's reading order, that does not exist. */
     case Absent(file: Path)
 
+    /** The KES key file or its stage could not be looked up, read, written or erased: no
+      * credentials are taken, and `error` says which operation failed.
+      */
+    case Unrecovered(error: ForgeError)
+
+  /** Whether `error`, from the recovery of a KES key file, is a file operation's failure. A file
+    * that went after it was found is the reader's refusal, and an exception of the reader that is
+    * not I/O a defect ([[HotKeys.reloadFailure]]).
+    */
+  private def fileOperation(error: ForgeError): Boolean = error match
+    case ForgeError.KesFileFailure(_, _, _)                                => true
+    case ForgeError.KeyFile(_, ForgeKeyProblem.Io(_: NoSuchFileException)) => false
+    case ForgeError.KeyFile(_, ForgeKeyProblem.Io(_: IOException))         => true
+    case _                                                                 => false
+
   /** Whether `file` exists as the reference decides it before it reads a credential file:
     * cardano-api 11.6.0.0 `fileIOExceptT` (`cardano-api/src/Cardano/Api/Error.hs` 113-122) asks
     * `doesFileExist` (directory 1.3.8.5, `System/Directory/OsPath.hs` 1268-1277), which follows
@@ -978,7 +996,8 @@ object KesFiles:
     * `readLeaderCredentialsSingleton` and `opCertKesKeyCheck`): the VRF key, then the voting keys
     * of `--shelley-bls-key` when it is given (cardano-node b004fe0c, the same file 187-192), then
     * the certificate, then the KES key, each checked to exist just before it is read. The first
-    * that does not exist ends the read ([[Reread.Absent]]). The VRF key read is the one forging
+    * that does not exist ends the read ([[Reread.Absent]]), as a file operation on the KES key file
+    * or its stage that fails does ([[Reread.Unrecovered]]). The VRF key read is the one forging
     * takes, as the reference's new block forging does (#919).
     */
   def reread(
@@ -1014,8 +1033,8 @@ object KesFiles:
       }
     // a read that finds no credentials, or throws, erases the keys it read
     def kept(reread: Reread): Boolean = reread match
-      case Reread.Found(_, _, _) => true
-      case Reread.Absent(_)      => false
+      case Reread.Found(_, _, _)                    => true
+      case Reread.Absent(_) | Reread.Unrecovered(_) => false
     present(vrfFile) {
       KeyFiles.vrfSigningKey(vrfFile).flatMap { vrf =>
         KeyFiles.erasedUnless(
@@ -1025,10 +1044,11 @@ object KesFiles:
               KeyFiles.read(opCertFile).flatMap(KeyFiles.opCert(opCertFile.toString, _)).flatMap {
                 (opCert, cold) =>
                   present(kesFile) {
-                    for
-                      real <- resolved(kesFile)
-                      kes <- recover(real, opCert.hotVkey)
-                    yield Reread.Found(HotCredentials(kes, opCert, cold), vrf, keys)
+                    resolved(kesFile).flatMap(recover(_, opCert.hotVkey)) match
+                      case Right(kes) =>
+                        Right(Reread.Found(HotCredentials(kes, opCert, cold), vrf, keys))
+                      case Left(error) if fileOperation(error) => Right(Reread.Unrecovered(error))
+                      case Left(error)                         => Left(error)
                   }
               }
             }

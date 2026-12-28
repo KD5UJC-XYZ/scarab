@@ -688,17 +688,6 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
               )
           )
         )
-        assertEquals(
-          HotKeys.persistenceFailure(
-            ForgeError
-              .KesFileFailure(
-                f.kes.toString,
-                KesFileOperation.Rename,
-                KesFileFailureCause.FileSystem(defect)
-              )
-          ),
-          xyz.kd5ujc.scarab.node.Fatal.Defect(defect)
-        )
         outcome(KesFiles.Exchange.Defect(defect)) match
           case Persisted.Failed(
                 ForgeError.KesFileFailure(
@@ -1114,7 +1103,22 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
-  test("a stage whose lookup fails refuses a start, and stops the node at a SIGHUP") {
+  /** The reload in `events` failed on `file`: said as a failure of the write-back, and refused. */
+  private def unreadableStage(events: Vector[ForgeEvent], file: Path)(using
+      munit.Location
+  ): Unit =
+    val failures = events.collect {
+      case ForgeEvent.KesPersistFailed(_, ForgeError.KeyFile(n, ForgeKeyProblem.Io(_))) => n
+    }
+    assertEquals(failures.map(Path.of(_).getFileName), Vector(file.getFileName))
+    assertEquals(
+      events.collect { case ForgeEvent.KesReloadRefused(ReloadRefusal.Unreadable(_)) => () }.size,
+      1
+    )
+
+  test(
+    "a stage whose lookup fails refuses a start and a SIGHUP, which keeps the credentials in force"
+  ) {
     val p = pool(kesStart = 50, seed = 15)
     withDir { f =>
       f.installPool(p)
@@ -1130,15 +1134,13 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
               assertEquals(Path.of(named).getFileName, f.next.getFileName)
             case other => fail(s"expected the failed lookup of the stage, found $other")
           }
-          result <- Forger.scoped(h.forger.hot.reload(50, None, IO.pure(HotKeys.From.NextKnown)))
+          result <- h.forger.reload
+          events <- h.seen
+          current <- currentHot(h.forger.hot)
         yield
-          result match
-            case Left(
-                  xyz.kd5ujc.scarab.node.Fatal
-                    .Storage(xyz.kd5ujc.scarab.ledger.StorageError.Io(_, _))
-                ) =>
-              ()
-            case other => fail(s"expected the node to stop, found $other")
+          assertEquals(result, Right(()))
+          unreadableStage(events, f.next)
+          assert(!current.kes.isForgotten, "the key in use stays")
           assertEquals(Files.readAllBytes(f.kes).toVector, key)
           assert(Files.isSymbolicLink(f.next))
       }
@@ -1315,7 +1317,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
-  test("a SIGHUP whose recovery cannot erase the stage says which operation failed, and stops") {
+  test(
+    "a SIGHUP whose recovery cannot erase the stage says which operation failed, and is refused"
+  ) {
     val p = pool(kesStart = 50, seed = 14)
     val failure = ForgeError.KesFileFailure(
       "kes.skey.next",
@@ -1328,13 +1332,18 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         for
           inner <- source(f)
           failing = new HotKeySource[IO]:
-            def read = cats.effect.Resource.pure(Left(failure))
+            def read =
+              HotKeySource.reading(IO.pure(Right(HotKeySource.Read.Unrecovered(failure))))
             def persist(key: Sum6KesSigning.SigningKey) = inner.persist(key)
           h <- harness(p, ledgerWith(p, 1), source = Some(failing))
           result <- Forger.scoped(h.forger.hot.reload(50, None, IO.pure(HotKeys.From.NextKnown)))
           events <- h.seen
         yield
-          assertEquals(result, Left(HotKeys.persistenceFailure(failure)))
+          assertEquals(result, Right(()))
+          assertEquals(
+            events.collect { case ForgeEvent.KesReloadRefused(why) => why },
+            Vector(ReloadRefusal.Unreadable(failure))
+          )
           assertEquals(
             events.collect { case ForgeEvent.KesPersistFailed(_, error) => error },
             Vector(failure)
@@ -1452,47 +1461,142 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
-  test("a key persistence I/O failure is terminal and no block is signed or adopted") {
+  /** The credential files of `f`, whose KES key is written back by what `writes` holds now. */
+  private def writingWith(
+      f: Files3,
+      writes: Ref[IO, Sum6KesSigning.SigningKey => Persisted]
+  ): IO[HotKeySource[IO]] =
+    source(f).map(inner =>
+      new HotKeySource[IO]:
+        def read = inner.read
+        def persist(key: Sum6KesSigning.SigningKey) =
+          writes.get.flatMap(write => IO.blocking(write(key)))
+    )
+
+  private def confirmed(slot: BigInt): Forecastable =
+    Forecastable.check(None, BigInt(1000000), slot).fold(why => fail(why.toString), identity)
+
+  test("beside a key file it cannot read the node signs on, and writes the key back once it can") {
     val p = pool(kesStart = 50, seed = 4)
-    val cause = new java.io.IOException("disk full")
     withDir { f =>
       f.installPool(p)
       withHandle {
         for
-          inner <- source(f)
-          failing = new HotKeySource[IO]:
-            def read = inner.read
-            def persist(key: Sum6KesSigning.SigningKey) =
-              IO.pure(
-                Persisted.Failed(
-                  ForgeError.KeyFile(
-                    "kes.skey",
-                    xyz.kd5ujc.scarab.ledger.ForgeKeyProblem.Io(cause)
-                  )
-                )
-              )
-          h <- harness(p, ledgerWith(p, 1), source = Some(failing))
-          result <- h.forger.step(5100)
-          events <- h.seen
+          writes <- Ref.of[IO, Sum6KesSigning.SigningKey => Persisted](
+            KesFiles.persistWith(f.kes, _, new Swapping {}, unreadable(f.kes))
+          )
+          src <- writingWith(f, writes)
+          before = Files.readAllBytes(f.kes).toVector
+          h <- harness(p, ledgerWith(p, 1), source = Some(src))
+          failed <- (5100 until 5200).toList.traverse(s => h.forger.step(s))
+          forged <- forgedIn(h)
+          first <- h.seen
           chain <- h.chain
-          _ <- Forger.scoped(h.forger.hot.locked(_ => IO.unit))
+          _ = assertEquals(failed.toSet, Set[Either[xyz.kd5ujc.scarab.node.Fatal, Unit]](Right(())))
+          _ = assert(forged.nonEmpty, "blocks are signed")
+          _ = assertEquals(
+            forged.map(_.relativeKesPeriod).distinct,
+            Vector(1),
+            "with the evolved key, never the one in the file"
+          )
+          _ = assert(chain.tipRef.isDefined, "and adopted")
+          _ = assertEquals(
+            first.collect { case ForgeEvent.KesPersistFailed(period, _) => period },
+            Vector(BigInt(51)),
+            "said once in the period"
+          )
+          _ = assertEquals(Files.readAllBytes(f.kes).toVector, before, "byte for byte")
+          _ = assert(!Files.exists(f.next))
+          // the disk reads again
+          _ <- writes.set(KesFiles.persistWith(f.kes, _, new Swapping {}))
+          _ <- h.forger.step(5200)
         yield
-          assertEquals(
-            result,
-            Left(
-              xyz.kd5ujc.scarab.node.Fatal.Storage(
-                xyz.kd5ujc.scarab.ledger.StorageError.Io("kes.skey", cause)
-              )
-            )
+          assertEquals(f.onDisk.period, 2)
+          assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("after a failure at any point, the next write-back, of a later key, erases the old one") {
+    val shared = Vector(
+      KesFileBoundary.StagedWriteCompleted,
+      KesFileBoundary.StagedFileForced,
+      KesFileBoundary.StagedReadbackValidated,
+      KesFileBoundary.DirectoryForcedBeforeErase,
+      KesFileBoundary.DirectoryForcedAfterRename,
+      KesFileBoundary.PredecessorScrubCompleted,
+      KesFileBoundary.PredecessorFileForced
+    )
+    def swapping(at: KesFileBoundary): KesFiles.FileOps = new Swapping:
+      override def checkpoint(now: KesFileBoundary): Unit =
+        if now == at then throw new IOException(s"failure at $at")
+    def renaming(at: KesFileBoundary): KesFiles.FileOps = new Renaming:
+      override def checkpoint(now: KesFileBoundary): Unit =
+        if now == at then throw new IOException(s"failure at $at")
+    val cases: Vector[(KesFileBoundary, KesFiles.FileOps, KesFiles.FileOps)] =
+      (shared :+ KesFileBoundary.AtomicExchangeCompleted).map(b =>
+        (b, swapping(b), new Swapping {})
+      ) ++ (shared :+ KesFileBoundary.AtomicRenameCompleted).map(b =>
+        (b, renaming(b), new Renaming {})
+      )
+    (cases, Vector(1, 2)).tupled.traverse_ { case ((boundary, failing, whole), later) =>
+      val p = pool(kesStart = 50, seed = 85)
+      withDir { f =>
+        f.installPool(p)
+        // the first key's bytes under a name the write-back does not know
+        val old = Files.createLink(f.dir.resolve("old"), f.kes)
+        for
+          seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
+          writes <- Ref.of[IO, Sum6KesSigning.SigningKey => Persisted](
+            KesFiles.persistWith(f.kes, _, failing)
           )
-          assertEquals(f.onDisk.period, 0)
-          assertEquals(chain.tipRef, None)
-          assert(!events.exists(_.isInstanceOf[ForgeEvent.Forged]), events.toString)
-          assert(!events.exists(_.isInstanceOf[ForgeEvent.Failed]), events.toString)
-          assertEquals(
-            events.collect { case ForgeEvent.KesPersistFailed(period, _) => period },
-            Vector(BigInt(51))
+          src <- writingWith(f, writes)
+          keys <- HotKeys.create[IO](p.creds, Some(src), config, e => seen.update(_ :+ e))
+          first <- Forger.scoped(toPeriod(keys, 51) *> keys.confirm(confirmed(5100)))
+          signs <- currentHot(keys).map(_.kes.period)
+          _ <- writes.set(KesFiles.persistWith(f.kes, _, whole))
+          // the same key once it is time to try it again, or the key of a later period
+          again <- Forger.scoped(
+            toPeriod(keys, 50 + later) *> keys.confirm(confirmed(5100 + HotKeys.SlotsToRetry))
           )
+          events <- seen.get
+        yield
+          val at = s"$boundary, $later"
+          assertEquals((first, again), (Right(()), Right(())), at)
+          assertEquals(signs, 1, at)
+          assertEquals(events.count(_.isInstanceOf[ForgeEvent.KesPersistFailed]), 1, at)
+          assertEquals(f.onDisk.period, later, at)
+          assert(!Files.exists(f.next), at)
+          assert(Files.readAllBytes(old).forall(_ == 0), s"the old key is erased: $at")
+      }
+    }
+  }
+
+  test("a later key's write-back forces the directory before it erases the predecessor") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 86, 0, 0))
+        val evolved = f.onDisk
+        evolved.evolveTo(1)
+        val unforced = new Swapping:
+          override def forceDirectoryAfterRename(channel: FileChannel): Unit =
+            throw new IOException("injected directory sync failure")
+        def refused(got: Persisted) = got match
+          case Persisted.Failed(
+                ForgeError.KesFileFailure(_, KesFileOperation.DirectorySyncAfterRename, _)
+              ) =>
+            ()
+          case other => fail(s"expected the directory force's failure, found $other")
+        refused(KesFiles.persistWith(f.kes, evolved, unforced))
+        val before = bothOf(f)
+        evolved.evolveTo(2)
+        refused(KesFiles.persistWith(f.kes, evolved, unforced))
+        assertEquals(bothOf(f), before, "the predecessor is intact")
+        assert(
+          KesFiles.persistWith(f.kes, evolved, new Swapping {}).isInstanceOf[Persisted.Written]
+        )
+        assertEquals(f.onDisk.period, 2)
+        assert(!Files.exists(f.next))
       }
     }
   }

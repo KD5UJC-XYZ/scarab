@@ -571,7 +571,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     val io = new IOException("filesystem unavailable")
     val bug = new IllegalStateException("file adapter bug")
     withHandle {
-      List(io -> Fatal.Storage(StorageError.Io("kes", io)), bug -> Fatal.Defect(bug)).traverse_ {
+      List(io -> Fatal.Storage(StorageError.Io("vrf", io)), bug -> Fatal.Defect(bug)).traverse_ {
         case (cause, expected) =>
           for
             h <- harness(
@@ -581,7 +581,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
                 source(
                   IO.pure(
                     Left(
-                      ForgeError.KeyFile("kes", ForgeKeyProblem.Io(cause))
+                      ForgeError.KeyFile("vrf", ForgeKeyProblem.Io(cause))
                     )
                   )
                 )
@@ -596,7 +596,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     }
   }
 
-  test("key persistence distinguishes filesystem failures, defects and durability invariants") {
+  test("a failed write-back is said and does not stop the forger, whatever its cause") {
     val cause = new IllegalStateException("key adapter bug")
     val invariant = ForgeError.KesFileFailure(
       "kes",
@@ -605,21 +605,22 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     )
     withHandle {
       List(
-        ForgeError.KeyFile("kes", ForgeKeyProblem.Io(cause)) -> Fatal.Defect(cause),
-        invariant -> Fatal.Internal(invariant)
-      ).traverse_ { case (error, expected) =>
+        ForgeError.KeyFile("kes", ForgeKeyProblem.Io(cause)),
+        ForgeError.KeyFile("kes", ForgeKeyProblem.Io(new IOException("disk full"))),
+        invariant
+      ).traverse_ { error =>
         val keys = new HotKeySource[IO]:
           def read = HotKeySource.reading(IO.pure(Left(unreadable)))
           def persist(key: Sum6KesSigning.SigningKey) = IO.pure(Persisted.Failed(error))
         for
           fresh <- IO(pool(kesStart = 50))
           h <- harness(fresh, ledgerWith(fresh, 1), source = Some(keys))
-          result <- h.forger.step(5100)
-          _ <- Forger.scoped(h.forger.hot.locked(_ => IO.unit)).timeout(3.seconds)
+          results <- (5100 until 5140).toList.traverse(slot => h.forger.step(slot))
           events <- h.seen
         yield
-          assertEquals(result, Left(expected))
-          assert(!events.exists(_.isInstanceOf[ForgeEvent.Forged]))
+          assert(results.forall(_ == Right(())), s"$results")
+          val periods = events.collect { case f: ForgeEvent.Forged => f.relativeKesPeriod }
+          assertEquals(periods.distinct, Vector(1), "signed with the key in memory")
           assert(!events.exists(_.isInstanceOf[ForgeEvent.Failed]))
           assertEquals(
             events.collect { case ForgeEvent.KesPersistFailed(_, cause) => cause },
@@ -650,12 +651,13 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
   }
 
   test(
-    "a failed write-back after a reload poisons the evolved key for every later step and reload"
+    "a failed write-back after a reload leaves the key to sign, and a later reload is taken"
   ) {
     val p = pool(kesStart = 50)
+    // the key file stays at period 0, whatever the key in use does
+    val filed = p.creds.kes.copy
     val cause = new IOException("disk full after evolution")
     val error = ForgeError.KeyFile("kes", ForgeKeyProblem.Io(cause))
-    val expected = Fatal.Storage(StorageError.Io("kes", cause))
     withHandle {
       for
         writes <- Ref.of[IO, Int](0)
@@ -664,7 +666,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
             IO(
               Right(
                 HotKeySource.Read.Found(
-                  p.creds.hot.copy(kes = p.creds.kes.copy),
+                  p.creds.hot.copy(kes = filed.copy),
                   p.vrfRead,
                   IO.unit
                 )
@@ -680,38 +682,38 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
           clock = Some(IO.pure(java.time.Instant.EPOCH.plusSeconds(5100)))
         )
         // the reload brings the key to period 51 in memory and writes nothing (#1101, the KES row
-        // of 2026-11-18); the next slot that passes the forecast check writes it, and fails
+        // of 2026-11-18); the next slot that passes the forecast check writes it, and
+        // fails; the slot after it does not try again at once
         reload <- h.forger.reload
         _ = assertEquals(p.creds.kes.period, 1)
         byReload <- writes.get
         step <- h.forger.step(5101)
         later <- h.forger.step(5102)
+        once <- writes.get
         again <- h.forger.reload
+        // what the reload read is written back anew, with no wait
+        after <- h.forger.step(5103)
         events <- h.seen
         count <- writes.get
       yield
         assertEquals(reload, Right(()))
         assertEquals(byReload, 0)
-        assertEquals(step, Left(expected))
-        assertEquals(later, Left(expected))
-        assertEquals(again, Left(expected))
-        assertEquals(count, 1)
+        assertEquals(Vector(step, later, again, after), Vector.fill(4)(Right(())))
+        assertEquals((once, count), (1, 2))
         assertEquals(
           events.collect { case ForgeEvent.KesPersistFailed(_, cause) => cause },
-          Vector(error)
+          Vector(error, error)
         )
-        assert(!events.exists(_.isInstanceOf[ForgeEvent.Forged]))
-        assert(!events.exists(_.isInstanceOf[ForgeEvent.Adopted]))
+        assertEquals(events.count(_.isInstanceOf[ForgeEvent.KesReloaded]), 2)
     }
   }
 
-  test("a signer queued behind a failed persistence sees the poisoned key before it can sign") {
+  test("a signer queued behind a failed write-back signs once it has been said") {
     Settled { settle =>
       // the keys evolve in place, so each run has its own
       val p = pool(kesStart = 50)
       val cause = new IOException("disk full")
       val error = ForgeError.KeyFile("kes", ForgeKeyProblem.Io(cause))
-      val expected = Fatal.Storage(StorageError.Io("kes", cause))
       for
         reporting <- Deferred[IO, Unit]
         release <- Deferred[IO, Unit]
@@ -742,6 +744,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
           .start
         // the signer waits for the key the failed persistence holds
         _ <- settle
+        before <- signed.get
         _ <- release.complete(())
         result <- failing.joinWithNever.timeout(3.seconds)
         attempted <- signer.joinWithNever.timeout(3.seconds)
@@ -749,10 +752,11 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         count <- signed.get
         emitted <- events.get
       yield
-        assertEquals(result, Left(expected))
-        assertEquals(attempted, Left(expected))
-        assertEquals(read, Left(expected))
-        assertEquals(count, 0)
+        assertEquals(result, Right(()))
+        assertEquals(before, 0, "the signer waits for the key the write-back holds")
+        assertEquals(attempted, Right(Some(())))
+        assert(read.exists(_.isDefined))
+        assertEquals(count, 1)
         assertEquals(
           emitted.collect { case ForgeEvent.KesPersistFailed(_, cause) => cause },
           Vector(error)
@@ -779,7 +783,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
             source(
               IO.pure(
                 Left(
-                  ForgeError.KeyFile("kes", ForgeKeyProblem.Io(cause))
+                  ForgeError.KeyFile("vrf", ForgeKeyProblem.Io(cause))
                 )
               )
             )
@@ -788,7 +792,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         result <- h.forger.reload
         events <- h.seen
       yield
-        assertEquals(result, Left(Fatal.Storage(StorageError.Io("kes", cause))))
+        assertEquals(result, Left(Fatal.Storage(StorageError.Io("vrf", cause))))
         assert(!events.exists(_.isInstanceOf[ForgeEvent.KesReloadRefused]))
     }
   }

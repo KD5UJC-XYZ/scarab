@@ -172,7 +172,9 @@ enum ForgeEvent:
   /** A reload was refused: the credentials in use before it stay in force. */
   case KesReloadRefused(reason: ReloadRefusal)
 
-  /** Key persistence failed; this observation is followed by a typed fatal outcome and node stop.
+  /** The evolved key could not be written back, or its predecessor not erased, or the recovery of
+    * the key file at a reload failed on a file operation. The node signs on with the key in memory
+    * and tries again ([[HotKeys.FailedWrite]]): one per attempt.
     */
   case KesPersistFailed(kesPeriod: BigInt, error: ForgeError)
 

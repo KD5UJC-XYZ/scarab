@@ -25,7 +25,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeError,
   ForgeKeyProblem,
   Header,
-  KesFileFailureCause,
   OCertError,
   OCertRules,
   StorageError,
@@ -186,13 +185,20 @@ object HotKeySource:
     )
     case Absent(file: Path)
 
+    /** The KES key file or its stage could not be read, written or erased
+      * ([[KesFiles.Reread.Unrecovered]]).
+      */
+    case Unrecovered(error: ForgeError)
+
   /** What a read found, in the scope that owns its keys: credentials to check, or a credential file
     * that does not exist, which disables forging as the reference's `FileDoesNotExistError` does
-    * (see [[HotKeys.reload]]).
+    * (see [[HotKeys.reload]]); or the failure of a file operation on the KES key file, which leaves
+    * the credentials in force.
     */
   enum Reading[F[_]]:
     case Found(candidate: Candidate[F])
     case Absent(file: Path)
+    case Unrecovered(error: ForgeError)
 
   /** The credentials a read found, and their keys, which the scope of the read owns (#1418):
     * whoever reads a key owns it until it is installed in the credentials in force, whose key it
@@ -229,15 +235,16 @@ object HotKeySource:
   ): Resource[F, Either[ForgeError, Reading[F]]] =
     Resource.make(
       read.flatMap(_.traverse {
-        case Read.Absent(file) => Sync[F].pure(Reading.Absent[F](file))
+        case Read.Absent(file)       => Sync[F].pure(Reading.Absent[F](file))
+        case Read.Unrecovered(error) => Sync[F].pure(Reading.Unrecovered[F](error))
         case Read.Found(credentials, vrf, adopt, voting) =>
           Ref
             .of[F, Option[HotKeys.Succession]](None)
             .map(taken => Reading.Found(new Candidate(credentials, vrf, adopt, voting, taken)))
       })
     )(_.traverse_ {
-      case Reading.Found(candidate) => candidate.released
-      case Reading.Absent(_)        => Sync[F].unit
+      case Reading.Found(candidate)                   => candidate.released
+      case Reading.Absent(_) | Reading.Unrecovered(_) => Sync[F].unit
     })
 
   /** The files given with `--vrf-skey`, `--kes-skey`, `--opcert` and `--shelley-bls-key`, read
@@ -257,6 +264,8 @@ object HotKeySource:
             F.blocking(KesFiles.reread(vrfFile, kesFile, opCertFile, blsFile)).flatMap {
               case Left(error)                         => F.pure(Left(error))
               case Right(KesFiles.Reread.Absent(file)) => F.pure(Right(Read.Absent(file)))
+              case Right(KesFiles.Reread.Unrecovered(error)) =>
+                F.pure(Right(Read.Unrecovered(error)))
               case Right(KesFiles.Reread.Found(hot, vrf, voting)) =>
                 // the key is written back where it was read from, even if a link moves afterwards
                 F.blocking(KesFiles.resolved(kesFile)).map { where =>
@@ -276,8 +285,10 @@ object HotKeySource:
   * take the same lock. So a block is always signed with a key and certificate of one reload, and
   * never twice in a period with different key states: the key only moves forward in memory, except
   * that a reload starts again from the file, as the reference's does ([[HotKeys.kept]]); a period's
-  * signature is deterministic in the key, which does not change within a period. It is written
-  * back, and its predecessor overwritten, before it signs in the new period.
+  * signature is deterministic in the key, which does not change within a period. Its write-back,
+  * which overwrites its predecessor, is tried before it signs in the new period; one that fails is
+  * said, and tried again later, and the key in memory signs meanwhile (ADR 0015, the amendment of
+  * 2026-12-28 on a failed write-back).
   *
   * The key evolves in memory; it is written back only at a period no later than that of a slot that
   * passed the forecast check ([[confirm]], [[HotKeys.Confirmed]]), so that a wrong reading of the
@@ -310,8 +321,9 @@ object HotKeySource:
   *   it is not fatal.
   * @param onDisk
   *   The period, relative to the certificate, of the key in the file the key in use is written back
-  *   to, as it was read there or last written: a key at a later period is written back when a slot
-  *   that passed the forecast check confirms it. It is set under the lock, with `generations`.
+  *   to, as it was read there or last written, and the last attempt to write a later one, if it
+  *   failed: a key at a later period is written back when a slot that passed the forecast check
+  *   confirms it. It is set under the lock, with `generations`.
   * @param poolId
   *   The pool this node forges for: the hash of the cold key of the credentials it started with.
   * @param renamed
@@ -330,7 +342,7 @@ final class HotKeys[F[_]: Async] private (
     failure: Ref[F, Option[Fatal]],
     generations: Generations[F, PoolCredentials],
     poisoned: Ref[F, Option[KesInfo]],
-    onDisk: Ref[F, Int],
+    onDisk: Ref[F, HotKeys.OnDisk],
     lock: Mutex[F],
     source: Option[HotKeySource[F]],
     config: PraosConfig,
@@ -428,42 +440,45 @@ final class HotKeys[F[_]: Async] private (
     usingKey(c => use(HotKeys.Signer.of(c)))
 
   /** Persist the evolved key before signing, the key a confirmation allows: never one at a later
-    * period than a slot that passed the forecast check. A durability failure is terminal: another
-    * slot cannot repair the safety guarantee that the previous key has been erased from disk. A key
-    * file that is not there (moved away to stop forging, #918) is not made again; the key in memory
-    * signs on, as the reference's would until a SIGHUP, and the node says so.
+    * period than a slot that passed the forecast check. A failure is said, and leaves the key to be
+    * written again ([[HotKeys.OnDisk]]): the key in memory, which has only moved forward, signs on,
+    * and the file holds an earlier one until then. A key file that is not there (moved away to stop
+    * forging, #918) is not made again; the key in memory signs on, as the reference's would until a
+    * SIGHUP, and the node says so.
     */
-  private def write(confirmed: HotKeys.Confirmed)(using Raise[F, Fatal]): F[Unit] =
+  private def write(confirmed: HotKeys.Confirmed): F[Unit] =
     val kesPeriod = confirmed.kesPeriod
-    source.traverse_ { s =>
+    val filed = onDisk.set(HotKeys.OnDisk(confirmed.relative, None))
+    source.fold(filed) { s =>
       s.persist(confirmed.credentials.kes.key).flatMap {
         case Persisted.Failed(e) =>
-          remember(HotKeys.persistenceFailure(e)).flatMap { fatal =>
-            events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e)) *> fatal.raise[F, Unit]
-          }
-        case Persisted.Absent(file) => events.emit(ForgeEvent.KesFileAbsent(kesPeriod, file))
+          onDisk.update(_.failed(confirmed)) *>
+            events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e))
+        case Persisted.Absent(file) =>
+          filed *> events.emit(ForgeEvent.KesFileAbsent(kesPeriod, file))
         // the rename, where there is no atomic exchange, said once (#918)
         case Persisted.Written(WriteProtocol.Renamed(reason)) =>
-          renamed
+          filed *> renamed
             .getAndSet(true)
             .flatMap(events.emit(ForgeEvent.KesWrittenByRename(reason)).unlessA(_))
         case Persisted.Written(WriteProtocol.Exchanged) | Persisted.Unchanged |
             Persisted.Superseded =>
-          F.unit
+          filed
       }
-    } *> onDisk.set(confirmed.relative)
+    }
 
   /** The key of `c` written back if it has moved past the key in its file and `at`, a slot that
     * passed the forecast check, confirms its period (the lock is held). A key at a later period
     * than the slot's, as a wrong reading of the clock at a period's first slot or at a reload can
     * leave it, is not written: the file keeps the key it has, and a restart reads that. A key
-    * erased from memory (poisoned) is never written.
+    * erased from memory (poisoned) is never written. After a failure the same key is not tried at
+    * every slot ([[HotKeys.FailedWrite]]).
     */
-  private def persisted(c: HotKeys.Signer, at: Forecastable)(using Raise[F, Fatal]): F[Unit] =
+  private def persisted(c: HotKeys.Signer, at: Forecastable): F[Unit] =
     (poisoned.get, onDisk.get).flatMapN { (erased, filed) =>
       HotKeys
         .Confirmed(c, at, config.slotsPerKesPeriod)
-        .filter(confirmed => erased.isEmpty && confirmed.relative > filed)
+        .filter(confirmed => erased.isEmpty && filed.awaits(confirmed))
         .traverse_(write)
     }
 
@@ -518,7 +533,7 @@ final class HotKeys[F[_]: Async] private (
     * (`KESCouldNotEvolve`), as every later one does (`KESKeyAlreadyPoisoned`) until a reload
     * installs another key. The key's state after the update is the value, none while forging is
     * disabled. An exhausted signing lifetime inside the configured window stops this forging worker
-    * with its typed crypto cause; a failed write also stops the worker.
+    * with its typed crypto cause; a failed write does not.
     */
   def update(slot: BigInt, admitted: Admitted)(using
       Raise[F, Fatal]
@@ -603,7 +618,8 @@ final class HotKeys[F[_]: Async] private (
     * bulk credentials file as an absent file too (`CredentialsReadError`, lines 664-667); Scarab
     * reads no bulk credentials file. The key checked is the one the reload installs
     * ([[HotKeys.kept]]). `from` is the first slot that credentials installed when it runs may sign
-    * ([[HotKeys.Installed]]).
+    * ([[HotKeys.Installed]]). A file operation on the KES key file that fails is said as a
+    * write-back's is, and refuses the reload.
     */
   def reload(kesPeriod: BigInt, counter: Option[BigInt], from: F[HotKeys.From])(using
       Raise[F, Fatal]
@@ -616,17 +632,15 @@ final class HotKeys[F[_]: Async] private (
         s.read.use {
           // found before a stage beside the key file was touched ([[KesFiles.recoverWith]])
           case Left(ForgeError.KesKeyNotCertified(_, _)) => refuse(ReloadRefusal.KeyNotCertified)
-          // the recovery of the key file failed: said with its operation, as a write-back's is
-          case Left(e: ForgeError.KesFileFailure) =>
-            remember(HotKeys.persistenceFailure(e)).flatMap(fatal =>
-              events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e)) *>
-                fatal.raise[F, Vector[ForgeEvent]]
-            )
           case Left(e) =>
             HotKeys
               .reloadFailure(e)
               .fold(refuse(ReloadRefusal.Unreadable(e)))(_.raise[F, Vector[ForgeEvent]])
           case Right(HotKeySource.Reading.Absent(_)) => disable
+          // the recovery of the key file failed: said with its operation, as a write-back's is
+          case Right(HotKeySource.Reading.Unrecovered(e)) =>
+            refuse(ReloadRefusal.Unreadable(e))
+              .map(ForgeEvent.KesPersistFailed(kesPeriod, e) +: _)
           case Right(HotKeySource.Reading.Found(candidate)) =>
             poisoned.get.flatMap { erased =>
               // the key the reload would install, which is the key the checks see
@@ -720,7 +734,7 @@ final class HotKeys[F[_]: Async] private (
         found.take(succession) *> generations.install(Some(next))(HotKeys.retired(succession))
       )
       _ <- poisoned.set(None)
-      _ <- onDisk.set(filed)
+      _ <- onDisk.set(HotKeys.OnDisk(filed, None))
       first <- from
       _ <- installed.set(HotKeys.Installed(generation, Some(found.vrf.publicKey), first))
       _ <- found.adopt
@@ -910,7 +924,8 @@ object HotKeys:
   final class Confirmed private (
       val credentials: Signer,
       val relative: Int,
-      val kesPeriod: BigInt
+      val kesPeriod: BigInt,
+      val slot: BigInt
   )
 
   object Confirmed:
@@ -918,7 +933,37 @@ object HotKeys:
     def apply(c: Signer, at: Forecastable, slotsPerKesPeriod: BigInt): Option[Confirmed] =
       val relative = c.kes.period
       val kesPeriod = c.opCert.kesPeriod + relative
-      Option.when(kesPeriod <= at.slot / slotsPerKesPeriod)(new Confirmed(c, relative, kesPeriod))
+      Option.when(kesPeriod <= at.slot / slotsPerKesPeriod)(
+        new Confirmed(c, relative, kesPeriod, at.slot)
+      )
+
+  /** The slots between two attempts to write the same key back, once one failed: often enough that
+    * the counter of the failures rises in every window of the alert on it (15 minutes, with slots
+    * of a second), and seldom enough that a lasting failure neither floods the log nor holds the
+    * key's lock with file operations at each slot.
+    */
+  private[forge] val SlotsToRetry: BigInt = 300
+
+  /** An attempt, at `slot`, to write back the key of the relative period `period`, which failed. */
+  final case class FailedWrite(period: Int, slot: BigInt):
+    /** Whether `confirmed` is to be tried after it: a key at another period at once, the same one
+      * [[SlotsToRetry]] slots later, or at once where the slots went back.
+      */
+    def retriedBy(confirmed: Confirmed): Boolean =
+      confirmed.relative != period || confirmed.slot < slot ||
+        confirmed.slot - slot >= SlotsToRetry
+
+  /** What the key file holds as far as the node knows: the key at `period`, relative to the
+    * certificate, and the last attempt to write a later one, if it failed.
+    */
+  final case class OnDisk(period: Int, last: Option[FailedWrite]):
+    /** Whether the key `confirmed` is to be written back now. */
+    def awaits(confirmed: Confirmed): Boolean =
+      confirmed.relative > period && last.forall(_.retriedBy(confirmed))
+
+    /** The file as it was, and the attempt to write `confirmed`, which failed. */
+    def failed(confirmed: Confirmed): OnDisk =
+      copy(last = Some(FailedWrite(confirmed.relative, confirmed.slot)))
 
   /** The forger's hot keys, which own `credentials` from now on (#1418): in force from the start,
     * or erased at once when forging starts disabled.
@@ -948,7 +993,7 @@ object HotKeys:
       made <- (
         Ref.of[F, Option[Fatal]](None),
         Ref.of[F, Option[KesInfo]](None),
-        Ref.of[F, Int](filed),
+        Ref.of[F, OnDisk](OnDisk(filed, None)),
         Mutex[F],
         Ref.of[F, Boolean](false),
         SignallingRef.of[F, Installed](
@@ -978,8 +1023,9 @@ object HotKeys:
 
   /** A file that disappears between the check that it exists and its read is an operator refusal on
     * reload only, as the reference's `FileIOError` keeps the forging it has (a file absent when it
-    * is checked disables forging, [[reload]]). Other I/O is a storage failure; an unexpected
-    * exception remains a defect, even if the file adapter wrapped it.
+    * is checked disables forging, [[reload]]). Other I/O on the VRF key or the certificate is a
+    * storage failure (on the KES key file it is [[HotKeySource.Reading.Unrecovered]]); an
+    * unexpected exception remains a defect, even if the file adapter wrapped it.
     */
   private[forge] def reloadFailure(error: ForgeError): Option[Fatal] = error match
     case ForgeError.KeyFile(
@@ -988,7 +1034,6 @@ object HotKeys:
         ) =>
       None
     case ForgeError.KeyFile(file, ForgeKeyProblem.Io(cause)) => Some(fileFailure(file, cause))
-    case _: ForgeError.KesFileFailure                        => Some(persistenceFailure(error))
     case _                                                   => infrastructureFailure(error)
 
   /** Typed nested crypto defects have the same terminal policy as raw exceptions. */
@@ -1023,12 +1068,6 @@ object HotKeys:
   private def fileFailure(file: String, cause: Throwable): Fatal = cause match
     case _: IOException => Fatal.Storage(StorageError.Io(file, cause))
     case other          => Fatal.Defect(other)
-
-  private[forge] def persistenceFailure(error: ForgeError): Fatal = error match
-    case ForgeError.KeyFile(file, ForgeKeyProblem.Io(cause)) => fileFailure(file, cause)
-    case ForgeError.KesFileFailure(file, _, KesFileFailureCause.FileSystem(cause)) =>
-      fileFailure(file, cause)
-    case other => infrastructureFailure(other).getOrElse(Fatal.Internal(other))
 
   /** What a reload to `candidate` at `kesPeriod` installs ([[Succession]]): the key in use, kept
     * ([[Succession.KeepingKes]]), when the files hold the same key (a certificate issued again for
