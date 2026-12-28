@@ -394,7 +394,7 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   for garbled <- Garbled.values.toList do
     test(
-      s"a malformed transported body ($garbled) loses its peer before ledger admission: the other peer continues"
+      s"a malformed transported body ($garbled) loses its peer before ledger admission: the chain reaches the tip"
     ) {
       TestControl.executeEmbed(
         node {
@@ -530,6 +530,7 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             )
           yield
             val (original, sent) = served.getOrElse(fail("no garbled block was streamed"))
+            if garbled == Garbled.NotCbor then assertEquals(sent, Bytes(Vector(0xff.toByte)))
             // the check that decodes first names the decoding failure of either
             FetchedBlockIntegrity.check(headerOf(original), sent) match
               case Left(
