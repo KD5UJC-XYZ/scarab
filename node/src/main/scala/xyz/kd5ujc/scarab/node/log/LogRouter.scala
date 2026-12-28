@@ -851,8 +851,15 @@ object RotatingFile:
   private[log] case object Shut extends State
   private[log] case object Released extends State
 
-  /** The file, appended to; the file open at release is closed, and is not opened again. */
-  def resource[F[_]: Sync](
+  /** How long the release waits for the file's close. */
+  private val CloseBound = 1.second
+
+  /** The file, appended to; the file open at release is closed, and is not opened again. The close
+    * is waited for at most [[CloseBound]], and raises what it fails with by then; past it only the
+    * wait is given up, so that a file system that takes nothing does not keep the process from its
+    * end.
+    */
+  def resource[F[_]: Async](
       file: FileSink,
       calls: FileCalls = FileCalls.real,
       turn: Turn = new Turn
@@ -860,7 +867,11 @@ object RotatingFile:
     Resource
       .make(Sync[F].blocking(calls.open(file)).flatMap(Ref.of[F, State](_))) {
         _.getAndSet(Released).flatMap {
-          case Open(stream, _) => Sync[F].blocking(stream.close())
+          case Open(stream, _) =>
+            Async[F]
+              .start(Sync[F].blocking(stream.close()).attempt)
+              .flatMap(close => Async[F].race(close.joinWithNever, Async[F].sleep(CloseBound)))
+              .flatMap(_.fold(_.liftTo[F], _.pure[F]))
           case Shut | Released => Sync[F].unit
         }
       }

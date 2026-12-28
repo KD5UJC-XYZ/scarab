@@ -243,7 +243,9 @@ discarded (counted) or unconfirmed (counted). The owner decided it in the chat s
   is the expected outcome, not an error.
 - **What the bound covers.** The deadline and the summary's bound bound the sinks' drain only, not the process's
   exit. The log's other finalizers keep their own behaviour: `SinkReports`' release waits at most 1 second, and the
-  file's close is a blocking call with no bound of its own, which a stalled file sink could hold. A daemon writer
+  file's close is a blocking call with no bound of its own, which a stalled file sink could hold.
+  ([Amended 2026-12-28](#amendment-2026-12-28-one-step-at-the-closing-and-one-turn-per-destination): it is waited for at
+  most 1 second.) A daemon writer
   cannot keep the JVM alive, but a finalizer that waits can. The child-process tests stall stdout only, establish
   the blocked write first, then trigger the shutdown, and measure from the trigger: the exit must come within the
   drain's deadline, the summary's bound, `SinkReports`' release and a margin.
@@ -280,3 +282,11 @@ race the first implementation left open (#1147).
 **Tests.** The two races are run under `TestControl` over seeds that reach both of their ways (`LogClosingSuite`). The
 child-process form also covers stdout and stderr stalled at once, stdout closed, SIGTERM, and large lines into one
 pipe or file from the sinks, a log file and a failed start together (`LogExitSuite`).
+
+**One more bound, approved 2026-12-28.** The log file's close, which had none, is waited for at most 1 second,
+as the summary is. A close that fails by then raises, as before; past it only the wait is given up: the file is closed
+whenever its file system answers. The reference has no file backend, so this has no counterpart there. The release's
+timed waits are then the drain's deadline (5 seconds), the summary (1), `SinkReports`' release (1) and the close (1). Their
+sum does not bound the whole release: the dispatcher first hands over the libraries' lines it was given, untimed. The
+owner approved the bound ([recorded 2026-12-28T22:22:50Z](https://github.com/KD5UJC-XYZ/scarab/issues/1147#issuecomment-8166226613),
+[decisions register](../decisions/reference-fidelity.md)).

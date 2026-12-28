@@ -145,7 +145,8 @@ comes out a little after it is logged, as in the reference.
   are not known to be one, which includes a redirect to `/dev/tty`, long lines may break into each other, and
   stdout never waits on stderr nor stderr on stdout.
   The line a failed start writes on stderr (`scarab: ...`), and the runtime's starvation warning when no log is open, are
-  waited for at most 1 second each, so a stderr nobody reads does not keep the process from its exit code either. For the
+  waited for at most 1 second each, so a stderr nobody reads does not keep the process from its exit code either; nor does
+  a log file whose close does not return, waited for as long. For the
   failed start's line cardano-node waits without a bound: an approved Deviation ([decisions](../decisions/reference-fidelity.md)).
 
 ```
