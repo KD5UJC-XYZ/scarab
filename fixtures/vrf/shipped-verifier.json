@@ -3,7 +3,10 @@
   "driver": "oracle/shipped_verify.c, by oracle/run-shipped.sh",
   "compiler": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
   "image": "rust@sha256:e12566d5abc17a0da741628782cdb504b68b8961f5bfcf677936bf3e8b32de29 (Debian bookworm), no network",
-  "callInspection": "shipped_verify --call EXECUTABLE, which run-shipped.sh runs and which fails unless the verifier's address occurs once in the executable sections, in a direct call inside the worker of Cardano.Crypto.VRF.Praos.verify; each call also read with objdump -d --start-address=SITE --stop-address=SITE+5 EXECUTABLE",
+  "callInspection": {
+    "byteMatch": "shipped_verify --call EXECUTABLE, which run-shipped.sh runs: one matching direct call and no other match of the scanned address forms in executable sections, attributed to the nearest symbol before it in its section; a call through a stored pointer would not be seen",
+    "disassembly": "apart from run-shipped.sh, once for each executable: objdump -d --start-address=ENTRY EXECUTABLE for each address of workerPath. The first is the worker's _info symbol; each next one is a code address that the instructions decoded from the one before store or branch to, and those decoded from the last reach the call, as an instruction at site whose operand is targetAddress. The call is outside the size of both worker symbols, so no symbol gives its extent, and data lies between the entries, so the range is not decoded in one sweep"
+  },
   "notRun": {
     "vectors.tsv": {
       "otherSize": 18,
@@ -21,10 +24,21 @@
       "bundledCbitsSymbols": 0,
       "call": {
         "site": "0x2f16a2e",
-        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zm9ZZxhRv5owpVLUxSxkcaivO_CardanoziCryptoziVRFziPraos_zdwverify_slow",
-        "offsetInCaller": "0xf6",
+        "precedingSymbol": "cardanozmcryptozmpraoszm2zi2zi4zi0zm9ZZxhRv5owpVLUxSxkcaivO_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetFromSymbol": "0xf6",
         "target": "crypto_vrf_ietfdraft03_verify",
-        "targetAddress": "0x4140300"
+        "targetAddress": "0x4140300",
+        "workerPath": [
+          "0x2f16e28",
+          "0x2f16e90",
+          "0x2f16db0",
+          "0x2f16c60",
+          "0x2f16ca8",
+          "0x2f16ce0",
+          "0x2f16d20",
+          "0x2f16b68",
+          "0x2f16970"
+        ]
       },
       "results": {
         "vectors.tsv": {
@@ -57,10 +71,21 @@
       "bundledCbitsSymbols": 0,
       "call": {
         "site": "0x349b456",
-        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zmBFIflOWiHalJMHy0GY660O_CardanoziCryptoziVRFziPraos_zdwverify_slow",
-        "offsetInCaller": "0xf6",
+        "precedingSymbol": "cardanozmcryptozmpraoszm2zi2zi4zi0zmBFIflOWiHalJMHy0GY660O_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetFromSymbol": "0xf6",
         "target": "crypto_vrf_ietfdraft03_verify",
-        "targetAddress": "0x4696400"
+        "targetAddress": "0x4696400",
+        "workerPath": [
+          "0x349b850",
+          "0x349b8b8",
+          "0x349b7d8",
+          "0x349b688",
+          "0x349b6d0",
+          "0x349b708",
+          "0x349b748",
+          "0x349b590",
+          "0x349b398"
+        ]
       },
       "results": {
         "vectors.tsv": {
@@ -93,10 +118,21 @@
       "bundledCbitsSymbols": 0,
       "call": {
         "site": "0x3a598d6",
-        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zmDCemgWITD63EzzDufr9HjCe_CardanoziCryptoziVRFziPraos_zdwverify_slow",
-        "offsetInCaller": "0xf6",
+        "precedingSymbol": "cardanozmcryptozmpraoszm2zi2zi4zi0zmDCemgWITD63EzzDufr9HjCe_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetFromSymbol": "0xf6",
         "target": "crypto_vrf_ietfdraft03_verify",
-        "targetAddress": "0x4c78e80"
+        "targetAddress": "0x4c78e80",
+        "workerPath": [
+          "0x3a59cd0",
+          "0x3a59d38",
+          "0x3a59c58",
+          "0x3a59b08",
+          "0x3a59b50",
+          "0x3a59b88",
+          "0x3a59bc8",
+          "0x3a59a10",
+          "0x3a59818"
+        ]
       },
       "results": {
         "vectors.tsv": {
@@ -129,10 +165,21 @@
       "bundledCbitsSymbols": 0,
       "call": {
         "site": "0x3aeb1d6",
-        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zmCRg1aKoUZZaDCwCAsifPRIW_CardanoziCryptoziVRFziPraos_zdwverify_slow",
-        "offsetInCaller": "0xf6",
+        "precedingSymbol": "cardanozmcryptozmpraoszm2zi2zi4zi0zmCRg1aKoUZZaDCwCAsifPRIW_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetFromSymbol": "0xf6",
         "target": "crypto_vrf_ietfdraft03_verify",
-        "targetAddress": "0x4d080c0"
+        "targetAddress": "0x4d080c0",
+        "workerPath": [
+          "0x3aeb5d0",
+          "0x3aeb638",
+          "0x3aeb558",
+          "0x3aeb408",
+          "0x3aeb450",
+          "0x3aeb488",
+          "0x3aeb4c8",
+          "0x3aeb310",
+          "0x3aeb118"
+        ]
       },
       "results": {
         "vectors.tsv": {

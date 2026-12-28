@@ -25,9 +25,10 @@ machine (build flags and archive hash in `pinned-crypto-oracle.md`), through `cr
 helper cases call the library's public group arithmetic through `helper.c`. No prover, signer, key generation or
 private key was run to make the rows of these tables (the torsion rows are made,
 [below](#proofs-with-a-component-of-small-order)), and none of the files holds a secret: every key, proof and message
-is public. For the original 2,048 rows, the 2,338 additional calls and the 3,426 helper observations, `summary.json`
-records zero mismatches between the native library and the strict prototype that became `StrictDraft03`; it does not
-cover the torsion rows, whose evidence is `torsion-results.tsv`, `StrictDraft03Suite`, which replays every table, and
+is public. `summary.json` covers the 2,048 original classifications, 2,021 of them with native verdicts (the other 27
+were never passed to the library), 2,338 additional calls and 3,426 helper observations, and records zero mismatches
+between the native library and the strict prototype that became `StrictDraft03` where both ran; it does not cover the
+torsion rows, whose evidence is `torsion-results.tsv`, `StrictDraft03Suite`, which replays every table, and
 `shipped-verifier.json`. That library is a source build; the shipped executables give the same verdicts and outputs
 ([below](#the-shipped-verifier)). Agreement on a finite corpus is evidence, not proof of equivalence
 (`docs/compatibility.md`).
@@ -81,11 +82,14 @@ proof of another length, which the reference's deserialisers refuse before the C
 key, the proof or alpha, a null argument of the Scala function that the reference has no counterpart of.
 
 What is run is the C function, not the Haskell `verify` that calls it. That the node calls this function is checked on
-the machine code of each executable, before the rows: its address must occur once in the executable sections, in a
-direct call inside the worker of `Cardano.Crypto.VRF.Praos.verify`. `shipped-verifier.json` records the caller, the
-call site and the target for each digest. A re-pinned reference build repeats both, the call and the rows, with the
-command below, which fails if either does not hold; its output goes into a new entry there. To run it for one
-executable, copied out of its image:
+the machine code of each executable, before the rows, by a byte match: one matching direct call and no other match of
+the scanned address forms in executable sections, the nearest symbol before it being the worker of
+`Cardano.Crypto.VRF.Praos.verify`. A call through a stored pointer would not be seen. The call lies in local code past
+that symbol's size, so the symbol alone does not show that the worker makes it; for each digest
+`shipped-verifier.json` therefore records, with the call site and the target, a disassembly, made apart from the
+script, that goes from the worker's entry to the call. A re-pinned reference build repeats the byte match and the rows
+with the command below, which fails if either does not hold, and the disassembly as `callInspection` there says; the
+results go into a new entry there. To run it for one executable, copied out of its image:
 
 ```sh
 docker create --name node-copy cardano-reference-11.2.4:local true

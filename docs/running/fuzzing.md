@@ -243,14 +243,15 @@ libsodium, IntersectMBO/libsodium at `dbb48cce5429cb6585c9034f002568964f1ce567`:
   12.0.0 (`d9ee5c7a`), checked on 2026-12-28. Their `flake.lock` resolves `iohkNix` to iohk-nix `cea7b9b1`, `cea7b9b1`
   and `0e907d37`, whose input `sodium` is `dbb48cce`, and those revisions build `libsodium-vrf` from it as the two
   above do. Each executable, 11.1.3's too, links cardano-crypto-praos 2.2.4.0, defines `crypto_vrf_ietfdraft03_verify`
-  once and has no `cardano_ge25519_*`, `cardano_crypto_vrf_*` or `cardano_core_h2c_*` symbol. In its code there is one
-  direct call of that function, from the worker of `Cardano.Crypto.VRF.Praos.verify`, and no other use of its address
-  (`fixtures/vrf/oracle/run-shipped.sh` checks this; the call sites are in
-  [shipped-verifier.json](../../fixtures/vrf/shipped-verifier.json)). So the C sources linked are the fork's and not
-  the bundled `cbits`; the bundled `vrf03/verify.c` (cardano-base `060819b5`) is in any case the fork's file but for
-  includes and the prefix of the names. The fork's revision is read from the lock files and iohk-nix, since a binary
-  names no source revision: no binary was rebuilt, and that the Leios image was built through its node's flake is not
-  established.
+  once and has no `cardano_ge25519_*`, `cardano_crypto_vrf_*` or `cardano_core_h2c_*` symbol. There is one matching
+  direct call of that function and no other match of the scanned address forms in executable sections; a call through
+  a stored pointer would not be seen (`fixtures/vrf/oracle/run-shipped.sh` checks this by bytes). Disassembly from the
+  entry of the worker of `Cardano.Crypto.VRF.Praos.verify` reaches that call
+  ([shipped-verifier.json](../../fixtures/vrf/shipped-verifier.json) has the addresses). So the C sources linked are
+  the fork's and not the bundled `cbits`; the bundled `vrf03/verify.c` (cardano-base `060819b5`) is in any case the
+  fork's file but for includes and the prefix of the names. The fork's revision is read from the lock files and
+  iohk-nix, since a binary names no source revision: no binary was rebuilt, and that the Leios image was built through
+  its node's flake is not established.
 - The header rules reach that function through `VRF StandardCrypto = PraosVRF` (`Cardano/Protocol/Crypto.hs:48` at
   cardano-ledger `f649f975`, `526942ec` and `8261c3ff`, the ledgers of 11.1.3, 11.2.4 and rc-2026w51).
 

@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Compiles shipped_verify.c, runs it on a released cardano-node executable for every fixed-size row of vectors.tsv,
 # additional.tsv and torsion.tsv, and compares the verdicts and outputs with the recorded ones. It first prints the
-# node's one call of the verifier, and fails when that is not from the worker of Cardano.Crypto.VRF.Praos.verify.
+# one byte match of a direct call of the verifier, and fails when there is another match of its address or when the
+# symbol before the call is not the worker of Cardano.Crypto.VRF.Praos.verify (shipped_verify.c says what that shows).
 # Expects, read-only: /node, the executable, and /vrf, the directory fixtures/vrf. Run with no network.
 set -eu
 gcc --version | head -1

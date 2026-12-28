@@ -18,11 +18,13 @@
  * and a wrong answer to the known cases: draft-03 example 10 verifies to its output, and with L added to s, or with
  * another alpha, it is refused.
  *
- * That the node uses the function run here is checked in the machine code: its address must occur in the executable
- * sections once, absolute or relative to the next instruction, and that once as the operand of a direct call inside
- * the worker of `Cardano.Crypto.VRF.Praos.verify` of the package cardano-crypto-praos (GHC's `$wverify`, whose symbols
- * end in `zdwverify_info` and `zdwverify_slow`). `--call` prints that call and runs nothing. The scan reads every byte
- * offset, not decoded instructions, so a chance match beside the call fails the check.
+ * That the node uses the function run here is checked by a byte match, not by decoding. The four bytes at every offset
+ * of the executable sections are read as an address and as a displacement from the next instruction: exactly one may
+ * name the verifier, a displacement after the opcode byte of a direct call. The nearest symbol before it in its section
+ * must be `$wverify` of `Cardano.Crypto.VRF.Praos` in cardano-crypto-praos (`..._zdwverify_slow` or `_info`). That is
+ * an attribution and not an extent: the call is in local code, which GHC leaves without a symbol, past the size of the
+ * symbol. A call through a stored pointer would not be seen. ../shipped-verifier.json records for each executable the
+ * disassembly from the worker's entry that reaches the call. `--call` prints the match and runs nothing.
  *
  * Usage: shipped_verify EXECUTABLE < cases.tsv > verdicts.tsv
  *        shipped_verify --call EXECUTABLE
@@ -89,12 +91,12 @@ static int bundled(const char *name) {
         if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0) return 1;
     return 0;
 }
-/* the call of `verify` in the executable sections, which must be the only use of its address (see above) */
+/* the one match of a direct call of `verify`, by bytes, and the symbol before it (see above) */
 static void called(const unsigned char *b, const Elf64_Ehdr *e, uint64_t verify, int print) {
     static const char package[] = "cardanozmcryptozmpraoszm", worker[] = "_CardanoziCryptoziVRFziPraos_zdwverify_";
     const Elf64_Shdr *s = (const void *) (b + e->e_shoff);
     uint64_t site = 0, start = 0;
-    int uses = 0, direct = 0;
+    int uses = 0, direct = 0, section = 0;
     const char *caller = NULL;
     for (int i = 0; i < e->e_shnum; i++) {
         if (s[i].sh_type != SHT_PROGBITS || !(s[i].sh_flags & SHF_EXECINSTR)) continue;
@@ -108,27 +110,29 @@ static void called(const unsigned char *b, const Elf64_Ehdr *e, uint64_t verify,
             uses++;
             direct = relative && j > 0 && code[j - 1] == 0xe8;
             site = next - 5;
+            section = i;
         }
     }
-    if (uses != 1 || !direct) fail("the verifier's address is not used once, by a direct call");
+    if (uses != 1 || !direct) fail("not one match of the verifier's address, as a direct call");
     for (int i = 0; i < e->e_shnum; i++) {
         if (s[i].sh_type != SHT_SYMTAB) continue;
         const Elf64_Sym *y = (const void *) (b + s[i].sh_offset);
         const char *names = (const char *) b + s[s[i].sh_link].sh_offset;
         for (size_t j = 0; j < s[i].sh_size / sizeof *y; j++) {
             int kind = ELF64_ST_TYPE(y[j].st_info);
-            if (y[j].st_shndx == SHN_UNDEF || y[j].st_shndx >= SHN_LORESERVE || kind == STT_SECTION ||
-                kind == STT_FILE || y[j].st_value > site || (caller && y[j].st_value <= start))
+            if (y[j].st_shndx != section || kind == STT_SECTION || kind == STT_FILE || y[j].st_value > site ||
+                (caller && y[j].st_value <= start))
                 continue;
             start = y[j].st_value;
             caller = names + y[j].st_name;
         }
     }
-    if (!caller || strncmp(caller, package, sizeof package - 1) != 0 || !strstr(caller, worker))
-        fail("the verifier is not called by the worker of Cardano.Crypto.VRF.Praos.verify");
+    const char *name = caller && strncmp(caller, package, sizeof package - 1) == 0 ? strstr(caller, worker) : NULL;
+    if (!name || (strcmp(name + sizeof worker - 1, "slow") != 0 && strcmp(name + sizeof worker - 1, "info") != 0))
+        fail("the symbol before the call is not the worker of Cardano.Crypto.VRF.Praos.verify");
     if (print)
-        printf("call at 0x%llx, in %s+0x%llx, of crypto_vrf_ietfdraft03_verify at 0x%llx\n", (unsigned long long) site,
-               caller, (unsigned long long) (site - start), (unsigned long long) verify);
+        printf("call at 0x%llx, after %s+0x%llx, of crypto_vrf_ietfdraft03_verify at 0x%llx\n",
+               (unsigned long long) site, caller, (unsigned long long) (site - start), (unsigned long long) verify);
 }
 static void symbols(const char *path, int print, uint64_t *mainAt, uint64_t *init, uint64_t *verify) {
     int fd = open(path, O_RDONLY);

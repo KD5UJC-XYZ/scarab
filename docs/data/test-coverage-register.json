@@ -76,7 +76,7 @@
       "rationale": "The rest of the corpus had no accepted proof with torsion, where a verifier that subtracts [c]Y differs from the fork, which adds [-c mod L]Y. The verifier inside the released executables of cardano-node 11.1.3, 11.2.4 and the Leios build rc-2026w51 was run by hand on these rows and on the older tables with the same answers (fixtures/vrf/shipped-verifier.json); the suite does not run it.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1402",
-      "resolution": "Retain the rows and the native results unchanged; a re-pinned reference build runs fixtures/vrf/oracle/run-shipped.sh on its executable, which checks that the node's Cardano.Crypto.VRF.Praos.verify calls the function before it replays the rows, and records both in shipped-verifier.json.",
+      "resolution": "Retain the rows and the native results unchanged; a re-pinned reference build runs fixtures/vrf/oracle/run-shipped.sh on its executable, which looks for the node's one direct call of the function by a byte match before it replays the rows, repeats apart from it the disassembly from the worker of Cardano.Crypto.VRF.Praos.verify to that call, and records all three in shipped-verifier.json.",
       "evidence": [
         "crypto/src/test/scala/xyz/kd5ujc/scarab/crypto/vrf/StrictDraft03Suite.scala",
         "fixtures/vrf/README.md"
