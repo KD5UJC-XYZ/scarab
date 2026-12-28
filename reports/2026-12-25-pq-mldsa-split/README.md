@@ -229,14 +229,14 @@ Two evaluators ran every job except A1's: plutigo v0.13.5's CEK machine and Scar
 
 ## Local network
 
-There were five nodes on magic 42 with quantum-dingo's protocol parameters: three Dingo 14accd2 nodes (a relay and two forging pools) and two Scarab e519af4bb nodes (a forging producer and a follower). The parameters included 14M / 10B, maxTxSize 65,536, the fee constants, coinsPerUTxOByte 4,310 and refInputsCostPerDatumByte 0. Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurements/lab-negatives.tsv`.
+There were five nodes on magic 42 with quantum-dingo's protocol parameters: three Dingo 14accd2 nodes (a relay and two forging pools) and two Scarab e519af4bb nodes (a forging producer and a follower). The parameters included 14M / 10B, maxTxSize 65,536, the fee constants, coinsPerUTxOByte 4,310 and refInputsCostPerDatumByte 0. Per-transaction rows are in `measurements/lab-transactions.tsv` and `measurements/lab-negatives.tsv`. The latter's 32 refusals are the 12 one-unit-short declarations and the 20 negative cases below.
 
 - **Valid transactions.** All five nodes held every valid transaction: 13 at -44 and 29 at -65. The -65 transactions include a second key's registration and the return of the pieces.
 - **Final tips.** The five tips ended equal: slot 698, `a19a172f…`, at -44; slot 1114, `5b26cd28…`, at -65 (`measurements/lab-final-tips.tsv`).
 - **Units.** On every valid script transaction, the four paths gave identical units (`measurements/evaluations.tsv`).
 - **Who forged which blocks.** Scarab forged the blocks holding these script transactions: at -44, the second spend and a look-alike mint; at -65, stage B, the second key's stages A and C, and the TB burn. Dingo forged the blocks holding the rest.
 - **Exact declarations.** Some transactions declared exactly their measured units: at -44 the registration and the first spend, at -65 stages A to C and the first spend. Each was also sent declaring one unit less of memory, then one less of steps. All five nodes refused both (OutOfBudget), then accepted the exact declaration.
-- **Negative cases.** There were 20: 5 at -44 and 15 at -65. They were:
+- **Negative cases.** Besides those 12 declarations, there were 20 negative cases: 5 at -44 and 15 at -65. They were:
   - a tampered signature;
   - another key's certificate;
   - pieces reordered, missing, mixed or duplicated;
