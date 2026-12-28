@@ -240,6 +240,17 @@ def is_entry(dir_fd, name, fd):
     return os.path.samestat(found, os.fstat(fd))
 
 
+def set_aside(dir_fd, name):
+    """Rename an entry that stands where one of the driver's own was, to a name no cleanup touches: it is not the
+    driver's, so it is neither erased nor followed. For the operator to look at."""
+    aside = f".exchanged-{secrets.token_hex(8)}"
+    try:
+        os.rename(name, aside, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except FileNotFoundError:
+        return
+    say(step="warning", message=f"what was put in the place of {name} is kept as {aside}: it is not the driver's")
+
+
 def set_mode(dir_fd, name, mode):
     """Set the mode of the regular file `name` of the open directory `dir_fd`, never of a link's target.
 
@@ -283,10 +294,10 @@ def _scrub_at(parent, name):
     the directory that holds it and refuses a link, so that an entry exchanged for a link meanwhile is not followed
     either (the open fails, and the run with it)."""
     try:
-        mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+        found = os.stat(name, dir_fd=parent, follow_symlinks=False)
     except FileNotFoundError:
         return
-    if stat.S_ISDIR(mode):
+    if stat.S_ISDIR(found.st_mode):
         fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
         try:
             for child in sorted(os.listdir(fd)):
@@ -295,7 +306,11 @@ def _scrub_at(parent, name):
             os.close(fd)
         os.rmdir(name, dir_fd=parent)
         return
-    if stat.S_ISREG(mode):
+    if stat.S_ISREG(found.st_mode) and found.st_nlink > 1:
+        # looked at before the open: the file may be one this user cannot write, and its name is removed all the same
+        say(step="warning", message=f"{name} has {found.st_nlink} names (hard links): this one is removed, and the "
+                                    f"content, which the others still show, is not overwritten")
+    elif stat.S_ISREG(found.st_mode):
         try:
             # O_NONBLOCK: a FIFO put there since the look above fails the open instead of holding it for ever
             fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
@@ -303,10 +318,7 @@ def _scrub_at(parent, name):
             return
         try:
             opened = os.fstat(fd)
-            if stat.S_ISREG(opened.st_mode) and opened.st_nlink > 1:
-                say(step="warning", message=f"{name} has {opened.st_nlink} names (hard links): this one is removed, and "
-                                            f"the content, which the others still show, is not overwritten")
-            elif stat.S_ISREG(opened.st_mode):
+            if stat.S_ISREG(opened.st_mode) and opened.st_nlink == 1:
                 write_all(fd, bytes(opened.st_size))
                 os.fsync(fd)
         finally:
@@ -321,10 +333,13 @@ def generation_name(counter, period):
 def switch_link(key_dir, target):
     """Point `current` at the generation `target` (a name, so the link is the same inside the node's container) with
     one rename: the link is never missing and never points anywhere else."""
-    tmp = key_dir / "current.tmp"
-    scrub(tmp)  # whatever a crash, or the node, left under that name
+    tmp = key_dir / f".current.{secrets.token_hex(8)}.tmp"  # a new name: nothing has to be removed to make room for it
     os.symlink(target, tmp)
-    os.replace(tmp, key_dir / "current")
+    try:
+        os.replace(tmp, key_dir / "current")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     fsync_dir(key_dir)
 
 
@@ -344,14 +359,24 @@ def current_generation(key_dir):
     return target
 
 
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def read_rotation(key_dir):
+    """The recorded rotation, checked whole before anything is done with it; None if none is recorded."""
     path = key_dir / "rotation.json"
     try:
         rotation = json.loads(read_regular(path))
     except FileNotFoundError:
         return None
+    except (ValueError, RecursionError) as error:
+        raise RotationError(EXIT_CONFIG, f"{path} is not JSON: {error}") from error
     if not (isinstance(rotation, dict) and is_entry_name(rotation.get("old")) and is_entry_name(rotation.get("new"))):
         raise RotationError(EXIT_CONFIG, f"{path} does not name two generation directories beside it")
+    counter, start = rotation.get("counter"), rotation.get("startPeriod")
+    if not (is_count(counter) and is_count(start) and rotation["new"] == generation_name(counter, start)):
+        raise RotationError(EXIT_CONFIG, f"{path} does not give the counter and the start period of {rotation['new']}")
     return rotation
 
 
@@ -429,10 +454,17 @@ class Node:
         self.last = done.stderr
         return json_in(done.stdout) if done.returncode == 0 else None
 
-    def on_chain_counter(self):
-        """The issue counter of the certificate in use on the chain, as the node reports it; None if the node
-        cannot say (the query is not served, or the pool has not made a block yet)."""
-        done = self.cli.query(["kes-period-info", "--op-cert-file", "/keys/current/node.cert", "--output-json"])
+    def on_chain_counter(self, cert_text):
+        """The issue counter of the pool on the chain, as the node reports it; None if the node cannot say (the query is
+        not served, or the pool has not made a block yet). `cert_text` is the certificate in use, as the driver read
+        it. The query is given a copy in the key directory: the certificate of a first generation may be a link of the
+        operator's to a file the container does not see, and the counter would then silently be a guess."""
+        copy = self.s.key_dir / f".node.cert.{secrets.token_hex(8)}.tmp"
+        try:
+            write_atomic(copy, cert_text, mode=0o644)
+            done = self.cli.query(["kes-period-info", "--op-cert-file", f"/keys/{copy.name}", "--output-json"])
+        finally:
+            copy.unlink(missing_ok=True)
         info = json_in(done.stdout)
         return info.get("qKesNodeStateOperationalCertificateNumber") if isinstance(info, dict) else None
 
@@ -522,8 +554,8 @@ def generate(s, cli, key_dir, name, counter, period):
                 raise RotationError(EXIT_CONFIG, f"the cold key file {key} is not there (or is not a file)")
         staging = key_dir / f".staging-{name}"
         scrub(staging)
-        staging.mkdir(mode=0o700)
         try:
+            staging.mkdir(mode=0o700)
             with directory(staging.name, key_fd, os.O_NOFOLLOW) as staging_fd:
                 try:
                     return stage(s, cli, staging, key_fd, staging_fd, name, counter, period)
@@ -531,9 +563,12 @@ def generate(s, cli, key_dir, name, counter, period):
                     # wherever the node may have moved the directory: a new key, and perhaps its certificate, are in it
                     for child in sorted(os.listdir(staging_fd)):
                         _scrub_at(staging_fd, child)
+                    if is_entry(key_fd, staging.name, staging_fd):
+                        os.rmdir(staging.name, dir_fd=key_fd)  # empty now, and never more than an empty directory
+                    else:
+                        set_aside(key_fd, staging.name)
                     raise
         except BaseException as error:
-            scrub(staging)
             if isinstance(error, OSError):
                 raise RotationError(EXIT_CONFIG, f"staging {name} failed: {error}") from error
             raise
@@ -586,6 +621,7 @@ def stage(s, cli, staging, key_fd, staging_fd, name, counter, period):
     unchanged()
     os.rename(staging.name, name, src_dir_fd=key_fd, dst_dir_fd=key_fd)
     if not is_entry(key_fd, name, staging_fd):
+        set_aside(key_fd, name)
         raise RotationError(EXIT_CONFIG, f"{staging} was exchanged for something else while it was moved into place")
     os.fsync(key_fd)
     return cert
@@ -625,7 +661,13 @@ def finish(s, node, key_dir, rotation):
 def clean_orphans(key_dir, keep):
     """Generations and staging directories that belong to no rotation: a crash left them, and they hold keys."""
     for child in sorted(key_dir.iterdir()):
-        if child.name in keep or child.is_symlink():
+        if child.name in keep:
+            continue
+        if child.name.startswith((".current.", ".node.cert.")) and child.name.endswith(".tmp") \
+                and (child.is_symlink() or child.is_file()):
+            child.unlink()  # a link not yet moved, or the copy of a certificate for a query
+            continue
+        if child.is_symlink():
             continue
         if child.is_dir() and (child.name.startswith("gen-") or child.name.startswith(".staging-")):
             scrub(child)
@@ -683,14 +725,15 @@ def rotate(s, cli, node):
     if not tip or "slot" not in tip:
         raise RotationError(EXIT_NODE_DOWN, "the node's socket does not answer `query tip`" + getattr(node, "last_error", str)())
     period = kes_period(tip["slot"], per_period)
-    cert = parse_opcert(read_regular(key_dir / current / "node.cert", follow=True))
+    cert_text = read_regular(key_dir / current / "node.cert", follow=True)
+    cert = parse_opcert(cert_text)
     left = periods_left(cert, period, max_evolutions)
     say(step="checked", slot=tip["slot"], kesPeriod=period, counter=cert.counter, start=cert.start_period,
         remaining=left, threshold=s.threshold)
     s.observed["remaining"] = left
     if left > s.threshold:
         return EXIT_OK
-    on_chain = node.on_chain_counter()
+    on_chain = node.on_chain_counter(cert_text)
     local = read_local_counter(s)
     if on_chain is None:
         say(step="warning", message="the node did not report the pool's counter (query kes-period-info); "

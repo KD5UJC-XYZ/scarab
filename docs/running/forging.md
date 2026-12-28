@@ -196,12 +196,14 @@ erases, removes, completes or locks, and works on the staging directory through 
 
 - A key file with a second name (a hard link) is removed with a `warning` line and not overwritten, because the zeros
   would reach the file under its other name. A backup made with hard links therefore keeps the old KES key.
-- A FIFO, a device or a file over 1 MiB in place of `.lock`, `rotation.json`, `last-counter` or a certificate ends the
-  run with status 4, and so does a link in place of `.lock` or `rotation.json`: remove it and run again.
+- A FIFO or a device in place of `.lock`, `rotation.json`, `last-counter` or a certificate ends the run with status 4. So
+  do a link in place of `.lock` or `rotation.json`, and a file over 1 MiB in place of any of them but `.lock`. Remove it
+  and run again; for `rotation.json`, first see which generation `current` names.
 - `node.cert` of the generation in use may be a link of the operator's. `last-counter` is read through a link too, and
-  the next confirmed rotation puts a file in the link's place.
+  the next confirmed rotation puts a file in the link's place. The driver queries the pool's counter with a copy of the
+  certificate, since a container that mounts the key directory cannot follow a link out of it.
 - `docker run -v` takes the staging directory by path. The driver compares the path with its descriptor before and
-  after each command and stops when they differ (status 4), but a node that exchanges the directory while a container
+  after each command and stops when they differ (status 4), keeping what it finds there as `.exchanged-<random>`, but a node that exchanges the directory while a container
   starts can have that container write its new `kes.vkey`, `kes.skey`, `issue.counter` or `node.cert` into another
   directory the rotation user can write. Keep no files of those names beside the cold key.
 
@@ -210,8 +212,8 @@ machine of the driver; the owner accepts that for a pool whose stake is test sta
 node's container, and of the `cardano-cli` containers only two get a part of it, one file each and read-only: the
 verification key for `node new-counter`, the signing key for `node issue-op-cert`. `--cli-image` is run
 from the local image store and never pulled (`--pull=never`). The default names it by digest, so pull that reference
-once before the first run (`rotate-kes.env.example` has it); without it every run ends with status 3 and "No such
-image". An image you name by tag is whatever the store holds under the tag. The driver does not refuse mainnet (no `--testnet-magic`): a run that finds the signing key there prints a `warning`
+once before the first run (`rotate-kes.env.example` has it); without it every run that
+queries the node ends with status 3 and "No such image" (one that only finishes a recorded rotation does not need it). An image you name by tag is whatever the store holds under the tag. The driver does not refuse mainnet (no `--testnet-magic`): a run that finds the signing key there prints a `warning`
 line and goes on. A *mainnet* pool keeps the cold key offline: do the same steps by hand
 on the offline machine (`cardano-cli node key-gen-KES`, `node new-counter --counter-value <on-chain + 1>`,
 `node issue-op-cert --kes-period <current period>`), carry only the new `kes.skey` and `node.cert` to the producer

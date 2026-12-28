@@ -10,6 +10,7 @@ import io
 import json
 import os
 import pathlib
+import signal
 import stat
 import tempfile
 import unittest
@@ -34,6 +35,21 @@ def short_writes():
     """`os.write` as a signal or a full device leaves it: no call takes more than three bytes."""
     real = os.write
     return mock.patch.object(rk.os, "write", side_effect=lambda fd, data: real(fd, bytes(data[:3])))
+
+
+@contextlib.contextmanager
+def bounded(seconds=10):
+    """Fails what still runs after `seconds`: an open or a read that waits for ever is interrupted."""
+    def late(signum, frame):
+        raise AssertionError(f"still waiting after {seconds} s")
+
+    before = signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
 
 
 def envelope(kind, cbor):
@@ -84,7 +100,7 @@ class Fakes:
     def tip(self):
         return {"slot": self.tip_slot} if self.tip_known else None
 
-    def on_chain_counter(self):
+    def on_chain_counter(self, cert_text):
         return self.on_chain
 
     def hangup(self):
@@ -275,6 +291,24 @@ class ScrubTest(DriverTest):
         self.assertEqual(sentinel.read_text(), OUTSIDE)
         self.assertIn("kes.skey.bak has 2 names", out.getvalue())
 
+    def test_scrub_removes_a_hard_link_to_a_file_it_may_not_write(self):
+        sentinel = self.outside()
+        sentinel.chmod(0o400)
+        gen = self.keys / "gen-000009-00000009"
+        gen.mkdir()
+        os.link(sentinel, gen / "kes.skey.bak")
+        real = os.open
+
+        def refusing(path, flags, *args, **kwargs):  # what a user who is not root is told, whoever runs this test
+            if flags & os.O_ACCMODE != os.O_RDONLY:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, flags, *args, **kwargs)
+
+        with mock.patch.object(rk.os, "open", refusing):
+            rk.scrub(gen)
+        self.assertFalse(gen.exists())
+        self.assertEqual(sentinel.read_text(), OUTSIDE)
+
     def test_scrub_removes_what_is_neither_a_file_nor_a_directory(self):
         gen = self.keys / "gen-000009-00000009"
         gen.mkdir()
@@ -330,6 +364,27 @@ class ScrubTest(DriverTest):
         self.assertEqual(self.generations(), ["gen-000001-00000016"])
         self.assertEqual(sorted(p.name for p in other.iterdir()), ["READY", "node.cert"])
 
+    def test_the_counter_query_reads_a_linked_certificate_through_a_copy(self):
+        cert = self.keys / "gen-000000-00000000" / "node.cert"
+        kept = pathlib.Path(self.tmp.name) / "first.cert"
+        cert.rename(kept)
+        cert.symlink_to(kept)
+        seen = []
+
+        def docker(command, **_):
+            """What the container sees of the key directory is that directory: a link out of it leads nowhere."""
+            name = command[command.index("--op-cert-file") + 1].removeprefix("/keys/")
+            path = self.keys / name
+            seen.append((path.is_symlink(), path.read_text()))
+            self.assertIn(f"{self.keys}:/keys:ro", command)
+            return rk.subprocess.CompletedProcess(command, 0, '{"qKesNodeStateOperationalCertificateNumber": 4}', "")
+
+        before = sorted(p.name for p in self.keys.iterdir())
+        node = rk.Node(self.settings, rk.Cli(self.settings, runner=docker))
+        self.assertEqual(node.on_chain_counter(kept.read_text()), 4)
+        self.assertEqual(seen, [(False, kept.read_text())])
+        self.assertEqual(sorted(p.name for p in self.keys.iterdir()), before)
+
     def test_a_lock_that_is_a_link_is_refused_and_its_target_kept(self):
         sentinel = self.outside()
         (self.keys / ".lock").symlink_to(sentinel)
@@ -346,7 +401,7 @@ class ScrubTest(DriverTest):
             kept = planted.read_text() if planted.is_file() else None
             planted.unlink(missing_ok=True)
             os.mkfifo(planted)
-            with self.subTest(name), self.assertRaises(rk.RotationError) as caught:
+            with self.subTest(name), bounded(), self.assertRaises(rk.RotationError) as caught:
                 self.go(Fakes(tip_slot=1650, on_chain=None))
             self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
             self.assertEqual(self.generations(), [gen.name])
@@ -358,7 +413,7 @@ class ScrubTest(DriverTest):
         log = self.keys / "node.log"
         os.mkfifo(log)
         node = rk.Node(rk.dataclasses.replace(self.settings, log_file=log), cli=None)
-        with self.assertRaises(rk.RotationError) as caught:
+        with bounded(), self.assertRaises(rk.RotationError) as caught:
             node.log_lines("2026")
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
         log.unlink()
@@ -386,9 +441,21 @@ class ScrubTest(DriverTest):
     def test_a_file_without_end_is_not_read_to_the_end(self):
         path = self.keys / "last-counter"
         with path.open("wb") as file:
-            file.truncate(rk.MAX_READ + 1)
-        with self.assertRaises(rk.RotationError) as caught:
+            file.truncate(rk.MAX_READ * 4)
+        asked = []
+        real = os.fdopen
+
+        def watched(*args, **kwargs):
+            file = real(*args, **kwargs)
+            spy = mock.MagicMock(wraps=file)
+            spy.__enter__.return_value = spy
+            spy.__exit__.side_effect = lambda *_: file.close()
+            spy.read.side_effect = lambda size=-1: asked.append(size) or file.read(size)
+            return spy
+
+        with mock.patch.object(rk.os, "fdopen", watched), self.assertRaises(rk.RotationError) as caught:
             rk.read_regular(path)
+        self.assertEqual(asked, [rk.MAX_READ + 1])
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
 
     def test_a_certificate_the_operator_linked_is_read(self):
@@ -402,20 +469,29 @@ class ScrubTest(DriverTest):
         self.assertEqual(self.generations(), ["gen-000001-00000016"])
         self.assertEqual(kept.read_text(), text)
 
-    def test_what_stands_where_the_next_link_is_made_is_removed(self):
-        other = pathlib.Path(self.tmp.name) / "elsewhere"
-        other.mkdir()
-        (other / "kept").write_text("kept")
-        planted = self.keys / "current.tmp"
-        planted.mkdir()
-        (planted / "more").symlink_to(other, target_is_directory=True)
-        self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
-        self.assertEqual(rk.current_generation(self.keys), "gen-000001-00000016")
-        self.assertEqual((other / "kept").read_text(), "kept")
+    def test_switching_the_link_removes_nothing_to_make_room(self):
+        # a first generation of the name the temporary link once had: a refused reload goes back to it
+        first = self.keys / "current.tmp"
+        (self.keys / "gen-000000-00000000").rename(first)
+        rk.switch_link(self.keys, first.name)
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(Fakes(tip_slot=1650, on_chain=0, reply="refused"))
+        self.assertEqual(caught.exception.status, rk.EXIT_REFUSED)
+        self.assertEqual(rk.current_generation(self.keys), first.name)
+        self.assertEqual((first / "kes.skey").read_text(), "the first key")
+        self.assertTrue((first / "node.cert").is_file())
 
-    def exchange(self, after):
-        """Rotate with a node that puts a link to a directory outside in the staging directory's place once the
-        cardano-cli command `after` has run; the files of that directory, by name, before and after."""
+    def test_a_link_a_crash_left_unmoved_is_removed_and_its_target_kept(self):
+        left = self.keys / ".current.0011223344556677.tmp"
+        left.symlink_to("gen-000000-00000000")
+        self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
+        self.assertFalse(left.is_symlink())
+        self.assertEqual((self.keys / "current" / "kes.skey").read_text(), "the first key")
+
+    def exchange(self, after, real=False):
+        """Rotate with a node that puts a link to a directory outside, or that directory itself (`real`), in the staging
+        directory's place once the cardano-cli command `after` has run; the files of that directory, by name, wherever
+        it is then."""
         other = pathlib.Path(self.tmp.name) / "elsewhere"
         other.mkdir()
         for name in ("kes.vkey", "kes.skey", "issue.counter", "node.cert", "READY"):
@@ -427,10 +503,14 @@ class ScrubTest(DriverTest):
                 super().run(args, mounts, check)
                 if args[1] == after:
                     staging.rename(staging.with_name("aside"))
-                    staging.symlink_to(other, target_is_directory=True)
+                    if real:
+                        other.rename(staging)
+                    else:
+                        staging.symlink_to(other, target_is_directory=True)
 
         def files():
-            return {p.name: (p.read_text(), p.stat().st_mode) for p in other.iterdir()}
+            kept = [other, *self.keys.glob(".exchanged-*")][-1]
+            return {p.name: (p.read_text(), p.stat().st_mode) for p in kept.iterdir()}
 
         return Exchanging(tip_slot=1650, on_chain=0), files
 
@@ -446,12 +526,37 @@ class ScrubTest(DriverTest):
         self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
         self.assertEqual(fakes.signals, 0)
 
+    def test_a_directory_put_in_the_staging_directory_s_place_is_kept(self):
+        for missed in (False, True):
+            with self.subTest(missed=missed):
+                fakes, files = self.exchange("issue-op-cert", real=True)
+                before = files()
+                real_check, calls = rk.is_entry, []
+
+                def check(*args):  # misses the exchange until the generation has been moved into place
+                    calls.append(args)
+                    return True if missed and len(calls) <= 7 else real_check(*args)
+
+                with mock.patch.object(rk, "is_entry", check), self.assertRaises(rk.RotationError) as caught:
+                    self.go(fakes)
+                self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+                self.assertEqual(files(), before)
+                self.assertEqual(list((self.keys / "aside").iterdir()), [])
+                # and the next run, which erases what is left under the driver's own names, rotates
+                self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
+                self.assertEqual(files(), before)
+                (self.keys / "aside").rmdir()
+                (kept,) = self.keys.glob(".exchanged-*")
+                for name in before:
+                    (kept / name).unlink()
+                kept.rmdir()
+
     def test_an_exchange_the_comparison_misses_reaches_nothing_outside(self):
         # after the last command, and unseen until the generation is moved: the reads, the removals, the modes and
         # READY go to the directory the driver made
         fakes, files = self.exchange("issue-op-cert")
         before = files()
-        answers = [True] * 6 + [True, False]  # around three commands, before the move; after it
+        answers = [True] * 6 + [True, False, False]  # around three commands, before the move; after it, and at the end
         with mock.patch.object(rk, "is_entry", side_effect=answers), self.assertRaises(rk.RotationError) as caught:
             self.go(fakes)
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
@@ -486,6 +591,27 @@ class ScrubTest(DriverTest):
             self.assertEqual(fakes.signals, 0)
         self.assertEqual((cold / "cold.skey").read_text(), "cold secret")
         self.assertEqual(self.generations(), ["gen-000000-00000000"])
+
+    def test_a_malformed_record_of_a_rotation_is_refused_before_anything_is_done(self):
+        good = {"old": "gen-000000-00000000", "new": "gen-000001-00000016", "counter": 1, "startPeriod": 16}
+        orphan = self.keys / "gen-000009-00000009"
+        orphan.mkdir()
+        bad = ["", "{", "[" * 100000, "[]", "null", "7"]
+        bad += [json.dumps({k: v for k, v in good.items() if k != missing}) for missing in good]
+        bad += [json.dumps({**good, **change}) for change in (
+            {"counter": "1"}, {"counter": True}, {"counter": -1}, {"counter": 1.0}, {"counter": 2}, {"startPeriod": None},
+            {"startPeriod": 17}, {"new": "current"}, {"new": ".lock"})]
+        for text in bad:
+            with self.subTest(text[:80]):
+                (self.keys / "rotation.json").write_text(text)
+                fakes = Fakes(tip_slot=1650, on_chain=0)
+                with self.assertRaises(rk.RotationError) as caught:
+                    self.go(fakes)
+                self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+                self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
+                self.assertEqual((fakes.signals, fakes.generated), (0, 0))
+                self.assertTrue(orphan.is_dir())
+                self.assertEqual((self.keys / "rotation.json").read_text(), text)
 
     def test_current_cannot_point_outside_the_key_directory(self):
         for target in ("..", ".", "../cold", "/"):

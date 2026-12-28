@@ -4,9 +4,16 @@
   overwritten, so a backup of the key directory made with hard links is no longer zeroed with the old generation; a
   staged file with a second name is refused. The staged files are read, removed and completed through a descriptor of
   the staging directory. A run whose staging directory was exchanged for something else ends with exit status 4 before
-  the next command, the one that signs included, and erases the new key wherever the directory was moved.
+  the next command, the one that signs included, and erases the new key wherever the directory was moved; what was put
+  in its place is kept as `.exchanged-<random>` with a `warning` line.
   `docker run -v` still takes that directory by path: a node that exchanges it while a container starts can have the
   container write its new files elsewhere (`docs/running/forging.md`).
 - **A FIFO or a device in the key directory no longer holds the driver.** In place of `.lock`, `rotation.json`,
   `last-counter`, a certificate or `--log-file` it ends the run with exit status 4; so does a file over 1 MiB in place
-  of any but the log and the lock. A directory left as `current.tmp` is removed instead of failing every later rotation.
+  of any but the log and the lock. The temporary link of a switch has a new name each time, so nothing left as
+  `current.tmp` fails a rotation.
+- **A malformed `rotation.json` ends the run with exit status 4 before anything is changed**, not with 1, the status of a
+  refused reload.
+- **The pool's counter is asked for with a copy of the certificate in use.** When `node.cert` of the first generation is a
+  link out of the key directory, the `cardano-cli` container could not read it, and the driver counted from the last
+  counter issued here instead of the chain's.
