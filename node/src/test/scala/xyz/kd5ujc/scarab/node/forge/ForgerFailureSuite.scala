@@ -737,9 +737,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         _ <- reporting.get.timeout(3.seconds)
         signer <- Forger
           .scoped(
-            keys.locked(c =>
-              signed.update(_ + 1) *> IO(c.kes.sign(xyz.kd5ujc.scarab.codec.Bytes.empty))
-            )
+            keys.locked(_ => signed.update(_ + 1))
           )
           .start
         // the signer waits for the key the failed persistence holds

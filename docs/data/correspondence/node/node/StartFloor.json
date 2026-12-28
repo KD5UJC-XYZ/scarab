@@ -1,0 +1,15 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.StartFloor",
+    "def node.StartFloor#precedes",
+    "def node.StartFloor.read",
+    "object node.StartFloor",
+    "val node.StartFloor#picos"
+   ],
+   "reason": "Local policy, an approved deviation (#1970): the instant the node started, read once, and the permits to sign a block only for a slot that began after it and a vote only in a window that opened after it; upstream the forging thread forges in the slot it starts in and the voter votes in a window already open."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/StartFloor.scala"
+}

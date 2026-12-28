@@ -906,9 +906,24 @@ object Main extends IOApp:
     case DevnetTestOnly
 
   def run(args: List[String]): IO[ExitCode] =
-    runWith(args, ForgingVmPolicy.Production)
+    runReading(IO.realTimeInstant, args, ForgingVmPolicy.Production)
 
-  private[scarab] def runWith(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+  /** The run of `args`, the node's start read from `now` first, before anything else the run does
+    * ([[StartFloor]], #1970).
+    */
+  private[scarab] def runReading(
+      now: IO[Instant],
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy
+  ): IO[ExitCode] =
+    StartFloor.read(now).flatMap(runWith(args, forgingVmPolicy, _))
+
+  /** The run of `args` for a node that started at `startedAt`, which its entry point read first. */
+  private[scarab] def runWith(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy,
+      startedAt: StartFloor
+  ): IO[ExitCode] =
     CommandLine.utf8Output[IO] *> CommandLine
       .encoding[IO]
       .flatMap(encoding =>
@@ -916,8 +931,9 @@ object Main extends IOApp:
           .exact(args, encoding)
           .fold(
             refused,
-            dispatch(_, forgingVmPolicy).recoverWith { case refusal: InvalidPathException =>
-              refused(NameError.of(refusal, encoding))
+            dispatch(_, forgingVmPolicy, startedAt).recoverWith {
+              case refusal: InvalidPathException =>
+                refused(NameError.of(refusal, encoding))
             }
           )
       )
@@ -925,7 +941,11 @@ object Main extends IOApp:
   /** A name the rule for names refuses: said on standard error, and exit code 2. */
   private def refused(error: NameError): IO[ExitCode] = failedStart(error.message).as(ExitCode(2))
 
-  private def dispatch(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+  private def dispatch(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy,
+      startedAt: StartFloor
+  ): IO[ExitCode] =
     args match
       case "export-scls" :: rest => xyz.kd5ujc.scarab.node.tools.SclsCommand.runExport(rest)
       case "import-scls" :: rest => xyz.kd5ujc.scarab.node.tools.SclsCommand.runImport(rest)
@@ -939,7 +959,7 @@ object Main extends IOApp:
         xyz.kd5ujc.scarab.node.tools.LedgerSnapshotImportCommand.run(rest)
       case "export-ledger-snapshot" :: rest =>
         xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
-      case _ => runFollow(args, forgingVmPolicy)
+      case _ => runFollow(args, forgingVmPolicy, startedAt)
 
   /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2), or
     * the configuration file's tracing options, which the reference reports as a configuration
@@ -949,7 +969,11 @@ object Main extends IOApp:
     case Usage(error: ConfigError)
     case Configuration(error: ConfigError)
 
-  private def runFollow(args: List[String], forgingVmPolicy: ForgingVmPolicy): IO[ExitCode] =
+  private def runFollow(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy,
+      startedAt: StartFloor
+  ): IO[ExitCode] =
     EitherT
       .fromEither[IO](parseWith(args, forgingVmPolicy))
       .leftMap(Refused.Usage(_))
@@ -969,7 +993,7 @@ object Main extends IOApp:
               Handle
                 .allow[NodeError](
                   official(options, OfficialNetwork.files[IO](_))(requested =>
-                    follow(requested, router.dropped)
+                    follow(requested, router.dropped, startedAt)
                   )
                 )
                 .rescue { error =>
@@ -1841,7 +1865,8 @@ object Main extends IOApp:
     */
   private final case class Listening(address: SocketAddress[IpAddress], own: NodeAddresses)
 
-  private def follow(requested: Options, logDropped: IO[Map[Sink, Long]])(using
+  private def follow(requested: Options, logDropped: IO[Map[Sink, Long]], startedAt: StartFloor)(
+      using
       Handle[IO, NodeError],
       Log[IO],
       Assertions[IO]
@@ -1873,7 +1898,7 @@ object Main extends IOApp:
         )
         .rescue(error => IO.pure(error.asLeft[Unit]))
     // the start once the setup's names are taken
-    def startFrom(setup: NodeSetup)(using
+    def startFrom(setup: NodeSetup, startedAt: StartFloor)(using
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
     ): IO[ExitCode] = for
       layout <- referenceLayout(
@@ -1918,7 +1943,8 @@ object Main extends IOApp:
                           layout,
                           listening,
                           leiosStore,
-                          logDropped
+                          logDropped,
+                          startedAt
                         )
                       )
                     }
@@ -1968,7 +1994,7 @@ object Main extends IOApp:
         .fold(
           xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks
             .resource[IO]
-            .use(dbLocks => startFrom(setup)(using dbLocks))
+            .use(dbLocks => startFrom(setup, startedAt)(using dbLocks))
         )(refused)
     yield code
 
@@ -2039,7 +2065,8 @@ object Main extends IOApp:
       layout: ReferenceLayout,
       listening: Option[Listening],
       leiosStore: LeiosStorage.Plan,
-      logDropped: IO[Map[Sink, Long]]
+      logDropped: IO[Map[Sink, Long]],
+      startedAt: StartFloor
   )(using
       Handle[IO, NodeError],
       Log[IO],
@@ -2122,7 +2149,8 @@ object Main extends IOApp:
                 listening,
                 hup,
                 logDropped,
-                faults
+                faults,
+                startedAt
               )
           }
           // the stores are closed: a fault said while they closed decides too
@@ -2134,7 +2162,8 @@ object Main extends IOApp:
     * `plutus` is the Plutus backend, one for the run: the rules, the mempool and the forger
     * evaluate and admit scripts with it, and with nothing else (ADR 0027). `logDropped` reads the
     * lines each log sink's full queue dropped, for their counter. `faults` are the run's, from
-    * before its stores are opened until they are closed.
+    * before its stores are opened until they are closed. `startedAt` is the node's start, read by
+    * its entry point before anything else ([[runReading]], #1970).
     */
   private final case class Startup(
       options: Options,
@@ -2154,7 +2183,8 @@ object Main extends IOApp:
       layout: ReferenceLayout,
       plutus: PlutusBackend,
       logDropped: IO[Map[Sink, Long]],
-      faults: RunFaults[IO]
+      faults: RunFaults[IO],
+      startedAt: StartFloor
   ):
     def genesis: xyz.kd5ujc.scarab.ledger.ShelleyGenesis = setup.genesis
 
@@ -2315,7 +2345,8 @@ object Main extends IOApp:
       listening: Option[Listening],
       hangup: StartupHangup,
       logDropped: IO[Map[Sink, Long]],
-      faults: RunFaults[IO]
+      faults: RunFaults[IO],
+      startedAt: StartFloor
   )(using
       handle: Handle[IO, NodeError],
       log: Log[IO],
@@ -2351,7 +2382,8 @@ object Main extends IOApp:
             layout,
             plutus,
             logDropped,
-            faults
+            faults,
+            startedAt
           )
         instrumented(run, background)
           .flatTap(i => hangup.events.set(forgeEvents(i.measured)))
@@ -2685,7 +2717,8 @@ object Main extends IOApp:
           chain,
           headers,
           opened.received,
-          opened.acquired
+          opened.acquired,
+          run.startedAt
         )
         connections <- connected(run, instruments, chain, headers, supply, opened.immutable)
         services <- served(
@@ -2697,7 +2730,8 @@ object Main extends IOApp:
           run.leios,
           supply.leiosFetch,
           supply.leiosVotes,
-          supply.caughtUp.get
+          supply.caughtUp.get,
+          run.startedAt
         )
         ended <- ran(run, instruments, rules, chain, supply, connections, services, opened.received)
       yield ended
@@ -2990,7 +3024,8 @@ object Main extends IOApp:
       chain: Chain,
       headers: Headers,
       receivedBlocks: Option[ReceivedBlocks[IO]],
-      acquired: xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs
+      acquired: xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs,
+      started: StartFloor
   )(using
       Handle[IO, NodeError],
       Log[IO],
@@ -3198,7 +3233,8 @@ object Main extends IOApp:
                 vs
               ),
               votingWith,
-              event => Log[IO].emit(event)
+              event => Log[IO].emit(event),
+              started
             )
           }
           .rescue(failed => fatalSink(failed.fatal))
@@ -3695,7 +3731,8 @@ object Main extends IOApp:
       leiosStore: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
-      caughtUp: IO[Boolean]
+      caughtUp: IO[Boolean],
+      started: StartFloor
   )(using
       Log[IO],
       Metrics[IO],
@@ -3849,6 +3886,7 @@ object Main extends IOApp:
                 mempool,
                 headerRules,
                 forgeEvents(measured),
+                started,
                 utxoStore = Some(store),
                 source = Some(source),
                 enabled = !options.startsNonProducing(setup.config.settings),
@@ -4178,7 +4216,9 @@ object Main extends IOApp:
         (BuildInfo.version, BuildInfo.scalaVersion, BuildInfo.gitCommit),
         1.0
       )
-      _ <- logged(NodeEvent.started(options.peers, genesis, setup.config, topology))
+      _ <- logged(
+        NodeEvent.started(options.peers, genesis, setup.config, topology, run.startedAt.reading)
+      )
       // Praos mode with far to sync and no trusted roots says so once (ADR 0022)
       advisory <- (IO.realTimeInstant, ref.get).mapN((now, chain) =>
         SyncAdvisory.assess(

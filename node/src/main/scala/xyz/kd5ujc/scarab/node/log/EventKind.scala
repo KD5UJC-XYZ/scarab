@@ -410,6 +410,11 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case ForgeDiscarded extends EventKind(Area.Forge, Severity.Debug)
 
+  /** A slot the pool leads that had begun when the node started: no block is forged for it (an
+    * approved Deviation, #1970).
+    */
+  case StartSlotSkipped extends EventKind(Area.Forge, Severity.Notice)
+
   // the chain database
   case FormatMigrated extends EventKind(Area.Storage, Severity.Notice)
   case ImmutableOpened extends EventKind(Area.Storage, Severity.Info)
@@ -486,6 +491,11 @@ enum EventKind(val area: Area, val severity: Severity):
   case LeiosPrevalidationSkipped extends EventKind(Area.Chain, Severity.Info)
   case LeiosVoted extends EventKind(Area.Chain, Severity.Info)
   case LeiosNotVoted extends EventKind(Area.Chain, Severity.Info)
+
+  /** No vote for an endorser block whose election's vote window had opened when the voter started
+    * (an approved Deviation, #1970).
+    */
+  case LeiosWindowOpenAtStart extends EventKind(Area.Chain, Severity.Notice)
 
   /** A certifying block's claim recorded by the certificate precheck (`TraceLeiosValidClaim`, Debug
     * as the reference's, `LeiosDemoTypes.hs:2684-2687` at 2416493b).
