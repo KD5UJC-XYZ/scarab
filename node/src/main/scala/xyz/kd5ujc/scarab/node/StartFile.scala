@@ -120,10 +120,10 @@ object StartFiles:
     * genesis decoded before its hash is checked, [[StartFile.byron]]), in the reference's order
     * (`mkSomeConsensusProtocolCardano`, cardano-node 11.1.3, 11.2.4, 2d43d1c5 and 644be620
     * `cardano-node/src/Cardano/Node/Protocol/Cardano.hs:112-152`), so of two files with a fault
-    * that both nodes refuse while decoding, the one the reference names is refused (#1832). Three
+    * that both nodes refuse while decoding, the one the reference names is refused (#1832). Four
     * checks the reference does not make here come once every file is read, not in this order: the
-    * slot length, the epoch length ([[ShelleyGenesisFields.genesis]]) and the Byron k
-    * ([[NodeSetup.assemble]]).
+    * slot length, the epoch length, the KES period's slots ([[ShelleyGenesisFields.genesis]]) and
+    * the Byron k ([[NodeSetup.assemble]]).
     */
   def read(build: ReferenceBuild)(
       config: NodeConfig,

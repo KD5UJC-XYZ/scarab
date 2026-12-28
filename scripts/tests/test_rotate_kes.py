@@ -13,6 +13,7 @@ import pathlib
 import stat
 import tempfile
 import unittest
+import unittest.mock
 from unittest import mock
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "pool" / "rotate_kes.py"
@@ -321,6 +322,18 @@ class ScrubTest(DriverTest):
             self.go(Fakes(tip_slot=1650, on_chain=0))
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
         self.assertEqual(sentinel.read_text(), OUTSIDE)
+
+    def test_a_genesis_with_a_kes_period_of_no_slots_is_refused(self):
+        self.settings.shelley_genesis.write_text(json.dumps({"slotsPerKESPeriod": 0, "maxKESEvolutions": 20}))
+        fakes = Fakes(tip_slot=1650, on_chain=0)
+        fakes.tip = unittest.mock.Mock(wraps=fakes.tip)
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(fakes)
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+        self.assertIn("slotsPerKESPeriod is 0", str(caught.exception))
+        # refused before the node is asked: a node that is down does not hide it
+        fakes.tip.assert_not_called()
+        self.assertEqual(fakes.generated, 0)
 
     def test_a_recorded_rotation_cannot_name_a_directory_outside(self):
         cold = pathlib.Path(self.tmp.name) / "cold"

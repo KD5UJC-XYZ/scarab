@@ -163,9 +163,13 @@ class StartFilesOrderSuite extends FunSuite:
   }
 
   test("a value the reference reads and this node refuses is refused after every file is read") {
-    // `slotLength` of half a millisecond, a `NominalDiffTimeMicro`; a Byron k of zero, a Word64
+    // `slotLength` of half a millisecond, a `NominalDiffTimeMicro`; a KES period of zero slots and a
+    // Byron k of zero, both a Word64
     val slot = sound.edited(StartedFrom.Shelley)(
       _.replaceFirst("\"slotLength\": *[0-9.]+", "\"slotLength\": 0.0005")
+    )
+    val kes = sound.edited(StartedFrom.Shelley)(
+      _.replaceFirst("\"slotsPerKESPeriod\": *[0-9]+", "\"slotsPerKESPeriod\": 0")
     )
     val k = sound.edited(StartedFrom.Byron)(_.replaceFirst("\"k\": *[0-9]+", "\"k\": 0"))
     assert(
@@ -174,13 +178,16 @@ class StartFilesOrderSuite extends FunSuite:
         case _                                           => false,
       s"${refusal(slot)}"
     )
+    assertEquals(refusal(kes), ConfigProblem.SlotsPerKesPeriodZero)
     assertEquals(refusal(k), ConfigProblem.SecurityParamZero)
     for
       file <- StartedFrom.values
       fault <- faults(file)
     do
       if file.ordinal > StartedFrom.Shelley.ordinal then
-        assertEquals(refusal(fault.in(file)(slot)), single((file, fault)))
+        Vector(slot, kes).foreach(start =>
+          assertEquals(refusal(fault.in(file)(start)), single((file, fault)))
+        )
       if file != StartedFrom.Byron then
         assertEquals(refusal(fault.in(file)(k)), single((file, fault)))
     // the check for input after the value, in the same file

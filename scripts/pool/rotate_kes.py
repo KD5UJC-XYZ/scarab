@@ -574,6 +574,8 @@ def rotate(s, cli, node):
     clean_orphans(key_dir, {current})
     genesis = json.loads(s.shelley_genesis.read_text())
     per_period, max_evolutions = genesis["slotsPerKESPeriod"], genesis["maxKESEvolutions"]
+    if per_period == 0:
+        raise RotationError(EXIT_CONFIG, f"{s.shelley_genesis}: slotsPerKESPeriod is 0, and a KES period lasts at least one slot")
     tip = node.tip()
     if not tip or "slot" not in tip:
         raise RotationError(EXIT_NODE_DOWN, "the node's socket does not answer `query tip`" + getattr(node, "last_error", str)())
