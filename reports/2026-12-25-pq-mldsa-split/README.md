@@ -319,8 +319,8 @@ echo "all scripts match"
   - at -65, with tr = SHAKE256(pk, 64): the certificate datum is tr ‖ pk; TA's name is nameA = H("s65A" ‖ H(pk) ‖ H(smp) ‖ trs5); TB's is nameB = H("s65B" ‖ H(smp) ‖ H(A-piece1 ‖ A-piece2)); and n = H("s65C" ‖ tr ‖ pk ‖ H(A-piece1 ‖ A-piece2)).
 - **Checking the transactions.** Each file in `transactions/` is a whole transaction. Its id is blake2b-256 of the body's CBOR bytes. Its outputs, reference scripts, mint and redeemers can be decoded and compared with `results.tsv` and `scripts/`.
 - **What is not published.** The transaction builder, the forgery tool, the run logs, and the keys of the wallet and of the test keys used on chain are not published.
-  - The offline test cases' keys are different. They are test keys derived from a seed string and an index that appear in their case ids (the harness's `gen` shows how), so treat them as public.
-  - None of them holds funds or signed a public transaction.
+  - The harness's own offline cases use other test keys, derived from a seed string and an index that appear in their case ids (the harness's `gen` shows how); treat those keys as public. The official and ACVP cases carry the vectors' public keys, imported under the vectors' ids.
+  - What was checked: no public key in the offline cases is in a published transaction, except the two registered keys' own, which some cases (the forgeries, for instance) use as public keys only. No seed of the wallet or of the runs' keys is the harness's derivation of a seed string in the published tables, for indexes below 10,000.
 - **The harness's other commands.** The harness also generates test keys and cases, builds script contexts, and runs batches on plutigo with or without the ledger path; `harness/main.go` and `harness/ctx.go` describe them. Its `forged-*` context variants read a file of forged matrices made by the unpublished tool.
 
 ## What this does not show
