@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, UInt64}
 import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** `DebugChainDepState` (`GetChainDepState`, `cardano-cli query protocol-state`) as the reference
   * node answers it, at points of an era-walking chain (`fixtures/chain-dep`, issue 90): the TPraos
@@ -42,7 +43,7 @@ class ChainDepGoldenSuite extends FunSuite:
     setup.mirrorEnv().ledger,
     networkMagic = setup.genesis.networkMagic.toLong,
     ledgerConfig = LedgerConfig.answer(setup.ledgerConfig),
-    reference = xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout.Release11_1
+    reference = ReferenceLayout.Release11_1
   )
 
   private val raws: Vector[Bytes] =
@@ -120,24 +121,40 @@ class ChainDepGoldenSuite extends FunSuite:
     }
   }
 
+  private def answered(g: Golden, build: ReferenceBuild): String =
+    val (block, state) = states(g.hash)
+    val view = QueryView(
+      Point.Block(UInt64.saturating(g.slot), block.header.hash),
+      Some(block.header.blockNo),
+      state
+    )
+    val query = SomeEra.of(g.era).getOrElse(fail(s"unexpected Byron era ${g.era}")) match
+      case SomeEra.Of(w) => NtcQuery.IfCurrent(w, BlockQuery.DebugChainDepState())
+    QueryAnswers
+      .answer(queryEnv.copy(reference = ReferenceLayout.of(build)), view, Map.empty, query)
+      .getOrElse(fail(s"${label(g)}: no answer"))
+      .hex
+
   test("DebugChainDepState is the reference's answer, byte for byte, at every point") {
+    goldens.foreach(g => assertEquals(answered(g, ReferenceBuild.Release11_1), g.answer, label(g)))
+  }
+
+  // Protocol/Praos.hs and Protocol/TPraos.hs of ouroboros-consensus 88ae3dbc encode the states as
+  // 82ecba32, the build that gave the recorded answers
+  test("the 11.2 build answers the bytes the 11.1 build does") {
+    goldens.foreach(g => assertEquals(answered(g, ReferenceBuild.Release11_2), g.answer, label(g)))
+  }
+
+  // Protocol/PolyPraos.hs:385-409 and Protocol/TPraos.hs:318-324 of ouroboros-consensus ee9649b0
+  // write the fields these recorded answers hold, less the version around them and, in Praos, the
+  // constructor of the last slot. The codecs themselves are held to rc-2026w51's own examples in
+  // `W49ConsensusGoldenSuite`
+  test("the Leios build answers the same states without a version") {
+    val recorded = "81820[01](82|88)(?:8201|81)(.*)".r
     goldens.foreach { g =>
-      val (block, state) = states(g.hash)
-      val view = QueryView(
-        Point.Block(UInt64.saturating(g.slot), block.header.hash),
-        Some(block.header.blockNo),
-        state
-      )
-      val query = SomeEra.of(g.era).getOrElse(fail(s"unexpected Byron era ${g.era}")) match
-        case SomeEra.Of(w) => NtcQuery.IfCurrent(w, BlockQuery.DebugChainDepState())
-      val answered = QueryAnswers
-        .answer(
-          queryEnv,
-          view,
-          Map.empty,
-          query
-        )
-        .getOrElse(fail(s"${label(g)}: no answer"))
-      assertEquals(answered.hex, g.answer, label(g))
+      val expected = g.answer match
+        case recorded(fields, rest) => s"81${fields}81$rest"
+        case other                  => fail(s"${label(g)}: not a versioned state: $other")
+      assertEquals(answered(g, ReferenceBuild.Leios), expected, label(g))
     }
   }

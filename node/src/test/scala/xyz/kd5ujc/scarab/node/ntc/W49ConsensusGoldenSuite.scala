@@ -209,6 +209,44 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
     }
   }
 
+  // the examples of rc-2026w51 (ouroboros-consensus ee9649b0) are these bytes, unchanged
+  test("DebugChainDepState answers each era's example state in the example's own bytes") {
+    val states = W49ConsensusGoldenSuite.statesByEra(this)
+    val env = NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(build))
+    val telescope = Envelope.telescope(StateLayout.Leios, LeiosStateCodecs.chainDepStateOf)
+    Era.values.toVector.filter(_ != Era.Byron).foreach { era =>
+      val raw = disk.toMap.apply(s"cardano/disk/ChainDepState_$era")
+      val dep =
+        telescope.decodeBytes(raw, HaskellState.limits).fold(e => fail(e.toString), identity)
+      val held = states(era)
+      val state =
+        held.copy(ext = held.ext.copy(headerState = held.ext.headerState.copy(chainDep = dep)))
+      // the telescope's last item is `[start of the era, the era's state]`
+      val item = Cbor.decode(raw, HaskellState.limits).fold(e => fail(e.message), identity)
+      val expected = fields(fields(item, era.index + 1).last, 2)(1).original
+      val h = Header
+        .fromNtN(
+          NtNHeader.codec
+            .decode(byPath(s"cardano/CardanoNodeToNodeVersion2/Header_$era"))
+            .fold(e => fail(e.toString), identity),
+          epochSlots,
+          build
+        )
+        .fold(e => fail(e.message), identity)
+      val ask = NtcQuery
+        .decode(hex(f"8200820082${era.index}%02x810d"), StateLayout.Leios, NtcVersion.V24)
+        .fold(e => fail(e.toString), identity)
+      val answer = QueryAnswers.answerOrWhy(
+        env,
+        QueryView(h.point, Some(h.blockNo), state),
+        Map.empty,
+        ask,
+        NtcVersion.V24
+      )
+      assertEquals(answer, Right(hex("81") ++ expected), era.toString)
+    }
+  }
+
   private val genesis = Path.of("fixtures/dijkstra-devnet-w49/genesis")
 
   private def jsonFile(name: String): Json =
@@ -258,6 +296,12 @@ class W49ConsensusGoldenSuite extends munit.FunSuite:
     assertEquals(child(actual, 1, 7, 11).original, child(original, 1, 7, 11).original)
     assertEquals(child(actual, 1, 6, 12).original, hex("820101"))
     assertEquals(child(actual, 1, 7, 12).original, hex("8102"))
+    // the shape's parameters: a fifth item, the Peras round length, in Dijkstra only
+    val items =
+      (0 to 7).toVector.map(i => (n: Node) => child(n, 0, i).items.fold(0)(_.toVector.size))
+    assertEquals(items.map(_(actual)), Vector.fill(7)(4) :+ 5)
+    assertEquals(items.map(_(actual)), items.map(_(original)))
+    assertEquals(child(actual, 0, 7, 4).original, child(original, 0, 7, 4).original)
   }
 
   test(
