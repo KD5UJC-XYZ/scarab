@@ -1137,14 +1137,16 @@ object QueryAnswers:
       case GetLedgerPeerSnapshotLegacy() => Right(PeerSnapshotQueries.encodeLegacy(result))
       case GetLedgerPeerSnapshot(_)      => Right(PeerSnapshotQueries.encodeSnapshot(result))
       case GetStakePoolState(_, _) =>
-        LeiosQueryAnswers.encodeStakePoolState(era, result)
+        LeiosQueryAnswers.encodeStakePoolState(era, result, env.layout)
       case GetLeiosCommittee() =>
         LeiosQueryAnswers.encodeLeiosCommittee(era, result)
       case GetFilteredDelegationsAndRewardAccounts(_) =>
         CertStateAnswers.encodeDelegationsAndRewards(era, result)
-      case GetStakePools()          => CertStateAnswers.encodeStakePools(era, result)
-      case GetStakePoolParams(_)    => CertStateAnswers.encodeStakePoolParams(era, result)
-      case GetPoolState(_)          => CertStateAnswers.encodePoolState(era, result)
+      case GetStakePools() => CertStateAnswers.encodeStakePools(era, result)
+      case GetStakePoolParams(_) =>
+        CertStateAnswers.encodeStakePoolParams(era, result, env.layout)
+      case GetPoolState(_) =>
+        CertStateAnswers.encodePoolState(era, result, env.layout)
       case GetStakeSnapshots(_)     => CertStateAnswers.encodeStakeSnapshots(era, result)
       case GetStakeDelegDeposits(_) => CertStateAnswers.encodeStakeDelegDeposits(era, result)
       case GetConstitution()        => constitution.answer(result)

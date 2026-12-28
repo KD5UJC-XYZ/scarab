@@ -6,6 +6,7 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.Codec
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Record, Versions, Wire}
 
 /** `QueryResultStakePoolState` (cardano-ledger 9df9f98c `Api/State/Query.hs:551-566`): what
@@ -66,10 +67,11 @@ object LeiosQueryAnswers:
 
   def encodeStakePoolState[E <: EraTag](
       era: ShelleyBasedEra[E],
-      result: SortedMap[KeyHash[StakePool], StakePoolStateResult]
+      result: SortedMap[KeyHash[StakePool], StakePoolStateResult],
+      layout: StateLayout
   ): Either[Unanswered, Bytes] =
     given ProtVer = Versions.eraLow(era)
-    stakePoolStates.write(result).leftMap(_ => Unanswered.Unwritable)
+    stakePoolStates(layout).write(result).leftMap(_ => Unanswered.Unwritable)
 
   /** `queryLeiosCommittee` (`Api/State/Query.hs:1019-1026`, cardano-ledger 9df9f98c): the committee
     * of the set snapshot, which votes this epoch, and the one the mark snapshot selects for the
@@ -135,7 +137,7 @@ object LeiosQueryAnswers:
     * each result as its `EncCBOR` writes it (`Api/State/Query.hs:570-587`, cardano-ledger
     * 9df9f98c): fourteen items, the optional ones with `encodeNullStrictMaybe`, `null` for none.
     */
-  private def stakePoolStates(using
+  private def stakePoolStates(layout: StateLayout)(using
       ProtVer
   ): Codec[SortedMap[KeyHash[StakePool], StakePoolStateResult]] =
     import LeiosStateCodecs.given
@@ -157,7 +159,7 @@ object LeiosQueryAnswers:
           Wire.word(63),
           Wire.nullable(Wire.setOf(summon[Codec[Credential[Staking]]])),
           Wire.nullable(summon[Codec[EpochNo]]),
-          Wire.nullable(LeiosStateCodecs.stakePoolParams)
+          Wire.nullable(CertStateAnswers.votingPoolParams(layout))
         )
       )
     )

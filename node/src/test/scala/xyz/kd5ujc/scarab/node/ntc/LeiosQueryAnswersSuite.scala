@@ -9,6 +9,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras}
 import xyz.kd5ujc.scarab.consensus.state.{
+  EraLedgerState,
   EraSummary,
   MirrorClock,
   MirrorProvenance,
@@ -18,23 +19,40 @@ import xyz.kd5ujc.scarab.consensus.state.{
 import xyz.kd5ujc.scarab.ledger.{PlutusStats, PoolParams, RewardAccount, Utxo}
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{
+  AccountAddress,
+  AccountId,
+  BlsKey,
   Build,
+  Dijkstra,
   EpochInterval,
   EraTag,
+  Network,
   NewEpochState,
   PoolParamsBlsKey,
   ShelleyBasedEra,
   SlotNo,
+  Sorted,
+  StakePoolParams,
+  UnitInterval,
   WithOrigin,
   addInterval
 }
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, InEra, MirrorEraRead, Read}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{NtcVersionTable, Era, NtcVersion}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, NtcVersionTable, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
-import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, StateNotWritable}
+import xyz.kd5ujc.scarab.storage.haskell.state.{
+  HaskellLedgerFile,
+  HaskellState,
+  LedgerFileEra,
+  LeiosStateCodecs,
+  Node12StateCodecs,
+  ReferenceLayout,
+  StateNotWritable,
+  Versions
+}
 
 /** The answers of the Leios build's two queries, `GetStakePoolState` (40) and `GetLeiosCommittee`
   * (41), asked under that build at node-to-client version 23 of the three states it wrote
@@ -73,10 +91,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
         MirrorClock.interpreter(setup.mirrorStart, placement)
       def ledger(at: Option[BlockRef]): Read[Option[InEra]] = Right(Some(native.in))
 
-  private val leios = NtcGolden.queryEnv.copy(reference =
-    xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
-      .of(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
-  )
+  private val leios = NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(ReferenceBuild.Leios))
 
   private def items(n: Node): Vector[Node] = n.value match
     case Value.Arr(xs) => xs
@@ -282,7 +297,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
   test(
     "GetGenesisConfig under the Leios build: fifteen fields at 23, sixteen at 24 and inside GetCBOR at 23 and 24, fifteen there at 16 to 22"
   ) {
-    given xyz.kd5ujc.scarab.protocol.ReferenceBuild = leios.referenceBuild
+    given ReferenceBuild = leios.referenceBuild
     def genesis(v: NtcVersion): Bytes =
       GenesisConfig.encode(leios.shelleyGenesis, v).fold(e => fail(e.message), identity)
     def arity(b: Bytes): Int = b.headOption.fold(-1)(_ & 0x1f)
@@ -426,4 +441,157 @@ class LeiosQueryAnswersSuite extends FunSuite:
     NtcVersion.All.filter(_ != NtcVersion.V23).foreach { v =>
       assertEquals(asked(v).map(_.hex), Right(result(Bytes(Vector(0x0b.toByte))).hex), v.toString)
     }
+  }
+
+  // ---- the 12.0 build, whose states hold pool parameters of a layout of their own
+
+  private val node12 =
+    NtcGolden.queryEnv.copy(reference = ReferenceLayout.of(ReferenceBuild.Release12_0))
+
+  /** The state of a snapshot cardano-node 12.0.0 wrote (`fixtures/haskell-state-12.0`). */
+  private def captured12(name: String): EraLedgerState =
+    HaskellLedgerFile
+      .decode(
+        Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/haskell-state-12.0/$name/state"))),
+        StateLayout.Node12
+      )
+      .fold(e => fail(e.render), identity)
+      .ledger
+      .state match
+      case LedgerFileEra.Mirrored(state) => state
+      case other                         => fail(s"$name: $other")
+
+  /** The item a session of the 12.0 build answers `q` with, of `nes`. */
+  private def asked12[E <: EraTag](
+      nes: NewEpochState[E],
+      era: ShelleyBasedEra[E],
+      tag: Era,
+      q: BlockQuery[E, ?]
+  ): Node =
+    val state = Native(
+      tag,
+      nes.epoch.toBigInt,
+      InEra.Of(era, new MirrorEraRead(nes)(using era)),
+      None
+    )
+    val answers = Vector(NtcVersion.V23, NtcVersion.V24).map(v =>
+      QueryAnswers.answerOrWhy(
+        node12,
+        QueryView(Point.Origin, None, state),
+        Map.empty,
+        NtcQuery.IfCurrent(era, q),
+        v
+      )
+    )
+    assertEquals(answers.distinct.size, 1, "one answer at both versions")
+    val answer = answers(0).fold(e => fail(s"$q: $e"), identity)
+    at(Cbor.decode(answer).fold(e => fail(e.toString), identity), 0)
+
+  private def byPool(n: Node): Map[Bytes, Node] = n.value match
+    case Value.Map(entries) =>
+      entries
+        .map((k, v) =>
+          k.value match
+            case Value.ByteString(id) => id -> v
+            case other                => fail(s"not an id: $other")
+        )
+        .toMap
+    case other => fail(s"not a map: $other")
+
+  /** The three queries of the pools' parameters, of a state with `waiting` as its future ones: the
+    * registered pools' parameters have nine items, no place for a key
+    * (`withStakePoolParamsFlatEncoding`, cardano-ledger 48bf9494 `State/StakePool.hs:796-805`), as
+    * the state keeps no proof of possession to give one back; the future ones are the bytes the
+    * 12.0 layout writes of them in the state.
+    */
+  private def answersPools[E <: EraTag](
+      nes: NewEpochState[E],
+      era: ShelleyBasedEra[E],
+      tag: Era
+  ): Unit =
+    given ShelleyBasedEra[E] = era
+    val p = EraLedger.pState(nes.es.ls)
+    val ids = p.stakePools.keysIterator.map(_.bytes).toSet
+    val waiting = p.future.iterator
+      .map((id, params) =>
+        id.bytes -> Node12StateCodecs
+          .stakePoolParams(using Versions.eraLow(era))
+          .write(params)
+          .fold(v => fail(v.render), _.hex)
+      )
+      .toMap
+    assert(waiting.nonEmpty)
+    def registered(n: Node): Unit =
+      val answered = byPool(n)
+      assertEquals(answered.keySet, ids)
+      answered.values.foreach(params => assertEquals(items(params).size, 9))
+    registered(asked12(nes, era, tag, BlockQuery.GetStakePoolParams[E](ids)))
+    val poolState = asked12(nes, era, tag, BlockQuery.GetPoolState[E](None))
+    registered(at(poolState, 0))
+    assertEquals(
+      byPool(at(poolState, 1)).map((id, params) => id -> params.original.hex),
+      waiting
+    )
+    val states = byPool(
+      asked12(nes, era, tag, BlockQuery.GetStakePoolState[E](None, PoolDelegators.Omitted))
+    )
+    assertEquals(states.keySet, ids)
+    states.foreach((id, result) =>
+      assertEquals(
+        at(result, 13).original.hex,
+        waiting.getOrElse(id, "f6"),
+        "the future parameters, or null"
+      )
+    )
+
+  test("12.0 answers the pools of a Conway state it wrote, two with parameters waiting") {
+    captured12("conway-239") match
+      case EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s) =>
+        assertEquals(EraLedger.pState(s.nes.es.ls).future.size, 2)
+        answersPools(s.nes, ShelleyBasedEra.SConway, Era.Conway)
+      case other => fail(s"not a Conway state: $other")
+  }
+
+  test("12.0 answers the pools of a Dijkstra state it wrote, one with a voting key waiting") {
+    captured12("dijkstra-1259") match
+      case EraLedgerState.InShelleyEra(ShelleyBasedEra.SDijkstra, s) =>
+        val p = EraLedger.pState(s.nes.es.ls)
+        val (id, pool) =
+          p.stakePools.find(_._2.blsKey.held.nonEmpty).getOrElse(fail("no pool with a key"))
+        val key = Files
+          .readAllLines(Path.of("fixtures/leios/bls/devnet-pools-w49.tsv"))
+          .toArray(Array.empty[String])
+          .toVector
+          .map(_.split('\t').toVector)
+          .collectFirst { case Vector("pool1", k, proof) => BlsKey(hex(k), hex(proof)) }
+          .getOrElse(fail("no key of pool1"))
+        val again = StakePoolParams(
+          id,
+          pool.vrf,
+          PoolParamsBlsKey.Node12(Some(key)),
+          pool.pledge,
+          pool.cost,
+          UnitInterval.zero,
+          AccountAddress(Network.Testnet, AccountId(pool.accountId)),
+          pool.owners,
+          pool.relays,
+          None
+        )
+        val waiting = p.copy(future = Sorted.map(Vector(id -> again)))
+        val ls = EraLedger.withPState(s.nes.es.ls, waiting)
+        val nes = s.nes.copy(es = s.nes.es.copy(ls = ls))
+        answersPools(nes, ShelleyBasedEra.SDijkstra, Era.Dijkstra)
+        val future = byPool(
+          at(
+            asked12(
+              nes,
+              ShelleyBasedEra.SDijkstra,
+              Era.Dijkstra,
+              BlockQuery.GetPoolState[Dijkstra](None)
+            ),
+            1
+          )
+        )
+        assertEquals(future.values.map(items(_).size).toVector, Vector(10), "the key is the third")
+      case other => fail(s"not a Dijkstra state: $other")
   }

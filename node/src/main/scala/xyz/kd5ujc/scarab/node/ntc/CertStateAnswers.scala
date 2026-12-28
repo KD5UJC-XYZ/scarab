@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.node.read.{EraRead, EraViews}
 import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellStateCodecs,
   LeiosStateCodecs,
+  Node12StateCodecs,
   Record,
   Versions,
   Wire
@@ -58,9 +59,21 @@ object CertStateAnswers:
       case Earlier => futureParams(pool)
       case Leios   => Right(pool)
 
-    def codec(using ProtVer): Codec[P] = this match
+    /** `layout` is the layout of the state the parameters are of. */
+    def codec(layout: StateLayout)(using ProtVer): Codec[P] = this match
       case Earlier => HaskellStateCodecs.poolParams
-      case Leios   => LeiosStateCodecs.stakePoolParams
+      case Leios   => votingPoolParams(layout)
+
+  /** `StakePoolParams` with the voting key's place, in the codecs of the state's layout, which
+    * refuse the other's: the 12.0 layout's, or the Leios layout's. The layouts of 11.1 and 11.2
+    * answer nothing in Dijkstra.
+    */
+  private[ntc] def votingPoolParams(layout: StateLayout)(using
+      ProtVer
+  ): Codec[mirror.StakePoolParams] = layout match
+    case StateLayout.Node12 => Node12StateCodecs.stakePoolParams
+    case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+      LeiosStateCodecs.stakePoolParams
 
   private def parameterForm[E <: EraTag](
       era: ShelleyBasedEra[E]
@@ -150,7 +163,7 @@ object CertStateAnswers:
       ids: Set[Bytes]
   ): Either[Unanswered, Bytes] =
     evaluateStakePoolParams(EraFacts.ofEra(l.era, l), network, ids)
-      .flatMap(encodeStakePoolParams(l.era, _))
+      .flatMap(encodeStakePoolParams(l.era, _, StateLayout.Node11_1))
 
   def evaluateStakePoolParams[E <: EraTag](
       fx: EraFacts[E],
@@ -171,9 +184,10 @@ object CertStateAnswers:
 
   def encodeStakePoolParams[E <: EraTag](
       era: ShelleyBasedEra[E],
-      result: Map[Bytes, QueryPoolParams[E]]
+      result: Map[Bytes, QueryPoolParams[E]],
+      layout: StateLayout
   ): Either[Unanswered, Bytes] =
-    inEra(era)(Wire.sortedMapOf(poolId, parameterForm(era).codec).answer(result))
+    inEra(era)(Wire.sortedMapOf(poolId, parameterForm(era).codec(layout)).answer(result))
 
   /** `GetPoolState`: `queryPoolState`, the registered pools' parameters, their future parameters,
     * their retirements and their deposits, of the pools asked for or of every pool
@@ -185,7 +199,7 @@ object CertStateAnswers:
       ids: Option[Set[Bytes]]
   ): Either[Unanswered, Bytes] =
     evaluatePoolState(EraFacts.ofEra(l.era, l), network, ids)
-      .flatMap(encodePoolState(l.era, _))
+      .flatMap(encodePoolState(l.era, _, StateLayout.Node11_1))
 
   def evaluatePoolState[E <: EraTag](
       fx: EraFacts[E],
@@ -214,9 +228,10 @@ object CertStateAnswers:
 
   def encodePoolState[E <: EraTag](
       era: ShelleyBasedEra[E],
-      result: PoolStateAnswer[QueryPoolParams[E]]
+      result: PoolStateAnswer[QueryPoolParams[E]],
+      layout: StateLayout
   ): Either[Unanswered, Bytes] =
-    inEra(era)(poolStateCodec(parameterForm(era).codec).answer(result))
+    inEra(era)(poolStateCodec(parameterForm(era).codec(layout)).answer(result))
 
   /** `GetStakeSnapshots`: `queryStakeSnapshots`, each pool's stake in the mark, set and go
     * snapshots, and the snapshots' total active stakes (`Api/State/Query.hs:644-700`,
