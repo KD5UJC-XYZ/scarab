@@ -1,6 +1,6 @@
 # 0015. The evolved KES key is written back, and credentials are reloaded on SIGHUP only after a check
 
-- **Status**: Accepted; file-backed writeback retained by owner review on 2026-10-19, amended on 2026-11-18 to write back only a KES period the node has confirmed, and on 2026-11-22 to record that the period-0 key is not kept. A separate KES agent is tracked in [H2 / #38](https://github.com/KD5UJC-XYZ/scarab/issues/38); the two-source policy — this path kept exactly as decided here, the agent path preferred for long-running pools — is [ADR 0023](0023-two-kes-credential-sources.md).
+- **Status**: Accepted; file-backed writeback retained by owner review on 2026-10-19, amended on 2026-11-18 to write back only a KES period the node has confirmed, on 2026-11-22 to record that the period-0 key is not kept, and on 2026-12-28 to narrow which stage a start or a reload recovers from. A separate KES agent is tracked in [H2 / #38](https://github.com/KD5UJC-XYZ/scarab/issues/38); the two-source policy — this path kept exactly as decided here, the agent path preferred for long-running pools — is [ADR 0023](0023-two-kes-credential-sources.md).
 - **Date**: 2026-10-17
 - **Issue**: [#116](https://github.com/KD5UJC-XYZ/scarab/issues/116)
 
@@ -30,8 +30,8 @@ test-network pool (#116).
    the period is read off the key (the erased `r1` seeds spell it in binary), so no persisted format changes
    and [ADR 0006](0006-versioned-formats-migrate-on-open.md) needs no migration. For a process crash, the
    validated stage and its directory entry are durable before erasure, so after erasure recovery still has
-   the replacement until rename. The next start finishes a valid replacement or discards a torn or foreign
-   stage. If rename succeeded but its directory force failed, a retry forces the directory even when the
+   the replacement until rename. ~~The next start finishes a valid replacement or discards a torn or foreign
+   stage.~~ ([Amended 2026-12-28](#amendment-2026-12-28-recovery-never-takes-the-key-back-a-period).) If rename succeeded but its directory force failed, a retry forces the directory even when the
    requested key is already at the main path.
 2. On SIGHUP the node reads the key and certificate again and switches only after checks that mirror the
    chain's own rules (the cold key is the pool's, the certificate names the key and carries the cold
@@ -216,3 +216,42 @@ that moves from Scarab to `cardano-node` gets a new KES key and a new operationa
 period-0 key on disk, as the reference does, is not taken to be a secure way to run a pool. So nothing is changed
 to make a move back on the same file possible, and no run is made to confirm the reference's failure on such a
 file. Everything else in this record is unchanged.
+
+## Amendment (2026-12-28): recovery never takes the key back a period
+
+Owner decision on [#1401](https://github.com/KD5UJC-XYZ/scarab/issues/1401), recorded there on
+[2026-12-28](https://github.com/KD5UJC-XYZ/scarab/issues/1401#issuecomment-8161566317). The decision above said
+that the next start finishes any valid replacement. That was written for the rename, where the file at the stage's
+name is always the later key. Since the exchange of the 2026-11-13 amendment it can also be the predecessor, not yet
+erased. Beside a key file that could not be read as a key, a start or a reload then installed whatever valid stage
+it found: possibly a key of an earlier period, or one the operational certificate does not name. A stage whose
+erasure failed was also removed without being erased, and nothing said so.
+
+- **A key file that cannot be read as a key** is replaced by its stage, at a start and at a reload, only when both
+  conditions hold: the stage's key is the one the operational certificate names, and the damage is the node's own
+  unfinished erasure, which shows as a zero byte in the key file. The node begins that erasure only once the stage,
+  the later key, is on disk, and no envelope holds a zero byte. Otherwise both files stay as they are; a start is
+  refused with the key file's error, and a reload is refused and keeps the credentials in force. The certificate is
+  therefore read before the KES key, as the reference reads them.
+- **A key file that can be read** is treated as before: a stage of the same key at the same period or a later one
+  replaces it, and any other stage is erased and removed.
+- **An erasure that fails is a typed failure** (`ForgeError.KesFileFailure`). It refuses a start, and stops a running
+  node at a reload or a write-back. The file that could not be erased keeps its name, so that the next attempt can
+  erase it.
+
+The reason: blocks missed until an operator installs a new KES key and certificate are preferred to an earlier key
+in use again.
+
+**Two limits remain.**
+
+- Damage from outside that puts zeros in the key file while the predecessor still lies at the stage's name, between
+  the exchange and the predecessor's erasure, cannot be told from the node's own erasure, so the predecessor is
+  installed.
+- At a write-back beside a damaged key file, a stage of the key in memory at an earlier period is installed first,
+  because it may be the only whole key on disk, and the key in memory then replaces it. A crash between the two
+  leaves the earlier period in the key file.
+
+Everything else in this record is unchanged. What an operator does in each case is in
+[forging.md](../running/forging.md#when-the-kes-key-file-and-its-stage-disagree). The cases are covered by
+`KesRotationSuite`: every crash point of both protocols, an erasure cut short, a key file damaged after the exchange,
+a stage of a key the certificate does not name, and a stage that cannot be erased.
