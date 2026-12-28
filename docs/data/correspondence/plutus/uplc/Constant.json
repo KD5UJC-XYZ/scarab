@@ -155,6 +155,41 @@
     "type uplc.Constant.List.General"
    ],
    "reason": "Scala accessors of the list constant, and the type that makes a list's form follow from its element type, which the builtin denotations, case, costing, Flat encoding and equality read; the reference applies Haskell's own list functions to its list value (null, head, length) and has one form, so they have no counterpart of their own"
+  },
+  {
+   "definitions": [
+    "class uplc.Constant.Typed.Uni",
+    "def uplc.Constant.List.known",
+    "def uplc.Constant.Typed.Uni.array",
+    "def uplc.Constant.Typed.Uni.list",
+    "def uplc.Constant.Typed.Uni.pair",
+    "def uplc.Constant.Typed.array",
+    "def uplc.Constant.Typed.bool",
+    "def uplc.Constant.Typed.byteString",
+    "def uplc.Constant.Typed.data",
+    "def uplc.Constant.Typed.integer",
+    "def uplc.Constant.Typed.known",
+    "def uplc.Constant.Typed.list",
+    "def uplc.Constant.Typed.pair",
+    "def uplc.Constant.Typed.string",
+    "def uplc.Constant.Typed.value",
+    "object uplc.Constant.Typed",
+    "object uplc.Constant.Typed.Uni",
+    "trait uplc.Constant.Typed.ArrayOf",
+    "trait uplc.Constant.Typed.ListOf",
+    "type uplc.Constant.Typed.Of",
+    "val uplc.Constant.Typed.Uni.bool",
+    "val uplc.Constant.Typed.Uni.byteString",
+    "val uplc.Constant.Typed.Uni.data",
+    "val uplc.Constant.Typed.Uni.g1",
+    "val uplc.Constant.Typed.Uni.g2",
+    "val uplc.Constant.Typed.Uni.integer",
+    "val uplc.Constant.Typed.Uni.mlResult",
+    "val uplc.Constant.Typed.Uni.string",
+    "val uplc.Constant.Typed.Uni.value",
+    "val uplc.Constant.Typed.unit"
+   ],
+   "reason": "the Optimisation of #1403 (approved 2026-12-28): a constant and its type indexed by one Scala type, as the reference's `DefaultUni (Esc a)` indexes the values of `a` (`PlutusCore/Default/Universe.hs` 136-159 at plutus 1.70.0.0), so that the Flat decoder builds a list or an array of elements it read by the element type without comparing their types; `Constant.List.of` and `Constant.Array.of` compare them for every other caller. Equivalence suite TypedConstantSuite"
   }
  ],
  "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/Constant.scala"
