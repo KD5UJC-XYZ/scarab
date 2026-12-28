@@ -321,18 +321,9 @@ class PullRequestRefs(NamedTuple):
 
 
 ONE_OFF_REFS: dict[int, PullRequestRefs] = {
-    1977: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'fix/state-decoders-read-as-reference', 'main'),
     1989: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'feat/1979-layout-12.0', 'main'),
 }
 ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
-    1977: (
-        'docs/compatibility/ledger-address-headers.md',
-        'docs/data/pinned-citation-baseline.json',
-        'docs/design/era-typed-transactions.md',
-        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/DijkstraEpochStateSuite.scala',
-        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/FuturePoolParamsCodecSuite.scala',
-        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecSuite.scala',
-    ),
     1989: (
         'NOTICE',
         'consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/DijkstraCrossing.scala',
