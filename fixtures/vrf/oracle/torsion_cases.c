@@ -8,8 +8,9 @@
  * T_i = [i]E for a fixed point E of order 8, so T_4 has order 2, T_2 and T_6 order 4, the odd ones
  * order 8. With x and k scalars and H the hash to curve of the key and alpha:
  *   Y = [x]B + T_a, Gamma = [x]H + T_b, s = k + cx.
- * The library computes U = [L - c]Y + [s]B and V = [L - c]Gamma + [s]H (verify.c:86-90 at
- * dbb48cce5429cb6585c9034f002568964f1ce567), that is [k]B + [L - c]T_a and [k]H + [L - c]T_b. The
+ * The library computes U = [-c mod L]Y + [s]B and V = [-c mod L]Gamma + [s]H (verify.c:86-90 at
+ * dbb48cce5429cb6585c9034f002568964f1ce567). For c nonzero, as in every row, -c mod L is L - c, so
+ * these are [k]B + [L - c]T_a and [k]H + [L - c]T_b. The
  * proof is made for a residue r of c modulo the larger order: the challenge is the hash of U and V
  * with the torsion part that r gives, k being drawn again until c has that residue.
  *   negated     the parts are [L - r]T_a and [L - r]T_b, what the library computes: it verifies.
@@ -115,7 +116,7 @@ static void prove(const char *id, int a, int b, int r, int m, int modulus, int g
         if (b) add(p, p, torsion[(m * b) % 8]);
         memcpy(in + 98, p, 32);
         crypto_hash_sha512(d, in, sizeof in);
-        if (d[0] % modulus != r) continue;
+        if (d[0] % modulus != r || sodium_is_zero(d, 16)) continue;
         memcpy(c, d, 16);
         crypto_core_ed25519_scalar_mul(s, c, x);
         crypto_core_ed25519_scalar_add(s, s, k);

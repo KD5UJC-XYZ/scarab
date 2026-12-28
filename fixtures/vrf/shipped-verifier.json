@@ -3,6 +3,13 @@
   "driver": "oracle/shipped_verify.c, by oracle/run-shipped.sh",
   "compiler": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
   "image": "rust@sha256:e12566d5abc17a0da741628782cdb504b68b8961f5bfcf677936bf3e8b32de29 (Debian bookworm), no network",
+  "callInspection": "shipped_verify --call EXECUTABLE, which run-shipped.sh runs and which fails unless the verifier's address occurs once in the executable sections, in a direct call inside the worker of Cardano.Crypto.VRF.Praos.verify; each call also read with objdump -d --start-address=SITE --stop-address=SITE+5 EXECUTABLE",
+  "notRun": {
+    "vectors.tsv": {
+      "otherSize": 18,
+      "nullSentinel": 9
+    }
+  },
   "runs": [
     {
       "referenceBuild": "11.1",
@@ -12,6 +19,13 @@
       "executable": "the release archive's executable, pinned in scripts/prepare_reference_image.py",
       "verifierDefinitions": 1,
       "bundledCbitsSymbols": 0,
+      "call": {
+        "site": "0x2f16a2e",
+        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zm9ZZxhRv5owpVLUxSxkcaivO_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetInCaller": "0xf6",
+        "target": "crypto_vrf_ietfdraft03_verify",
+        "targetAddress": "0x4140300"
+      },
       "results": {
         "vectors.tsv": {
           "rows": 2021,
@@ -41,6 +55,13 @@
       "executable": "the release archive's executable, pinned in scripts/prepare_reference_image.py",
       "verifierDefinitions": 1,
       "bundledCbitsSymbols": 0,
+      "call": {
+        "site": "0x349b456",
+        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zmBFIflOWiHalJMHy0GY660O_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetInCaller": "0xf6",
+        "target": "crypto_vrf_ietfdraft03_verify",
+        "targetAddress": "0x4696400"
+      },
       "results": {
         "vectors.tsv": {
           "rows": 2021,
@@ -70,6 +91,13 @@
       "executable": "/usr/local/bin/cardano-node of ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:2123455446621cab3b2f2bbfc73b4234c8915f3a8c236643565a0d71d1f59df5",
       "verifierDefinitions": 1,
       "bundledCbitsSymbols": 0,
+      "call": {
+        "site": "0x3a598d6",
+        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zmDCemgWITD63EzzDufr9HjCe_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetInCaller": "0xf6",
+        "target": "crypto_vrf_ietfdraft03_verify",
+        "targetAddress": "0x4c78e80"
+      },
       "results": {
         "vectors.tsv": {
           "rows": 2021,
@@ -99,6 +127,13 @@
       "executable": "/opt/reference/bin/cardano-node of a locally prepared image; not a pin of this repository at the time of the run",
       "verifierDefinitions": 1,
       "bundledCbitsSymbols": 0,
+      "call": {
+        "site": "0x3aeb1d6",
+        "caller": "cardanozmcryptozmpraoszm2zi2zi4zi0zmCRg1aKoUZZaDCwCAsifPRIW_CardanoziCryptoziVRFziPraos_zdwverify_slow",
+        "offsetInCaller": "0xf6",
+        "target": "crypto_vrf_ietfdraft03_verify",
+        "targetAddress": "0x4d080c0"
+      },
       "results": {
         "vectors.tsv": {
           "rows": 2021,

@@ -25,18 +25,22 @@ machine (build flags and archive hash in `pinned-crypto-oracle.md`), through `cr
 helper cases call the library's public group arithmetic through `helper.c`. No prover, signer, key generation or
 private key was run to make the rows of these tables (the torsion rows are made,
 [below](#proofs-with-a-component-of-small-order)), and none of the files holds a secret: every key, proof and message
-is public. `summary.json` records zero mismatches between the native library and the strict prototype that became
-`StrictDraft03` on every row; `StrictDraft03Suite` replays them. That library is a source build; the shipped
-executables give the same verdicts and outputs ([below](#the-shipped-verifier)). Agreement on a finite corpus is
-evidence, not proof of equivalence (`docs/compatibility.md`).
+is public. For the original 2,048 rows, the 2,338 additional calls and the 3,426 helper observations, `summary.json`
+records zero mismatches between the native library and the strict prototype that became `StrictDraft03`; it does not
+cover the torsion rows, whose evidence is `torsion-results.tsv`, `StrictDraft03Suite`, which replays every table, and
+`shipped-verifier.json`. That library is a source build; the shipped executables give the same verdicts and outputs
+([below](#the-shipped-verifier)). Agreement on a finite corpus is evidence, not proof of equivalence
+(`docs/compatibility.md`).
 
 ## Proofs with a component of small order
 
 The holder of a key can add a point T of small order to it, or to a proof's Gamma. draft-03 as the reference runs it
 refuses a key only when all of it is of small order, and tests nothing of the kind on Gamma, so such proofs reach the
-equation, and there verifiers can differ. The reference computes U = [L - c]Y + [s]B and V = [L - c]Gamma + [s]H
-(`crypto_vrf/ietfdraft03/verify.c:86-90` at `dbb48cce`), which leaves [L - c]T; a verifier that subtracts [c]Y and
-[c]Gamma leaves [-c]T. L is odd, so the two are never equal for a T other than the identity.
+equation, and there verifiers can differ. The reference computes U = [-c mod L]Y + [s]B and V = [-c mod L]Gamma + [s]H
+(`crypto_vrf/ietfdraft03/verify.c:86-90` at `dbb48cce`), which leaves [-c mod L]T; a verifier that subtracts [c]Y and
+[c]Gamma leaves [-c]T. For c = 0 both are the identity. For any other c, -c mod L is L - c, and as L is odd the two
+differ for every T but the identity. The challenge of each of the 266 rows below that name a form is nonzero, those
+labelled `c0-mod…` included, so there -c mod L is L - c.
 
 `oracle/torsion_cases.c` makes a proof for a chosen residue of c modulo the order of T, hashing the points one of the
 two forms gives. An id is `<part>/key-T<a>/gamma-T<b>/c<residue>-mod<order>/<form>`, T<i> being i times the point of
@@ -72,10 +76,16 @@ it call its own `crypto_vrf_ietfdraft03_verify` on each row. It first requires t
 (draft-03 example 10, the same with L added to s, and with another alpha). On 2026-12-28 the executables of
 cardano-node 11.1.3 (`--reference-build 11.1`), 11.2.4 (`11.2`) and 11.3.0.164 of rc-2026w51 (`leios`), and that of
 12.0.0, gave the recorded verdict and output on all 4,653 fixed-size rows (`shipped-verifier.json`, with their
-digests). The 27 malformed envelopes are not run: the reference's deserialisers refuse those sizes before the C
-function. What is run is the C function, not the Haskell `verify` that calls it
-([fuzzing.md](../../docs/running/fuzzing.md#differential-targets-against-the-references-libsodium-1418) shows that
-call). To repeat it for one executable, copied out of its image:
+digests). The 27 malformed envelopes of `vectors.tsv` are not run and have no shipped verdict. Eighteen have a key or
+proof of another length, which the reference's deserialisers refuse before the C function; nine have `NULL` for the
+key, the proof or alpha, a null argument of the Scala function that the reference has no counterpart of.
+
+What is run is the C function, not the Haskell `verify` that calls it. That the node calls this function is checked on
+the machine code of each executable, before the rows: its address must occur once in the executable sections, in a
+direct call inside the worker of `Cardano.Crypto.VRF.Praos.verify`. `shipped-verifier.json` records the caller, the
+call site and the target for each digest. A re-pinned reference build repeats both, the call and the rows, with the
+command below, which fails if either does not hold; its output goes into a new entry there. To run it for one
+executable, copied out of its image:
 
 ```sh
 docker create --name node-copy cardano-reference-11.2.4:local true

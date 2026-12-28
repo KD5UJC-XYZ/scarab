@@ -8,15 +8,24 @@
  * configuration, key, socket or network.
  *
  * It reads rows of id, public key, proof and alpha (hex, tab separated, as ../vectors.tsv) on standard input and
- * writes the id and VALID:<64-byte output> or INVALID, as ../expected.tsv. A row whose key or proof has another size
- * (or is NULL) is not run and gives no line: the reference's deserialisers refuse it before the C function.
+ * writes the id and VALID:<64-byte output> or INVALID, as ../expected.tsv. Two kinds of row are not run and give no
+ * line: a key or proof of another size, which the reference's deserialisers refuse before the C function, and a row
+ * with a NULL field, a null argument of the Scala function that has no counterpart here.
  *
  * Refused as a harness fault, before any row (exit 2): an executable that is not static x86-64 at fixed addresses, a
  * verifier defined other than once, any function of the VRF code cardano-crypto-praos bundles in `cbits` (its
- * `cardano_ge25519_*`, `cardano_crypto_vrf_*` and `cardano_core_h2c_*`), and a wrong answer to the known cases:
- * draft-03 example 10 verifies to its output, and with L added to s, or with a bit of alpha set, it is refused.
+ * `cardano_ge25519_*`, `cardano_crypto_vrf_*` and `cardano_core_h2c_*`), a verifier the node does not call as below,
+ * and a wrong answer to the known cases: draft-03 example 10 verifies to its output, and with L added to s, or with
+ * another alpha, it is refused.
+ *
+ * That the node uses the function run here is checked in the machine code: its address must occur in the executable
+ * sections once, absolute or relative to the next instruction, and that once as the operand of a direct call inside
+ * the worker of `Cardano.Crypto.VRF.Praos.verify` of the package cardano-crypto-praos (GHC's `$wverify`, whose symbols
+ * end in `zdwverify_info` and `zdwverify_slow`). `--call` prints that call and runs nothing. The scan reads every byte
+ * offset, not decoded instructions, so a chance match beside the call fails the check.
  *
  * Usage: shipped_verify EXECUTABLE < cases.tsv > verdicts.tsv
+ *        shipped_verify --call EXECUTABLE
  */
 #define _GNU_SOURCE
 #include <elf.h>
@@ -80,7 +89,48 @@ static int bundled(const char *name) {
         if (strncmp(name, prefixes[i], strlen(prefixes[i])) == 0) return 1;
     return 0;
 }
-static void symbols(const char *path, uint64_t *mainAt, uint64_t *init, uint64_t *verify) {
+/* the call of `verify` in the executable sections, which must be the only use of its address (see above) */
+static void called(const unsigned char *b, const Elf64_Ehdr *e, uint64_t verify, int print) {
+    static const char package[] = "cardanozmcryptozmpraoszm", worker[] = "_CardanoziCryptoziVRFziPraos_zdwverify_";
+    const Elf64_Shdr *s = (const void *) (b + e->e_shoff);
+    uint64_t site = 0, start = 0;
+    int uses = 0, direct = 0;
+    const char *caller = NULL;
+    for (int i = 0; i < e->e_shnum; i++) {
+        if (s[i].sh_type != SHT_PROGBITS || !(s[i].sh_flags & SHF_EXECINSTR)) continue;
+        const unsigned char *code = b + s[i].sh_offset;
+        for (uint64_t j = 0; j + 4 <= s[i].sh_size; j++) {
+            uint32_t word;
+            memcpy(&word, code + j, 4);
+            uint64_t next = s[i].sh_addr + j + 4;
+            int relative = next + (uint64_t) (int64_t) (int32_t) word == verify;
+            if (!relative && word != verify) continue;
+            uses++;
+            direct = relative && j > 0 && code[j - 1] == 0xe8;
+            site = next - 5;
+        }
+    }
+    if (uses != 1 || !direct) fail("the verifier's address is not used once, by a direct call");
+    for (int i = 0; i < e->e_shnum; i++) {
+        if (s[i].sh_type != SHT_SYMTAB) continue;
+        const Elf64_Sym *y = (const void *) (b + s[i].sh_offset);
+        const char *names = (const char *) b + s[s[i].sh_link].sh_offset;
+        for (size_t j = 0; j < s[i].sh_size / sizeof *y; j++) {
+            int kind = ELF64_ST_TYPE(y[j].st_info);
+            if (y[j].st_shndx == SHN_UNDEF || y[j].st_shndx >= SHN_LORESERVE || kind == STT_SECTION ||
+                kind == STT_FILE || y[j].st_value > site || (caller && y[j].st_value <= start))
+                continue;
+            start = y[j].st_value;
+            caller = names + y[j].st_name;
+        }
+    }
+    if (!caller || strncmp(caller, package, sizeof package - 1) != 0 || !strstr(caller, worker))
+        fail("the verifier is not called by the worker of Cardano.Crypto.VRF.Praos.verify");
+    if (print)
+        printf("call at 0x%llx, in %s+0x%llx, of crypto_vrf_ietfdraft03_verify at 0x%llx\n", (unsigned long long) site,
+               caller, (unsigned long long) (site - start), (unsigned long long) verify);
+}
+static void symbols(const char *path, int print, uint64_t *mainAt, uint64_t *init, uint64_t *verify) {
     int fd = open(path, O_RDONLY);
     struct stat st;
     if (fd < 0 || fstat(fd, &st) != 0) fail("open the executable");
@@ -109,6 +159,7 @@ static void symbols(const char *path, uint64_t *mainAt, uint64_t *init, uint64_t
     }
     if (found[0] != 1 || found[1] != 1 || found[2] != 1) fail("main, sodium_init or the verifier not defined once");
     if (copies) fail("the VRF code bundled in cardano-crypto-praos is linked");
+    called(b, e, *verify, print);
     munmap((void *) b, (size_t) st.st_size);
     close(fd);
 }
@@ -158,8 +209,10 @@ static void known(uint64_t function) {
 
 int main(int argc, char **argv) {
     uint64_t init = 0, function = 0;
-    if (argc != 2) fail("usage: shipped_verify EXECUTABLE");
-    symbols(argv[1], &entry, &init, &function);
+    int print = argc == 3 && strcmp(argv[1], "--call") == 0;
+    if (argc != 2 && !print) fail("usage: shipped_verify [--call] EXECUTABLE");
+    symbols(argv[argc - 1], print, &entry, &init, &function);
+    if (print) return fclose(stdout) == 0 ? 0 : 2;
     child = fork();
     if (child < 0) fail("fork");
     if (child == 0) {
@@ -195,15 +248,18 @@ int main(int argc, char **argv) {
     static unsigned char pk[64], pi[128], alpha[ALPHA_MAX], beta[64];
     char *line = NULL;
     size_t capacity = 0;
-    int verified = 0, refused = 0, skipped = 0;
+    int verified = 0, refused = 0, sized = 0, null = 0;
     while (getline(&line, &capacity, stdin) > 0) {
         line[strcspn(line, "\r\n")] = 0;
         char *rest = line, *id = strsep(&rest, "\t"), *k = strsep(&rest, "\t"), *p = strsep(&rest, "\t"),
              *m = strsep(&rest, "\t");
         if (!m || rest) fail("a row without four fields");
-        if (strcmp(k, "NULL") == 0 || strcmp(p, "NULL") == 0 || strcmp(m, "NULL") == 0 || strlen(k) != 64 ||
-            strlen(p) != 160) {
-            skipped++;
+        if (strcmp(k, "NULL") == 0 || strcmp(p, "NULL") == 0 || strcmp(m, "NULL") == 0) {
+            null++;
+            continue;
+        }
+        if (strlen(k) != 64 || strlen(p) != 160) {
+            sized++;
             continue;
         }
         long n = hex(m, alpha, sizeof alpha);
@@ -220,6 +276,7 @@ int main(int argc, char **argv) {
     }
     kill(child, SIGKILL);
     if (ferror(stdin) || fclose(stdout) != 0) fail("input or output");
-    fprintf(stderr, "%d verified, %d refused, %d not run (size)\n", verified, refused, skipped);
+    fprintf(stderr, "%d verified, %d refused; not run: %d of another size, %d with a NULL\n", verified, refused, sized,
+            null);
     return 0;
 }
