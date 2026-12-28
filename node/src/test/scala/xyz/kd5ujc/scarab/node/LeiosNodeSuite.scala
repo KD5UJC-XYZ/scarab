@@ -11,7 +11,9 @@ import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStoreError, UnexpectedLeiosStore}
 
-/** The construction of a node's fetch ([[LeiosNode.of]]) under each policy. */
+/** The construction of a node's fetch ([[LeiosNode.of]]) under each policy, and what the node keeps
+  * beside it under each.
+  */
 class LeiosNodeSuite extends FailsOnUncaught:
   private def scanning(
       scanned: Raise[IO, LeiosStoreError] ?=> IO[Vector[EbPoint]]
@@ -24,7 +26,7 @@ class LeiosNodeSuite extends FailsOnUncaught:
       policy: LeiosFetchPolicy,
       acquisitions: LeiosAcquisitions[IO],
       scanned: Raise[IO, LeiosStoreError] ?=> IO[Vector[EbPoint]]
-  ): IO[Either[LeiosStoreError, Unit]] =
+  ): IO[Either[LeiosStoreError, LeiosNode.Any[IO]]] =
     LeiosTxCache
       .create[IO]
       .flatMap(cache =>
@@ -47,9 +49,9 @@ class LeiosNodeSuite extends FailsOnUncaught:
                   _ => IO.unit
                 )
               )
-              .as(().asRight[LeiosStoreError])
+              .map(_.asRight[LeiosStoreError])
           )
-          .rescue(e => IO.pure(e.asLeft[Unit]))
+          .rescue(e => IO.pure(e.asLeft[LeiosNode.Any[IO]]))
       )
 
   LeiosFetchPolicy.values.foreach(policy =>
@@ -61,9 +63,28 @@ class LeiosNodeSuite extends FailsOnUncaught:
         retried <- made(policy, acquisitions, IO.pure(Vector.empty))
         subscribed <- acquisitions.subscriptions
       yield
-        assertEquals(failed, Left(LeiosStoreError.Closed))
+        assertEquals(failed.void, Left(LeiosStoreError.Closed))
         assertEquals(left, 0)
-        assertEquals(retried, Right(()))
+        assertEquals(retried.void, Right(()))
         assertEquals(subscribed, 1)
+    }
+  )
+
+  // cardano-node 12.0.0 prunes what its LeiosNotify clients remember of their peers as rc-2026w51
+  // does (`leiosImmutableTipPruner`, `NodeKernel.hs:932-950` at ouroboros-consensus ea09ca5b)
+  LeiosFetchPolicy.values.foreach(policy =>
+    test(s"$policy: the immutable tip prunes what a running LeiosNotify client remembers") {
+      val tip = Word64.fromUnsigned(9L)
+      for
+        acquisitions <- LeiosAcquisitions.create[IO]
+        node <- made(policy, acquisitions, IO.pure(Vector.empty))
+          .flatMap(_.fold(e => IO(fail(e.message)), IO.pure))
+        prunedTo <- node.notifyClients.client.surround(
+          node.prunedToImmTip(tip) *> node.notifyClients.held
+        )
+        ended <- node.notifyClients.held
+      yield
+        assertEquals(prunedTo.map(_.pruneSlot), Vector(tip))
+        assertEquals(ended, Vector.empty)
     }
   )
