@@ -351,21 +351,60 @@ trait NodeTypeCodecs extends VocabularyCodecs:
   // ---- governance
 
   /** A parameter update (`PParamsUpdate`): a map from the parameter's index to its new value, the
-    * values kept as they came; written in key order.
+    * values kept as they came; written in key order. It is the pending update of a state before
+    * Conway. The 12.0 layout writes the map with a definite length whatever its size, as the
+    * reference does (`encodeMapLen`, `Core/PParams.hs:250-262`, cardano-ledger 48bf9494), and reads
+    * and writes the cost models in it, key 18, as the reference does before Conway
+    * ([[Params.legacyCostModels]]).
     */
   given paramUpdate: Codec[ParamUpdate] = new Codec[ParamUpdate]:
     private val key = Codec.uintBig(255)
+    private val costModels = 18
+
+    private def written(raw: Bytes): Decoded[Bytes] =
+      Params.legacyCostModels
+        .decodeBytes(raw)
+        .map(Params.legacyCostModels.encodeUnchecked)
+
+    private def asReference(a: ParamUpdate): Decoded[ParamUpdate] =
+      a.fields
+        .get(costModels)
+        .traverse(written)
+        .map(_.fold(a)(models => ParamUpdate(a.fields.updated(costModels, models))))
+
     def decode(n: Node): Decoded[ParamUpdate] =
       Codec.pairs(key, rawItem).decode(n).flatMap { pairs =>
         val fields = pairs.map((k, v) => k.toInt -> v).toMap
-        if fields.sizeIs == pairs.size then Right(ParamUpdate(fields))
-        else Left(DecodeError.at(n, Kind.DuplicateKey("a parameter index")))
+        if fields.sizeIs != pairs.size then
+          Left(DecodeError.at(n, Kind.DuplicateKey("a parameter index")))
+        else
+          stateLayout match
+            case StateLayout.Node12 =>
+              asReference(ParamUpdate(fields)).leftMap(e => DecodeError.at(n, e.kind))
+            case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+              Right(ParamUpdate(fields))
       }
     def encode(a: ParamUpdate, out: Writer): Unit =
-      out.variableMap(a.fields.size)(a.fields.toVector.sortBy(_._1).foreach { (k, v) =>
-        out.uint(k.toLong)
-        out.raw(v)
-      })
+      def entries(update: ParamUpdate): Unit =
+        update.fields.toVector.sortBy(_._1).foreach { (k, v) =>
+          out.uint(k.toLong)
+          out.raw(v)
+        }
+      stateLayout match
+        case StateLayout.Node12 =>
+          out.mapHead(a.fields.size)
+          entries(asReference(a).getOrElse(a))
+        case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+          out.variableMap(a.fields.size)(entries(a))
+    override def check(a: ParamUpdate): Option[ConstraintViolation] = stateLayout match
+      case StateLayout.Node12 =>
+        Codec.refuse(
+          asReference(a).isLeft,
+          "a parameter update",
+          "cost models of PlutusV1 and PlutusV2 with their original counts",
+          s"${a.fields.size} parameters"
+        )
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => None
 
   /** The Conway `PParamsUpdate`: a definite map of field values in reference order
     * (`Core/PParams.hs:244-255`, `Conway/PParams.hs:862-894`, cardano-ledger f649f975), written by

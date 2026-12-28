@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.{
   ConwayParamUpdate,
   DRepVotingThresholds,
+  LedgerDecodeError,
   Nonce,
   PoolVotingThresholds,
   ProtocolParams
@@ -202,6 +203,44 @@ object Params:
         s"${a.size} languages"
       )
 
+  /** The original number of parameters of PlutusV1 and PlutusV2 (`costModelInitParamCount`,
+    * `Plutus/CostModels.hs:304-308`, cardano-ledger 48bf9494), fixed for good.
+    */
+  private val legacyCostModelCounts: Map[Int, Int] = Map(0 -> 166, 1 -> 175)
+
+  /** `CostModels` as cardano-node 12.0.0 reads them from a state before Conway, whose decoder
+    * version is below 9 (`decodeCostModelsFailing`, `decodeCostModelLegacy`,
+    * `Plutus/CostModels.hs:381-411`, cardano-ledger 48bf9494): PlutusV1 and PlutusV2 only, each
+    * with its original number of parameters, the last entry of a repeated language kept
+    * (`decodeMapByKey`, `Binary/Decoding/Decoder.hs:801-807`). The encoder has one form for every
+    * version ([[costModels]]).
+    */
+  private[state] val legacyCostModels: Codec[Map[Int, Vector[BigInt]]] =
+    new Codec[Map[Int, Vector[BigInt]]]:
+      private val entries =
+        Codec.pairs(Codec.uintBig(1), seqOf(Codec.bigRange(Long.MinValue, Long.MaxValue)))
+      def decode(n: Node): Decoded[Map[Int, Vector[BigInt]]] =
+        entries.decode(n).flatMap { pairs =>
+          pairs
+            .traverse { (language, values) =>
+              val expected = legacyCostModelCounts(language.toInt)
+              Either.cond(
+                values.sizeIs == expected,
+                language.toInt -> values,
+                DecodeError.at(
+                  n,
+                  Kind.Domain(
+                    LedgerDecodeError.CostModelLength(language.toInt, expected, values.size)
+                  )
+                )
+              )
+            }
+            .map(_.toMap)
+        }
+      def encode(a: Map[Int, Vector[BigInt]], out: Writer): Unit = costModels.encode(a, out)
+      override def check(a: Map[Int, Vector[BigInt]]): Option[ConstraintViolation] =
+        costModels.check(a)
+
   /** The SCLS codec uses definite maps and lists, independently of the state snapshot's
     * variable-length policy above. Reference: cardano-ledger@f649f975,
     * CanonicalState/Namespace/GovPParams/V0.hs:85-91 (`flattenCostModels`).
@@ -270,10 +309,12 @@ object Params:
     param("coinsPerUTxOWord", coin)(_.coinsPerUTxOWord)((p, x) => p.copy(coinsPerUTxOWord = x))
   private val coinsPerUTxOByte =
     param("coinsPerUTxOByte", coin)(_.coinsPerUTxOByte)((p, x) => p.copy(coinsPerUTxOByte = x))
-  private val costModelsParam =
-    param("costModels", costModels, Some(canonicalCostModels))(_.costModels)((p, x) =>
+  private def costModelsParamWith(codec: Codec[Map[Int, Vector[BigInt]]]) =
+    param("costModels", codec, Some(canonicalCostModels))(_.costModels)((p, x) =>
       p.copy(costModels = x)
     )
+  private val costModelsParam = costModelsParamWith(costModels)
+  private val legacyCostModelsParam = costModelsParamWith(legacyCostModels)
   private def pricesParamWith(r: Ratios) =
     param("prices", pricesWith(r))(p => (p.priceMem, p.priceSteps))((p, x) =>
       p.copy(priceMem = x._1, priceSteps = x._2)
@@ -349,7 +390,8 @@ object Params:
     minPoolCost
   )
 
-  private val alonzoList: Vector[Param[?]] = Vector(
+  /** Alonzo's list, its cost models read by `costs`. */
+  private def alonzoListWith(costs: Param[?]): Vector[Param[?]] = Vector(
     txFeePerByte,
     txFeeFixed,
     maxBBSize,
@@ -367,7 +409,7 @@ object Params:
     protocolVersionParam,
     minPoolCost,
     coinsPerUTxOWord,
-    costModelsParam,
+    costs,
     pricesParam,
     maxTxExUnits,
     maxBlockExUnits,
@@ -376,8 +418,8 @@ object Params:
     maxCollateralInputs
   )
 
-  /** Babbage's list, its bounded ratios read by `r`. */
-  private def babbageListWith(r: Ratios): Vector[Param[?]] = Vector(
+  /** Babbage's list, its bounded ratios read by `r` and its cost models by `costs`. */
+  private def babbageListWith(r: Ratios, costs: Param[?]): Vector[Param[?]] = Vector(
     txFeePerByte,
     txFeeFixed,
     maxBBSize,
@@ -393,7 +435,7 @@ object Params:
     protocolVersionParam,
     minPoolCost,
     coinsPerUTxOByte,
-    costModelsParam,
+    costs,
     pricesParamWith(r),
     maxTxExUnits,
     maxBlockExUnits,
@@ -403,19 +445,21 @@ object Params:
   )
 
   /** Conway's list, its bounded ratios read by `r`. */
-  private def conwayListWith(r: Ratios): Vector[Param[?]] = babbageListWith(r) ++ Vector(
-    poolVotingThresholdsWith(r),
-    drepVotingThresholdsWith(r),
-    committeeMinSize,
-    committeeMaxTermLength,
-    govActionLifetime,
-    govActionDeposit,
-    drepDeposit,
-    drepActivity,
-    minFeeRefScriptCostPerByteWith(r)
-  )
+  private def conwayListWith(r: Ratios): Vector[Param[?]] =
+    babbageListWith(r, costModelsParam) ++ Vector(
+      poolVotingThresholdsWith(r),
+      drepVotingThresholdsWith(r),
+      committeeMinSize,
+      committeeMaxTermLength,
+      govActionLifetime,
+      govActionDeposit,
+      drepDeposit,
+      drepActivity,
+      minFeeRefScriptCostPerByteWith(r)
+    )
 
-  private val babbageList: Vector[Param[?]] = babbageListWith(plain)
+  private val alonzoList: Vector[Param[?]] = alonzoListWith(costModelsParam)
+  private val babbageList: Vector[Param[?]] = babbageListWith(plain, costModelsParam)
   private val conwayList: Vector[Param[?]] = conwayListWith(plain)
 
   /** `encodeNullStrictMaybe` (`Encoding/Encoder.hs:340-343`, cardano-ledger 9df9f98c): `null` or
@@ -640,6 +684,8 @@ object Params:
   private val shelley = listCodec(shelleyList)
   private val alonzo = listCodec(alonzoList)
   private val babbage = listCodec(babbageList)
+  private val alonzo12 = listCodec(alonzoListWith(legacyCostModelsParam))
+  private val babbage12 = listCodec(babbageListWith(plain, legacyCostModelsParam))
   private val conway = listCodec(conwayList)
   private val dijkstraLeios = listCodec(dijkstraList)
 
@@ -666,15 +712,22 @@ object Params:
   def codec[E <: EraTag](era: ShelleyBasedEra[E]): Codec[ProtocolParams] =
     codecIn(StateLayout.Node11_1, era)
 
-  /** The `PParams` codec of an era as `layout` writes it. Dijkstra's of the 11.1 line is refused
-    * both ways ([[Versions.notYet]]).
+  /** The `PParams` codec of an era as `layout` writes it. The 12.0 layout reads the cost models of
+    * Alonzo and Babbage as its node does ([[legacyCostModels]]). Dijkstra's of the 11.1 line is
+    * refused both ways ([[Versions.notYet]]).
     */
   def codecIn[E <: EraTag](layout: StateLayout, era: ShelleyBasedEra[E]): Codec[ProtocolParams] =
     era match
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary => shelley
-      case ShelleyBasedEra.SAlonzo                                                     => alonzo
-      case ShelleyBasedEra.SBabbage                                                    => babbage
-      case ShelleyBasedEra.SConway                                                     => conway
+      case ShelleyBasedEra.SAlonzo =>
+        layout match
+          case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => alonzo
+          case StateLayout.Node12                                              => alonzo12
+      case ShelleyBasedEra.SBabbage =>
+        layout match
+          case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => babbage
+          case StateLayout.Node12                                              => babbage12
+      case ShelleyBasedEra.SConway => conway
       case ShelleyBasedEra.SDijkstra =>
         layout match
           case StateLayout.Node11_1 | StateLayout.Node11_2 => Versions.notYet("PParams")

@@ -11,7 +11,14 @@ import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.state.{Bound, EraLedgerState}
-import xyz.kd5ujc.scarab.ledger.{StoredProposals, TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.{
+  CostModelLanguage,
+  LedgerDecodeError,
+  ParamUpdate,
+  StoredProposals,
+  TxIn,
+  TxOut
+}
 import xyz.kd5ujc.scarab.ledger.mempack.{MultiAssetForm, TxOutMemPack}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
@@ -580,4 +587,186 @@ class Node12LayoutSuite extends ScalaCheckSuite:
       assertEquals(read(codecs, twice), Left(Kind.DuplicateKey("1 repeated")))
     )
     otherFamilies.foreach(codecs => assertEquals(read(codecs, twice), Right(Vector(BigInt(2)))))
+  }
+
+  // ---- the pending updates and the cost models of a state before Conway
+
+  private val legacyModels: Map[Int, String] =
+    Map(0 -> ("9f" + "01" * 166 + "ff"), 1 -> ("9f" + "02" * 175 + "ff"))
+
+  /** An Alonzo update of all its 24 fields, each value as the reference's encoder writes it (the
+    * tags of `eraPParams`, `Alonzo/PParams.hs:343-368`, cardano-ledger 89d02d31).
+    */
+  private val alonzoFields: Vector[(Int, String)] = Vector(
+    0 -> "182c",
+    1 -> "1a00025ef5",
+    2 -> "1a00010000",
+    3 -> "194000",
+    4 -> "19044c",
+    5 -> "1a001e8480",
+    6 -> "1a1dcd6500",
+    7 -> "12",
+    8 -> "1901f4",
+    9 -> "d81e82030a",
+    10 -> "d81e82031903e8",
+    11 -> "d81e820105",
+    12 -> "d81e820102",
+    13 -> "8100",
+    14 -> "820600",
+    16 -> "1a1443fd00",
+    17 -> "1986ce",
+    18 -> ("a2" + "00" + legacyModels(0) + "01" + legacyModels(1)),
+    19 -> "82d81e82010ad81e820114",
+    20 -> "821903e81903e8",
+    21 -> "821907d01907d0",
+    22 -> "191388",
+    23 -> "1896",
+    24 -> "03"
+  )
+
+  private def updateBytes(head: String, fields: Vector[(Int, String)], end: String): Bytes =
+    def key(k: Int): String = if k < 24 then f"$k%02x" else f"18$k%02x"
+    hex(head + fields.map((k, v) => key(k) + v).mkString + end)
+
+  test("a pending update of Alonzo's 24 parameters is a definite map in the 12.0 layout only") {
+    val definite = updateBytes("b818", alonzoFields, "")
+    val indefinite = updateBytes("bf", alonzoFields, "ff")
+    node12Families.foreach { codecs =>
+      val read = codecs.paramUpdate.decodeBytes(definite).fold(e => fail(e.render), identity)
+      assertEquals(read.fields.size, 24)
+      assertEquals(codecs.paramUpdate.write(read), Right(definite))
+      assertEquals(codecs.paramUpdate.decodeBytes(indefinite), Right(read))
+    }
+    otherFamilies.foreach { codecs =>
+      val read = codecs.paramUpdate.decodeBytes(definite).fold(e => fail(e.render), identity)
+      assertEquals(codecs.paramUpdate.write(read), Right(indefinite))
+    }
+    // up to 23 fields every layout writes the same
+    val fewer = updateBytes("b7", alonzoFields.init, "")
+    (node12Families ++ otherFamilies).foreach(codecs =>
+      assertEquals(
+        codecs.paramUpdate.decodeBytes(fewer).map(codecs.paramUpdate.encodeUnchecked),
+        Right(fewer)
+      )
+    )
+  }
+
+  /** Cost models the reference's decoder before version 9 refuses, by what is wrong. */
+  private val refusedModels: Vector[(String, String, Kind)] = Vector(
+    ("language 255", "a118ff80", Kind.OutOfRange("0..1", BigInt(255))),
+    ("PlutusV3", "a10280", Kind.OutOfRange("0..1", BigInt(2))),
+    (
+      "a PlutusV1 model one short",
+      "a100" + "98a5" + "01" * 165,
+      Kind.Domain(LedgerDecodeError.CostModelLength(0, 166, 165))
+    ),
+    (
+      "a PlutusV2 model of PlutusV1's length",
+      "a101" + "98a6" + "01" * 166,
+      Kind.Domain(LedgerDecodeError.CostModelLength(1, 175, 166))
+    )
+  )
+
+  /** PlutusV1 twice, the second with other values, and what is kept of it. */
+  private val repeatedModel = "a200" + legacyModels(0) + "00" + "98a6" + "03" * 166
+  private val lastModel = "a100" + "9f" + "03" * 166 + "ff"
+
+  /** A governance state of `era` whose current, previous and future parameters and whose pending
+    * updates, present and future, hold `models` one at a time; the five by name.
+    */
+  private def withModels[E <: EraTag](
+      codecs: LedgerFileCodecs,
+      era: ShelleyBasedEra[E],
+      models: String
+  ): Vector[(String, Bytes)] =
+    val params = Params.codecIn(codecs.stateLayout, era).encodeUnchecked(Params.empty).hex
+    val price = "82d81e820001d81e820001"
+    val at = params.indexOf("a0" + price)
+    assert(at >= 0 && params.indexOf("a0" + price, at + 1) < 0, "the cost models are in one place")
+    val held = params.patch(at, models, 2)
+    val updates = "a1" + "581c" + poolId + "a112" + models
+    Vector(
+      "current" -> s"85a0a0$held${params}8100",
+      "previous" -> s"85a0a0$params${held}8100",
+      "future" -> s"85a0a0$params${params}8201$held",
+      "pending" -> s"85${updates}a0$params${params}8100",
+      "pending later" -> s"85a0$updates$params${params}8100"
+    ).map((name, form) => name -> hex(form))
+
+  test("cost models before Conway: PlutusV1 and V2 at their original counts, in 12.0 only") {
+    def each[E <: EraTag](era: ShelleyBasedEra[E]): Unit =
+      given ProtVer = Versions.eraLow(era)
+      given ShelleyBasedEra[E] = era
+      def read(codecs: LedgerFileCodecs, bytes: Bytes) =
+        codecs.govState[E].decodeBytes(bytes, HaskellState.limits)
+      node12Families.foreach { codecs =>
+        val good = "a200" + legacyModels(0) + "01" + legacyModels(1)
+        withModels(codecs, era, good).foreach((where, bytes) =>
+          assertEquals(
+            read(codecs, bytes).map(codecs.govState[E].encodeUnchecked),
+            Right(bytes),
+            s"$era $where"
+          )
+        )
+        refusedModels.foreach((what, models, _) =>
+          withModels(codecs, era, models).foreach((where, bytes) =>
+            assert(read(codecs, bytes).isLeft, s"$era $where: $what")
+          )
+        )
+        withModels(codecs, era, repeatedModel).zip(withModels(codecs, era, lastModel)).foreach {
+          case ((where, twice), (_, last)) =>
+            assertEquals(
+              read(codecs, twice).map(codecs.govState[E].encodeUnchecked),
+              Right(last),
+              s"$era $where"
+            )
+        }
+      }
+      // the other layouts: as before
+      otherFamilies.foreach { codecs =>
+        withModels(codecs, era, "a118ff80").foreach((where, bytes) =>
+          assertEquals(
+            read(codecs, bytes).map(codecs.govState[E].encodeUnchecked),
+            Right(bytes),
+            s"$era $where"
+          )
+        )
+        withModels(codecs, era, repeatedModel)
+          .take(3)
+          .foreach((where, bytes) =>
+            assertEquals(
+              read(codecs, bytes).left.map(_.kind).left.toOption,
+              Some(Kind.DuplicateKey("a language")),
+              s"$era $where"
+            )
+          )
+      }
+    each(ShelleyBasedEra.SAlonzo)
+    each(ShelleyBasedEra.SBabbage)
+    refusedModels.foreach((what, models, kind) =>
+      assertEquals(
+        Params.legacyCostModels.decodeBytes(hex(models)).left.map(_.kind),
+        Left(kind),
+        what
+      )
+    )
+    // the counts are the ledger's
+    assertEquals(
+      CostModelLanguage.values.take(2).map(l => l.tag -> l.initialCount).toMap,
+      Map(0 -> 166, 1 -> 175)
+    )
+  }
+
+  test("cost models in Conway are read as before by every layout: any language, any length") {
+    (node12Families ++ otherFamilies).foreach { codecs =>
+      val codec = Params.codecIn(codecs.stateLayout, ShelleyBasedEra.SConway)
+      val params = Params.empty.copy(costModels = Map(0 -> Vector(BigInt(1)), 255 -> Vector.empty))
+      assertEquals(codec.decodeBytes(codec.encodeUnchecked(params)), Right(params))
+    }
+  }
+
+  test("a pending update whose cost models the reference would not read is not written by 12.0") {
+    val update = ParamUpdate(Map(18 -> hex("a118ff80")))
+    node12Families.foreach(codecs => assert(refused(codecs.paramUpdate, update)))
+    otherFamilies.foreach(codecs => assert(!refused(codecs.paramUpdate, update)))
   }

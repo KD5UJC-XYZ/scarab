@@ -992,6 +992,15 @@ certificate counters of a Praos state are read by a decoder without versions, wh
 (`decodeMapSkel`, `Binary/FromCBOR.hs:499-538`, cardano-base 060819b5); the other layouts keep the last entry. The other records of that file take either length form
 (`decodeRecordNamedT`) and are read so.
 
+A pending parameter update of a state before Conway is a definite map whatever its size, as the reference's encoder
+writes it (`Core/PParams.hs:250-262`, cardano-ledger 48bf9494): only an Alonzo update can set 24 parameters, all of them,
+and be of a size at which the two forms differ. The other layouts write that one as an indefinite map. The cost models
+of a state before Conway, in the current, previous and future parameters and in a pending update, are read as the
+reference's decoder below version 9 reads them (`Plutus/CostModels.hs:381-411`, same revision): PlutusV1 and PlutusV2
+only, with 166 and 175 parameters, the last entry of a repeated language kept. Those of an update are written in the
+state encoder's form too, where its other values keep the bytes the transaction had. From Conway on, and in the other
+layouts in every era, any language and any number of parameters is read and a repeated language refused.
+
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
 (`fixtures/haskell-state-12.0`), `state` and `tables` read and written byte for byte; `PackedMultiAssetSuite`, the laws of the
 packed form and upstream's golden value; and `fixtures/snapshot-v10-bodies/node12-conway.cbor`, a V10 body recorded as
