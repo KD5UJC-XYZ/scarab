@@ -13,25 +13,28 @@ operational certificate in use has `--threshold` KES periods or fewer left it
   3. puts the pair in a new generation directory and switches the `current` link to it with one atomic
      rename, so a restart at any moment sees either the old pair or the new pair, never a mixture,
   4. sends SIGHUP to the node (`docker kill -s HUP`, or `--signal-command`) and waits for the log event that
-     shows it took the new credentials (`kesReloaded` with the new counter, or `forgeStarted` if it was
-     restarted meanwhile),
+     shows it took the new credentials (`kesReloaded` with the new counter and start period, and no later event
+     that puts it in doubt),
   5. overwrites the old generation's key files and removes them.
 
 The key directory (`--key-dir`, the directory the node mounts) looks like
 
     current -> gen-000003-00000120        a relative link; the node reads kes.skey and node.cert through it
     gen-000003-00000120/{kes.skey,node.cert}
-    rotation.json                         present only while a rotation is not confirmed
+    rotation.json                         the one rotation that is not confirmed, while there is one
 
 and the node runs with `--kes-skey <dir>/current/kes.skey --opcert <dir>/current/node.cert`. The node
 writes its evolved KES key back into the generation it read.
 
-Safe to run again after a crash at any step: an unconfirmed rotation is recorded in `rotation.json` before
-the link moves and the previous generation is kept until the node has confirmed the reload; the next run
-finishes it (the signal is sent again, which is harmless). A refused reload puts the link back.
+Safe to run again after a crash at any step. A rotation is recorded in `rotation.json` before the link moves, and only
+the node's confirmation ends it: the previous generation is erased then, and nothing is before. Until then every run
+offers the same pair again, and none issues another. A refused reload puts the link back to the previous pair and keeps
+the new one, which the node may have taken after an earlier signal and forged with. What the driver cannot tell it leaves
+to the operator (docs/running/forging.md, "Settling a rotation by hand").
 
-Exit status: 0 nothing to do or rotated; 1 the node refused the new credentials (link restored); 2 not
-confirmed in time, or the node could not be signalled (state kept, run again); 3 the node's socket does not answer
+Exit status: 0 nothing to do or rotated; 1 the node refused the new credentials (link restored, new pair kept and
+offered again by the next run); 2 not confirmed in time, or not to be decided here (both pairs kept; the message says
+what to do); 3 the node's socket does not answer
 (nothing changed); 4 the configuration or the key directory is wrong (the link was not moved).
 
 Options are command-line flags or `ROTATE_KES_<FLAG>` variables (`--key-dir` is `ROTATE_KES_KEY_DIR`); an
@@ -46,6 +49,7 @@ import fcntl
 import json
 import os
 import pathlib
+import re
 import secrets
 import shlex
 import stat
@@ -141,6 +145,17 @@ def parse_opcert(text):
 def parse_vkey(text):
     """The 32 bytes of a verification key envelope (`5820` and the key)."""
     return _bytes_item(envelope_bytes(text), 0)[0]
+
+
+KES_KEY_BYTES = 608  # a signing key of Sum6KES, at any period
+
+
+def check_skey(text):
+    """Raises ValueError unless `text` is the envelope of a KES signing key: not one torn or overwritten."""
+    b = envelope_bytes(text)
+    key, end = _bytes_item(b, 0)
+    if len(key) != KES_KEY_BYTES or end != len(b):
+        raise ValueError("expected a KES signing key")
 
 
 def json_in(text):
@@ -441,6 +456,24 @@ def read_rotation(key_dir):
     return rotation
 
 
+def loadable(generation):
+    """Whether the node can start with the pair in `generation`, by the shape of its files. The rule for a key and its
+    stage is that of `recoverWith` in KesFiles.scala: a stage (`.next`) replaces a key whose content is not a key's, and
+    never one that is not there. A file that cannot be read says nothing about the pair, and ends the run."""
+    def holds(name, check):
+        text = read_regular(generation / name, follow=True)
+        try:
+            check(text)
+        except (ValueError, LookupError, TypeError, RecursionError):
+            return False
+        return True
+
+    try:
+        return holds("node.cert", parse_opcert) and (holds("kes.skey", check_skey) or holds("kes.skey.next", check_skey))
+    except FileNotFoundError:
+        return False
+
+
 # ---------------------------------------------------------------- the outside world
 
 @dataclasses.dataclass
@@ -541,40 +574,54 @@ class Node:
             raise RotationError(EXIT_NODE_DOWN, f"signalling the node failed: {done.stderr.strip()[:200]}")
 
     def log_lines(self, since):
-        """The node's JSON log lines from `since` (an ISO-8601 UTC time) on."""
+        """The node's JSON log lines from `since` (an ISO-8601 UTC time) on, in the order of their times: `docker logs`
+        gives two streams. A log that cannot be read is an error, not a log without lines."""
         if self.s.log_file:
-            try:
-                text = read_regular(self.s.log_file, follow=True, limit=None)
-            except FileNotFoundError:
-                text = ""
+            text = read_regular(self.s.log_file, follow=True, limit=None)
         else:
             done = self.runner(["docker", "logs", "--since", since, self.s.container],
                                capture_output=True, text=True)
-            text = done.stdout + done.stderr
+            if done.returncode != 0:
+                raise RotationError(EXIT_UNCONFIRMED, f"`docker logs` failed: {done.stderr.strip()[-200:]}")
+            text = done.stdout + "\n" + done.stderr
         lines = []
         for raw in text.splitlines():
             try:
                 event = json.loads(raw)
             except ValueError:
                 continue
-            if isinstance(event, dict) and event.get("at", "") >= since:
+            if isinstance(event, dict) and instant(event.get("at")) >= instant(since):
                 lines.append(event)
-        return lines
+        return sorted(lines, key=lambda event: instant(event["at"]))
 
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+def instant(at):
+    """An ISO-8601 UTC time in a form that compares as text: the node writes as many decimals as a time needs, so that
+    `12:00:00Z` sorts after `12:00:00.5Z`. Empty, which is before any time, for anything else."""
+    parts = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z", at) if isinstance(at, str) else None
+    return f"{parts[1]}.{parts[2] or '':0<9}" if parts else ""
+
+
+def is_credential_event(event):
+    """Whether `event` tells which credentials the node has: a reload that ended, a start, forging switched off."""
+    return event.get("event") in ("kesReloaded", "kesReloadRefused", "forgeStarted") \
+        or (event.get("event") == "blockForgingUpdate" and event.get("enabled") != "EnabledBlockForging")
+
+
 def confirmation(events, counter, start):
-    """What the node's log says about the new credentials: 'taken', 'refused' or None (nothing yet)."""
-    for e in events:
-        if e.get("event") in ("kesReloaded", "forgeStarted") and e.get("opCertCounter") == counter \
-                and e.get("kesStart") == start:
-            return "taken"
-    for e in events:
-        if e.get("event") == "kesReloadRefused":
-            return "refused"
+    """What the last credential event says about the new pair: 'taken', 'refused' or None (nothing yet). A node that
+    started again (`forgeStarted`) or stopped forging after it took the pair has yet to answer a signal: a start names
+    credentials read before it, and does not check their counter. A line names a counter and a start period, not a key
+    or a signal, so an answer to an earlier signal that is logged after this one passes for the answer to it (#2003)."""
+    last = next(filter(is_credential_event, reversed(events)), {})
+    if last.get("event") == "kesReloadRefused":
+        return "refused"
+    if last.get("event") == "kesReloaded" and (last.get("opCertCounter"), last.get("kesStart")) == (counter, start):
+        return "taken"
     return None
 
 
@@ -596,24 +643,10 @@ def read_local_counter(s):
                                          f"pool's: write the last counter issued in it, or remove it") from None
 
 
-def complete_generation(key_fd, name):
-    """The certificate of the generation `name` if a run completed it (READY is there); None for anything else, a link
-    of that name included: that is none of this driver's generations."""
-    try:
-        with directory(name, key_fd, os.O_NOFOLLOW) as fd:
-            os.stat("READY", dir_fd=fd, follow_symlinks=False)
-            return parse_opcert(read_regular("node.cert", fd))
-    except OSError:
-        return None
-
-
 def generate(s, cli, key_dir, name, counter, period):
     """Build the generation `name` in a staging directory and move it into place; returns its OpCert."""
     with directory(key_dir) as key_fd:
-        # a complete one from an earlier run of this period and counter, which crashed before the switch
-        cert = complete_generation(key_fd, name)
-        if cert and cert.counter == counter and cert.start_period == period:
-            return cert
+        # one that was completed and not recorded was never offered to the node
         erase_leftover(key_fd, name)
         for key in (s.cold_skey, s.cold_vkey):
             if not key.is_file():  # `docker run -v` would make a directory of a path that is not there
@@ -696,9 +729,12 @@ def stage(s, cli, staging, key_fd, staging_fd, name, counter, period):
     return cert
 
 
+BY_HAND = 'docs/running/forging.md, "Settling a rotation by hand"'
+
+
 def finish(s, node, key_dir, rotation):
-    """From the switched (or about to be switched) link to a confirmed rotation: signal, wait, and clean up. The link may
-    have moved, so whatever fails here leaves a rotation that the next run finishes, and has the status that says so."""
+    """Offer the recorded pair to the node, and erase the previous one when it has taken it. Whatever else happens leaves
+    both pairs and the record, for the next run to offer the pair again, and has the status that says so."""
     try:
         with failing_as(EXIT_UNCONFIRMED):
             settle(s, node, key_dir, rotation)
@@ -710,26 +746,37 @@ def finish(s, node, key_dir, rotation):
 
 def settle(s, node, key_dir, rotation):
     old, new = rotation["old"], rotation["new"]
+    if current_generation(key_dir) not in (old, new):
+        raise RotationError(EXIT_UNCONFIRMED, f"`current` names neither {old} nor {new}, the pairs of the rotation that "
+                                              f"is not finished, and was left as it is: {BY_HAND}")
+    if not loadable(key_dir / new):
+        back = go_back(node, key_dir, old, new)
+        raise RotationError(EXIT_UNCONFIRMED, f"the node cannot load the new pair {new}: a file of it is missing or "
+                                              f"damaged. {where(back, old)}. Nothing was erased: {BY_HAND}")
     if current_generation(key_dir) != new:
         switch_link(key_dir, new)
     since = utc_now()
+    before = node.log_lines(since)  # nothing, unless the clock was set back
     node.hangup()
     say(step="signalled", counter=rotation["counter"], generation=new)
     deadline = time.monotonic() + s.confirm_timeout
-    verdict = None
+    verdict, events = None, []
     while verdict is None and time.monotonic() < deadline:
         time.sleep(s.poll)
-        verdict = confirmation(node.log_lines(since), rotation["counter"], rotation["startPeriod"])
+        events = [event for event in node.log_lines(since) if event not in before]
+        verdict = confirmation(events, rotation["counter"], rotation["startPeriod"])
     if verdict == "refused":
-        switch_link(key_dir, old)
-        scrub(key_dir / new)
-        (key_dir / "rotation.json").unlink()
-        fsync_dir(key_dir)
-        raise RotationError(EXIT_REFUSED, "the node refused the new credentials (kesReloadRefused); the previous "
-                                          "pair is back in place")
+        why = next(e for e in reversed(events) if e.get("event") == "kesReloadRefused")
+        back = go_back(node, key_dir, old, new)
+        raise RotationError(EXIT_REFUSED if back else EXIT_UNCONFIRMED,
+                            f"the node refused the new pair {new} ({why.get('kind')}: {why.get('message')}). "
+                            f"{where(back, old)}. The new one is kept, and the next run offers it again. If it is refused "
+                            f"for good (Expired, or a Counter the chain has passed): {BY_HAND}")
     if verdict is None:
-        raise RotationError(EXIT_UNCONFIRMED, f"no kesReloaded with counter {rotation['counter']} within "
-                                              f"{s.confirm_timeout:.0f} s; run again to finish")
+        raise RotationError(EXIT_UNCONFIRMED, f"no kesReloaded with counter {rotation['counter']} as the node's last word "
+                                              f"on its credentials within {s.confirm_timeout:.0f} s; run again to finish")
+    if current_generation(key_dir) != new:
+        raise RotationError(EXIT_UNCONFIRMED, f"`current` was moved from {new} meanwhile; nothing was erased")
     if old != new:
         scrub(key_dir / old)
     (key_dir / "rotation.json").unlink()
@@ -739,6 +786,21 @@ def settle(s, node, key_dir, rotation):
     except OSError as error:  # the rotation is done, and the certificate in use has the counter too
         say(step="warning", message=f"could not note the last counter in {s.state_file}: {error}")
     say(step="confirmed", counter=rotation["counter"], generation=new)
+
+
+def go_back(node, key_dir, old, new):
+    """Point `current` at the previous pair and signal the node; False, with nothing done, if the node cannot load that
+    pair either. The signal is sent even if the link is there already: a stopped run may not have sent it."""
+    if old == new or not loadable(key_dir / old):
+        return False
+    if current_generation(key_dir) != old:
+        switch_link(key_dir, old)
+    node.hangup()
+    return True
+
+
+def where(back, old):
+    return f"The previous pair {old} is back in place" if back else f"`current` was left as it is, for want of {old}"
 
 
 def clean_orphans(key_dir, keep):
@@ -787,11 +849,10 @@ def rotate(s, cli, node):
                                     + ("" if "@sha256:" in s.cli_image else
                                        ", whatever the local store holds under that name: name it by digest"))
     current = current_generation(key_dir)
-    # a rotation that was not confirmed (the previous run crashed or timed out) is finished first
+    # a rotation that was not confirmed is finished first, and no other is begun
     rotation = read_rotation(key_dir)
     if rotation:
         say(step="resuming", rotation=rotation)
-        clean_orphans(key_dir, {rotation["old"], rotation["new"]})
         finish(s, node, key_dir, rotation)
         s.observed["rotated"] = True
         return EXIT_OK
@@ -823,6 +884,11 @@ def rotate(s, cli, node):
                                     "using the last counter issued here", local=local)
     counter = next_counter(on_chain, local)
     name = generation_name(counter, period)
+    if name == current or (counter, period) == (cert.counter, cert.start_period):
+        # `generate` would erase the pair in use, or the node's log could not tell the new one from it
+        say(step="warning", message=f"the pair in use is already the one for counter {counter} and KES period {period}: "
+                                    f"nothing to rotate to. Is --threshold {s.threshold} too high?")
+        return EXIT_OK
     new_cert = generate(s, cli, key_dir, name, counter, period)
     rotation = {"old": current, "new": name, "counter": new_cert.counter, "startPeriod": new_cert.start_period}
     write_atomic(key_dir / "rotation.json", json.dumps(rotation))
@@ -842,7 +908,7 @@ _HELP = {
     LAST_RUN: "Unix time the driver last finished a run (not counting a run that found another holding the lock).",
     LAST_SUCCESS: "Unix time of the last run that ended with exit status 0 (checked, or rotated and confirmed).",
     LAST_ROTATION: "Unix time the node last confirmed credentials this driver put in place.",
-    LAST_STATUS: "Exit status of the last run: 0 ok, 1 reload refused, 2 not confirmed, 3 node unreachable, 4 setup wrong.",
+    LAST_STATUS: "Exit status of the last run: 0 ok, 1 new pair refused (kept), 2 rotation not finished, 3 node unreachable, 4 setup wrong.",
     REMAINING: "KES periods the certificate in use had left when the driver last looked (before any rotation).",
 }
 

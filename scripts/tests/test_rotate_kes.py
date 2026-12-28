@@ -454,21 +454,6 @@ class ScrubTest(DriverTest):
         self.assertEqual(self.generations(), ["gen-000001-00000016"])
         self.assertEqual(sentinel.read_text(), OUTSIDE)
 
-    def test_a_refused_reload_does_not_follow_links_in_the_new_generation(self):
-        sentinel = self.outside()
-        keys = self.keys
-
-        class Planting(Fakes):
-            def hangup(self):
-                super().hangup()
-                (keys / "gen-000001-00000016" / "kes.skey.bak").symlink_to(sentinel)
-
-        with self.assertRaises(rk.RotationError) as caught:
-            self.go(Planting(tip_slot=1650, on_chain=0, reply="refused"))
-        self.assertEqual(caught.exception.status, rk.EXIT_REFUSED)
-        self.assertEqual(self.generations(), ["gen-000000-00000000"])
-        self.assertEqual(sentinel.read_text(), OUTSIDE)
-
     def test_a_link_in_place_of_the_new_generation_is_replaced_not_used(self):
         other = pathlib.Path(self.tmp.name) / "elsewhere"
         other.mkdir()
@@ -536,10 +521,9 @@ class ScrubTest(DriverTest):
             node.log_lines("2026")
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
         log.unlink()
-        self.assertEqual(node.log_lines("2026"), [])  # not written yet
         line = json.dumps({"event": "kesReloaded", "at": "2026-12-28T00:00:00.000Z"})
         log.write_bytes(b"\xff not JSON\n" * rk.MAX_READ + line.encode() + b"\n")  # a log has no size limit
-        self.assertEqual([e["event"] for e in node.log_lines("2026")], ["kesReloaded"])
+        self.assertEqual([e["event"] for e in node.log_lines("2026-12-28T00:00:00Z")], ["kesReloaded"])
 
     def test_a_lock_that_is_a_fifo_someone_reads_is_refused(self):
         os.mkfifo(self.keys / ".lock")
@@ -852,10 +836,12 @@ class RotationTest(DriverTest):
             (self.keys / "last-counter").unlink(missing_ok=True)
             if noted:
                 (self.keys / "last-counter").write_text(noted)
-            fakes = Fakes(tip_slot=1650, on_chain=None, reply="refused")
-            with self.assertRaises(rk.RotationError):
+            fakes = Fakes(tip_slot=1650, on_chain=None)
+            with mock.patch.object(fakes, "run", side_effect=rk.RotationError(rk.EXIT_CONFIG, "no more")), \
+                    mock.patch.object(rk, "next_counter", wraps=rk.next_counter) as counted, \
+                    self.assertRaises(rk.RotationError):
                 self.go(fakes)
-            self.assertEqual(fakes.issued[0], 6)
+            counted.assert_called_once_with(None, 5)
 
     def test_an_unusable_last_counter_stops_only_the_run_that_needs_it(self):
         noted = self.keys / "last-counter"
@@ -897,14 +883,22 @@ class RotationTest(DriverTest):
         self.assertEqual(rk.current_generation(self.keys), new.name)
         self.assertEqual(self.generations(), [new.name])
 
-    def test_a_refused_reload_puts_the_old_pair_back(self):
+    def test_a_refused_reload_puts_the_old_pair_back_and_keeps_the_new_one(self):
         fakes = Fakes(tip_slot=1650, on_chain=0, reply="refused")
-        with self.assertRaises(rk.RotationError) as caught:
-            self.go(fakes)
-        self.assertEqual(caught.exception.status, rk.EXIT_REFUSED)
-        self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
-        self.assertEqual(self.generations(), ["gen-000000-00000000"])
-        self.assertFalse((self.keys / "rotation.json").exists())
+        for run in (1, 2):
+            with self.assertRaises(rk.RotationError) as caught:
+                self.go(fakes)
+            self.assertEqual(caught.exception.status, rk.EXIT_REFUSED)
+            self.assertIn("(Counter: no)", str(caught.exception))
+            self.assertIn("Settling a rotation by hand", str(caught.exception))
+            self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
+            self.assertEqual(self.generations(), ["gen-000000-00000000", "gen-000001-00000016"])
+            self.assertTrue((self.keys / "rotation.json").exists())
+            self.assertEqual((fakes.signals, fakes.generated), (2 * run, 1))  # the same pair again, and no other
+        fakes.reply = "taken"
+        self.assertEqual(self.go(fakes), rk.EXIT_OK)
+        self.assertEqual((fakes.in_force, fakes.generated), (fakes.hot, 1))
+        self.assertEqual(self.generations(), ["gen-000001-00000016"])
 
     def test_a_node_that_does_not_answer_changes_nothing(self):
         fakes = Fakes(tip_slot=1650, on_chain=0, tip=False)
@@ -978,6 +972,340 @@ class RotationTest(DriverTest):
         self.assertNotIn("name it by digest", said)
         self.settings.cold_skey.unlink()
         self.assertEqual(self.warnings(testnet_magic=None), [])
+
+
+class Crash(BaseException):
+    """The driver's process is gone: nothing after it runs either, no handler of the driver's included."""
+
+
+class Dying:
+    """Runs the driver until the `limit`th step that changes the disk or speaks to the node, and dies before it."""
+    STEPS = ("replace", "rename", "unlink", "rmdir", "symlink", "mkdir", "write", "fsync", "fchmod")
+
+    def __init__(self, limit):
+        self.limit, self.taken = limit, 0
+
+    def step(self, real):
+        def stepped(*args, **kwargs):
+            if self.taken >= self.limit:
+                raise Crash()
+            self.taken += 1
+            return real(*args, **kwargs)
+        return stepped
+
+    @contextlib.contextmanager
+    def around(self, node):
+        with contextlib.ExitStack() as patches:
+            for name in self.STEPS:
+                patches.enter_context(mock.patch.object(rk.os, name, self.step(getattr(os, name))))
+            for name in ("run", "hangup", "log_lines"):
+                patches.enter_context(mock.patch.object(node, name, self.step(getattr(node, name))))
+            yield
+
+
+class RecoveryTest(DriverTest):
+    """The run is stopped before every step it takes, and run again: at most one rotation is outstanding, and nothing is
+    erased before the node's word."""
+    OLD, NEW, HOT = "gen-000000-00000000", "gen-000001-00000016", bytes([1]) * 32
+
+    def node(self, reply="taken"):
+        node = Fakes(tip_slot=1650, on_chain=0, reply=reply)
+        node.keys = self.keys
+        return node
+
+    def attempt(self, node, **changes):
+        """The exit status of a run, and its message if it failed."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                return self.go(node, **{"confirm_timeout": 0.005, **changes}), ""
+            except rk.RotationError as error:
+                return error.status, str(error)
+
+    def status(self, node, **changes):
+        return self.attempt(node, **changes)[0]
+
+    def pairs(self):
+        """The whole pairs on disk: the key and the counter of each, by its directory."""
+        found = {}
+        for gen in self.keys.glob("gen-*"):
+            if (gen / "kes.skey").is_file() and (gen / "node.cert").is_file():
+                cert, hot = rk.parse_opcert((gen / "node.cert").read_text()), key_in(gen / "kes.skey")
+                if hot == cert.hot_vkey:
+                    found[gen.name] = (hot, cert.counter)
+        return found
+
+    def assert_safe(self, node, context=None):
+        whole = self.pairs().values()
+        self.assertIsNotNone(node.loaded()[1], context)  # what a restart would read
+        self.assertIn(node.in_force, [hot for hot, _ in whole], context)  # what the node signs with, and writes back
+        self.assertTrue([n for _, n in whole if node.on_chain <= n <= node.on_chain + 1], context)  # what the chain takes
+
+    def empty(self):
+        for path in list(self.keys.iterdir()):
+            if path.is_dir() and not path.is_symlink():
+                for child in path.iterdir():
+                    child.unlink()
+                path.rmdir()
+            else:
+                path.unlink()
+
+    def fresh(self):
+        self.empty()
+        self.pair(self.OLD, FIRST, 0, 0)
+        rk.switch_link(self.keys, self.OLD)
+
+    def recorded(self, link, old=OLD):
+        """What main's driver, and this one, leave after the record of a rotation: `current` moved or not."""
+        self.fresh()
+        gen = self.pair(self.NEW, self.HOT, 1, 16)
+        (gen / "READY").write_text("")
+        (self.keys / "rotation.json").write_text(
+            json.dumps({"old": old, "new": self.NEW, "counter": 1, "startPeriod": 16}))
+        rk.switch_link(self.keys, link)
+        return gen
+
+    def stopped_everywhere(self, prepare, least):
+        """The node, after the run that follows `prepare()` was stopped before each step in turn, until a run ends by
+        itself, which takes at least `least` steps."""
+        for limit in range(1000):
+            self.fresh()
+            node = prepare()
+            try:
+                with Dying(limit).around(node):
+                    self.status(node)
+            except Crash:
+                self.assert_safe(node, f"stopped before step {limit}")
+                yield f"stopped before step {limit}", node
+            else:
+                self.assertGreaterEqual(limit, least)
+                return
+        self.fail("the run never ended")
+
+    def test_a_rotation_stopped_anywhere_is_finished_with_the_pair_it_recorded(self):
+        for restarts in (False, True):
+            for context, node in self.stopped_everywhere(self.node, 30):
+                recorded = (self.keys / "rotation.json").exists()
+                offered = node.hot if recorded else None
+                if restarts:
+                    node.take("forgeStarted")
+                    self.assert_safe(node, context)
+                self.assertEqual(self.status(node), rk.EXIT_OK, context)
+                self.assert_safe(node, context)
+                self.assertEqual(self.pairs(), {self.NEW: (node.in_force, 1)}, context)
+                self.assertEqual(self.generations(), [self.NEW], context)
+                self.assertFalse((self.keys / "rotation.json").exists(), context)
+                if recorded:
+                    self.assertEqual((node.in_force, node.generated), (offered, 1), context)
+                    self.assertEqual((self.keys / "last-counter").read_text(), "1\n", context)
+
+    def test_a_refusal_stopped_anywhere_erases_nothing(self):
+        for restarts in (False, True):
+            for context, node in self.stopped_everywhere(lambda: self.node("refused"), 25):
+                recorded = (self.keys / "rotation.json").exists()
+                whole = self.pairs()
+                if restarts:
+                    node.take("forgeStarted")  # it takes what `current` names, refused or not when it was signalled
+                for _ in range(2):
+                    self.assertEqual(self.status(node), rk.EXIT_REFUSED, context)
+                    self.assert_safe(node, context)
+                    self.assertEqual(rk.current_generation(self.keys), self.OLD, context)
+                    self.assertEqual(len(self.pairs()), 2, context)
+                    if recorded:
+                        self.assertEqual((self.pairs(), node.generated), (whole, 1), context)
+                node.reply = "taken"
+                self.assertEqual(self.status(node), rk.EXIT_OK, context)
+                self.assertEqual(self.pairs(), {self.NEW: (node.hot, 1)}, context)
+
+    def test_a_pair_taken_after_the_time_was_up_survives_a_later_refusal(self):
+        def late():
+            node = self.node("silent")
+            self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+            node.take()
+            node.events.clear()  # a container made anew has an empty log
+            node.reply = "refused"
+            return node
+
+        for context, node in self.stopped_everywhere(late, 5):
+            self.assertEqual(node.in_force, node.hot, context)
+            self.assertEqual(self.status(node), rk.EXIT_REFUSED, context)
+            self.assert_safe(node, context)
+            self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW], context)
+
+    def test_only_the_last_credential_event_confirms(self):
+        def line(event, counter=1, start=16, **fields):
+            return {"event": event, "opCertCounter": counter, "kesStart": start, **fields}
+
+        taken, refused, started = line("kesReloaded"), line("kesReloadRefused"), line("forgeStarted")
+        on = line("blockForgingUpdate", enabled="EnabledBlockForging")
+        off = line("blockForgingUpdate", enabled="DisabledBlockForging")
+        for events, verdict in (([], None), ([taken], "taken"), ([taken, on, line("forgedBlock")], "taken"),
+                                ([started], None), ([taken, started], None), ([started, taken], "taken"),
+                                ([taken, off], None), ([off, taken, on], "taken"), ([taken, refused], "refused"),
+                                ([refused, taken], "taken"), ([taken, line("kesReloaded", counter=0, start=0)], None),
+                                ([line("kesReloaded", start=15)], None), ([line("kesReloaded", counter=2)], None)):
+            with self.subTest([e["event"] for e in events]):
+                self.assertEqual(rk.confirmation(events, 1, 16), verdict)
+
+    def test_a_start_with_the_new_pair_does_not_erase_the_previous_one(self):
+        node = self.node("silent")
+        node.hangup = lambda: node.take("forgeStarted")  # restarted as it was signalled
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
+        del node.hangup
+        node.reply = "taken"
+        self.assertEqual(self.status(node), rk.EXIT_OK)
+
+    def test_a_line_that_was_there_before_the_signal_confirms_nothing(self):
+        self.recorded(self.NEW)
+        node = self.node("silent")
+        node.events.append({"event": "kesReloaded", "at": "2026-12-29T00:00:00Z", "opCertCounter": 1, "kesStart": 16})
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)  # its time is later: the clock was set back since
+        self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
+
+    def test_a_log_that_cannot_be_read_is_not_an_empty_one(self):
+        def logs(status, out="", err=""):
+            return lambda command, **_: rk.subprocess.CompletedProcess(command, status, out, err)
+
+        def node(runner, **changes):
+            return rk.Node(rk.dataclasses.replace(self.settings, **changes), cli=None, runner=runner)
+
+        since = "2026-12-28T12:00:00.250Z"
+        for failing in (node(logs(1, err="Error response from daemon")), node(None, log_file=self.keys / "none.log")):
+            with self.assertRaises((rk.RotationError, FileNotFoundError)):
+                failing.log_lines(since)
+            here = self.node("silent")
+            here.log_lines = failing.log_lines
+            self.assertEqual(self.status(here), rk.EXIT_UNCONFIRMED)
+            self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
+            self.fresh()
+
+        def lines(*times):
+            return "".join(json.dumps({"event": "e", "at": at}) + "\n" for at in times)
+
+        # two streams, and as many decimals as each time needs
+        out = lines("2026-12-28T12:00:00Z", "2026-12-28T12:00:00.250001Z", "2026-12-28T12:00:02Z")
+        err = lines("2026-12-28T12:00:00.25Z", "2026-12-28T12:00:01.5Z", "yesterday") + "not JSON\n"
+        self.assertEqual([e["at"][17:] for e in node(logs(0, out, err)).log_lines(since)],
+                         ["00.25Z", "00.250001Z", "01.5Z", "02Z"])
+
+    def test_a_refusal_after_the_erasure_began_leaves_the_link_at_the_new_pair(self):
+        self.recorded(self.NEW)
+        old = self.keys / self.OLD
+        (old / "kes.skey").write_bytes(bytes(100))
+        before = {p.name: p.read_bytes() for p in old.iterdir()}
+        node = self.node("refused")
+        node.in_force = self.HOT
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assert_safe(node)
+        self.assertEqual((rk.current_generation(self.keys), node.signals), (self.NEW, 1))
+        self.assertEqual({p.name: p.read_bytes() for p in old.iterdir()}, before)
+        node.reply = "taken"
+        self.assertEqual(self.status(node), rk.EXIT_OK)
+        self.assertEqual(self.generations(), [self.NEW])
+
+    def test_a_new_pair_an_earlier_version_began_to_erase_is_not_offered(self):
+        def damaged(gen, what):
+            key = gen / "kes.skey"
+            if what == "directory gone":
+                for child in gen.iterdir():
+                    child.unlink()
+                gen.rmdir()
+            elif what == "only the stage left":
+                key.rename(gen / "kes.skey.next")
+            elif what == "key overwritten":
+                key.write_bytes(bytes(key.stat().st_size))
+            elif what == "key cut short":
+                key.write_text(envelope("KesSigningKey_ed25519_kes_2^6", b"\x59\x02\x60" + bytes(100)))
+            else:
+                (gen / "node.cert").unlink()
+
+        for what in ("directory gone", "only the stage left", "key overwritten", "key cut short", "certificate gone"):
+            for link in (self.OLD, self.NEW):  # as the run was stopped, and as its next run then left it
+                with self.subTest(what, link=link):
+                    gen = self.recorded(link)
+                    damaged(gen, what)
+                    left = sorted(p.name for p in gen.iterdir()) if gen.exists() else None
+                    node = self.node()
+                    node.in_force = None  # stopped before the signal that switches forging on again
+                    for _ in range(2):
+                        status, message = self.attempt(node)
+                        self.assertEqual(status, rk.EXIT_UNCONFIRMED)
+                        self.assertIn("Settling a rotation by hand", message)
+                        self.assertEqual((rk.current_generation(self.keys), node.in_force), (self.OLD, FIRST))
+                        self.assertEqual(sorted(p.name for p in gen.iterdir()) if gen.exists() else None, left)
+                    self.settle_by_hand(self.OLD)
+                    self.assertEqual(self.status(node), rk.EXIT_OK)
+                    self.assertEqual(self.pairs(), {self.NEW: (node.hot, 1)})
+
+    def test_a_damaged_key_with_its_stage_is_a_pair_the_node_can_load(self):
+        gen = self.recorded(self.OLD)
+        (gen / "kes.skey").rename(gen / "kes.skey.next")
+        (gen / "kes.skey").write_bytes(bytes(100))
+        node = self.node()
+        self.assertEqual(self.status(node), rk.EXIT_OK)
+        self.assertEqual((node.in_force, self.generations()), (self.HOT, [self.NEW]))
+
+    def test_a_link_someone_else_moved_stops_the_run(self):
+        self.recorded(self.OLD)
+        self.pair("gen-000005-00000005", bytes([5]) * 32, 5, 5)
+        rk.switch_link(self.keys, "gen-000005-00000005")
+        node, before = self.node(), self.pairs()
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assertEqual((self.pairs(), node.signals), (before, 0))
+        self.assertEqual(rk.current_generation(self.keys), "gen-000005-00000005")
+
+    def test_a_link_moved_while_the_node_answers_stops_the_erasure(self):
+        self.recorded(self.NEW)
+        node = self.node()
+        lines = node.log_lines
+
+        def moved(since):
+            if node.signals:
+                rk.switch_link(self.keys, self.OLD)
+            return lines(since)
+
+        node.log_lines = moved
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assertEqual(sorted(self.pairs()), [self.OLD, self.NEW])
+
+    def test_a_refused_pair_that_is_its_own_predecessor_is_kept(self):
+        # recorded by an earlier version, with a threshold so high that the pair in use was due
+        self.recorded(self.NEW, old=self.NEW)
+        node = self.node("refused")
+        self.assertEqual(self.status(node), rk.EXIT_UNCONFIRMED)
+        self.assertIn(self.NEW, self.pairs())
+        node.reply = "taken"
+        self.assertEqual(self.status(node), rk.EXIT_OK)
+        self.assertIn(self.NEW, self.pairs())
+
+    def test_the_pair_in_use_is_never_issued_over(self):
+        for name in (self.NEW, "first"):
+            with self.subTest(name):
+                self.empty()
+                self.pair(name, self.HOT, 1, 16)
+                rk.switch_link(self.keys, name)
+                node = self.node()  # the pool has not made a block with it
+                self.assertEqual(self.status(node, threshold=30), rk.EXIT_OK)
+                self.assertEqual((node.generated, node.signals, node.loaded()[1]), (0, 0, self.HOT))
+
+    def settle_by_hand(self, name):
+        """What forging.md says, after the node has confirmed the pair `name`."""
+        rk.switch_link(self.keys, name)
+        for gen in self.keys.glob("gen-*"):
+            if gen.name != name:
+                gen.rename(pathlib.Path(tempfile.mkdtemp(dir=self.tmp.name)) / gen.name)
+        (self.keys / "rotation.json").unlink()
+
+    def test_a_pair_that_expired_is_settled_by_hand_and_the_next_run_issues_another(self):
+        self.recorded(self.OLD)
+        node = self.node("refused")
+        node.tip_slot = 4000  # both have
+        self.assertEqual(self.status(node), rk.EXIT_REFUSED)
+        self.assertEqual(node.generated, 0)
+        self.settle_by_hand(self.OLD)
+        node.reply = "taken"
+        self.assertEqual(self.status(node), rk.EXIT_OK)
+        self.assertEqual(self.pairs(), {"gen-000001-00000040": (node.hot, 1)})
 
 
 class SettingsTest(unittest.TestCase):
