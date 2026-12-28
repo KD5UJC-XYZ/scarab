@@ -1688,12 +1688,6 @@
   {
    "kind": "missing-symbol",
    "path": "docs/performance/rewards-and-evaluation.md",
-   "key": "ThreadMXBean.getCurrentThreadCpuTime",
-   "count": 1
-  },
-  {
-   "kind": "missing-symbol",
-   "path": "docs/performance/rewards-and-evaluation.md",
    "key": "xyz.kd5ujc.scarab.node.differential.RewardProfile",
    "count": 1
   },
