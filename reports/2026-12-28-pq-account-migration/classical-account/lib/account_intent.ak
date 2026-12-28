@@ -1,8 +1,11 @@
-//// The message a classical account key signs: every field of the Plutus V3
-//// transaction info except the redeemers, the datums and the transaction id.
-//// The signature sits in a redeemer and the body hashes the redeemers, so it
-//// cannot cover those three. The fields are kept in the order of the V3
-//// TxInfo, as the ledger gives them.
+//// The message a classical account key signs: a projection of the Plutus V3
+//// transaction info, in TxInfo order, without the redeemers, the datum map
+//// and the transaction id. The signature sits in a redeemer, and the body
+//// commits to the redeemers through the script data hash, so neither the
+//// redeemers nor the id can be signed here. The datum map is left out by
+//// choice; inline datums are part of the signed outputs. Body fields that
+//// the transaction info does not carry are not signed either, among them the
+//// collateral inputs, the collateral return and the auxiliary data hash.
 
 use aiken/builtin.{serialise_data, sha2_256}
 use cardano/transaction.{Transaction}

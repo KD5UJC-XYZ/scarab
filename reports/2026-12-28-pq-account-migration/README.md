@@ -191,7 +191,8 @@ aiken blueprint apply -i a1.json -m account -v account -o a2.json <Ed25519 publi
 cd ../signed-by && aiken build           # signed_by: 161 B, hash fdefae317c4a7764a6f39a83e9c35638147e4e7b6c2fbce32f3ec161
 ```
 
-- **The classical script.** It accepts a redeemer that is an Ed25519 signature by its key over `sha2_256(serialiseData([domain, network, inputs, reference_inputs, outputs, fee, mint, certificates, withdrawals, validity_range, extra_signatories, votes, proposal_procedures, current_treasury_amount, treasury_donation]))`. These are the V3 TxInfo fields except the redeemers, the datums and the transaction id. The domain is `"classical-account/ed25519/v1"`. The same check guards spending, withdrawal, certificates and votes.
+- **The classical script.** It accepts a redeemer that is an Ed25519 signature by its key over `sha2_256(serialiseData([domain, network, inputs, reference_inputs, outputs, fee, mint, certificates, withdrawals, validity_range, extra_signatories, votes, proposal_procedures, current_treasury_amount, treasury_donation]))`. The domain is `"classical-account/ed25519/v1"`. The same check guards spending, withdrawal, certificates and votes. The message is a projection of the V3 TxInfo, covered under [What this does not show](#what-this-does-not-show).
+- **The source comments.** The comments of `classical-account/` were corrected after the run to describe that projection. Comments do not change the compiled script: a rebuild gives the same 597-byte program and hash.
 - **Applied scripts.** The public network string and the three public keys are in `scripts/params.txt`; the applied scripts and hashes are in `scripts/`. The public transactions are in `transactions/` and `results.tsv`.
 - **What is not published.** The transaction builder, the run logs and the keys are not published. Each transaction can be decoded and checked without them.
 

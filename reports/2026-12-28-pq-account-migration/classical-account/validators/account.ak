@@ -1,12 +1,12 @@
-//// Classical (Ed25519) account guard for the whole-account migration demo
-//// (ours). quantum-dingo refuses Ed25519 key witnesses, so a classical
-//// account is modelled as Plutus V3 script credentials: one applied copy of
-//// this validator per Ed25519 key. Its hash stands where the key hash would:
+//// Classical (Ed25519) account guard for the account migration demo (ours).
+//// quantum-dingo refuses Ed25519 key witnesses, so a classical account is
+//// modelled as Plutus V3 script credentials: one applied copy of this
+//// validator per Ed25519 key. Its hash stands where the key hash would:
 //// payment credential, stake credential, DRep credential or committee cold
 //// credential. Every purpose asks the same thing: the redeemer is a 64-byte
-//// Ed25519 signature by pk over account_intent.digest(network, tx), which
-//// commits to the whole transaction as a vkey witness does, apart from the
-//// redeemers, datums and id.
+//// Ed25519 signature by pk over account_intent.digest(network, tx), a
+//// projection of the V3 transaction info (see account_intent). It signs less
+//// than a vkey witness, which signs the whole transaction body.
 
 use aiken/crypto.{verify_ed25519_signature}
 use account_intent
