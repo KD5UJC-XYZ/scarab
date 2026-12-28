@@ -1,7 +1,8 @@
 package main
 
-// Copied from go-fn-dsa v0.3.0 (public domain, The Unlicense): fndsa/fndsa_test.go kat_512 and
-// fndsa/vrfy_test.go kat_512_VKEY, kat_512_SIG (TestVerify512: context "context", message "message").
+// Copied from go-fn-dsa v0.3.0 (public domain, The Unlicense): fndsa/fndsa_test.go kat_512, the SHA3-256
+// digests of sk || vk || sig of the ten FN-DSA-512 vectors testFNDSA_KAT_inner regenerates from their seeds,
+// and fndsa/vrfy_test.go kat_512_VKEY, kat_512_SIG (TestVerify512: context "context", message "message").
 
 var kat512 = []string{
 	"71009cd3bc68f5061608ab541e9ae27ba0263c42fad97c112825075176d539d0",

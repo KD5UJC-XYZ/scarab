@@ -7,9 +7,11 @@ package main
 //	fndsa sign -keys KEYS.tsv -in REQ.tsv -seed S -out SIGS.tsv
 //	    REQ.tsv: id, key, iface, pfx, msg (hex). iface full: pure, empty context; ctx: pfx is the context;
 //	    pre: pfx is the context, msg the SHA3-256 of the message.
-//	fndsa verify -in CASES.tsv -out V.tsv            CASES.tsv: id, expect, iface, pk, pfx, msg, sig (hex)
+//	fndsa verify -in CASES.tsv -out V.tsv            CASES.tsv: the columns id, iface, pk, pfx, msg, sig (hex),
+//	    and ref or expect (the expected verdict), found by name, as in cases/main.tsv.
 //	    iface mu: msg is the 64-byte message representative (Verify with id 0xFFFFFFFF).
-//	fndsa kat -out KAT.tsv                           go-fn-dsa's own known-answer vectors for n = 512
+//	fndsa kat -out KAT.tsv                           go-fn-dsa's own known-answer vectors for n = 512: the ten of
+//	    fndsa_test.go, regenerated and checked against its digests, and the one of vrfy_test.go.
 //	fndsa vaultctx -keys KEYS.tsv -seed S -n N -vault V.flat.hex [-variants a,b] -out JOBS.tsv
 //	    Plutus V3 spending contexts for the vault (the example wrapper: inline datum B pk, redeemer B sig over
 //	    blake2b_256(serialiseData(List [ownRef, List outputs]))), as batch jobs, for the first N keys. Variants:
@@ -43,18 +45,24 @@ func shakeReader(parts ...string) *bytes.Reader {
 }
 
 func readTSV(path string) ([][]string, error) {
+	_, rows, err := readTSVHead(path)
+	return rows, err
+}
+
+// readTSVHead: the header's column names, and the rows after it.
+func readTSVHead(path string) ([]string, [][]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<26)
+	var head []string
 	var rows [][]string
-	first := true
 	for sc.Scan() {
-		if first {
-			first = false
+		if head == nil {
+			head = strings.Split(sc.Text(), "\t")
 			continue
 		}
 		if sc.Text() == "" {
@@ -62,7 +70,7 @@ func readTSV(path string) ([][]string, error) {
 		}
 		rows = append(rows, strings.Split(sc.Text(), "\t"))
 	}
-	return rows, sc.Err()
+	return head, rows, sc.Err()
 }
 
 func unhex(s string) []byte {
@@ -170,17 +178,33 @@ func cmdFnDsa(args []string) error {
 			fmt.Fprintf(w, "%s\t%s\t%s\t%x\t%x\t%x\t%x\n", id, key, iface, vks[key], pfx, msg, sig)
 		}
 	case "verify":
-		rows, err := readTSV(*in)
+		head, rows, err := readTSVHead(*in)
 		if err != nil {
 			return err
 		}
+		col := map[string]int{}
+		for i, h := range head {
+			col[h] = i
+		}
+		for _, name := range []string{"id", "iface", "pk", "pfx", "msg", "sig"} {
+			if _, ok := col[name]; !ok {
+				return fmt.Errorf("%s: no column %q", *in, name)
+			}
+		}
+		exp, ok := col["ref"]
+		if !ok {
+			if exp, ok = col["expect"]; !ok {
+				return fmt.Errorf("%s: no column ref or expect", *in)
+			}
+		}
 		fmt.Fprintln(w, "id\texpect\tgo")
 		for _, r := range rows {
-			v := goFnDsa(r[2], unhex(r[3]), unhex(r[4]), unhex(r[5]), unhex(r[6]))
-			fmt.Fprintf(w, "%s\t%s\t%s\n", r[0], r[1], v)
+			v := goFnDsa(r[col["iface"]], unhex(r[col["pk"]]), unhex(r[col["pfx"]]), unhex(r[col["msg"]]), unhex(r[col["sig"]]))
+			fmt.Fprintf(w, "%s\t%s\t%s\n", r[col["id"]], r[exp], v)
 		}
 	case "kat":
-		// fndsa_test.go testFNDSA_KAT_inner for logn = 9 (KAT_512, 10 vectors), and vrfy_test.go TestVerify512.
+		// fndsa_test.go testFNDSA_KAT_inner for logn = 9: each of the ten vectors is regenerated from its seed and
+		// checked against the SHA3-256 digest of sk || vk || sig in kat_512; then vrfy_test.go TestVerify512's vector.
 		fmt.Fprintln(w, "id\texpect\tiface\tpk\tpfx\tmsg\tsig")
 		for j := 0; j < 10; j++ {
 			sd := []byte{9, byte(j), byte(j >> 8), byte(j >> 16), byte(j >> 24)}
