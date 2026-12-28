@@ -248,11 +248,13 @@ def set_aside(dir_fd, name):
         os.rename(name, aside, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except FileNotFoundError:
         return
-    say(step="warning", message=f"what was put in the place of {name} is kept as {aside}: it is not the driver's")
+    say(step="warning", message=f"{name} is not as the driver made it: kept as {aside}. Look for a KES key in it, and "
+                                f"remove it by hand")
 
 
-def set_mode(dir_fd, name, mode):
-    """Set the mode of the regular file `name` of the open directory `dir_fd`, never of a link's target.
+def seal(dir_fd, name, mode):
+    """Set the mode of the regular file `name` of the open directory `dir_fd`, never of a link's target, and force the
+    file to disk: a generation is offered to the node, and the pair before it erased, only when it survives a power cut.
 
     `Path.chmod` follows a symbolic link, and the node can write where the driver stages a generation: a link put
     in a staged file's place would have the mode set on its target, the cold signing key included. The file is
@@ -270,6 +272,7 @@ def set_mode(dir_fd, name, mode):
         if opened.st_nlink != 1:
             raise RotationError(EXIT_CONFIG, f"the staged {name} has another name (a hard link)")
         os.fchmod(fd, mode)
+        os.fsync(fd)
     finally:
         os.close(fd)
 
@@ -306,6 +309,11 @@ def _scrub_at(parent, name):
             os.close(fd)
         os.rmdir(name, dir_fd=parent)
         return
+    _erase_file_at(parent, name, found)
+
+
+def _erase_file_at(parent, name, found):
+    """`_scrub_at` of an entry that is no directory; `found` is what a look at it found."""
     if stat.S_ISREG(found.st_mode) and found.st_nlink > 1:
         # looked at before the open: the file may be one this user cannot write, and its name is removed all the same
         say(step="warning", message=f"{name} has {found.st_nlink} names (hard links): this one is removed, and the "
@@ -324,6 +332,34 @@ def _scrub_at(parent, name):
         finally:
             os.close(fd)
     os.unlink(name, dir_fd=parent)
+
+
+# what cardano-cli, this driver and the node (the stage of a key it writes back) put in a generation or its staging
+GENERATION_FILES = {"kes.skey", "kes.skey.next", "kes.vkey", "node.cert", "issue.counter", "READY"}
+
+
+def erase_leftover(key_fd, name):
+    """Erase the generation or staging directory `name` that a stopped run left in the key directory `key_fd`. Its name
+    alone does not make it the driver's: the node may have put another directory there while no run held the first. One
+    that holds anything but the files of a generation is kept whole, under another name, and so is a link or a file."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=key_fd)
+    except FileNotFoundError:
+        return
+    except OSError:
+        set_aside(key_fd, name)
+        return
+    try:
+        found = {child: os.stat(child, dir_fd=fd, follow_symlinks=False) for child in sorted(os.listdir(fd))}
+        if found.keys() - GENERATION_FILES or any(stat.S_ISDIR(f.st_mode) for f in found.values()):
+            set_aside(key_fd, name)
+            return
+        for child, seen in found.items():
+            _erase_file_at(fd, child, seen)
+    finally:
+        os.close(fd)
+    os.rmdir(name, dir_fd=key_fd)
+    say(step="removed", path=name)
 
 
 def generation_name(counter, period):
@@ -548,15 +584,18 @@ def generate(s, cli, key_dir, name, counter, period):
         cert = complete_generation(key_fd, name)
         if cert and cert.counter == counter and cert.start_period == period:
             return cert
-        scrub(key_dir / name)
+        erase_leftover(key_fd, name)
         for key in (s.cold_skey, s.cold_vkey):
             if not key.is_file():  # `docker run -v` would make a directory of a path that is not there
                 raise RotationError(EXIT_CONFIG, f"the cold key file {key} is not there (or is not a file)")
         staging = key_dir / f".staging-{name}"
-        scrub(staging)
         try:
+            erase_leftover(key_fd, staging.name)
             staging.mkdir(mode=0o700)
             with directory(staging.name, key_fd, os.O_NOFOLLOW) as staging_fd:
+                if os.listdir(staging_fd):  # not the one just made
+                    set_aside(key_fd, staging.name)
+                    raise RotationError(EXIT_CONFIG, f"{staging} was exchanged for something else as it was made")
                 try:
                     return stage(s, cli, staging, key_fd, staging_fd, name, counter, period)
                 except BaseException:
@@ -610,8 +649,8 @@ def stage(s, cli, staging, key_fd, staging_fd, name, counter, period):
         raise RotationError(EXIT_CONFIG, "the new certificate is wrong: " + "; ".join(problems))
     for leftover in ("kes.vkey", "issue.counter"):
         os.unlink(leftover, dir_fd=staging_fd)
-    set_mode(staging_fd, "kes.skey", 0o600)
-    set_mode(staging_fd, "node.cert", 0o644)
+    seal(staging_fd, "kes.skey", 0o600)
+    seal(staging_fd, "node.cert", 0o644)
     ready = os.open("READY", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=staging_fd)
     try:
         os.fsync(ready)
@@ -660,18 +699,15 @@ def finish(s, node, key_dir, rotation):
 
 def clean_orphans(key_dir, keep):
     """Generations and staging directories that belong to no rotation: a crash left them, and they hold keys."""
-    for child in sorted(key_dir.iterdir()):
-        if child.name in keep:
-            continue
-        if child.name.startswith((".current.", ".node.cert.")) and child.name.endswith(".tmp") \
-                and (child.is_symlink() or child.is_file()):
-            child.unlink()  # a link not yet moved, or the copy of a certificate for a query
-            continue
-        if child.is_symlink():
-            continue
-        if child.is_dir() and (child.name.startswith("gen-") or child.name.startswith(".staging-")):
-            scrub(child)
-            say(step="removed", path=child.name)
+    with directory(key_dir) as key_fd:
+        for child in sorted(key_dir.iterdir()):
+            if child.name in keep:
+                continue
+            if child.name.startswith((".current.", ".node.cert.")) and child.name.endswith(".tmp") \
+                    and (child.is_symlink() or child.is_file()):
+                child.unlink()  # a link not yet moved, or the copy of a certificate for a query
+            elif child.name.startswith(("gen-", ".staging-")) and child.is_dir() and not child.is_symlink():
+                erase_leftover(key_fd, child.name)
 
 
 def run(s, cli=None, node=None):

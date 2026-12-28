@@ -206,6 +206,9 @@ erases, removes, completes or locks, and works on the staging directory through 
   after each command and stops when they differ (status 4), keeping what it finds there as `.exchanged-<random>`, but a node that exchanges the directory while a container
   starts can have that container write its new `kes.vkey`, `kes.skey`, `issue.counter` or `node.cert` into another
   directory the rotation user can write. Keep no files of those names beside the cold key.
+- A `gen-...` or `.staging-...` directory that a stopped run left is erased when it holds only the files of a generation.
+  One that holds anything else is renamed to `.exchanged-<random>` whole, with a `warning` line: look for a KES key in
+  it and remove it by hand.
 
 **Cold key.** The driver signs with the pool's cold key, so on a *test network* the cold key is online, on the
 machine of the driver; the owner accepts that for a pool whose stake is test stake. It is never mounted into the

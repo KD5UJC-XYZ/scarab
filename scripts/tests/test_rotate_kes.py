@@ -232,12 +232,12 @@ class ScrubTest(DriverTest):
         self.assertEqual(sentinel.read_text(), OUTSIDE)
         self.assertEqual((other / "kept").read_text(), "kept")
 
-    def test_set_mode_changes_a_staged_file_and_never_a_link_s_target(self):
+    def test_seal_changes_a_staged_file_and_never_a_link_s_target(self):
         staging = self.keys / ".staging-gen-000009-00000009"
         staging.mkdir(mode=0o700)
         (staging / "kes.skey").write_text("staged")
         with rk.directory(staging) as staging_fd:
-            rk.set_mode(staging_fd, "kes.skey", 0o600)
+            rk.seal(staging_fd, "kes.skey", 0o600)
         self.assertEqual(stat.S_IMODE((staging / "kes.skey").stat().st_mode), 0o600)
         # the node can write in the staging directory: a link in a staged file's place must not have the mode set
         # on what it points at (the cold signing key would become readable by everyone)
@@ -247,7 +247,7 @@ class ScrubTest(DriverTest):
             (staging / "node.cert").unlink(missing_ok=True)
             plant(staging / "node.cert")
             with rk.directory(staging) as staging_fd, self.assertRaises(rk.RotationError) as raised:
-                rk.set_mode(staging_fd, "node.cert", 0o644)
+                rk.seal(staging_fd, "node.cert", 0o644)
             self.assertEqual(raised.exception.status, rk.EXIT_CONFIG)
             self.assertEqual(stat.S_IMODE(sentinel.stat().st_mode), 0o600)
             self.assertEqual(sentinel.read_text(), OUTSIDE)
@@ -321,11 +321,69 @@ class ScrubTest(DriverTest):
         self.assertEqual(self.generations(), ["gen-000000-00000000"])
 
     def test_the_orphan_cleanup_does_not_follow_links(self):
-        _, sentinel, other = self.planted()
+        gen, sentinel, other = self.planted()
+        (gen / "kes.skey.bak").rename(gen / "node.cert")  # a link under the name of a generation's file
+        (gen / "more").unlink()
         fakes = Fakes(tip_slot=1000, on_chain=0)
         self.assertEqual(self.go(fakes), rk.EXIT_OK)
         self.assertEqual(self.generations(), ["gen-000000-00000000"])
+        self.assertEqual(list(self.keys.glob(".exchanged-*")), [])
         self.assert_untouched(sentinel, other)
+
+    def test_a_leftover_that_holds_anything_else_is_kept_whole(self):
+        # what the node put in the place of a directory a stopped run left: only its name is the driver's
+        for name in (".staging-gen-000001-00000016", "gen-000001-00000016"):
+            for extra in ("notes.txt", "kes.vkey"):
+                with self.subTest(name, extra=extra):
+                    planted = self.keys / name
+                    planted.mkdir()
+                    (planted / "kes.skey").write_text("someone else's")
+                    if extra == "kes.vkey":
+                        (planted / extra).mkdir()  # the name of a file, and a directory
+                        (planted / extra / "inside").write_text("kept")
+                    else:
+                        (planted / extra).write_text("kept")
+                    self.assertEqual(self.go(Fakes(tip_slot=1000, on_chain=0)), rk.EXIT_OK)
+                    self.assertEqual(self.generations(), ["gen-000000-00000000"])
+                    (kept,) = self.keys.glob(".exchanged-*")
+                    self.assertEqual((kept / "kes.skey").read_text(), "someone else's")
+                    self.assertEqual(sorted(p.name for p in kept.iterdir()), sorted(["kes.skey", extra]))
+                    kept.rename(pathlib.Path(self.tmp.name) / f"{name}-{extra}")
+
+    def test_a_directory_exchanged_as_it_is_made_is_not_worked_in(self):
+        other = pathlib.Path(self.tmp.name) / "elsewhere"
+        other.mkdir()
+        (other / "kes.skey").write_text(OUTSIDE)
+        make = pathlib.Path.mkdir
+
+        def exchanged(path, *args, **kwargs):
+            make(path, *args, **kwargs)
+            path.rmdir()
+            other.rename(path)
+
+        fakes = Fakes(tip_slot=1650, on_chain=0)
+        with mock.patch.object(pathlib.Path, "mkdir", exchanged), self.assertRaises(rk.RotationError) as caught:
+            self.go(fakes)
+        self.assertEqual((caught.exception.status, fakes.mounts), (rk.EXIT_CONFIG, {}))
+        (kept,) = self.keys.glob(".exchanged-*")
+        self.assertEqual((kept / "kes.skey").read_text(), OUTSIDE)
+        self.assertEqual(self.generations(), ["gen-000000-00000000"])
+
+    def test_the_key_and_the_certificate_are_on_disk_before_ready(self):
+        forced, real_sync, real_open = [], os.fsync, os.open
+
+        def opened(path, *args, **kwargs):
+            if path == "READY":
+                forced.append("READY")
+            return real_open(path, *args, **kwargs)
+
+        def synced(fd):
+            forced.append(pathlib.Path(os.readlink(f"/proc/self/fd/{fd}")).name)
+            real_sync(fd)
+
+        with mock.patch.object(rk.os, "fsync", synced), mock.patch.object(rk.os, "open", opened):
+            self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
+        self.assertEqual(forced[:3], ["kes.skey", "node.cert", "READY"])
 
     def test_a_rotation_does_not_follow_links_in_the_old_generation(self):
         sentinel = self.outside()
