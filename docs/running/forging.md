@@ -185,9 +185,10 @@ the new generation with one atomic rename, sends SIGHUP, waits up to `--confirm-
 the old generation. It is idempotent and crash-safe: the rotation is recorded in `rotation.json` before the link
 moves, the previous generation stays until the node confirmed, and the next run finishes what was left (the
 signal is sent again, which is harmless); a `kesReloadRefused` puts the link back. Exit status: 0 done or
-nothing to do, 1 the node refused (link restored), 2 not confirmed in time (run again), 3 the socket does not
-answer, 4 configuration or tools wrong. When the node's `query kes-period-info` is not answered, the driver
-says so and counts from the last counter it issued (`last-counter`); that fallback can issue a counter the
+nothing to do, 1 the node refused (link restored), 2 not confirmed in time or not signalled (run again), 3 the socket
+does not answer, 4 configuration or tools wrong, with the link not moved. When the node's `query kes-period-info` is not answered, the driver
+says so and counts from the last counter it issued (the larger of `last-counter` and that of the certificate in use,
+the file being read in this case only); that fallback can issue a counter the
 chain refuses if a rotation was not yet followed by a block, and the node then refuses the reload (typed, the old
 pair stays).
 

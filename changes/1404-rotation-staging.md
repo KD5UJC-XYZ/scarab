@@ -16,7 +16,13 @@
   of any but the log and the lock. The temporary link of a switch has a new name each time, so nothing left as
   `current.tmp` fails a rotation.
 - **A malformed `rotation.json` ends the run with exit status 4 before anything is changed**, not with 1, the status of a
-  refused reload.
+  refused reload. One whose `old` is the `current` link, another file of the driver's or no directory is malformed too;
+  before, the end of the rotation removed what it named, and the node then had no key to start with.
+- **Exit statuses say what to do.** A missing or malformed certificate or genesis file, or no `docker`, ends the run with
+  4, not with 1. A signal that cannot be sent, or a log that cannot be read, after the link moved ends it with 2 (run
+  again), not with 3 or 4, which say that the link was not moved.
+- **`last-counter` is read only when the node does not report the pool's counter**, and a value below the certificate in
+  use is ignored. When it cannot be written, a finished rotation warns and ends with 0.
 - **The pool's counter is asked for with a copy of the certificate in use.** When `node.cert` of the first generation is a
   link out of the key directory, the `cardano-cli` container could not read it, and the driver counted from the last
   counter issued here instead of the chain's.

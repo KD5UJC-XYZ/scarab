@@ -31,8 +31,8 @@ the link moves and the previous generation is kept until the node has confirmed 
 finishes it (the signal is sent again, which is harmless). A refused reload puts the link back.
 
 Exit status: 0 nothing to do or rotated; 1 the node refused the new credentials (link restored); 2 not
-confirmed in time (state kept, run again); 3 the node's socket does not answer (nothing changed); 4 the
-configuration or the key directory is wrong.
+confirmed in time, or the node could not be signalled (state kept, run again); 3 the node's socket does not answer
+(nothing changed); 4 the configuration or the key directory is wrong (the link was not moved).
 
 Options are command-line flags or `ROTATE_KES_<FLAG>` variables (`--key-dir` is `ROTATE_KES_KEY_DIR`); an
 `--env-file` of `NAME=value` lines (systemd's `EnvironmentFile` format) supplies them too. Python 3
@@ -67,6 +67,20 @@ class RotationError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
+
+
+# what a missing, unreadable or malformed file, a missing `docker` or a full disk raises
+EXPECTED = (OSError, ValueError, LookupError, TypeError, RecursionError)
+
+
+@contextlib.contextmanager
+def failing_as(status):
+    """Ends the run with `status` for an expected failure. Python's own status for one is 1, which says that the node
+    refused the new pair and the previous one is back."""
+    try:
+        yield
+    except EXPECTED as error:
+        raise RotationError(status, f"{type(error).__name__}: {error}") from error
 
 
 # ---------------------------------------------------------------- reading what cardano-cli writes
@@ -379,10 +393,17 @@ def switch_link(key_dir, target):
     fsync_dir(key_dir)
 
 
-def is_entry_name(name):
-    """Whether `name` names an entry of the key directory itself: one path component, and not `.` or `..`. The node
-    can write `current` and `rotation.json`, and the generations they name are overwritten and removed."""
-    return isinstance(name, str) and name not in ("", ".", "..") and "/" not in name and "\0" not in name
+# the driver's own entries of the key directory, none of them a generation
+RESERVED = ("current", "rotation.json", "last-counter", ".lock")
+RESERVED_PREFIXES = (".staging-", ".exchanged-", ".current.", ".node.cert.")
+
+
+def is_generation_entry(name):
+    """Whether `name` can be a generation of the key directory: one path component, not `.` or `..`, and none of the
+    driver's own entries (the first generation has a name of the operator's choice). The node can write `current` and
+    `rotation.json`, and the generations they name are overwritten and removed."""
+    return isinstance(name, str) and name not in ("", ".", "..") and "/" not in name and "\0" not in name \
+        and name not in RESERVED and not name.startswith(RESERVED_PREFIXES)
 
 
 def current_generation(key_dir):
@@ -390,8 +411,8 @@ def current_generation(key_dir):
     if not link.is_symlink():
         raise RotationError(EXIT_CONFIG, f"{link} is not a symbolic link to a generation directory")
     target = os.readlink(link)
-    if not is_entry_name(target):
-        raise RotationError(EXIT_CONFIG, f"{link} must point at a directory beside it by name, not at {target}")
+    if not is_generation_entry(target):
+        raise RotationError(EXIT_CONFIG, f"{link} must point at a generation directory beside it by name, not at {target}")
     return target
 
 
@@ -408,11 +429,15 @@ def read_rotation(key_dir):
         return None
     except (ValueError, RecursionError) as error:
         raise RotationError(EXIT_CONFIG, f"{path} is not JSON: {error}") from error
-    if not (isinstance(rotation, dict) and is_entry_name(rotation.get("old")) and is_entry_name(rotation.get("new"))):
+    if not (isinstance(rotation, dict) and is_generation_entry(rotation.get("old"))
+            and is_generation_entry(rotation.get("new"))):
         raise RotationError(EXIT_CONFIG, f"{path} does not name two generation directories beside it")
     counter, start = rotation.get("counter"), rotation.get("startPeriod")
     if not (is_count(counter) and is_count(start) and rotation["new"] == generation_name(counter, start)):
         raise RotationError(EXIT_CONFIG, f"{path} does not give the counter and the start period of {rotation['new']}")
+    old = key_dir / rotation["old"]
+    if os.path.lexists(old) and not old.is_dir():  # it is erased at the end; a stopped run may have done so already
+        raise RotationError(EXIT_CONFIG, f"{path} names {rotation['old']}, which is not a directory")
     return rotation
 
 
@@ -560,10 +585,15 @@ def say(**fields):
 
 
 def read_local_counter(s):
+    """The last counter issued here, None if none is noted. Only for a run the node did not tell the chain's: a file
+    that cannot be read then ends the run, with the file named, and is no obstacle to any other."""
     try:
         return int(read_regular(s.state_file, follow=True).split()[0])
-    except (FileNotFoundError, ValueError, IndexError):
+    except FileNotFoundError:
         return None
+    except (ValueError, IndexError):
+        raise RotationError(EXIT_CONFIG, f"{s.state_file} does not hold a counter, and the node did not report the "
+                                         f"pool's: write the last counter issued in it, or remove it") from None
 
 
 def complete_generation(key_fd, name):
@@ -667,7 +697,18 @@ def stage(s, cli, staging, key_fd, staging_fd, name, counter, period):
 
 
 def finish(s, node, key_dir, rotation):
-    """From the switched (or about to be switched) link to a confirmed rotation: signal, wait, and clean up."""
+    """From the switched (or about to be switched) link to a confirmed rotation: signal, wait, and clean up. The link may
+    have moved, so whatever fails here leaves a rotation that the next run finishes, and has the status that says so."""
+    try:
+        with failing_as(EXIT_UNCONFIRMED):
+            settle(s, node, key_dir, rotation)
+    except RotationError as error:
+        if error.status in (EXIT_REFUSED, EXIT_UNCONFIRMED):
+            raise
+        raise RotationError(EXIT_UNCONFIRMED, f"{error}; the rotation is not finished: run again") from error
+
+
+def settle(s, node, key_dir, rotation):
     old, new = rotation["old"], rotation["new"]
     if current_generation(key_dir) != new:
         switch_link(key_dir, new)
@@ -693,7 +734,10 @@ def finish(s, node, key_dir, rotation):
         scrub(key_dir / old)
     (key_dir / "rotation.json").unlink()
     fsync_dir(key_dir)
-    write_atomic(s.state_file, f"{rotation['counter']}\n")
+    try:
+        write_atomic(s.state_file, f"{rotation['counter']}\n")
+    except OSError as error:  # the rotation is done, and the certificate in use has the counter too
+        say(step="warning", message=f"could not note the last counter in {s.state_file}: {error}")
     say(step="confirmed", counter=rotation["counter"], generation=new)
 
 
@@ -729,7 +773,8 @@ def run(s, cli=None, node=None):
             say(step="busy", message="another run holds the lock")
             s.observed["busy"] = True
             return EXIT_OK
-        return rotate(s, cli or Cli(s), node)
+        with failing_as(EXIT_CONFIG):
+            return rotate(s, cli or Cli(s), node)
 
 
 def rotate(s, cli, node):
@@ -770,11 +815,13 @@ def rotate(s, cli, node):
     if left > s.threshold:
         return EXIT_OK
     on_chain = node.on_chain_counter(cert_text)
-    local = read_local_counter(s)
+    local = None
     if on_chain is None:
+        # the certificate in use is one that was issued, whatever the note says
+        local = max(read_local_counter(s) or 0, cert.counter)
         say(step="warning", message="the node did not report the pool's counter (query kes-period-info); "
                                     "using the last counter issued here", local=local)
-    counter = next_counter(on_chain, local if local is not None else cert.counter)
+    counter = next_counter(on_chain, local)
     name = generation_name(counter, period)
     new_cert = generate(s, cli, key_dir, name, counter, period)
     rotation = {"old": current, "new": name, "counter": new_cert.counter, "startPeriod": new_cert.start_period}

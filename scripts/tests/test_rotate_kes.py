@@ -658,7 +658,9 @@ class ScrubTest(DriverTest):
         bad += [json.dumps({k: v for k, v in good.items() if k != missing}) for missing in good]
         bad += [json.dumps({**good, **change}) for change in (
             {"counter": "1"}, {"counter": True}, {"counter": -1}, {"counter": 1.0}, {"counter": 2}, {"startPeriod": None},
-            {"startPeriod": 17}, {"new": "current"}, {"new": ".lock"})]
+            {"startPeriod": 17}, {"new": "current"}, {"new": ".lock"}, {"old": "current"}, {"old": "rotation.json"},
+            {"old": ".lock"}, {"old": "last-counter"}, {"old": ".staging-gen-000001-00000016"}, {"old": "vrf.skey"})]
+        (self.keys / "vrf.skey").write_text("the VRF key")
         for text in bad:
             with self.subTest(text[:80]):
                 (self.keys / "rotation.json").write_text(text)
@@ -670,6 +672,48 @@ class ScrubTest(DriverTest):
                 self.assertEqual((fakes.signals, fakes.generated), (0, 0))
                 self.assertTrue(orphan.is_dir())
                 self.assertEqual((self.keys / "rotation.json").read_text(), text)
+        self.assertEqual((self.keys / "vrf.skey").read_text(), "the VRF key")
+
+    def status_of_main(self, node, **changes):
+        """What the process ends with, the settings and the fakes given in place of the command line."""
+        settings = rk.dataclasses.replace(self.settings, **changes)
+        with mock.patch.object(rk, "parse_args", return_value=settings), \
+                mock.patch.object(rk, "Cli", return_value=node), mock.patch.object(rk, "Node", return_value=node), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return rk.main([], {})
+
+    def test_what_is_missing_or_malformed_ends_the_process_with_the_status_of_a_wrong_setup(self):
+        cert, genesis = self.keys / "gen-000000-00000000" / "node.cert", self.settings.shelley_genesis
+        for path in (cert, genesis):
+            good = path.read_text()
+            for bad in (None, "", "[]", "{}", '{"cborHex": "82"}', '{"cborHex": 7}'):
+                with self.subTest(path.name, bad=bad):
+                    path.unlink() if bad is None else path.write_text(bad)
+                    self.assertEqual(self.status_of_main(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_CONFIG)
+                    self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
+                    path.write_text(good)
+
+        class NoDocker(Fakes):
+            def tip(self):
+                raise FileNotFoundError(2, "No such file or directory", "docker")
+
+        self.assertEqual(self.status_of_main(NoDocker(tip_slot=1650, on_chain=0)), rk.EXIT_CONFIG)
+
+    def test_what_fails_after_the_link_moved_ends_the_process_with_the_status_of_an_unfinished_rotation(self):
+        for step, error in (("hangup", rk.RotationError(rk.EXIT_NODE_DOWN, "no such container")),
+                            ("hangup", FileNotFoundError(2, "no docker")),
+                            ("log_lines", rk.RotationError(rk.EXIT_CONFIG, "the log is a FIFO")),
+                            ("log_lines", PermissionError(13, "Permission denied"))):
+            with self.subTest(step, error=error):
+                node = Fakes(tip_slot=1650, on_chain=0)
+                with mock.patch.object(node, step, side_effect=error):
+                    self.assertEqual(self.status_of_main(node), rk.EXIT_UNCONFIRMED)
+                self.assertEqual(rk.current_generation(self.keys), "gen-000001-00000016")
+                self.assertTrue((self.keys / "rotation.json").exists())
+                self.assertEqual(self.generations(), ["gen-000000-00000000", "gen-000001-00000016"])
+                self.assertEqual(self.status_of_main(node), rk.EXIT_OK)  # and the next run finishes it
+                self.assertEqual(self.generations(), ["gen-000001-00000016"])
+                self.setUp()
 
     def test_current_cannot_point_outside_the_key_directory(self):
         for target in ("..", ".", "../cold", "/"):
@@ -739,6 +783,33 @@ class RotationTest(DriverTest):
         (self.keys / "last-counter").write_text("9\n")
         self.go(fakes)
         self.assertEqual(fakes.issued[0], 10)
+
+    def test_the_certificate_in_use_corrects_a_stale_last_counter(self):
+        (self.keys / "gen-000000-00000000" / "node.cert").write_text(opcert_text(bytes(32), 5, 0))
+        for noted in ("3\n", None):
+            (self.keys / "last-counter").unlink(missing_ok=True)
+            if noted:
+                (self.keys / "last-counter").write_text(noted)
+            fakes = Fakes(tip_slot=1650, on_chain=None, reply="refused")
+            with self.assertRaises(rk.RotationError):
+                self.go(fakes)
+            self.assertEqual(fakes.issued[0], 6)
+
+    def test_an_unusable_last_counter_stops_only_the_run_that_needs_it(self):
+        noted = self.keys / "last-counter"
+        noted.mkdir()
+        self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)  # nor when it cannot be written
+        self.assertFalse((self.keys / "rotation.json").exists())
+        self.assertEqual(self.go(Fakes(tip_slot=3250, on_chain=1)), rk.EXIT_OK)  # and the next one that is due
+        self.assertEqual(self.generations(), ["gen-000002-00000032"])
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(Fakes(tip_slot=4850, on_chain=None))
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+        noted.rmdir()
+        noted.write_text("not a number")
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(Fakes(tip_slot=4850, on_chain=None))
+        self.assertIn("last-counter does not hold a counter", str(caught.exception))
 
     def test_not_confirmed_leaves_both_pairs_and_the_next_run_finishes(self):
         fakes = Fakes(tip_slot=1650, on_chain=0, reply="silent")
