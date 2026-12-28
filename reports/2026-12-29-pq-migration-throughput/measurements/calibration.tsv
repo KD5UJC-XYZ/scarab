@@ -1,36 +1,36 @@
-algorithm	inputs	sizeTxF_B	fee_lovelace	witness_object_bytes	note
-ML-DSA-44	1				not built: one 1-ada input less the fee is below the minimum output
-ML-DSA-44	2	3880	326101	3740	built offline, not submitted
-ML-DSA-44	10	4168	338773	3740	built offline, not submitted
-ML-DSA-44	100	7485	484721	3740	built offline, not submitted
-ML-DSA-44	1000	41530	1982701	3740	built offline, not submitted
-ML-DSA-44	1500	60530	2818701	3740	built offline, not submitted
-ML-DSA-65	1				not built: one 1-ada input less the fee is below the minimum output
-ML-DSA-65	2	5409	393377	5269	built offline, not submitted
-ML-DSA-65	10	5697	406049	5269	built offline, not submitted
-ML-DSA-65	100	9014	551997	5269	built offline, not submitted
-ML-DSA-65	1000	43059	2049977	5269	built offline, not submitted
-ML-DSA-65	1500	62059	2885977	5269	built offline, not submitted
-ML-DSA-87	1				not built: one 1-ada input less the fee is below the minimum output
-ML-DSA-87	2	7367	479529	7227	built offline, not submitted
-ML-DSA-87	10	7655	492201	7227	built offline, not submitted
-ML-DSA-87	100	10972	638149	7227	built offline, not submitted
-ML-DSA-87	1000	45017	2136129	7227	built offline, not submitted
-ML-DSA-87	1500	64017	2972129	7227	built offline, not submitted
-SLH-DSA-SHA2-128s	1				not built: one 1-ada input less the fee is below the minimum output
-SLH-DSA-SHA2-128s	2	8035	508921	7896	built offline, not submitted
-SLH-DSA-SHA2-128s	10	8323	521593	7896	built offline, not submitted
-SLH-DSA-SHA2-128s	100	11640	667541	7896	built offline, not submitted
-SLH-DSA-SHA2-128s	1000	45685	2165521	7896	built offline, not submitted
-SLH-DSA-SHA2-128s	1500	64685	3001521	7896	built offline, not submitted
-FN-DSA-512	1				not built: one 1-ada input less the fee is below the minimum output
-FN-DSA-512	2	1711	230665	1571	built offline, not submitted
-FN-DSA-512	10	1999	243337	1571	built offline, not submitted
-FN-DSA-512	100	5316	389285	1571	built offline, not submitted
-FN-DSA-512	1000	39361	1887265	1571	built offline, not submitted
-FN-DSA-512	1500	58361	2723265	1571	built offline, not submitted
-ML-DSA-44	1624	65094	3019517	3740	built offline; model check: 3,810 + 56,720 (inputs 1-1,500) + 24 x 36 + 100 x 37 = 65,094
-ML-DSA-65	1584	65143	3021673	5269	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
-ML-DSA-87	1532	65177	3023169	7227	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
-SLH-DSA-SHA2-128s	1515	65225	3025281	7896	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
-FN-DSA-512	1681	65034	3016877	1571	built offline; model check: w + 56,720 + the extra inputs at 36-37 B equals this size
+algorithm	inputs	sizeTxF_B	model_sizeTxF_B	model_minus_built_B	fee_lovelace	witness_object_bytes	note
+ML-DSA-44	1	-	-	-	-	-	not built: one 1-ada input less the fee is below the minimum output
+ML-DSA-44	2	3880	3882	2	326101	3740	built offline, not submitted
+ML-DSA-44	10	4168	4170	2	338773	3740	built offline, not submitted
+ML-DSA-44	100	7485	7486	1	484721	3740	built offline, not submitted
+ML-DSA-44	1000	41530	41530	0	1982701	3740	built offline, not submitted
+ML-DSA-44	1500	60530	60530	0	2818701	3740	built offline, not submitted
+ML-DSA-65	1	-	-	-	-	-	not built: one 1-ada input less the fee is below the minimum output
+ML-DSA-65	2	5409	5411	2	393377	5269	built offline, not submitted
+ML-DSA-65	10	5697	5699	2	406049	5269	built offline, not submitted
+ML-DSA-65	100	9014	9015	1	551997	5269	built offline, not submitted
+ML-DSA-65	1000	43059	43059	0	2049977	5269	built offline, not submitted
+ML-DSA-65	1500	62059	62059	0	2885977	5269	built offline, not submitted
+ML-DSA-87	1	-	-	-	-	-	not built: one 1-ada input less the fee is below the minimum output
+ML-DSA-87	2	7367	7369	2	479529	7227	built offline, not submitted
+ML-DSA-87	10	7655	7657	2	492201	7227	built offline, not submitted
+ML-DSA-87	100	10972	10973	1	638149	7227	built offline, not submitted
+ML-DSA-87	1000	45017	45017	0	2136129	7227	built offline, not submitted
+ML-DSA-87	1500	64017	64017	0	2972129	7227	built offline, not submitted
+SLH-DSA-SHA2-128s	1	-	-	-	-	-	not built: one 1-ada input less the fee is below the minimum output
+SLH-DSA-SHA2-128s	2	8035	8037	2	508921	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	10	8323	8325	2	521593	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	100	11640	11641	1	667541	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	1000	45685	45685	0	2165521	7896	built offline, not submitted
+SLH-DSA-SHA2-128s	1500	64685	64685	0	3001521	7896	built offline, not submitted
+FN-DSA-512	1	-	-	-	-	-	not built: one 1-ada input less the fee is below the minimum output
+FN-DSA-512	2	1711	1713	2	230665	1571	built offline, not submitted
+FN-DSA-512	10	1999	2001	2	243337	1571	built offline, not submitted
+FN-DSA-512	100	5316	5317	1	389285	1571	built offline, not submitted
+FN-DSA-512	1000	39361	39361	0	1887265	1571	built offline, not submitted
+FN-DSA-512	1500	58361	58361	0	2723265	1571	built offline, not submitted
+ML-DSA-44	1624	65094	65094	0	3019517	3740	built offline; 1624 is the per-transaction maximum for inputs of 38 B; these inputs past 1,500 were 36-37 B, so the transaction is 442 B under maxTxSize: a check of the size model, not a maximum for this mix
+ML-DSA-65	1584	65143	65143	0	3021673	5269	built offline; 1584 is the per-transaction maximum for inputs of 38 B; these inputs past 1,500 were 36-37 B, so the transaction is 393 B under maxTxSize: a check of the size model, not a maximum for this mix
+ML-DSA-87	1532	65177	65177	0	3023169	7227	built offline; 1532 is the per-transaction maximum for inputs of 38 B; these inputs past 1,500 were 36-37 B, so the transaction is 359 B under maxTxSize: a check of the size model, not a maximum for this mix
+SLH-DSA-SHA2-128s	1515	65225	65225	0	3025281	7896	built offline; 1515 is the per-transaction maximum for inputs of 38 B; these inputs past 1,500 were 36-37 B, so the transaction is 311 B under maxTxSize: a check of the size model, not a maximum for this mix
+FN-DSA-512	1681	65034	65034	0	3016877	1571	built offline; 1681 is the per-transaction maximum for inputs of 38 B; these inputs past 1,500 were 36-37 B, so the transaction is 502 B under maxTxSize: a check of the size model, not a maximum for this mix
