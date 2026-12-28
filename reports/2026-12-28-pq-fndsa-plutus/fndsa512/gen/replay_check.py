@@ -12,9 +12,11 @@
     had SHAKE256 given that output) and that plus the wrapper's overhead on the public spends (a vault
     spend with one output). Each is compared with its copy in measurements/.
 
-Every run must hold exactly the jobs it was given, once each, with the expected outcome given to it, and
-end in that outcome: unit or error, exactly, for the main and probe cases; unit for the zero-mask and
-spend runs. Any difference, missing or extra job, or other outcome exits 1.
+Every run must hold exactly the jobs it was given, once each (each main run the cases of its interface),
+with the expected outcome given to it, and end in that outcome: unit or error, exactly, for the main and
+probe cases; unit for the zero-mask and spend runs. The probe build without the s2 != 0 check is the one
+exception: it must end in unit on s2zero, whose expected outcome is error, and in the expected outcome on
+every other probe case. Any difference, missing or extra job, or other outcome exits 1.
 
     python3 -B -I gen/replay_check.py OUT
 """
@@ -80,8 +82,12 @@ def main():
     if set(pub) != set(cases):
         bad.append(("case", "ids", sorted(set(pub) ^ set(cases))))
     run = {}
+    build = {"full": "full", "ctx": "pfx", "pre": "pfx", "mu": "mu"}
     for v in ("full", "pfx", "mu"):
         r = rd(os.path.join(out, f"main-{v}.out"))
+        own = {i for i, c in cases.items() if build.get(c["iface"]) == v}
+        if set(r) != own:
+            bad.append(("case", f"main-{v}.out jobs", sorted(set(r) ^ own)))
         if set(r) & set(run):
             bad.append(("case", "in two runs", sorted(set(r) & set(run))))
         run.update(r)
