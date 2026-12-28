@@ -1,15 +1,15 @@
 {
-  "_comment": "The inputs of the node-diversity-conformance scenarios, pinned. scripts/conformance/run.py fetches each into a directory of its own and refuses one that does not match its pin: a Git source by its commit, a file by its sha256. The site and the ledger-rules dataset move together: dataset_commit is the Amaru commit that last changed the corpus the site's fixtures were taken from. Change a pin in a reviewed commit of its own.",
+  "_comment": "The inputs of the node-diversity-conformance scenarios, pinned. scripts/conformance/run.py fetches each into a directory of its own and refuses one that does not match its pin: a Git source by its commit, a file by its sha256. The site and the ledger-rules dataset move together: dataset_commit is the Amaru commit the site's newest fixtures were taken from, the one cardano-node's own report names. Change a pin in a reviewed commit of its own.",
   "site": {
     "kind": "git",
     "repository": "pragma-org/node-diversity-conformance",
-    "commit": "628006278309c02a1c3e49dce00e43595d925c2e",
+    "commit": "03e2ce3a189f702796518987c33a61c91f1c03f5",
     "paths": ["scenarios"]
   },
   "ledger-rules-documents": {
     "kind": "files",
     "repository": "pragma-org/amaru",
-    "commit": "40ba995081b2b066cab497eade9abfbc0e350970",
+    "commit": "163af01f71435b704e39cb895429c81e8f4c5a49",
     "root": "crates/amaru-ledger/tests/data/transaction",
     "files": {
       "common/era-history/preprod-conway.json": "cdc28dc4cc8a33d30b82bb0191fa2dc74f40c39742d74c274a5093da9e103af3",
@@ -33,7 +33,7 @@
   "cbor-dataset": {
     "kind": "git",
     "repository": "r2rationality/cardano-cbor-dataset",
-    "commit": "ed6c49a4e273bb540a26c46d61c011974d0192f6",
+    "commit": "a5ce5c28c8933ba85233d4989c0e3fe51a1d9d17",
     "paths": ["dataset/conway", "dataset/dijkstra", "dataset/normalization"]
   }
 }

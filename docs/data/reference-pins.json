@@ -215,6 +215,16 @@
    ]
   },
   {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "6176e413b2be9880c23cedbdaa899f9752693b22",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "The ledger whose decoders give the Dijkstra verdicts of the cardano-cbor-dataset (a5ce5c28), read by the cbor-decoding conformance report (#1476); not a reference build of Scarab.",
+   "dependents": [
+    "docs/running/conformance.md"
+   ]
+  },
+  {
    "name": "ouroboros-consensus",
    "repository": "IntersectMBO/ouroboros-consensus",
    "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
@@ -988,7 +998,7 @@
   {
    "name": "node-diversity-conformance",
    "repository": "pragma-org/node-diversity-conformance",
-   "revision": "628006278309c02a1c3e49dce00e43595d925c2e",
+   "revision": "03e2ce3a189f702796518987c33a61c91f1c03f5",
    "urlPattern": "https://github.com/pragma-org/node-diversity-conformance/commit/{revision}",
    "role": "UPLC turbo measurement instructions, report schemas and scoring for the node conformance runner.",
    "dependents": [
