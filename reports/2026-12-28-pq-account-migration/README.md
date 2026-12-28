@@ -26,10 +26,10 @@ The table below gives figures measured on the local network described under [Loc
 | Pool | update | re-register the pool with its FN-DSA cold key and pool ID: owner FN-DSA to ML-DSA-65; reward account classical script to ML-DSA-65 key | 7,112 B | 0.470309 | FN-DSA (cold), ML-DSA-65 (new owner) |
 
 - **Sponsor.** The sponsor is a post-quantum key whose output is the collateral for the classical scripts. Collateral is taken only if a script fails, and none failed. The sponsor's witness signs the whole transaction body.
-- **Redeemers.** Each classical script spent 51-54k memory and 132-171M steps. The same script signing the same message gives the same Ed25519 signature, so a transaction can carry fewer distinct signatures than redeemers.
+- **Redeemers.** Each classical script took 51-54k memory and 132-171M steps, as the transaction builder measured it by evaluating the script with gouroboros. The same script signing the same message gives the same Ed25519 signature, so a transaction can carry fewer distinct signatures than redeemers.
 - **Witness bytes.** In the tables and the TSV files, a witness counts its key object and its signature object, without CBOR framing: 3,740 B for ML-DSA-44 (1,316 + 2,424). An Ed25519 redeemer counts 64 B each time it appears.
 - **Size.** Every transaction fits quantum-dingo's 65,536-byte limit. Five exceed mainnet's 16,384 bytes:
-  - C1-m1 (16,640 B) and the public sequence's m1, rehearsed (16,636 B) and sent (16,633 B), each by about 250 B, because the SLH-DSA DRep's signature is 7,856 B;
+  - C1-m1 (16,640 B) and the public sequence's m1, rehearsed (16,636 B) and sent (16,633 B), each by about 250 B, because the SLH-DSA DRep's signature object is 7,860 B (a 7,856-byte signature and a 4-byte header);
   - two committee-update votes that batch five voters each: five DReps (26,291 B), and two DReps with three pools (18,420 B).
 
 ## Can a post-quantum key be the credential?
@@ -175,13 +175,13 @@ All four transactions were sent through a Dingo node on 2026-12-28 between 18:59
 Per-transaction rows are in `results.tsv`, and the transactions are in `transactions/` as CBOR.
 
 - **Sizes.** Sizes are the ledger's measure of a transaction (`sizeTxF`). Each CBOR file is one byte longer.
-- **Redeemers.** Each script's units, as used (memory / steps):
+- **Redeemers.** Each script's units, as the transaction builder measured them by evaluating the scripts with gouroboros before submission (memory / steps):
   - the payment script's spend: 51,377 / 156,136,317;
   - setup's four certificates: 53,813 / 156,797,825 each;
   - m2's two certificates: 53,719 / 146,455,929 each;
   - m2's withdrawal: 51,321 / 145,773,990.
 
-  The transactions declare about 3% more than they use.
+  The units each transaction declares, about 3% more, are in its CBOR.
 - **Rehearsal.** The same four transactions, with lab-network scripts and fresh keys, were first sent on the local network. All five nodes held each one.
 - **Fees.** The four fees total 2.378397 ada; the lab rehearsal's totalled 2.377790. The wallet paid fund's fee, and the account paid the other three.
 - **Deposits.** The classical deposits (502 ada) were paid at setup and refunded at m2. The PQ deposits (502 ada) remain.
@@ -191,7 +191,7 @@ Per-transaction rows are in `results.tsv`, and the transactions are in `transact
   - The wallet paid 1,060.332589 ada.
 - **Rewards.** The classical reward balance was 0 when m2 was built and sent. The classical stake credential was registered at slot 900,422 and deregistered at slot 901,183, both in epoch 10, which ends at slot 950,400. A stake snapshot is taken only at an epoch boundary, so none held stake for it (derived from the slots).
 - **Observers** (`measurements/public-observers.tsv`). Three nodes following the network were read: the Dingo node, a Scarab node (the network's Scarab pool) and a Bean node.
-  - Before each submission, the Scarab and Dingo nodes reported the same tip (slot and hash), and the Bean node the same slot and the block number the Scarab node reported.
+  - Before each submission, the Scarab and Dingo nodes reported the same tip (slot and hash), and the Bean node the same slot and the block number the Scarab node reported. The time in the file is when that check logged its result, after the tips were read.
   - In the two minutes after each inclusion, the Scarab and Dingo nodes' logs showed each of them extending the block with its hash, with no rollback and no refused block. The Bean node's tip passed the block's number.
   - A last read of the Scarab and Dingo logs, from 18:58 to 19:21 UTC, also found no rollback and no refused block.
   - None of the four blocks was forged by the Scarab pool.
@@ -201,8 +201,8 @@ Per-transaction rows are in `results.tsv`, and the transactions are in `transact
     - the classical stake script is deregistered, with no reward account and no delegation;
     - the classical DRep script is not registered.
   - Under the post-quantum credentials:
-    - the ML-DSA-44 stake key `62b4bdb56b869f18cff3d524e01ea10788a27596f4516649a7fdc1fa` is registered (2 ada deposit) and delegated to the pool above, with a reward balance of 0;
-    - the SLH-DSA DRep `546c8dae85af511766ff0fa324ec4561e3c49ac23f3d8ecb9a47dd5d` is registered (500 ada deposit, expiry epoch 30), and that stake key is its one delegator;
+    - the ML-DSA-44 stake key `62b4bdb56b869f18cff3d524e01ea10788a27596f4516649a7fdc1fa` is registered and delegated to the pool above, with a reward balance of 0; its 2-ada deposit is the one m1's registration certificate paid;
+    - the SLH-DSA DRep `546c8dae85af511766ff0fa324ec4561e3c49ac23f3d8ecb9a47dd5d` is registered, and the query reports a 500-ada deposit, expiry epoch 30 and that stake key as its one delegator;
     - the PQ base address holds 525.954192 ada.
   - Both PQ registrations stay on chain. Their 502 ada of deposits is refunded only if they are retired.
 
@@ -220,7 +220,7 @@ cd ../signed-by && aiken build           # signed_by: 161 B, hash fdefae317c4a77
 - **The classical script.** It accepts a redeemer that is an Ed25519 signature by its key over `sha2_256(serialiseData([domain, network, inputs, reference_inputs, outputs, fee, mint, certificates, withdrawals, validity_range, extra_signatories, votes, proposal_procedures, current_treasury_amount, treasury_donation]))`. The domain is `"classical-account/ed25519/v1"`. The same check guards spending, withdrawal, certificates and votes. The message is a projection of the V3 TxInfo, covered under [What this does not show](#what-this-does-not-show).
 - **The source comments.** The comments of `classical-account/` were corrected after the run to describe that projection. Comments do not change the compiled script: a rebuild gives the same 597-byte program and hash.
 - **Applied scripts.** The public network string and the three public keys are in `scripts/params.txt`; the applied scripts and hashes are in `scripts/`. The public transactions are in `transactions/` and `results.tsv`.
-- **What is not published.** The transaction builder, the run logs and the keys are not published. Each transaction can be decoded and checked without them.
+- **What is not published.** The transaction builder, the run logs and the keys are not published. A reader can rebuild the scripts from `classical-account/` and `signed-by/`, apply the parameters in `scripts/params.txt`, and decode the transactions in `transactions/`.
 
 ## What this does not show
 
@@ -252,7 +252,7 @@ cd ../signed-by && aiken build           # signed_by: 161 B, hash fdefae317c4a77
 - `measurements/lab-transactions.tsv`: every valid lab transaction. A row has the lab txid and what the transaction does, its size and fee, witness bytes by algorithm, and redeemer units. It also has deposits, refunds and withdrawals, the implementation it was sent to, how many nodes held it, and the block that holds it.
 - `measurements/lab-negatives.tsv`: every negative, with each implementation's reason.
 - `measurements/lab-state-reads.tsv`: the lab's state reads by epoch, with the nodes read. They cover treasury, reserves, registrations, reward balances, DRep state, address holdings and the final tips, by role.
-- `results.tsv`: the four public transactions. A row has the transaction id and what it does, its size and fee, witness bytes by algorithm, and redeemer units, used and declared. It also has deposits, refunds and withdrawals, and its slot, block, issuer prefix and tag, with the seconds from submission to block.
+- `results.tsv`: the four public transactions. A row has the transaction id and what it does, its size and fee, witness bytes by algorithm, and redeemer units, used (as the builder measured them) and declared. It also has deposits, refunds and withdrawals, and its slot, block, issuer prefix and tag, with the seconds from submission to block.
 - `measurements/public-observers.tsv`: for each public block, the observers' tips before submission and after the two-minute follow, by role, and the last read.
 - `measurements/public-final-state.tsv`: the public account's registrations, DRep state and address holdings after m2.
 - `transactions/`: the four public transactions as CBOR (`pub-fund.cbor`, `pub-setup.cbor`, `pub-m1.cbor`, `pub-m2.cbor`).
