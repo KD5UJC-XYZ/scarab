@@ -6,7 +6,6 @@ import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import io.circe.Json
 import io.circe.parser.parse
-import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
@@ -19,6 +18,9 @@ import xyz.kd5ujc.scarab.storage.StorageTestKit
   */
 class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   override def munitIOTimeout: Duration = 3.minutes
+
+  /** How long a node may take to its end; it is then killed. */
+  private val Limit = 45.seconds
 
   private val Unlock = "-XX:+UnlockDiagnosticVMOptions"
   private val Off = "-XX:-ReduceAllocationMerges"
@@ -43,25 +45,30 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           List("-cp", System.getProperty("java.class.path"), "xyz.kd5ujc.scarab.node.Main") ++
           List("follow", "--genesis-dir", "fixtures/eras/genesis", "--db", (dir / "db").toString) ++
           List("--peer", "127.0.0.1:1", "--seconds", "1", "--query-listen", "off")
+      val (out, err) = (Path.of((dir / "stdout").toString), Path.of((dir / "stderr").toString))
       Resource
         .make(IO.blocking {
           val builder =
-            new ProcessBuilder(command.asJava).redirectError(ProcessBuilder.Redirect.DISCARD)
+            new ProcessBuilder(command.asJava).redirectOutput(out.toFile).redirectError(err.toFile)
           Inherited.foreach(builder.environment.remove)
           variable.foreach(builder.environment.put("_JAVA_OPTIONS", _))
           builder.start()
         })(process => IO.blocking { process.destroyForcibly().waitFor(); () })
         .use(process =>
-          (
-            IO.blocking(new String(process.getInputStream.readAllBytes, UTF_8)),
-            IO.fromCompletableFuture(IO(process.onExit)).map(_.exitValue)
-          ).tupled
+          IO.fromCompletableFuture(IO(process.onExit))
+            .map(_.exitValue.some)
+            .timeoutTo(Limit, IO.none)
         )
-        .flatMap { (out, code) =>
-          val events = out.linesIterator.toList.flatMap(parse(_).toOption)
+        .product(IO.blocking((Files.readString(out), Files.readString(err))))
+        .flatMap { case (code, (said, errors)) =>
+          val events = said.linesIterator.toList.flatMap(parse(_).toOption)
           def named(name: String): List[Json] =
             events.filter(_.hcursor.get[String]("event").contains(name))
-          assertEquals((code, named("started").size), (0, 1), out)
+          assertEquals(
+            (code, named("started").size),
+            (Some(0), 1),
+            s"(no exit code: it was killed after $Limit)\nstdout: $said\nstderr: $errors"
+          )
           named("jitWorkaroundMissing")
             .traverse(_.hcursor.get[String]("reduceAllocationMerges"))
             .liftTo[IO]
@@ -79,7 +86,7 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           ("on again by a later argument", List(Unlock, Off, On), None, List("on")),
           (
             "a runtime without jdk.management",
-            List("--limit-modules", Modules),
+            List(Unlock, Off, "--limit-modules", Modules),
             None,
             List("notReported")
           ),

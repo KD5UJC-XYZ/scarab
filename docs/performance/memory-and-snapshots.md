@@ -130,15 +130,10 @@ credentials in a table of 650 k (a few cache misses each); a `java.util.HashMap`
 value. The write at `-Xmx3g` passes before and after; its time under load varied from 49 to 100 s between runs of the same
 build and is not a measurement.
 
-**To repeat.** `export tools/Runtime/fullClasspath`, then
-
-```sh
-java -Xmx6g -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
-  -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main spam <snapshot> 648752 <out>
-```
-
-and `... Memory94Main <ledger|v5|written> <out> [genesis-dir]`. The snapshot is one of the current format, of a preprod
-node or any other in Conway: the spam is put into its gov state. `v5` is the whole read, `v4` in the table above.
+**To repeat.** Only at commit a91fabbac, whose program and snapshot format (V4) the measurement was made with: run
+`export node/Test/fullClasspath` there, make the input with `Memory94Main spam <V4 snapshot> 648752 <out>` from the V4 snapshot
+of a preprod node, and run `Memory94Main <ledger|v4|written> <out> [genesis-dir]`. Today's program does not read the
+sections of the present snapshot format.
 
 ## 21. The MemPack `TxOut` against the stored CBOR value (#143, Step D stage S1)
 

@@ -24,8 +24,8 @@
    of either kind left out). An exempt launch records why it is left alone.
 3. **Every documented command that starts Scarab's code carries them**: in the documents of `DOCUMENTS`, each command of
    a fenced block (continued lines joined, the commands of one line apart) that starts `java`, also as a container's
-   `--entrypoint`, on an `xyz.kd5ujc.scarab.` class or a `-jar` names the options in order, or starts through
-   `scarab-jvm`. The secret-path timing program is the one exception. A command written inline in prose is not read,
+   `--entrypoint`, on an `xyz.kd5ujc.scarab.` class or a `-jar` names the options in order before it, or starts
+   through `scarab-jvm`. The secret-path timing program is the one exception. A command written inline in prose is not read,
    since prose also names commands that are not to be run: write one that is as a fenced block.
 """
 from __future__ import annotations
@@ -37,6 +37,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -61,10 +62,10 @@ DOCUMENTS = ("README.md", "CONTRIBUTING.md", "docs/**/*.md", "fixtures/**/*.md")
 # The program whose documented command leaves the options out, for the reason of `scripts/secret_timing.py` in LAUNCHERS.
 DOCUMENTED_BARE = "xyz.kd5ujc.scarab.crypto.vrf.SecretPathTiming"
 FENCE = re.compile(r"^\s*(```|~~~)")
-DOC_START = re.compile(r"""(?:^|[\s;&|(`'"])(?:exec\s+)?(?:\S*/)?java\s+(?:-|"|\$|@)|--entrypoint[ =]["']?(?:\S*/)?java\b""")
-# Where one command of a documented line ends and the next begins; `<a|b>` and `2>&1` are inside one.
-DOC_END = re.compile(r"&&|\|\||;|\s[|&](?:\s|$)")
-DOC_MAIN = re.compile(r"(?:^|\s)(-jar|xyz\.kd5ujc\.scarab\.[\w.$]+)(?=\s|$)")
+# A placeholder of a document, `<a|b>`, which holds no operators of the shell.
+PLACEHOLDER = re.compile(r"<[^\s<>](?:[^<>]*[^\s<>])?>")
+OPERATORS = frozenset("();<>|&")
+SCARAB_CLASS = re.compile(r"xyz\.kd5ujc\.scarab\.[\w.$]+")
 
 
 def contiguous(options: Iterable[str]) -> bool:
@@ -351,11 +352,40 @@ def sites(path: str, text: str) -> list[str]:
     return [line for line in logical_lines(text) if not COMMENT.match(line) and SHELL_START.search(line)]
 
 
-def starts_bare(command: str) -> bool:
-    """Whether the one command `command` starts Scarab's code in a JVM without the options (point 3)."""
-    main = DOC_MAIN.search(command)  # what the JVM runs: the first of a `-jar` and a class
-    return (DOC_START.search(command) is not None and main is not None and main.group(1) != DOCUMENTED_BARE
-            and SPELLED not in command and "scarab-jvm" not in command)
+def shell_commands(line: str) -> list[list[str]]:
+    """The words of each command of a shell line, quotes taken off."""
+    text = PLACEHOLDER.sub("PLACEHOLDER", line)
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    try:
+        words = list(lexer)
+    except ValueError:  # a quote that ends on another line
+        words = re.split(r"[\s\"']+", text)
+    commands: list[list[str]] = [[]]
+    for word in words:
+        operator = set(word) if set(word) <= OPERATORS else set()
+        if operator & set(";|&") and not operator & set("<>"):  # `2>&1` ends no command
+            commands.append([])
+        else:
+            commands[-1].append(word)
+    return commands
+
+
+def starts_bare(line: str) -> bool:
+    """Whether a command of the shell line `line` starts Scarab's code in a JVM without the options (point 3)."""
+    for words in shell_commands(line):
+        # a script in quotes, such as that of `bash -c`
+        if any(re.search(r"\s", word) and "java" in word and word != line and starts_bare(word) for word in words):
+            return True
+        names = [re.split(r"[/=]", word.strip("`"))[-1] for word in words]
+        for start, name in enumerate(names):
+            if name != "java" or "scarab-jvm" in names[:start]:
+                continue
+            rest = words[start + 1:]
+            main = next((i for i, word in enumerate(rest) if word == "-jar" or SCARAB_CLASS.fullmatch(word)), None)
+            if main is not None and rest[main] != DOCUMENTED_BARE and not contiguous(rest[:main]):
+                return True
+    return False
 
 
 def document_problems(path: str, text: str) -> list[str]:
@@ -375,7 +405,7 @@ def document_problems(path: str, text: str) -> list[str]:
             pending += line.rstrip()[:-1] + " "
             continue
         command, pending = pending + line, ""
-        if any(map(starts_bare, DOC_END.split(command))):
+        if starts_bare(command):
             found.append(f"{path}:{start}: a documented JVM of Scarab's code without `{SPELLED}` (#1521)")
     return found
 

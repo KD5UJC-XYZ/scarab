@@ -192,7 +192,7 @@ class DiscoveryTest(unittest.TestCase):
 
     def test_the_documents_of_every_directory_are_read(self):
         for path in ("docs/performance/sync-and-scheduling.md", "docs/design/memory-lean-decoding.md",
-                     "docs/performance/memory-and-snapshots.md", "docs/performance/rewards-and-evaluation.md",
+                     "docs/performance/rewards-and-evaluation.md",
                      "fixtures/preprod/README.md"):
             with self.subTest(path=path):
                 text = self.documents[path]
@@ -221,7 +221,14 @@ class DiscoveryTest(unittest.TestCase):
                             ("docker run --entrypoint java scarab:local -jar /opt/scarab/scarab.jar follow", 1),
                             ("docker run --entrypoint=/opt/java/openjdk/bin/java scarab:local -jar x.jar", 1),
                             (f"docker run --entrypoint java scarab:local {' '.join(OPTIONS)} -jar x.jar", 0),
-                            ("docker run --entrypoint java scarab:local -version", 0)):
+                            ("docker run --entrypoint java scarab:local -version", 0),
+                            ('java -Dnote="a;b" -jar scarab.jar', 1),
+                            (f'java -Dnote="a;b" {" ".join(OPTIONS)} -jar scarab.jar', 0),
+                            ('java -cp "$CP" "xyz.kd5ujc.scarab.node.Main" follow', 1),
+                            (f'java {" ".join(OPTIONS)} -cp "$(cat cp.txt)" "xyz.kd5ujc.scarab.node.Main"', 0),
+                            (f"java -jar scarab.jar {' '.join(OPTIONS)}", 1),
+                            (f"bash -c 'cd /x; {bare}'", 1), (f"bash -c 'cd /x; {carried}'", 0),
+                            (f"echo 'open quote; {bare}", 1)):
             with self.subTest(line=line):
                 self.assertEqual(len(check.document_problems("docs/new.md", f"```sh\n{line}\n```\n")), count)
 

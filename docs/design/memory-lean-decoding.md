@@ -70,16 +70,18 @@ whole state are small beside them.
 payloads, copied out of the input); `Value$UInt` 217 MB; the rest `Arr`, `Vector1`, `ByteString`,
 `Tuple2` and `Object[]`.
 
-To reproduce: build in the JDK image, `export tools/Runtime/fullClasspath`, then
+To reproduce: these measurements were made with the program and the snapshot format (V4) of commit 1f2fcc9cd, so repeat
+them there, with the class path of `export node/Test/fullClasspath` and `Memory94Main <cbor|ledger|v4|written|tape> <snapshot>`: today's program
+does not read the sections of the present snapshot format. The mode `votes`, which makes its own input, still runs: build
+in the JDK image, `export tools/Runtime/fullClasspath`, then
 
 ```sh
 java -Xmx<n>m -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
-  -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main <cbor|ledger|v5|written|tape|votes> <snapshot>
+  -cp <classpath> xyz.kd5ujc.scarab.node.Memory94Main votes
 ```
 
-on a snapshot of the current format (`v5` is the whole read, which this document's measurements call `v4`);
-`SAMPLE=1` forces a full GC every 200 ms and keeps the largest live set, `HOLD=1` keeps the result for
-`jcmd <pid> GC.class_histogram`, `VOTES=<n>` sets the synthetic map's size.
+`VOTES=<n>` sets the synthetic map's size. In the other modes `SAMPLE=1` forces a full GC every 200 ms and keeps the
+largest live set, and `HOLD=1` keeps the result for `jcmd <pid> GC.class_histogram`.
 
 ## 3. Survey
 
