@@ -614,6 +614,14 @@ final class HotKeys[F[_]: Async] private (
         // the keys read are the read's until they are installed: what is not, the end of its
         // scope erases, a refusal, a failure and a cancellation alike
         s.read.use {
+          // found before a stage beside the key file was touched ([[KesFiles.recoverWith]])
+          case Left(ForgeError.KesKeyNotCertified(_, _)) => refuse(ReloadRefusal.KeyNotCertified)
+          // the recovery of the key file failed: said with its operation, as a write-back's is
+          case Left(e: ForgeError.KesFileFailure) =>
+            remember(HotKeys.persistenceFailure(e)).flatMap(fatal =>
+              events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e)) *>
+                fatal.raise[F, Vector[ForgeEvent]]
+            )
           case Left(e) =>
             HotKeys
               .reloadFailure(e)

@@ -995,6 +995,213 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       }
   }
 
+  /** The bytes of the key file and of its stage. */
+  private def bothOf(f: Files3): (Vector[Byte], Vector[Byte]) =
+    (Files.readAllBytes(f.kes).toVector, Files.readAllBytes(f.next).toVector)
+
+  /** The reads of `f` with the read of `file` failing, as a disk that cannot read it does. */
+  private def unreadable(file: Path): KesFiles.Parsed = path =>
+    if path == file then
+      Left(ForgeError.KeyFile(path.toString, ForgeKeyProblem.Io(new IOException("injected read"))))
+    else KeyFiles.kesSigningKey(path)
+
+  private def unread(got: Persisted, file: Path)(using munit.Location): Unit = got match
+    case Persisted.Failed(ForgeError.KeyFile(named, ForgeKeyProblem.Io(_: IOException))) =>
+      assertEquals(named, file.toString)
+    case other => fail(s"expected the failed read of $file, found $other")
+
+  test("a write-back that cannot read the key file changes neither file, and is a typed failure") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 72, 0, 0))
+        val evolved = f.onDisk
+        evolved.evolveTo(4)
+        // the stage of another key, of the same key at an earlier period and at a later one
+        val stages = Vector(73 -> 6, 72 -> 1, 72 -> 6).map { (seed, period) =>
+          evolvedTo(hotFor(TestLedger.key(), seed, 0, 0), period)
+        }
+        stages.foreach { staged =>
+          assertEquals(KesFiles.stage(f.kes, staged), Right(()))
+          val before = bothOf(f)
+          unread(KesFiles.persistWith(f.kes, evolved, new Swapping {}, unreadable(f.kes)), f.kes)
+          assertEquals(bothOf(f), before)
+          Files.delete(f.next)
+        }
+        // no stage: the key file is not replaced either, and none is made
+        val alone = Files.readAllBytes(f.kes).toVector
+        unread(KesFiles.persistWith(f.kes, evolved, new Swapping {}, unreadable(f.kes)), f.kes)
+        assertEquals(Files.readAllBytes(f.kes).toVector, alone)
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("a write-back that cannot read the stage changes neither file, and never says unchanged") {
+    // the key file at the period of the key in memory, and behind it
+    Vector(4, 2).traverse_ { filed =>
+      withDir { f =>
+        IO {
+          val h = hotFor(TestLedger.key(), 74, 0, 0)
+          f.install(h)
+          val evolved = f.onDisk
+          evolved.evolveTo(filed)
+          assert(KesFiles.persist(f.kes, evolved).isInstanceOf[Persisted.Written])
+          evolved.evolveTo(4)
+          assertEquals(KesFiles.stage(f.kes, h.kes), Right(()))
+          val before = bothOf(f)
+          unread(KesFiles.persistWith(f.kes, evolved, new Swapping {}, unreadable(f.next)), f.next)
+          assertEquals(bothOf(f), before)
+        }
+      }
+    }
+  }
+
+  test("a key file moved away while the write-back reads it is absent, not a failed read") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 75, 0, 0))
+        val evolved = f.onDisk
+        evolved.evolveTo(4)
+        def moved(path: Path) =
+          Files.deleteIfExists(path)
+          KeyFiles.kesSigningKey(path)
+        assertEquals(
+          KesFiles.persistWith(f.kes, evolved, new Swapping {}, moved),
+          Persisted.Absent(f.kes.toString)
+        )
+        assert(!Files.exists(f.kes))
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("beside a key file the certificate does not name, neither file is touched") {
+    val a = hotFor(TestLedger.key(), 76, 0, 0)
+    val b = hotFor(TestLedger.key(), 77, 0, 0)
+    // the certificate names b; the key file holds a, the stage a further on, or b
+    Vector(76, 77).traverse_ { staged =>
+      withDir { f =>
+        IO {
+          f.install(a)
+          Files.writeString(f.cert, opCertText(b))
+          assertEquals(
+            KesFiles.stage(f.kes, evolvedTo(hotFor(TestLedger.key(), staged, 0, 0), 3)),
+            Right(())
+          )
+          val before = bothOf(f)
+          val refused =
+            ForgeError.KesKeyNotCertified(b.kes.verificationKey, a.kes.verificationKey)
+          assertEquals(recovered(f).void, Left(refused))
+          assertEquals(KeyFiles.load(f.vrf, f.kes, f.cert).void, Left(refused))
+          assertEquals(KesFiles.reread(f.vrf, f.kes, f.cert).void, Left(refused))
+          assertEquals(bothOf(f), before)
+        }
+      }
+    }
+  }
+
+  test("a SIGHUP beside a key file the certificate does not name is refused as not certified") {
+    val p = pool(kesStart = 50, seed = 13)
+    TestControl.executeEmbed(
+      withDir { f =>
+        f.installPool(p)
+        withHandle {
+          for
+            src <- source(f)
+            h <- harness(p, ledgerWith(p, 1), live = true, source = Some(src))
+            _ = f.install(hotFor(p.cold, seed = 28, start = 50, sequence = 1))
+            _ = Files.writeString(
+              f.cert,
+              opCertText(hotFor(p.cold, seed = 29, start = 50, sequence = 1))
+            )
+            _ = assertEquals(
+              KesFiles.stage(f.kes, evolvedTo(hotFor(p.cold, 28, 50, 1), 2)),
+              Right(())
+            )
+            before = bothOf(f)
+            _ <- h.forger.reload
+            seen <- refusals(h)
+            current <- currentHot(h.forger.hot)
+          yield
+            assertEquals(seen, Vector(ReloadRefusal.KeyNotCertified))
+            assertEquals(current.opCert.sequence, BigInt(0))
+            assertEquals(bothOf(f), before)
+        }
+      }
+    )
+  }
+
+  test(
+    "a key file and a stage that are both damaged stay, and the key file's error is the answer"
+  ) {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 78, 0, 0))
+        Files.write(f.kes, Files.readAllBytes(f.kes).dropRight(30))
+        Files.write(f.next, Array[Byte](0x7b, 0xff.toByte, 0x7d))
+        val before = bothOf(f)
+        val own = KeyFiles.kesSigningKey(f.kes).void
+        assert(own.isLeft, "the key file is damaged")
+        assertEquals(recovered(f).void, own)
+        assertEquals(KesFiles.reread(f.vrf, f.kes, f.cert).void, own)
+        assertEquals(bothOf(f), before)
+      }
+    }
+  }
+
+  test("a recovery forces the directory before it erases the predecessor an exchange left") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 79, 0, 0))
+        val evolved = f.onDisk
+        evolved.evolveTo(8)
+        val crash = new Swapping:
+          override def checkpoint(at: KesFileBoundary): Unit =
+            if at == KesFileBoundary.AtomicExchangeCompleted then throw new IOException("crash")
+        assert(KesFiles.persistWith(f.kes, evolved, crash).isInstanceOf[Persisted.Failed])
+        val before = bothOf(f)
+        val unforced = new Swapping:
+          override def forceDirectoryAfterRename(channel: FileChannel): Unit =
+            throw new IOException("injected directory sync failure")
+        recoveredWith(f, unforced) match
+          case Left(ForgeError.KesFileFailure(_, KesFileOperation.DirectorySyncAfterRename, _)) =>
+            ()
+          case other => fail(s"expected the directory force's failure, found $other")
+        assertEquals(bothOf(f), before, "the predecessor is intact")
+        assertEquals(recovered(f).map(_.period), Right(8))
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("a SIGHUP whose recovery cannot erase the stage says which operation failed, and stops") {
+    val p = pool(kesStart = 50, seed = 14)
+    val failure = ForgeError.KesFileFailure(
+      "kes.skey.next",
+      KesFileOperation.ScrubWrite,
+      KesFileFailureCause.FileSystem(new IOException("read-only"))
+    )
+    withDir { f =>
+      f.installPool(p)
+      withHandle {
+        for
+          inner <- source(f)
+          failing = new HotKeySource[IO]:
+            def read = cats.effect.Resource.pure(Left(failure))
+            def persist(key: Sum6KesSigning.SigningKey) = inner.persist(key)
+          h <- harness(p, ledgerWith(p, 1), source = Some(failing))
+          result <- Forger.scoped(h.forger.hot.reload(50, None, IO.pure(HotKeys.From.NextKnown)))
+          events <- h.seen
+        yield
+          assertEquals(result, Left(HotKeys.persistenceFailure(failure)))
+          assertEquals(
+            events.collect { case ForgeEvent.KesPersistFailed(_, error) => error },
+            Vector(failure)
+          )
+      }
+    }
+  }
+
   test("a torn or foreign staging file is destroyed and the key in the file stands") {
     withDir { f =>
       IO {

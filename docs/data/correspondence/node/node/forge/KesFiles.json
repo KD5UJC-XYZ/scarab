@@ -37,13 +37,15 @@
  "glue": [
   {
    "definitions": [
-    "def node.forge.KesFiles.rereadWith"
+    "def node.forge.KesFiles.rereadWith",
+    "type node.forge.KesFiles.Parsed"
    ],
-   "reason": "The seam of the suites on reread: the reader of the voting keys as a parameter."
+   "reason": "Seams of the suites: reread with the reader of the voting keys as a parameter, and the type of the reader of a KES key file."
   },
   {
    "definitions": [
     "def node.forge.KesFiles.Successor#admits",
+    "def node.forge.KesFiles.Successor#refuses",
     "enum node.forge.KesFiles.Successor"
    ],
    "reason": "recovery of Scarab's own write-back of the KES key (ADR 0015), which the reference does not have"

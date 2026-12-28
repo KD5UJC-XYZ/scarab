@@ -363,9 +363,11 @@ The devnet scenario `kes-rotate` (below) runs all of this unattended: a short KE
 ### When the KES key file and its stage disagree
 
 A start and a SIGHUP read the operational certificate first and then `kes.skey`, and put right what an interrupted
-write-back left beside it, a stage at `kes.skey.next`. A stage of the same key at the same period or a later one
-replaces the key file; any other stage beside a key file that can be read is erased and removed. When the key file
-cannot be read as a key, its stage replaces it only if both hold:
+write-back left beside it, a stage at `kes.skey.next`. When the key file holds a key the certificate does not name,
+the start or the SIGHUP is refused and neither file is touched: install the key and the certificate that belong
+together. Otherwise a stage of the same key at the same period or a later one replaces the key file, and any other
+stage beside a key file that can be read is erased and removed. When the key file cannot be read as a key, its stage
+replaces it only if both hold:
 
 - the stage's verification key is the one the operational certificate names;
 - the key file holds a zero byte, which no envelope does: Scarab was erasing it, and erases a key file only once the
@@ -381,8 +383,18 @@ If the node reports that it could not erase `kes.skey.next` (operation `ScrubWri
 holds a KES key, perhaps of an earlier period, and was not removed. Correct the cause (a full, read-only or failing
 disk, or permissions) and start the node again, which erases it.
 
-One case remains that no rule on the two files can tell apart: damage from outside that puts zeros in the key file
-while the predecessor lies at the stage's name, between the exchange and the predecessor's erasure.
+A file that an I/O error keeps from being read is never erased or replaced. At a start the node refuses to run; at a
+SIGHUP or a write-back it stops, with the file's name in the error. Correct the cause and start it again.
+
+Three limits remain:
+
+- Damage from outside that puts zeros in the key file while the predecessor lies at the stage's name, between the
+  exchange and the predecessor's erasure, cannot be told from the node's own erasure: the predecessor is installed.
+- A write-back beside a damaged key file first installs an earlier stage of the same key, then the key in memory. A
+  crash between the two leaves the earlier period in the key file.
+- A running node repairs a key file that was damaged from outside. If it crashes once the stage is whole and before
+  the key file is replaced, the next start is refused although the stage holds the latest key, because nothing on disk
+  shows that it is not a predecessor. Install a new KES key and certificate and remove `kes.skey.next`, as above.
 
 ### Keys in memory
 
@@ -394,7 +406,9 @@ design, see "Rotating the KES key" above; this section is about the copies in me
 in memory, and cannot erase every copy of a key in it: the collector moves objects and leaves the earlier copies in
 memory it has not reused yet, which no program can address, and locking the whole process would pin a heap of
 gigabytes and the stores' native memory. What the node does erase is each key's own array, when a reload replaces it
-or forging is disabled, and the working storage of each use; the
+or forging is disabled, and the working storage of each use. The Leios voting thread is the exception: it votes with
+copies of the BLS keys read at start, as the reference's does, and goes on with them after a reload replaces the keys
+or disables forging; to retire those keys, stop the node. The
 [threat model](../security/threat-model.md) lists what that leaves. [ADR 0024](../adr/0024-adopt-the-upstream-kes-agent.md) accepts that copy;
 what follows keeps it off disk.
 

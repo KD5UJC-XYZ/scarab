@@ -247,6 +247,9 @@ object KesFiles:
       else file.toAbsolutePath.getParent.toRealPath().resolve(file.getFileName)
     }
 
+  /** The read of a KES key file, a seam for the suites. */
+  private[forge] type Parsed = Path => Either[ForgeError, Sum6KesSigning.SigningKey]
+
   private def parse(file: Path): Either[ForgeError, Sum6KesSigning.SigningKey] =
     KeyFiles.kesSigningKey(file)
 
@@ -255,8 +258,21 @@ object KesFiles:
   // A key read only to be looked at is forgotten (its material zeroed) however the look ends.
   private given Releasable[Sum6KesSigning.SigningKey] = _.forget()
 
-  private def inspect(file: Path): Either[ForgeError, KeyStatus] =
-    parse(file).map(key => Using.resource(key)(k => KeyStatus(k.period, k.verificationKey)))
+  /** How the write-back's look at the key file or its stage at `file` ended: none if it is not
+    * there, also one that went between the check and the read (#918).
+    */
+  private def looked(file: Path, parsed: Parsed): Option[Read[KeyStatus]] =
+    Option
+      .when(Files.exists(file))(
+        parsed(file).fold(
+          judged,
+          key => Read.Key(Using.resource(key)(k => KeyStatus(k.period, k.verificationKey)))
+        )
+      )
+      .filter {
+        case Read.Unjudged(_)              => Files.exists(file)
+        case Read.Key(_) | Read.Refused(_) => true
+      }
 
   private def writeAll(
       channel: FileChannel,
@@ -483,15 +499,7 @@ object KesFiles:
     at(file, KesFileOperation.Rename) {
       ops.rename(next, file)
       ops.checkpoint(KesFileBoundary.AtomicRenameCompleted)
-    }.flatMap(_ =>
-      syncDirectory(
-        file,
-        KesFileOperation.DirectorySyncAfterRename,
-        KesFileBoundary.DirectoryForcedAfterRename,
-        ops.forceDirectoryAfterRename,
-        ops
-      )
-    )
+    }.flatMap(_ => forceReplaced(file, ops))
 
   private def stageDurable(file: Path, ops: FileOps): Either[ForgeError, Unit] =
     forceStage(file, ops)
@@ -518,15 +526,7 @@ object KesFiles:
       ops.exchange(next, file) match
         case Exchange.Swapped =>
           at(file, KesFileOperation.Rename)(ops.checkpoint(KesFileBoundary.AtomicExchangeCompleted))
-            .flatMap(_ =>
-              syncDirectory(
-                file,
-                KesFileOperation.DirectorySyncAfterRename,
-                KesFileBoundary.DirectoryForcedAfterRename,
-                ops.forceDirectoryAfterRename,
-                ops
-              )
-            )
+            .flatMap(_ => forceReplaced(file, ops))
             // the predecessor is at the stage's name now
             .flatMap(_ => overwrite(next, ops))
             .flatMap(_ => at(file, KesFileOperation.Cleanup)(Files.deleteIfExists(next)).void)
@@ -553,7 +553,7 @@ object KesFiles:
   private def finish(
       file: Path,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
+      parsed: Parsed
   ): Either[ForgeError, Unit] =
     replace(file, ops).flatMap(
       _.fold(
@@ -579,74 +579,102 @@ object KesFiles:
       )
     )
 
+  /** The write-back of `key` ([[persist]]). A key file or a stage that is not judged
+    * ([[Read.Unjudged]]) says neither which key it holds nor at which period: its failure is the
+    * answer, before either file is changed.
+    */
   private def persistEither(
       file: Path,
       key: Sum6KesSigning.SigningKey,
-      ops: FileOps
+      ops: FileOps,
+      parsed: Parsed
   ): Either[ForgeError, Persisted] =
-    @tailrec def loop(afterRecovery: Boolean): Either[ForgeError, Persisted] =
-      val main = if Files.exists(file) then inspect(file).toOption else None
-      // a key file moved away is not made again (#918)
-      if !Files.exists(file) then Right(Persisted.Absent(file.toString))
-      else
-        main match
-          case Some(d) if d.verificationKey != key.verificationKey => Right(Persisted.Superseded)
-          case Some(d) if d.period >= key.period                   =>
-            // A prior rename or exchange may have succeeded while its directory force failed, or,
-            // after an exchange, before its predecessor at the stage's name was erased, or while the
-            // erasure of it was not known to be on disk. Retry both.
-            val next = nextOf(file)
-            val over = Files.exists(next) && inspect(next)
-              .fold(
-                refusesContent,
-                s => s.verificationKey == d.verificationKey && s.period < d.period
+    val next = nextOf(file)
+    // `filed` is the period of the key in the key file, none if its content is refused
+    @tailrec def replacing(
+        filed: Option[Int],
+        afterRecovery: Boolean
+    ): Either[ForgeError, Persisted] =
+      looked(next, parsed) match
+        case Some(Read.Unjudged(error)) => Left(error)
+        // the key in memory, which the certificate in force names, vouches for its own stage
+        // only: a stage of another key never takes the place of a key file that is damaged
+        case Some(Read.Key(s))
+            if s.verificationKey == key.verificationKey && filed.forall(_ <= s.period) =>
+          if afterRecovery then
+            Left(
+              ForgeError.KesFileFailure(
+                file.toString,
+                KesFileOperation.StageReadback,
+                KesFileFailureCause.StageStillPresentAfterRecovery
               )
-            syncDirectory(
-              file,
-              KesFileOperation.DirectorySyncAfterRename,
-              KesFileBoundary.DirectoryForcedAfterRename,
-              ops.forceDirectoryAfterRename,
-              ops
-            ).flatMap(_ => if over then destroy(next, ops) else Right(()))
-              .as(Persisted.Unchanged)
-          case _ =>
-            val next = nextOf(file)
-            val staged = if Files.exists(next) then inspect(next).toOption else None
-            staged match
-              // the key in memory, which the certificate in force names, vouches for its own stage
-              // only: a stage of another key never takes the place of a key file that is damaged
-              case Some(s)
-                  if s.verificationKey == key.verificationKey &&
-                    main.forall(_.period <= s.period) =>
-                if afterRecovery then
-                  Left(
-                    ForgeError.KesFileFailure(
-                      file.toString,
-                      KesFileOperation.StageReadback,
-                      KesFileFailureCause.StageStillPresentAfterRecovery
-                    )
-                  )
-                else
-                  // A valid stage may be the only surviving key. Make it the main file first, then
-                  // retry with the newer in-memory key; never destroy the only recoverable copy.
-                  recoverWith(file, ops, Successor.OfKeyInMemory(key.verificationKey)) match
-                    case Left(error) => Left(error)
-                    case Right(recovered) =>
-                      recovered.forget()
-                      loop(afterRecovery = true)
-              case Some(_) =>
-                destroy(next, ops)
-                  .flatMap(_ => stage(file, key, ops))
-                  .flatMap(_ => install(file, ops))
-              case None =>
-                (if Files.exists(next) then destroy(next, ops) else Right(()))
-                  .flatMap(_ => stage(file, key, ops))
-                  .flatMap(_ => install(file, ops))
-    loop(afterRecovery = false)
+            )
+          else
+            // A valid stage may be the only surviving key. Make it the main file first, then
+            // retry with the newer in-memory key; never destroy the only recoverable copy.
+            recoverWith(file, ops, Successor.OfKeyInMemory(key.verificationKey), parsed) match
+              case Left(error) => Left(error)
+              case Right(recovered) =>
+                recovered.forget()
+                main match
+                  case Left(ended)  => ended
+                  case Right(again) => replacing(again, afterRecovery = true)
+        case None | Some(Read.Key(_)) | Some(Read.Refused(_)) =>
+          destroy(next, ops)
+            .flatMap(_ => stage(file, key, ops))
+            .flatMap(_ => install(file, ops))
+    // the end of the write-back where the key file says it all, or the period to replace
+    def main: Either[Either[ForgeError, Persisted], Option[Int]] =
+      looked(file, parsed) match
+        // a key file moved away is not made again (#918)
+        case None                       => Left(Right(Persisted.Absent(file.toString)))
+        case Some(Read.Unjudged(error)) => Left(Left(error))
+        case Some(Read.Refused(_))      => Right(None)
+        case Some(Read.Key(d)) if d.verificationKey != key.verificationKey =>
+          Left(Right(Persisted.Superseded))
+        case Some(Read.Key(d)) if d.period >= key.period => Left(settled(file, d, ops, parsed))
+        case Some(Read.Key(d))                           => Right(Some(d.period))
+    main.fold(identity, replacing(_, afterRecovery = false))
+
+  /** The write-back's end when the key file holds the key already, at `filed`. A prior rename or
+    * exchange may have succeeded while its directory force failed, or, after an exchange, before
+    * its predecessor at the stage's name was erased, or while the erasure of it was not known to be
+    * on disk: both are retried.
+    */
+  private def settled(
+      file: Path,
+      filed: KeyStatus,
+      ops: FileOps,
+      parsed: Parsed
+  ): Either[ForgeError, Persisted] =
+    val next = nextOf(file)
+    val over = looked(next, parsed) match
+      case None                       => Right(false)
+      case Some(Read.Unjudged(error)) => Left(error)
+      case Some(Read.Refused(_))      => Right(true)
+      case Some(Read.Key(s)) =>
+        Right(s.verificationKey == filed.verificationKey && s.period < filed.period)
+    for
+      erases <- over
+      _ <- forceReplaced(file, ops)
+      _ <- if erases then destroy(next, ops) else Right(())
+    yield Persisted.Unchanged
+
+  /** The directory forced after the key file was replaced, so that the replacement is on disk
+    * before the predecessor's bytes go.
+    */
+  private def forceReplaced(file: Path, ops: FileOps): Either[ForgeError, Unit] =
+    syncDirectory(
+      file,
+      KesFileOperation.DirectorySyncAfterRename,
+      KesFileBoundary.DirectoryForcedAfterRename,
+      ops.forceDirectoryAfterRename,
+      ops
+    )
 
   /** Write `key` as the content of `file`, replacing the key it holds when that is the same KES key
     * at an earlier period (or is damaged). A file that is not there is not made
-    * ([[Persisted.Absent]], #918).
+    * ([[Persisted.Absent]], #918), and one that cannot be read is a failure that changes nothing.
     */
   def persist(file: Path, key: Sum6KesSigning.SigningKey): Persisted =
     persistWith(file, key, Nio)
@@ -654,9 +682,10 @@ object KesFiles:
   private[forge] def persistWith(
       file: Path,
       key: Sum6KesSigning.SigningKey,
-      ops: FileOps
+      ops: FileOps,
+      parsed: Parsed = parse
   ): Persisted =
-    persistEither(file, key, ops).fold(Persisted.Failed(_), identity)
+    persistEither(file, key, ops, parsed).fold(Persisted.Failed(_), identity)
 
   /** What a stage must be to take the place of a key file whose content is refused, which cannot
     * say which key it held or at which period.
@@ -674,6 +703,18 @@ object KesFiles:
       * once if it is further on, so the stage only keeps a whole key on disk meanwhile.
       */
     case OfKeyInMemory(verificationKey: Bytes)
+
+    /** Why neither file may be touched beside a key file that holds the key `main`: the certificate
+      * names another, so the credentials are refused whatever the stage is, and which of the files
+      * is the operator's to keep is not the node's to say. The key in memory asks nothing of it.
+      */
+    private[KesFiles] def refuses(main: Sum6KesSigning.SigningKey): Option[ForgeError] =
+      this match
+        case OfKeyInMemory(_) => None
+        case OfCertificate(vk) =>
+          Option.when(main.verificationKey != vk)(
+            ForgeError.KesKeyNotCertified(vk, main.verificationKey)
+          )
 
     private[KesFiles] def admits(
         staged: Sum6KesSigning.SigningKey,
@@ -702,31 +743,40 @@ object KesFiles:
     recoverWith(file, Nio, Successor.OfCertificate(certified))
 
   /** [[recover]] through `ops`, each key file read by `parsed`, a seam for the suites. With both
-    * the key file and its stage there, the stage replaces the key when it is the key's own, at the
-    * same period or later, or when the key file's content is refused and the stage is its
-    * `successor`; when it is not, both files are left as they are and the key file's refusal is the
-    * answer, so that no key of an earlier period and none the certificate does not name is
-    * installed, and no key that may be the only one left is destroyed. A stage of another key, or
-    * one at an earlier period, is destroyed, and so is a stage whose content is refused. A file
-    * that is not judged ([[Read.Unjudged]]: it could not be read, or its reader met a defect)
-    * leaves both files as they are, and its error is the answer. A key read here and not returned
-    * is forgotten however the recovery ends, by an error or by an exception
+    * the key file and its stage there, a key file whose key the certificate does not name is
+    * refused first ([[Successor.refuses]]), and both files are left as they are. The stage replaces
+    * the key when it is the key's own, at the same period or later, or when the key file's content
+    * is refused and the stage is its `successor`; when it is not, a stage whose content is refused
+    * too among them, both files are left as they are and the key file's refusal is the answer, so
+    * that no key of an earlier period and none the certificate does not name is installed, and no
+    * key that may be the only one left is destroyed. Beside a key file that is read, a stage of
+    * another key, or one at an earlier period, is destroyed, and so is a stage whose content is
+    * refused; the directory is forced before a predecessor is, since an exchange may have left it
+    * there. A file that is not judged ([[Read.Unjudged]]: it could not be read, or its reader met a
+    * defect) leaves both files as they are, and its error is the answer. A key read here and not
+    * returned is forgotten however the recovery ends, by an error or by an exception
     * ([[KeyFiles.erasedUnless]]).
     */
   private[forge] def recoverWith(
       file: Path,
       ops: FileOps,
       successor: Successor,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey] = parse
+      parsed: Parsed = parse
   ): Either[ForgeError, Sum6KesSigning.SigningKey] =
     val next = nextOf(file)
-    def read(path: Path): Read = parsed(path).fold(judged, Read.Key(_))
+    def read(path: Path): Read[Sum6KesSigning.SigningKey] = parsed(path).fold(judged, Read.Key(_))
     // a key file that is not there is not made from a stage (#918); the read fails as it is
     if !Files.exists(next) || !Files.exists(file) then parsed(file)
     else
       read(file) match
         case Read.Key(main) =>
-          KeyFiles.erasedUnless(main, recoveredFrom(file, read(next), main, ops, parsed))(_ eq main)
+          KeyFiles.erasedUnless(
+            main,
+            successor
+              .refuses(main)
+              .toLeft(())
+              .flatMap(_ => recoveredFrom(file, read(next), main, ops, parsed))
+          )(_ eq main)
         case Read.Refused(refused) =>
           read(next) match
             case Read.Key(staged) =>
@@ -738,23 +788,28 @@ object KesFiles:
                     if _ then completed(file, staged, ops, parsed) else Left(refused)
                   )
               )(_ eq staged)
-            case Read.Refused(_)  => destroy(next, ops).flatMap(_ => Left(refused))
+            case Read.Refused(_)  => Left(refused)
             case Read.Unjudged(e) => Left(e)
         case Read.Unjudged(error) => Left(error)
 
   /** The recovery of `file`, whose key `main` was read, with its stage read as `stage`. */
   private def recoveredFrom(
       file: Path,
-      stage: => Read,
+      stage: => Read[Sum6KesSigning.SigningKey],
       main: Sum6KesSigning.SigningKey,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
+      parsed: Parsed
   ): Either[ForgeError, Sum6KesSigning.SigningKey] =
     stage match
       case Read.Key(staged) if same(main, staged) && main.period <= staged.period =>
         completed(file, staged, ops, parsed)
       case Read.Key(staged) =>
-        KeyFiles.erasedUnless(staged, destroy(nextOf(file), ops).map(_ => main))(_ eq staged)
+        KeyFiles.erasedUnless(
+          staged,
+          (if same(main, staged) then forceReplaced(file, ops) else Right(()))
+            .flatMap(_ => destroy(nextOf(file), ops))
+            .map(_ => main)
+        )(_ eq staged)
       case Read.Refused(_)  => destroy(nextOf(file), ops).map(_ => main)
       case Read.Unjudged(e) => Left(e)
 
@@ -765,18 +820,19 @@ object KesFiles:
       file: Path,
       staged: Sum6KesSigning.SigningKey,
       ops: FileOps,
-      parsed: Path => Either[ForgeError, Sum6KesSigning.SigningKey]
+      parsed: Parsed
   ): Either[ForgeError, Sum6KesSigning.SigningKey] =
     KeyFiles.erasedUnless(
       staged,
       validateStage(file, staged, ops).flatMap(_ => finish(file, ops, parsed)).map(_ => staged)
     )(_ eq staged)
 
-  /** How the read of a key file or its stage ended, for the recovery: a stage is destroyed, and a
-    * key file replaced, only when its content is refused.
+  /** How the read of a key file or its stage ended, for the recovery and the write-back: a stage is
+    * destroyed, and a key file replaced, only when it was read, as a key or as content that is
+    * refused.
     */
-  private enum Read:
-    case Key(key: Sum6KesSigning.SigningKey)
+  private enum Read[+K]:
+    case Key(key: K)
 
     /** The file's content is not a key file's: a torn or damaged file. */
     case Refused(error: ForgeError)
@@ -788,7 +844,7 @@ object KesFiles:
     * named, so that a new one is placed here before it compiles; those a KES key file's read does
     * not give are not a refusal of its content.
     */
-  private def judged(error: ForgeError): Read = error match
+  private def judged(error: ForgeError): Read[Nothing] = error match
     case ForgeError.KeyFile(_, problem) =>
       problem match
         case ForgeKeyProblem.Json(_) | ForgeKeyProblem.Field(_, _) | ForgeKeyProblem.Hex(_) |
@@ -820,11 +876,6 @@ object KesFiles:
         ForgeError.Assembly(_) | ForgeError.Certify(_) | ForgeError.EndorserBlockUnadmitted |
         ForgeError.HeaderUnjudged(_) =>
       Read.Unjudged(error)
-
-  /** Whether `error` refuses the content of the file read ([[judged]]). */
-  private def refusesContent(error: ForgeError): Boolean = judged(error) match
-    case Read.Refused(_)                => true
-    case Read.Unjudged(_) | Read.Key(_) => false
 
   private def same(a: Sum6KesSigning.SigningKey, b: Sum6KesSigning.SigningKey): Boolean =
     a.verificationKey == b.verificationKey

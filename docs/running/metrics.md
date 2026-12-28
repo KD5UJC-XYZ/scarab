@@ -268,7 +268,7 @@ section and the catalogue differ.
 | `cardano_node_metrics_operationalCertificateExpiryKESPeriod_int` | gauge |  | The KES period at which the operational certificate expires. | same name; scraped from 11.1.3 |
 | `scarab_opcert_counter` | gauge |  | The issue counter of the operational certificate in use. | none |
 | `scarab_kes_reloads_total` | counter | `outcome` | Reloads of the KES key and operational certificate (SIGHUP), by outcome. | none |
-| `scarab_kes_persist_failures_total` | counter |  | Evolved KES keys that could not be written back to the key file. | none |
+| `scarab_kes_persist_failures_total` | counter |  | KES key files that a write-back, or the recovery at a reload, could not put right. | none |
 | `scarab_forge_skipped_total` | counter | `reason` | Slots the forger gave up before the leader check, by reason. | none (the first two reasons are also `Forge.slot-is-immutable` and `Forge.block-from-future`; `NoLedgerView` is one of the causes the reference counts as `Forge.could-not-forge`) |
 | `scarab_forge_replaced_total` | counter |  | Forged blocks adopted and later replaced on our chain by another block at their height. | none |
 | `scarab_forge_failed_total` | counter |  | Slots given up for a reason of Scarab's own, which the reference does not have (forgeFailed). | none |
