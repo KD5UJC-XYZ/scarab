@@ -13,7 +13,8 @@ It evaluates phase 2 and admits scripts in the block rules, the mempool and the 
 protocol 12 and later as plutus 1.71.0.0 does ([Plutus at protocol 12](plutus-v4-dijkstra.md), #1099).
 Unmodified upstream Scalus `1.5.0` (`plutus-scalus`) is available as an opt-in, evaluation-only second VM
 behind `--plutus-vm scalus` (`--plutus-vm scarab` is the default; [flags](../running/flags.md)). `--forge`
-with `--plutus-vm scalus` is refused until Level 4 genesis replays and forging gates pass, and reference builds
+with `--plutus-vm scalus` is refused
+([ADR 0027, amendment of 2026-12-25](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-25-block-production-with-scalus-waits-for-the-full-scalus-mode)), and reference builds
 whose Plutus release Scalus `1.5.0` does not support (such as Leios / plutus `1.73.0.0`) are refused at start.
 What each suite shows is in [the conformance profile](../plutus-conformance.md#scarabs-own-evaluator) and the
 three-way Scalus evaluation in [Scalus evaluation](../design/scalus-evaluation.md).

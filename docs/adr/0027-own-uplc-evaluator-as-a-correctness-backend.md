@@ -1,6 +1,6 @@
 # 0027. Scarab's own UPLC evaluator, an opt-in correctness backend with no Scalus in it
 
-- **Status**: Accepted; amended 2026-11-15 (sole evaluator, protocol 12), 2026-12-04 (release per build), and 2026-12-14 ([opt-in compatible Scalus VM](#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm))
+- **Status**: Accepted; amended 2026-11-15 (sole evaluator, protocol 12), 2026-12-04 (release per build), 2026-12-14 ([opt-in compatible Scalus VM](#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)), and 2026-12-25 ([no block production with the Scalus VM alone](#amendment-2026-12-25-block-production-with-scalus-waits-for-the-full-scalus-mode))
 - **Date**: 2026-11-12
 - **Issue**: [#43](https://github.com/KD5UJC-XYZ/scarab/issues/43) (roadmap I2)
 
@@ -245,9 +245,23 @@ default.
   rather than wrapping its budget arithmetic; extreme/negative cost-model observations (such as all-`Int64.MinValue`,
   which no public network uses) remain tracked as a non-blocking evaluation finding reported upstream, while
   `--plutus-vm scarab` remains the default and matches `SatInt` exactly.
-- **Forging.** `--forge` with `--plutus-vm scalus` stays refused by the shipping CLI until the shipping release
+- **Forging.** `--forge` with `--plutus-vm scalus` stays refused by the shipping CLI ~~until the shipping release
   artifact passes the Level 4 genesis replays (Preview and preprod) and devnet `pool --plutus-load` gates, followed
-  by a separate owner decision.
+  by a separate owner decision~~ ([amended 2026-12-25](#amendment-2026-12-25-block-production-with-scalus-waits-for-the-full-scalus-mode)).
 - **`scalus-cardano-ledger` scope.** Scalus's ledger rules (`scalus-cardano-ledger`) stay strictly out of `node`
   and production assemblies; they are explored only in a downstream test/tools-only evaluation module for
   three-way Conway PV 11 `ledger-rules` and Dugite `LEDGER`/`NEWEPOCH` cross-checks and modularization feedback.
+
+## Amendment (2026-12-25): block production with Scalus waits for the full Scalus mode
+
+The owner decided on 2026-12-25 that Scarab does not produce blocks with Scalus's VM inside Scarab's own ledger rules
+([decisions register](../decisions.md#reference-fidelity)). Block production with Scalus waits for a full Scalus mode,
+in which Scalus's ledger rules and its VM run together.
+
+- **The VM alone.** The shipping CLI refuses `--forge` with `--plutus-vm scalus`, whatever gates a Scalus artifact
+  passes. The Level 4 genesis replays and the devnet `pool --plutus-load` gates no longer lead to lifting that refusal.
+  The production eligibility that the amendment of 2026-12-14 tracks per artifact is for following the chain only.
+- **The full mode.** The node has no such mode today. This amendment sets no conditions for it.
+- **Unchanged.** The rest of the amendment of 2026-12-14 stands: `--plutus-vm scalus` stays an opt-in evaluator, and
+  `scalus-cardano-ledger` stays out of `node` and the production assemblies. The devnet-only `DevnetScalusForgeMain`
+  stays test tooling.
