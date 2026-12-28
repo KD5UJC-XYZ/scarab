@@ -1023,12 +1023,13 @@ memory threshold that Scarab clears (`<10 KB`). Raw run artifacts are not publis
 ## 79. Validation at the limits: each builtin at a transaction's and a block's budget, and the mempool's time (#1403)
 
 **2026-12-28.** How long Scarab takes for scripts and transactions that a block may contain and that are as slow for it
-as the limits allow. The costs a script declares were calibrated on the reference's libraries, so a builtin that is
-slow only here is paid for as if it were fast. Four things are out of line: decoding large reference scripts, the
-division builtins of Plutus V1 and V2 at the default cost model of protocol 11 (whether mainnet's prices them so was
-not checked), `bls12_381_G2_hashToGroup` and, less, `bls12_381_G1_hashToGroup`. A valid transaction of 1,368 bytes
-takes the mempool more than its soft limit of one second, and beside block application on two CPUs mostly more than its
-hard limit, which ends the connection to the peer that sent it.
+as the limits allow. The costs a script declares were calibrated on the reference's libraries, so a builtin that is slow
+only here is paid for as if it were fast. Four things were out of line: decoding large reference scripts, the division
+builtins of Plutus V1 and V2 (at mainnet's prices of epoch 676), `bls12_381_G2_hashToGroup` and, less,
+`bls12_381_G1_hashToGroup`. A valid transaction of 1,368 bytes took the mempool more than its soft limit of one second,
+and beside block application on two CPUs mostly more than its hard limit, which ends the connection to the peer that
+sent it. The first of the four is fixed since: "The decoder without the comparison" below has the figures before and
+after. Everything else in this section is from before that change.
 
 **Setup.** The build at `303d4c9d4` with the tools of this change. One shared 24-core x86-64 host (Intel Core Ultra 9
 285K), load average 8 to 10, other work holding 5 to 6 CPUs when sampled between runs (about 3 for the runs on two
@@ -1040,9 +1041,9 @@ mixture.
 
 The limits are the ones the repository's other tools use: 10^10 CPU and 16.5 million memory units for a transaction, 2
 x 10^10 and 72 million for a block, 16,384 bytes for a transaction, 200 KiB of reference scripts for a transaction and
-1 MiB for a block, protocol 11. They were not checked against the live network's parameters. A unit of CPU is a price
-of about one picosecond, so a transaction's budget is priced at 10 ms and a block's at 20 ms. That is a price, not a
-time the reference was seen to take.
+1 MiB for a block, protocol 11. They are mainnet's at epoch 676, and its V1/V2 cost model of that epoch has the division
+prices used here (85,848, 228,465 and 122). A unit of CPU is a price of about one picosecond, so a transaction's budget
+is priced at 10 ms and a block's at 20 ms. That is a price, not a time the reference was seen to take.
 
 The reference's times are measured: `deserialiseScript` and `evaluateScriptRestricting` of plutus-ledger-api 1.70.0.0,
 built with GHC 9.10.3, on the same host and the same scripts (`scripts/oracle/plutus/timing`). It is not the official
@@ -1165,16 +1166,50 @@ scripts, which also spends its units on hashing to G2 (15 runs, no warm-up of it
 Run one after the other, this is more than three slots. That is how a block runs whose transactions depend on each
 other, or whose scripts declare fewer steps than `Phase2.payingSteps`, as sixty such scripts alone do. The reference's
 whole block was not measured; the parts measured (60 decodings and two budgets of hashing) add up to about 0.16 s.
-*Recommendation*: let the decoder build a list whose elements have the plan's type by construction, without the
-comparison. Of the 3,716 samples in decoding and weighing, the comparison has 2,542 and `ProgramWeight` 715, so by the
-profile about a third of the time would remain, some 18 ms a script; the gain is not measured. The program cache does
-not help against distinct scripts: [section 59](#59-the-program-cache-what-it-saves-and-the-heap-of-a-decoded-program)
-gives 12 MiB of weight for a similar script, and the cache holds a sixteenth of the heap.
+The program cache does not help against distinct scripts:
+[section 59](#59-the-program-cache-what-it-saves-and-the-heap-of-a-decoded-program) gives 12 MiB of weight for a similar
+script, and the cache holds a sixteenth of the heap.
 
-**Not measured.** The live network's parameters and its V1/V2 cost model (a recorded test network's V2 list at protocol
-11 has the division price above); protocols before 11, where operands have no size bound; the builtins that mainnet's
-plutus release does not have; other shapes of script to decode, some of which may be slower; whole-transaction
-validation by the reference; a running node with peers; other hardware.
+**The decoder without the comparison.** The decoder reads each element by its list's element type, so the types agree by
+construction. Its values now carry that as a Scala type (`Constant.Typed`), and it builds lists and arrays without
+comparing types; it also chooses the form of a type's lists once for the type, a choice that compared the type with
+`Data` for every list. `Constant.List.of` keeps the comparison for its other callers. The constants and refusals are the
+same (`TypedConstantSuite`), so the costs are. Before and after ran in one session on the same host and settings (load 9
+to 14), 15 rounds after three, the block 15 times:
+
+<!-- register:table perf-85.t6 -->
+| What is validated | Before, ms | Too slow / cut off, of 15 | After, ms | Too slow / cut off, of 15 |
+|---|---:|---:|---:|---:|
+| 12 reference scripts, six CPUs, alone | 619 (572–665) | 0 / 0 | 139 (121–166) | 0 / 0 |
+| 12 reference scripts, six CPUs, beside blocks | 689 (596–817) | 0 / 0 | 143 (132–211) | 0 / 0 |
+| 12 reference scripts, two CPUs, alone | 765 (663–945) | 0 / 0 | 259 (164–305) | 0 / 0 |
+| 12 reference scripts, two CPUs, beside blocks | 1,095 (977–1,488) | 13 / 0 | 318 (215–426) | 0 / 0 |
+| the same 12 and `bls12_381_G2_hashToGroup`, six CPUs, alone | 1,008 (954–1,149) | 8 / 0 | 493 (467–572) | 0 / 0 |
+| the same 12 and `bls12_381_G2_hashToGroup`, six CPUs, beside blocks | 1,098 (1,030–1,184) | 15 / 0 | 543 (491–616) | 0 / 0 |
+| the same 12 and `bls12_381_G2_hashToGroup`, two CPUs, alone | 1,099 (984–1,359) | 13 / 0 | 724 (595–771) | 0 / 0 |
+| the same 12 and `bls12_381_G2_hashToGroup`, two CPUs, beside blocks | 1,664 (1,445–1,939) | 1 / 14 | 908 (771–1,079) | 3 / 0 |
+| the block of 60 reference scripts, six CPUs, one after the other | 3,895 (3,685–4,626) | – | 1,643 (1,524–1,729) | – |
+| the block of 60 reference scripts, six CPUs, on the workers | 1,649 (1,526–1,810) | – | 807 (750–986) | – |
+| the block of 60 reference scripts, two CPUs, one after the other | 4,330 (4,044–4,592) | – | 2,272 (2,134–2,452) | – |
+| the block of 60 reference scripts, two CPUs, on the workers | 2,775 (2,434–3,621) | – | 1,590 (1,505–1,791) | – |
+<!-- /register -->
+
+One script now takes about 12 ms where it took 52 (six CPUs, alone). Decoding alone, over two runs each of 40 distinct
+scripts of 16,000 bytes (`ProgramCacheHeapMain programs 40`, the median program): a list of nested pairs of lists went
+from 46.7 and 48.2 ms to 4.7 and 5.6, a list of empty lists from 21.8 and 26.0 to 3.3 and 3.8, a list of empty `value`s
+from 20.3 and 22.7 to 5.7 and 6.2. The scripts of the recorded Leios testnet chain stayed at 0.3 ms. One shape got
+slower: a type of thousands of nested lists around an empty value, which only protocols before 11 admit, from 3.1 and
+3.9 ms to 6.8 and 6.6, since the form is chosen for each level of the type whether a list of it is read or not.
+
+The transaction with hashing is no longer too slow alone, nor beside blocks on six CPUs; beside blocks on two it is in 3
+of 15 offers, for the hashing's time and the wait for a CPU, and none is cut off. In a profile of the mempool runs after
+the change, 526 of the 966 samples in decoding and weighing are in `ProgramWeight`, nearly all in the match on a
+constant's class, and no other single place has more than 149. *Recommendation*: the weight of a constant could be added
+up as it is decoded; how much that saves is not established.
+
+**Not measured.** Mainnet's other cost model parameters; protocols before 11, where operands have no size bound; the
+builtins that mainnet's plutus release does not have; other shapes of script to decode, some of which may be slower;
+whole-transaction validation by the reference; a running node with peers; other hardware.
 
 **Every builtin.** The slowest program found for each; "V2" marks the V1/V2 cost model, the others are V3. "Heap held"
 is the most heap in use after any of 60 full collections spread over about six runs, less that before, for the program

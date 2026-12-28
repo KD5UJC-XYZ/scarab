@@ -9504,6 +9504,103 @@
        "0 / 0"
       ]
      ]
+    },
+    {
+     "id": "perf-85.t6",
+     "header": [
+      "What is validated",
+      "Before, ms",
+      "Too slow / cut off, of 15",
+      "After, ms",
+      "Too slow / cut off, of 15"
+     ],
+     "separator": "|---|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "12 reference scripts, six CPUs, alone",
+       "619 (572–665)",
+       "0 / 0",
+       "139 (121–166)",
+       "0 / 0"
+      ],
+      [
+       "12 reference scripts, six CPUs, beside blocks",
+       "689 (596–817)",
+       "0 / 0",
+       "143 (132–211)",
+       "0 / 0"
+      ],
+      [
+       "12 reference scripts, two CPUs, alone",
+       "765 (663–945)",
+       "0 / 0",
+       "259 (164–305)",
+       "0 / 0"
+      ],
+      [
+       "12 reference scripts, two CPUs, beside blocks",
+       "1,095 (977–1,488)",
+       "13 / 0",
+       "318 (215–426)",
+       "0 / 0"
+      ],
+      [
+       "the same 12 and `bls12_381_G2_hashToGroup`, six CPUs, alone",
+       "1,008 (954–1,149)",
+       "8 / 0",
+       "493 (467–572)",
+       "0 / 0"
+      ],
+      [
+       "the same 12 and `bls12_381_G2_hashToGroup`, six CPUs, beside blocks",
+       "1,098 (1,030–1,184)",
+       "15 / 0",
+       "543 (491–616)",
+       "0 / 0"
+      ],
+      [
+       "the same 12 and `bls12_381_G2_hashToGroup`, two CPUs, alone",
+       "1,099 (984–1,359)",
+       "13 / 0",
+       "724 (595–771)",
+       "0 / 0"
+      ],
+      [
+       "the same 12 and `bls12_381_G2_hashToGroup`, two CPUs, beside blocks",
+       "1,664 (1,445–1,939)",
+       "1 / 14",
+       "908 (771–1,079)",
+       "3 / 0"
+      ],
+      [
+       "the block of 60 reference scripts, six CPUs, one after the other",
+       "3,895 (3,685–4,626)",
+       "–",
+       "1,643 (1,524–1,729)",
+       "–"
+      ],
+      [
+       "the block of 60 reference scripts, six CPUs, on the workers",
+       "1,649 (1,526–1,810)",
+       "–",
+       "807 (750–986)",
+       "–"
+      ],
+      [
+       "the block of 60 reference scripts, two CPUs, one after the other",
+       "4,330 (4,044–4,592)",
+       "–",
+       "2,272 (2,134–2,452)",
+       "–"
+      ],
+      [
+       "the block of 60 reference scripts, two CPUs, on the workers",
+       "2,775 (2,434–3,621)",
+       "–",
+       "1,590 (1,505–1,791)",
+       "–"
+      ]
+     ]
     }
    ],
    "listings": []
