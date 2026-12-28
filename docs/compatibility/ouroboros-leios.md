@@ -195,6 +195,10 @@ Gaps:
   big-ledger peer a larger budget.
 - The transaction cache is evicted before the store promotes, as rc-2026w51 does and 12.0.0 does not, where only the
   pruning at the immutable tip evicts. At most it changes whether one transaction is copied or fetched (#1979).
+- The LeiosFetch server is the Leios build's, with its bound of 500,000 bytes of transactions a request, an approved
+  deviation recorded for that build (#1968). 12.0.0's server answers any request whole too, and its client asks for at
+  most as much (ouroboros-consensus `ea09ca5b` `MiniProtocol/LeiosFetch/Decision.hs:744-758,775-780`). Whether the bound
+  holds under the `12.0` build is not recorded yet (#1979).
 - No suite compares a run of this fetch with a 12.0.0 node yet (#1979, stage 5).
 
 ## Copying to the immutable store
