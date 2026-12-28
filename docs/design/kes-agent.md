@@ -267,7 +267,7 @@ accident.
 | Who evolves | the node, in memory only | the node, and each step is persisted before signing | the agent, with the node evolving between pushes |
 | A reader of the file can sign | every period, past and future, because the seed derives the whole key | the current and future periods, not the past ones | nothing |
 | Rotation | operator SIGHUP with a new key and certificate | the same, plus `scripts/pool/rotate_kes.py` | agent `gen-staged-key` / `install-key`, pushed to the node |
-| Persistence failure | does not apply | typed, prevents further signing | does not apply |
+| Persistence failure | does not apply | typed, logged and counted; the key in memory signs on and the write is tried again | does not apply |
 | mlock | no | no | in the agent, not in the node |
 
 The reference's file path is the weakest of the three: it keeps the seed from which the entire key derives,

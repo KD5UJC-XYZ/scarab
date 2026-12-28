@@ -418,7 +418,7 @@ gigabytes and the stores' native memory. What the node does erase is each key's 
 or forging is disabled, and the working storage of each use. The Leios voting thread is the exception: it votes with
 copies of the BLS keys read at start, also on a node started with `--start-as-non-producing-node`, and goes on with
 them after a reload replaces the keys or disables forging. To retire those keys, stop the node, and never run a second
-node with the same BLS keys, a non-producing one included: both would vote. The reference differs (ouroboros-consensus
+node with the same BLS keys, a non-producing one included: both would vote. The reference differs ([#2014](https://github.com/KD5UJC-XYZ/scarab/issues/2014); ouroboros-consensus
 `ee9649b0`, `Voting.hs` 275-287 and `NodeKernel.hs` 833-844): it opens each new vote round with the keys of the
 credentials in force, and with none while forging is disabled; a round already open keeps its keys. The
 [threat model](../security/threat-model.md) lists what that leaves. [ADR 0024](../adr/0024-adopt-the-upstream-kes-agent.md) accepts that copy;
