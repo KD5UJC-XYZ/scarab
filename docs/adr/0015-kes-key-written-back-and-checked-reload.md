@@ -233,8 +233,10 @@ erasure failed was also removed without being erased, and nothing said so.
   the later key, is on disk, and no envelope holds a zero byte. Otherwise both files stay as they are; a start is
   refused with the key file's error, and a reload is refused and keeps the credentials in force. The certificate is
   therefore read before the KES key, as the reference reads them.
-- **A key file that can be read** is treated as before: a stage of the same key at the same period or a later one
-  replaces it, and any other stage is erased and removed.
+- **A key file that can be read** is checked against the operational certificate before either file is touched. If
+  the certificate names another key, the start or the reload is refused, as it was before, and both files stay: the
+  recovery used to install or erase the stage first. Otherwise it is treated as before: a stage of the same key at the
+  same period or a later one replaces it, and any other stage is erased and removed.
 - **An erasure that fails is a typed failure** (`ForgeError.KesFileFailure`). It refuses a start, and stops a running
   node at a reload or a write-back. The file that could not be erased keeps its name, so that the next attempt can
   erase it.
@@ -242,7 +244,16 @@ erasure failed was also removed without being erased, and nothing said so.
 The reason: blocks missed until an operator installs a new KES key and certificate are preferred to an earlier key
 in use again.
 
-**Two limits remain.**
+Two rules are not part of that decision but follow from the persistence failures of decision 1:
+
+- **A file that cannot be read at all**, by an I/O error or a defect of the reader, says nothing of its key or period.
+  It is never erased and never replaced, by a recovery or by a write-back, and a write-back never reports the
+  key as on disk beside one: it is a failed write-back, which stops the node as any other does. Before, a write-back
+  replaced a key file it could not read when no stage lay beside it, and passed over a stage it could not read.
+- **A recovery forces the directory before it erases a predecessor**, as a write-back does, and a force that fails is
+  the same typed failure.
+
+**Three limits remain.**
 
 - Damage from outside that puts zeros in the key file while the predecessor still lies at the stage's name, between
   the exchange and the predecessor's erasure, cannot be told from the node's own erasure, so the predecessor is
@@ -250,8 +261,15 @@ in use again.
 - At a write-back beside a damaged key file, a stage of the key in memory at an earlier period is installed first,
   because it may be the only whole key on disk, and the key in memory then replaces it. A crash between the two
   leaves the earlier period in the key file.
+- A running node repairs a key file damaged from outside by writing the key in memory to the stage and putting that in
+  the key file's place. A crash after the stage is whole and before the key file is exchanged, or erased, leaves a
+  usable stage beside damage that is not the node's erasure, and a start refuses it: the stage cannot be told from a
+  predecessor without a durable record of which file is newer. No earlier key is used; the pool misses blocks until
+  the operator installs a new KES key and certificate.
 
 Everything else in this record is unchanged. What an operator does in each case is in
 [forging.md](../running/forging.md#when-the-kes-key-file-and-its-stage-disagree). The cases are covered by
 `KesRotationSuite`: every crash point of both protocols, an erasure cut short, a key file damaged after the exchange,
-a stage of a key the certificate does not name, and a stage that cannot be erased.
+a stage and a key file of a key the certificate does not name, two damaged files, a file that cannot be read, and a
+stage that cannot be erased. The third limit has no test of its own: what a start sees is a damaged key file beside a
+whole stage, which is refused as after the exchange.
