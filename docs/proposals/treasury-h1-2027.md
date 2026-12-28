@@ -90,18 +90,18 @@ After six months I will report what was delivered and ask to be judged on it. Th
 
 ## 6. Why I think I can deliver
 
-I have worked on blockchain systems since 2015. As co-founder and CTO of Topl from 2017 to 2023, I led the design of its proof-of-stake protocol, [Ouroboros Taktikos](https://james.aman.ws/assets/Taktikos-Regularizing-PoS-BlockSys2023.pdf), and the implementation of its cryptography, nodes and developer tools. I lectured on blockchains at Rice University from 2020 to 2024, and my most recent role, from 2023, is Scala protocol engineering at Constellation Network. More is on [my site](https://james.aman.ws/).
+I have worked on blockchain systems since 2015, and much of that work has been close to Cardano. As co-founder and CTO of Topl from 2017 to 2023, I led the design of its proof-of-stake protocol, [Ouroboros Taktikos](https://james.aman.ws/assets/Taktikos-Regularizing-PoS-BlockSys2023.pdf), which builds on the same family of protocols that secures Cardano. I also led the implementation of its cryptography, nodes and developer tools. In 2021, Topl was a founding member of the UTXO Alliance with IOG, Ergo and Nervos, and [IOG’s announcement](https://www.iog.io/news/utxo-alliance-fostering-innovation-and-collaboration-across-the-blockchain-space) quotes me on what extended UTXOs make possible. In 2022, IOG invited me to Edinburgh to speak about the alliance at its Cardano community event. I lectured on blockchains at Rice University from 2020 to 2024, and my most recent role, from 2023, is Scala protocol engineering at Constellation Network. Scarab brings that experience to Cardano itself. More is on [my site](https://james.aman.ws/).
 
 By December 3, Scarab had taken about 250 hours of my time and about US$1,000 of AI services. So far it has these results:
 
 | Area | Result | Source |
 | --- | --- | --- |
-| Mainnet | Genesis to the tip in 26 h 21 min, in one uninterrupted run. The reference node beside it on the same machine took 42 h 38 min. Scarab used more processor cores and memory to do it | [Run record](performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25) |
-| Ledger state | The mainnet ledger data compared equalled the reference at all 467 epoch boundaries, from the start of Shelley to December 15 | [Evidence log 6](compatibility/evidence-log-6.md) |
+| Mainnet | Genesis to the tip in 26 h 21 min, in one uninterrupted run. The reference node beside it on the same machine took 42 h 38 min. Scarab used more processor cores and memory to do it | [Run record](../performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25) |
+| Ledger state | The mainnet ledger data compared equalled the reference at all 467 epoch boundaries, from the start of Shelley to December 15 | [Evidence log 6](../compatibility/evidence-log-6.md) |
 | Preprod | 132 blocks from October 23 to December 5 | [Pool page](https://kleioscan.com/#/preprod/pool/pool1n022s787uapjqzv6x0dvgeqf2q6f86alw55rw3r494pmznzw8dp) |
 | Leios | Certificates exchanged with other pools in both directions on the Musashi testnet on December 7 | [Blocks 16,501](https://kleioscan.com/#/musashi-w49/block/16501) and [17,457](https://kleioscan.com/#/musashi-w49/block/17457) |
 | Post-quantum | Produces blocks on Quantum-Dingo, an experimental public testnet run by Blink Labs, from a prototype branch | Record to be published with the filed version |
-| Plutus | 1,009 of 1,009 upstream conformance cases passed from text | [Conformance results](plutus-conformance.md) |
+| Plutus | 1,009 of 1,009 upstream conformance cases passed from text | [Conformance results](../plutus-conformance.md) |
 
 The node also helps the product. Fast sync makes it quicker to set up and recover a machine that hosts agreements, and working on both sides lets me test the interface between them without waiting on another team.
 
