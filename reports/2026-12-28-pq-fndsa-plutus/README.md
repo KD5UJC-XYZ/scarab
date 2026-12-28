@@ -2,21 +2,22 @@
 
 **Status: complete.** All six transactions are on quantum-dingo (magic 165, protocol 12) on 2026-12-28, 19:52Z to 20:10Z: the vault published as a reference script, two vaults of 10 ada locked and spent, and the value returned with two native FN-DSA-512 spends. A longer sequence ran first on a local network of five nodes (three Dingo 14accd2, two Scarab e519af4bb), which also refused a tampered signature, declarations one unit short and a declaration over the limit. This is an unaudited prototype, run with test funds.
 
-FN-DSA-512 verification fits in one Plutus V3 transaction with the builtins that exist today. The verifier matches go-fn-dsa v0.3.0's `Verify` as quantum-dingo's nodes call it for native witnesses. It is not checked against a published FIPS 206: none was compared (see "The variant verified").
+FN-DSA-512 verification fits in one Plutus V3 transaction with the builtins that exist today. On every input tested, the verifier gives the verdict of go-fn-dsa v0.3.0's `Verify`, as quantum-dingo's nodes call it for native witnesses. That is agreement on the tested inputs, not a proof of equivalence. One difference is by design: the script reads at most 15 HashToPoint blocks and refuses a signature that needs more, where go-fn-dsa reads on. That cap, and the execution budget (which every probe case needing 14 or 15 blocks exceeded), can only refuse a valid signature, never accept an invalid one: they limit liveness, not soundness. The verifier is not checked against a published FIPS 206: none was compared (see "The variant verified").
 
 | | Units used (mem / steps; % of 16.5M / 10B) | Size | Fee (lovelace) |
 |---|---|---|---|
 | vault spend 1, signature needing 8 HashToPoint blocks (public) | 12,889,083 / 7,975,159,735 (78.12% / 79.75%) | 4,750 B | 1,937,711 |
 | vault spend 2, signature needing 9 blocks (public) | 13,538,216 / 8,311,862,896 (82.05% / 83.12%) | 4,750 B | 2,006,941 |
-| vault spend, worst of 200 offline (9 blocks) | 13,538,611 / 8,325,152,451 (82.05% / 83.25%) | | |
-| vault spend, 13 blocks (estimated) | 16,189,771 / 9,736,340,531 (98.12% / 97.36%) | | |
-| publish the vault as a reference script (public) | | 18,112 B | 952,309, deposit 62,020,900 |
+| vault spends, 200 offline: separate maxima, from two different spends (both 9 blocks) | memory 13,538,611 (82.05%); steps 8,325,152,451 (83.25%) | | |
+| vault spend, 13 blocks (probe build, measured; one output): maxima of 8 cases | 16,181,814 / 9,852,931,649 (98.07% / 98.53%) | | |
+| vault spend, 14 blocks (probe build, measured) | over both limits | | |
+| publish the vault as a reference script (public) | | 18,112 B | 952,309; the output locks 62,020,900, the minimum ada for it |
 | native FN-DSA-512 spend, for comparison (public) | | 1,703 B | 232,313 |
 
 - **Vault.** improve.blue's plutus-falcon-512 example wrapper, unchanged, applied to this verifier: 14,177 B flat, 14,180 B as CBOR, Plutus V3 hash `c36916303b9b79d150dd971abcdb984ee8959f04c5c0909c692a06df`. Its datum is `B pk` (897 bytes), its redeemer `B sig` (666 bytes), and its message blake2b_256(serialiseData([ownRef, outputs])), 32 bytes.
 - **Verifier.** The bare verifier is 14,050 B flat, hash `4939f5510f61b9f7f9ee402173338611f9b13f69dd073e85e18c0d21`: `\pk msg sig -> True` over Data bytestrings, any failed check an evaluation error.
-- **Units.** Every figure is quantum-dingo's PlutusV3 cost model and protocol 12. Offline runs were on plutigo v0.13.5 (the evaluator Dingo 14accd2 pins) and Scarab's evaluator (e519af4bb); both gave identical units on every run.
-- **Sizes.** Sizes are the ledger's measure (`sizeTxF`); each CBOR file in `transactions/` is one byte longer. The payer and collateral key is a test ML-DSA-44 key; its native witness (a 1,312-byte key and a 2,420-byte signature) is most of a spend's 4,750 bytes (see "Sizes and limits").
+- **Units.** Every figure is quantum-dingo's PlutusV3 cost model (`fndsa512/plutusv3-costs.json`) and protocol 12. The 158 cases and the 700 vault contexts ran on plutigo v0.13.5 (the evaluator Dingo 14accd2 pins) and on Scarab's evaluator (e519af4bb), with identical units on every run. The stage costs, the probe builds and the plutus-falcon-512 record ran on plutigo only.
+- **Sizes.** Sizes are the ledger's measure (`sizeTxF`); each CBOR file in `transactions/` is one byte longer. The payer and collateral key is a test ML-DSA-44 key. Its native witness (a 1,312-byte key and a 2,420-byte signature, 3,747 bytes as encoded) is most of a spend's 4,750 bytes (see "Sizes and limits"). `script_flat_B` in `results.tsv` is the flat program; reference-script fees count the CBOR form, `script_cbor_B`.
 
 ## Public transactions (magic 165)
 
@@ -31,25 +32,25 @@ FN-DSA-512 verification fits in one Plutus V3 transaction with the builtins that
 
 Full block hashes, block times and seconds to inclusion (4 to 29) are in `results.tsv`. Block time is systemStart (2026-12-18T08:56:32Z) plus the slot in seconds.
 
-- **Signatures.** The vault key signs with deterministic randomness derived from the key and the message. Each spend was signed again with other derived randomness until its signature needed the chosen number of HashToPoint blocks: 8 for spend 1 (third signature), 9 for spend 2 (first). So both cost levels are on chain. The Python model read each final transaction's signature from its bytes, verified it over the message the builder computed, and gave its block count.
-- **Declared units.** Each spend was first built declaring the limits and measured. It was then rebuilt declaring the measured units plus 3%, rounded up (memory to 100,000, steps to 100,000,000). The final transaction was evaluated again on four paths before it was sent, and all four gave the same units (`measurements/evaluations.tsv`):
+- **Signatures.** The vault key signs with deterministic randomness derived from the key and the message. Each spend was signed again with other derived randomness until its signature needed the chosen number of HashToPoint blocks: 8 for spend 1 (the third signature), 9 for spend 2 (the first; `signing_attempt` in `measurements/evaluations.tsv`). So both cost levels are on chain. `fndsa512/gen/spends.py` derives each spend's key (the lock transaction's inline datum), message (from the spent output's reference and the outputs) and signature (the redeemer) from `transactions/`. The Python model verifies each signature and gives 8 and 9 blocks (`cases/public-spends.tsv`, run).
+- **Declared units.** Each spend was first built declaring the limits and measured, on Dingo's path and on the CEK machine, which agreed. It was then rebuilt declaring the measured units plus 3%, rounded up (memory to 100,000, steps to 100,000,000). The final transaction was evaluated again on four paths before it was sent, and all four gave the same units (`measurements/evaluations.tsv`):
   - Dingo's path (gouroboros `EvaluatePlutusScripts` over plutigo v0.13.5, as Dingo 14accd2 pins them, from the ledger's inputs);
   - plutigo's CEK machine on that context;
   - gouroboros's ledger evaluation of it;
   - Scarab's evaluator (e519af4bb).
 
-  The first three run plutigo, so the four paths compare two evaluator implementations. The node's PlutusV3 cost model equalled the one used offline. The at-limits build's units differ a little from the final's, because the declaration changes the fee, the outputs, the message and so the signature.
+  The first three run plutigo, so the four paths compare two evaluator implementations. The node's PlutusV3 cost model equalled the one used offline (read). The at-limits build's units differ a little from the final's, because the declaration changes the fee, the outputs, the message and so the signature.
 - **Fee of spend 2,** 2,006,941 lovelace:
   - size, 44 × 4,750 + 155,381 = 364,381;
   - memory, 14,000,000 × 0.0577 = 807,800;
   - steps, 8,600,000,000 × 0.0000721 = 620,060;
   - the reference script, 14,180 × 15 = 212,700;
   - a margin of 2,000.
-- **Guards before each submission (observed).** The node submitted through reported 16.5M / 10B. The follower was within 240 slots of the wall clock and advancing. The network's Scarab pool, a Dingo node and a Bean node agreed on the tip. No submission was within 35 minutes before or 30 minutes after an epoch boundary, or from 6 minutes before to 1 minute after a slot the network's Scarab pool was scheduled to lead. Each transaction was submitted once, through a Dingo follower's node-to-client socket.
-- **Follow (observed; `measurements/public-observers.tsv`).** Three nodes' logs were followed for two minutes after each inclusion: the network's Scarab pool, a Dingo node and a Bean node. For all six blocks, the Scarab and Dingo nodes logged extending their chains with the block of that hash. The Bean node reported a tip height at or above the block's number: a height, not a read of the block's hash. None of them logged a rollback or refused a block. The Scarab pool admitted each transaction to its mempool once, logged no mempool timeout, and refused 1 to 6 later copies of each with `AllInputsAreSpent`, as copies of a transaction it already held. At 20:14Z the Scarab pool and the Dingo node were at the same tip, block 43,541 (`771c8faf…`), and the Bean node at height 43,541. The follower's chain then held all six blocks with these transactions.
-- **Who forged (observed).** None of the six blocks was forged by the network's Scarab pool: it was scheduled to lead none of these slots. It validated and extended each of them.
-- **Value (read from a node before and after).** Each vault held 10 ada. Each spend paid its fee from the vault and sent the rest to a test FN-DSA-512 key, which sent it back to the wallet (steps 5 and 6). The wallet's balance fell from 36,837.772493 to 36,769.978017 ada. The difference, 67.794476 ada, is exactly the six fees (5.773576 ada) plus the reference script's deposit (62.020900 ada). No collateral was taken.
-- **What is left on chain.** Output `ff84c4c0…#0` holds the vault as a reference script with 62,020,900 lovelace, the minimum for its 14,180-byte script, at the enterprise address `addr_test1vzl5a9r7wahlaz6ju6uwxrgw8jz9pj66drrf48r5m4qqdcskdhwlq` of a test ML-DSA-44 key. It was unspent at the end of the run: any transaction can use it as a reference input. Both vault outputs are spent.
+- **Guards before each submission (observed; `measurements/public-guards.tsv`).** The node submitted through reported 16.5M / 10B, at the check and again just before the send. The follower's tip advanced during each check and was at most 19 slots behind the wall clock. The network's Scarab pool and a Dingo node were at the same tip, and a Bean node at the same height. Each transaction was submitted once, through a Dingo follower's node-to-client socket, between 19:52Z and 20:10Z: none within 35 minutes before or 30 minutes after an epoch boundary (08:56:32Z each day; all six blocks are in epoch 10). No submission was from 6 minutes before to 1 minute after a slot the network's Scarab pool was scheduled to lead: an operator observation, as the pool's schedule is not published.
+- **Follow (observed; `measurements/public-observers.tsv`).** Three nodes' logs were followed for two minutes after each inclusion: the network's Scarab pool, a Dingo node and a Bean node. For all six blocks, the Scarab and Dingo nodes logged extending their chains with the block of that hash. The Bean node reported a tip height at or above the block's number: a height, not a read of the block's hash. None of them logged a rollback or refused a block. The Scarab pool admitted each transaction to its mempool once, logged no mempool timeout, and refused 1 to 6 later copies of each with `AllInputsAreSpent`, as copies of a transaction it already held. At 20:14Z, after the last follow, the Scarab pool and the Dingo node were at the same tip, block 43,541 (`771c8faf…`), and the Bean node at height 43,541 (`measurements/public-final-tips.tsv`). A later read of the follower's chain held all six blocks with these transactions (operator observation; the read is not published).
+- **Who forged (operator observation).** None of the six blocks was forged by the network's Scarab pool: it was scheduled to lead none of these slots. It validated and extended each of them.
+- **Value.** Each vault held 10 ada. Each spend paid its fee from the vault and sent the rest to a test FN-DSA-512 key, which sent it back to the wallet (steps 5 and 6). The wallet's balance, read from a node before and after (not published), fell from 36,837.772493 to 36,769.978017 ada. The difference, 67.794476 ada, is exactly the six fees (5.773576 ada) plus the 62.020900 ada locked with the reference script (the fees are in `results.tsv`; the locked value is in `transactions/publish.cbor`). No collateral was taken.
+- **What is left on chain.** Output `ff84c4c0…#0` holds the vault as a reference script with 62,020,900 lovelace, the minimum for that output: (160 + 14,230) × 4,310, where 14,230 bytes is the output's size and 4,310 the lovelace per byte. It is at the enterprise address `addr_test1vzl5a9r7wahlaz6ju6uwxrgw8jz9pj66drrf48r5m4qqdcskdhwlq` of a test ML-DSA-44 key. It was unspent at the end of the run: any transaction can use it as a reference input. Both vault outputs are spent.
 
 ## The variant verified
 
@@ -68,13 +69,15 @@ go-fn-dsa v0.3.0's checks, each present in the script (read: `fndsa/vrfy.go:47-1
 | mu = SHAKE256(SHAKE256(pk, 64) ‖ 0x00 ‖ 0x00 ‖ msg, 64) for `DOMAIN_NONE` and id 0 (`util.go:65-118` `ComputeMu`) | the same, over the 32-byte wrapper message |
 | key: 512 values of 14 bits, little-endian groups, each below q = 12289, h held in NTT form (`codec.go:105-130` `modq_decode`; `kgen.go:116-123` writes NTT(g)/NTT(f)) | the same decoding and range check, then the inverse NTT on chain |
 | s2: sign, 7 low bits, unary high part; magnitude at most 840; no minus zero; every trailing bit and byte zero (`codec.go:204-263` `comp_decode`, `b_inf` = 840 at line 9) | the same, every check |
-| c: SHAKE256(nonce ‖ mu) as 16-bit little-endian words, kept when below 61445, reduced mod q (`util.go:183-201` `hash_to_point`) | the same |
+| c: SHAKE256(nonce ‖ mu) as 16-bit little-endian words, kept when below 61445, reduced mod q, reading as many words as it takes (`util.go:183-201` `hash_to_point`) | the same, for up to 15 blocks of 136 bytes; a signature that needs more is refused. A difference by design, in liveness only. |
 | s1 = c − s2·h mod (x^512 + 1, q), each value centred in [−840, 840], else the norm is 0xFFFFFFFF (`mq.go:241-255` `mqpoly_sqnorm_binf`) | the same bound on every value of s1 |
 | accept iff `norm1 < -norm2` (uint32) and norm1 + norm2 ≤ 34034726 (`vrfy.go:120`, `mq.go:271-289`) | s2 ≠ 0, and the sum of the squared norms at most 34034726. In uint32, −0 = 0, so go-fn-dsa refuses s2 = 0 through `norm1 < -norm2`; the script checks it directly. |
 
+The published case `s2-zero` (`cases/main.tsv`) also has s1 out of range, so it does not isolate the s2 ≠ 0 check: with s2 = 0, s1 = c, and a real hash output never has all 512 values of c within ±840. The probe case `s2zero` does isolate it (see "Correctness").
+
 ## Why the plutus-falcon-512 record is not reused
 
-improve.blue's plutus-falcon-512 challenge (commit `4b34c450`) verifies round-3 Falcon, and its README says it is not FN-DSA (read). Its record, ramosn-falcon-stride (promoted 2026-12-26), used 5,803,270 to 5,848,676 memory and 2,863,891,676 to 2,869,394,423 steps on the challenge's two valid official vectors (run: the program its submission publishes, on plutigo, with quantum-dingo's costs). It cannot give go-fn-dsa's verdicts with a wrapper around it:
+improve.blue's plutus-falcon-512 challenge (commit `4b34c450`) verifies round-3 Falcon, and its README says it is not FN-DSA (read). Its record, ramosn-falcon-stride (promoted 2026-12-26), used 5,803,270 to 5,848,676 memory and 2,863,891,676 to 2,869,394,423 steps on the challenge's two valid official vectors (run: the program its submission publishes, on plutigo, with quantum-dingo's costs; `measurements/prior-art.tsv`). It cannot give go-fn-dsa's verdicts with a wrapper around it:
 - **The key.** The challenge's key holds h as coefficients, big-endian; go-fn-dsa's holds h in NTT form, so the verifier needs an inverse NTT.
 - **The hash.** The challenge hashes nonce ‖ msg; go-fn-dsa hashes nonce ‖ mu, and mu hashes the key.
 - **The bounds.** The challenge's decoder takes magnitudes up to 2,047, go-fn-dsa's up to 840, and go-fn-dsa also bounds every value of s1 by 840, inside the computation.
@@ -88,8 +91,9 @@ The verifier is a straight-line UPLC program generated by `fndsa512/gen/` (Pytho
 - **Keccak.** SHAKE256 runs on maxalexweber1-try14-20261214's sequential Keccak-f[1600] (97 UPLC definitions, unchanged).
 - **Key.** It decodes the 896-byte payload to 16-bit cells and checks every value below q. It then computes the inverse NTT as a group convolution over the odd residues mod 1024: fixed permutations (Beneš networks of delta swaps, masks expanded from control bits in the script), eight levels of one multiplication and two reductions modulo B^n ± 1, then reduction mod q. Model: `gen/intt_model.py`.
 - **s2.** The decoder spreads the 5,000 bits into 16-bit cells, builds a per-position table of value and length, and walks it from the end. Every canonical-encoding check of `comp_decode` is a check of the walk.
-- **HashToPoint.** It squeezes 8 blocks of 68 words (7 give only 476), then one more while fewer than 512 are kept, up to 15 blocks, and fails if 15 are not enough (beyond the budget anyway). The kept words are moved to the front by a compaction in log steps.
+- **HashToPoint.** It squeezes 8 blocks of 68 words (7 give only 476), then one more while fewer than 512 are kept, up to 15 blocks, and fails if 15 are not enough (a signature needing 14 already exceeds the budget: see "Cost"). Each time, it recounts the rejected words of the whole buffer. The kept words are moved to the front by a compaction in log steps: one round per power of two up to the number of rejected words, so the rounds grow with it.
 - **Lattice.** s2·h is one product of packed integers (base 2^40) modulo 2^(40·512) + 1. The digits of c + KZ − s2·h, reduced mod q, give s1 + 6144. The bound |s1_i| ≤ 840 is two bit tests per cell. Each squared norm is the coefficient of B^511 in V·reverse(V).
+- **Test builds.** `verify.program_core` also builds, for the tests only: `full`, `pfx` and `mu`, which return unit and take the pure interface, a ComputeMu prefix, or mu itself; `probe`, which XORs each squeezed block with the next 136 bytes of a fourth argument, so that the hash output is any chosen stream; and `probe-nozero`, the probe without the s2 ≠ 0 check. With their hooks unused, the generator writes the published scripts byte for byte (run: `build.sh`).
 
 Stage costs of the bare verifier (measured on plutigo: each stage is the difference between the program cut after it and the program cut before it; `measurements/stages.tsv`):
 
@@ -107,12 +111,12 @@ Stage costs of the bare verifier (measured on plutigo: each stage is the differe
 
 ## Correctness
 
-Four implementations gave the same verdict on all 158 cases of `cases/main.tsv` (run): the Python model `fndsa512/ref/fndsa_ref.py`, go-fn-dsa v0.3.0 (`harness/`), the verifier on plutigo, and the verifier on Scarab's evaluator. Scarab's JVM verifier (`crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/pq/jvm/FnDsa512.scala` at e519af4bb) also ran the 135 cases it has an interface for, with the same verdicts. Units were identical on plutigo and Scarab's evaluator for all 158. Counts per set: `measurements/offline-summary.tsv`; every case: `measurements/offline-cases.tsv`.
+On all 158 cases of `cases/main.tsv` (run), three implementations gave the same verdict: the Python model `fndsa512/ref/fndsa_ref.py`, go-fn-dsa v0.3.0 (`harness/`), and the verifier, on two evaluators (plutigo and Scarab's evaluator), with identical units on both. Scarab's JVM verifier (`crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/pq/jvm/FnDsa512.scala` at e519af4bb) ran the 135 of them it has an interface for (the pure and context interfaces, not the pre-hash or mu cases), with the same verdicts. Counts per set: `measurements/offline-summary.tsv`; every case: `measurements/offline-cases.tsv`. Together with the reading of the source above, this supports agreement on the tested inputs; it does not establish that the packed arithmetic is equivalent on every input.
 
 | Set | Cases | Expected | What it is |
 |---|---:|---|---|
 | valid | 60 | true | 40 keys with 32-byte messages; messages of 0, 1, 64, 69, 70, 135, 200 and 1,000 bytes; 4 with a context and 4 pre-hashed (SHA3-256); 4 through the mu interface |
-| kat | 11 | true | go-fn-dsa v0.3.0's FN-DSA-512 known-answer vectors (`fndsa_test.go`, copied in `harness/kat.go`) |
+| kat | 11 | true | go-fn-dsa v0.3.0's FN-DSA-512 known-answer vectors: ten regenerated from their seeds as `fndsa_test.go` does and checked against its SHA3-256 digests (`kat_512`), and the `TestVerify512` vector of `vrfy_test.go` (`harness/kat.go`; the harness's `fndsa kat`) |
 | tampered | 48 | false | for 12 keys, one bit of the nonce, of s2, of the message and of the key |
 | header | 10 | false | wrong headers on the signature or the key, logn 8 and 10 among them |
 | length | 6 | false | signatures of 665, 667 and 0 bytes; keys of 896, 898 and 1,793 bytes |
@@ -120,46 +124,53 @@ Four implementations gave the same verdict on all 158 cases of `cases/main.tsv` 
 | outofrange | 7 | false | magnitudes 841 and −841, unary parts of 7 and 8 zeros, key values ≥ q |
 | edge | 10 | 6 true, 4 false | constructed keys with chosen s1 and s2: the norm at, one above and one below the bound; s1 values of ±840 and ±841; s2 = 0, a single 1, and the largest magnitude |
 
-- **Interfaces.** The valid and kat sets use pure FN-DSA (empty context, as the vault), a context, or a pre-hash identifier, through test builds that take the bytes `ComputeMu` puts between the hashed key and the message. The edge set and four valid cases use a build that takes mu itself. The vault uses only the pure, empty-context interface.
-- **Vault contexts (run).** 700 Plutus V3 spending contexts, 100 test keys × 7 variants: a good spend with one output and with two; and five that must fail: a flipped signature bit, changed outputs, a replay with another output reference, a flipped key bit in the datum, another key's signature. All 700 gave the expected outcome on three paths: plutigo's CEK machine, gouroboros's ledger evaluation of the same context, and Scarab's evaluator. Units were identical on all three (`measurements/vault-offline.tsv`).
-- **Earlier component tests (run).** The inverse NTT, the decoder, HashToPoint and SHAKE256 were each checked against the Python model on their own before the whole was assembled; those tests are not published.
+- **Interfaces.** 125 of the 158 cases use the pure, empty-context interface, the only one the vault uses. 19 (the context and pre-hash cases of the valid and kat sets) go through the `pfx` test build, which takes the bytes `ComputeMu` puts between the hashed key and the message. 14 (the edge set and four valid cases) go through the `mu` test build, which takes mu itself.
+- **Vault contexts (run).** 700 Plutus V3 spending contexts, 100 test keys × 7 variants: a good spend with one output and with two; and five that must fail: a flipped signature bit, changed outputs, a replay with another output reference, a flipped key bit in the datum, another key's signature. All 700 gave the expected outcome on three paths over two evaluator implementations: plutigo's CEK machine and gouroboros's ledger evaluation of the same context (both run plutigo), and Scarab's evaluator. Units were identical on all three. The Python model and go-fn-dsa also checked each context's datum key, the wrapper's message (derived from the context) and the redeemer's signature, with the same verdicts (`measurements/vault-offline.tsv`).
+- **Probe cases (run).** `cases/probe.tsv`, from `fndsa512/gen/probe_cases.py`: 64 cases whose hash output needs 8 to 15 blocks (see "Cost"), and two more. `s2zero` has s2 = 0 and every other check passing: c is small, so s1 = c is in range and its norm under the bound, as the Python model reports. The probe build refuses it, and the probe build without the s2 ≠ 0 check accepts it, so that check is what refuses it. go-fn-dsa cannot be given a chosen hash output; by reading, its `norm1 < -norm2` refuses an all-zero s2 (`vrfy.go:120`). `cap` needs more than 15 blocks, and the probe build refuses it. All 66 gave the expected outcome on plutigo (`measurements/blocks-probe.tsv`).
+- **Earlier component tests (run, not published).** The inverse NTT, the decoder, HashToPoint and SHAKE256 were each checked against the Python model on their own before the whole was assembled.
 
 ## Cost
 
-**Measured, 200 accepted vault spends** (100 keys, the two good variants; `measurements/vault-offline.tsv`):
+**Measured, 200 accepted vault spends** (100 keys, the two good variants; `measurements/vault-offline.tsv`, which gives each spend's block count):
 
 | HashToPoint blocks | Spends | Steps min / median / max | Memory min / median / max |
 |---|---:|---|---|
 | 8 | 73 | 7,951,386,963 / 7,962,808,867 / 7,993,652,613 | 12,875,321 / 12,875,458 / 12,889,423 |
 | 9 | 127 | 8,302,532,131 / 8,315,400,330 / 8,325,152,451 | 13,538,089 / 13,538,249 / 13,538,611 |
-| all | 200 | 7,951,386,963 / 8,309,458,644 / 8,325,152,451 | 12,875,321 / 13,538,181 / 13,538,611 |
+| all | 200 | 7,951,386,963 / 8,309,458,644 / 8,325,152,451 | 12,875,321 / 13,538,181.5 / 13,538,611 |
 
-- **What drives the maximum.** The number of SHAKE256 blocks HashToPoint needs: each block is about 352.8M steps and 662,790 memory (measured: the difference between cases v2 and v0). The key, the message and s2 move the rest by less than 45M steps.
-- **Refused contexts** cost 375,859,537 to 7,895,482,070 steps (measured); a failing script costs its submitter collateral.
+- **What drives the maximum.** The number of SHAKE256 blocks HashToPoint needs. From 8 to 9 blocks, the HashToPoint stage costs 352,758,539 steps and 662,790 memory more (measured: `stages.tsv`, cases v0 and v2; the whole verifier, 352,797,020 steps more). Within a block count, the number of rejected words (which sets the compaction's rounds), the key, the message, s2 and the outputs move a spend by up to 42.3M steps and 14,102 memory (8 blocks) and 22.6M steps and 522 memory (9 blocks) (measured). The maxima of steps and of memory come from two different spends.
+- **The wrapper.** The vault costs 23,243,109 to 23,251,465 steps and 15,833 memory more than the bare verifier on the same key, message and signature with one output, and 35,042,117 / 15,943 more with two (measured on the 200; on the two public spends, 23,243,109 / 15,833: `measurements/wrapper-overhead.tsv`).
+- **Refused contexts** cost 375,859,537 to 7,895,482,070 steps in the offline evaluations (measured). Collateral is forfeited only when a block includes a transaction whose `isValid` flag is false, the mark of a script failure. None of these evaluations was in a block: the offline ones were never submitted, and the local network's failing transactions were refused at submission, so none of them cost collateral.
 - **Longer messages (bare verifier only).** mu absorbs the message, so every 136 bytes add a Keccak permutation: 200 bytes cost 8,173,950,359 / 13,485,684, and 1,000 bytes 9,991,201,951 / 17,905,825, over 16.5M memory (measured). The vault's message is always 32 bytes.
 
-**The worst valid signature (estimated).** The probabilities below are estimates: they assume SHAKE256's output is uniform. A signature needs k blocks when its first 68·(k−1) words keep fewer than 512 and its first 68·k keep at least 512. With the rejection probability 4091/65536 per word:
+**Signatures needing 10 to 15 blocks (probe build, measured).** Signing until one turns up is impractical: a 10-block signature takes about 2^60 signing attempts (estimated, from the probability below). So the HashToPoint stage was driven with chosen hash outputs instead, on the probe build. `gen/probe_cases.py` builds, for each block count from 8 to 15, four cases with the fewest rejected words that count allows and four with the most. Each case has a key built so that it verifies with a real signature's s1 and s2 (h = (c − s1)/s2 for the chosen c). The probe build's own cost over the verifier, measured with a zero mask on the 40 valid pure-interface cases with 32-byte messages, is 3,226,586 steps and 12,070 memory at 8 blocks (18 cases) and 3,618,154 / 13,501 at 9 (22 cases), the same on every case of a count (`measurements/probe-overhead.tsv`). Each further block adds the same work: `lengthOfByteString` of the buffer, `sliceByteString` of the fixed 2,040-byte mask and `xorByteString` of two 136-byte strings, whose costs do not depend on the buffer's growing length (read: the hook in `gen/verify.py` and these builtins' cost-model forms). So the overhead is taken as 94,042 + 391,568 × blocks steps and 622 + 1,431 × blocks memory, the line through the two measured counts, for every count: derived, not measured, beyond 9 blocks. It is subtracted, giving the verifier's cost had SHAKE256 produced that output. The vault figures add the wrapper's overhead on the public spends, 23,243,109 / 15,833 (one output; on the 200 offline one-output spends it is at most 8,356 steps more). As a check, the probe cases with 32 rejected words (8 blocks) and 33 (9 blocks), counts real signatures reach, fall inside the bare verifier's range on the real signatures of `cases/main.tsv` with the same block count (18 and 22 pure-interface cases with 32-byte messages: 7,927,811,045 to 7,957,984,606 and 8,279,523,652 to 8,289,893,110 steps). The cases with 0 and 100 rejected words are the extremes the counts allow, and fall outside the range real signatures reach in practice (`measurements/blocks-probe.tsv`).
 
-| Blocks needed | Probability per signature (estimated) | Vault spend, steps / memory (estimated beyond 9) | Fits 16.5M / 10B |
-|---:|---|---|---|
-| 8 | 0.4075 | measured above | yes |
-| 9 | 0.5925 | measured above | yes |
-| 10 | 7.8 × 10^-19 | 8,677,949,471 / 14,201,401 | yes |
-| 11 | 2.2 × 10^-54 | 9,030,746,491 / 14,864,191 | yes |
-| 12 | 4.1 × 10^-99 | 9,383,543,511 / 15,526,981 | yes |
-| 13 | 1.0 × 10^-149 | 9,736,340,531 / 16,189,771 | yes |
-| 14 or more | 1.8 × 10^-204 | 10,089,137,551 / 16,852,561 at 14 | no: both limits |
+| Blocks needed | Probability per signature (estimated) | Rejected words (probed) | Verifier steps, min to max | Verifier memory, min to max | Vault spend, maxima (one output), steps / memory | Fits 16.5M / 10B |
+|---:|---|---|---|---|---|---|
+| 8 | 0.4075 | 0 to 32 | 7,763,756,440 to 7,956,212,914 | 12,790,395 to 12,873,255 | 7,979,456,023 / 12,889,088 | yes |
+| 9 | 0.5925 | 33 to 100 | 8,284,742,224 to 8,319,291,230 | 13,522,295 to 13,536,400 | 8,342,534,339 / 13,552,233 | yes |
+| 10 | 7.8 × 10^-19 | 101 to 168 | 8,658,873,346 to 8,692,577,414 | 14,185,920 to 14,200,132 | 8,715,820,523 / 14,215,965 | yes |
+| 11 | 2.2 × 10^-54 | 169 to 236 | 9,046,701,892 to 9,049,988,740 | 14,850,146 to 14,850,352 | 9,073,231,849 / 14,866,185 | yes |
+| 12 | 4.1 × 10^-99 | 237 to 304 | 9,412,094,309 to 9,449,431,161 | 15,500,442 to 15,514,986 | 9,472,674,270 / 15,530,819 | yes |
+| 13 | 1.0 × 10^-149 | 305 to 372 | 9,827,336,669 to 9,829,688,540 | 16,165,697 to 16,165,981 | 9,852,931,649 / 16,181,814 | yes |
+| 14 | 1.8 × 10^-204 | 373 to 440 | 10,217,323,418 to 10,219,302,149 | 16,816,695 to 16,816,942 | over both | no |
+| 15 | 2.3 × 10^-262 | 441 to 508 | 10,618,458,683 to 10,620,806,387 | 17,467,921 to 17,468,259 | over both | no |
 
-The estimates add one measured block per extra block to the measured 9-block maximum. Only the key's holder can make valid signatures (FN-DSA's unforgeability is assumed), and a 10-block one would take about 2^60 signing attempts. **The liveness limit.** A signature that needs 14 blocks or more (probability about 1.8 × 10^-204 per signature, estimated) verifies natively but cannot spend the vault: its spend would exceed both limits. Its signer signs again with a fresh nonce. That is a difference in liveness, not soundness: no case showed the script accepting what go-fn-dsa refuses.
+The probabilities are estimates: they assume SHAKE256's output is uniform. A signature needs k blocks when its first 68·(k−1) words keep fewer than 512 and its first 68·k keep at least 512, with the rejection probability 4091/65536 per word. At adjacent rejection counts (the most-rejected case of k − 1 blocks against the least-rejected of k, such as 100 and 101 words), each extra block costs more steps than the one before: 328.5M from 8 to 9 blocks, rising to 399.2M from 14 to 15. That is the recount of rejected words over a growing buffer; the compaction adds a round each time the rejected words pass a power of two. Memory grows by 649,040 to 665,047 per block at those counts and at equal ones, with no such trend. A projection that adds the 8-to-9 difference once per block from the 9-block maximum put a 13-block vault spend at 9,736,340,531 steps and 16,189,771 memory: 116.6M steps under the measured maximum, 9,852,931,649, and 7,957 memory over it, 16,181,814.
+
+- **13 blocks.** Every measured 13-block case fits, with at least 147M steps and 318,000 memory to spare (one output; with two outputs, 135M and 318,000). That margin is larger than the spread measured across keys and signatures at a fixed block count, but these cases do not prove that every 13-block signature fits.
+- **14 blocks or more.** Every measured 14- and 15-block case exceeds both limits; the bare verifier alone is over by at least 217M steps and 316,000 memory. **The liveness limit.** A signature that needs 14 blocks or more (probability about 1.8 × 10^-204 per signature, estimated) verifies natively but cannot spend the vault. Its signer signs again with a fresh nonce. A signature needing more than 15 blocks (about 1.0 × 10^-322, estimated) is refused by the script's cap as well. This is a difference in liveness, not soundness: no case showed the script accepting what go-fn-dsa refuses.
 
 **Key-only precomputation (estimated, not built).** SHAKE256(pk, 64) depends only on the key. With it in the datum next to pk (both chosen by the funder), a spend would save about 1.73B steps and 4.4M memory, 7 of mu's 8 permutations. It was not built, because the single transaction fits.
 
 ## Sizes and limits
 
-- **Spend.** 4,750 B on quantum-dingo, against its 65,536 and against mainnet's, preprod's and preview's 16,384. The vault script is read from a reference input. The test ML-DSA-44 key that pays the collateral adds its native witness. A native FN-DSA-512 spend is 1,703 B and a native ML-DSA-44 spend 3,872 B (2026-12-25 report), both on quantum-dingo.
-- **Publication.** 18,112 B, over mainnet's 16,384 because of the ML-DSA-44 payer witness. The script alone is 14,180 B.
-- **Mainnet sizes (estimated, not run).** With an Ed25519 payer, as on mainnet, the publication would be about 14.5 KB, under 16,384, and the spend about 1,090 B, at a fee of about 1.84 ada at quantum-dingo's prices with spend 2's declaration. Mainnet's parameters were not queried.
-- **Builtins used** (counted in the program, run): integer arithmetic (`addInteger`, `subtractInteger`, `multiplyInteger`, `divideInteger`, `modInteger`, comparisons); `integerToByteString` and `byteStringToInteger`; `andByteString`, `orByteString`, `xorByteString`, `complementByteString`, `shiftByteString`, `rotateByteString`, `countSetBits`, `writeBits` and `replicateByte`; bytestring access (`appendByteString`, `consByteString`, `sliceByteString`, `indexByteString`, `lengthOfByteString`, `equalsByteString`); `unBData`. No hash builtin: SHAKE256 is computed in the script.
+- **Spend.** 4,750 B on quantum-dingo, against its 65,536 and against the 16,384 of mainnet, preprod and preview (`maxTxSize`, read on 2026-12-28 from each network's current protocol parameters through Koios's `cli_protocol_params`; mainnet was in epoch 676). The vault script is read from a reference input. The test ML-DSA-44 key that pays the collateral adds its native witness. A native FN-DSA-512 spend is 1,703 B and a native ML-DSA-44 spend 3,872 B (2026-12-25 report), both on quantum-dingo.
+- **Publication.** 18,112 B, over the 16,384 of mainnet because of the ML-DSA-44 payer witness. The script alone is 14,180 B.
+- **With an Ed25519 payer (estimated, not run).** The ML-DSA-44 payer's witness takes 3,747 bytes in each transaction: a two-element array of a 1,319-byte key field and a 2,427-byte signature field (read from `transactions/`). An Ed25519 witness takes 101 (a 32-byte key and a 64-byte signature). With every other field unchanged, the publication would be 18,112 − 3,646 = 14,466 B and a spend 4,750 − 3,646 = 1,104 B, both under 16,384. At quantum-dingo's prices and spend 2's declaration, that spend's minimum fee is 44 × 1,104 + 155,381 + 807,800 + 620,060 + 212,700 = 1,844,517 lovelace, and 1,846,517 with the same 2,000 margin: about 1.85 ada. Mainnet's per-transaction limits are also 16.5M / 10B (read the same day), but its PlutusV3 cost model was not run. Size alone establishes no mainnet execution result.
+- **Builtins of the FN-DSA core** (counted in the bare verifier, run): integer arithmetic (`addInteger`, `subtractInteger`, `multiplyInteger`, `divideInteger`, `modInteger`, `equalsInteger`, `lessThanInteger`, `lessThanEqualsInteger`); `integerToByteString` and `byteStringToInteger`; `andByteString`, `orByteString`, `xorByteString`, `complementByteString`, `shiftByteString`, `rotateByteString`, `countSetBits`, `writeBits` and `replicateByte`; bytestring access (`appendByteString`, `consByteString`, `sliceByteString`, `indexByteString`, `lengthOfByteString`, `equalsByteString`); `unBData`. The core uses no hash builtin: SHAKE256 is computed in the script.
+- **Builtins the wrapper adds** (`wrapper/wrapper.uplc`, read): `blake2b_256`, `serialiseData`, `bData`, `listData`, `unConstrData`, `mkCons`, `headList`, `tailList`, `fstPair`, `sndPair` and `ifThenElse`, with `equalsInteger`. A node that runs the vault needs both sets.
 
 ## Against other post-quantum guards
 
@@ -179,58 +190,78 @@ FN-DSA-512 has the smallest signature and spend transaction here, and the larges
 
 ## Local network
 
-Five nodes on magic 42: three Dingo 14accd2 (a relay and two forging pools) and two Scarab e519af4bb (a forging producer and a follower). This section reports observations: the local network's transactions, logs and keys are not published. Each node reported quantum-dingo's parameters before the run (read from each node): 16,500,000 / 10,000,000,000 per transaction, maxTxSize 65,536, minFeeA 44, minFeeB 155,381, coinsPerUTxOByte 4,310, prices 577/10000 and 721/10000000, 15 lovelace per reference-script byte, protocol 12, 350 PlutusV3 parameters. Rows: `measurements/lab-transactions.tsv` and `measurements/lab-refusals.tsv`.
+Five nodes on magic 42: three Dingo 14accd2 (a relay and two forging pools) and two Scarab e519af4bb (a forging producer and a follower). The local network's transactions, logs and keys are not published; the rows below are its records. Each node reported quantum-dingo's parameters before the run: 16,500,000 / 10,000,000,000 per transaction, maxTxSize 65,536, minFeeA 44, minFeeB 155,381, coinsPerUTxOByte 4,310, prices 577/10000 and 721/10000000, 15 lovelace per reference-script byte, protocol 12, 350 PlutusV3 parameters (operator observation; the readings are not published). Rows: `measurements/lab-transactions.tsv`, `lab-evaluations.tsv` and `lab-refusals.tsv`.
 
 - **Valid transactions.** All 25 were held by all five nodes:
   - a funding transaction and the publication;
   - 10 locks of 10 ada (the first with two vault outputs);
-  - 11 vault spends, 5 needing 8 blocks and 6 needing 9;
+  - 11 vault spends, 5 needing 8 blocks and 6 needing 9 (`lab-evaluations.tsv`);
   - 2 native FN-DSA-512 spends that returned the value.
 - **Who forged.** Scarab's producer forged the block with spend11 and those with five of the locks; Dingo's pools forged the rest.
 - **Final tips.** All five ended at the same tip, slot 746, `b3fb4826…` (`measurements/lab-final-tips.tsv`).
-- **Units.** For every spend, Dingo's path (gouroboros `EvaluatePlutusScripts` over plutigo v0.13.5, from the ledger's inputs), plutigo's CEK machine on the built context, gouroboros's ledger evaluation of it and Scarab's evaluator gave identical units.
+- **Units.** For every spend, Dingo's path (gouroboros `EvaluatePlutusScripts` over plutigo v0.13.5, from the ledger's inputs), plutigo's CEK machine on the built context, gouroboros's ledger evaluation of it and Scarab's evaluator gave identical units (`lab-evaluations.tsv`).
 - **Exact declaration.** spend1 declared exactly its measured units, 12,875,380 / 7,956,004,883. The same transaction declaring one unit less memory, and then one step less, was refused by all five (Dingo: out of budget; Scarab: `OutOfBudget`). The exact declaration was accepted.
-- **Tampered signature.** Bit 0 of the signature's byte 300 was flipped, at the limits. All three evaluators failed it at 13,490,217 / 7,891,289,120, and all five nodes refused it (Dingo: the script failed; Scarab: `CekError ErrorTerm`).
+- **Tampered signature.** Bit 0 of the signature's byte 300 was flipped, at the limits. Plutigo's CEK machine, gouroboros's ledger evaluation and Scarab's evaluator failed it at 13,490,217 / 7,891,289,120, and Dingo's path reported the script failed. All five nodes refused it (Dingo: the script failed; Scarab: `CekError ErrorTerm`).
 - **Over the limit.** A declaration of 16,500,001 memory was refused by all five (Scarab: `ExUnitsTooBigUTxO`; Dingo's logs have no line with this transaction's id).
-- **Other node events.** Slot battles caused short rollbacks: Scarab's producer logged rollbacks of 1 to 2 blocks around slots 78 and 299 to 303, and Dingo's nodes rollbacks to slot 297. All five nodes held every transaction at the end, and none logged a refused block.
+- **Other node events (operator observation; the logs are not published).** Slot battles caused short rollbacks: Scarab's producer logged rollbacks of 1 to 2 blocks around slots 78 and 299 to 303, and Dingo's nodes rollbacks to slot 297. All five nodes held every transaction at the end, and none logged a refused block.
 
 ## Reproduce
 
 ```
 cd harness && go build -o fndsaplutus . && cd ..     # Go 1.27.4; modules as pinned in go.mod and go.sum
 (cd fndsa512 && FNDSAPLUTUS=../harness/fndsaplutus ./build.sh out)
+(cd fndsa512 && FNDSAPLUTUS=../harness/fndsaplutus ./replay.sh replay)
 ```
 
-`build.sh` writes the verifier as textual UPLC (`gen/emit.py`), encodes it to flat and applies the wrapper (the harness's `encode` and `apply`), writes the CBOR forms and the script hashes (`gen/cborhash.py`), and compares all six files with `scripts/`. It reproduces them byte for byte (run). `*.cbor.hex` is the flat program as a CBOR byte string, the form a witness or reference script holds; `*.hash` is blake2b-224 of 0x03 followed by it. The harness's `fndsa` command runs go-fn-dsa on a cases file (`harness/fndsa.go`), and its `batch` command runs a program on plutigo.
+`build.sh` writes the verifier as textual UPLC (`gen/emit.py`), encodes it to flat and applies the wrapper (the harness's `encode` and `apply`), writes the CBOR forms and the script hashes (`gen/cborhash.py`), and compares all six files with `scripts/`. It reproduces them byte for byte (run). `*.cbor.hex` is the flat program as a CBOR byte string, the form a witness or reference script holds; `*.hash` is blake2b-224 of 0x03 followed by it.
 
-**Checking the transactions.** Each file in `transactions/` is a whole public transaction. Its id is blake2b-256 of the body's CBOR bytes. Its outputs, reference script, inline datum, redeemer and declared units can be decoded and compared with `results.tsv` and `fndsa512/scripts/`. Given the wrapper's message, blake2b_256 of the serialised Data list of the spent output's reference and the outputs, `fndsa512/ref/fndsa_ref.py` verifies the redeemer's signature under the datum's key and gives its HashToPoint block count. Here it ran on the two spends with the message the transaction builder computed; the message was not derived again from the CBOR.
+`replay.sh` replays every offline measurement whose inputs are published, on plutigo with `plutusv3-costs.json`. It reproduces these exactly (run):
+- the 158 cases: it builds the `full`, `pfx` and `mu` test builds, the programs these cases ran on (`gen/jobs.py` turns `cases/main.tsv` into the harness's batch jobs). It runs the cases on them, on go-fn-dsa (the harness's `fndsa verify`, which reads the columns of `cases/main.tsv` by name) and on the Python model. It compares every verdict and unit with `offline-cases.tsv`;
+- the public spends' key, message and signature (`gen/spends.py`, against `cases/public-spends.tsv`);
+- the probe cases on both probe builds, the probe's overhead with a zero mask, and the bare verifier on the two public spends. It compares `blocks-probe.tsv`, `probe-overhead.tsv` and `wrapper-overhead.tsv` byte for byte (`gen/replay_check.py`).
 
-Not published: the transaction builder, the case generator, the test keys, the run logs, and the runner for Scarab's evaluator.
+**Checking the transactions.** Each file in `transactions/` is a whole public transaction. Its id is blake2b-256 of the body's CBOR bytes. Its outputs, reference script, inline datum, redeemer and declared units can be decoded and compared with `results.tsv` and `fndsa512/scripts/`. `gen/spends.py` derives the spends' messages from them, and the Python model verifies the signatures.
+
+**Not reproducible from the published files:**
+- the 700 vault contexts of `vault-offline.tsv` (5 MB, not published);
+- the Scarab evaluator and JVM verifier columns (their runner is not published);
+- the stage costs of `stages.tsv` (the cut programs are not published);
+- the local network's runs;
+- `prior-art.tsv` (the program and vectors are improve.blue's, at the commit named above, and are not copied here);
+- the public run's guard, observer and tip readings, which are node logs and queries.
+
+Also not published: the transaction builder, the case generator of `cases/main.tsv` and the test keys.
 
 ## What this does not show
 
 - **No public block from the Scarab pool.** None of the six public blocks was forged by the network's Scarab pool. On the local network, a Scarab producer forged the block with one vault spend.
 - **No refusal on a public network.** The negative cases ran on the local network only.
 - **Not the Haskell node, ledger or evaluator.** The units come from plutigo, gouroboros's ledger path and Scarab's evaluator.
-- **Only quantum-dingo's cost model.** Mainnet's PlutusV3 cost model and parameters were not run, so units there may differ.
-- **Worst cases beyond 9 blocks are estimated.** No signature needing 10 or more HashToPoint blocks was made or run.
-- **Not FIPS 206.** The checks are go-fn-dsa v0.3.0's. A different FIPS 206, or a later go-fn-dsa, would need a new script, with a new hash.
+- **Only quantum-dingo's cost model.** Mainnet's PlutusV3 cost model was not run, so units there may differ.
+- **No real signature beyond 9 blocks.** Signatures needing 10 to 15 blocks were measured on the probe build, not on the vault: the probe replaces the hash output, its own overhead is subtracted, and the vault figures add the wrapper's measured overhead. The per-signature probabilities are estimates.
+- **The 15-block cap.** The script refuses a signature that needs more than 15 HashToPoint blocks; go-fn-dsa reads on. Like the budget limit at 14 blocks, it affects liveness only.
+- **Not FIPS 206.** The checks are go-fn-dsa v0.3.0's. A later go-fn-dsa release, or a published FIPS 206, would need its compatibility checked again; only a change in behaviour that the script must follow would need a new script, with a new hash.
 - **FN-DSA-512 only.** The script refuses FN-DSA-1024 keys and signatures, as the native path's object sizes do.
 - **The vault's message only.** Messages other than the 32-byte wrapper message ran only in the bare verifier, offline. Vault spends were tested with one vault input and one or two outputs only.
-- **Correctness rests on tests.** Four implementations agree on 158 cases and 700 contexts; nothing is proven.
+- **Correctness rests on tests.** On the 158 cases, the Python model, go-fn-dsa and the verifier (on plutigo and on Scarab's evaluator) agree, and Scarab's JVM verifier ran 135 of them. 125 of the 158 use the pure interface the vault uses; 19 use a context or pre-hash prefix and 14 take mu, through test builds. The 700 contexts ran on three paths over two evaluator implementations (two of the paths run plutigo), and the Python model and go-fn-dsa checked each context's key, message and signature. Agreement on these inputs is not equivalence on every input; nothing is proven.
 - **Not reviewed or audited.** Neither the verifier nor the vault is audited. The challenge describes its example wrapper as not an audited contract or a recommended design, and it commits only to the spent output's reference and the outputs. Everything ran with test funds.
 
 ## Files and provenance
 
-- `fndsa512/`: the generator (`gen/`), the Python model (`ref/`), the Keccak definitions (`keccak/`), the example wrapper (`wrapper/`), `build.sh`, the programs (`scripts/`), `NOTICE` and `LICENSE`. It is derived in part from improve.blue (commit `4b34c450659331003222f9aceda164a4cef1c519`, Apache-2.0); `NOTICE` lists what is borrowed, what is taken as an approach and what is new.
-- `harness/`: this project's Go harness, over plutigo v0.13.5, the gouroboros commit Dingo 14accd2 pins and go-fn-dsa v0.3.0. It is a copy of the split ML-DSA report's harness; its ML-DSA commands (`gen`, `ctx`, `vectors`) are not used here. `harness/kat.go` copies go-fn-dsa's known-answer vectors (public domain, the Unlicense).
-- `cases/main.tsv`: the 158 offline cases (key, prefix, message, signature, expected verdict), with test keys' public parts only.
+- `fndsa512/`: the generator (`gen/`), the Python model (`ref/`), the Keccak definitions (`keccak/`), the example wrapper (`wrapper/`), `build.sh`, the programs (`scripts/`), `NOTICE` and `LICENSE`. It is derived in part from improve.blue (commit `4b34c450659331003222f9aceda164a4cef1c519`, Apache-2.0); `NOTICE` lists what is borrowed, what is taken as an approach and what is new. For the tests: `replay.sh`, `gen/probe_cases.py`, `gen/jobs.py`, `gen/spends.py`, `gen/replay_check.py`, and `plutusv3-costs.json`, quantum-dingo's 350 PlutusV3 cost parameters as its nodes reported them on 2026-12-28.
+- `harness/`: this project's Go harness, over plutigo v0.13.5, the gouroboros commit Dingo 14accd2 pins and go-fn-dsa v0.3.0. It is a copy of the split ML-DSA report's harness; its ML-DSA commands (`gen`, `ctx`, `vectors`) are not used here. `harness/kat.go` copies go-fn-dsa's known-answer data (public domain, the Unlicense): the ten SHA3-256 digests of `fndsa_test.go` and the `TestVerify512` key and signature of `vrfy_test.go`.
+- `cases/`:
+  - `main.tsv`: the 158 offline cases (key, prefix, message, signature, expected verdict), with test keys' public parts only;
+  - `probe.tsv`: the 66 probe cases (key, message, signature, mask), with constructed keys, which have no secret part;
+  - `public-spends.tsv`: the two public spends' key, message and signature.
 - `measurements/`:
   - `offline-summary.tsv`: counts and agreement per set;
   - `offline-cases.tsv`: every offline case, with each implementation's verdict and the units;
-  - `vault-offline.tsv`: the 700 vault contexts on three paths;
+  - `vault-offline.tsv`: the 700 vault contexts on three paths, with the Python model's and go-fn-dsa's verdicts and, for the 200 accepted, the block count and the bare verifier's units;
   - `stages.tsv`: the stage costs;
+  - `blocks-probe.tsv`, `probe-overhead.tsv` and `wrapper-overhead.tsv`: the probe cases, the probe's overhead, the wrapper's overhead;
+  - `prior-art.tsv`: the plutus-falcon-512 record's program on the challenge's vectors;
   - `evaluations.tsv`: the two public spends' units on each path, at the limits and as sent;
-  - `public-observers.tsv`: the three observers' readings after each public block, by block hash;
-  - `lab-transactions.tsv`, `lab-refusals.tsv` and `lab-final-tips.tsv`: the local network.
+  - `public-guards.tsv`, `public-observers.tsv` and `public-final-tips.tsv`: the readings before each submission, after each block (keyed by block hash), and at the end;
+  - `lab-transactions.tsv`, `lab-evaluations.tsv`, `lab-refusals.tsv` and `lab-final-tips.tsv`: the local network.
 - `results.tsv` and `transactions/`: the six public transactions, with full block hashes and seconds to inclusion, and their CBOR.
