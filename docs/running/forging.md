@@ -191,6 +191,19 @@ says so and counts from the last counter it issued (`last-counter`); that fallba
 chain refuses if a rotation was not yet followed by a block, and the node then refuses the reload (typed, the old
 pair stays).
 
+**What the driver finds in the key directory.** The node writes there, so the driver follows no link in what it
+erases, removes, completes or locks, and works on the staging directory through a descriptor of it.
+
+- A key file with a second name (a hard link) is removed with a `warning` line and not overwritten, because the zeros
+  would reach the file under its other name. A backup made with hard links therefore keeps the old KES key.
+- A FIFO, a device or a file over 1 MiB in place of `.lock`, `rotation.json`, `last-counter` or a certificate ends the
+  run with status 4, and so does a link in place of `.lock` or `rotation.json`: remove it and run again.
+- `node.cert` of the generation in use, and `last-counter`, may be links of the operator's.
+- `docker run -v` takes the staging directory by path. The driver compares the path with its descriptor before and
+  after each command and stops when they differ (status 4), but a node that exchanges the directory while a container
+  starts can have that container write its new `kes.vkey`, `kes.skey`, `issue.counter` or `node.cert` into another
+  directory the rotation user can write. Keep no files of those names beside the cold key.
+
 **Cold key.** The driver signs with the pool's cold key, so on a *test network* the cold key is online, on the
 machine of the driver; the owner accepts that for a pool whose stake is test stake. It is never mounted into the
 node's container, and of the `cardano-cli` containers only two get a part of it, one file each and read-only: the

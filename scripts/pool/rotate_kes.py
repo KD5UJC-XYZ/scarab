@@ -39,6 +39,7 @@ Options are command-line flags or `ROTATE_KES_<FLAG>` variables (`--key-dir` is 
 standard library only.
 """
 import argparse
+import contextlib
 import dataclasses
 import datetime
 import fcntl
@@ -194,33 +195,79 @@ def write_all(fd, data):
         view = view[os.write(fd, view):]
 
 
-def set_mode(directory, name, mode):
-    """Set the mode of the regular file `name` of `directory`, never of a link's target.
+# far above any file the driver reads here (a certificate is some 500 bytes, `rotation.json` some 100)
+MAX_READ = 1 << 20
+
+
+def read_regular(path, dir_fd=None, follow=False):
+    """The text of a small regular file where the node, or another tool, can write; FileNotFoundError if there is none.
+    A FIFO would hold the run for ever and a device has no end, so what was opened must be a regular file of at most
+    `MAX_READ` bytes. `follow` is for a file the operator may have put behind a link."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW), dir_fd=dir_fd)
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        raise RotationError(EXIT_CONFIG, f"{path} cannot be opened as a file: {error}") from error
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise RotationError(EXIT_CONFIG, f"{path} is not a regular file")
+        with os.fdopen(fd, "rb", closefd=False) as file:
+            data = file.read(MAX_READ + 1)
+    finally:
+        os.close(fd)
+    if len(data) > MAX_READ:
+        raise RotationError(EXIT_CONFIG, f"{path} is larger than {MAX_READ} bytes")
+    return data.decode()
+
+
+@contextlib.contextmanager
+def directory(path, dir_fd=None, flags=0):
+    """A descriptor of the directory `path`: what is named from it stays in it, whatever is renamed meanwhile."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | flags, dir_fd=dir_fd)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def is_entry(dir_fd, name, fd):
+    """Whether the entry `name` of the directory `dir_fd` is the file or directory open as `fd`."""
+    try:
+        found = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return os.path.samestat(found, os.fstat(fd))
+
+
+def set_mode(dir_fd, name, mode):
+    """Set the mode of the regular file `name` of the open directory `dir_fd`, never of a link's target.
 
     `Path.chmod` follows a symbolic link, and the node can write where the driver stages a generation: a link put
     in a staged file's place would have the mode set on its target, the cold signing key included. The file is
-    opened without following a link, through a descriptor of the directory, and must be a regular file.
+    opened without following a link, from the descriptor of the directory, and must be a regular file with no other
+    name: a hard link in its place is its target. A file cardano-cli has just written has one name.
     """
-    dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        try:
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
-        except OSError as error:
-            raise RotationError(EXIT_CONFIG, f"{directory / name} cannot be opened as a file: {error}") from error
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise RotationError(EXIT_CONFIG, f"{directory / name} is not a regular file")
-            os.fchmod(fd, mode)
-        finally:
-            os.close(fd)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError as error:
+        raise RotationError(EXIT_CONFIG, f"the staged {name} cannot be opened as a file: {error}") from error
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
+            raise RotationError(EXIT_CONFIG, f"the staged {name} is not a regular file")
+        if opened.st_nlink != 1:
+            raise RotationError(EXIT_CONFIG, f"the staged {name} has another name (a hard link)")
+        os.fchmod(fd, mode)
     finally:
-        os.close(dir_fd)
+        os.close(fd)
 
 
 def scrub(path):
     """Overwrite a file with zeros and remove it (best effort on a file system that keeps old blocks); a directory
     with all that is in it. The node writes in these directories, so nothing found there is followed: a symbolic
-    link is removed, never written through, and only a regular file is overwritten."""
+    link is removed, never written through, and only a regular file is overwritten. One that has another name (a hard
+    link) is removed with a warning and not overwritten: the zeros would reach the file under its other name too."""
     try:
         parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     except FileNotFoundError:
@@ -256,7 +303,10 @@ def _scrub_at(parent, name):
             return
         try:
             opened = os.fstat(fd)
-            if stat.S_ISREG(opened.st_mode):
+            if stat.S_ISREG(opened.st_mode) and opened.st_nlink > 1:
+                say(step="warning", message=f"{name} has {opened.st_nlink} names (hard links): this one is removed, and "
+                                            f"the content, which the others still show, is not overwritten")
+            elif stat.S_ISREG(opened.st_mode):
                 write_all(fd, bytes(opened.st_size))
                 os.fsync(fd)
         finally:
@@ -272,8 +322,7 @@ def switch_link(key_dir, target):
     """Point `current` at the generation `target` (a name, so the link is the same inside the node's container) with
     one rename: the link is never missing and never points anywhere else."""
     tmp = key_dir / "current.tmp"
-    if tmp.is_symlink() or tmp.exists():
-        tmp.unlink()
+    scrub(tmp)  # whatever a crash, or the node, left under that name
     os.symlink(target, tmp)
     os.replace(tmp, key_dir / "current")
     fsync_dir(key_dir)
@@ -297,9 +346,10 @@ def current_generation(key_dir):
 
 def read_rotation(key_dir):
     path = key_dir / "rotation.json"
-    if not path.exists():
+    try:
+        rotation = json.loads(read_regular(path))
+    except FileNotFoundError:
         return None
-    rotation = json.loads(path.read_text())
     if not (isinstance(rotation, dict) and is_entry_name(rotation.get("old")) and is_entry_name(rotation.get("new"))):
         raise RotationError(EXIT_CONFIG, f"{path} does not name two generation directories beside it")
     return rotation
@@ -440,61 +490,96 @@ def say(**fields):
 
 def read_local_counter(s):
     try:
-        return int(s.state_file.read_text().split()[0])
+        return int(read_regular(s.state_file, follow=True).split()[0])
     except (FileNotFoundError, ValueError, IndexError):
+        return None
+
+
+def complete_generation(key_fd, name):
+    """The certificate of the generation `name` if a run completed it (READY is there); None for anything else, a link
+    of that name included: that is none of this driver's generations."""
+    try:
+        with directory(name, key_fd, os.O_NOFOLLOW) as fd:
+            os.stat("READY", dir_fd=fd, follow_symlinks=False)
+            return parse_opcert(read_regular("node.cert", fd))
+    except OSError:
         return None
 
 
 def generate(s, cli, key_dir, name, counter, period):
     """Build the generation `name` in a staging directory and move it into place; returns its OpCert."""
-    final = key_dir / name
-    if final.is_symlink() or final.exists():
-        # a complete one from an earlier run of this period and counter, which crashed before the switch; a link of
-        # that name is none of this driver's generations, and is removed
-        if not final.is_symlink() and (final / "READY").exists():
-            cert = parse_opcert((final / "node.cert").read_text())
-            if cert.counter == counter and cert.start_period == period:
-                return cert
-        scrub(final)
-    for key in (s.cold_skey, s.cold_vkey):
-        if not key.is_file():  # `docker run -v` would make a directory of a path that is not there
-            raise RotationError(EXIT_CONFIG, f"the cold key file {key} is not there (or is not a file)")
-    staging = key_dir / f".staging-{name}"
-    scrub(staging)
-    staging.mkdir(mode=0o700)
-    work = [(staging, "/work", "rw")]
-    try:
-        cli.run(["node", "key-gen-KES", "--verification-key-file", "/work/kes.vkey",
-                 "--signing-key-file", "/work/kes.skey"], mounts=work)
-        cli.run(["node", "new-counter", "--cold-verification-key-file", "/cold/cold.vkey",
+    with directory(key_dir) as key_fd:
+        # a complete one from an earlier run of this period and counter, which crashed before the switch
+        cert = complete_generation(key_fd, name)
+        if cert and cert.counter == counter and cert.start_period == period:
+            return cert
+        scrub(key_dir / name)
+        for key in (s.cold_skey, s.cold_vkey):
+            if not key.is_file():  # `docker run -v` would make a directory of a path that is not there
+                raise RotationError(EXIT_CONFIG, f"the cold key file {key} is not there (or is not a file)")
+        staging = key_dir / f".staging-{name}"
+        scrub(staging)
+        staging.mkdir(mode=0o700)
+        try:
+            with directory(staging.name, key_fd, os.O_NOFOLLOW) as staging_fd:
+                return stage(s, cli, staging, key_fd, staging_fd, name, counter, period)
+        except BaseException as error:
+            scrub(staging)
+            if isinstance(error, OSError):
+                raise RotationError(EXIT_CONFIG, f"staging {name} failed: {error}") from error
+            raise
+
+
+def stage(s, cli, staging, key_fd, staging_fd, name, counter, period):
+    """The work of `generate` in the open directory `staging_fd`, the entry `staging` of the key directory `key_fd`.
+
+    The node can rename that entry and put a link in its place, so the driver names what it reads, removes and
+    completes from the descriptors. `docker run -v` takes a path only: the entry is compared with the descriptor
+    before and after each command, which finds an exchange but cannot prevent one while the container starts."""
+    def unchanged():
+        if not is_entry(key_fd, staging.name, staging_fd):
+            raise RotationError(EXIT_CONFIG, f"{staging} was exchanged for something else while it was in use")
+
+    def cardano_cli(args, mounts=()):
+        unchanged()
+        cli.run(args, mounts=[(staging, "/work", "rw"), *mounts])
+        unchanged()
+
+    cardano_cli(["node", "key-gen-KES", "--verification-key-file", "/work/kes.vkey",
+                 "--signing-key-file", "/work/kes.skey"])
+    cardano_cli(["node", "new-counter", "--cold-verification-key-file", "/cold/cold.vkey",
                  "--counter-value", str(counter), "--operational-certificate-issue-counter-file", "/work/issue.counter"],
-                mounts=work + [(s.cold_vkey, "/cold/cold.vkey", "ro")])
-        cli.run(["node", "issue-op-cert", "--kes-verification-key-file", "/work/kes.vkey",
+                [(s.cold_vkey, "/cold/cold.vkey", "ro")])
+    cardano_cli(["node", "issue-op-cert", "--kes-verification-key-file", "/work/kes.vkey",
                  "--cold-signing-key-file", "/cold/cold.skey",
                  "--operational-certificate-issue-counter-file", "/work/issue.counter",
                  "--kes-period", str(period), "--out-file", "/work/node.cert"],
-                mounts=work + [(s.cold_skey, "/cold/cold.skey", "ro")])
-        cert = parse_opcert((staging / "node.cert").read_text())
-        hot = parse_vkey((staging / "kes.vkey").read_text())
-        cold = parse_vkey(s.cold_vkey.read_text())
-        problems = [p for ok, p in ((cert.hot_vkey == hot, "the certificate names another KES key"),
-                                    (cert.counter == counter, f"the counter is {cert.counter}, not {counter}"),
-                                    (cert.start_period == period, f"the start period is {cert.start_period}"),
-                                    (cert.cold_vkey == cold, "the certificate carries another cold key")) if not ok]
-        if problems:
-            raise RotationError(EXIT_CONFIG, "the new certificate is wrong: " + "; ".join(problems))
-        for leftover in ("kes.vkey", "issue.counter"):
-            (staging / leftover).unlink()
-        set_mode(staging, "kes.skey", 0o600)
-        set_mode(staging, "node.cert", 0o644)
-        write_atomic(staging / "READY", "")
-        os.rename(staging, final)
-        fsync_dir(key_dir)
-        return cert
-    except BaseException:
-        if staging.exists():
-            scrub(staging)
-        raise
+                [(s.cold_skey, "/cold/cold.skey", "ro")])
+    cert = parse_opcert(read_regular("node.cert", staging_fd))
+    hot = parse_vkey(read_regular("kes.vkey", staging_fd))
+    cold = parse_vkey(s.cold_vkey.read_text())
+    problems = [p for ok, p in ((cert.hot_vkey == hot, "the certificate names another KES key"),
+                                (cert.counter == counter, f"the counter is {cert.counter}, not {counter}"),
+                                (cert.start_period == period, f"the start period is {cert.start_period}"),
+                                (cert.cold_vkey == cold, "the certificate carries another cold key")) if not ok]
+    if problems:
+        raise RotationError(EXIT_CONFIG, "the new certificate is wrong: " + "; ".join(problems))
+    for leftover in ("kes.vkey", "issue.counter"):
+        os.unlink(leftover, dir_fd=staging_fd)
+    set_mode(staging_fd, "kes.skey", 0o600)
+    set_mode(staging_fd, "node.cert", 0o644)
+    ready = os.open("READY", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=staging_fd)
+    try:
+        os.fsync(ready)
+    finally:
+        os.close(ready)
+    os.fsync(staging_fd)
+    unchanged()
+    os.rename(staging.name, name, src_dir_fd=key_fd, dst_dir_fd=key_fd)
+    if not is_entry(key_fd, name, staging_fd):
+        raise RotationError(EXIT_CONFIG, f"{staging} was exchanged for something else while it was moved into place")
+    os.fsync(key_fd)
+    return cert
 
 
 def finish(s, node, key_dir, rotation):
@@ -543,12 +628,14 @@ def run(s, cli=None, node=None):
     if not key_dir.is_dir():
         raise RotationError(EXIT_CONFIG, f"{key_dir} is not a directory")
     try:
-        # never through a link and never truncating: the node writes in this directory. 0o666 less the umask is the
-        # mode `open(..., "w")` made it with
-        lock_fd = os.open(key_dir / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o666)
+        # never through a link and never truncating: the node writes in this directory. O_NONBLOCK: a FIFO of that name
+        # fails the open instead of holding it for ever. 0o666 less the umask is the mode `open(..., "w")` made it with
+        lock_fd = os.open(key_dir / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
     except OSError as e:
         raise RotationError(EXIT_CONFIG, f"cannot open the lock file {key_dir / '.lock'}: {e}") from e
     with os.fdopen(lock_fd, "w") as lock:  # one run at a time
+        if not stat.S_ISREG(os.fstat(lock.fileno()).st_mode):  # a FIFO the node holds open for reading does open
+            raise RotationError(EXIT_CONFIG, f"the lock file {key_dir / '.lock'} is not a regular file")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -587,7 +674,7 @@ def rotate(s, cli, node):
     if not tip or "slot" not in tip:
         raise RotationError(EXIT_NODE_DOWN, "the node's socket does not answer `query tip`" + getattr(node, "last_error", str)())
     period = kes_period(tip["slot"], per_period)
-    cert = parse_opcert((key_dir / current / "node.cert").read_text())
+    cert = parse_opcert(read_regular(key_dir / current / "node.cert", follow=True))
     left = periods_left(cert, period, max_evolutions)
     say(step="checked", slot=tip["slot"], kesPeriod=period, counter=cert.counter, start=cert.start_period,
         remaining=left, threshold=s.threshold)
@@ -629,11 +716,11 @@ def read_metrics(path):
     """The values of an earlier metrics file (name without the prefix -> number); {} when there is none."""
     values = {}
     try:
-        for line in path.read_text().splitlines():
+        for line in read_regular(path, follow=True).splitlines():
             if line.startswith(METRIC_PREFIX):
                 name, _, value = line.partition(" ")
                 values[name[len(METRIC_PREFIX):]] = float(value)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RotationError):
         pass
     return values
 

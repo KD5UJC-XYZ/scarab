@@ -220,18 +220,21 @@ class ScrubTest(DriverTest):
         staging = self.keys / ".staging-gen-000009-00000009"
         staging.mkdir(mode=0o700)
         (staging / "kes.skey").write_text("staged")
-        rk.set_mode(staging, "kes.skey", 0o600)
+        with rk.directory(staging) as staging_fd:
+            rk.set_mode(staging_fd, "kes.skey", 0o600)
         self.assertEqual(stat.S_IMODE((staging / "kes.skey").stat().st_mode), 0o600)
         # the node can write in the staging directory: a link in a staged file's place must not have the mode set
         # on what it points at (the cold signing key would become readable by everyone)
         sentinel = self.outside()
         sentinel.chmod(0o600)
-        (staging / "node.cert").symlink_to(sentinel)
-        with self.assertRaises(rk.RotationError) as raised:
-            rk.set_mode(staging, "node.cert", 0o644)
-        self.assertEqual(raised.exception.status, rk.EXIT_CONFIG)
-        self.assertEqual(stat.S_IMODE(sentinel.stat().st_mode), 0o600)
-        self.assertEqual(sentinel.read_text(), OUTSIDE)
+        for plant in (lambda path: path.symlink_to(sentinel), lambda path: os.link(sentinel, path)):
+            (staging / "node.cert").unlink(missing_ok=True)
+            plant(staging / "node.cert")
+            with rk.directory(staging) as staging_fd, self.assertRaises(rk.RotationError) as raised:
+                rk.set_mode(staging_fd, "node.cert", 0o644)
+            self.assertEqual(raised.exception.status, rk.EXIT_CONFIG)
+            self.assertEqual(stat.S_IMODE(sentinel.stat().st_mode), 0o600)
+            self.assertEqual(sentinel.read_text(), OUTSIDE)
 
     def test_scrub_removes_a_link_and_leaves_what_it_points_at(self):
         gen, sentinel, other = self.planted()
@@ -253,12 +256,24 @@ class ScrubTest(DriverTest):
         gen = self.keys / "gen-000009-00000009"
         gen.mkdir()
         (gen / "kes.skey").write_text(secret)
-        seen = pathlib.Path(self.tmp.name) / "same-file"  # another name of the file, to read it after the removal
-        os.link(gen / "kes.skey", seen)
-        with short_writes():
-            rk.scrub(gen)
-        self.assertFalse(gen.exists())
-        self.assertEqual(seen.read_bytes(), bytes(len(secret)))
+        with (gen / "kes.skey").open("rb") as seen:  # reads the file after its removal
+            with short_writes():
+                rk.scrub(gen)
+            self.assertFalse(gen.exists())
+            self.assertEqual(seen.read(), bytes(len(secret)))
+
+    def test_scrub_removes_a_hard_link_and_leaves_the_file_it_names(self):
+        sentinel = self.outside()
+        gen = self.keys / "gen-000000-00000000"
+        os.link(sentinel, gen / "kes.skey.bak")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            # the end of a rotation: it warns and goes on, or an unfinished one would be left behind for ever
+            self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
+        self.assertEqual(self.generations(), ["gen-000001-00000016"])
+        self.assertFalse((self.keys / "rotation.json").exists())
+        self.assertEqual(sentinel.read_text(), OUTSIDE)
+        self.assertIn("kes.skey.bak has 2 names", out.getvalue())
 
     def test_scrub_removes_what_is_neither_a_file_nor_a_directory(self):
         gen = self.keys / "gen-000009-00000009"
@@ -322,6 +337,116 @@ class ScrubTest(DriverTest):
             self.go(Fakes(tip_slot=1650, on_chain=0))
         self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
         self.assertEqual(sentinel.read_text(), OUTSIDE)
+
+    def test_a_fifo_the_driver_would_open_ends_the_run(self):
+        # an open or a read that waited for the other end would hold the run, and its lock, for ever
+        gen = self.keys / "gen-000000-00000000"
+        for name in (".lock", "rotation.json", "last-counter", f"{gen.name}/node.cert"):
+            planted = self.keys / name
+            kept = planted.read_text() if planted.is_file() else None
+            planted.unlink(missing_ok=True)
+            os.mkfifo(planted)
+            with self.subTest(name), self.assertRaises(rk.RotationError) as caught:
+                self.go(Fakes(tip_slot=1650, on_chain=None))
+            self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+            self.assertEqual(self.generations(), [gen.name])
+            planted.unlink()
+            if kept is not None:
+                planted.write_text(kept)
+
+    def test_a_lock_that_is_a_fifo_someone_reads_is_refused(self):
+        os.mkfifo(self.keys / ".lock")
+        reader = os.open(self.keys / ".lock", os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(Fakes(tip_slot=1650, on_chain=0))
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+
+    def test_a_recorded_rotation_that_is_a_link_is_refused(self):
+        sentinel = self.outside()
+        (self.keys / "rotation.json").symlink_to(sentinel)
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(Fakes(tip_slot=1650, on_chain=0))
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+        self.assertEqual(sentinel.read_text(), OUTSIDE)
+
+    def test_a_file_without_end_is_not_read_to_the_end(self):
+        path = self.keys / "last-counter"
+        with path.open("wb") as file:
+            file.truncate(rk.MAX_READ + 1)
+        with self.assertRaises(rk.RotationError) as caught:
+            rk.read_regular(path)
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+
+    def test_a_certificate_the_operator_linked_is_read(self):
+        # the first generation is the operator's own making
+        cert = self.keys / "gen-000000-00000000" / "node.cert"
+        kept = pathlib.Path(self.tmp.name) / "first.cert"
+        cert.rename(kept)
+        cert.symlink_to(kept)
+        text = kept.read_text()
+        self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
+        self.assertEqual(self.generations(), ["gen-000001-00000016"])
+        self.assertEqual(kept.read_text(), text)
+
+    def test_what_stands_where_the_next_link_is_made_is_removed(self):
+        other = pathlib.Path(self.tmp.name) / "elsewhere"
+        other.mkdir()
+        (other / "kept").write_text("kept")
+        planted = self.keys / "current.tmp"
+        planted.mkdir()
+        (planted / "more").symlink_to(other, target_is_directory=True)
+        self.assertEqual(self.go(Fakes(tip_slot=1650, on_chain=0)), rk.EXIT_OK)
+        self.assertEqual(rk.current_generation(self.keys), "gen-000001-00000016")
+        self.assertEqual((other / "kept").read_text(), "kept")
+
+    def exchange(self, after):
+        """Rotate with a node that puts a link to a directory outside in the staging directory's place once the
+        cardano-cli command `after` has run; the files of that directory, by name, before and after."""
+        other = pathlib.Path(self.tmp.name) / "elsewhere"
+        other.mkdir()
+        for name in ("kes.vkey", "kes.skey", "issue.counter", "node.cert", "READY"):
+            (other / name).write_text(f"{OUTSIDE}: {name}")
+        staging = self.keys / ".staging-gen-000001-00000016"
+
+        class Exchanging(Fakes):
+            def run(self, args, mounts=(), check=True):
+                super().run(args, mounts, check)
+                if args[1] == after:
+                    staging.rename(staging.with_name("aside"))
+                    staging.symlink_to(other, target_is_directory=True)
+
+        def files():
+            return {p.name: (p.read_text(), p.stat().st_mode) for p in other.iterdir()}
+
+        return Exchanging(tip_slot=1650, on_chain=0), files
+
+    def test_an_exchanged_staging_directory_ends_the_run_and_what_replaced_it_is_untouched(self):
+        fakes, files = self.exchange("key-gen-KES")
+        before = files()
+        with self.assertRaises(rk.RotationError) as caught:
+            self.go(fakes)
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+        self.assertNotIn("issue-op-cert", fakes.mounts)  # no later command, the one that signs among them, was started
+        self.assertEqual(files(), before)
+        self.assertEqual(self.generations(), ["gen-000000-00000000"])
+        self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
+        self.assertEqual(fakes.signals, 0)
+
+    def test_an_exchange_the_comparison_misses_reaches_nothing_outside(self):
+        # after the last command, and unseen until the generation is moved: the reads, the removals, the modes and
+        # READY go to the directory the driver made
+        fakes, files = self.exchange("issue-op-cert")
+        before = files()
+        answers = [True] * 6 + [True, False]  # around three commands, before the move; after it
+        with mock.patch.object(rk, "is_entry", side_effect=answers), self.assertRaises(rk.RotationError) as caught:
+            self.go(fakes)
+        self.assertEqual(caught.exception.status, rk.EXIT_CONFIG)
+        self.assertEqual(files(), before)
+        self.assertEqual(sorted(p.name for p in (self.keys / "aside").iterdir()), ["READY", "kes.skey", "node.cert"])
+        self.assertEqual(rk.current_generation(self.keys), "gen-000000-00000000")
+        self.assertFalse((self.keys / "rotation.json").exists())
+        self.assertEqual(fakes.signals, 0)
 
     def test_a_genesis_with_a_kes_period_of_no_slots_is_refused(self):
         self.settings.shelley_genesis.write_text(json.dumps({"slotsPerKESPeriod": 0, "maxKESEvolutions": 20}))
