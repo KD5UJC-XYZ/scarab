@@ -196,7 +196,7 @@ class BudgetOutboundSuite extends FailsOnUncaught:
   )
 
   test("the store's failure ends the connection as the node's: no failure of the peer is told") {
-    Settled(settle =>
+    Settled.advanced((settle, advance) =>
       connected(BudgetFailingStore(LeiosStoreError.Closed)) { (outbound, node, told) =>
         val fields =
           AnnouncementFields(
@@ -209,8 +209,10 @@ class BudgetOutboundSuite extends FailsOnUncaught:
           peers = node.shared.peers
           registered <- settle *> node.shared.registry.get.map(_.peers.registered.keys.toVector)
           _ <- node.shared.admitAnnouncement(AnnouncingHeader(LeiosFetchRig.header, fields), None)
+          // the announcement wakes a decision of its own, and the offer's follows it at the loop's pace
+          _ <- settle
           _ <- registered.traverse_(peers.recordOffer(_, fixture.point, BudgetRig.fullOffer))
-          fatal <- settle *> told.fatal.get
+          fatal <- advance(BudgetKernel.LoopInterval) *> told.fatal.get
           events <- told.events.get
           lost <- told.lost.get
         yield
