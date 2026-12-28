@@ -179,12 +179,13 @@ a loop, eight JVMs for each setting), 2 runs of 8 failed with the JVM's defaults
 measured mitigation of that reproduction, not a proof that no other code is affected. `-XX:-DoEscapeAnalysis` also
 gave none of 8; it turns off more of C2's optimisation than the option chosen.
 
-The fault is OpenJDK's [JDK-8385993](https://bugs.openjdk.org/browse/JDK-8385993), in every JDK from 23 (its
-duplicate [JDK-8393049](https://bugs.openjdk.org/browse/JDK-8393049) has a small reproducer). When C2 splits a field
-read over two merged allocations, the read can come before the store that sets the field, so it gives the field's zero
-value: null for a reference, which throws where it is used, but **0 or `false` for a primitive, with no exception**. Its
-fix is in JDK 28. JDK 27 passes the reproducer without the fix, because another change alters the graph's shape, so
-passing the reproducer does not make a JDK safe; [findings.md](../findings.md) has the releases measured.
+The fault is OpenJDK's [JDK-8385993](https://bugs.openjdk.org/browse/JDK-8385993), in C2 since JDK 23 (its duplicate
+[JDK-8393049](https://bugs.openjdk.org/browse/JDK-8393049) has a small reproducer). When C2 splits a field read over two
+merged allocations, the read can come before the store that sets the field, so it gives the field's zero value: null for
+a reference, which throws where it is used, but **0 or `false` for a primitive, with no exception**. Its fix is in JDK 28.
+The builds measured are Temurin 25.0.4.1 and 25.0.5.1, which have the fault, and 27.0.1.1, which passed the reproducers
+([findings.md](../findings.md)). The policy is wider than the measurements: Scarab uses the options, and the node warns
+without them, on every JDK from 23, [until the criterion below is met](#when-the-options-go).
 
 | JVM | Where the options are set |
 |---|---|
@@ -200,8 +201,8 @@ passing the reproducer does not make a JDK safe; [findings.md](../findings.md) h
 fails when one of these loses the options and when a new place in the repository starts a JVM without being
 classified. It leaves alone, each with its reason: the `java -version` probes, which run no Scarab code; the
 secret-timing measurement ([secret-timing.md](secret-timing.md)), whose JVM (`-XX:+UseSerialGC -Xbatch`) is part of
-its recorded method; and the miscompilation's own regression test, which must run on the JIT's defaults to test
-anything.
+its recorded method; the miscompilation's own regression test, which must run on the JIT's defaults to test
+anything; and the test of the node's warning, which starts nodes that lack the options.
 
 A JVM started any other way gets none of this: `java -cp ... xyz.kd5ujc.scarab.node.Main`, `java -jar` of the fat JAR
 (its manifest cannot carry JVM options), and `docker run --entrypoint java <image>`, which replaces the launcher. Put
@@ -229,7 +230,19 @@ which prints `bool ReduceAllocationMerges` with `= false`, `{C2 diagnostic}` and
 padded). A JVM without the workaround prints `= true`, or nothing at all: without `-XX:+UnlockDiagnosticVMOptions`
 the JVM does not list its locked diagnostic options.
 
-The options go, everywhere at once, when a JDK without the fault is pinned and the source change of #1521 has landed.
+### When the options go
+
+The options go, everywhere at once, when all of this holds:
+
+- the pinned JDK has the fix of JDK-8385993 itself; passing a reproducer is not enough, since whether the fault shows
+  depends on the code around it;
+- it has the fixes of the other faults that the options avoid:
+  [JDK-8338656](https://bugs.openjdk.org/browse/JDK-8338656), [JDK-8389873](https://bugs.openjdk.org/browse/JDK-8389873),
+  [JDK-8392811](https://bugs.openjdk.org/browse/JDK-8392811), [JDK-8393490](https://bugs.openjdk.org/browse/JDK-8393490),
+  [JDK-8394840](https://bugs.openjdk.org/browse/JDK-8394840) and
+  [JDK-8400375](https://bugs.openjdk.org/browse/JDK-8400375), and of
+  [JDK-8401106](https://bugs.openjdk.org/browse/JDK-8401106), a crash that the fix brought;
+- `MainnetCollateralJitSuite` and the reproducer of JDK-8393049 pass on it.
 
 ## Exit statuses
 

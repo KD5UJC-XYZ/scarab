@@ -13,9 +13,8 @@ are not Python, or that ship alone in an image, carry the same options as litera
 `scripts/check_jit_workaround.py` holds every copy to this list, and every place that starts a JVM to a recorded
 classification. The node warns at start when its JVM lacks them (`JitWorkaround.scala`, #1618).
 
-The fault is OpenJDK's JDK-8385993 (docs/running/launcher.md): a field read over two merged allocations can give null, 0
-or false. The workaround goes, everywhere at once, when the pinned JDK holds that fix and those of the other faults of
-the same optimisation that are open against it (#1524), not when a reproducer merely passes.
+docs/running/launcher.md says what the fault is (OpenJDK's JDK-8385993) and, under "When the options go", what must hold
+before they are dropped.
 """
 from __future__ import annotations
 

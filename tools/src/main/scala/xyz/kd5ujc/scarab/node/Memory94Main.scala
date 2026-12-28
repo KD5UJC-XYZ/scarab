@@ -18,12 +18,12 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, HaskellState}
   * `-Xmx` values inside the JDK build container to find the minimum heap of each stage.
   *
   * {{{
-  * java -Xmx3g -cp <test classpath> xyz.kd5ujc.scarab.node.Memory94Main <mode> <snapshot> [genesis-dir]
+  * java -Xmx3g <the options of #1521> -cp <tools classpath> xyz.kd5ujc.scarab.node.Memory94Main <mode> <snapshot> [genesis-dir]
   * }}}
   *
   * Modes: `cbor` (`Cbor.decode` of the Haskell section: since stage 1 of #94 the index of its
   * items, before it the object tree), `ledger` (`ReferenceLayout.decodeNative`, as a snapshot is
-  * read), `v4` (the whole `SnapshotV9` read), `written` (the node's write of the decoded state,
+  * read), `v5` (the whole `SnapshotV10` read), `written` (the node's write of the decoded state,
   * with its read-back), `votes` (the synthetic committee-votes map, `VOTES=<n>` entries),
   * `spam <snapshot> <voters> <out>` (writes a snapshot with the vote spam of epochs 188 to 193 put
   * into the Conway gov state of a current one, see [[spamMain]]), `tape` (the offsets-only index of
