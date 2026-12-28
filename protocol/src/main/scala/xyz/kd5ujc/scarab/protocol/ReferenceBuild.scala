@@ -166,11 +166,12 @@ object ReferenceBuild:
     * became and never accepted as `--reference-build` (the owner's decision of 2026-11-23, #1365).
     * A former name is listed only while its layout is the value's (`ReferenceBuildSuite` checks
     * it): a release that changes the layout leaves its predecessor's name out, so files of that
-    * name are unknown and the node imports or replays rather than reading them in another layout
-    * (#1369 records the layout in the file instead). The Leios build's former names:
-    * `leios-rc-2026w49` (until 2026-12-16, #1799) and `leios-rc-2026w50` (until 2026-12-18, #1865)
-    * have its layout and are listed; `leios-b004fe0c` (rc-2026w44, until 2026-11-23) and
-    * `leios-rc-2026w47` (until 2026-12-04) are of the layout before rc-2026w49's, so they are not.
+    * name are unknown: the node refuses to start on them (#1969), and the operator imports or
+    * replays rather than the node reading them in another layout (#1369 records the layout in the
+    * file instead). The Leios build's former names: `leios-rc-2026w49` (until 2026-12-16, #1799)
+    * and `leios-rc-2026w50` (until 2026-12-18, #1865) have its layout and are listed;
+    * `leios-b004fe0c` (rc-2026w44, until 2026-11-23) and `leios-rc-2026w47` (until 2026-12-04) are
+    * of the layout before rc-2026w49's, so they are not.
     */
   val renamed: Map[String, ReferenceBuild] =
     Map("leios-rc-2026w49" -> Leios, "leios-rc-2026w50" -> Leios)

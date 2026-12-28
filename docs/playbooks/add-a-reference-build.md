@@ -40,8 +40,10 @@ and, later, rules.
   (`StateLayout`) is what the bytes are. A snapshot is read when its recorded build's layout is the
   configured build's; there is no conversion between layouts.
 - **A value is never renamed or removed without the owner's decision.** The name is what V10
-  snapshots record: a renamed or removed name makes those files unknown, and they are deleted at
-  restore, unless `ReferenceBuild.renamed` reads the former name as the value it became.
+  snapshots record: a renamed or removed name makes those files unknown, and a database holding one
+  is refused at start (#1969) unless `ReferenceBuild.renamed` reads the former name as the value it
+  became. A re-pin that changes the layout therefore asks each operator to sync again under the new
+  build (remove `<db>/snapshots` and `<db>/utxo` and replay): say so in its changelog fragment.
 
 ### Known differences inside 11.1
 
