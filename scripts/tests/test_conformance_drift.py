@@ -69,7 +69,9 @@ class PinsTest(unittest.TestCase):
         self.assertEqual(len(drift.stale_pins(PINS, upstream({"scripts/build_common.py"}))), 1)
 
     def test_a_listing_cut_at_its_limit_is_not_a_pass(self):
-        files = tuple({"name": f"{number}.md", "type": "file"} for number in range(drift.LISTING_LIMIT))
+        files = tuple({"name": f"{number}.md", "type": "file"} for number in range(drift.LISTING_LIMIT - 2))
+        self.assertEqual(len(upstream(added=files)(f"x/contents/scenarios?ref={HEAD}")), drift.LISTING_LIMIT)
+        self.assertEqual(drift.stale_pins(PINS, upstream(added=files[1:])), [], "one below the limit is whole")
         found = drift.stale_pins(PINS, upstream(added=files))
         self.assertEqual(len(found), 1, found)
         self.assertIn("could not be compared", found[0])
