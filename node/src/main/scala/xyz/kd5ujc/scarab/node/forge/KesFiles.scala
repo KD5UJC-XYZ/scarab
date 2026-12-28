@@ -1008,13 +1008,16 @@ object KesFiles:
   ): Either[ForgeError, Reread] =
     rereadWith(vrfFile, kesFile, opCertFile, blsFile, KeyFiles.loadBlsSigningKeys)
 
-  /** [[reread]] with the voting keys read by `readVoting`, a seam for the suites. */
+  /** [[reread]] with the voting keys read by `readVoting` and the KES key recovered through `ops`,
+    * seams for the suites.
+    */
   private[forge] def rereadWith(
       vrfFile: Path,
       kesFile: Path,
       opCertFile: Path,
       blsFile: Option[Path],
-      readVoting: Path => Either[ForgeError, Vector[VotingKey]]
+      readVoting: Path => Either[ForgeError, Vector[VotingKey]],
+      ops: FileOps = Nio
   ): Either[ForgeError, Reread] =
     def present(file: Path)(read: => Either[ForgeError, Reread]): Either[ForgeError, Reread] =
       if exists(file) then read else Right(Reread.Absent(file))
@@ -1044,7 +1047,9 @@ object KesFiles:
               KeyFiles.read(opCertFile).flatMap(KeyFiles.opCert(opCertFile.toString, _)).flatMap {
                 (opCert, cold) =>
                   present(kesFile) {
-                    resolved(kesFile).flatMap(recover(_, opCert.hotVkey)) match
+                    resolved(kesFile).flatMap(
+                      recoverWith(_, ops, Successor.OfCertificate(opCert.hotVkey))
+                    ) match
                       case Right(kes) =>
                         Right(Reread.Found(HotCredentials(kes, opCert, cold), vrf, keys))
                       case Left(error) if fileOperation(error) => Right(Reread.Unrecovered(error))

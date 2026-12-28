@@ -1321,33 +1321,49 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     "a SIGHUP whose recovery cannot erase the stage says which operation failed, and is refused"
   ) {
     val p = pool(kesStart = 50, seed = 14)
-    val failure = ForgeError.KesFileFailure(
-      "kes.skey.next",
-      KesFileOperation.ScrubWrite,
-      KesFileFailureCause.FileSystem(new IOException("read-only"))
-    )
+    val failing = new Swapping:
+      override def checkpoint(at: KesFileBoundary): Unit =
+        if at == KesFileBoundary.PredecessorScrubCompleted then throw new IOException("read-only")
     withDir { f =>
       f.installPool(p)
+      val key = Files.readAllBytes(f.kes).toVector
+      // a stage of another key, which a recovery erases
+      assertEquals(KesFiles.stage(f.kes, hotFor(TestLedger.key(), 15, 0, 0).kes), Right(()))
       withHandle {
         for
           inner <- source(f)
-          failing = new HotKeySource[IO]:
-            def read =
-              HotKeySource.reading(IO.pure(Right(HotKeySource.Read.Unrecovered(failure))))
+          src = new HotKeySource[IO]:
+            def read = HotKeySource.reading(
+              IO.blocking(
+                KesFiles.rereadWith(f.vrf, f.kes, f.cert, None, _ => Right(Vector.empty), failing)
+              ).map(_.map {
+                case KesFiles.Reread.Unrecovered(error) => HotKeySource.Read.Unrecovered(error)
+                case other                              => fail(s"expected a failure, found $other")
+              })
+            )
             def persist(key: Sum6KesSigning.SigningKey) = inner.persist(key)
-          h <- harness(p, ledgerWith(p, 1), source = Some(failing))
-          result <- Forger.scoped(h.forger.hot.reload(50, None, IO.pure(HotKeys.From.NextKnown)))
+          h <- harness(p, ledgerWith(p, 1), source = Some(src))
+          result <- h.forger.reload
           events <- h.seen
+          current <- currentHot(h.forger.hot)
         yield
           assertEquals(result, Right(()))
-          assertEquals(
-            events.collect { case ForgeEvent.KesReloadRefused(why) => why },
-            Vector(ReloadRefusal.Unreadable(failure))
-          )
-          assertEquals(
-            events.collect { case ForgeEvent.KesPersistFailed(_, error) => error },
-            Vector(failure)
-          )
+          events.collect { case ForgeEvent.KesPersistFailed(_, error) => error } match
+            case Vector(
+                  error @ ForgeError.KesFileFailure(
+                    _,
+                    KesFileOperation.ScrubWrite,
+                    KesFileFailureCause.FileSystem(_: IOException)
+                  )
+                ) =>
+              assertEquals(
+                events.collect { case ForgeEvent.KesReloadRefused(why) => why },
+                Vector(ReloadRefusal.Unreadable(error))
+              )
+            case other => fail(s"expected the failed erasure, found $other")
+          assert(!current.kes.isForgotten, "the key in use stays")
+          assert(Files.exists(f.next), "the stage keeps its name")
+          assertEquals(Files.readAllBytes(f.kes).toVector, key)
       }
     }
   }
