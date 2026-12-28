@@ -39,7 +39,7 @@ Computed at quantum-dingo's limits (262,144 B of block body, 65,536 B per transa
 
 | Route | Transaction (sizeTxF) | Declared units per transaction (mem / steps) | Binding limit | Transactions per block | Outputs per block | Local network (measured) |
 |---|---|---|---|---|---|---|
-| Native ML-DSA-44 sweep: one key witness, many inputs of that key, one output | 3,810 B + 36-38 B per input (from 256 inputs) | - | body bytes | 4 at the most inputs per sweep | reference rule 6,470 (every input 38 B) to 6,829 (every input 36 B); ledger rule 6,496 to 6,856 | W1: 28 of 28 blocks, 4 sweeps of 1,600 inputs each (6,400 source outputs) |
+| Native ML-DSA-44 sweep: one key witness, many inputs of that key, one output | 3,810 B + 36-38 B per input (from 256 inputs) | - | body bytes | 4, the packing with the most inputs per block | reference rule 6,470 (every input 38 B) to 6,829 (every input 36 B); ledger rule 6,496 to 6,856 | W1: 28 of 28 blocks, 4 sweeps of 1,600 inputs each (6,400 source outputs) |
 | Native ML-DSA-65 sweep | 5,339 B + 36-38 B per input | - | body bytes | 4 | 6,309 to 6,659; 6,336 to 6,688 | W4: 2 sweeps of 1,500 inputs, in a Dingo block |
 | Native ML-DSA-87 sweep | 7,297 B + 36-38 B per input | - | body bytes | 4 | 6,103 to 6,442; 6,128 to 6,468 | W4: 2 sweeps of 1,500 inputs, in the same Dingo block |
 | Native SLH-DSA-SHA2-128s sweep | 7,965 B + 36-38 B per input | - | body bytes | 4 | 6,032 to 6,367; 6,059 to 6,396 | W2: 25 of 25 blocks, 4 sweeps of 1,500 inputs each (6,000 source outputs) |
@@ -68,12 +68,12 @@ Computed at quantum-dingo's limits (262,144 B of block body, 65,536 B per transa
   - The first figure of each range assumes every input is 38 B, the second every input 36 B.
   - The local population's inputs averaged 37.81 B (56,720 B per 1,500 inputs), because it came from 1,500-output transactions.
 - **Binding limits.** Most routes are bound by body bytes:
-  - Sweeps at the most inputs: four sweeps of about 64 KB fill a body.
+  - Sweeps packed for the most inputs per block: four sweeps of about 64 KB fill a body.
   - The Ed25519 guard spend: its script is small.
   - The account transactions.
 
   The post-quantum script spends are bound by units, because a block's units are the sum of its transactions' declared units. No route reaches the 1 MiB per-block limit on reference-script bytes; 10 split spends reference 76,510 B.
-- **Four sweeps a block is the count at the most inputs per sweep.** Smaller sweeps fit more transactions and fewer outputs ([When each key holds few outputs](#when-each-key-holds-few-outputs)).
+- **Four sweeps is the packing with the most inputs per block**, not four sweeps each at the per-transaction maximum. Four 1,624-input ML-DSA-44 sweeps at 38 B charge 4 × (3,810 + 1,624 × 38 + 4) = 262,104 B, over 261,120 B. The reference rule's 6,470 inputs are spread over four sweeps of 1,617-1,618 inputs. Smaller sweeps fit more transactions and fewer outputs ([When each key holds few outputs](#when-each-key-holds-few-outputs)).
 - **FN-DSA-512 verification cost depends on the signature.** Both public vault spends give 4 a block. The 2026-12-28 report derives up to 16,181,814 / 9,852,931,649 for a signature needing 13 HashToPoint blocks; declared at that, a block would hold 3, by memory (computed).
 - **C1's pairs.** Nine is the number of complete m1 + m2 pairs that fit one block together. If an account's m2 may follow its m1 in a later block, two blocks hold 19 accounts: 10 m1 + 9 m2 (251,744 charged bytes), then 9 m1 + 10 m2 (244,593).
 - **Measured.** In every block of windows W1 to W3 (not their drains), both implementations forged the computed number of transactions: [Local network](#local-network).
@@ -104,7 +104,7 @@ Read in the code; the figures are checked against the measured blocks below.
   - its own bytes would overflow the remaining body (`:1009-1024`);
   - its declared units would take the block past maxBlockExUnits (`:1086-1104`).
 
-  A transaction that passes those checks but whose exact encoding takes the body past maxBlockBodySize ends the selection (`:1158-1167`). With a mempool of one transaction shape, as in every computed row, this fills the body as far as the ledger allows. With mixed shapes, a smaller transaction later in the mempool can still enter after a larger one is skipped.
+  A transaction that passes those checks but whose exact encoding takes the body past maxBlockBodySize ends the selection (`:1158-1167`). So a smaller transaction later in the mempool can still enter after a larger one is skipped by the early byte check, but not after a transaction ends the selection.
 - **The reference rule.** Scarab's forger measures a block as the reference's mempool does. Each step cites the reference's `fixedBlockBodyOverhead`, `perTxOverhead` and `txInBlockSize` in ouroboros-consensus 2416493b (`ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs:205-212, 443-458, 978-986`).
   - **Block capacity:** maxBlockBodySize − 1,024 B (261,120 B here), with the block's units and reference-script bytes as further dimensions (S `node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/Capacity.scala:88-95` at e519af4bb).
   - **Charge per transaction:** sizeTxF + 4 B (`:181-188`).
@@ -131,7 +131,7 @@ Read in the code; the figures are checked against the measured blocks below.
   - They check the size model at those points. They are not the most inputs this population's mix allows.
 - **Per transaction.** At most floor((65,536 − w) / b) inputs, for inputs of b bytes. ML-DSA-44 at 38 B: (65,536 − 3,810) / 38 = 1,624; at 36 B: 1,714.
 - **Per block, reference rule.** The most inputs n with k(w + 4) + nb ≤ 261,120 and n ≤ k × the per-transaction maximum, over k transactions.
-  - ML-DSA-44 at 38 B: k = 4, (261,120 − 4 × 3,814) / 38 = 245,864 / 38 = 6,470.
+  - ML-DSA-44 at 38 B: k = 4, (261,120 − 4 × 3,814) / 38 = 245,864 / 38 = 6,470, as two sweeps of 1,618 inputs and two of 1,617.
   - At 36 B: 245,864 / 36 = 6,829.
   - Five transactions would cost a fifth w and leave room for fewer inputs.
 - **Per block, ledger rule.** 3 + 1 + k(w + 1) + nb ≤ 262,144.
@@ -246,7 +246,7 @@ Examples, with the full table in `computed.tsv` (each row also says what the rou
   - The Dingo pool refused 902, 659 and 904 attempts in W1 to W3, and accepted every one of those transactions on a later attempt.
   - Every submission to the Scarab pool that was answered was accepted at its first attempt, some after a wait.
 - **W2's last sweeps.** Of the 128 sweeps built, the pusher attempted 119 and 118 were accepted.
-  - The 119th, the 55th of the Scarab pool's queue, was still waiting for an answer when the harness's client timed out after 120 s. The timeout fell within 111 slots without a block, none of which any pool led.
+  - The 119th, the 55th of the Scarab pool's queue, was still waiting for an answer when the harness's client timed out after 120 s. The timeout fell in a 111-second gap between the blocks at slots 2943 and 3054; no pool led any of the 110 slots between them.
   - The harness did not reconnect, and its later attempts on that connection failed at once.
   - The queue's last nine sweeps were never attempted. W2 ends at the last accepted submission.
 - **W3's admission.** The two queues took very different times to be admitted:
@@ -267,7 +267,7 @@ Examples, with the full table in `computed.tsv` (each row also says what the rou
   - At exactly f the computed rates are 320 and 300 source outputs a second for W1 and W2, and 0.5 spends a second for W3. Measured: 337.29, 381.16 and 0.4551.
 - **Mempool admission** never left a forger short (above). In W3 it set how fast the Scarab pool's queue entered the network, not what the blocks held.
 - **Forge records.** Each issuer's own forge record came after the slot's start:
-  - Dingo pools: 0.13-0.39 s; at most 2.70 s, in the minutes noted under W2 below.
+  - Dingo pools: 0.13-0.39 s; at most 2.70 s, for one of the six W2 blocks noted below.
   - Scarab pool: 0.005-0.055 s.
 
   The two implementations log different events, so these figures do not compare forging speed.
@@ -286,16 +286,11 @@ Seconds from the slot's start to each node's adoption log record, p50 / p90 / ma
 | W2 (25, 259 KB) | 0.80 / 4.35 / 5.19 | 0.51 / 3.03 / 6.41 | 0.79 / 3.99 / 5.23 | 0.72 / 3.81 / 4.78 | 0.73 / 3.70 / 4.99 |
 | W3 (58, 66 KB) | 0.35 / 0.44 / 0.51 | 0.26 / 0.42 / 0.52 | 0.28 / 0.42 / 0.50 | 0.32 / 0.43 / 0.55 | 0.37 / 0.47 / 0.56 |
 
-- **Six W2 blocks adopted later.** Six of W2's blocks (slots 2806-2888) were adopted by nodes other than their issuer 1.623-6.413 s after their slot. All other W2 adoptions came within 0.97 s.
-- **Operator observations during those minutes.** They were not isolated as causes:
-  - The two Dingo pools logged computing the next epoch's leader schedule from 22:15:18Z to 22:16:53Z.
-  - The Dingo nodes' container used about 13 of the 16 processors.
-  - The host's load average reached 31.
-  - An offline transaction build of this run, about 0.6 of a processor, ran.
+- **Six W2 blocks adopted later.** Six of W2's blocks (slots 2806-2888) were adopted by nodes other than their issuer 1.623-6.413 s after their slot. Adoptions of the other 19 blocks came within 0.97 s. The host was shared (above).
 - **The Scarab pool's leadership checks** (`measurements/scarab-timing.tsv`, summary rows only).
   - In every window and drain it checked every slot.
   - In W1 to W3, lateness was 1 ms at p50 and 2-7 ms at p99, with a maximum of 53-109 ms (W4: 4 ms; the drains: 2-59 ms). The run's maximum, 580 ms, was outside the windows.
-  - It logged one starvation line in the windows, at 22:16:24Z, in the minutes noted above; the follower logged two (22:15:58Z, 22:16:36Z).
+  - It logged one starvation line in the windows, at 22:16:24Z, within the span of those six blocks; the follower logged two (22:15:58Z, 22:16:36Z).
   - For comparison, Scarab issue #1971 (open) reports a 4-hour run on 2026-12-24, at an earlier build (35c62b467), with blocks 85% full on average. It saw lateness up to 1,348 ms (p99 115 ms) and 86 starvation lines. These windows were 0.5-21 minutes long.
 
 ### Leader slots and the exported chain
@@ -312,7 +307,7 @@ Seconds from the slot's start to each node's adoption log record, p50 / p90 / ma
 
 ## Time for one route to process N outputs or accounts (projected)
 
-T(N) = N / (n × f / L) seconds, where n is the outputs or accounts per block from the tables above, f the active-slot coefficient and L the slot length. With a share s of every block given to the route, T = N / (s × n × f / L).
+T(N) = N / (n × f / L) seconds, where n is the outputs or accounts per block from the tables above, f the active-slot coefficient and L the slot length. If a share s of whole blocks over time holds only the route's transactions, T = N / (s × n × f / L). A fixed share of every block's capacity can give less, because transactions are indivisible: 10% of the reference rule's 261,120 B is 26,112 B, too little for one W1 sweep.
 
 This assumes:
 - every slot with a leader adds a block holding only that route's transactions, and enough of them wait in every producer's mempool;
@@ -336,7 +331,7 @@ At f = 0.05 and L = 1 s, a chain adds 180 blocks an hour (computed), and T per m
 | Accounts, one transaction each (C2) | classical accounts moved to post-quantum keys | 19 | 292 (12.2 days) | 6 | 926 (38.6 days) |
 
 - **The rows of the first kind.** Only the Ed25519 guard and C2 rows count something leaving a classical credential.
-- **Mainnet guard spends.** On mainnet a classical output would reach a post-quantum script guard through an ordinary transaction witnessed by an Ed25519 key. That transaction is not computed here; the guard rows are the later spends under the post-quantum key.
+- **Mainnet guard spends.** On mainnet a classical output would reach a post-quantum script guard through an ordinary transaction witnessed by an Ed25519 key. That transaction is not computed here. The split ML-DSA-44, record-verifier and FN-DSA-512 rows count spends of outputs already under a post-quantum guard.
 - **Counts.** Counts of mainnet UTxOs or accounts are not given here; the table is per million.
 - **The measured window.** On the local network the ML-DSA-44 window consumed 179,200 source outputs in 531.296 s: 337.29 a second, the hourly equivalent of 1.21 million (measured; 320 a second computed at exactly f).
 
