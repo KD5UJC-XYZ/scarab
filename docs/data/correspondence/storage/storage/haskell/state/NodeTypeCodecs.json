@@ -18,12 +18,10 @@
   "given storage.haskell.state.NodeTypeCodecs#proposal": null,
   "given storage.haskell.state.NodeTypeCodecs#pulsingSnapshot": null,
   "given storage.haskell.state.NodeTypeCodecs#ratifyState": null,
-  "given storage.haskell.state.NodeTypeCodecs#rewardAccount": null,
   "given storage.haskell.state.NodeTypeCodecs#vote": null,
   "trait storage.haskell.state.NodeTypeCodecs": null,
   "val storage.haskell.state.NodeTypeCodecs#poolMetadata": null,
-  "val storage.haskell.state.NodeTypeCodecs#rawItem": null,
-  "val storage.haskell.state.NodeTypeCodecs#relays": null
+  "val storage.haskell.state.NodeTypeCodecs#rawItem": null
  },
  "entries": {
   "def storage.haskell.state.NodeTypeCodecs#conwayProposal": {
@@ -241,6 +239,122 @@
      "symbol": "EncCBOR (RatifyState era)"
     }
    ]
+  },
+  "def storage.haskell.state.NodeTypeCodecs#relays": {
+   "class": "Gap",
+   "digest": "b225eaa7480c1749",
+   "evidence": [
+    "StateRelaysAccountsSuite",
+    "HaskellStateCodecSuite"
+   ],
+   "note": "a pool's relays (spsRelays, sppRelays: a StrictSeq StakePoolRelay, which DecShareCBOR StakePoolState and decodeStakePoolParamsFlat read with decCBOR), read as DecCBOR (StrictSeq a) reads them in each build's cardano-ledger-binary (decodeStrictSeq: an array of a definite or an indefinite length, its relays read in order), each relay by PoolRelays.fromState at the state's version and in this layout's build (relays of tags 0 to 2, the DNS name bounded by the version, an address chunked only in the 11.1 and 11.2 layouts from version 12 and a name only in the 11.2 layout from version 12), each refusal typed: a term that is not an array a type mismatch (Codec.mismatch, Kind.TypeMismatch), a relay fromState refuses LedgerDecodeError.PoolRelay with the relay's index, and a protocol version with no decoder version OutOfRange (decoderVersionAt); the bytes read are kept and written as the reference writes the relays (ConwayCodecs.poolRelays). Before #1967 any array was kept unread. The structure is decodeStrictSeq's; the entry is a Gap because its verdict on each relay is PoolRelays.fromState's, whose entry is a Gap until the probe its record lists is a corpus.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1967#issuecomment-8080113142",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      406,
+      407
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1154,
+      1157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeStrictSeq"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      469,
+      470
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1144,
+      1147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "decodeStrictSeq"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      470,
+      471
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1140,
+      1143
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "decodeStrictSeq"
+    }
+   ]
+  },
+  "given storage.haskell.state.NodeTypeCodecs#rewardAccount": {
+   "class": "Mirror",
+   "digest": "767741f670ad96f6",
+   "evidence": [
+    "StateRelaysAccountsSuite",
+    "EraRatifyStoredSuite",
+    "FuturePoolParamsCodecSuite"
+   ],
+   "note": "an account address of the state (a withdrawal's, a proposal's return account, the future parameters'), its header and network read as DecCBOR AccountAddress reads them: 29 bytes whose header is 0xe0, 0xe1, 0xf0 or 0xf1 (headerIsAccountAddress), a network above 1 refused as Convert.accountAddress refuses it (VocabError.OutOfRange of the network) and any other header as OutOfRange; written as the bytes of the address. Before #1967 the network was the header's low nibble, 0 to 15. The mirror is of the header and network only: the outer 29-byte string is read by Codec.bytesSized, which takes a chunked byte string at every version, where the references take one only from version 12 (11.1, 11.2) or never (Leios); that predates #1967 and is recorded on it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      938,
+      955
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeAccountAddressT"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      938,
+      955
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "decodeAccountAddressT"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      955,
+      972
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "decodeAccountAddressT"
+    }
+   ]
   }
  },
  "glue": [
@@ -249,6 +363,12 @@
     "enum storage.haskell.state.EraGovReadError"
    ],
    "reason": "Why a stored value of an era's governance state, Conway's proposals or Dijkstra's governance state, is not a value of the era's types (#826, #85), the decode error the state's codec gives with the era's typed cause: the reference's decoder reads the era's types directly and has no such step"
+  },
+  {
+   "definitions": [
+    "def storage.haskell.state.NodeTypeCodecs#decoderVersionAt"
+   ],
+   "reason": "the decoder version of the state's protocol version, which the reference's decoders take from the Decoder they run in (getDecoderVersion) and the state's readers here from the ProtVer they are given; used by the relays' and the future parameters' metadata readers (#1967)"
   },
   {
    "definitions": [
