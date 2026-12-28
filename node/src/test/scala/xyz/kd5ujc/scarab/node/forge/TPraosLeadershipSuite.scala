@@ -7,7 +7,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.TPraos
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{ForgeError, GenDelegPair, TestGeometry, VrfCert}
+import xyz.kd5ujc.scarab.ledger.{ForgeError, GenDelegPair, PoolDistribution, TestGeometry, VrfCert}
 import xyz.kd5ujc.scarab.ledger.state.{FutureGenDeleg, Genesis, KeyHash, SlotNo}
 
 final class TPraosLeadershipSuite extends FunSuite with ForgeFixture:
@@ -126,8 +126,8 @@ final class TPraosLeadershipSuite extends FunSuite with ForgeFixture:
         geometry,
         0,
         epochNonce,
-        0,
-        0,
+        PoolDistribution.Stake.none,
+        1,
         config.activeSlotsCoeff,
         key.publicKey,
         EpochInputs.Election.Transitional(fresh.id, schedule)

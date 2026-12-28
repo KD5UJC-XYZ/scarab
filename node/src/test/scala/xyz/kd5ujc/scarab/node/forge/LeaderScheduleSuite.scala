@@ -117,7 +117,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   property("every slot's decision and every led slot's certificate are Leadership.check's") {
     forAllNoShrink(cases) { c =>
       val k = key(c.seed)
-      val inputs = EpochInputs.of(
+      val inputs = EpochInputs.staked(
         geometry(1000, c.epochLength.toLong),
         c.epoch,
         c.nonce,
@@ -147,7 +147,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
     "an epoch with led and not led slots: the schedule has each one's decision and certificate"
   ) {
     val k = key(Seq.fill(32)(9))
-    val inputs = EpochInputs.of(geometry(1000, 300), 2, hashNonce, 1, 1, half, k.publicKey)
+    val inputs = EpochInputs.staked(geometry(1000, 300), 2, hashNonce, 1, 1, half, k.publicKey)
     val schedule = computed(inputs, inputs.first, k)
     assertEquals(mismatches(schedule, inputs, checked(_, inputs, k)), Vector.empty)
     assert(schedule.led.nonEmpty, "no slot led: the comparison saw no certificate")
@@ -156,23 +156,29 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
 
   test("at f = 1 every slot is led, and without stake below f = 1 none is") {
     val k = key(Seq.fill(32)(3))
-    val all = EpochInputs.of(geometry(1000, 150), 1, hashNonce, 0, 10, fraction(1, 1), k.publicKey)
-    val none = EpochInputs.of(geometry(1000, 150), 1, hashNonce, 0, 10, half, k.publicKey)
+    val all =
+      EpochInputs.staked(geometry(1000, 150), 1, hashNonce, 0, 10, fraction(1, 1), k.publicKey)
+    val none = EpochInputs.staked(geometry(1000, 150), 1, hashNonce, 0, 10, half, k.publicKey)
+    // and the operator is told so
+    assertEquals(Forger.expected(all), (all.end - all.first).toDouble)
+    assertEquals(Forger.expected(none), 0.0)
     assertEquals(computed(all, 0, k).led.keySet, (all.first until all.end).toSet)
     assertEquals(computed(none, 0, k).led.size, 0)
     assertEquals(computed(none, 0, k).complete, true)
   }
 
   test("a check that fails otherwise than by not leading stops the schedule at that slot") {
-    // a stake above the total is no fraction: every slot's check fails
+    // a coefficient of 0 is refused, so every slot's check fails
     val k = key(Seq.fill(32)(3))
-    val invalid = EpochInputs.of(geometry(1000, 150), 1, hashNonce, 11, 10, half, k.publicKey)
+    val invalid =
+      EpochInputs.staked(geometry(1000, 150), 1, hashNonce, 1, 1, fraction(0, 1), k.publicKey)
     val schedule = computed(invalid, 0, k)
     assertEquals(schedule.until, invalid.first)
     assert(Leadership.check(invalid.first, invalid, Leadership.Evaluator.of(k)) match {
       case Left(
             ForgeError.LeaderThreshold(
-              xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold.Error.InvalidFraction(_, _)
+              xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold.Error
+                .NonPositiveActiveSlotsCoefficient(_, _)
             )
           ) =>
         true
@@ -185,7 +191,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
 
   test("the slots decided before a failure in a chunk keep their decisions; the failure is kept") {
     val k = key(Seq.fill(32)(9))
-    val inputs = EpochInputs.of(geometry(1000, 300), 1, hashNonce, 1, 1, half, k.publicKey)
+    val inputs = EpochInputs.staked(geometry(1000, 300), 1, hashNonce, 1, 1, half, k.publicKey)
     val boom = Draft03Prover.Failure.InternalFailure(new IllegalStateException("evaluation"))
     val calls = new AtomicInteger(0)
     // the fifth output fails
@@ -206,7 +212,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
 
   test("a chunk past where a schedule ends drops the slots before it: they answer uncovered") {
     val k = key(Seq.fill(32)(9))
-    val inputs = EpochInputs.of(geometry(1000, 500), 1, hashNonce, 1, 1, half, k.publicKey)
+    val inputs = EpochInputs.staked(geometry(1000, 500), 1, hashNonce, 1, 1, half, k.publicKey)
     def chunk(from: BigInt) =
       LeaderSchedule.decided(inputs, from, from + 100, Leadership.Evaluator.of(k))
     val once = EpochSchedule.empty(inputs).added(chunk(inputs.first)).getOrElse(fail("refused"))
@@ -227,7 +233,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   ) {
     val g = geometry(1000, 100)
     def inputs(seed: Int, nonce: Nonce = hashNonce, stake: BigInt = 1, f: Leader.Fraction = half) =
-      EpochInputs.of(g, 3, nonce, stake, 2, f, key(Seq.fill(32)(seed)).publicKey)
+      EpochInputs.staked(g, 3, nonce, stake, 2, f, key(Seq.fill(32)(seed)).publicKey)
     // two keys made apart from one seed are two objects with one public key
     assertEquals(inputs(4), inputs(4))
     assertEquals(inputs(4).hashCode, inputs(4).hashCode)
@@ -243,8 +249,8 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   test("a schedule answers only under the inputs it was computed from") {
     val g = geometry(1000, 150)
     val k = key(Seq.fill(32)(9))
-    val a = EpochInputs.of(g, 1, hashNonce, 1, 1, half, k.publicKey)
-    val b = EpochInputs.of(g, 1, Nonce.Neutral, 1, 1, half, k.publicKey)
+    val a = EpochInputs.staked(g, 1, hashNonce, 1, 1, half, k.publicKey)
+    val b = EpochInputs.staked(g, 1, Nonce.Neutral, 1, 1, half, k.publicKey)
     val schedule = computed(a, 0, k)
     assertEquals(mismatches(schedule, a, checked(_, a, k)), Vector.empty)
     (a.first until a.end).foreach(slot =>
@@ -257,8 +263,8 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
   ) {
     val g = geometry(1000, 300)
     val k = key(Seq.fill(32)(9))
-    val a = EpochInputs.of(g, 1, hashNonce, 1, 1, half, k.publicKey)
-    val b = EpochInputs.of(g, 1, Nonce.Neutral, 1, 1, half, k.publicKey)
+    val a = EpochInputs.staked(g, 1, hashNonce, 1, 1, half, k.publicKey)
+    val b = EpochInputs.staked(g, 1, Nonce.Neutral, 1, 1, half, k.publicKey)
     val firstOf = (i: EpochInputs) =>
       LeaderSchedule.decided(i, i.first, i.first + 100, Leadership.Evaluator.of(k))
     val withA = Schedules.empty.started(Vector(a)).added(firstOf(a)).getOrElse(fail("refused"))._1
@@ -279,7 +285,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
 
   test("pacing ahead of an epoch: a tenth of the time to its first slot is kept, the rest shared") {
     val g = geometry(1000, 1000)
-    val inputs = EpochInputs.of(g, 1, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
+    val inputs = EpochInputs.staked(g, 1, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
     val signalled = Instant.EPOCH.plusSeconds(300)
     val target = Pacing.target(g, inputs, signalled)
     assertEquals(target, Pacing.Target.Ahead(Instant.EPOCH.plusSeconds(1000), 70.seconds))
@@ -303,7 +309,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
 
   test("pacing a begun epoch: no pause until a chunk ahead, then done a chunk before its end") {
     val g = geometry(1000, 1000)
-    val inputs = EpochInputs.of(g, 0, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
+    val inputs = EpochInputs.staked(g, 0, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
     val signalled = Instant.EPOCH.plusSeconds(300)
     val target = Pacing.target(g, inputs, signalled)
     assertEquals(target, Pacing.Target.Begun(Instant.EPOCH.plusSeconds(900), 60.seconds))
@@ -327,7 +333,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
     // slots of 0.1 s, an epoch of 300 signalled at its onset, each chunk taking 2.5 s: after two
     // chunks, at 5 s, the epoch's last chunk must be decided before slot 200 begins at 20 s
     val g = geometry(100, 300)
-    val inputs = EpochInputs.of(g, 0, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
+    val inputs = EpochInputs.staked(g, 0, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
     val target = Pacing.target(g, inputs, Instant.EPOCH)
     assertEquals(target, Pacing.Target.Begun(Instant.EPOCH.plusSeconds(20), 2.seconds))
     val two = EpochSchedule
@@ -415,7 +421,7 @@ class LeaderScheduleSuite extends ScalaCheckSuite:
 
   private def walked(slotMillis: Long, length: Long, offset: Long, took: Took): Prop =
     val g = geometry(slotMillis, length)
-    val inputs = EpochInputs.of(g, 2, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
+    val inputs = EpochInputs.staked(g, 2, hashNonce, 1, 1, half, key(Seq.fill(32)(9)).publicKey)
     val signalled = g.slotStart(inputs.first).plusMillis(offset)
     val log = paced(g, inputs, signalled, took)
     val last = log.last

@@ -47,7 +47,7 @@ class TPraosSuite extends FunSuite:
       .fold(e => fail(e.message), identity),
     Nonce.Neutral,
     genDelegs,
-    PoolDistribution(Map.empty, Map.empty)
+    PoolDistribution.empty
   )
   private val config = PraosConfig(
     genesis.geometry,
@@ -264,18 +264,41 @@ class TPraosSuite extends FunSuite:
     val h = headers.head
     val issuer = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
-    val pools = PoolDistribution(Map(issuer -> BigInt(1)), Map(issuer -> vrf))
+    val pools = PoolDistribution.empty.copy(
+      Map(issuer -> PoolDistribution.Stake(Rational(1), 1)),
+      Map(issuer -> vrf)
+    )
     val staked = view.copy(d = Rational.zero, pools = pools)
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(
       TPraos.update(initialTPraos, h, staked, config.copy(activeSlotsCoeff = active)),
       Left(TPraosError.LeaderThreshold(Leader.Error.NonPositiveActiveSlotsCoefficient(0, 1)))
     )
-    val invalid = staked.copy(pools = pools.copy(stake = Map(issuer -> BigInt(-1))))
-    assertEquals(
-      TPraos.update(initialTPraos, h, invalid, config),
-      Left(TPraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, -1)))
+  }
+
+  test("a pool with a share of 0 leads where f is 1, and only there") {
+    // the share of every pool where no stake is active; `checkLeaderNatValue` takes any when f is 1
+    val h = headers.head
+    val issuer = Blake2b.hash224.hash(h.issuerVkey)
+    val pools = PoolDistribution.empty.copy(
+      Map(issuer -> PoolDistribution.Stake.none),
+      Map(issuer -> Blake2b.hash256.hash(h.vrfVkey))
     )
+    val unstaked = view.copy(d = Rational.zero, pools = pools)
+    val always = Leader.Fraction.checked(1, 1).fold(e => fail(e.message), identity)
+    assert(
+      TPraos.update(initialTPraos, h, unstaked, config.copy(activeSlotsCoeff = always)).isRight
+    )
+    assertEquals(
+      TPraos.update(initialTPraos, h, unstaked, config).left.toOption,
+      Some(TPraosError.LeaderValueTooBig(h.slot))
+    )
+    // the stored share elects, whatever the amount
+    val almost = Leader.Fraction.checked(999999, 1000000).fold(e => fail(e.message), identity)
+    val near = config.copy(activeSlotsCoeff = almost)
+    val shared = pools.copy(stake = Map(issuer -> PoolDistribution.Stake(Rational(1), 0)))
+    assert(TPraos.update(initialTPraos, h, unstaked.copy(pools = shared), near).isRight)
+    assert(TPraos.update(initialTPraos, h, unstaked, near).isLeft)
   }
 
   test("wrong protocol state and header family fail to compile on TPraos.update") {

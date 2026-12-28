@@ -5,7 +5,7 @@ import scala.collection.immutable.SortedMap
 import cats.Eq
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
-import xyz.kd5ujc.scarab.ledger.{EpochGeometry, GenDelegPair, Nonce}
+import xyz.kd5ujc.scarab.ledger.{EpochGeometry, GenDelegPair, Nonce, PoolDistribution}
 import xyz.kd5ujc.scarab.ledger.state.{FutureGenDeleg, Genesis, KeyHash, PositiveUnitInterval}
 import xyz.kd5ujc.scarab.node.read.EraRead
 import xyz.kd5ujc.scarab.consensus.TPraos
@@ -31,7 +31,7 @@ final case class EpochInputs private (
     first: BigInt,
     end: BigInt,
     nonce: Nonce,
-    stake: BigInt,
+    stake: PoolDistribution.Stake,
     total: BigInt,
     activeSlots: Rational,
     vrf: Bytes,
@@ -102,7 +102,7 @@ object EpochInputs:
       geometry: EpochGeometry,
       epoch: BigInt,
       nonce: Nonce,
-      stake: BigInt,
+      stake: PoolDistribution.Stake,
       total: BigInt,
       activeSlotsCoeff: Leader.Fraction,
       vrf: Bytes,

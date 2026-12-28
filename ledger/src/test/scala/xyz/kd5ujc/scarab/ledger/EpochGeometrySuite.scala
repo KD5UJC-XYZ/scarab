@@ -223,6 +223,16 @@ class EpochGeometrySuite extends ScalaCheckSuite:
     )
   }
 
+  test("the first slot of an epoch, and the end of an era, past 2^64 do not wrap") {
+    // the reference's `Word64` slot wraps to 184 in both (#1233)
+    val last = (BigInt(2).pow(64) - 16) / 200
+    assertEquals(geometry(0, 1, 200).firstSlot(last + 1), BigInt(2).pow(64) + 184)
+    val params = Horizon.Params(200, 1000, 0, 0)
+    val end = params.boundAt(Horizon.Edge(0, 0, 0), last + 1)
+    assertEquals(end.slot, BigInt(2).pow(64) + 184)
+    assertEquals(end.epoch, last + 1)
+  }
+
   test("the slot of no return doubles the stability window exactly, then stops at slot 0") {
     // `getTheSlotOfNoReturn` (cardano-ledger f649f975, `Slot.hs:106-114`) doubles a `Word64`
     // window, which wraps from 2^63, so its slots below would be 200, 180 and 380; Scarab does not

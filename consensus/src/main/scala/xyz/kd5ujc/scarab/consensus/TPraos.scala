@@ -137,11 +137,13 @@ object TPraos:
             value <- Leader
               .rawLeaderValue(leaderCert.output)
               .leftMap(TPraosError.LeaderThreshold(_))
-            fraction <- Leader.Fraction
-              .checked(stake, pools.total)
-              .leftMap(TPraosError.LeaderThreshold(_))
             decision <- Leader
-              .check(value, fraction, config.activeSlotsCoeff, Leader.Range512)
+              .check(
+                value,
+                Leader.Fraction.storedStake(stake.share),
+                config.activeSlotsCoeff,
+                Leader.Range512
+              )
               .leftMap(TPraosError.LeaderThreshold(_))
             _ <- Either.cond(
               decision == Leader.Decision.Eligible,

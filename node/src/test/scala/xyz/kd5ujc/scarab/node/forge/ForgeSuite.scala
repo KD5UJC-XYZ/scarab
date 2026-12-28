@@ -138,7 +138,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     // the slots the leadership check elects, computed apart from the forger
     val leads = (5000 until 5200).filter(s =>
       Leadership
-        .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+        .checkStake(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
         .isRight
     )
     assert(leads.size > 40 && leads.size < 160, leads.size.toString)
@@ -164,7 +164,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     val p = pool(kesStart = 50, seed = 9)
     val leads = (5000 until 5200).filter(s =>
       Leadership
-        .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+        .checkStake(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
         .isRight
     )
     // the clock stands 437 ms into a slot's tenth of a second relative to the genesis' whole second
@@ -567,7 +567,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
       .map(BigInt(_))
       .filter(s =>
         Leadership
-          .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+          .checkStake(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
           .isRight
       )
       .toVector
@@ -639,7 +639,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     val p = pool(kesStart = 60, seed = 6) // slots 5000.. are periods 50..: before the window
     val leads = (5000 until 5030).filter(s =>
       Leadership
-        .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+        .checkStake(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
         .isRight
     )
     withHandle {
@@ -699,7 +699,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     val p = pool(kesStart = 50, seed = 9)
     val leads = (5000 until 5040).filter(s =>
       Leadership
-        .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+        .checkStake(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
         .isRight
     )
     val lead = leads.head
@@ -1086,7 +1086,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
       )
     def elected(x: Pool, s: Int): Option[SelectView] =
       Leadership
-        .check(s, epochNonce, x.creds.vrf, half, 2 * half, config.activeSlotsCoeff)
+        .checkStake(s, epochNonce, x.creds.vrf, half, 2 * half, config.activeSlotsCoeff)
         .toOption
         .map(c => SelectView(0, s, Some(x.creds.coldVkey), x.creds.opCert.sequence, Some(c.output)))
     // the first slot both pools lead in which our block (p's) is preferred to theirs (q's)
@@ -1170,7 +1170,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     val ledger = ledgerWith(p, 1)
     val elected = (5000 until 5200).filter(s =>
       Leadership
-        .check(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
+        .checkStake(s, epochNonce, p.creds.vrf, 1000000, 1000000, config.activeSlotsCoeff)
         .isRight
     )
     val pair = elected.zip(elected.tail).find((a, b) => b - a <= 5).get
@@ -1390,7 +1390,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     val key = Draft03Prover.SigningKey.fromSeed(hex(Array.fill(32)(9.toByte))).toOption.get
     val f = Leader.Fraction.checked(1, 20).toOption.get
     def wins(stake: Int, total: Int) =
-      (0 until 4000).count(s => Leadership.check(s, epochNonce, key, stake, total, f).isRight)
+      (0 until 4000).count(s => Leadership.checkStake(s, epochNonce, key, stake, total, f).isRight)
     val full = wins(1, 1)
     val tenth = wins(1, 10)
     assert(full > 120 && full < 290, s"expected about 200 of 4000 at f = 1/20, got $full")
@@ -1398,11 +1398,11 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
       tenth > 5 && tenth < 50,
       s"expected about 20 of 4000 at a tenth of the stake, got $tenth"
     )
-    assertEquals(Leadership.check(1, epochNonce, key, 0, 10, f), Left(ForgeError.NotLeader(1)))
+    assertEquals(Leadership.checkStake(1, epochNonce, key, 0, 10, f), Left(ForgeError.NotLeader(1)))
     // with an active-slot coefficient of one every slot is led, even with no stake, as
     // `checkLeaderNatValue` decides it
     val one = Leader.Fraction.checked(1, 1).fold(e => fail(e.message), identity)
-    assert(Leadership.check(1, epochNonce, key, 0, 10, one).isRight)
+    assert(Leadership.checkStake(1, epochNonce, key, 0, 10, one).isRight)
   }
 
   test("leadership preserves threshold and VRF input causes") {
@@ -1411,11 +1411,11 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
       .fold(e => fail(e.toString), identity)
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(
-      Leadership.check(1, epochNonce, key, 2, 1, config.activeSlotsCoeff),
+      Leadership.checkStake(1, epochNonce, key, 2, 1, config.activeSlotsCoeff),
       Left(ForgeError.LeaderThreshold(Leader.Error.InvalidFraction(2, 1)))
     )
     assertEquals(
-      Leadership.check(1, epochNonce, key, 1, 1, active),
+      Leadership.checkStake(1, epochNonce, key, 1, 1, active),
       Left(ForgeError.LeaderThreshold(Leader.Error.NonPositiveActiveSlotsCoefficient(0, 1)))
     )
     val expected = xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate.Slot
@@ -1424,7 +1424,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
       .toOption
       .getOrElse(fail("negative slot accepted"))
     assertEquals(
-      Leadership.check(-1, epochNonce, key, 1, 1, config.activeSlotsCoeff),
+      Leadership.checkStake(-1, epochNonce, key, 1, 1, config.activeSlotsCoeff),
       Left(ForgeError.VrfInput(expected))
     )
   }

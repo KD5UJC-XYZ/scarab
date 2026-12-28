@@ -19,7 +19,7 @@ import cats.mtl.{Handle, Raise, Stateful}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import java.time.{Duration, Instant}
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.VolatileChain
@@ -1947,7 +1947,7 @@ final class Forger[F[_]: Async, S](
             block.body.size,
             period,
             block.relativeKesPeriod,
-            inputs.stake,
+            inputs.stake.amount,
             inputs.total,
             block.counter
           )
@@ -2593,20 +2593,23 @@ object Forger:
   private[forge] def until(from: Instant, to: Instant): FiniteDuration =
     Duration.between(from, to).toNanos.nanos
 
-  /** `slots × (1 - (1 - f)^σ)`, σ the pool's share of the distribution: the expected number of
-    * slots the pool leads in the epoch of `inputs`, for the operator to compare with (#1101, §5.6).
-    * Display only: floating point, never used for a decision.
+  /** `slots × (1 - (1 - f)^σ)`, or every slot where f is 1, σ the pool's share of the distribution:
+    * the expected number of slots the pool leads in the epoch of `inputs`, for the operator to
+    * compare with (#1101, §5.6). Display only: floating point, never used for a decision.
     */
   def expected(inputs: EpochInputs): Double =
     val f = inputs.activeSlots.numerator.toDouble / inputs.activeSlots.denominator.toDouble
     val sigma =
-      if inputs.total <= 0 then 0.0
-      else (BigDecimal(inputs.stake) / BigDecimal(inputs.total)).toDouble
+      val share = inputs.stake.share
+      (BigDecimal(share.numerator) / BigDecimal(share.denominator)).toDouble
     val (stakeSlots, overlayLed) = inputs.election match
       case EpochInputs.Election.Praos => (inputs.end - inputs.first, BigInt(0))
       case EpochInputs.Election.Transitional(issuer, overlay) =>
         overlay.counts(inputs.first, inputs.end, issuer)
-    overlayLed.toDouble + stakeSlots.toDouble * (1 - math.pow(1 - f, sigma))
+    val led =
+      if inputs.activeSlots == Rational(1) then 1.0
+      else 1 - math.pow(1 - f, sigma)
+    overlayLed.toDouble + stakeSlots.toDouble * led
 
   /** One epoch's schedule for the gauges: the led slots found so far, the expected number, and
     * whether it covers the epoch.
@@ -3556,7 +3559,7 @@ object Forger:
       geometry,
       epoch,
       view.protocol.epochNonce,
-      view.pools.stake.getOrElse(poolId, BigInt(0)),
+      view.pools.stake.getOrElse(poolId, PoolDistribution.Stake.none),
       view.pools.total,
       activeSlotsCoeff,
       vrf,

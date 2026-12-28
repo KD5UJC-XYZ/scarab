@@ -2,7 +2,8 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{BlockFailure, Nonce}
+import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.ledger.{BlockFailure, Nonce, PoolDistribution}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, NewEpochState}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.mempool.TxKit
@@ -53,11 +54,16 @@ class EpochInputsSuite extends FailsOnUncaught with ForgeFixture:
         val there = derived(geometry.firstSlot(tipEpoch + 1))
         assertEquals(
           (here.epoch, here.nonce, here.stake, here.total),
-          (tipEpoch, epochNonce, BigInt(1000000), BigInt(1000000))
+          (tipEpoch, epochNonce, PoolDistribution.Stake(Rational(1), 1000000), BigInt(1000000))
         )
         assertEquals(
           (there.epoch, there.nonce, there.stake, there.total),
-          (tipEpoch + 1, Nonce.Neutral, BigInt(500000), BigInt(1000000))
+          (
+            tipEpoch + 1,
+            Nonce.Neutral,
+            PoolDistribution.Stake(Rational(1, 2), 500000),
+            BigInt(1000000)
+          )
         )
         // the forger's decision of each slot is the check of the slot with the derived inputs
         val decided = traces.collect {
@@ -78,7 +84,7 @@ class EpochInputsSuite extends FailsOnUncaught with ForgeFixture:
         forged.foreach(f =>
           assertEquals(
             (f.stake, f.totalStake),
-            (derived(f.slot).stake, derived(f.slot).total),
+            (derived(f.slot).stake.amount, derived(f.slot).total),
             s"slot ${f.slot}"
           )
         )
