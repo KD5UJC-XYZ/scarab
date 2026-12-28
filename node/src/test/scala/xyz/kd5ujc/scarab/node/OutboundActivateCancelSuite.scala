@@ -92,7 +92,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
         view,
         slotClock,
         _ => IO.unit,
-        AnnouncedHeaders(BigInt(21600))
+        AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
       )
     yield (fetchNode, context)
 

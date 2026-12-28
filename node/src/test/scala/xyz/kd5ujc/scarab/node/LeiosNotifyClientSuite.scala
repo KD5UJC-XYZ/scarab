@@ -61,7 +61,13 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.Reply
-import xyz.kd5ujc.scarab.protocol.{ChainSyncFixtures, EbPoint, HfcHeader, TxSubmission2Fixtures}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSyncFixtures,
+  EbPoint,
+  HfcHeader,
+  ReferenceBuild,
+  TxSubmission2Fixtures
+}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -206,7 +212,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       v,
       clock,
       e => events.update(_ :+ e),
-      AnnouncedHeaders(BigInt(21600))
+      AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
     )
 
   /** `use` with `upstream` registered as a peer of `fetch`. */
@@ -519,7 +525,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 v,
                 system,
                 e => events.update(_ :+ e),
-                AnnouncedHeaders(BigInt(21600))
+                AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
               )
               peer(fetch.notifyHandling(id, context, st).handle(announcement(name)))
             }
@@ -1283,7 +1289,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           view(1.second),
           clock,
           e => events.update(_ :+ e),
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         (a, b) <- Bearer.inMemory[IO](64)
         result <- typed(
@@ -1390,7 +1396,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           view(1.second),
           clock,
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         (a, b) <- Bearer.inMemory[IO](64)
         ended <- typed(

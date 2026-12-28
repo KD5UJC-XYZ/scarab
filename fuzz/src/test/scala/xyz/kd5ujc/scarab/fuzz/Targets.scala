@@ -367,7 +367,7 @@ object Targets:
   /** The node's reader of announced headers; no fuzzed announcement is of the Byron era, so its
     * epoch length is not read.
     */
-  private val announcedHeaders = AnnouncedHeaders(BigInt(21600))
+  private val announcedHeaders = AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
 
   private val leiosFetchSeeds: () => Vector[Array[Byte]] = () =>
     val point = EbPoint(

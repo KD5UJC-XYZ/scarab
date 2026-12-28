@@ -62,6 +62,7 @@ import xyz.kd5ujc.scarab.protocol.{
   LeiosNotify,
   LeiosWireError,
   ProtocolError,
+  ReferenceBuild,
   TxBitmaps,
   TxSubmission2Fixtures
 }
@@ -610,7 +611,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           LeiosAdmissionSuite.AtOrigin,
           SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         _ <- LeiosFetchRig.tracked(node, block.announced)
         (a, b) <- Bearer.inMemory[IO](64)

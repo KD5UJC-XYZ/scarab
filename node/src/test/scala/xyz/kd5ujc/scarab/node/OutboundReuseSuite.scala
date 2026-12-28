@@ -14,7 +14,13 @@ import xyz.kd5ujc.scarab.ledger.{NodeError, PeerError}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Mux as WireMux, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  ConnectionState,
+  Mux as WireMux,
+  NtNHeader,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.{DataFlow, Provenance}
 
 /** The outbound side over a duplex connection the peer opened (ouroboros-network `c45735a5`,
@@ -460,7 +466,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
           LeiosAdmissionSuite.AtOrigin,
           SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         written <- Ref.of[IO, Chunk[Byte]](Chunk.empty)
         served <- Ref.of[IO, Int](0)
