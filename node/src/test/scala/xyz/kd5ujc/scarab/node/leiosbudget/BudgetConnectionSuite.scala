@@ -30,7 +30,9 @@ import xyz.kd5ujc.scarab.network.{
   ServerHandlers,
   TxSubmissionServer
 }
+import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.node.{
+  Fatal,
   LeiosAcquired,
   LeiosAnnouncementAgeLimits,
   LeiosFetchPolicy,
@@ -292,7 +294,11 @@ class BudgetConnectionSuite extends FailsOnUncaught:
             result._1,
             Right(
               ProtocolResults.Result.Errored(
-                NetworkError.BearerClosed(NetworkError.Closure.Aborted)
+                NetworkError.BearerClosed(
+                  NetworkError.Closure.AbortedBy(
+                    Fatal.Storage(StorageError.LeiosStore(LeiosStoreError.Closed))
+                  )
+                )
               )
             )
           )

@@ -46,11 +46,12 @@ import xyz.kd5ujc.scarab.node.{
 }
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosfetch.{MVar, Readiness, RepliesFixture}
-import xyz.kd5ujc.scarab.node.leiosfetch.Replies.Handled
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{Block, Note, electee, slot, unbounded}
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, LeiosTxHash}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosStoreSuite}
+
+import BudgetReplies.Handled
 
 /** The fetch of cardano-node 12.0.0 as its suites run it: the reply handlers over a Leios store and
   * a real cache, with what they acquire and tell kept, as `newContextGated` and `withTraces` make

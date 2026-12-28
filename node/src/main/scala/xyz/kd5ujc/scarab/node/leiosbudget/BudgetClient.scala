@@ -7,6 +7,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.leios.fetch.FetchRequest
+import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
@@ -18,9 +19,11 @@ import xyz.kd5ujc.scarab.network.{
   Progress,
   Protocols
 }
+import xyz.kd5ujc.scarab.node.Fatal
 import xyz.kd5ujc.scarab.node.leiosfetch.FetchClient
-import xyz.kd5ujc.scarab.node.leiosfetch.Replies.Handled
 import xyz.kd5ujc.scarab.protocol.{LeiosFetchFault, LeiosWireError, ProtocolError}
+
+import BudgetReplies.Handled
 
 /** The node's LeiosFetch client of one connection (`leiosFetchClient`,
   * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs:79-93`
@@ -86,15 +89,21 @@ final class BudgetClient[F[_], P](replies: BudgetReplies[F, P])(using F: Async[F
             )
           )
 
-  /** A handler's fault as the connection's. One the failing node stopped ends the client, and
-    * blames no one.
+  /** A handler's fault as the connection's. The store's failure ends the client as what stops the
+    * node, its cause with it, so that whoever owns the connection does not take the end for the
+    * peer's.
     */
   private def handled(handling: Raise[F, LeiosFetchFault] ?=> F[Handled])(using
       raise: Raise[F, NetworkError]
   ): F[Unit] =
     handling(using raise.contramap(NetworkError.LeiosFetchInvalidReply(_))).flatMap {
-      case Handled.Done    => F.unit
-      case Handled.Stopped => NetworkError.BearerClosed(NetworkError.Closure.Aborted).raise[F, Unit]
+      case Handled.Done => F.unit
+      case Handled.Stopped(error) =>
+        NetworkError
+          .BearerClosed(
+            NetworkError.Closure.AbortedBy(Fatal.Storage(StorageError.LeiosStore(error)))
+          )
+          .raise[F, Unit]
     }
 
 object BudgetClient:

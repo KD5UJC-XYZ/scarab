@@ -2,7 +2,7 @@
  "entries": {
   "class node.leiosbudget.BudgetReplies": {
    "class": "Gap",
-   "digest": "e2e7f2e3814f26be",
+   "digest": "b63bdf2192c776e7",
    "evidence": [
     "BudgetRepliesSuite"
    ],
@@ -122,6 +122,12 @@
     "object node.leiosbudget.BudgetReplies"
    ],
    "reason": "the companion object of a type"
+  },
+  {
+   "definitions": [
+    "enum node.leiosbudget.BudgetReplies.Handled"
+   ],
+   "reason": "whether the handler ended or the store failed under it, which in the reference is thrown in the client's own thread as it waits for the write"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosbudget/BudgetReplies.scala"

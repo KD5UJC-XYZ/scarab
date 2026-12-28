@@ -28,7 +28,6 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 import xyz.kd5ujc.scarab.consensus.leios.peerbudget.{BudgetOutstanding, EbFetchState}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
-import xyz.kd5ujc.scarab.node.leiosfetch.Replies.Handled
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.*
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault}
@@ -40,6 +39,7 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosWrite
 }
 
+import BudgetReplies.Handled
 import BudgetRig.{Context, context, mempoolOf, offsets}
 
 /** What the node of cardano-node 12.0.0 does with a LeiosFetch answer and with an endorser block it
@@ -753,7 +753,7 @@ class BudgetRepliesSuite extends FailsOnUncaught:
       notes <- ctx.notes
       fetching <- ctx.fetching(point)
     yield
-      assertEquals(result, Right(Handled.Stopped))
+      assertEquals(result, Right(Handled.Stopped(LeiosStoreError.Closed)))
       assertEquals(failures, Vector(LeiosStoreError.Closed))
       assertEquals(notes, Vector.empty)
       assertEquals(fetching, Some(EbFetchState.NoBody))

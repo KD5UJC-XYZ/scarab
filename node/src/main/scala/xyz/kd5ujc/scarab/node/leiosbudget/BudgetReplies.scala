@@ -36,13 +36,12 @@ import xyz.kd5ujc.scarab.consensus.leios.peerbudget.{
 import xyz.kd5ujc.scarab.node.LeiosTxCache
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosfetch.{MVar, Readiness, Replies}
-import xyz.kd5ujc.scarab.node.leiosfetch.Replies.Handled
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, LeiosTxHash, TxLocation}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosWrite, LocalFill}
 
-import BudgetReplies.Disposition
+import BudgetReplies.{Disposition, Handled}
 
 /** What the node does with a LeiosFetch answer, and with an endorser block it forged
   * (`MiniProtocol/LeiosFetch/Client/Replies.hs:294-757` of ouroboros-consensus ea09ca5b; its
@@ -379,7 +378,7 @@ final class BudgetReplies[F[_], P](
       .allow[LeiosStoreError](write.map(_.asRight[LeiosStoreError]))
       .rescue(error => F.pure(error.asLeft[A]))
       .flatMap(
-        _.fold(failed(_).as(Handled.Stopped), settled(_).as(Handled.Done))
+        _.fold(error => failed(error).as(Handled.Stopped(error)), settled(_).as(Handled.Done))
       )
 
   /** A settlement, its acquisitions told under the lock that orders them, and what it gives:
@@ -411,6 +410,16 @@ final class BudgetReplies[F[_], P](
   private def word32(size: BytesSize): Word32 = Word32.wrap(size.toLong)
 
 object BudgetReplies:
+  /** What became of the handling of an answer that is no fault of its peer. */
+  enum Handled derives CanEqual:
+    /** It ended, whether or not the answer was of use. */
+    case Done
+
+    /** The node's store failed with `error`, which ends the client too: the reference's client
+      * waits for the write in its own thread, where the failure is thrown.
+      */
+    case Stopped(error: LeiosStoreError)
+
   /** What is done with a body, decided while the state is held (`BodyDisposition`,
     * `Client/Replies.hs:395-402` at ea09ca5b).
     */
