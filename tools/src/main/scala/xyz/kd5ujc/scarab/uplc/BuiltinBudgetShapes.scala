@@ -318,27 +318,33 @@ object BuiltinBudgetShapes:
   private def structured(f: DefaultFun, q: Quotient, divisor: Int, more: Int): Shape =
     val base = more.min(256)
     val power = BigInt(1) << (64 * base)
-    val unit = q match
-      case Quotient.Zeros  => BigInt(1)
-      case Quotient.Halves => (power - 1) / ((BigInt(1) << 64) - 1) * BigInt(0x9e3779b9L)
-      case Quotient.Ones   => power - 1
     val doublings = Iterator.iterate(base)(_ * 2).takeWhile(_ < more).size
-    val powers = Vector("b0" -> int(power)) ++
-      (1 to doublings).map(i => s"b$i" -> call(MultiplyInteger, s"b${i - 1}", s"b${i - 1}"))
-    val repeated = Vector("q0" -> int(unit)) ++ (1 to doublings).map(i =>
-      s"q$i" -> call(
-        AddInteger,
-        s"q${i - 1}",
-        call(MultiplyInteger, s"q${i - 1}", s"b${i - 1}")
-      )
+    // `power` squared again and again, the first `count` of them
+    def powers(count: Int) = (0 until count).toVector.map(i =>
+      s"b$i" -> (if i == 0 then int(power) else call(MultiplyInteger, s"b${i - 1}", s"b${i - 1}"))
     )
-    val (whole, length) = q match
-      case Quotient.Zeros                  => (call(AddInteger, s"b$doublings", int(1)), more + 1)
-      case Quotient.Halves | Quotient.Ones => (s"q$doublings", more)
+    // `unit` beside itself until it has all the words, from the powers below the last
+    def repeated(unit: BigInt) = powers(doublings) ++ (0 to doublings).map(i =>
+      s"q$i" -> (if i == 0 then int(unit)
+                 else
+                   call(
+                     AddInteger,
+                     s"q${i - 1}",
+                     call(MultiplyInteger, s"q${i - 1}", s"b${i - 1}")
+                   ))
+    )
+    // only what the quotient is made from, as the rest would take from the divisions' budget
+    val (made, whole, length) = q match
+      case Quotient.Zeros =>
+        (powers(doublings + 1), call(AddInteger, s"b$doublings", int(1)), more + 1)
+      case Quotient.Halves =>
+        val digits = (power - 1) / ((BigInt(1) << 64) - 1) * BigInt(0x9e3779b9L)
+        (repeated(digits), s"q$doublings", more)
+      case Quotient.Ones => (repeated(power - 1), s"q$doublings", more)
     Shape(
       f,
       s"by ${words(divisor)}, a quotient of ${words(length)}, ${q.name}",
-      powers ++ repeated ++ integer("y", divisor, 11) :+
+      made ++ integer("y", divisor, 11) :+
         ("x" -> call(MultiplyInteger, "y", whole)),
       Vector("x", "y"),
       calls = perTurn(divisor + more),

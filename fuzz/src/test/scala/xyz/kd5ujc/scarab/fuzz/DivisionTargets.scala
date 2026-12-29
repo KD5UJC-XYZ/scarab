@@ -94,10 +94,14 @@ object DivisionTargets:
             }
             .isDefined
 
-  /** The method the dispatch chooses for an input, for the check that the seeds reach each one. */
-  def method(in: Array[Byte]): Division.Method =
+  /** The method the dispatch chooses for an input whose route goes through it, for the check that
+    * the seeds reach each one. The route on limbs passes the dispatch by, so it has none.
+    */
+  def dispatched(in: Array[Byte]): Option[Division.Method] =
     val c = read(in)
-    Division.method(c.x, c.y)
+    c.route match
+      case Route.Dispatch | Route.Multiple => Some(Division.method(c.x, c.y))
+      case Route.Limbs                     => None
 
   // Operand sizes in bytes: small ones, and either side of each bound of `Division`.
   private val seeds: () => Vector[Array[Byte]] = () =>

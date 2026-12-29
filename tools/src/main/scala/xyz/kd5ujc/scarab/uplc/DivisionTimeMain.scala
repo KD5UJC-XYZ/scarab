@@ -297,9 +297,14 @@ object DivisionTimeMain extends IOApp:
     yield ()
 
   def run(args: List[String]): IO[ExitCode] =
-    if args.headOption.contains("patterns") then
-      patterns(args.lift(1).flatMap(_.toIntOption).getOrElse(15)).as(ExitCode.Success)
-    else grid(args.headOption.flatMap(_.toIntOption).getOrElse(15))
+    def rounds(rest: List[String]): Option[Int] = rest match
+      case Nil         => Some(15)
+      case text :: Nil => text.toIntOption.filter(_ > 0)
+      case _           => None
+    val timed = args match
+      case "patterns" :: rest => rounds(rest).map(patterns(_).as(ExitCode.Success))
+      case _                  => rounds(args).map(grid)
+    timed.getOrElse(IO.println("usage: DivisionTimeMain [patterns] [rounds]").as(ExitCode(2)))
 
   private def grid(rounds: Int): IO[ExitCode] =
     for

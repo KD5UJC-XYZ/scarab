@@ -525,7 +525,7 @@ class GuardSuite extends ScalaCheckSuite:
   test("the integer-division seeds reach each method of the dispatch") {
     import xyz.kd5ujc.scarab.uplc.builtin.core.Division.Method
     val target = Targets.all.find(_.name == "integer-division").getOrElse(fail("missing target"))
-    val reached = target.corpus().map(DivisionTargets.method).map {
+    val reached = target.corpus().flatMap(DivisionTargets.dispatched).map {
       case Method.Library  => "library"
       case Method.Limbs(_) => "limbs"
     }

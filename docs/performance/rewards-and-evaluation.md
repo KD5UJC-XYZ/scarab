@@ -1220,7 +1220,8 @@ up as it is decoded; how much that saves is not established.
 sizes where that is faster for random operands, and with `BigInteger` everywhere else: an Optimisation, approved with the
 costs given below. The operands' sizes choose, in 64-bit words, once the power of two they have in common is taken out,
 the quotient's being the dividend's less the divisor's: a divisor of one word, of more than 32 bits, and a quotient of at
-least 1,024; or a divisor of 2 to 128, a quotient of at least 96, and at least 3,072 for the two multiplied.
+least 1,024; or a divisor of 2 to 128, a quotient of at least 96, and at least 3,072 for the two multiplied. A dividend
+longer than 2^30 bits, its power of two included, stays with `BigInteger` whatever the rest.
 `DivisionTimeMain` times one operation both ways on a grid of sizes. In the last run (load 8) limbs took 0.12 to 0.85 of
 `BigInteger`'s time over the quotient and the remainder at the 80 sizes within the bounds, 0.28 at the median. In an
 earlier run the median was 0.53: the ratios of long quotients vary from one JVM to the next with `BigInteger`'s time,
@@ -1229,8 +1230,7 @@ leave out sizes where limbs were faster in one run and not in another. The conve
 short divisor costs, by reading.
 
 The whole-budget programs of the four builtins, 428 of them, more shapes than above, ran before and after in one session
-on the same host and settings (load 6 to 8), five passes after two. The last six rows have a quotient chosen to suit
-`BigInteger`:
+on the same host and settings (load 6 to 8), five passes after two. The rows here have random operands:
 
 <!-- register:table perf-85.t7 -->
 | What spends the budget | One transaction before, ms | After, ms | A block, one after the other, before, ms | After, ms | Allocated by the transaction, before and after, MiB |
@@ -1246,12 +1246,6 @@ on the same host and settings (load 6 to 8), five passes after two. The last six
 | V2 `remainderInteger`, 1,537 by 2 words (`BigInteger`) | 224 (207–248) | 234 (226–291) | 575 (546–578) | 620 (597–659) | 149, 150 |
 | V2 `modInteger`, 4,096 by 129 words (`BigInteger`) | 157 (139–184) | 159 (141–189) | 319 (276–353) | 327 (285–360) | 226, 226 |
 | V2 `modInteger`, 1 by 1 word (`BigInteger`) | 3.1 (3.1–3.5) | 3.1 (3.0–3.5) | 6.7 (6.4–7.2) | 6.8 (6.5–8.5) | 13, 13 |
-| V2 `modInteger` by 2 words, a quotient of 2,048 digits of 32 bits | 159 (146–206) | 173 (159–221) | 308 (295–340) | 328 (317–355) | 194, 384 |
-| V2 `divideInteger` by 128 words, a quotient of 2,048 words of ones | 75 (59–78) | 124 (111–129) | 136 (117–155) | 251 (228–301) | 232, 28 |
-| V2 `divideInteger` by 2 words, a quotient of 2,048 digits of 32 bits | 93 (90–96) | 112 (111–113) | 292 (269–318) | 336 (334–410) | 167, 330 |
-| V2 `divideInteger` by 8 words, a quotient of 2,049 words, zeros but for two | 44 (43–62) | 56 (54–96) | 95 (87–121) | 129 (108–142) | 101, 294 |
-| V2 `divideInteger` by 32 words, a quotient of 97 words, zeros but for two | 12 (11–21) | 20 (19–22) | 23 (21–39) | 40 (37–62) | 29, 84 |
-| `modInteger` by 128 words, a quotient of 2,048 words of ones | 4.5 (4.4–8.4) | 8.7 (7.7–9.7) | 9.0 (8.8–11) | 16 (16–27) | 17, 4 |
 <!-- /register -->
 
 For random operands the slowest transaction of this session went from 418 to 235 ms, and its slowest block, the scripts
@@ -1267,19 +1261,38 @@ longer, it divides by Burnikel and Ziegler's method, which short factors and fac
 where what is left has a top word under the divisor's, as at nearly every digit of zero, but pay the conversion. Every
 other digit takes about the same time, whatever it is, and more where the divisor is added back:
 
-- The worst ratio of a whole transaction is about 2, for a divisor of 128 words and a quotient of ones: 4.5 to 8.7 ms at
-  V3's price (`modInteger`), and 75 to 124 ms at the V1/V2 prices (`divideInteger`). In seven more pairs of JVMs the
-  latter took 64 to 71 ms before and 115 to 133 after, once 177. A quotient of 97 words that are zeros but for two, by
-  32 words, takes 12 to 20 ms, and 12 to 22 in an earlier session, 1.6 to 1.8 times as long.
-- The slowest transaction that such a quotient makes slower is `modInteger` by 2 words with a quotient of 2,048 digits
-  of 32 bits: 159 to 173 ms, and 159 to 184 in the earlier session (the least of 14 passes there). In the seven pairs it
-  took 152 to 160 ms before and 158 to 189 after; in one of them, when the host's load rose to 13, 242.
 - For one call at the corners of the bounds (`DivisionTimeMain patterns`) the worst ratio is 2.9, 0.7 to 2.1
   microseconds for 32 words into a quotient of 97 words, zeros but for the first. A divisor of 128 words that is a power
   of two, or for which every digit needs the divisor added back, takes up to 1.7 times as long; these two were not timed
   as whole budgets.
-- But for that one JVM, all of these stay under the 235 ms of the slowest transaction of random operands in the session
-  of the table, which is lower than before.
+
+The whole budgets of 108 programs with such a quotient ran in a session of their own (2026-12-29, the same host and
+settings, load 7 to 9), in four JVMs, after, before, before and after, five passes after two in each, so each figure is
+the median of ten:
+
+<!-- register:table perf-85.t8 -->
+| What spends the budget | One transaction before, ms | After, ms | A block, one after the other, before, ms | After, ms | Allocated by the transaction, before and after, MiB |
+|---|---:|---:|---:|---:|---:|
+| V2 `divideInteger` by 128 words, a quotient of 2,048 words of ones | 63 (61–80) | 131 (123–136) | 127 (122–145) | 257 (242–276) | 246, 29 |
+| V2 `divideInteger` by 64 words, a quotient of 2,048 words of ones | 105 (103–117) | 130 (127–141) | 212 (208–232) | 264 (251–288) | 250, 54 |
+| V2 `modInteger` by 128 words, a quotient of 96 words of ones | 44 (40–55) | 64 (62–66) | 88 (81–108) | 129 (122–136) | 135, 29 |
+| V2 `divideInteger` by 2 words, a quotient of 2,048 digits of 32 bits | 90 (87–101) | 103 (97–111) | 314 (309–334) | 351 (342–371) | 166, 330 |
+| V2 `divideInteger` by 32 words, a quotient of 97 words, zeros but for two | 11 (11–11) | 20 (19–22) | 22 (21–23) | 39 (38–47) | 29, 85 |
+| V2 `divideInteger` by 8 words, a quotient of 2,049 words, zeros but for two | 46 (44–47) | 53 (49–58) | 92 (89–97) | 106 (98–115) | 106, 309 |
+| V2 `modInteger` by 2 words, a quotient of 2,048 digits of 32 bits | 147 (142–153) | 146 (141–156) | 310 (305–320) | 307 (297–322) | 194, 384 |
+| V2 `divideInteger` by 8 words, a quotient of 2,048 digits of 32 bits | 181 (174–193) | 163 (151–175) | 361 (345–376) | 328 (301–343) | 153, 304 |
+| V2 `modInteger` by 32 words, a quotient of 2,048 words of ones | 329 (316–359) | 125 (119–138) | 672 (619–710) | 250 (237–279) | 35, 69 |
+| `modInteger` by 128 words, a quotient of 96 words of ones | 11 (9.3–12) | 15 (14–17) | 22 (19–24) | 30 (27–33) | 31, 7 |
+| `modInteger` by 128 words, a quotient of 2,048 words of ones | 4.8 (4.7–6.1) | 8.4 (8.2–9.3) | 9.3 (9.1–11) | 17 (16–19) | 18, 4 |
+<!-- /register -->
+
+- 62 of the 108 are faster. The slowest took 329 ms before, and the slowest now, another one, takes 163.
+- The most a transaction takes longer is 68 ms, and the worst ratio 2.1: a divisor of 128 words and a quotient of 2,048 words of
+  ones at the V1/V2 prices, 63 to 131 ms, and 127 to 257 ms for a block. At V3's price the most is 5 ms.
+- The times depend on the host's load: in a run left out here, whose load rose from 4
+  to 12 between before and after, `modInteger` by 2 words with a quotient of 2,048 digits of 32 bits took 152 ms before
+  and 212 after, where the table has 147 and 146.
+- All of these stay under the 235 ms of the slowest transaction of random operands, which is lower than before.
 
 *Memory.* By a divisor under those 80 digits a call allocates more than before, for the limbs and the bytes they are
 converted through: about twice as much for random operands (132 KiB for 65 at 4,096 words by 1, `modInteger`), at most
