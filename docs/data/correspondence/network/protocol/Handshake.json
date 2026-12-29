@@ -258,6 +258,7 @@
   {
    "definitions": [
     "class protocol.Handshake.Proposed",
+    "def protocol.Handshake.Proposed#known",
     "def protocol.Handshake.proposed"
    ],
    "reason": "The version numbers a peer offered, kept beside its proposal for the node's own report of a refusal: the reference drops the unknown ones as it decodes the proposal and reports its own versions. What is read, refused and answered is as before."

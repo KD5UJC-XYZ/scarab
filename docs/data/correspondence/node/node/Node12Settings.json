@@ -1,19 +1,59 @@
 {
  "entries": {
-  "def node.Node12Settings.parse": {
+  "def node.Node12Settings.coreAffinity": {
    "class": "Mirror",
-   "digest": "9b4286cc7020e8b7",
+   "digest": "039e68d80cc54f83",
    "evidence": [
     "Node12SettingsSuite"
    ],
-   "note": "the idle timeout, the submission logic and its window",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      448,
+      451
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ResponderCoreAffinityPolicy"
+    }
+   ]
+  },
+  "def node.Node12Settings.idleOf": {
+   "class": "Mirror",
+   "digest": "ebac2e4826b43cce",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      547,
+      551
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "customizeChainSyncTimeout"
+    }
+   ]
+  },
+  "def node.Node12Settings.parse": {
+   "class": "Mirror",
+   "digest": "a1eb22a8e525c793",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "the timeouts, the initial delay of TxSubmission, its logic and its window; the responders' core affinity is read and not used",
    "structure": "same",
    "upstream": [
     {
      "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
      "lines": [
       402,
-      402
+      403
      ],
      "repository": "IntersectMBO/cardano-node",
      "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
@@ -22,8 +62,38 @@
     {
      "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
      "lines": [
+      432,
+      432
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ChainSyncIdleTimeout"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
       455,
       463
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "TxSubmissionLogicVersion"
+    }
+   ]
+  },
+  "def node.Node12Settings.secondLogic": {
+   "class": "Mirror",
+   "digest": "a6cb2dbeccb6d368",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      455,
+      455
      ],
      "repository": "IntersectMBO/cardano-node",
      "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
@@ -51,9 +121,35 @@
      "symbol": "TxSubmissionLogicVersion"
     }
    ]
+  },
+  "val node.Node12Settings.DefaultInitDelay": {
+   "class": "Mirror",
+   "digest": "31f2c47f8813e39e",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V2/Types.hs",
+     "lines": [
+      1236,
+      1237
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "defaultTxSubmissionInitDelay"
+    }
+   ]
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.Node12Settings#timeWait"
+   ],
+   "reason": "the stated time-wait timeout as the connection manager's duration, or its default"
+  },
   {
    "definitions": [
     "def node.LogicVersionError#message"

@@ -2,7 +2,7 @@
  "entries": {
   "class node.ntc.QueriedPoolDistr": {
    "class": "Mirror",
-   "digest": "3b3a1aa3c30a99a0",
+   "digest": "c046a8e5cc2a4277",
    "evidence": [
     "Node12PoolAnswersSuite"
    ],
@@ -175,12 +175,19 @@
  "glue": [
   {
    "definitions": [
-    "def node.ntc.QueriedPoolDistr#poolDistr",
     "object node.ntc.Node12QueryCodecs",
     "object node.ntc.QueriedPoolDistr",
     "object node.ntc.QueriedSeat"
    ],
-   "reason": "holders of the 12.0 query results, and their view as the mirror's distribution, which the Leios build's codecs write"
+   "reason": "holders of the 12.0 query results"
+  },
+  {
+   "definitions": [
+    "def node.ntc.PoolDistrResult.of",
+    "enum node.ntc.PoolDistrResult",
+    "object node.ntc.PoolDistrResult"
+   ],
+   "reason": "which build's form a distribution is reported in: each reference binary has its own only"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/Node12QueryCodecs.scala"

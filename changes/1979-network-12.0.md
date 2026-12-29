@@ -19,9 +19,13 @@
   `--network` reads each network's published configuration for cardano-node 12.0.1, now built in with its Dijkstra
   genesis, whose `minPoolMargin` that release corrected from 0.015 to 0. The other builds read the files they did.
 - Under the `12.0` build a node-to-node connection's writer sends what is queued in batches; `EgressPollInterval` sets
-  how long it waits once the queue is empty, at most 200 ms and none by default, and `ProtocolIdleTimeout` how long an
-  unused connection stays open. A flat file's
+  how long it waits once the queue is empty, at most 200 ms and none by default. The writers of the local socket batch
+  too and never wait.
+- Under the `12.0` build the node takes `ProtocolIdleTimeout`, `TimeWaitTimeout`, `ChainSyncIdleTimeout` (0 is none) and
+  `TxSubmissionInitDelay` from both forms of the configuration, as cardano-node 12.0.0 does, and so waits 60 seconds by
+  default before it asks a new peer for transactions. `ResponderCoreAffinityPolicy` is read and reported as unused. A
+  flat file with several bad fields is refused for the one cardano-node 12.0.0 names. Its
   `TxSubmissionLogicVersion` is checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0
   no longer reads is accepted, and a transaction submission window it would stop at is refused at start.
-- A node that finds no common version in a peer's or a local client's handshake reports the versions it offered, those the
-  node does not know included, and its own, under every build; it named its own versions as the peer's.
+- Under the `12.0` build a node that finds no common version in a peer's or a local client's handshake reports all the
+  versions it offered, those the node does not know included, and its own.

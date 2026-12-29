@@ -31,8 +31,9 @@ reads. cardano-node 11.2.4 also reads a second form, the cardano-config envelope
   documents are of format version 5. An older document is migrated, and refused where it names no Dijkstra genesis,
   which format 5 requires under `Protocol`; under `11.2` a document of format 5 is refused as newer than its reader.
   Of the settings the format adds, `Consensus.PreparedForging` and `Leios.AnnouncementAgeLimits` are used, and so
-  is `Network.ProtocolIdleTimeout`, which the node ignores under `11.2`;
-  `Peras.PerasEnabled` and the settings of `Network.TxSubmissionLogic` are read and checked, and not used
+  are `EgressPollInterval`, `ProtocolIdleTimeout`, `TimeWaitTimeout`, `ChainSyncIdleTimeout` and `TxSubmissionInitDelay`
+  of `Network`, which the node ignores under `11.2`; `Peras.PerasEnabled`, the settings of `Network.TxSubmissionLogic`
+  and `Network.ResponderCoreAffinityPolicy` are read and checked, and not used
   ([#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979)). The build is refused at start until it follows its
   ledger's rules.
 - `11.1`, the default, reads every file flat, as cardano-node 11.1.3 does, and refuses an envelope, as 11.1.3
@@ -67,6 +68,8 @@ the reference's 64-bit `Int` does):
 | `LeiosDbConfig`, `LeiosMinOfferLead` | W49 ignores both keys. An existing configuration can retain `SQLite`, `InMemory` or any other value of `LeiosDbConfig`; the node opens its persistent endorser-block store at `<db>/leios`. Give `follow` a directory through `--db` or `DatabasePath`. The release builds keep validating the legacy backend selector and reporting it as unused. [Persistence](../architecture/persistence.md) |
 | `EgressPollInterval` | W49 reads seconds (default 0) and bounds the wait after an exhausted batch to 0–200 ms, including when the budget is disabled. The `12.0` build reads it the same way: its node-to-node writers send what is queued in batches and, once nothing is left to send, wait out the rest of the interval. The `11.1` and `11.2` builds ignore it |
 | `ProtocolIdleTimeout` | read by the `12.0` build, in seconds (default 5): how long a connection that neither side uses stays open. Under the other builds it is ignored, though their references read it |
+| `TimeWaitTimeout`, `ChainSyncIdleTimeout`, `TxSubmissionInitDelay` | read by the `12.0` build, in seconds: how long a closed connection is held before its address is used again (default 60), how long a ChainSync client served may take to ask for the next header (default 3373; 0 or less is no limit), and how long the node waits before it first asks a peer for transactions (default 60). The other builds ignore them, though their references read them: they keep the first two defaults and ask at once |
+| `ResponderCoreAffinityPolicy`, the older `ForkPolicy` | the `12.0` build reads `NoResponderCoreAffinity` or `ResponderCoreAffinity` and reports the key as unused, since nothing in the node is bound to a core. The other builds ignore them |
 | `LedgerDB`, deprecated `SnapshotInterval`/`NumOfDiskSnapshots` | the reference's backend, query-batch and snapshot settings are parsed and retained; explicit settings are reported as recognised and unused, and do not configure Scarab's store |
 | `CheckpointsFile`/`Hash` | a configured file is required; its byte hash is verified before parsing. Unique block numbers, each a `BlockNo` read as the reference's `FromJSON Word64` reads it (any notation, never a numeric string), map to 32-byte header hashes, enforced during header and block validation across eras |
 | `TestShelleyHardForkAtEpoch` ... `TestConwayHardForkAtEpoch` | the first epoch of each era (`0` for all of them: the chain starts in that era, as Preview); absent for Shelley: the Byron ledger decides |

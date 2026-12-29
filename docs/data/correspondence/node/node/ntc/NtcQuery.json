@@ -44,7 +44,7 @@
  "entries": {
   "enum node.ntc.BlockQuery": {
    "class": "Mirror",
-   "digest": "c3f3bb4560b33c36",
+   "digest": "2ea631842f1f3919",
    "evidence": [
     "QueryGoldenSuite",
     "LeiosQueryAnswersSuite"

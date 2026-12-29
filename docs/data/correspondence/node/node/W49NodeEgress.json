@@ -302,6 +302,12 @@
     "type node.W49NodeEgress.ForConnection"
    ],
    "reason": "Type of the connection-manager adapter that binds one negotiated DataFlow to one scheduler handle."
+  },
+  {
+   "definitions": [
+    "def node.W49NodeEgress.localWriter"
+   ],
+   "reason": "the build selector of the local socket's writer, which is mapped under NodeToClientServer.LocalWriter"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/W49NodeEgress.scala"

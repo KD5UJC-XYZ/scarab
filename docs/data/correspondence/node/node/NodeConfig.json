@@ -113,6 +113,12 @@
   },
   {
    "definitions": [
+    "def node.NodeConfig.oneOf"
+   ],
+   "reason": "a text key that takes one of a set of names, for the instances the reference derives"
+  },
+  {
+   "definitions": [
     "val node.NodeConfig.ReadBy12"
    ],
    "reason": "the keys only the 12.0 build's parser reads, which the other builds list as not read"

@@ -7,6 +7,26 @@
   "object node.LeiosSettings": null
  },
  "entries": {
+  "def node.LeiosSettings.announcementAges": {
+   "class": "Mirror",
+   "digest": "c59712c1b294b52d",
+   "evidence": [
+    "ConfigDialectSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      1154,
+      1158
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "parseLeiosAnnouncementAgeLimits"
+    }
+   ]
+  },
   "def node.LeiosSettings.boundedPoll": {
    "class": "Mirror",
    "digest": "10281788d11c3139",

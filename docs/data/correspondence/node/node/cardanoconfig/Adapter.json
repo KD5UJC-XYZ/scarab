@@ -133,7 +133,7 @@
   },
   "object node.cardanoconfig.Adapter": {
    "class": "Mirror",
-   "digest": "4047cadce20a6e40",
+   "digest": "c157486d02f48afb",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"
@@ -180,6 +180,16 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
      "symbol": "cardanoConfigToNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigAdapter.hs",
+     "lines": [
+      108,
+      192
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "cardanoConfigToPartialNodeConfiguration"
     }
    ]
   }
