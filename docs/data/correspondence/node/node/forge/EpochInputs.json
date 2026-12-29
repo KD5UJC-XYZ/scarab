@@ -8,7 +8,7 @@
  "entries": {
   "def node.forge.EpochInputs.Overlay#at": {
    "class": "Mirror",
-   "digest": "5a567eac7b3b0530",
+   "digest": "00eb1f4c2dff7827",
    "evidence": [
     "TPraosLeadershipSuite"
    ],

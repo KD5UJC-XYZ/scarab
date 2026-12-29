@@ -1,0 +1,34 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.MirrorForecast#definiteUpdateMajor",
+    "def consensus.MirrorForecast#epoch",
+    "def consensus.MirrorForecast#forecastParams",
+    "def consensus.MirrorForecast#genDelegsAt",
+    "def consensus.MirrorForecast#leaderPools",
+    "def consensus.MirrorForecast#params",
+    "def consensus.MirrorForecast#state",
+    "def consensus.MirrorForecast.genDelegsAt",
+    "def consensus.MirrorForecast.leaderPools",
+    "object consensus.MirrorForecast",
+    "trait consensus.MirrorForecast"
+   ],
+   "reason": "Those readings of a NewEpochState: its fields, the pool distribution and the genesis delegations in the vocabulary of the header rules, and EraLedger.nextEpochParamsAt, which is mapped"
+  },
+  {
+   "definitions": [
+    "def consensus.LedgerForecast#definiteUpdateMajor",
+    "def consensus.LedgerForecast#epoch",
+    "def consensus.LedgerForecast#era",
+    "def consensus.LedgerForecast#forecastParams",
+    "def consensus.LedgerForecast#genDelegsAt",
+    "def consensus.LedgerForecast#leaderPools",
+    "def consensus.LedgerForecast#params",
+    "trait consensus.LedgerForecast"
+   ],
+   "reason": "What the header rules read of a ledger state to forecast a view, so that any ledger can give it; the reference reads its LedgerState"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/LedgerForecast.scala"
+}

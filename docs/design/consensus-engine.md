@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Consensus engine: header rules, forks and rollbacks outside the node
 
-**Status**: Proposal 2026-12-29, revised after two independent reviews, not implemented. Level 3: it moves header rules the
+**Status**: Proposal 2026-12-29, revised after two independent reviews. The corrections and the move of
+section 3 are done; the module is not implemented. Level 3: it moves header rules the
 node runs. Tracked in [#2024](https://github.com/KD5UJC-XYZ/scarab/issues/2024).
 **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
@@ -183,14 +184,14 @@ block need too:
 
 ### The move
 
-The next change moves code and alters no behaviour; `node` calls it at its new place.
+As built: the move alters no behaviour, and `node` calls the code at its new place.
 
 | From `node` | To `consensus` |
 |---|---|
-| `ShelleyHeaderForecast.prepareInEra`: forecast, envelope limits and protocol rules of a Shelley-based header, its delayed check kept | a new object `ShelleyHeaderRules` |
-| `NodeHeaderRules.envelope`, with the checkpoints and the Byron genesis hash it closes over as parameters | a new object `HeaderEnvelope` |
-| The seven members of `EraRead` that `prepareInEra` reads: era, epoch, parameters, next epoch's parameters at a slot, pool distributions, the definite update's version, genesis delegations | the trait `LedgerForecast[E]`, which `EraRead` extends |
-| Their implementations for a `NewEpochState`, with the conversions `EraRead.leaderPools` and `EraRead.genDelegsAt` | `MirrorForecast`; `MirrorEraRead`, `LeaderPools` and the forger call it |
+| The part of `ShelleyHeaderForecast` for the eras before Dijkstra: forecast, envelope limits and protocol rules of a Shelley-based header, its delayed check kept | `ShelleyHeaderRules` |
+| `NodeHeaderRules.envelope`, with the checkpoints and the Byron genesis hash it closes over as parameters | `HeaderEnvelope` |
+| The seven members of `EraRead` that these rules read: era, epoch, parameters, next epoch's parameters at a slot, pool distributions, the definite update's version, genesis delegations | the trait `LedgerForecast[E]`, which `EraRead` extends |
+| Their implementations for a `NewEpochState`, with the conversions `EraRead.leaderPools` and `EraRead.genDelegsAt` | `MirrorForecast`, a trait that `MirrorEraRead` extends; `LeaderPools` and the forger call its conversions |
 
 The last row lets a caller make an anchor from the `NewEpochState` a `ledger-engine` session holds.
 

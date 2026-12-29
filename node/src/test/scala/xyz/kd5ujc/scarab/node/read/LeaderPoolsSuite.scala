@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.read
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.consensus.MirrorForecast
 import xyz.kd5ujc.scarab.ledger.PoolDistribution
 import xyz.kd5ujc.scarab.ledger.state.*
 
@@ -17,10 +18,10 @@ class LeaderPoolsSuite extends FunSuite:
     val active = BigInt(2).pow(64)
     val share = Rational(1, 2)
     val held = IndividualPoolStake(share, CompactCoin.zero, vrf, None)
-    val pools = EraRead.leaderPools(
+    val pools = MirrorForecast.leaderPools(
       PoolDistr(Sorted.map(List(pool -> held)), ok(NonZero.from(Coin(active))))
     )
     assertEquals(pools.total, active)
     assertEquals(pools.stake, Map(pool.bytes -> PoolDistribution.Stake(share, 0)))
-    assertEquals(EraRead.leaderPools(PoolDistr.empty).total, BigInt(1))
+    assertEquals(MirrorForecast.leaderPools(PoolDistr.empty).total, BigInt(1))
   }

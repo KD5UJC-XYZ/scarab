@@ -3,10 +3,10 @@ package xyz.kd5ujc.scarab.node.read
 
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.{LedgerForecast, MirrorForecast}
 import xyz.kd5ujc.scarab.ledger as flat
-import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, Globals, Rewards}
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, Rewards}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.node.read.LeaderPools.given
 
 /** A ledger read with a typed refusal. Native fields and their total projections succeed. */
 type Read[A] = Either[MirrorError, A]
@@ -30,19 +30,9 @@ final case class RewardsDue(
   * Readers ask only for the fields they need. Derived views such as reward aggregation stay behind
   * their own methods, so a header forecast does not compute an unrelated query result.
   */
-trait EraRead[E <: EraTag]:
-  def era: ShelleyBasedEra[E]
-
-  /** The epoch the ledger state is in. */
-  def epoch: EpochNo
-
+trait EraRead[E <: EraTag] extends LedgerForecast[E]:
   /** The epoch, the blocks made, the pots and the amounts of the UTxO state. */
   def scalars: Read[LedgerScalars]
-
-  /** The protocol parameters in force, with every field the node holds: the mirror's parameters
-    * have zero in the fields the era has no place for (`GovState.curPParams`).
-    */
-  def params: flat.ProtocolParams
 
   /** The UTxO set: the handle on the diff over the backing store, never the entries. */
   def utxo: flat.Utxo
@@ -53,26 +43,6 @@ trait EraRead[E <: EraTag]:
 
   /** The credentials that delegate to a registered pool. */
   def delegationCount: Int
-
-  /** The pool distribution of the leader check: the one in force this epoch (`nesPd`), or the one
-    * the next boundary puts in force (the newest snapshot, `mark`).
-    */
-  def leaderPools(nextEpoch: Boolean): flat.PoolDistribution
-
-  /** The protocol parameters of the ledger view forecast to `slot`: those in force, or in the next
-    * epoch the ones TICKF puts in force there ([[EraLedger.nextEpochParamsAt]]).
-    */
-  def forecastParams(globals: Globals, slot: BigInt): flat.ProtocolParams
-
-  /** The protocol major version of the definite parameter update the next boundary adopts: what the
-    * hard-fork combinator reads of the state (`ShelleyHFC.hs:222`, ouroboros-consensus 82ecba32).
-    */
-  def definiteUpdateMajor: Option[BigInt]
-
-  /** The genesis delegations in force at `slot`: the current ones with those that fall due by then
-    * applied, in the order of their slot and key (`LedgerView` of TPraos).
-    */
-  def genDelegsAt(slot: BigInt): Map[Bytes, flat.GenDelegPair]
 
   def cert: Read[CertState[E]]
 
@@ -108,40 +78,14 @@ object EraRead:
     case Credential.KeyHashObj(h)    => flat.Credential.Key(h.bytes)
     case Credential.ScriptHashObj(h) => flat.Credential.Script(h.bytes)
 
-  /** The pool distribution of the leader check from a snapshot's pool distribution
-    * (`calculatePoolDistr`): each pool's share, stake and VRF key hash, and its total.
-    */
-  def leaderPools(pd: PoolDistr): flat.PoolDistribution =
-    flat.PoolDistribution(
-      pd.distribution.iterator
-        .map((id, p) => id.bytes -> flat.PoolDistribution.Stake(p.stake, p.totalPoolStake.toBigInt))
-        .toMap,
-      pd.distribution.iterator.map((id, p) => id.bytes -> p.vrf.bytes).toMap,
-      pd.totalActiveStake
-    )
-
-  /** The genesis delegations at `slot` of a certificate state (any era's): `FutureGenDeleg` s are
-    * ordered by slot and key, which is the order they are applied in.
-    */
-  def genDelegsAt(
-      current: SortedMap[KeyHash[Genesis], flat.GenDelegPair],
-      future: SortedMap[FutureGenDeleg, flat.GenDelegPair],
-      slot: BigInt
-  ): Map[Bytes, flat.GenDelegPair] =
-    val base = current.iterator.map((k, p) => k.bytes -> p).toMap
-    future.iterator
-      .takeWhile((f, _) => f.slot.toBigInt <= slot)
-      .foldLeft(base)((m, entry) => m.updated(entry._1.genKeyHash.bytes, entry._2))
-
 /** Reads native `NewEpochState` fields directly. Derived reward aggregation preserves vocabulary
   * failures in [[Read]] rather than discarding them.
   */
 final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
     val era: ShelleyBasedEra[E]
-) extends EraRead[E]:
+) extends EraRead[E],
+      MirrorForecast[E]:
   private def ls: LedgerState[E] = state.es.ls
-
-  def epoch: EpochNo = state.epoch
 
   lazy val scalars: Read[LedgerScalars] = Right(
     LedgerScalars(
@@ -155,8 +99,6 @@ final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
     )
   )
 
-  def params: flat.ProtocolParams = EraLedger.curPParams(ls.utxo.gov)
-
   def utxo: flat.Utxo = ls.utxo.utxo.utxo
 
   lazy val accountCount: Int = EraLedger.accounts(ls).size
@@ -165,21 +107,6 @@ final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
 
   lazy val delegationCount: Int =
     EraLedger.pState(ls).stakePools.valuesIterator.map(_.delegators.size).sum
-
-  def leaderPools(nextEpoch: Boolean): flat.PoolDistribution =
-    (if nextEpoch then EraRead.leaderPools(PoolDistr.of(state.es.snapshots.mark))
-     else state.leaderPools)
-
-  def forecastParams(globals: Globals, slot: BigInt): flat.ProtocolParams =
-    EraLedger
-      .nextEpochParamsAt(globals, epoch, params, EraLedger.futurePParams(ls.utxo.gov), slot)
-      .getOrElse(params)
-
-  def definiteUpdateMajor: Option[BigInt] =
-    EraLedger.futurePParams(ls.utxo.gov).definite.map(_.protocolMajor)
-
-  def genDelegsAt(slot: BigInt): Map[Bytes, flat.GenDelegPair] =
-    EraRead.genDelegsAt(EraLedger.genDelegs(ls), EraLedger.futureGenDelegs(ls), slot)
 
   def cert: Read[CertState[E]] = Right(ls.cert)
 

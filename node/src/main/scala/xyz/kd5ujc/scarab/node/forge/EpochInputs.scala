@@ -7,8 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, GenDelegPair, Nonce, PoolDistribution}
 import xyz.kd5ujc.scarab.ledger.state.{FutureGenDeleg, Genesis, KeyHash, PositiveUnitInterval}
-import xyz.kd5ujc.scarab.node.read.EraRead
-import xyz.kd5ujc.scarab.consensus.TPraos
+import xyz.kd5ujc.scarab.consensus.{MirrorForecast, TPraos}
 
 /** The inputs of the leader check of every slot of one epoch (#1101): the epoch and its slots, the
   * epoch nonce, the pool's stake and the total of the distribution that elects the epoch's leaders,
@@ -51,7 +50,7 @@ object EpochInputs:
     def at(first: BigInt, slot: BigInt): OverlaySlot =
       if !TPraos.isOverlaySlot(first, d, slot) then OverlaySlot.Stake
       else
-        val delegations = EraRead.genDelegsAt(current, future, slot)
+        val delegations = MirrorForecast.genDelegsAt(current, future, slot)
         TPraos
           .overlayOwner(first, delegations.keys.toVector.sortBy(_.hex), d, active, slot)
           .flatMap(delegations.get)
@@ -76,7 +75,7 @@ object EpochInputs:
         val led = bounds
           .zip(bounds.drop(1))
           .map { (lo, hi) =>
-            val delegations = EraRead.genDelegsAt(current, future, lo)
+            val delegations = MirrorForecast.genDelegsAt(current, future, lo)
             val keys = delegations.keys.toVector.sortBy(_.hex)
             keys.zipWithIndex.collect {
               case (key, index) if delegations(key).delegate == issuer =>

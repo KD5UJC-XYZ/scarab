@@ -263,41 +263,11 @@ final class NodeHeaderRules[S](
       header: Header,
       previousBoundary: Boolean
   ): Either[HeaderError, Unit] =
-    val boundary = header match
-      case h: Header.Byron => h.boundary
-      case _               => false
-    val first = BigInt(0)
-    val expected =
-      previous.fold(first)(p => p.blockNo + (if boundary && !previousBoundary then 0 else 1))
-    val minimum =
-      previous.fold(BigInt(0))(p => p.slot + (if previousBoundary && !boundary then 0 else 1))
-    val expectedHash = previous.map(_.hash)
-    // a Byron boundary header that names the genesis has none, as consensus's `headerPrevHash`
-    // reads it (`Header.predecessor`, #754, #1505)
-    val actualHash = header match
-      case h: Header.Byron if h.boundary => h.predecessor
-      case _ =>
-        header.prevHash.filterNot(h =>
-          header.era == Era.Byron && byron.exists(_.ledger.genesis.hash == h) && previous.isEmpty
-        )
-    for
-      _ <- Either.cond(
-        header.blockNo == expected,
-        (),
-        HeaderError.Structure(HeaderStructureProblem.BlockNumber(header.blockNo, expected))
-      )
-      _ <- Either.cond(
-        header.slot >= minimum,
-        (),
-        HeaderError.Structure(HeaderStructureProblem.SlotNumber(header.slot, minimum))
-      )
-      _ <- Either.cond(
-        actualHash == expectedHash,
-        (),
-        HeaderError.Structure(HeaderStructureProblem.PreviousHash(actualHash, expectedHash))
-      )
-      _ <- config.checkpoints.validate(header).leftMap(HeaderError.Envelope(_))
-    yield ()
+    HeaderEnvelope.check(config.checkpoints, byron.map(_.ledger.genesis.hash))(
+      previous,
+      header,
+      previousBoundary
+    )
 
   private def validateByron(
       anchor: S,
