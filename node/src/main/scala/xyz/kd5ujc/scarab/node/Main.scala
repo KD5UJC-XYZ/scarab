@@ -3851,12 +3851,12 @@ object Main extends IOApp:
       // the credentials were read at start-up, before the sockets ([[follow]]), also for a node
       // started as non-producing, as the reference reads them (`Run.hs` 195-201)
       forging <- (options.forge, credentials).tupled.traverse { (files, pool) =>
+        // the KES key is written back where the start read it, whatever a link has become since
         for
           source <- HotKeySource.files[IO](
             files.vrfSkey,
             files.kesSkey,
             files.opCert,
-            // where the start read the key from, whatever a link has become since
             pool.kesFile.getOrElse(files.kesSkey),
             files.blsSkey
           )
