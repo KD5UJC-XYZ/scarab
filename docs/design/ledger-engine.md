@@ -217,13 +217,17 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 **The goal is every era, Byron to Dijkstra** ([#1974](https://github.com/KD5UJC-XYZ/scarab/issues/1974)). Shelley to Conway is
 the first stage, not the end. Proposed 2026-12-29, not implemented:
 
-- **Byron.** `ByronLedger.applyTx` judges a transaction against parameters and outputs, so Byron gets a session of its own
-  over a `ByronLedgerState`, which has no `NewEpochState`, and a reader for its own format. Its verdict says accepted, refused or malformed as the
-  others do, with Byron's own failures.
+- **Byron.** `ByronLedger.applyTx` judges a payment against the configuration, the adopted parameters and the outputs, so
+  Byron gets a session of its own over a `ByronLedgerState`, which has no `NewEpochState`, and a reader for its own format.
+  A failed crypto provider is no verdict. Byron's mempool takes four payloads: payments, delegation certificates, update
+  proposals and votes (`Byron/Ledger/Mempool.hs`). Payments come first; the other three get a verdict of their own or an
+  explicit "not covered yet", never a refusal. The recorded mainnet blocks have payments; preprod's have only proposals
+  and votes.
 - **Dijkstra.** The rules and the readers are in `ledger`, and the node's pool runs them for the Leios build. The engine
   takes them for that build, and for 12.0 once the node follows its rules. Forms no reader has yet stay without a
   verdict, never a refusal. The format still changes upstream, so this era follows the node's pin.
 
 Byron comes first: its rules no longer change. Each era lands beside the same era of
-[`consensus-engine`](consensus-engine.md#6-the-later-eras). Each needs evidence from recorded reference blocks before it
+[`consensus-engine`](consensus-engine.md#6-the-later-eras). A session stays one point: applying a block's body, ticking
+between blocks and carrying Byron's outputs over the handover to Shelley are the caller's until they are built. Each needs evidence from recorded reference blocks before it
 is called covered.
