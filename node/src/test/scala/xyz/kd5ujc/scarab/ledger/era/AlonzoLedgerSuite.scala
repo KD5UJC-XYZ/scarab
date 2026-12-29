@@ -5,6 +5,7 @@ import cats.data.{Chain, NonEmptyChain}
 import cats.syntax.all.*
 import munit.FunSuite
 import scala.util.chaining.*
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Credential as FlatCredential,
@@ -77,7 +78,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   protected def recordingName: String = "alonzo-ledger.jsonl"
   import AlonzoRecorded.*
 
-  private val builds = ReferenceBuild.values.toVector
+  private val builds = FlatRecording.Builds
   private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
   private type Rec = ShelleyLedgerPredFailure[Alonzo]
@@ -308,8 +309,8 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       // it ran with, which compares by identity, and its canonical form by its request and hash
       case (Right(Left(refused)), Right(Left(failures)), _) =>
         assertEquals(
-          xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(refused.failures.toList),
-          xyz.kd5ujc.scarab.ledger.FlatRecording.canonical(failures.toList),
+          FlatRecording.canonical(refused.failures.toList),
+          FlatRecording.canonical(failures.toList),
           what
         )
         val era = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo

@@ -105,10 +105,20 @@ enum PoolBlsKey extends LayoutPart derives Eq, Show, Diff:
   case Leios(key: Option[BlsKeyState])
   case Node11_2
 
+  /** The 12.0 layout has the Leios layout's field (cardano-ledger 89d02d31). */
+  case Node12(key: Option[BlsKeyState])
+
   def stateLayout: StateLayout = this match
-    case Node11_1 => StateLayout.Node11_1
-    case Leios(_) => StateLayout.Leios
-    case Node11_2 => StateLayout.Node11_2
+    case Node11_1  => StateLayout.Node11_1
+    case Leios(_)  => StateLayout.Leios
+    case Node11_2  => StateLayout.Node11_2
+    case Node12(_) => StateLayout.Node12
+
+  /** The key held, in the layouts with a place for one; the 11.2 layout's is always empty. */
+  def held: Option[BlsKeyState] = this match
+    case Leios(key)          => key
+    case Node12(key)         => key
+    case Node11_1 | Node11_2 => None
 
 object PoolBlsKey:
   /** The voting key of a pool that a certificate registers or re-registers before Dijkstra, in
@@ -122,6 +132,7 @@ object PoolBlsKey:
     case StateLayout.Node11_1 => Node11_1
     case StateLayout.Leios    => Leios(None)
     case StateLayout.Node11_2 => Node11_2
+    case StateLayout.Node12   => Node12(None)
 
 /** The voting key of a pool's registration parameters, by layout: the 11.1 build's
   * `StakePoolParams` has no such field; the Leios build's has `sppBlsKey`, a `StrictMaybe BlsKey`
@@ -136,14 +147,24 @@ enum PoolParamsBlsKey derives Eq, Show:
     */
   case Node11_2
 
+  /** The 12.0 build's parameters: the Leios build's field (cardano-ledger 89d02d31). */
+  case Node12(key: Option[BlsKey])
+
+  /** The key the parameters name, in the layouts with a place for one. */
+  def named: Option[BlsKey] = this match
+    case Leios(key)          => key
+    case Node12(key)         => key
+    case Node11_1 | Node11_2 => None
+
   /** The pool's voting key when it is registered at `epoch` holding none:
     * `mkStakePoolState epoch SNothing` (9df9f98c `State/StakePool.hs:299-320`) starts the key's
     * lifetime at `epoch`.
     */
   def registered(epoch: EpochNo): PoolBlsKey = this match
-    case Node11_1   => PoolBlsKey.Node11_1
-    case Leios(key) => PoolBlsKey.Leios(key.map(BlsKeyState.register(epoch, None)))
-    case Node11_2   => PoolBlsKey.Node11_2
+    case Node11_1    => PoolBlsKey.Node11_1
+    case Leios(key)  => PoolBlsKey.Leios(key.map(BlsKeyState.register(epoch, None)))
+    case Node11_2    => PoolBlsKey.Node11_2
+    case Node12(key) => PoolBlsKey.Node12(key.map(BlsKeyState.register(epoch, None)))
 
 object PoolParamsBlsKey:
   /** The voting key of parameters that a certificate before Dijkstra registers, in `layout`: none
@@ -155,13 +176,15 @@ object PoolParamsBlsKey:
     case StateLayout.Node11_1 => Node11_1
     case StateLayout.Leios    => Leios(None)
     case StateLayout.Node11_2 => Node11_2
+    case StateLayout.Node12   => Node12(None)
 
   /** The layout of a value: the 11.1 layout has no key's place. */
   extension (k: PoolParamsBlsKey)
     def stateLayout: StateLayout = k match
-      case Node11_1 => StateLayout.Node11_1
-      case Leios(_) => StateLayout.Leios
-      case Node11_2 => StateLayout.Node11_2
+      case Node11_1  => StateLayout.Node11_1
+      case Leios(_)  => StateLayout.Leios
+      case Node11_2  => StateLayout.Node11_2
+      case Node12(_) => StateLayout.Node12
 
 /** `StakePoolSnapShot` (`State/SnapShots.hs:156-183` (cardano-ledger f649f975), encoding `239-252`:
   * `array(10)` in this order): what the reward calculation needs of one pool, resolved when the
@@ -285,9 +308,7 @@ object PoolDistr:
     PoolDistr(
       Sorted.map(snapshot.pools.iterator.collect {
         case (id, p) if !p.numDelegators.isZero =>
-          val key = p.blsKey match
-            case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => None
-            case PoolBlsKey.Leios(k)                       => k.map(_.key)
+          val key = p.blsKey.held.map(_.key)
           id -> IndividualPoolStake(p.stakeRatio, p.stake, p.vrf, key)
       }),
       snapshot.totalActiveStake
@@ -341,7 +362,7 @@ object SnapShots:
         markCommitteeSize: BigInt,
         markMaxKeyAge: BigInt,
         setCommittee: LeiosCommittee
-    )
+    ) extends Layout, CommitteeLayout
 
     /** The 11.2 layout (cardano-ledger 29a7d656 `State/SnapShots.hs:378-560`, the same code as
       * 29a7d656): the mark snapshot as `MarkSnapShot [snapshot, epoch, committee size]`, the set
@@ -352,10 +373,45 @@ object SnapShots:
       */
     case Node11_2(markEpoch: EpochNo)
 
+    /** The 12.0 layout: the Leios layout's parts, encoded as they are there (cardano-ledger
+      * 48bf9494 `State/SnapShots.hs:417-422, 489-495, 580-582`).
+      */
+    case Node12(
+        markEpoch: EpochNo,
+        markCommitteeSize: BigInt,
+        markMaxKeyAge: BigInt,
+        setCommittee: LeiosCommittee
+    ) extends Layout, CommitteeLayout
+
     def stateLayout: StateLayout = this match
-      case Node11_1          => StateLayout.Node11_1
-      case Leios(_, _, _, _) => StateLayout.Leios
-      case Node11_2(_)       => StateLayout.Node11_2
+      case Node11_1           => StateLayout.Node11_1
+      case Leios(_, _, _, _)  => StateLayout.Leios
+      case Node11_2(_)        => StateLayout.Node11_2
+      case Node12(_, _, _, _) => StateLayout.Node12
+
+  /** The layouts whose snapshots hold a Leios committee, and the parameters the next one is
+    * selected with.
+    */
+  sealed trait CommitteeLayout:
+    def markEpoch: EpochNo
+    def markCommitteeSize: BigInt
+    def markMaxKeyAge: BigInt
+    def setCommittee: LeiosCommittee
+
+    /** The part of the same layout with other contents. */
+    def having(
+        markEpoch: EpochNo,
+        markCommitteeSize: BigInt,
+        markMaxKeyAge: BigInt,
+        setCommittee: LeiosCommittee
+    ): Layout & CommitteeLayout = this match
+      case _: Layout.Leios =>
+        new Layout.Leios(markEpoch, markCommitteeSize, markMaxKeyAge, setCommittee)
+      case _: Layout.Node12 =>
+        new Layout.Node12(markEpoch, markCommitteeSize, markMaxKeyAge, setCommittee)
+
+    def seating(committee: LeiosCommittee): Layout & CommitteeLayout =
+      having(markEpoch, markCommitteeSize, markMaxKeyAge, committee)
 
   /** `emptySnapShots` (`State/SnapShots.hs:393-395`, cardano-ledger f649f975), in the 11.1 layout.
     */
@@ -374,6 +430,10 @@ object SnapShots:
       )
     case StateLayout.Node11_2 =>
       empty.copy(layout = Layout.Node11_2(EpochNo.fromUnsigned(0)))
+    case StateLayout.Node12 =>
+      empty.copy(layout =
+        Layout.Node12(EpochNo.fromUnsigned(0), BigInt(0), BigInt(0), LeiosCommittee.empty)
+      )
 
   val mark: Lens[SnapShots, SnapShot] = Focus[SnapShots](_.mark)
   val set: Lens[SnapShots, SnapShot] = Focus[SnapShots](_.set)

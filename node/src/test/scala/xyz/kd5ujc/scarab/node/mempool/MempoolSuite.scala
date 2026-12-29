@@ -963,7 +963,7 @@ class MempoolStoreSuite extends CatsEffectSuite:
         assertEquals(accepted, Right(id))
         val seen = taken.map(s => (s.held.map(_.admitted.read.id), s.partial))
         build match
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             assertEquals(
               seen,
               calls.map((_, _, time) =>

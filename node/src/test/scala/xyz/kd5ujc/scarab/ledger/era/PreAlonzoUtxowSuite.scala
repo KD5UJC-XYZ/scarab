@@ -9,6 +9,7 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import monocle.Lens
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
@@ -358,7 +359,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     )
     era
 
-  protected val builds: Vector[ReferenceBuild] = ReferenceBuild.values.toVector
+  protected val builds: Vector[ReferenceBuild] = FlatRecording.Builds
   protected val policies: Vector[TxEnv.Validation] =
     Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
@@ -1319,7 +1320,7 @@ class AllegraEraUtxowSuite
     val bootAttrsExpected: ReferenceBuild => Rec = {
       case ReferenceBuild.Release11_1 =>
         ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         ShelleyUtxowPredFailure.UtxoFailure(
           AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
         )
@@ -1381,7 +1382,7 @@ class MaryEraUtxowSuite
     val bootAttrsExpected: ReferenceBuild => Rec = {
       case ReferenceBuild.Release11_1 =>
         ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         ShelleyUtxowPredFailure.UtxoFailure(
           AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
         )

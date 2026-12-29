@@ -94,7 +94,7 @@ object NewEpoch:
       // `nesPd` is the mark's pool distribution, as in the 11.1 layout
       case NewEpochState.Layout.Node11_2(_) =>
         NewEpochState.Layout.Node11_2(before.es.snapshots.markPoolDistr)
-      case l @ NewEpochState.Layout.Leios(_) => l
+      case l @ (NewEpochState.Layout.Leios(_) | NewEpochState.Layout.Node12(_)) => l
 
   /** The existing future-parameter prediction branch, corresponding to
     * `Conway/Rules/NewEpoch.hs:160-166` at cardano-ledger

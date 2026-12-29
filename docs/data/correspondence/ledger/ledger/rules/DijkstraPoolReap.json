@@ -46,7 +46,7 @@
   },
   "object ledger.rules.DijkstraPoolReap": {
    "class": "Mirror",
-   "digest": "716cffffb6bcb92f",
+   "digest": "cbc6a7303a7ea39d",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"

@@ -2,7 +2,7 @@
  "entries": {
   "def consensus.state.InitialStakeSnapshots.seed": {
    "class": "Mirror",
-   "digest": "eae6a7425e63b06c",
+   "digest": "8cc34776efb92428",
    "evidence": [
     "InitialStakeSnapshotsSuite",
     "GenesisStartSuite"

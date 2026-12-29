@@ -49,6 +49,7 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
       case ReferenceBuild.Leios       => PoolParamsBlsKey.Leios(None)
       case ReferenceBuild.Release11_2 => PoolParamsBlsKey.Node11_2
       case ReferenceBuild.Release11_1 => PoolParamsBlsKey.Node11_1
+      case ReferenceBuild.Release12_0 => PoolParamsBlsKey.Node12(None)
     era.EraCertsRun
       .pool(globals, env, before, era.PoolCert.RegPool(Build.stakePoolParams(params, layout)))
       .map(_.map(_._1))
@@ -60,6 +61,10 @@ class PoolBlsKeyLayoutSuite extends FunSuite:
 
   test("a pool POOL registers in Conway holds no voting key in the Leios layout") {
     assertEquals(registered(ReferenceBuild.Leios), Vector(PoolBlsKey.Leios(None)))
+  }
+
+  test("a pool POOL registers in Conway holds no voting key in the 12.0 layout") {
+    assertEquals(registered(ReferenceBuild.Release12_0), Vector(PoolBlsKey.Node12(None)))
   }
 
   test("a pool POOL registers in the 11.1 layout has no voting-key field") {

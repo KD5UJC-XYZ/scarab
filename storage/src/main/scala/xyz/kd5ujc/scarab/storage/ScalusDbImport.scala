@@ -1288,7 +1288,7 @@ object ScalusDbImport:
     val resolveAndCheckPreconditions: F[(Path, Path, Vector[(Int, String)])] =
       for
         _ <- config.build match
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             fail[Unit](ScalusDbImportError.LeiosUnsupported(config.build))
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
             F.unit

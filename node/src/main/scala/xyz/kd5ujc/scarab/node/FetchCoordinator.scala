@@ -584,7 +584,7 @@ final class FetchCoordinator[F[_]: Async] private (
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
         (candidateOf(peer).headers.filter(h => hashes(h.hash)), Matching.Uncertified)
-      case ReferenceBuild.Leios =>
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         peer.announced.fold((Vector.empty[Header], Matching.Validated(Map.empty)))(
           _.selected(hashes)
         )
@@ -871,7 +871,7 @@ object FetchCoordinator:
       case Uncertified =>
         read match
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => CertRb.Revealed(None)
-          case ReferenceBuild.Leios                                    => CertRb.Unrevealed
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => CertRb.Unrevealed
 
     /** This with `later`, which the decisions merged into the same request (the `FetchRequest`
       * semigroup, ouroboros-network c45735a5 `BlockFetch/ClientState.hs` 348-354). A coordinator

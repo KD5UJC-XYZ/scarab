@@ -7,7 +7,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
 import xyz.kd5ujc.scarab.storage.haskell.ChunkSlots
 
 /** `import-haskell-db --reference-build` (#54): the build that wrote the database names the network
@@ -41,10 +41,17 @@ class HaskellImportCommandSuite extends FunSuite:
   }
 
   test("an unknown build is refused with the typed problem") {
-    HaskellImportCommand.parse(base ++ List("--reference-build", "12.0")) match
+    HaskellImportCommand.parse(base ++ List("--reference-build", "13.0")) match
       case Left(ConfigError(ConfigProblem.WithUsage(ConfigProblem.ReferenceBuildUnknown(_), _))) =>
         ()
       case other => fail(s"not refused as an unknown build: $other")
+  }
+
+  test("the 12.0 build, whose rules are not in yet, is refused with the typed problem") {
+    HaskellImportCommand.parse(base ++ List("--reference-build", "12.0")) match
+      case Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(why))) =>
+        assertEquals(why, ReferenceBuildNotYet.Rules(ReferenceBuild.Release12_0))
+      case other => fail(s"not refused as a build not in yet: $other")
   }
 
   recordedTestnet.test(

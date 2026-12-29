@@ -163,6 +163,7 @@ object ClosureBench extends IOApp:
           SnapshotTableStream
             .readInto[IO, Dijkstra](
               Files[IO].readAll(FsPath.fromNioPath(snapshot.resolve("tables"))),
+              StateLayout.Leios,
               sink
             )
             .void

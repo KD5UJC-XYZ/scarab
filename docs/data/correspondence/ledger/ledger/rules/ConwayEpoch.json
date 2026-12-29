@@ -65,7 +65,7 @@
   },
   "def ledger.rules.HardFork.populateVRFKeyHashes": {
    "class": "Mirror",
-   "digest": "7ecf6fc21caf84d7",
+   "digest": "3da1c57d502a4b05",
    "evidence": [
     "ConwayGovernanceSuite",
     "ConwayLedgerSuite",

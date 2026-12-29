@@ -204,7 +204,8 @@ cardano-node 12.0.0 was released as a pre-release on 2026-12-24, so under the
 one to follow. On 2026-12-25 the owner decided that Scarab gains a reference build for it, `12.0`, following
 [the playbook](../playbooks/add-a-reference-build.md) in the stages of
 [#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979). This amendment records the plan and the target's revisions.
-**The build does not exist yet:** `--reference-build` does not take `12.0`, and nothing in Scarab follows 12.0.0.
+**Nothing in Scarab follows 12.0.0 yet:** `--reference-build` knows `12.0` and refuses it at start until its rules are
+in; only its `state` and `tables` layout is implemented.
 
 - **One build, `12.0`, following 12.0.0 at every version.** 11.3.0 gets no build of its own: the owner decided so on
   2026-12-25 ([record](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8075875683)), knowing that
@@ -215,10 +216,12 @@ one to follow. On 2026-12-25 the owner decided that Scarab gains a reference bui
   snapshots differ, and they answer some queries differently. The build will not act as 11.3.0 on these points.
 - **The other builds stay.** `11.1`, `11.2` and the Leios build keep their pins and their behaviour. The default stays
   `11.1`, and moving it stays the owner's decision.
-- **The build names a `state` layout of its own.** 12.0.0 writes its ledger snapshots in a new format. Adding the
-  layout with the build is a storage format change ([FMT-1](../design-rules.md#fmt-1)), which the owner approved on
-  2026-12-25 ([record](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8075875683)). It lands in
-  a pull request of its own, and `12.0` is refused at start until its rules are in.
+- **The build has a `state` layout of its own, `StateLayout.Node12`.** 12.0.0 writes its ledger snapshots in a new
+  format: version 3 of the `state` file, and a packed form of the assets in `tables`. The layout is a storage format
+  change ([FMT-1](../design-rules.md#fmt-1)), which the owner approved on 2026-12-25
+  ([record](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8075875683)) on the condition that it is checked
+  on a file a running cardano-node 12.0.0 wrote. There is no migration: the other builds keep their layouts, and a
+  `12.0` node starts from its own sync or from a 12.0 node's snapshot.
 
 The target's revisions are the commits the CHaP metadata of each package records, at the versions the 12.0.0 release
 notes list (typed-protocols, on Hackage only, stays at the 1.2.2.0 that 11.2.4 links, as the binary's strings name it):

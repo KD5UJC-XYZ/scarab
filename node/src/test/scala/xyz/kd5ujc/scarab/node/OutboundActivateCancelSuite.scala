@@ -127,11 +127,11 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
   ): (NodeToNode.Settings, NodeToNodeServer.Settings) =
     val bundle = build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HotBundle.Release
-      case ReferenceBuild.Leios                                    => HotBundle.Leios
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => HotBundle.Leios
     // the Leios mini-protocols are of version 16 and later ([[HotBundle.leiosAt]])
     val version = build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => NtnVersion.LatestReleased
-      case ReferenceBuild.Leios                                    => NtnVersion.V16
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => NtnVersion.V16
     val client =
       NodeToNode.Settings(bundle = bundle, maxVersion = version).sharing(build).offering(build)
     val server =

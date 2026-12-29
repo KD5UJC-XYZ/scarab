@@ -70,7 +70,7 @@
   },
   "def node.Main.envelopeTracing": {
    "class": "Gap",
-   "digest": "57bd520135a13194",
+   "digest": "15894b9fdf933095",
    "note": "an envelope's thresholds as cardano-config and trace-dispatcher read them, from the tracing source the reader finds in the migrated document once its checks pass; a file canonicalised, then read as JSON, and the refusals are the node's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907216530",
    "structure": "differs",

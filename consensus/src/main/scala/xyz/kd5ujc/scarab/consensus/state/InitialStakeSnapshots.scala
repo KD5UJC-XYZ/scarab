@@ -35,8 +35,8 @@ object InitialStakeSnapshots:
     case i: EraNes.InEra[e] =>
       val snapshots = i.nes.es.snapshots
       val seeded = snapshots.layout match
-        case SnapShots.Layout.Node11_2(_)                          => byTrigger(trigger, snapshots)
-        case SnapShots.Layout.Node11_1 | _: SnapShots.Layout.Leios => snapshots
+        case SnapShots.Layout.Node11_2(_) => byTrigger(trigger, snapshots)
+        case SnapShots.Layout.Node11_1 | _: SnapShots.CommitteeLayout => snapshots
       EraNes.InEra(i.era, i.nes.copy(es = i.nes.es.copy(snapshots = seeded)))
 
   private def byTrigger(trigger: ForkTrigger, s: SnapShots): SnapShots = trigger match

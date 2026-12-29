@@ -142,7 +142,7 @@ object LeiosCommitteeSelection:
     */
   def ofMark(
       mark: SnapShot,
-      layout: SnapShots.Layout.Leios
+      layout: SnapShots.CommitteeLayout
   ): Either[LeiosCommitteeError, LeiosCommittee] =
     for
       size <- LeiosCommitteeSize.fromBigInt(layout.markCommitteeSize)
@@ -158,7 +158,7 @@ object LeiosCommitteeSelection:
     */
   def rotate(
       snapshots: SnapShots,
-      layout: SnapShots.Layout.Leios,
+      layout: SnapShots.CommitteeLayout,
       mark: SnapShot,
       epoch: EpochNo,
       size: LeiosCommitteeSize,
@@ -171,7 +171,7 @@ object LeiosCommitteeSelection:
         snapshots.mark,
         snapshots.set,
         fee,
-        SnapShots.Layout.Leios(epoch, BigInt(size.toInt), BigInt(maxKeyAge.toLong), committee)
+        layout.having(epoch, BigInt(size.toInt), BigInt(maxKeyAge.toLong), committee)
       )
     )
 
@@ -198,9 +198,9 @@ object LeiosCommitteeSelection:
       key: PoolBlsKey
   ): Either[LeiosCommitteeError, Option[Bytes]] = key match
     case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => Left(LeiosCommitteeError.LayoutMismatch(pool))
-    case PoolBlsKey.Leios(state) =>
+    case _: PoolBlsKey.Leios | _: PoolBlsKey.Node12 =>
       Right(
-        state
+        key.held
           .filter(s => Order[EpochNo].lt(epoch, s.registeredIn.addInterval(maxKeyAge)))
           .map(_.key)
       )

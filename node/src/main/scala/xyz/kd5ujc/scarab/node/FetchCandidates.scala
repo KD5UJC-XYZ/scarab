@@ -104,7 +104,8 @@ private[node] object FetchCandidates:
     def of(build: ReferenceBuild, headers: Vector[Header], certRbOf: Bytes => CertRb): CertRbs =
       build match
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Unkept
-        case ReferenceBuild.Leios => Kept(headers.map(h => certRbOf(h.hash)))
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          Kept(headers.map(h => certRbOf(h.hash)))
 
   /** A candidate with what the decisions read of it besides its headers, kept as the candidate
     * changes rather than found again at each announcement or decision (issue 810): the order of its
@@ -145,10 +146,10 @@ private[node] object FetchCandidates:
       */
     def keptUnder(build: ReferenceBuild): Announced = (build, certRbs) match
       case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, CertRbs.Unkept) |
-          (ReferenceBuild.Leios, CertRbs.Kept(_)) =>
+          (ReferenceBuild.Leios | ReferenceBuild.Release12_0, CertRbs.Kept(_)) =>
         this
       case (ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2, CertRbs.Kept(_)) |
-          (ReferenceBuild.Leios, CertRbs.Unkept) =>
+          (ReferenceBuild.Leios | ReferenceBuild.Release12_0, CertRbs.Unkept) =>
         new Announced(
           candidate,
           disorder,

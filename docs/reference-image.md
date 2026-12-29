@@ -101,12 +101,12 @@ its `query ledger-state` returned no JSON, so the blocks-made count and the ledg
 such a run shows is the block path: the pools' logs (`AddedToCurrentChain` of the Scala node's blocks, and no refusal)
 and the whole UTxO ([#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7692609447)).
 
-## The planned 12.0 build: cardano-node 12.0.0
+## The 12.0 build, refused at start until its rules are in: cardano-node 12.0.0
 
-`--release 12.0.0` builds `cardano-reference-12.0.0:local` from the release that the planned `12.0` reference build
+`--release 12.0.0` builds `cardano-reference-12.0.0:local` from the release that the `12.0` reference build
 is to mirror ([#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979)), as the
 [ADR 0001 amendment of 2026-12-25](adr/0001-haskell-node-as-reference.md#amendment-2026-12-25-a-120-build-is-planned-for-cardano-node-1200)
-says. `--reference-build` does not take `12.0` yet, and no scenario or workflow uses this image by default. Upstream
+says. `--reference-build 12.0` is refused at start until the build's rules are in, and no scenario or workflow uses this image by default. Upstream
 publishes the release as a pre-release.
 
 - [Official archive](https://github.com/IntersectMBO/cardano-node/releases/download/12.0.0/cardano-node-12.0.0-linux-amd64.tar.gz)

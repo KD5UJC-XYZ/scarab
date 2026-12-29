@@ -260,7 +260,7 @@ object DijkstraTx:
                 DecodeSite.Within(DecodeField.RequiredTopLevelGuards, DecodeSite.Qualifier.Key)
               ) =>
             build match
-              case ReferenceBuild.Leios                                    => true
+              case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => true
               case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
           case _ => false
 

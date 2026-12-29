@@ -80,8 +80,8 @@ object DijkstraTxWits
   ): Either[EraTxError, DijkstraTxWits] =
     given ByteStrings = V12.byteStrings(build)
     val permittedKeys = build match
-      case ReferenceBuild.Release11_1                        => release11_1Keys
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => keys
+      case ReferenceBuild.Release11_1 => release11_1Keys
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => keys
     (for
       fields <- Sparse.read(n, DecodeField.WitnessSet, required = Set.empty)(permittedKeys)
       vkeys <- fields.get(0).traverse(DijkstraWitnessReaders.vkeyWitnesses)
@@ -183,7 +183,7 @@ object DijkstraTxWits
       index <- V12.word32(k(1), DecodeField.RedeemerIndex)
       v <- build match
         case ReferenceBuild.Release11_1 => V12.definiteRecord(value, 2, DecodeField.RedeemerValue)
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           V12.record(value, 2, DecodeField.RedeemerValue)
       data <- Data.read(v(0)).leftMap(LedgerDecodeError.PlutusData(DecodeField.Redeemer, _))
       units <- V12.record(v(1), 2, DecodeField.ExUnits)

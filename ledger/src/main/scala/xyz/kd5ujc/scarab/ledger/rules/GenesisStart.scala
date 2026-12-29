@@ -504,13 +504,13 @@ object GenesisStart:
     snapshots.layout match
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
         Left(GenesisStartError.NotYet(xyz.kd5ujc.scarab.protocol.DijkstraNotYet.LedgerState))
-      case _: SnapShots.Layout.Leios =>
+      case layout: SnapShots.CommitteeLayout =>
         for
           age <- globals.maxKeyAgeEpochs.leftMap(GenesisStartError.Vocab(_))
           size <- LeiosCommitteeSize
             .fromBigInt(EraLedger.curPParams(ls.utxo.gov).leiosCommitteeSize)
             .leftMap(GenesisStartError.LeiosCommittee(_))
-          mark: SnapShots.Layout.Leios = SnapShots.Layout.Leios(
+          mark = layout.having(
             nes.epoch,
             BigInt(size.toInt),
             BigInt(age.toLong),
@@ -525,7 +525,7 @@ object GenesisStart:
             snapshots = snapshots.copy(
               set = snapshots.mark,
               go = snapshots.mark,
-              layout = mark.copy(setCommittee = committee)
+              layout = mark.seating(committee)
             )
           )
         )
@@ -852,14 +852,14 @@ object GenesisStart:
         Right(
           seeded(snapshots.copy(mark = seed), NewEpochState.Layout.Node11_2(PoolDistr.of(seed)))
         )
-      case leios: SnapShots.Layout.Leios =>
+      case leios: SnapShots.CommitteeLayout =>
         // a record update of the state (9df9f98c `Shelley/Transition.hs:598-618`): the slot of the
         // last tick is kept, `minBound` at genesis (cardano-ledger 2db03976
         // `Shelley/Transition.hs:452`)
         val kept = nes.layout match
-          case l: NewEpochState.Layout.Leios => l
+          case l @ (NewEpochState.Layout.Leios(_) | NewEpochState.Layout.Node12(_)) => l
           case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) =>
-            NewEpochState.Layout.empty(StateLayout.Leios)
+            NewEpochState.Layout.empty(snapshots.layout.stateLayout)
         LeiosCommitteeSelection
           .ofMark(seed, leios)
           .leftMap(GenesisStartError.LeiosCommittee(_))
@@ -869,7 +869,7 @@ object GenesisStart:
                 mark = seed,
                 set = seed,
                 go = seed,
-                layout = leios.copy(setCommittee = committee)
+                layout = leios.seating(committee)
               ),
               kept
             )

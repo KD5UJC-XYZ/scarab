@@ -144,7 +144,7 @@ object IngressLimits:
   def nodeToNode(build: ReferenceBuild, parameters: Parameters = Parameters()): Ingress =
     build match
       case ReferenceBuild.Release11_1 => Ingress.symmetric(release11_1(parameters))
-      case ReferenceBuild.Leios =>
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         Ingress(leios(parameters), Accounting.Framed, IdleInitiator.Refused)
       case ReferenceBuild.Release11_2 =>
         Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused)

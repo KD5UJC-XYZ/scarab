@@ -78,7 +78,8 @@ class IngressLimitsSuite extends FunSuite:
     val expected = Map(
       ReferenceBuild.Release11_1 -> (462000L, 924000L),
       ReferenceBuild.Release11_2 -> (464640L, 929280L),
-      ReferenceBuild.Leios -> (464640L, 929280L)
+      ReferenceBuild.Leios -> (464640L, 929280L),
+      ReferenceBuild.Release12_0 -> (464640L, 929280L)
     )
     for build <- ReferenceBuild.values do
       val (default, wide) = expected(build)
@@ -100,7 +101,8 @@ class IngressLimitsSuite extends FunSuite:
       Map(
         ReferenceBuild.Release11_1 -> 231000L,
         ReferenceBuild.Release11_2 -> 7214L,
-        ReferenceBuild.Leios -> 7214L
+        ReferenceBuild.Leios -> 7214L,
+        ReferenceBuild.Release12_0 -> 7214L
       )
     )
 

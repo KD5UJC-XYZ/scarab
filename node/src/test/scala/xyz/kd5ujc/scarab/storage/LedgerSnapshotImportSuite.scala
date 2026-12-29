@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   VRFVerKeyHash
 }
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.*
 import xyz.kd5ujc.scarab.storage.scls.{
   SclsBase,
@@ -129,7 +129,9 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
             bytes <- IO.ref(Vector.empty[Bytes])
             summary <- Handle
               .allow[SnapshotTables.Error] {
-                SnapshotTableStream.writeStore[IO, e](store)(b => bytes.update(_ :+ b))
+                SnapshotTableStream.writeStore[IO, e](store, StateLayout.Node11_1)(b =>
+                  bytes.update(_ :+ b)
+                )
               }
               .rescue(e => IO.raiseError(new AssertionError(e.toString)))
             chunks <- bytes.get

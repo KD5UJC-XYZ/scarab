@@ -46,8 +46,8 @@ class StakePoolStateMetadataSuite extends FunSuite:
     */
   private def pool(layout: StateLayout, metadata: String, set: String = "d9010280"): Bytes =
     val (head, key) = layout match
-      case StateLayout.Node11_1                     => ("8a", "")
-      case StateLayout.Leios | StateLayout.Node11_2 => ("8b", "80")
+      case StateLayout.Node11_1                                          => ("8a", "")
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 => ("8b", "80")
     hex(
       s"$head 5820${"02" * 32} $key 00 00 d81e820102 8200581c$key28 $set 80 $metadata 00 $set"
     )
