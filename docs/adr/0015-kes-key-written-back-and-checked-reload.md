@@ -279,9 +279,11 @@ Everything else in this record is unchanged. What an operator does in each case 
 `KesFilesSpaceSuite`, which enumerates them: what each of the two files can hold at the start, both protocols, the
 write-back and the recovery, and at every lookup, read, write, force, rename and removal a failure, a crash, and a file
 that goes, is replaced by another key or cannot be read; then the write-back again, a reload and a restart. It checks
-which of these steps each path reaches, and that a success looks at both names after the last force. The opening, sizing
+which of these steps each path reaches, and that a success looks at both names after the last force. What a green run
+does not show is listed in its header: changes another program makes between a look and the step after it, and any link
+at either name, are not held against the node there. The opening, sizing
 and closing of a file are not among them, a removal or a rename is not combined with a change of the very name it removes
-or replaces, and the two known limits below are not enumerated. `KesRotationSuite` has a sample of them with an
+or replaces, and the three known limits below are not enumerated. `KesRotationSuite` has a sample of them with an
 erasure cut short, and what the running node does.
 
 ## Amendment (2026-12-28): a failed write-back does not stop the node
@@ -319,12 +321,16 @@ These are not part of the owner's decision; they are how a write-back and a reco
   erased beside a key file that holds the key wanted whole, forced to disk and read back, though nothing says which key
   the stage held. The readback tells files apart by key and period only (the first known limit below). So once the erasure of the
   key file has begun the stage stays, whatever is found next, and the attempt fails. A whole key of another KES key is
-  never erased, by a recovery either: beside a damaged key file it may be the only key of a new pair, which a reload with that pair's certificate
-  recovers.
+  never erased, by a recovery either: beside a damaged key file it may be the only key of a new pair. A reload with that
+  pair's certificate takes it only if the key file holds a zero byte, as the node's own erasure leaves; beside any other
+  damage, such as a truncated file, the reload is refused and both files stay.
 - **What success means.** For a write-back, the key file holds the key in memory at its period, its directory is forced
   after the last name was moved or removed, and no file is found at the stage's name (the second known limit below); this
   is read from the files at the end. Anything else is a failure. Where either file holds the key at a later period than the key in memory, nothing is
   changed, and the attempts fail until the key in memory has evolved as far, or a reload takes the later key.
+- **What a recovery gives back.** The key the certificate names, at no earlier period than the one it had put in order:
+  if an earlier one is in the key file at the final read, put there from outside meanwhile, the start or the reload is
+  refused (`KeyFileReplaced`) and the file is kept.
 - **What a recovery forces.** The key file and its directory, also where it finds nothing to put in order: a rename may
   have been made whose force failed. If that force fails, the start or the reload still takes the key, and the failure is
   not reported. Nothing is erased after it, and what a loss of power could bring back after the node's own rename, the
@@ -344,7 +350,7 @@ What follows from them, and is meant:
   fails. After such an exchange, also when it had to be made because the displaced file could not be read, the node's
   own stage stays beside the key file.
 
-**Two known limits ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).**
+**Three known limits ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).**
 
 - A file with the same key at the same period, put over the key file from outside between its force and its readback, is
   taken for the file that was forced, and the stage is erased. If the new file's data had not reached the disk, a loss of
@@ -352,6 +358,9 @@ What follows from them, and is meant:
 - A symbolic link at the stage's name that leads nowhere is read as no stage. A write-back that finds the key in memory in
   the key file succeeds beside it, and the next one that needs a stage fails, since the name is taken, until the link is
   removed.
+- A key file that is itself a symbolic link to the stage's name, made so after the node resolved the path, is one file
+  under two names, and that name is read as no stage. A write-back of the key it holds succeeds, and the next one that
+  needs a stage fails, until the file is moved to the key file's name.
 
 **A limit of the files.** No call makes the last look at a file and the step after it one. Where there is no atomic
 exchange, a key published over the live file between the two is lost. With the exchange it is moved back, but a crash in

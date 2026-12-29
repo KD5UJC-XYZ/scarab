@@ -39,5 +39,7 @@
 - The recovery forces the directory before it erases the predecessor an exchange left, and the key file and its directory
   before it takes a key it found in place; a failure of the latter refuses nothing and is not reported. The directory is forced after the
   name `kes.skey.next` is removed too.
+- A start or a SIGHUP refuses a key at an earlier period than the one it had just put in order, if one is put in the key
+  file from outside meanwhile (`KeyFileReplaced`). Before, it took that key.
 - The operational certificate is read before the KES key, as the reference reads them; with both missing, the
   certificate is the one named.

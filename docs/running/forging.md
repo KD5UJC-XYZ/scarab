@@ -403,14 +403,16 @@ disables forging, as in the reference.)
 
 A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no file found at `kes.skey.next`
 (a symbolic link there that leads nowhere is not noticed, and fails the next write-back that needs the name: remove it;
+if you made `kes.skey` a link to `kes.skey.next`, the same happens: move the file to `kes.skey`;
 [#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)). It
 erases a key only once the same key, at the same period or later, is on disk under the other name; a damaged
 `kes.skey.next` it erases once `kes.skey` is whole and on disk. Otherwise it fails (`kesPersistFailed`) and keeps both
 files, among others in these cases:
 
 - `kes.skey.next` holds a whole key of another KES key. Every attempt fails while it is there, also when `kes.skey`
-  holds the key in memory already; the message names this file unless another cause was met first. If that belongs to a new pair whose certificate is in place and
-  `kes.skey` is damaged, send SIGHUP: the recovery judges both files by that certificate. Otherwise move it away.
+  holds the key in memory already; the message names this file unless another cause was met first. If that belongs to a new pair whose certificate
+  is in place and `kes.skey` is damaged, send SIGHUP: the recovery takes it if `kes.skey` holds a zero byte, as the
+  node's own erasure leaves. If the reload is refused, install the pair again. Otherwise move it away.
 - A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back; `kes.skey.next` may
   then hold the node's own evolved key. If the message says that it could not be moved back, look at both files before
   you remove either (`cardano-cli` derives the verification key): the new key can be at either name.
