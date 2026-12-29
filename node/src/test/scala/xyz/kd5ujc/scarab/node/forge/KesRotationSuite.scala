@@ -857,6 +857,39 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
+  test("a new stage stays where the earlier one put in place before it was another key's") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 59, 0, 0))
+        val incoming = hotFor(TestLedger.key(), 60, 0, 0).kes
+        val evolved = f.onDisk
+        assertEquals(KesFiles.stage(f.kes, f.onDisk), Right(()))
+        // the key file's erasure was cut short, and the stage holds an earlier period than memory's
+        assertEquals(KesFiles.scrub(f.kes), Right(()))
+        evolved.evolveTo(2)
+        var renames = 0
+        val ops = new Renaming:
+          override def rename(next: Path, file: Path): Unit =
+            renames += 1
+            Files.writeString(
+              next,
+              LegacyKeyFiles.kesEnvelope(next.toString, incoming).toOption.get
+            )
+            super.rename(next, file)
+        KesFiles.persistWith(f.kes, evolved, ops) match
+          case Persisted.FailedAfterRename(
+                ForgeError.KesFileFailure(_, _, KesFileFailureCause.KeyFileReplaced),
+                NoExchange.Refused(22)
+              ) =>
+            ()
+          case other => fail(s"expected the replaced key file's failure, found $other")
+        assertEquals(renames, 1)
+        assert(f.onDisk.sameMaterial(incoming))
+        assert(rightOrFail(KeyFiles.kesSigningKey(f.next)).sameMaterial(evolved))
+      }
+    }
+  }
+
   test("a third key put in place as the second is moved back is kept too") {
     withDir { f =>
       IO {

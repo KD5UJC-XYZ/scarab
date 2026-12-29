@@ -40,15 +40,10 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
   *     there ([[Run.view]]), and nothing is put at the name the next operation removes or renames
   *     over (the `window` of [[Run.step]]);
   *   - a file with the same key at the same period put over the key file between its force and its
-  *     readback is taken for the one forced (#FOLLOWUP): not enumerated, since the files are told
-  *     apart by what they hold;
-  *   - a link at the stage's name that leads nowhere counts as no stage (#FOLLOWUP): no start state
-  *     has one.
-  *
-  * One breach is open, and held to exactly its runs ([[Run.open]]): a write-back by rename, beside
-  * a damaged key file, first puts an earlier stage in its place and does not read it back there. If
-  * another key was put at the stage's name right before that rename, the node's own next stage, by
-  * then the only whole copy of the key, is erased.
+  *     readback is taken for the one forced (#2022): not enumerated, since the files are told apart
+  *     by what they hold;
+  *   - a link at the stage's name that leads nowhere counts as no stage (#2022): no start state has
+  *     one.
   */
 class KesFilesSpaceSuite extends FunSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
@@ -299,9 +294,6 @@ class KesFilesSpaceSuite extends FunSuite:
 
     /** The fault was put in, and before which operation. */
     var met: Option[(Point, Fault)] = None
-
-    /** Whether the fault put in is the one of the open breach of the class's description. */
-    def open: Boolean = met.contains(Point.Rename -> Fault.StageReplaced)
 
     /** @param window
       *   The name whose file the operation removes or replaces without a look at it.
@@ -572,7 +564,6 @@ class KesFilesSpaceSuite extends FunSuite:
       var runs = 0
       val reached = mutable.Set.empty[Point]
       val met = mutable.Set.empty[(Point, Fault)]
-      val open = mutable.Set.empty[(Held, Held, Doing)]
       try
         for
           file <- starts
@@ -592,9 +583,7 @@ class KesFilesSpaceSuite extends FunSuite:
                 case Doing.Recovery  => val _ = run.recovery(Own(Memory))
               if point.isEmpty then
                 assertEquals(run.reached.toSet, expected((file, stage), doing, renames), clue)
-            catch
-              case e: AssertionError =>
-                if run.open then open += ((file, stage, doing)) else note(e)
+            catch case e: AssertionError => note(e)
             (run.crashes.toVector :+ dir.state)
               .filter(seen.add)
               .foreach[Unit](state =>
@@ -615,10 +604,6 @@ class KesFilesSpaceSuite extends FunSuite:
             .mkString(s"${broken.size} in $runs runs:\n", "\n", "")
         )
         assert(runs > 14000, s"$runs runs")
-        assertEquals(
-          open.toSet,
-          if renames then Set(Scrubbed, Damaged).map((_, Own(1), Doing.WriteBack)) else Set.empty
-        )
         // every fault is put in before every operation, but for the name it removes or renames over
         val hidden = Set[(Point, Fault)](
           Point.Remove -> Fault.StageGoes,

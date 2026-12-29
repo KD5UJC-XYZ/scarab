@@ -115,10 +115,10 @@ private[forge] enum KesFileBoundary:
   *     forced to disk and read back, though nothing says which key the stage held. One limit: the
   *     force is of the file at the name when it is opened, and the readback tells files apart by
   *     key and period only, so that one with the same key at the same period, put over the key file
-  *     in between, is taken for the one forced (#FOLLOWUP).
+  *     in between, is taken for the one forced (#2022).
   *   - '''What success is.''' For a write-back, the key file holds the key at its period, its
   *     directory is forced after the last change to it, and no file is found at the stage's name. A
-  *     link there that leads nowhere counts as none, and fails the next stage's write (#FOLLOWUP).
+  *     link there that leads nowhere counts as none, and fails the next stage's write (#2022).
   *     Anything else is a failure, and the whole write-back is made again later. For a recovery, a
   *     stage of another key may stay, and the force of a key file that needed no repair may fail.
   */
@@ -930,10 +930,13 @@ object KesFiles:
   ): Either[Stop, Persisted] =
     val own = statusOf(key)
     // a new stage put in place of `main`; erased where the key file has gone or holds another key by
-    // then, but only if `main` was whole: beside damage the stage may be the only whole key
-    def staged(main: Content): Either[Stop, WriteProtocol] =
+    // then, but only if `main` was whole: beside damage the stage may be the only whole key. Nor
+    // where this write-back put a stage in place before, `earlier`: that one was not read back at
+    // the key file's name, so the new stage may be the only whole copy
+    def staged(main: Content, earlier: Option[WriteProtocol]): Either[Stop, WriteProtocol] =
       stage(file, key, ops).orStop.flatMap(_ => install(file, main, own, ops, parsed)).leftFlatMap {
-        case stop @ Stop.Overtaken(found) if main.isKey && found.forall(_.isOther(own)) =>
+        case stop @ Stop.Overtaken(found)
+            if main.isKey && earlier.isEmpty && found.forall(_.isOther(own)) =>
           staging(file, own, ops, parsed)
             .flatMap(_ => erased(nextOf(file), ops, parsed))
             .orStop
@@ -968,7 +971,7 @@ object KesFiles:
         inOrder(file, main, Wanted.InMemory(own), ops, parsed).flatMap { (now, by) =>
           val put =
             if now == Content.Key(own) then keyDurable(file, ops).orStop.as(by)
-            else staged(now).map(Some(_))
+            else staged(now, by).map(Some(_))
           put
             .flatMap(concluded)
             .recoverWith { case Stop.Overtaken(found) => overtaken(file, found) }
