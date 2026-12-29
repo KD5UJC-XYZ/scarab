@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import munit.FunSuite
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, MinSig}
 import xyz.kd5ujc.scarab.ledger.{Anchor, CborRead, DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{
   DijkstraAnchor,
@@ -320,11 +322,33 @@ class DijkstraTxCertSuite extends FunSuite:
       case DijkstraCert.RegisterPool(params) =>
         assertEquals(params.metadata, Some(DijkstraPoolMetadata("x", hex("00"))))
       case other => fail(s"not a registration: $other")
-    DijkstraProcedures.cert(flat11_2, Right(n)) match
+    DijkstraProcedures.cert(flat11_2, Right(n), ReferenceBuild.Release11_2) match
       case Right(DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(params))) =>
         assertEquals(params.metadata.map(m => (m.bytes, m.hash)), Some((hex(metadata), hex("00"))))
         assertEquals(params.blsKey, PoolParamsBlsKey.Leios(None))
       case other => fail(s"not read: $other")
+  }
+
+  test("a registration's parameters are of the layout of the build that reads them") {
+    val owner = BlsFixtures.devnetPools.head
+    val proof = MinSig.provePossession(owner.sk).fold(e => fail(e.toString), identity)
+    val key = s"8258c0${owner.vk.bytes.hex}5860${proof.bytes.hex}"
+    for
+      (bls, place) <- List(false -> "", true -> key)
+      (build, layout) <- List(
+        ReferenceBuild.Leios -> StateLayout.Leios,
+        ReferenceBuild.Release12_0 -> StateLayout.Node12
+      )
+    do
+      val head = if bls then "8b03" else "8a03"
+      val raw = s"$head$pool${"5820" + "76" * 32}${place}0000d81e820001581de0${"72" * 28}8080f6"
+      val n = CborRead.decode(hex(raw), V12.nestedLimits).fold(e => fail(e.toString), identity)
+      val flat = DijkstraCert.decode(n, build).fold(e => fail(e.toString), identity)
+      DijkstraProcedures.cert(flat, Right(n), build) match
+        case Right(DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(params))) =>
+          assertEquals(params.blsKey.stateLayout, layout)
+          assertEquals(params.blsKey.named.isDefined, bls)
+        case other => fail(s"not read: $other")
   }
 
   test("a registration whose VRF key hash is 31 bytes is refused by the certificate's reader") {

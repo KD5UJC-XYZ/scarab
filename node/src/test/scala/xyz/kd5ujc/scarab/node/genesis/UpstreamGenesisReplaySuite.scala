@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.genesis
 
 import cats.effect.IO
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import scala.concurrent.duration.*
 

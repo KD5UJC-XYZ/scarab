@@ -2,11 +2,11 @@
  "entries": {
   "def ledger.era.rules.DijkstraLedger.conwayToDijkstraLedgerPredFailure": {
    "class": "Mirror",
-   "digest": "b5e5dee28098cb5d",
+   "digest": "4c876fa825d0b95c",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
-   "note": "on the seven constructors it maps (DijkstraLedger.ConwayFailure); the two it calls impossible have no case",
+   "note": "on the seven constructors it maps (DijkstraLedger.ConwayFailure); the two it calls impossible have no case; an incomplete withdrawal is the failure of the build's legacy mode (LegacyModeWithdrawals, given): 12.0's Ledger.hs:558 and :568 (89d02d31) give WithdrawalPositiveNonDrainingAmountsInLegacyMode",
    "structure": "differs",
    "upstream": [
     {
@@ -17,6 +17,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "conwayToDijkstraLedgerPredFailure"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      545,
+      558
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "conwayToDijkstraLedgerPredFailure"
     }
    ]
@@ -46,7 +56,7 @@
   },
   "def ledger.era.rules.DijkstraLedger.dijkstraLedgerTransitionOn": {
    "class": "Gap",
-   "digest": "28e5888a96cd0a4e",
+   "digest": "a53af67fdfa6d72d",
    "evidence": [
     "DijkstraLedgerSuite",
     "DijkstraRulesOracleSuite"
@@ -69,11 +79,11 @@
   },
   "def ledger.era.rules.DijkstraLedger.shelleyToDijkstraLedgerPredFailure": {
    "class": "Mirror",
-   "digest": "a2aed58a4eec7171",
+   "digest": "2bac4b1a8a0dec6a",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
-   "note": "DELEGS's failure, which the reference calls impossible (error), has no value at Dijkstra (DelegsPredFailure)",
+   "note": "DELEGS's failure, which the reference calls impossible (error), has no value at Dijkstra (DelegsPredFailure); an incomplete withdrawal is the failure of the build's legacy mode (LegacyModeWithdrawals, given): 12.0's Ledger.hs:558 and :568 (89d02d31) give WithdrawalPositiveNonDrainingAmountsInLegacyMode",
    "structure": "differs",
    "upstream": [
     {
@@ -84,6 +94,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "shelleyToDijkstraLedgerPredFailure"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Ledger.hs",
+     "lines": [
+      560,
+      568
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "shelleyToDijkstraLedgerPredFailure"
     }
    ]
@@ -172,12 +192,12 @@
   },
   "def ledger.era.rules.DijkstraLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "a6542be3e81f0ace",
+   "digest": "e4a6a0fa34174404",
    "evidence": [
     "DijkstraLedgerSuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "Conway's LEDGERS at Dijkstra: each transaction while the judgment is failure-free (whenFailureFreeDefault), annotated by DijkstraLedgers.mkStAnnTx with the cache the one before left (cacheStAnnTxG), the first an empty one; the block's limits threaded beside the cache instead of in LEDGER's state (LedgerStateWithLimits), each transaction's units and reference scripts added after its LEDGER, as LEDGER adds them, and checked against the block's limits; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
+   "note": "Conway's LEDGERS at Dijkstra: each transaction while the judgment is failure-free (whenFailureFreeDefault), annotated by DijkstraLedgers.mkStAnnTx with the cache the one before left (cacheStAnnTxG), the first an empty one; the block's limits threaded beside the cache instead of in LEDGER's state (LedgerStateWithLimits), each transaction's units and reference scripts added after its LEDGER, as LEDGER adds them, and checked against the block's limits; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO; the fold is ConwayLedgers.ledgersFold, which Conway runs too from 12.0",
    "structure": "differs",
    "upstream": [
     {
@@ -204,7 +224,7 @@
   },
   "def ledger.era.rules.DijkstraLedgers.mkStAnnTx": {
    "class": "Mirror",
-   "digest": "a6e80272d9752de8",
+   "digest": "011603236fe423f9",
    "evidence": [
     "DijkstraLedgerSuite"
    ],

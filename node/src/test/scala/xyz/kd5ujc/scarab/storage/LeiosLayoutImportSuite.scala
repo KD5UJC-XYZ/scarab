@@ -7,16 +7,18 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, EraLedgerState}
+import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, EraLedgerState, StateMirror}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.ledger.era.{ConwayGovState as EraConwayGovState, GovStateRecord}
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EraTag, GovState, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
+import xyz.kd5ujc.scarab.node.forge.OversizedOutput
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
-import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
+import xyz.kd5ujc.scarab.storage.haskell.state.{ReferenceLayout, SnapshotCrc, SnapshotMeta}
 
 import DecodeError.Kind
 
@@ -299,6 +301,51 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
           assertEquals(writtenParams.maxTxSize, BigInt(12345))
           assertEquals(writtenParams.d, xyz.kd5ujc.scarab.codec.Rational.one)
           assertEquals(writtenParams.copy(maxTxSize = params.maxTxSize), params)
+        }
+      yield ()
+    }
+  }
+
+  // a 12.0.0 node's state (`fixtures/haskell-state-12.0`), its tip renamed to a block that only the
+  // 12.0 build reads: an output past the compact bound ([[OversizedOutput]])
+  test("a 12.0 snapshot imports at an anchor block only the 12.0 build reads") {
+    val node12 = ReferenceLayout.of(ReferenceBuild.Release12_0)
+    def read(name: String) =
+      Bytes.wrap(JFiles.readAllBytes(JPath.of(s"fixtures/haskell-state-12.0/dijkstra-1259/$name")))
+    val recorded = read("state")
+    val tip = node12
+      .decode(recorded)
+      .toOption
+      .flatMap(_.ext)
+      .flatMap(ext => StateMirror.anchorOf(ext.headerState.tip))
+      .getOrElse(fail("no tip in the recorded state"))
+    val made = OversizedOutput.block(tip.blockNo, tip.slot, None)
+    val point = BlockRef(tip.slot, made.header.hash, tip.blockNo, false)
+    val state = Bytes
+      .fromHex(recorded.hex.replace(tip.hash.hex, point.hash.hex))
+      .fold(e => fail(e.message), identity)
+    val tables = read("tables")
+    val meta = SnapshotMeta
+      .encode(
+        SnapshotMeta.fromCrcs(SnapshotCrc.empty.update(state), SnapshotCrc.empty.update(tables))
+      )
+      .fold(e => fail(e.message), text => Bytes.wrap(text.getBytes("UTF-8")))
+    tempDir.use { root =>
+      for
+        input <- sourceOf(
+          root,
+          point.slot,
+          Vector("state" -> state, "tables" -> tables, "meta" -> meta),
+          point,
+          made.raw
+        )
+        (ledger, db) = input
+        report <- imported(config(ledger, db, node12))
+        _ <- IO {
+          val r = report.fold(e => fail(e.message), identity)
+          assertEquals(r.build, ReferenceBuild.Release12_0)
+          assertEquals(r.anchor, point)
+          assertEquals(r.era, Era.Dijkstra)
         }
       yield ()
     }

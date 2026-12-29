@@ -149,7 +149,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
         Some(setup.identity),
         byronEpochSlots = setup.geometry.byron.epochSlots,
         chunkSlots = 100,
-        referenceBuild = Some(build)
+        referenceBuild = build
       )
     )
 
@@ -184,7 +184,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
                 byronEpochSlots = setup.geometry.byron.epochSlots,
                 chunkSlots = 100,
                 identity = Some(setup.identity),
-                referenceBuild = Some(build)
+                referenceBuild = build
               ),
               MirrorRules[IO](
                 setup.praos,
@@ -199,7 +199,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
               backing,
               _ => IO.unit,
               snapshotMigration = Some(SnapshotMigration.toCurrent[IO])
-            )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots))
+            )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots, build))
             .use(_ => IO.unit)
             .map(_.asRight[NodeError])
         )

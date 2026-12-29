@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import cats.data.{NonEmptyChain, NonEmptyList, NonEmptySet, NonEmptyVector}
+import cats.data.{NonEmptyChain, NonEmptyList, NonEmptyMap, NonEmptySet, NonEmptyVector}
 import munit.FunSuite
 import scala.collection.immutable.SortedSet
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -77,9 +78,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   VRFVerKeyHash
 }
 import xyz.kd5ujc.scarab.network.LocalTxSubmissionServer
-import xyz.kd5ujc.scarab.node.ntc.DijkstraFailureCbor
+import xyz.kd5ujc.scarab.node.ntc.{ContextErrorTags, DijkstraFailureCbor}
 import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
 
 /** A Dijkstra transaction its MEMPOOL refused is answered with `MsgRejectTx` and the reason, the
@@ -106,11 +107,19 @@ class DijkstraRejectionSuite extends FunSuite:
 
   private def answer(
       failures: DijkstraMempoolPredFailure[Dijkstra]*
+  ): LocalTxSubmissionServer.Response = answerUnder(ReferenceBuild.Leios)(failures*)
+
+  private def answerUnder(build: ReferenceBuild)(
+      failures: DijkstraMempoolPredFailure[Dijkstra]*
   ): LocalTxSubmissionServer.Response =
     LocalSubmission.response(
       Refused(
         Rejection
-          .DijkstraRefused(Bytes.empty, NonEmptyChain.fromSeq(failures).getOrElse(fail("none"))),
+          .DijkstraRefused(
+            Bytes.empty,
+            NonEmptyChain.fromSeq(failures).getOrElse(fail("none")),
+            build
+          ),
         Some(Era.Dijkstra)
       )
     )
@@ -276,6 +285,43 @@ class DijkstraRejectionSuite extends FunSuite:
       answer(subEntities(SubEntitiesPredFailure.SubWithdrawalAccountsMissing[Dijkstra](Map.empty))),
       LocalTxSubmissionServer.Response.Rejected(hex("818207818201820682028202a0"))
     )
+  }
+
+  test("an undrained withdrawal in the legacy mode is ENTITIES' 4, named as each build names it") {
+    // `WithdrawalAmountsInexactInLegacyMode` before 12.0 and, there, the name and the tag of
+    // `Dijkstra/Rules/Entities.hs:116,160`, cardano-ledger 89d02d31
+    val held = NonEmptyMap.one(
+      accountAddr,
+      Mismatch[xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ, Coin](Coin(1), Coin(2))
+    )
+    def refused(f: EntitiesPredFailure[Dijkstra], build: ReferenceBuild) =
+      Rejection.DijkstraRefused(
+        Bytes.empty,
+        NonEmptyChain.one(
+          DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
+            DijkstraLedgerPredFailure.DijkstraEntitiesFailure[Dijkstra](f)
+          )
+        ),
+        build
+      )
+    val before =
+      refused(EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(held), ReferenceBuild.Leios)
+    val node12 = refused(
+      EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode(held),
+      ReferenceBuild.Release12_0
+    )
+    assert(before.message.contains("WithdrawalAmountsInexactInLegacyMode"), before.message)
+    assert(
+      node12.message.contains("WithdrawalPositiveNonDrainingAmountsInLegacyMode"),
+      node12.message
+    )
+    val written =
+      Vector(before, node12).map(r => LocalSubmission.response(Refused(r, Some(Era.Dijkstra))))
+    assertEquals(written(0), written(1))
+    written(0) match
+      case LocalTxSubmissionServer.Response.Rejected(reason) =>
+        assert(reason.hex.contains("8204a1581d"), reason.hex)
+      case other => fail(s"$other")
   }
 
   test("a SUBCERTS failure adds no tag, SUBCERT's 1 around DELEG's") {
@@ -776,6 +822,60 @@ class DijkstraRejectionSuite extends FunSuite:
         label
       )
     }
+    // 12.0's refusal of starting account balance intervals, 22, moves the last three to 23 to 25
+    // (`Dijkstra/TxInfo.hs:273-289`, cardano-ledger 89d02d31), under a sub-transaction's too
+    val starting = DijkstraContextError
+      .StartingAccountBalanceIntervalsNotSupported[Dijkstra](Map(rewardAccountFlat -> abiExact))
+    def moved(ctxHex: String): String = ctxHex match
+      case s"8216$rest"   => s"8217$rest"
+      case s"8217$rest"   => s"821818$rest"
+      case s"821818$rest" => s"821819$rest"
+      case same           => same
+    val node12 = contextCases.map((label, ctx, ctxHex) => (label, ctx, moved(ctxHex))) ++ Vector(
+      (
+        "StartingAccountBalanceIntervalsNotSupported (22)",
+        starting,
+        "8216a1" + rewardAccountHex + "05"
+      ),
+      (
+        "SubTxContextError of a script not found (17 -> 25)",
+        DijkstraContextError.SubTxContextError[Dijkstra](
+          h32,
+          DijkstraContextError.ScriptHashNotFoundForPurpose[Dijkstra](
+            DijkstraPlutusPurpose.DijkstraGuarding(AsIx(w32(4)))
+          )
+        ),
+        "83115820" + h32.hex + "821819820604"
+      )
+    )
+    node12.foreach { (label, ctx, ctxHex) =>
+      assertEquals(
+        answerUnder(ReferenceBuild.Release12_0)(
+          utxos(
+            ConwayUtxosPredFailure.CollectErrors(
+              NonEmptyList.one(CollectError.BadTranslation[Dijkstra](ctx))
+            )
+          )
+        ),
+        LocalTxSubmissionServer.Response.Rejected(hex(collectPrefix + "818203" + ctxHex)),
+        label
+      )
+    }
+    // the Leios build has no such failure, nor bytes for it
+    answer(
+      utxos(
+        ConwayUtxosPredFailure.CollectErrors(
+          NonEmptyList.one(CollectError.BadTranslation[Dijkstra](starting))
+        )
+      )
+    ) match
+      case LocalTxSubmissionServer.Response.ServiceUnavailable(
+            LocalTxSubmissionServer.Unavailable.Presentation(
+              DijkstraFailureCbor.NoReferenceEncoding.StartingIntervals(_)
+            )
+          ) =>
+        ()
+      case other => fail(s"expected no encoding, got: $other")
   }
 
   test(
@@ -984,7 +1084,7 @@ class DijkstraRejectionSuite extends FunSuite:
         ConwayUtxosPredFailure.CollectErrors(
           NonEmptyList.one(CollectError.BadTranslation[Dijkstra](deep))
         )
-      )
+      )(using ContextErrorTags.Leios)
     }
     assert(encoded.isRight, s"expected Right, got $encoded")
     val bytes = encoded.fold(e => fail(e.toString), identity)

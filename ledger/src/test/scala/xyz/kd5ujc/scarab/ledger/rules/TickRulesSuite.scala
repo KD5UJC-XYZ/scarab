@@ -268,6 +268,18 @@ class TickRulesSuite extends FunSuite:
     assertEquals(after.epoch, ok(EpochNo.fromBigInt(5)))
   }
 
+  // Byron's hand-over gives a Shelley state of the epoch it enters, and `extendToSlot` asks that
+  // state too whether its era has ended (`whenExtend` compares slots only)
+  test("a tick within the state's epoch still translates into an era that starts in it") {
+    val conwayAt5: Hfc.Transition = p => Option.when(p.era == Era.Babbage)(BigInt(5))
+    val from = EraNes.InEra(ShelleyBasedEra.SBabbage, babbage(conway(5, 10, 2)))
+    val after = Hfc
+      .tick(globals, conwayAt5)(from, 0L, ok(SlotNo.fromBigInt(first(5) + 10)))
+      .fold(e => fail(s"refused: $e"), identity)
+    assertEquals(after.toEra, Era.Conway)
+    assertEquals(after.epoch, ok(EpochNo.fromBigInt(5)))
+  }
+
   test("the tick asks the transition of the state before it, with the counter it is given") {
     val enough: Hfc.Transition =
       p =>

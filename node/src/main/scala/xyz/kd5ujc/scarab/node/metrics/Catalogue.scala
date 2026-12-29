@@ -113,19 +113,19 @@ enum RejectionLabel derives LabelValue:
 
 object RejectionLabel:
   def of(reason: Rejection): RejectionLabel = reason match
-    case Rejection.Malformed(_)     => Malformed
-    case Rejection.AlreadyHeld(_)   => AlreadyHeld
-    case Rejection.Ledger(_)        => Ledger
-    case Rejection.Full(_, _)       => Full
-    case Rejection.WrongEra(_, _)   => WrongEra
-    case Rejection.NoLedger(_)      => NoLedger
-    case Rejection.InputDefect(_)   => InputDefect
-    case Rejection.RulesDefect(_)   => RulesDefect
-    case Rejection.TooSlow(_, _, _) => TooSlow
-    case Rejection.TimedOut(_)      => TimedOut
+    case Rejection.Malformed(_)        => Malformed
+    case Rejection.AlreadyHeld(_)      => AlreadyHeld
+    case Rejection.Ledger(_)           => Ledger
+    case Rejection.Full(_, _)          => Full
+    case Rejection.WrongEra(_, _)      => WrongEra
+    case Rejection.NoLedger(_)         => NoLedger
+    case Rejection.InputDefect(_)      => InputDefect
+    case Rejection.RulesDefect(_)      => RulesDefect
+    case Rejection.TooSlow(_, _, _, _) => TooSlow
+    case Rejection.TimedOut(_)         => TimedOut
     // Dijkstra's refusal is the ledger's; no verdict on a Dijkstra transaction is its own reason
-    case Rejection.DijkstraRefused(_, _)  => Ledger
-    case Rejection.DijkstraUnjudged(_, _) => NoVerdict
+    case Rejection.DijkstraRefused(_, _, _) => Ledger
+    case Rejection.DijkstraUnjudged(_, _)   => NoVerdict
     // and so are Conway's
     case Rejection.EarlierRefused(_, _)  => Ledger
     case Rejection.EarlierUnjudged(_, _) => NoVerdict

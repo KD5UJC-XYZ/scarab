@@ -94,11 +94,11 @@
   },
   "def ledger.era.dijkstra.EbReferences.decode": {
    "class": "Mirror",
-   "digest": "e2b11e2e09a96309",
+   "digest": "a9e60310c3b5e8b0",
    "evidence": [
     "DijkstraClosureSuite"
    ],
-   "note": "The decoder checks uniqueness while scanning the ordered map and retains the original slice. The Haskell annotator constructs MemoBytes around the decoded OMap.",
+   "note": "The decoder checks uniqueness while scanning the ordered map and retains the original slice. The Haskell annotator constructs MemoBytes around the decoded OMap.; By the build (TransactionCount): 12.0 refuses more than 65,535 references after the map is read and before an empty one; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979).",
    "structure": "differs",
    "upstream": [
     {
@@ -130,6 +130,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "decodeOMap"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      75,
+      79
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "DecCBOR (DijkstraEbReferencesRaw era)"
     }
    ]
   },

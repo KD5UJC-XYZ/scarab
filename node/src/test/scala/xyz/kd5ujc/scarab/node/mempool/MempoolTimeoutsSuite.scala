@@ -113,8 +113,14 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       limits <- timing.limits.get
     yield
       assertEquals(kept, Right(id1))
-      assertEquals(local, Left(Rejection.TooSlow(id2, Era.Conway, soft + 1.nano)))
-      assertEquals(remote, Left(Rejection.TooSlow(id3, Era.Conway, soft + 1.nano)))
+      assertEquals(
+        local,
+        Left(Rejection.TooSlow(id2, Era.Conway, soft + 1.nano, ReferenceBuild.Release11_1))
+      )
+      assertEquals(
+        remote,
+        Left(Rejection.TooSlow(id3, Era.Conway, soft + 1.nano, ReferenceBuild.Release11_1))
+      )
       assertEquals(held.entries.map(e => (e.id, e.validation)), Vector(id1 -> soft))
       assertEquals(limits, Vector.fill(3)(MempoolTimeouts.HardLimit.After(1500.millis)))
   }
@@ -127,7 +133,10 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       refused <- pool.add(t1, Source.Remote)
       held <- pool.snapshot
     yield
-      assertEquals(refused, Left(Rejection.TooSlow(id1, Era.Conway, 2.seconds)))
+      assertEquals(
+        refused,
+        Left(Rejection.TooSlow(id1, Era.Conway, 2.seconds, ReferenceBuild.Release11_1))
+      )
       assertEquals(held.entries, Vector.empty)
   }
 
@@ -154,7 +163,10 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
     // the reply: `[[6, [[7, text]]]]`, Conway's `ApplyTxErr` with its one `ConwayMempoolFailure`
     val reply = LocalSubmission
-      .reasonItem(Rejection.TooSlow(id, Era.Conway, took), Some(Era.Conway))
+      .reasonItem(
+        Rejection.TooSlow(id, Era.Conway, took, ReferenceBuild.Release11_1),
+        Some(Era.Conway)
+      )
       .fold(e => fail(e.message), identity)
     Cbor.decode(reply).fold(e => fail(e.message), _.value) match
       case CborValue.Arr(Vector(wrapper)) =>
@@ -194,7 +206,10 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Bytes(Vector(text.length.toByte)) ++ Bytes.wrap(text)
     assertEquals(
       LocalSubmission
-        .reasonItem(Rejection.TooSlow(id, Era.Dijkstra, took), Some(Era.Dijkstra))
+        .reasonItem(
+          Rejection.TooSlow(id, Era.Dijkstra, took, ReferenceBuild.Release12_0),
+          Some(Era.Dijkstra)
+        )
         .map(_.hex),
       Right(expected.hex)
     )
@@ -218,9 +233,11 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .rescue(e => IO.pure(Some(e)))
       next <- pool.add(pay(4)._1, Source.Local)
       held <- pool.snapshot
-      response = LocalSubmission.response(Refused(Rejection.TooSlow(id1, Era.Conway, cut), None))
+      response = LocalSubmission.response(
+        Refused(Rejection.TooSlow(id1, Era.Conway, cut, ReferenceBuild.Release11_1), None)
+      )
     yield
-      assertEquals(local, Left(Rejection.TooSlow(id1, Era.Conway, cut)))
+      assertEquals(local, Left(Rejection.TooSlow(id1, Era.Conway, cut, ReferenceBuild.Release11_1)))
       assertEquals(remote, Left(Rejection.TimedOut(MempoolTimeout(Some(id2), cut))))
       assertEquals(
         ended,
@@ -489,8 +506,14 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       limits <- timing.limits.get
     yield
       assertEquals(inTime.left.map(_.rejection), Left(mismatch))
-      assertEquals(late.left.map(_.rejection), Left(Rejection.TooSlow(id, Era.Alonzo, 2.seconds)))
-      assertEquals(cut.left.map(_.rejection), Left(Rejection.TooSlow(id, Era.Alonzo, 1500.millis)))
+      assertEquals(
+        late.left.map(_.rejection),
+        Left(Rejection.TooSlow(id, Era.Alonzo, 2.seconds, ReferenceBuild.Release11_1))
+      )
+      assertEquals(
+        cut.left.map(_.rejection),
+        Left(Rejection.TooSlow(id, Era.Alonzo, 1500.millis, ReferenceBuild.Release11_1))
+      )
       assertEquals(limits.size, 3)
       assert(
         MempoolProblem
@@ -646,7 +669,9 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assert(Mempool.noVerdict(Rejection.Ledger(LedgerFailure.StateOutOfRange(id, outOfRange))))
     assert(Mempool.noVerdict(Rejection.Ledger(LedgerFailure.Vocab(outOfRange))))
     // the rules' refusals and the soft limit's own are verdicts, which the soft limit may replace
-    assert(!Mempool.noVerdict(Rejection.TooSlow(id, Era.Conway, 2.seconds)))
+    assert(
+      !Mempool.noVerdict(Rejection.TooSlow(id, Era.Conway, 2.seconds, ReferenceBuild.Release11_1))
+    )
     assert(!Mempool.noVerdict(Rejection.AlreadyHeld(id)))
   }
 
@@ -697,7 +722,7 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       held <- pool.snapshot
     yield
       local match
-        case Left(Rejection.TooSlow(`id`, Era.Conway, took)) =>
+        case Left(Rejection.TooSlow(`id`, Era.Conway, took, ReferenceBuild.Release11_1)) =>
           assert(took >= 200.millis, s"cut off after $took")
         case other => fail(s"a client's transaction cut off: $other")
       remote match

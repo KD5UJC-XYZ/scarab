@@ -13,8 +13,9 @@ witness sets and whole submitted transactions per era, addresses and outputs, sc
 evaluator's `deserialiseScript` (`uplc`; an admitted program written back must decode to itself), node-to-client
 queries and protocol-parameter updates, the node's own volatile log, and the operator's `config.json` and `topology.json`. `Targets.all` is the maintained target registry.
 Two differential targets also check the vendored curve arithmetic and the Ed25519 verifiers against oracles
-that add no dependency ([below](#curve-arithmetic-and-ed25519-verification-1418)), and one the product of the own
-evaluator's `multiplyInteger` against the JDK's ([below](#integer-multiplication-1475)).
+that add no dependency ([below](#curve-arithmetic-and-ed25519-verification-1418)), and two the integers of the own
+evaluator against the JDK's: the product of `multiplyInteger` ([below](#integer-multiplication-1475)) and the four
+division builtins ([below](#integer-division-1403)).
 
 Inputs (`Mutate.scala`, `Corpus.scala`): ScalaCheck generators that take a seed item and apply one to four
 mutations (bit flips, truncation, extension, a head rewritten to declare 2^60 elements, a fresh head with a huge
@@ -393,3 +394,22 @@ in hex, the route and the width. `fuzz <cases> <first seed> <seeds> integer` sel
 The target was shown to fail: with the transform's carry cut to 16 bits, or each piece a byte short,
 `fuzz 100000 1 4 integer` fails with seed 1 and prints a shrunk case of a few bytes. `MultiplicationSuite` (`uplc`
 tests) holds the deterministic cases, the largest sizes among them; the target adds what mutation finds around them.
+
+### Integer division (#1403)
+
+[`DivisionTargets.scala`](../../fuzz/src/test/scala/xyz/kd5ujc/scarab/fuzz/DivisionTargets.scala) registers
+`integer-division`, which compares `divideInteger`, `modInteger`, `quotientInteger` and `remainderInteger` in the own
+evaluator (`Division`, in `uplc`'s `builtin/core`) with `BigInteger`. Its bytes are operands in the shapes and signs of
+the multiplication's target. One route takes the four divisions of the operands through the dispatch, one the division
+on 64-bit limbs alone at any size, and one the four divisions of an exact multiple of the divisor or a neighbour of it.
+The seeds are of sizes around the bounds of `Division`, and `GuardSuite` checks that they reach both ways to divide,
+not which side of a bound each lies on: `DivisionSuite` does that.
+The share of a run's cases is the multiplication's. The allocation bound is 8,000 bytes an input byte: a case takes up
+to eight divisions by `BigInteger`, each of which allocates up to about 600 for a byte of long operands. An input is
+read up to 32,772 bytes, past every bound of `Division` but the 2^30 bits of the longest dividend, which `DivisionSuite`
+tests as a number. `fuzz <cases> <first seed> <seeds>
+integer-division` selects it.
+
+The target was shown to fail: with the correction of a digit by a divisor of one word left out, `fuzz 20000 1 1
+integer-division` fails with seed 1. The step that adds the divisor back is met by about one random digit in 2^64, which
+mutation does not find: `DivisionSuite` (`uplc` tests) builds the cases that reach it and the other rare branches.

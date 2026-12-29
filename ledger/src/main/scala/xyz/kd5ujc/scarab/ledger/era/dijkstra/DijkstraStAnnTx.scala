@@ -112,7 +112,7 @@ object DijkstraStAnnTx:
       utxo: UTxO[Dijkstra],
       stAnnTxCache: Map[Bytes, SupportedPlutusRunnable[Dijkstra]],
       tx: DijkstraTx[TxLevel.Top]
-  ): TopTx =
+  )(using EraPlutusContext[Dijkstra]): TopTx =
     given BothLevels[TxLevel.Top] = BothLevels.Top
     val txBody = t.body[TxLevel.Top](tx)
     val protVer = p.ppProtocolVersionL.get(pp)

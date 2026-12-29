@@ -94,6 +94,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Withdrawals
 }
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage as Lang
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 // Dijkstra's script contexts (`eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs`,
 // cardano-ledger 9df9f98c): the types the annotated transaction names, the translations of Plutus
@@ -113,9 +114,31 @@ enum DijkstraContextError[E <: EraTag]:
   case AccountBalanceIntervalsNotSupported(
       accountBalanceIntervals: Map[RewardAccount, AccountBalanceInterval]
   )
+
+  /** Of 12.0 alone (`StartingAccountBalanceIntervalsNotSupported`, `TxInfo.hs:160`, cardano-ledger
+    * 89d02d31): the Leios build has no such refusal ([[LegacyContextGuard]]).
+    */
+  case StartingAccountBalanceIntervalsNotSupported(
+      startingAccountBalanceIntervals: Map[RewardAccount, AccountBalanceInterval]
+  )
   case GuardScriptHashesNotSupported(scriptHashes: NonEmptyList[ScriptHash])
   case RequiredTopLevelGuardsNotSupported(guards: NonEmptySet[Credential[Guard]])
   case ScriptHashNotFoundForPurpose(purpose: PlutusPurpose[AsIx, E])
+
+/** Which of Dijkstra's features a transaction with a Plutus V1 to V3 script is refused for
+  * (`guardDijkstraFeaturesForPlutusV1toV3`): the Leios build does not look at the account balance
+  * intervals of the batch's start (`TxInfo.hs:486-519`, cardano-ledger 9df9f98c), 12.0 refuses them
+  * too (`TxInfo.hs:479-534`, cardano-ledger 89d02d31). Dijkstra is refused under 11.1 and 11.2.
+  */
+enum LegacyContextGuard derives CanEqual:
+  case StartingIntervalsUnseen, StartingIntervalsRefused
+
+object LegacyContextGuard:
+  /** The guard of the build `build`. */
+  def of(build: ReferenceBuild): LegacyContextGuard = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      StartingIntervalsUnseen
+    case ReferenceBuild.Release12_0 => StartingIntervalsRefused
 
 /** Dijkstra's memoised transaction information (`data TxInfoResult DijkstraEra =
   * DijkstraTxInfoResult`, `TxInfo.hs:302-307`, cardano-ledger 9df9f98c): Plutus V1's to V4's, each
@@ -186,17 +209,25 @@ object DijkstraTxInfo:
       .toRight(inj.inject(AlonzoContextError.CertificateNotSupported(txCert)))
 
   /** `guardDijkstraFeaturesForPlutusV1toV3` (`TxInfo.hs:486-519`, cardano-ledger 9df9f98c), of the
-    * top-level body: direct deposits, then account balance intervals, then required top-level
-    * guards, then guards that are scripts (in the guards' order), none of which a V1 to V3 context
-    * can show, refused.
+    * top-level body: direct deposits, then account balance intervals, then, in 12.0, those of the
+    * batch's start (`:511-516`, cardano-ledger 89d02d31; [[LegacyContextGuard]]), then required
+    * top-level guards, then guards that are scripts (in the guards' order), none of which a V1 to
+    * V3 context can show, refused.
     */
-  def guardDijkstraFeaturesForPlutusV1toV3[E <: EraTag](txBody: TxBody[TxLevel.Top, E])(using
+  def guardDijkstraFeaturesForPlutusV1toV3[E <: EraTag](
+      guard: LegacyContextGuard,
+      txBody: TxBody[TxLevel.Top, E]
+  )(using
       b: DijkstraEraTxBody[E],
       l: b.Level[TxLevel.Top],
       inj: Inject[DijkstraContextError[E], ContextError[E]]
   ): Either[ContextError[E], Unit] =
     val directDeposits = b.directDeposits[TxLevel.Top](txBody)
     val accountBalanceIntervals = b.accountBalanceIntervals[TxLevel.Top](txBody)
+    val startingAccountBalanceIntervals = guard match
+      case LegacyContextGuard.StartingIntervalsUnseen =>
+        Map.empty[RewardAccount, AccountBalanceInterval]
+      case LegacyContextGuard.StartingIntervalsRefused => b.startingAccountBalanceIntervals(txBody)
     val requiredTopLevelGuards = b.requiredTopLevelGuards[TxLevel.Top](txBody)
     val scriptHashes = b.guards[TxLevel.Top](txBody).toVector.collect {
       case Credential.ScriptHashObj(sh) => sh
@@ -207,6 +238,14 @@ object DijkstraTxInfo:
       Left(
         inj.inject(
           DijkstraContextError.AccountBalanceIntervalsNotSupported(accountBalanceIntervals)
+        )
+      )
+    else if startingAccountBalanceIntervals.nonEmpty then
+      Left(
+        inj.inject(
+          DijkstraContextError.StartingAccountBalanceIntervalsNotSupported(
+            startingAccountBalanceIntervals
+          )
         )
       )
     else
@@ -293,7 +332,7 @@ object DijkstraTxInfo:
     * 9df9f98c): at the top level, Conway's guard of V1 and V2, then Dijkstra's, then Conway's V1
     * translations; at a sub-transaction, the language's refusal.
     */
-  val plutusV1: EraPlutusTxInfo[Language.PlutusV1, Dijkstra] =
+  def plutusV1(guard: LegacyContextGuard): EraPlutusTxInfo[Language.PlutusV1, Dijkstra] =
     new EraPlutusTxInfo[Language.PlutusV1, Dijkstra]:
       private given EraPlutusTxInfo[Language.PlutusV1, Dijkstra] = this
 
@@ -319,7 +358,7 @@ object DijkstraTxInfo:
           PlutusTxInfoResult[Language.PlutusV1, Dijkstra](
             for
               _ <- ConwayTxInfo.guardConwayFeaturesForPlutusV1V2[Dijkstra, TxLevel.Top](txBody)
-              _ <- guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](txBody)
+              _ <- guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](guard, txBody)
               timeRange <- ConwayTxInfo.transValidityInterval[Dijkstra](
                 lti.ltiSlotToPOSIXTime,
                 b.vldt[TxLevel.Top](txBody)
@@ -381,7 +420,7 @@ object DijkstraTxInfo:
     * 9df9f98c): at the top level, Conway's guard of V1 and V2, then Dijkstra's, then Babbage's V2
     * translations; at a sub-transaction, the language's refusal.
     */
-  val plutusV2: EraPlutusTxInfo[Language.PlutusV2, Dijkstra] =
+  def plutusV2(guard: LegacyContextGuard): EraPlutusTxInfo[Language.PlutusV2, Dijkstra] =
     new EraPlutusTxInfo[Language.PlutusV2, Dijkstra]:
       private given EraPlutusTxInfo[Language.PlutusV2, Dijkstra] = this
 
@@ -407,7 +446,7 @@ object DijkstraTxInfo:
           PlutusTxInfoResult[Language.PlutusV2, Dijkstra](
             for
               _ <- ConwayTxInfo.guardConwayFeaturesForPlutusV1V2[Dijkstra, TxLevel.Top](txBody)
-              _ <- guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](txBody)
+              _ <- guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](guard, txBody)
               timeRange <- ConwayTxInfo.transValidityInterval[Dijkstra](
                 lti.ltiSlotToPOSIXTime,
                 b.vldt[TxLevel.Top](txBody)
@@ -476,7 +515,7 @@ object DijkstraTxInfo:
     * are inputs refused at every version (Conway's refuses them from version 11); at a
     * sub-transaction, the language's refusal.
     */
-  val plutusV3: ConwayEraPlutusTxInfo[Language.PlutusV3, Dijkstra] =
+  def plutusV3(guard: LegacyContextGuard): ConwayEraPlutusTxInfo[Language.PlutusV3, Dijkstra] =
     new ConwayEraPlutusTxInfo[Language.PlutusV3, Dijkstra]:
       private given ConwayEraPlutusTxInfo[Language.PlutusV3, Dijkstra] = this
 
@@ -505,7 +544,7 @@ object DijkstraTxInfo:
           val txBody = t.body[TxLevel.Top](tx)
           PlutusTxInfoResult[Language.PlutusV3, Dijkstra](
             for
-              _ <- guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](txBody)
+              _ <- guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](guard, txBody)
               timeRange <- ConwayTxInfo.transValidityInterval[Dijkstra](
                 lti.ltiSlotToPOSIXTime,
                 b.vldt[TxLevel.Top](txBody)
@@ -1300,9 +1339,15 @@ object DijkstraTxInfo:
       ): PlutusTxInfoResult[Language.PlutusV4, Dijkstra] = result.tirPlutusV4
 
   /** `instance EraPlutusContext DijkstraEra` (`TxInfo.hs:299-331`, cardano-ledger 9df9f98c): Plutus
-    * V1 to V4, each language's information computed when first looked up.
+    * V1 to V4, each language's information computed when first looked up; with the guard of the
+    * build's V1 to V3 translations.
     */
-  val context: EraPlutusContext[Dijkstra] = new EraPlutusContext[Dijkstra]:
+  final class Context(guard: LegacyContextGuard) extends EraPlutusContext[Dijkstra]:
+    val plutusV1: EraPlutusTxInfo[Language.PlutusV1, Dijkstra] = DijkstraTxInfo.plutusV1(guard)
+    val plutusV2: EraPlutusTxInfo[Language.PlutusV2, Dijkstra] = DijkstraTxInfo.plutusV2(guard)
+    val plutusV3: ConwayEraPlutusTxInfo[Language.PlutusV3, Dijkstra] =
+      DijkstraTxInfo.plutusV3(guard)
+
     override def mkSupportedLanguage(lang: Lang): Option[SupportedLanguage[Dijkstra]] =
       lang match
         case Lang.V1 => Some(SupportedLanguage(plutusV1))
@@ -1332,3 +1377,11 @@ object DijkstraTxInfo:
         plutusV3.toPlutusTxInfo(lti),
         plutusV4.toPlutusTxInfo(lti)
       )
+
+  private val startingIntervalsUnseen = Context(LegacyContextGuard.StartingIntervalsUnseen)
+  private val startingIntervalsRefused = Context(LegacyContextGuard.StartingIntervalsRefused)
+
+  /** The contexts of the build `build` ([[LegacyContextGuard]]). */
+  def context(build: ReferenceBuild): Context = LegacyContextGuard.of(build) match
+    case LegacyContextGuard.StartingIntervalsUnseen  => startingIntervalsUnseen
+    case LegacyContextGuard.StartingIntervalsRefused => startingIntervalsRefused

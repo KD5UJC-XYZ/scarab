@@ -250,9 +250,9 @@ object Mempool:
         Rejection.EarlierUnjudged(_, _) =>
       true
     case Rejection.Malformed(_) | Rejection.AlreadyHeld(_) | Rejection.Full(_, _) |
-        Rejection.WrongEra(_, _) | Rejection.NoLedger(_) | Rejection.TooSlow(_, _, _) |
-        Rejection.TimedOut(_) | Rejection.DijkstraRefused(_, _) | Rejection.EarlierRefused(_, _) |
-        Rejection.ConwayRefused(_, _) =>
+        Rejection.WrongEra(_, _) | Rejection.NoLedger(_) | Rejection.TooSlow(_, _, _, _) |
+        Rejection.TimedOut(_) | Rejection.DijkstraRefused(_, _, _) |
+        Rejection.EarlierRefused(_, _) | Rejection.ConwayRefused(_, _) =>
       false
 
   final case class Ticket private (id: Bytes, number: Long)
@@ -362,10 +362,10 @@ object Mempool:
   ): Option[Rejection.TooSlow] =
     measured.named.flatMap((submitted, id) =>
       ledger match
-        case Era.Conway => Some(Rejection.TooSlow(id, submitted, took))
+        case Era.Conway => Some(Rejection.TooSlow(id, submitted, took, build))
         case Era.Dijkstra =>
           build match
-            case ReferenceBuild.Release12_0 => Some(Rejection.TooSlow(id, submitted, took))
+            case ReferenceBuild.Release12_0 => Some(Rejection.TooSlow(id, submitted, took, build))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
               None
         case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage => None

@@ -18,7 +18,7 @@
  "entries": {
   "def node.mempool.EraInjection.intoDijkstra": {
    "class": "Mirror",
-   "digest": "45f0bd7847334c54",
+   "digest": "704f6efe6eb40a77",
    "evidence": [
     "DijkstraRematchSuite"
    ],

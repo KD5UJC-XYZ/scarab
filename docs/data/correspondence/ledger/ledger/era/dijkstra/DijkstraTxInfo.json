@@ -1,5 +1,26 @@
 {
  "entries": {
+  "class ledger.era.dijkstra.DijkstraTxInfo.Context": {
+   "class": "Mirror",
+   "digest": "698d177d2c73ba42",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "the instance as a class of the build's guard (LegacyContextGuard)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      300,
+      333
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraPlutusContext DijkstraEra"
+    }
+   ]
+  },
   "class ledger.era.dijkstra.DijkstraTxInfoResult": {
    "class": "Mirror",
    "digest": "d97c032693836f40",
@@ -21,13 +42,107 @@
     }
    ]
   },
-  "def ledger.era.dijkstra.DijkstraTxInfo.guardDijkstraFeaturesForPlutusV1toV3": {
+  "def ledger.era.dijkstra.DijkstraTxInfo.Context#mkSupportedLanguage": {
    "class": "Mirror",
-   "digest": "0094a2131cd2c976",
+   "digest": "65482b64104ba1b7",
    "evidence": [
     "DijkstraPlutusContextSuite"
    ],
-   "note": "of the top-level body, as Conway's guard is of the body; the required top-level guards as a set in the credentials' order (`NES.fromSet . Map.keysSet`)",
+   "note": "PlutusV1 to PlutusV4",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      311,
+      315
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "mkSupportedLanguage"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.Context#mkSupportedPlutusRunnable": {
+   "class": "Mirror",
+   "digest": "2079ae33ba53c3c4",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "PlutusV1 to PlutusV4",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      317,
+      321
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "mkSupportedPlutusRunnable"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.Context#mkTxInfoResult": {
+   "class": "Mirror",
+   "digest": "64cadebcd0475c66",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "PlutusV1 to PlutusV4",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      323,
+      333
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "mkTxInfoResult"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.context": {
+   "class": "Mirror",
+   "digest": "083fadbd22d120b2",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "Plutus V1 to V4, each language's information computed when first looked up; by the build, as the class's Context of its guard (LegacyContextGuard)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      299,
+      331
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "EraPlutusContext DijkstraEra"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      300,
+      333
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraPlutusContext DijkstraEra"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.guardDijkstraFeaturesForPlutusV1toV3": {
+   "class": "Mirror",
+   "digest": "af55f733f0b6b115",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "of the top-level body, as Conway's guard is of the body; the required top-level guards as a set in the credentials' order (`NES.fromSet . Map.keysSet`); by the build (LegacyContextGuard): 12.0 refuses the starting balance intervals too, third of its five checks; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
    "structure": "same",
    "upstream": [
     {
@@ -39,6 +154,89 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "guardDijkstraFeaturesForPlutusV1toV3"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      488,
+      528
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "guardDijkstraFeaturesForPlutusV1toV3"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.plutusV1": {
+   "class": "Mirror",
+   "digest": "ecc0ae8b33b5ab8f",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "its outputs zipped with `[minBound ..] :: [TxIx]`, so none past index 65,535 is translated; with the build's guard (LegacyContextGuard)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      333,
+      368
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "EraPlutusTxInfo 'PlutusV1 DijkstraEra"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.plutusV2": {
+   "class": "Mirror",
+   "digest": "a7b4cc20572f0652",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "its outputs zipped with `[minBound ..] :: [TxIx]`, so none past index 65,535 is translated; with the build's guard (LegacyContextGuard)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      392,
+      431
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "EraPlutusTxInfo 'PlutusV2 DijkstraEra"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTxInfo.plutusV3": {
+   "class": "Mirror",
+   "digest": "8b3c20a4e3f45682",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "its outputs zipped with `[minBound ..] :: [TxIx]`, so none past index 65,535 is translated; with the build's guard (LegacyContextGuard)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      433,
+      484
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "EraPlutusTxInfo 'PlutusV3 DijkstraEra"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      568,
+      569
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "ConwayEraPlutusTxInfo 'PlutusV3 DijkstraEra"
     }
    ]
   },
@@ -640,11 +838,11 @@
   },
   "enum ledger.era.dijkstra.DijkstraContextError": {
    "class": "Mirror",
-   "digest": "4d069273792f95a3",
+   "digest": "5e6440372c364134",
    "evidence": [
     "DijkstraPlutusContextSuite"
    ],
-   "note": "the reference's constructors with their fields: a transaction id as its body hash's `Bytes`, the direct deposits and the balance intervals as the body's maps; each a refusal compared with the reference's, every field (`DijkstraPlutusContextSuite`)",
+   "note": "the reference's constructors with their fields: a transaction id as its body hash's `Bytes`, the direct deposits and the balance intervals as the body's maps; each a refusal compared with the reference's, every field (`DijkstraPlutusContextSuite`); with 12.0's StartingAccountBalanceIntervalsNotSupported, which no other build makes",
    "structure": "same",
    "upstream": [
     {
@@ -656,100 +854,79 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "DijkstraContextError"
-    }
-   ]
-  },
-  "val ledger.era.dijkstra.DijkstraTxInfo.context": {
-   "class": "Mirror",
-   "digest": "6af62e89793b05da",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "Plutus V1 to V4, each language's information computed when first looked up",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      299,
-      331
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusContext DijkstraEra"
-    }
-   ]
-  },
-  "val ledger.era.dijkstra.DijkstraTxInfo.plutusV1": {
-   "class": "Mirror",
-   "digest": "9817a2b572f1e1f8",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "its outputs zipped with `[minBound ..] :: [TxIx]`, so none past index 65,535 is translated",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      333,
-      368
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusTxInfo 'PlutusV1 DijkstraEra"
-    }
-   ]
-  },
-  "val ledger.era.dijkstra.DijkstraTxInfo.plutusV2": {
-   "class": "Mirror",
-   "digest": "a0dc09f27334395b",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "its outputs zipped with `[minBound ..] :: [TxIx]`, so none past index 65,535 is translated",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      392,
-      431
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusTxInfo 'PlutusV2 DijkstraEra"
-    }
-   ]
-  },
-  "val ledger.era.dijkstra.DijkstraTxInfo.plutusV3": {
-   "class": "Mirror",
-   "digest": "1b2340d1a6d0505b",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "its outputs zipped with `[minBound ..] :: [TxIx]`, so none past index 65,535 is translated",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      433,
-      484
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusTxInfo 'PlutusV3 DijkstraEra"
     },
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
      "lines": [
-      568,
-      569
+      147,
+      166
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "ConwayEraPlutusTxInfo 'PlutusV3 DijkstraEra"
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "DijkstraContextError"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.DijkstraTxInfo.Context#plutusV1": {
+   "class": "Mirror",
+   "digest": "b4a423f30181fa16",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "the language's instance with the build's guard",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      335,
+      370
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraPlutusTxInfo 'PlutusV1 DijkstraEra"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.DijkstraTxInfo.Context#plutusV2": {
+   "class": "Mirror",
+   "digest": "cb649187bd45eef2",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "the language's instance with the build's guard",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      394,
+      433
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraPlutusTxInfo 'PlutusV2 DijkstraEra"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.DijkstraTxInfo.Context#plutusV3": {
+   "class": "Mirror",
+   "digest": "02e1361b7d94040e",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "the language's instance with the build's guard",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      435,
+      486
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraPlutusTxInfo 'PlutusV3 DijkstraEra"
     }
    ]
   },
@@ -875,6 +1052,14 @@
     "object ledger.era.dijkstra.DijkstraTxInfo"
    ],
    "reason": "objects that stand for the reference's modules of functions (`Alonzo/Scripts.hs`, `State/UTxO.hs`, `Shelley/UTxO.hs`, `Mary/UTxO.hs`, `Babbage/UTxO.hs`, `Alonzo/Tx.hs`, the `TxInfo.hs` and `Context.hs` of the script context, the `Indexable` instances of `Alonzo/TxBody.hs`, plutus-ledger-api's `V1` to `V4`, plutus-tx's `Ratio`), which Scala needs to hold top-level functions under a name"
+  },
+  {
+   "definitions": [
+    "def ledger.era.dijkstra.LegacyContextGuard.of",
+    "enum ledger.era.dijkstra.LegacyContextGuard",
+    "object ledger.era.dijkstra.LegacyContextGuard"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraTxInfo.scala"

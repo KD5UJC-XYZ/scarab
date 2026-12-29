@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.forge
 
 import java.nio.file.Path
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.{Block, EraBlocks, HeaderVrf}
 import xyz.kd5ujc.scarab.protocol.Era
 

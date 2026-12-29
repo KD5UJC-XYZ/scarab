@@ -44,7 +44,10 @@ enum AlonzoBbodyPredFailure[E <: EraTag]:
 
 /** `data ConwayBbodyPredFailure era` (`Conway/Rules/Bbody.hs:97-105`, cardano-ledger f649f975;
   * `:106-114` at 9df9f98c, whose units are `OrdExUnits`, the same units with an order), its
-  * constructors in the order of their tags (0 to 5, `:125-132` at f649f975).
+  * constructors in the order of their tags (0 to 5, `:125-132` at f649f975). 12.0's has neither
+  * `TooManyExUnits` nor `BodyRefScriptsSizeTooBig`, tags 3 and 4 (`:88-93`, `:120-123`,
+  * cardano-ledger 89d02d31), which its LEDGERS makes ([[ConwayLedgersPredFailure]]), and its rule
+  * makes none.
   */
 enum ConwayBbodyPredFailure[E <: EraTag]:
   case WrongBlockBodySizeBBODY(mismatch: Mismatch[RelEQ, Long])

@@ -105,7 +105,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               Some(setup.identity),
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
-              chunkSlots = chunkSlots
+              chunkSlots = chunkSlots,
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -152,7 +153,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               Some(setup.identity),
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
-              chunkSlots = chunkSlots
+              chunkSlots = chunkSlots,
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -180,7 +182,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               Some(setup.identity),
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
-              chunkSlots = chunkSlots
+              chunkSlots = chunkSlots,
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -203,7 +206,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               Some(setup.identity),
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
-              chunkSlots = chunkSlots
+              chunkSlots = chunkSlots,
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )
@@ -225,7 +229,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
               Some(setup.identity),
               confirmLegacy = true,
               byronEpochSlots = setup.geometry.byron.epochSlots,
-              chunkSlots = chunkSlots
+              chunkSlots = chunkSlots,
+              referenceBuild = ReferenceBuild.Release11_1
             )
             .flatMap(NetworkIdentityFile.admit[IO](dir, setup.identity, _))
         )

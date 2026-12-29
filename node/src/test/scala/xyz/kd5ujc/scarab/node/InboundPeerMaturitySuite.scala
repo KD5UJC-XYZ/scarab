@@ -9,7 +9,6 @@ import com.comcast.ip4s.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.*
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader}
 
 /** The inbound governor registers the peer of a duplex connection as fresh on its handshake, and
@@ -38,7 +37,7 @@ class InboundPeerMaturitySuite extends FailsOnUncaught:
         IO.pure(xyz.kd5ujc.scarab.network.Peers.unknown)
       ),
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             cats.mtl.Raise[IO, NetworkError]

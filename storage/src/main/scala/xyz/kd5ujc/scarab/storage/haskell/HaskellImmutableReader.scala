@@ -54,7 +54,7 @@ object HaskellImmutableReader:
   def apply[F[_]: Async](
       immutableDir: Path,
       chunkSlots: ChunkSlots,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   )(using
       Raise[F, HaskellImmutableError]
   ): HaskellImmutableReader[F] =

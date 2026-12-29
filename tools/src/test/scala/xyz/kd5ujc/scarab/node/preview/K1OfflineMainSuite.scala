@@ -9,6 +9,7 @@ import cats.effect.{ExitCode, IO}
 import cats.syntax.all.*
 import fs2.io.file.Path as FsPath
 import munit.CatsEffectSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{Block, Header, PlutusStats, PreparedBlockFixture, Unsigned}
@@ -255,6 +256,34 @@ class K1OfflineMainSuite extends CatsEffectSuite:
           !wrongMarked,
           "wrong-network refusal must not mark database with .plutus-vm-scalus"
         )
+
+        // a staged database that holds a log of received blocks is refused before the startup reads
+        // it, which would cut it at the first block the default build refuses
+        usedDb = root / "db-received"
+        usedOut = root / "out-received"
+        log = (usedDb / "received" / "00000000.log").toNioPath
+        logged = Vector.tabulate[Byte](64)(_.toByte)
+        _ <- seedPreprodDb(usedDb)
+        _ <- IO.blocking {
+          JFiles.createDirectories(log.getParent)
+          JFiles.write(log, logged.toArray)
+        }
+        usedCode <- K1OfflineMain.run(
+          List(
+            usedDb.toString,
+            preprodGenesis.toString,
+            indexFile.toString,
+            usedOut.toString,
+            decoded.size.toString,
+            last.slot.toString,
+            last.hash.hex
+          )
+        )
+        held <- IO.blocking(JFiles.readAllBytes(log).toVector)
+        _ = assertEquals(held, logged)
+        _ = assertEquals(usedCode, ExitCode.Error)
+        started <- IO.blocking(JFiles.exists((usedDb / "volatile").toNioPath))
+        _ = assert(!started, "the startup must not have run")
       yield ()
     }
   }

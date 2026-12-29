@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 import cats.effect.{IO, Ref}
@@ -102,7 +103,8 @@ class SnapshotPreflightSuite extends CatsEffectSuite:
               SnapshotPolicy.EverySlots(100),
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = 100,
-              identity = Some(expected)
+              identity = Some(expected),
+              referenceBuild = ReferenceBuild.Release11_1
             ),
             MirrorRules[IO](
               setup.praos,

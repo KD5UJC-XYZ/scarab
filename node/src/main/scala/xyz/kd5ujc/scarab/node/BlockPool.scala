@@ -71,7 +71,8 @@ final class BlockPool[F[_]: Async] private (
     private[node] val invalidBlocks: InvalidBlocks[F],
     private[node] val noVerdictBlocks: NoVerdictBlocks[F],
     private[node] val admissions: BlockAdmissions[F],
-    private[node] val leios: LeiosAcquired[F]
+    private[node] val leios: LeiosAcquired[F],
+    private[node] val referenceBuild: ReferenceBuild
 ):
   import BlockPool.*
   private val F = Async[F]
@@ -890,32 +891,16 @@ object BlockPool:
     def checked(
         header: Header,
         block: Bytes,
-        matched: Matched = Matched.unrevealed
-    ): Either[PeerError.ProtocolProblem, Delivered] =
-      checkedWith(header, block, matched, None, BlockTransport.decodeEraTx)
-
-    /** [[checked]] for `build`. */
-    def checked(
-        header: Header,
-        block: Bytes,
         matched: Matched,
         build: ReferenceBuild
     ): Either[PeerError.ProtocolProblem, Delivered] =
-      checkedWith(header, block, matched, Some(build), BlockTransport.decodeEraTx)
-
-    private[node] def checkedWith(
-        header: Header,
-        block: Bytes,
-        readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit],
-        matched: Matched = Matched.unrevealed
-    ): Either[PeerError.ProtocolProblem, Delivered] =
-      checkedWith(header, block, matched, None, readTx)
+      checkedWith(header, block, matched, build, BlockTransport.decodeEraTx)
 
     private[node] def checkedWith(
         header: Header,
         block: Bytes,
         matched: Matched,
-        build: Option[ReferenceBuild],
+        build: ReferenceBuild,
         readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
     ): Either[PeerError.ProtocolProblem, Delivered] =
       FetchedBlockIntegrity
@@ -927,7 +912,7 @@ object BlockPool:
         header: Header,
         block: Bytes,
         matched: Matched,
-        build: Option[ReferenceBuild]
+        build: ReferenceBuild
     ): Either[PeerError.ProtocolProblem, Delivered] =
       FetchedBlockIntegrity.fetched(header, block, build).flatMap(of(header, block, matched, _))
 
@@ -979,24 +964,6 @@ object BlockPool:
 
   /** Entries kept before the oldest finished ones are dropped. */
   val Retained = 8192
-
-  def create[F[_]: Async]: F[BlockPool[F]] = create(FetchPolicy())
-
-  def create[F[_]: Async](policy: FetchPolicy): F[BlockPool[F]] =
-    create(policy, AttributionPolicy(), ReferenceBuild.Default)
-
-  def create[F[_]: Async](
-      policy: FetchPolicy,
-      selection: F[ChainSelection.Local]
-  ): F[BlockPool[F]] =
-    create(policy, AttributionPolicy(), ReferenceBuild.Default, Some(selection))
-
-  def create[F[_]: Async](
-      policy: FetchPolicy,
-      selection: F[ChainSelection.Local],
-      recovered: Recovered[F]
-  ): F[BlockPool[F]] =
-    create(policy, AttributionPolicy(), ReferenceBuild.Default, Some(selection), Some(recovered))
 
   private[node] def create[F[_]: Async](
       policy: FetchPolicy,
@@ -1074,7 +1041,8 @@ object BlockPool:
                       invalid,
                       noVerdict,
                       admissions,
-                      leios
+                      leios,
+                      build
                     )
                   )
               )

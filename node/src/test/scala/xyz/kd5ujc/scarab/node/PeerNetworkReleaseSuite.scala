@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.CountDownLatch
 import cats.syntax.all.*
@@ -50,7 +50,7 @@ class PeerNetworkReleaseSuite extends FailsOnUncaught:
       ) =
         IO.pure(Peers.unknown)
     val transactions = new TxSubmissionServer.Sink[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           cats.mtl.Raise[IO, NetworkError]
@@ -68,7 +68,7 @@ class PeerNetworkReleaseSuite extends FailsOnUncaught:
           lost <- Ref.of[IO, Vector[PeerError]](Vector.empty)
           fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
           following <- CountDownLatch[IO](addresses.size)
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           peers <- InMemoryPeers.create(magic)
           _ <- addresses.traverse_(peers.serve(_, handlers))
           manager <- ConnectionManager.create[IO]()

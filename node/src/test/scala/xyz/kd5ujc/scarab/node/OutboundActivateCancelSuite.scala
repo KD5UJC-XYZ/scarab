@@ -12,13 +12,13 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Base64
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.VoteElection
 import xyz.kd5ujc.scarab.ledger.{GenesisInternalProblem, LeiosHeader, NodeError, PeerError}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, NtNHeader, NtnVersion, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -47,7 +47,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
           Raise[IO, NetworkError]
       ) = IO.pure(Peers.unknown)
     val transactions = new TxSubmissionServer.Sink[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           Raise[IO, NetworkError]
@@ -56,7 +56,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
 
   private def idleTransactions: TxSubmissionClient.Source[IO] =
     new TxSubmissionClient.Source[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def after(ticket: Long, max: Int) = IO.pure(Vector.empty[TxSubmissionClient.Held])
       def awaitAfter(ticket: Long) = IO.never[Unit]
       def bodies(requests: Vector[(xyz.kd5ujc.scarab.codec.Bytes, Long)]) =
@@ -157,7 +157,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
         for
           fatalities <- Ref.of[IO, Vector[Fatal]](Vector.empty)
           losses <- Ref.of[IO, Vector[PeerError]](Vector.empty)
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           peers <- InMemoryPeers.create(magic, serverSettings)
           _ <- peers.serve(peer, handlers)
           manager <- ConnectionManager.create[IO](

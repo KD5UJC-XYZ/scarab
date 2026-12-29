@@ -12,7 +12,7 @@ import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, EbReferences, Endorser
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge}
 import xyz.kd5ujc.scarab.ledger.state.{ChainAccountState, Dijkstra, LedgerState, SlotNo, TxIx}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
 
 // The application of a certified endorser block's closure as the Leios testnet's build makes it
 // (ouroboros-consensus 2416493b, `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
@@ -74,11 +74,14 @@ object DijkstraClosure:
     * one item whole (`decodeFullAnnotator`), read with the bounds the block decoder reads a block
     * with (`LeiosBlock.decode`).
     */
-  def deserializeTxForLeios(raw: Bytes): Either[EraTxError, Tx[TxLevel.Top, Dijkstra]] =
+  def deserializeTxForLeios(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[EraTxError, Tx[TxLevel.Top, Dijkstra]] =
     CborRead
       .decode(raw, Cbor.Limits.Unbounded)
       .leftMap(EraTxError.Decode(_))
-      .flatMap(DijkstraTx.inBlock)
+      .flatMap(DijkstraTx.inBlockFor(build))
 
   /** `resolveLeiosClosure` (`Leios.hs:167-177`, ouroboros-consensus 2416493b), on what the store's
     * `lookupEbClosure` gave for `eb`: none is [[LeiosClosureDefect.Missing]]; otherwise each
@@ -87,13 +90,14 @@ object DijkstraClosure:
     */
   def resolveLeiosClosure(
       eb: EbHash,
-      stored: Option[Vector[(LeiosTxHash, Bytes)]]
+      stored: Option[Vector[(LeiosTxHash, Bytes)]],
+      build: ReferenceBuild
   ): Either[LeiosClosureDefect, Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])]] =
     stored
       .toRight(LeiosClosureDefect.Missing(eb))
       .flatMap(
         _.traverse((txh, bs) =>
-          deserializeTxForLeios(bs)
+          deserializeTxForLeios(bs, build)
             .bimap(LeiosClosureDefect.TxUndecodable(eb, txh, _), txh -> _)
         )
       )
@@ -107,12 +111,15 @@ object DijkstraClosure:
   def resolveEndorserBlock(
       eb: EbHash,
       references: Option[Bytes],
-      stored: Option[Vector[(LeiosTxHash, Bytes)]]
+      stored: Option[Vector[(LeiosTxHash, Bytes)]],
+      build: ReferenceBuild
   ): Either[LeiosClosureDefect, EndorserBlock] =
     for
       bytes <- references.toRight(LeiosClosureDefect.ReferencesMissing(eb))
-      refs <- EbReferences.decode(bytes).leftMap(LeiosClosureDefect.ReferencesUndecodable(eb, _))
-      txs <- resolveLeiosClosure(eb, stored)
+      refs <- EbReferences
+        .decode(bytes, build)
+        .leftMap(LeiosClosureDefect.ReferencesUndecodable(eb, _))
+      txs <- resolveLeiosClosure(eb, stored, build)
     yield EndorserBlock(refs, txs.map(_._2))
 
   /** `mkMempoolEnv nes slot` (`Shelley/API/Mempool.hs:363-377`, cardano-ledger 9df9f98c): the slot,
@@ -183,16 +190,24 @@ object DijkstraClosure:
   ): F[Unit] =
     // the script-decoding cache only saves work, and no script is evaluated: empty
     // (`Leios.hs:249-251`, ouroboros-consensus 2416493b)
-    txs.traverse_(tx =>
-      applyUnchecked[F](
-        env,
-        tx,
-        DijkstraLedgers.mkStAnnTx(slotToPOSIXTime, env.ledgerPp)(_, Map.empty, _),
-        context,
-        verdicts,
-        decoder
+    ask
+      .ask[Globals]
+      .flatMap(globals =>
+        txs.traverse_(tx =>
+          applyUnchecked[F](
+            env,
+            tx,
+            DijkstraLedgers.mkStAnnTx(globals.ledger.referenceBuild, slotToPOSIXTime, env.ledgerPp)(
+              _,
+              Map.empty,
+              _
+            ),
+            context,
+            verdicts,
+            decoder
+          )
+        )
       )
-    )
 
   /** One transaction of a closure by Dijkstra's LEDGER with `ValidateNone` (`ruleApplyTxValidation @"LEDGER"
     * ValidateNone`, `Leios.hs:240-252`, ouroboros-consensus 2416493b), as [[applyLeiosClosure]]

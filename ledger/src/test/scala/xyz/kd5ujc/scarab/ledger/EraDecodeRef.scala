@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import cats.syntax.all.*
 import munit.Assertions.fail
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTx,
@@ -251,7 +252,7 @@ object EraDecodeRef:
       Cbor
         .decode(raw, Cbor.Limits.Unbounded)
         .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-        .flatMap(DijkstraTxWits.decode)
+        .flatMap(DijkstraTxWits.decode(_))
         .map(w => (w.raw, w.bootstrap, w.vkeys.size, w.scripts.size))
     case other => fail(s"no era witness decoder for $other"))
 
@@ -347,7 +348,7 @@ object EraDecodeRef:
       Cbor
         .decode(raw, Cbor.Limits.Unbounded)
         .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-        .flatMap(DijkstraTxWits.decode)
+        .flatMap(DijkstraTxWits.decode(_))
         .map(_.raw)
     case other => fail(s"no era witness decoder for $other"))
 

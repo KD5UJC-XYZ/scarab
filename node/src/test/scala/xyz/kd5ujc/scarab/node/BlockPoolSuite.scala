@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Deferred, FiberIO, IO, Resource}
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, Settled}
 import xyz.kd5ujc.scarab.network.selection.FetchMode
@@ -26,7 +27,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("Genesis handover retries a stalled claim and retains the winning source") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       result <- (pool.session, pool.session).tupled.use { (slow, replacement) =>
         for
           first <- slow.claim(Vector(hash(1)))
@@ -44,7 +45,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a second claim on the same hashes owns nothing, and the rest is split") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claims <- pool.session.allocated.map(_._1)
       other <- pool.session.allocated.map(_._1)
       first <- claims.claim(Vector(hash(1), hash(2)))
@@ -56,7 +57,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a received body remains readable, a block nobody claimed is not there") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claims <- pool.session.allocated.map(_._1)
       _ <- claims.claim(Vector(hash(1)))
       _ <- claims.fill(Vector(hash(1) -> block(1)))
@@ -73,7 +74,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("BlockFetch reads a filled body as fetched, and an open or released claim as not") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       seen <- (pool.session, pool.fetchCoordinator.session(0)).tupled.use { (claims, fetcher) =>
         for
           _ <- claims.claim(Vector(hash(1), hash(2)))
@@ -94,7 +95,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a session waiting for a block that another one is fetching gets it") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claims <- pool.session.allocated.map(_._1)
       _ <- claims.claim(Vector(hash(1)))
       got <- waitingTake(pool, hash(1)).use { waiting =>
@@ -106,7 +107,7 @@ class BlockPoolSuite extends FailsOnUncaught:
   test("delivery observation waits before a claim and retains an already delivered original") {
     Settled { settle =>
       for
-        pool <- BlockPool.create[IO]
+        pool <- BlockPool.ofDefaultBuild[IO]
         seen <- cats.effect.Ref.of[IO, Option[Bytes]](None)
         _ <- pool.session.use { claims =>
           Resource
@@ -131,7 +132,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a released claim sends the waiter to fetch the block itself, and it can be claimed again") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claims <- pool.session.allocated.map(_._1)
       _ <- claims.claim(Vector(hash(1)))
       got <- waitingTake(pool, hash(1)).use { waiting =>
@@ -145,7 +146,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("releasing a filled block leaves it") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claims <- pool.session.allocated.map(_._1)
       _ <- claims.claim(Vector(hash(1)))
       _ <- claims.fill(Vector(hash(1) -> block(1)))
@@ -158,7 +159,7 @@ class BlockPoolSuite extends FailsOnUncaught:
     val n = 2 * BlockPool.Retained + 10
     def key(i: Int): Bytes = Bytes.wrap(java.nio.ByteBuffer.allocate(32).putInt(i).array)
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claims <- pool.session.allocated.map(_._1)
       hashes = Vector.range(0, n).map(key)
       _ <- hashes.grouped(100).toVector.traverse_ { g =>
@@ -175,7 +176,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a session that ends gives up its open claims, and the session waiting for one fetches it") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       ended <- pool.session.allocated
       (claims, end) = ended
       _ <- claims.claim(Vector(hash(1), hash(2)))
@@ -201,7 +202,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a session that is cancelled while it holds claims gives them up") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       claimed <- cats.effect.Deferred[IO, Unit]
       got <- Resource
         .make(
@@ -219,7 +220,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("a session cannot fill or release what another session claimed") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       mine <- pool.session.allocated.map(_._1)
       theirs <- pool.session.allocated.map(_._1)
       _ <- mine.claim(Vector(hash(1)))
@@ -237,7 +238,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("bulk sync: a block another session holds is not claimed, whatever the policy allows") {
     for
-      pool <- BlockPool.create[IO](BlockPool.FetchPolicy(deadlineConcurrency = 3))
+      pool <- BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(deadlineConcurrency = 3))
       first <- pool.session.allocated.map(_._1)
       second <- pool.session.allocated.map(_._1)
       a <- first.claim(Vector(hash(1)), FetchMode.BulkSync)
@@ -247,7 +248,7 @@ class BlockPoolSuite extends FailsOnUncaught:
 
   test("deadline claims permit preferred-peer handover; the coordinator controls admission") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       first <- pool.session.allocated.map(_._1)
       second <- pool.session.allocated.map(_._1)
       a <- first.claim(Vector(hash(1)), FetchMode.Deadline)
@@ -259,7 +260,7 @@ class BlockPoolSuite extends FailsOnUncaught:
     "deadline claims retain first delivery across all admitted sessions"
   ) {
     for
-      pool <- BlockPool.create[IO](BlockPool.FetchPolicy(deadlineConcurrency = 2))
+      pool <- BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(deadlineConcurrency = 2))
       first <- pool.session.allocated.map(_._1)
       second <- pool.session.allocated.map(_._1)
       third <- pool.session.allocated.map(_._1)
@@ -283,7 +284,7 @@ class BlockPoolSuite extends FailsOnUncaught:
     "a duplicate claim released by one session leaves the block to the other; both released frees it"
   ) {
     for
-      pool <- BlockPool.create[IO](BlockPool.FetchPolicy(deadlineConcurrency = 2))
+      pool <- BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(deadlineConcurrency = 2))
       first <- pool.session.allocated.map(_._1)
       second <- pool.session.allocated.map(_._1)
       _ <- first.claim(Vector(hash(1)), FetchMode.Deadline)
@@ -317,7 +318,7 @@ class BlockPoolSuite extends FailsOnUncaught:
       BlockFailure.HeaderDiffers
     )
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       deliverer <- pool.session.allocated.map(_._1)
       taker <- pool.session.allocated.map(_._1)
       _ <- deliverer.claim(Vector(hash(1), hash(2), hash(4)))
@@ -349,7 +350,7 @@ class BlockPoolSuite extends FailsOnUncaught:
     )
     for
       persisted <- Ref.of[IO, Map[Bytes, Bytes]](Map(hash(1) -> block(1), hash(2) -> block(2)))
-      pool <- BlockPool.create[IO](
+      pool <- BlockPool.ofDefaultBuild[IO](
         BlockPool.FetchPolicy(),
         IO.pure(local),
         BlockPool.Recovered(
@@ -388,7 +389,7 @@ class BlockPoolSuite extends FailsOnUncaught:
     )
     for
       reports <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- pool.session(Some(e => reports.update(_ :+ e))).use { session =>
         for
           _ <- session.claim(Vector(hash(1))) *> session.fill(Vector(hash(1) -> block(1)))
@@ -418,7 +419,7 @@ class BlockPoolSuite extends FailsOnUncaught:
     val candidate = ChainSelection.Candidate(Point.Origin, headers)
     for
       durable <- Ref.of[IO, Map[Bytes, Bytes]](Map(h.hash -> block(1)))
-      pool <- BlockPool.create[IO](
+      pool <- BlockPool.ofDefaultBuild[IO](
         BlockPool.FetchPolicy(),
         IO.pure(local),
         BlockPool.Recovered(

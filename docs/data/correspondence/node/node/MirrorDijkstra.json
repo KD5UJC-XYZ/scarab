@@ -61,7 +61,7 @@
   },
   "def node.MirrorDijkstra.applyEndorserBlockIfCertified": {
    "class": "Gap",
-   "digest": "bf4319616328a31f",
+   "digest": "f77e5e5259f03f27",
    "note": "Apply the acquired EB to the parent before the RB. The independent W49 oracle needed to compare a full acquired closure’s pre/post-state is tracked in the ledger EB mapping.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "same",
@@ -80,7 +80,7 @@
   },
   "def node.MirrorDijkstra.resolve": {
    "class": "Mirror",
-   "digest": "20e7efa8ced813cc",
+   "digest": "7fa21823c985a765",
    "note": "Resolve the parent’s announced EB body and its transactions from acquired data.",
    "structure": "same",
    "upstream": [

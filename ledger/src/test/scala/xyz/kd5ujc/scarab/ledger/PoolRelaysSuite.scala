@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 
 /** The relays of a pool registration: `StakePoolRelay` of cardano-ledger-core

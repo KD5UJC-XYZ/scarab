@@ -383,7 +383,8 @@ final class MirrorRules[F[_]: Monad](
   private def dijkstraRead(state: MirrorState, header: Header, raw: Bytes)(using
       Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
   ): F[(MirrorDijkstra.Read, Set[xyz.kd5ujc.scarab.ledger.TxIn])] =
-    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock.decode(raw) match
+    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
+      .decode(raw, globals.referenceBuild) match
       // the bytes' failure carried to the rules, which give its verdict; nothing is read
       case Left(error) =>
         (
@@ -432,7 +433,7 @@ final class MirrorRules[F[_]: Monad](
           MirrorStep
             .nesOf(state)
             .flatMap(MirrorDijkstra.announcedPoint(_, block.blockBody.leiosCert.isDefined))
-            .traverse(MirrorDijkstra.resolve[F](_, lookup))
+            .traverse(MirrorDijkstra.resolve[F](_, lookup, globals.referenceBuild))
         (applied, backstop).mapN((certified, rejected) =>
           (
             MirrorDijkstra.Read(Some(Right(block)), certified, rejected),
@@ -831,7 +832,7 @@ object MirrorRules:
               case h: Header.Byron =>
                 val chain = state.consensus
                 NodeRules
-                  .byronStep(chain.byron, chain.follow, h, raw, byron)
+                  .byronStep(chain.byron, chain.follow, h, raw, byron, globals.referenceBuild)
                   .flatMap((next, follow) =>
                     MirrorStep.byronBlock(state, h, next, follow).leftMap(mirror)
                   )
@@ -1040,7 +1041,8 @@ object MirrorRules:
         plutus: PlutusStats
     ): Either[BlockFailure, MirrorState] =
       val consensus = followed(pre, announced, config.geometry.epochOf(announced.slot), leader)
-      (if pre.entered then MirrorStep.handover(state, placement, block, nes, praos, consensus)
+      (if pre.entered then
+         MirrorStep.handover(state, placement, block, nes, praos, consensus, plutus)
        else MirrorStep.block(state, placement, block, nes, praos, consensus, plutus))
         .leftMap(mirror)
 

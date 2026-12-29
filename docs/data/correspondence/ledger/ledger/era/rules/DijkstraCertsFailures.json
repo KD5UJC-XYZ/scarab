@@ -207,11 +207,11 @@
   },
   "enum ledger.era.rules.EntitiesPredFailure": {
    "class": "Mirror",
-   "digest": "46c43482629767ea",
+   "digest": "a0e8ea6cc232dd32",
    "evidence": [
     "DijkstraCertsSuite"
    ],
-   "note": "its constructors in the order of their tags (0 to 13, :154-169); the withdrawals and the direct deposits the reference's Withdrawals and DirectDeposits keyed by AccountAddress; no encoder of its own yet, and no flat form: the flat rules halt at ENTITIES",
+   "note": "its constructors in the order of their tags (0 to 13, :154-169); the withdrawals and the direct deposits the reference's Withdrawals and DirectDeposits keyed by AccountAddress; no encoder of its own yet, and no flat form: the flat rules halt at ENTITIES; 12.0's name of tag 4 a constructor of its own",
    "structure": "same",
    "upstream": [
     {
@@ -222,6 +222,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "EntitiesPredFailure"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Entities.hs",
+     "lines": [
+      107,
+      133
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "EntitiesPredFailure"
     }
    ]

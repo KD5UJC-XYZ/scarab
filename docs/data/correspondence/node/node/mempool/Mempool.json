@@ -65,7 +65,7 @@
   },
   "def node.mempool.Mempool.noVerdict": {
    "class": "Mirror",
-   "digest": "0c4ff7c12ebcbc75",
+   "digest": "6d128cc290f07d5f",
    "note": "an exception of the validation escapes its timeout and never meets the soft limit; every no-verdict rejection is that exception here",
    "structure": "same",
    "upstream": [

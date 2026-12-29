@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   ChainError,
+  EnvelopeError,
   HeaderError,
   HeaderStructureProblem,
   PraosError,
@@ -23,12 +24,23 @@ import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HeaderCheckpoints, Praos
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import xyz.kd5ujc.scarab.ledger.PraosHeader
-import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, ShelleyBasedEra, VocabError, Word64}
+import xyz.kd5ujc.scarab.ledger.era.rules.ConwayBbodyPredFailure
+import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.state.{
+  Conway,
+  ConwayNewEpochState,
+  EpochNo,
+  FuturePParams,
+  Network,
+  ShelleyBasedEra,
+  VocabError,
+  Word64
+}
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, EraLedgerState, MirrorState, PraosState}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.node.forge.{ForgedChain, ForgedChainSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.node.read.ErasStates
+import xyz.kd5ujc.scarab.node.read.{EraRead, ErasStates, InEra}
 import xyz.kd5ujc.scarab.protocol.Era
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -561,6 +573,101 @@ class HeaderRulesSuite extends ScalaCheckSuite:
           ) =>
         ()
       case other => fail(other.toString)
+  }
+
+  /** `state` in Conway with the parameters its governance state predicts for the next epoch. */
+  private def predicting(state: MirrorState, future: FuturePParams): MirrorState =
+    state.ext.ledgerState.state match
+      case i: EraLedgerState.InShelleyEra[e] =>
+        i.era match
+          case ShelleyBasedEra.SConway =>
+            val nes =
+              ConwayNewEpochState.gov.modify(_.copy(futurePParams = future))(i.state.nes)
+            val next = EraLedgerState.InShelleyEra(i.era, i.state.copy(nes = nes))
+            state.copy(ext = state.ext.copy(ledgerState = state.ext.ledgerState.withState(next)))
+          case other => fail(s"not in Conway: $other")
+      case other => fail(s"not in Conway: $other")
+
+  private def ledgerOf[A](state: MirrorState)(f: EraRead[?] => A): A =
+    state.ledger(None) match
+      case Right(Some(InEra.Of(_, ledger))) => f(ledger)
+      case other                            => fail(s"no Shelley-based ledger: $other")
+
+  test("a header of the next epoch is held to a parameter update only once it is definite") {
+    // TICKF: `Conway/Rules/Tickf.hs:42-70`, `Shelley/Rules/Tick.hs:140-155`, cardano-ledger f649f975
+    val geometry = ForgedChain.geometry
+    val first = crossing.headers.indexWhere(h => geometry.epochOf(h.slot) == 6)
+    assert(first > 0)
+    val state = crossing.states(first - 1)
+    val tip = Some(ref(crossing.headers(first - 1)))
+    val current = ledgerOf(state)(_.params)
+    // a limit no block body meets
+    val tight = current.copy(maxBlockBodySize = 0)
+    val potential = predicting(state, FuturePParams.PotentialPParamsUpdate(Some(tight)))
+    val definite = predicting(state, FuturePParams.DefinitePParamsUpdate(tight))
+    def validated(anchor: MirrorState) =
+      rules.validate(anchor, tip, rules.at(anchor), crossing.headers(first))
+    assert(clue(validated(potential)).isInstanceOf[Outcome.Valid[?]])
+    validated(definite) match
+      case Outcome.Invalid(HeaderError.Envelope(_: EnvelopeError.BlockSizeTooLarge)) => ()
+      case other => fail(other.toString)
+    // by the slot asked for: a potential update is adopted from the slot of no return of the
+    // entered epoch, and no update where the forecast does not enter the next epoch
+    val globals = Globals(ForgedChain.globals, geometry)
+    val settled = globals.slotOfNoReturn(6)
+    def limits(anchor: MirrorState) =
+      Vector(geometry.firstSlot(6) - 1, geometry.firstSlot(6), settled - 1, settled)
+        .appended(geometry.firstSlot(7))
+        .map(slot => ledgerOf(anchor)(_.forecastParams(globals, slot).maxBlockBodySize))
+    val kept = current.maxBlockBodySize
+    val adopted = BigInt(0)
+    assertEquals(limits(potential), Vector(kept, kept, kept, adopted, kept))
+    assertEquals(limits(definite), Vector(kept, adopted, adopted, adopted, kept))
+  }
+
+  test(
+    "a mainnet Conway header two major versions ahead is valid, and BBODY refuses its block (#935)"
+  ) {
+    // the parameters are at major 10, so mainnet's BBODY allows 11 (`Conway/Rules/Bbody.hs:293-312`,
+    // cardano-ledger f649f975), and no header rule reads the version (`envelopeCheck`,
+    // `Shelley/Protocol/EnvelopeChecks.hs:77-91`, ouroboros-consensus 82ecba32)
+    val setup =
+      new ForgedChainSetup(ForgedChainSetup.defaultGeometry, (BigInt(12), BigInt(0)))
+    val ahead = setup.forge(0 until 20, epoch = 0).unsafeRunSync()
+    val header = ahead.headers.head
+    assertEquals(header.protocolVersion._1, BigInt(12))
+    def outcomes(network: Network) =
+      val globals = ahead.globals.copy(network = network)
+      val check = NodeHeaderRules[MirrorState](ahead.config, globals)
+      val applied = MirrorRules
+        .applyBlock(
+          ahead.genesis,
+          header,
+          ahead.raws.head,
+          ahead.config,
+          globals,
+          None,
+          None,
+          setup.mirrorEnv.byron,
+          xyz.kd5ujc.scarab.plutus.PlutusBackend.default
+        )
+        .verdict
+      check.validate(ahead.genesis, None, check.at(ahead.genesis), header) -> applied
+    val (onMainnet, block) = outcomes(Network.Mainnet)
+    assert(clue(onMainnet).isInstanceOf[Outcome.Valid[?]])
+    block match
+      case Left(BlockFailure.ConwayBbody(refusal)) =>
+        assertEquals(
+          refusal.failures.toChain.toVector.collect {
+            case ConwayBbodyPredFailure.HeaderProtVerTooHigh(m) =>
+              m.supplied.value.toInt -> m.expected.value.toInt
+          },
+          Vector(12 -> 11)
+        )
+      case other => fail(s"not refused by BBODY: $other")
+    val (onTestnet, admitted) = outcomes(Network.Testnet)
+    assert(clue(onTestnet).isInstanceOf[Outcome.Valid[?]])
+    assert(clue(admitted).isRight)
   }
 
   test("Praos preserves threshold, registration, vocabulary and certificate causes") {

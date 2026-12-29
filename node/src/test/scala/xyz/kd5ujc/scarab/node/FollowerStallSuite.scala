@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.consensus.{
   Anchor,
   BlockNoVerdict,
@@ -97,7 +98,7 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         }
         .rescue(e => IO.raiseError(new RuntimeException(e.message)))
       sink = new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(
             originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx]
@@ -276,7 +277,7 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               ForgedChain.geometry
             )
             fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
-            pool <- BlockPool.create[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
+            pool <- BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
             stalledFailure <- Deferred[IO, Unit]
             stall <- serving(forged.raws).map(stalling(_, headers = 16))
             (stalled, ranges) = stall

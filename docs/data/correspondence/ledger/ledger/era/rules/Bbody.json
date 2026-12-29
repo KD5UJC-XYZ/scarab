@@ -195,12 +195,12 @@
   },
   "def ledger.era.rules.ConwayBbody.conwayBbody": {
    "class": "Mirror",
-   "digest": "dd2b9b7dce975cda",
+   "digest": "ab273a35b21faa4e",
    "evidence": [
     "ConwayBbodySuite",
     "ConwayBbodyImpSuite"
    ],
-   "note": "conwayBbodyTransition >> alonzoBbodyTransition on Conway's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder, the clock) and the proposals GOV judges, a capability beside the BBODY state, given by the caller; ConwayBbodySuite's expectations are the reference's own on the 53 recorded Conway blocks the reference accepted; ConwayBbodyImpSuite holds Conway's run (ConwayBlockRun) to the reference's own BBODY cases for Conway at versions 9 to 11 (the Imp's of f649f975, and Shelley's of 9df9f98c), refusals among them; LEDGERS is given the contexts made ahead of the selection worker (`ahead`, #1499), which it takes only where they are its own collection",
+   "note": "conwayBbodyTransition >> alonzoBbodyTransition on Conway's LEDGERS, its failures and events embedded; the parameters of LEDGERS's transactions (context, verdicts, decoder, the clock) and the proposals GOV judges, a capability beside the BBODY state, given by the caller; ConwayBbodySuite's expectations are the reference's own on the 53 recorded Conway blocks the reference accepted; ConwayBbodyImpSuite holds Conway's run (ConwayBlockRun) to the reference's own BBODY cases for Conway at versions 9 to 11 (the Imp's of f649f975, and Shelley's of 9df9f98c), refusals among them; LEDGERS is given the contexts made ahead of the selection worker (`ahead`, #1499), which it takes only where they are its own collection; in 12.0 Conway's own bbodyTransition: the header's check, the body's size and hash, and Conway's own LEDGERS, which holds the block to its limits (ConwayBlockLimits); ConwayBbodyImpSuite judges the same blocks under it as its LedgersSpec expects; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
    "structure": "differs",
    "upstream": [
     {
@@ -222,17 +222,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "Embed ledgers (BBODY era)"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Bbody.hs",
+     "lines": [
+      254,
+      313
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "bbodyTransition"
     }
    ]
   },
   "def ledger.era.rules.ConwayBbody.conwayBbodyTransition": {
    "class": "Mirror",
-   "digest": "76a69b58642bce17",
+   "digest": "7ed75bc7b5661ede",
    "evidence": [
     "ConwayBbodySuite",
     "ConwayBbodyImpSuite"
    ],
-   "note": "the network the judgment's Globals', as the reference reads it (the Shelley genesis's networkId); the gate of the header's version by build (HeaderProtVerGate); the UTxO set the stored outputs of the block's inputs and reference inputs before LEDGERS, read into the era; ConwayBbodySuite's expectations are the reference's own on the 53 recorded Conway blocks the reference accepted; ConwayBbodyImpSuite holds Conway's run (ConwayBlockRun) to the reference's own BBODY cases for Conway at versions 9 to 11 (the Imp's of f649f975, and Shelley's of 9df9f98c), refusals among them",
+   "note": "the network the judgment's Globals', as the reference reads it (the Shelley genesis's networkId); the gate of the header's version by build (HeaderProtVerGate); the UTxO set the stored outputs of the block's inputs and reference inputs before LEDGERS, read into the era; ConwayBbodySuite's expectations are the reference's own on the 53 recorded Conway blocks the reference accepted; ConwayBbodyImpSuite holds Conway's run (ConwayBlockRun) to the reference's own BBODY cases for Conway at versions 9 to 11 (the Imp's of f649f975, and Shelley's of 9df9f98c), refusals among them; the block's reference scripts checked here in the builds before 12.0 only (ConwayBlockLimits)",
    "structure": "differs",
    "upstream": [
     {
@@ -244,6 +254,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "conwayBbodyTransition"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Bbody.hs",
+     "lines": [
+      254,
+      313
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "bbodyTransition"
     }
    ]
   },
@@ -336,13 +356,13 @@
   },
   "def ledger.era.rules.ShelleyBbody.bbodyTransition": {
    "class": "Mirror",
-   "digest": "b6ca5ef596b40368",
+   "digest": "36813ed7f1773134",
    "evidence": [
     "ShelleyEraBbodySuite",
     "AllegraEraBbodySuite",
     "MaryEraBbodySuite"
    ],
-   "note": "the era's LEDGERS a function the caller gives, nested here as trans nests EraRule \"LEDGERS\"; the signal the block with its header's classes as using clauses; the epoch outside EpochNo a raised defect; only at an era whose BBODY is Shelley's (ShelleyBbodyEra, the reference's EraRule \"BBODY\" era ~ BBODY era), ShelleyBbodyBlockRunSuite refusing it at Alonzo; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1",
+   "note": "the era's LEDGERS a function the caller gives, nested here as trans nests EraRule \"LEDGERS\"; the signal the block with its header's classes as using clauses; the epoch outside EpochNo a raised defect; only at an era whose BBODY is Shelley's (ShelleyBbodyEra, the reference's EraRule \"BBODY\" era ~ BBODY era), ShelleyBbodyBlockRunSuite refusing it at Alonzo; ShelleyEraBbodySuite, AllegraEraBbodySuite and MaryEraBbodySuite hold it to the flat BBODY, which the node applied the era's blocks with before the switch, on every block of the era of the captures from genesis in sequence under every build (and, under 11.1, the node's state after each block, which since the switch the era runs reach), crafted commitments and the refusal corpora's cases in blocks, whose LEDGER failures inside BBODY are the reference's refusal bytes under 11.1; its body is bodyAndLedgers, which Conway's BBODY runs too from 12.0",
    "structure": "differs",
    "upstream": [
     {
@@ -353,6 +373,38 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "bbodyTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.ShelleyBbody.bodyAndLedgers": {
+   "class": "Mirror",
+   "digest": "ac4dbd3dbf29848a",
+   "evidence": [
+    "ShelleyEraBbodySuite",
+    "ConwayBbodyImpSuite"
+   ],
+   "note": "the part Shelley's bbodyTransition and Conway's own of 12.0 do alike, the era's LEDGERS a function the caller gives; ConwayBbodyImpSuite runs it under 12.0",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Bbody.hs",
+     "lines": [
+      207,
+      238
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "bbodyTransition"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Bbody.hs",
+     "lines": [
+      254,
+      313
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
      "symbol": "bbodyTransition"
     }
    ]

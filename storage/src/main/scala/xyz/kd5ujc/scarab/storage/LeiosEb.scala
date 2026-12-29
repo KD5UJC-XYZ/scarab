@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{EbReferences, TransactionCount}
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosFetch, LeiosTxHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
@@ -125,21 +125,36 @@ object LeiosEb:
       build: ReferenceBuild = ReferenceBuild.Leios
   ): Either[Error, LeiosEb] =
     if bytes.size > LeiosFetch.MaxEbBytes then Left(Error.TooLarge(bytes.size))
-    else decodeReferences(bytes, build)
+    else kept(bytes, EbReferences.decode(bytes, build))
 
   /** Read W49's stored references as voting and block application decode a stored body
     * (`decodeEndorserBlock`, Shelley/Leios.hs:117-129 at ouroboros-consensus d6856cd1, reading the
     * stored body directly, SQLite/Read.hs:141-143): the ledger's decoder, which refuses a repeated
     * hash, without the size ceiling only the LeiosFetch client applies ([[decode]]), and with the
     * original bytes kept. The native store also needs these references for closure offsets when a
-    * local producer used a large ledger budget.
+    * local producer used a large ledger budget. The byte strings are read by the Leios build's rule
+    * whatever `build` is, so that a body an import admits is one the native store reads back;
+    * `build` is the one whose count applies: 12.0 refuses more references than a block has
+    * transactions, once they are read (`Dijkstra/Block/Endorser.hs:75-79`, cardano-ledger 89d02d31,
+    * [[TransactionCount]]).
     */
   private[storage] def decodeReferences(
       bytes: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[Error, LeiosEb] =
-    EbReferences
-      .decode(bytes, build)
+    kept(
+      bytes,
+      EbReferences
+        .decode(bytes, ReferenceBuild.Leios)
+        .flatTap(refs => TransactionCount.of(build).guard(refs.txRefs.length))
+    )
+
+  /** The body `bytes` of the references read from them. */
+  private def kept(
+      bytes: Bytes,
+      read: Either[LedgerDecodeError, EbReferences]
+  ): Either[Error, LeiosEb] =
+    read
       .bimap(
         Error.Undecodable(_),
         refs =>

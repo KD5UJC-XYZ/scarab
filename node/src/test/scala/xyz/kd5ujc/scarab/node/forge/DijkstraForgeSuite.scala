@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
@@ -16,10 +17,14 @@ import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   BlockTransport,
+  ChainError,
+  DecodeField,
+  ForgeDefect,
   ForgeError,
   ForgeProtocolProblem,
   Header,
   HeaderError,
+  LedgerDecodeError,
   LeiosBlock,
   LeiosBlockBody,
   LeiosHeader,
@@ -45,7 +50,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.network.Word32
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.{NodeHeaderRules, NodeHeaderState}
-import xyz.kd5ujc.scarab.node.mempool.{Capacity, EbMeasure}
+import xyz.kd5ujc.scarab.node.mempool.{Capacity, DijkstraRead, EbMeasure}
 import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
 import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -183,7 +188,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val view = Forger.leaderView(
       ledger,
       injected.protocol,
-      epoch,
+      tip.slot + 1,
       Globals(setup.globals, geometry),
       setup.praos.forks,
       Era.Dijkstra
@@ -211,8 +216,10 @@ class DijkstraForgeSuite extends munit.FunSuite:
         (slot, cert, Forger.Ticked.InDijkstra(nes, parent))
       case other => fail(s"ticked out of Dijkstra: $other")
 
-  /** The block of `body` forged in the test pool's slot, as [[Forger]]'s `assemble` builds it. */
-  private def forge(body: BlockBuilder.Assembly): Forged =
+  /** The block of `body` forged in the test pool's slot, as [[Forger]]'s `assemble` builds it, its
+    * header read by the decoder of `read`.
+    */
+  private def forge(body: BlockBuilder.Assembly, read: ReferenceBuild = build): Forged =
     val (slot, cert, _) = led
     val period = slot / setup.praos.slotsPerKesPeriod
     val headerBody = body.headerBody(
@@ -226,7 +233,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
       protocolVersion
     )
     val raw = body.block(headerBody, kes.sign(headerBody).toOption.get)
-    val header = LeiosBlock.decode(raw).fold(e => fail(e.message), _.header)
+    val header = LeiosBlock.decode(raw, read).fold(e => fail(e.message), _.header)
     Forged(slot, raw, header)
 
   private lazy val forged: Forged = forge(BlockBuilder.Assembly.minimalDijkstra)
@@ -265,10 +272,10 @@ class DijkstraForgeSuite extends munit.FunSuite:
       Forger.tickedTo(g, transition, from, to).fold(e => fail(e.message), identity)
     val base = Forger
       .crossed(
-        (Some(tip.hash), next),
+        Some(tip),
         parent,
         testnet.protocol,
-        next,
+        slot,
         g,
         setup.praos.forks,
         Era.Dijkstra
@@ -311,7 +318,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
           Forger.leaderView(
             _,
             injected.protocol,
-            e,
+            geometry.firstSlot(e),
             Globals(setup.globals, geometry),
             setup.praos.forks,
             Era.Dijkstra
@@ -353,7 +360,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
       .leaderView(
         Forger.TipLedger.InDijkstra(nes),
         testnet.protocol,
-        nes.epoch.toBigInt,
+        geometry.firstSlot(nes.epoch.toBigInt),
         Globals(setup.globals, geometry),
         setup.praos.forks,
         Era.Dijkstra
@@ -566,6 +573,26 @@ class DijkstraForgeSuite extends munit.FunSuite:
       Block.decode(withTxs.raw, geometry.byron.epochSlots).map(_.era),
       Right(Era.Dijkstra)
     )
+  }
+
+  test("the forger reads its block back as its own build does: an output past the compact bound") {
+    val node12 = ReferenceBuild.Release12_0
+    val tx =
+      DijkstraRead
+        .submitted(OversizedOutput.submitted(1489), node12)
+        .fold(e => fail(e.toString), identity)
+        .tx
+    val block = forge(OversizedOutput.body, node12).raw
+    def back(b: ReferenceBuild) = Forger.readBack(block, geometry.byron.epochSlots, b)
+    back(node12) match
+      case Right(d: Block.Dijkstra) =>
+        assertEquals(d.block.faults, Vector.empty)
+        assertEquals(d.block.transactions.map(_.id), Vector(tx.id))
+      case other => fail(s"not a Dijkstra block: $other")
+    back(build) match
+      case Left(ForgeDefect.BlockDecode(ChainError.Decode(_, e))) =>
+        assertEquals(e, LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1))
+      case other => fail(s"the Leios build takes the block: $other")
   }
 
   // --- a ranking block that announces an endorser block ---------------------------------------

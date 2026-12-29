@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{EbProgress, FetchEvent}
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Resource}

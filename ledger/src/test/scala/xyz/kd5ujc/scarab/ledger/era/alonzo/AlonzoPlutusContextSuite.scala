@@ -5,6 +5,7 @@ import io.circe.{Decoder, Json}
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Address,

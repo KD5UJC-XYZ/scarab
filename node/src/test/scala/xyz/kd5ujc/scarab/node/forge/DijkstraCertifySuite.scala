@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector
@@ -296,7 +297,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     Forger.leaderView(
       ledger,
       state.protocol,
-      targetEpoch,
+      geometry.firstSlot(targetEpoch),
       Globals(setup.globals, geometry),
       setup.praos.forks,
       Era.Dijkstra
@@ -428,7 +429,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .leaderView(
             ledger,
             state.protocol,
-            epoch,
+            geometry.firstSlot(epoch),
             Globals(setup.globals, geometry),
             setup.praos.forks,
             Era.Dijkstra
@@ -794,7 +795,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .leaderView(
             ledger,
             after.protocol,
-            next,
+            geometry.firstSlot(next),
             Globals(setup.globals, geometry),
             setup.praos.forks,
             Era.Dijkstra
@@ -1351,7 +1352,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               _ => IO.unit,
               geometry
             )
-            blocks <- WorkerTesting.pool(follower)
+            blocks <- WorkerTesting.pool(follower, build)
             mempool <- poolAt(after, tip)
             snapshots <- DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(envOf(after, slot)))
             events <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
@@ -1621,6 +1622,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               ),
               closure
             )
+          ,
+          ReferenceBuild.Leios
         )
       )
       MirrorRules.applyBlock(

@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.consensus.BlockNoVerdict
 import xyz.kd5ujc.scarab.consensus.leios.{LeiosCertification, LeiosValidClaims, TipCommittee}
@@ -493,7 +494,9 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       MirrorStep
         .nesOf(state)
         .flatMap(MirrorDijkstra.announcedPoint(_, certifies))
-        .map(MirrorDijkstra.resolve[cats.Id](_, eb => stored(closure)(eb.hash))),
+        .map(
+          MirrorDijkstra.resolve[cats.Id](_, eb => stored(closure)(eb.hash), ReferenceBuild.Leios)
+        ),
       rejected
     )
 
@@ -1036,7 +1039,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
                     asked :+ eb,
                     stored(x => Option.when(x == announced.hash)(closure))(eb.hash)
                   )
-                )
+                ),
+              ReferenceBuild.Leios
             )
           )
           .run(Vector.empty)

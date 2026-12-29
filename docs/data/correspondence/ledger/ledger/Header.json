@@ -115,8 +115,7 @@
  "glue": [
   {
    "definitions": [
-    "def ledger.Header.buildFor",
-    "def ledger.Header.defaultBuildFor"
+    "def ledger.Header.buildFor"
    ],
    "reason": "Compatibility helper mapping legacy no-build decoder overloads to historical era defaults (#85 Stage 6b)"
   }

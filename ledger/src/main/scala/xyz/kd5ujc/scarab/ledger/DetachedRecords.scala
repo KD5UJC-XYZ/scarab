@@ -804,47 +804,10 @@ object DetachedRecords:
       * [[header]], then the bodies, the witness sets, the auxiliary data by index and the invalid
       * transactions (`Block.hs:98-110` (cardano-ledger f649f975),
       * `Alonzo/BlockBody/Internal.hs:215-240`).
-      */
-    val block: Shape = blockAt(DecoderVersion.of)
-
-    /** [[block]] with each era read at the decoder version `version` names for it, using each era's
-      * default build ([[Header.defaultBuildFor]]) for its header so [[Block.decode]] and
-      * [[Block.decodeShelley]] agree with [[Header.fromRaw]] even at explicit v12.
-      */
-    def blockAt(version: Era => DecoderVersion): Shape = Sum(tag =>
-      // A Dijkstra block, `[header, [txs, leios_cert / nil, peras_cert / nil]]`, is read at decoder
-      // version 12 under its Leios default, where it holds no `RecD` record; Babbage and Conway
-      // headers default to release 11.1 (`RecD`) even at explicit v12 (`Header.defaultBuildFor`).
-      Era
-        .fromBlockTag(BigInt(tag))
-        .filter { e =>
-          e != Era.Byron &&
-          (e != Era.Dijkstra) &&
-          (recorded(version(e)) || allegraAuxiliary(e) ||
-            (since(e, Era.Babbage) && (Header.defaultBuildFor(e) match
-              case ReferenceBuild.Release11_1 => true
-              case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
-                false)))
-        } match
-        case Some(era) =>
-          List(
-            Fields(
-              List(
-                header(era, version(era), Header.defaultBuildFor(era)),
-                ListOf(body(era, version(era))),
-                ListOf(witnesses(era, version(era))),
-                MapOf(Item, auxiliaryDataAt(era, version(era).value))
-              ),
-              Item
-            )
-          )
-        case None => Nil
-    )
-
-    /** [[block]] with each era read at `version` and `build`, its header as [[header]] reads it at
-      * that version and build: `RecD` records under release 11.1 in every Praos era (`Babbage`,
-      * `Conway`, `Dijkstra`) and under release 11.2 below version 12, `decodeRecordNamed` (`Item`)
-      * otherwise.
+      *
+      * Each era is read at `version` and `build`, its header as [[header]] reads it at that version
+      * and build: `RecD` records under release 11.1 in every Praos era (`Babbage`, `Conway`,
+      * `Dijkstra`) and under release 11.2 below version 12, `decodeRecordNamed` (`Item`) otherwise.
       */
     def blockAt(version: Era => DecoderVersion, build: ReferenceBuild): Shape = Sum(tag =>
       // A Dijkstra block of the Leios build has the 12-field Leios header, which holds no `RecD`

@@ -621,11 +621,14 @@ object MaryUTxO:
       MultiAssetValue.of(xyz.kd5ujc.scarab.ledger.Value.minted(b.mint(body)))
     val refunds = b.getTotalRefundsTxBody(pp, lookupStakingDeposit, body)
     val withdrawals = b.withdrawals(body).unWithdrawals.valuesIterator.map(_.value).sum
-    val consumedValue = ops.plus(
-      v(UTxOs.sumUTxO(UTxOs.txInsFilter(utxo, b.inputs(body)))),
-      ops.inject(Coin(refunds.value + withdrawals))
+    // in sorted maps, as the sum of the outputs is: the names minted may share a hash code
+    ops.sumAll(
+      Vector(
+        v(UTxOs.sumUTxO(UTxOs.txInsFilter(utxo, b.inputs(body)))),
+        ops.inject(Coin(refunds.value + withdrawals)),
+        mintedMultiAsset
+      )
     )
-    ops.plus(consumedValue, mintedMultiAsset)
 
   /** `getProducedMaryValue` (`Mary/UTxO.hs:83-91`, cardano-ledger f649f975): Shelley's produced
     * value and the assets the body burns.
@@ -635,9 +638,11 @@ object MaryUTxO:
       isPoolRegistered: KeyHash[StakePool] => Boolean,
       body: TxBody[TxLevel.Top, E]
   )(using b: MaryEraTxBody[E], v: Value[E] =:= MultiAssetValue): MultiAssetValue =
-    summon[Val[MultiAssetValue]].plus(
-      v(ShelleyUTxO.shelleyProducedValue(pp, isPoolRegistered, body)),
-      burnedMultiAssets[E, TxLevel.Top](body)(using b, b.top)
+    summon[Val[MultiAssetValue]].sumAll(
+      Vector(
+        v(ShelleyUTxO.shelleyProducedValue(pp, isPoolRegistered, body)),
+        burnedMultiAssets[E, TxLevel.Top](body)(using b, b.top)
+      )
     )
 
   /** `burnedMultiAssets` (`Mary/UTxO.hs:93-97`, cardano-ledger f649f975): the assets the body mints

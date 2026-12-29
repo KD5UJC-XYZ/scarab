@@ -184,9 +184,9 @@ class PreviewConwayRulesSuite extends FunSuite:
                 ) :: Nil =>
               asRecorded(
                 s"preview-rules/guardrails/${c.name}",
-                FlatRecordings.refused(fs.toChain.toVector.map {
-                  case era.rules.ShelleyLedgersPredFailure.LedgerFailure(f) => f
-                })
+                FlatRecordings.refused(
+                  fs.toChain.toVector.map(era.conway.ConwayTestKit.ledgerFailure)
+                )
               )
             case other => fail(s"${c.name}: the era LEDGERS refused $other")
         case Right(_) => fail(s"${c.name}: the era LEDGERS admitted another guardrails script")

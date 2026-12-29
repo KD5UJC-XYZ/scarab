@@ -453,7 +453,12 @@ class LocalSubmissionSuite extends FailsOnUncaught:
     val id = Bytes(Vector.fill(32)(7.toByte))
     val problems = Vector(
       Rejection.AlreadyHeld(id) -> xyz.kd5ujc.scarab.ledger.MempoolProblem.AllInputsSpent,
-      Rejection.TooSlow(id, Era.Conway, scala.concurrent.duration.FiniteDuration(3, "s")) ->
+      Rejection.TooSlow(
+        id,
+        Era.Conway,
+        scala.concurrent.duration.FiniteDuration(3, "s"),
+        ReferenceBuild.Release11_1
+      ) ->
         xyz.kd5ujc.scarab.ledger.MempoolProblem
           .TooSlow(scala.concurrent.duration.FiniteDuration(3, "s"), Era.Conway, id),
       Rejection.NoLedger(xyz.kd5ujc.scarab.node.read.ConwayView.Unavailable.InByron) ->

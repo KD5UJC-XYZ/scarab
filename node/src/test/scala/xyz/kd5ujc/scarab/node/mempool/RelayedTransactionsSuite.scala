@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import cats.mtl.Raise
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
@@ -33,7 +34,7 @@ import TxSubmission2.{Message, State}
   * the reference's decoder and, for an accepted one, its id.
   */
 class RelayedTransactionsSuite extends FailsOnUncaught:
-  private given TxSubmission2.TransactionReader = RelayedTransactions
+  private given TxSubmission2.TransactionReader = EraDefaultNode.relayed
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
   private val emptyId = hex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c")
@@ -147,7 +148,7 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
     )
     val byId = distinct.map(row => hex(row.txid.getOrElse("")) -> row.raw).toMap
     val source = new TxSubmissionClient.Source[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def after(ticket: Long, max: Int) = IO.pure(offered.filter(_.ticket > ticket).take(max))
       def awaitAfter(ticket: Long) =
         if offered.exists(_.ticket > ticket) then IO.unit else IO.never
@@ -164,7 +165,7 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
         )(requests)
     SignallingRef[IO, Vector[Bytes]](Vector.empty).flatMap { taken =>
       val sink = new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
@@ -204,7 +205,7 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
     val id = TxSubmission2.bodyId(tx).fold(e => fail(e.message), identity)
     val one = TxSubmissionClient.Held(id, tx.size, 1L, xyz.kd5ujc.scarab.protocol.Era.Conway)
     val source = new TxSubmissionClient.Source[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def after(ticket: Long, max: Int) = IO.pure(Vector(one).filter(_.ticket > ticket))
       def awaitAfter(ticket: Long) = if ticket < 1 then IO.unit else IO.never
       def bodies(requests: Vector[(Bytes, Long)]) =
@@ -241,8 +242,8 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
     val refused = rows
       .find(_.name == "conway transaction value in an output that counts its fields")
       .getOrElse(fail("the case is not in the corpus"))
-    assert(RelayedTransactions.body(refused.raw).isRight)
-    offerOne(refused.raw, RelayedTransactions).map { (ended, taken) =>
+    assert(EraDefaultNode.relayed.body(refused.raw).isRight)
+    offerOne(refused.raw, EraDefaultNode.relayed).map { (ended, taken) =>
       assertEquals(taken, Vector.empty)
       ended match
         case Left(NetworkError.Decode(4, ProtocolError.UndecodableTransaction(_))) => ()
@@ -252,7 +253,7 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
 
   test("a decoder that throws on a reply is a defect of the input, not the peer's refusal") {
     val throwing = new TxSubmission2.TransactionReader:
-      def body(original: Bytes) = RelayedTransactions.body(original)
+      def body(original: Bytes) = EraDefaultNode.relayed.body(original)
       def read(original: Bytes) = throw new IllegalStateException("injected decoder defect")
     offerOne(accepted.headOption.getOrElse(fail("no case")).raw, throwing).map { (ended, taken) =>
       assertEquals(taken, Vector.empty)
@@ -315,19 +316,19 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
       )
     )
     assertEquals(
-      RelayedTransactions.body(hex("8480a0f5f6")),
+      EraDefaultNode.relayed.body(hex("8480a0f5f6")),
       Left(ProtocolError.TransactionBodyIsNotAMap)
     )
     assertEquals(
-      RelayedTransactions.body(hex("84a0a000f6")),
+      EraDefaultNode.relayed.body(hex("84a0a000f6")),
       Left(ProtocolError.ExpectedConwayTransactionMembers)
     )
     assertEquals(
-      RelayedTransactions.body(hex("83a0a0f5")),
+      EraDefaultNode.relayed.body(hex("83a0a0f5")),
       Left(ProtocolError.ExpectedConwayTransactionMembers)
     )
     assertEquals(
-      RelayedTransactions.read(hex("8100")),
+      EraDefaultNode.relayed.read(hex("8100")),
       Left(
         ProtocolError.UndecodableTransaction(
           LedgerDecodeError.Expected(

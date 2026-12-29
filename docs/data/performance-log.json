@@ -9602,6 +9602,210 @@
        "–"
       ]
      ]
+    },
+    {
+     "id": "perf-85.t7",
+     "header": [
+      "What spends the budget",
+      "One transaction before, ms",
+      "After, ms",
+      "A block, one after the other, before, ms",
+      "After, ms",
+      "Allocated by the transaction, before and after, MiB"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "V2 `remainderInteger`, 4,096 by 40 words",
+       "418 (380–469)",
+       "116 (113–123)",
+       "848 (769–937)",
+       "253 (220–269)",
+       "320, 50"
+      ],
+      [
+       "V2 `quotientInteger`, 4,096 by 40 words",
+       "402 (372–432)",
+       "117 (114–133)",
+       "853 (770–964)",
+       "252 (236–262)",
+       "320, 71"
+      ],
+      [
+       "V2 `divideInteger`, 2,048 by 20 words",
+       "393 (352–413)",
+       "164 (153–219)",
+       "770 (722–783)",
+       "319 (303–330)",
+       "79, 155"
+      ],
+      [
+       "V2 `divideInteger`, 2,048 by 8 words",
+       "366 (364–404)",
+       "178 (175–196)",
+       "743 (727–793)",
+       "396 (348–450)",
+       "158, 312"
+      ],
+      [
+       "V2 `divideInteger`, 4,096 by 4 words",
+       "368 (342–374)",
+       "225 (195–253)",
+       "721 (691–774)",
+       "427 (393–501)",
+       "234, 461"
+      ],
+      [
+       "V2 `remainderInteger`, 4,096 by 2 words",
+       "395 (373–406)",
+       "222 (212–235)",
+       "772 (759–796)",
+       "443 (423–511)",
+       "246, 484"
+      ],
+      [
+       "V2 `remainderInteger`, 4,096 by 1 word",
+       "392 (372–433)",
+       "215 (188–243)",
+       "765 (744–785)",
+       "379 (370–467)",
+       "332, 495"
+      ],
+      [
+       "V2 `modInteger`, 1,537 by 2 words (`BigInteger`)",
+       "246 (212–270)",
+       "235 (216–244)",
+       "575 (550–645)",
+       "602 (568–651)",
+       "149, 149"
+      ],
+      [
+       "V2 `remainderInteger`, 1,537 by 2 words (`BigInteger`)",
+       "224 (207–248)",
+       "234 (226–291)",
+       "575 (546–578)",
+       "620 (597–659)",
+       "149, 150"
+      ],
+      [
+       "V2 `modInteger`, 4,096 by 129 words (`BigInteger`)",
+       "157 (139–184)",
+       "159 (141–189)",
+       "319 (276–353)",
+       "327 (285–360)",
+       "226, 226"
+      ],
+      [
+       "V2 `modInteger`, 1 by 1 word (`BigInteger`)",
+       "3.1 (3.1–3.5)",
+       "3.1 (3.0–3.5)",
+       "6.7 (6.4–7.2)",
+       "6.8 (6.5–8.5)",
+       "13, 13"
+      ]
+     ]
+    },
+    {
+     "id": "perf-85.t8",
+     "header": [
+      "What spends the budget",
+      "One transaction before, ms",
+      "After, ms",
+      "A block, one after the other, before, ms",
+      "After, ms",
+      "Allocated by the transaction, before and after, MiB"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "V2 `divideInteger` by 128 words, a quotient of 2,048 words of ones",
+       "63 (61–80)",
+       "131 (123–136)",
+       "127 (122–145)",
+       "257 (242–276)",
+       "246, 29"
+      ],
+      [
+       "V2 `divideInteger` by 64 words, a quotient of 2,048 words of ones",
+       "105 (103–117)",
+       "130 (127–141)",
+       "212 (208–232)",
+       "264 (251–288)",
+       "250, 54"
+      ],
+      [
+       "V2 `modInteger` by 128 words, a quotient of 96 words of ones",
+       "44 (40–55)",
+       "64 (62–66)",
+       "88 (81–108)",
+       "129 (122–136)",
+       "135, 29"
+      ],
+      [
+       "V2 `divideInteger` by 2 words, a quotient of 2,048 digits of 32 bits",
+       "90 (87–101)",
+       "103 (97–111)",
+       "314 (309–334)",
+       "351 (342–371)",
+       "166, 330"
+      ],
+      [
+       "V2 `divideInteger` by 32 words, a quotient of 97 words, zeros but for two",
+       "11 (11–11)",
+       "20 (19–22)",
+       "22 (21–23)",
+       "39 (38–47)",
+       "29, 85"
+      ],
+      [
+       "V2 `divideInteger` by 8 words, a quotient of 2,049 words, zeros but for two",
+       "46 (44–47)",
+       "53 (49–58)",
+       "92 (89–97)",
+       "106 (98–115)",
+       "106, 309"
+      ],
+      [
+       "V2 `modInteger` by 2 words, a quotient of 2,048 digits of 32 bits",
+       "147 (142–153)",
+       "146 (141–156)",
+       "310 (305–320)",
+       "307 (297–322)",
+       "194, 384"
+      ],
+      [
+       "V2 `divideInteger` by 8 words, a quotient of 2,048 digits of 32 bits",
+       "181 (174–193)",
+       "163 (151–175)",
+       "361 (345–376)",
+       "328 (301–343)",
+       "153, 304"
+      ],
+      [
+       "V2 `modInteger` by 32 words, a quotient of 2,048 words of ones",
+       "329 (316–359)",
+       "125 (119–138)",
+       "672 (619–710)",
+       "250 (237–279)",
+       "35, 69"
+      ],
+      [
+       "`modInteger` by 128 words, a quotient of 96 words of ones",
+       "11 (9.3–12)",
+       "15 (14–17)",
+       "22 (19–24)",
+       "30 (27–33)",
+       "31, 7"
+      ],
+      [
+       "`modInteger` by 128 words, a quotient of 2,048 words of ones",
+       "4.8 (4.7–6.1)",
+       "8.4 (8.2–9.3)",
+       "9.3 (9.1–11)",
+       "17 (16–19)",
+       "18, 4"
+      ]
+     ]
     }
    ],
    "listings": []

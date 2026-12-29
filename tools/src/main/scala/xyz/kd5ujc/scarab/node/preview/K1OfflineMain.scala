@@ -227,10 +227,14 @@ object K1OfflineMain extends IOApp:
             .map(Some(_))
       resolvedDbFs <- DatabaseOwnership.resolve[IO](FsPath.fromNioPath(c.db))
       resolvedDb = resolvedDbFs.toNioPath
+      // `received` among them: the startup reads that log as the default build and cuts it at the
+      // first block that build refuses, so a log another build wrote would lose blocks; the staging
+      // makes none
       checkDbFresh = Vector(
         resolvedDb.resolve("snapshots"),
         resolvedDb.resolve("utxo"),
-        resolvedDb.resolve("volatile")
+        resolvedDb.resolve("volatile"),
+        resolvedDb.resolve("received")
       ).traverse_(path =>
         guard(path)(Files.exists(path)).flatMap(exists =>
           refuse[Unit](Error.NotFresh(path)).whenA(exists)
@@ -268,7 +272,7 @@ object K1OfflineMain extends IOApp:
               Some(loaded.identity),
               confirmLegacy = false,
               byronEpochSlots = loaded.geometry.byron.epochSlots,
-              referenceBuild = Some(ReferenceBuild.Default)
+              referenceBuild = ReferenceBuild.Default
             )
             .flatMap(NetworkIdentityFile.admit[IO](resolvedDbFs, loaded.identity, _)) *>
           PlutusVmDatabase.mark[IO](resolvedDb, c.plutusVm) *>
@@ -369,14 +373,18 @@ object K1OfflineMain extends IOApp:
                           keepSnapshots = 2,
                           byronEpochSlots = setup.geometry.byron.epochSlots,
                           progressEvery = 10000,
-                          identity = Some(setup.identity)
+                          identity = Some(setup.identity),
+                          referenceBuild = ReferenceBuild.Default
                         ),
                         rules,
                         setup.mirrorStart,
                         events,
                         backing,
                         raw => cache.warm[IO](raw, setup.praos)
-                      )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots))
+                      )(
+                        ReceivedBlockRecovery
+                          .startUp(setup.geometry.byron.epochSlots, ReferenceBuild.Default)
+                      )
                       .use(_ => IO.unit)
                   }
               )

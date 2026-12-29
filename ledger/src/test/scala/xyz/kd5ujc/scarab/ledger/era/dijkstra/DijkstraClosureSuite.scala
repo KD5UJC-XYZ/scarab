@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import java.time.Instant
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn
@@ -797,6 +798,48 @@ class DijkstraClosureSuite extends FunSuite:
       )
     )
     assert(EbReferences.decode(asList).isLeft)
+  }
+
+  test("EbReferences hold 65,535 transactions, and 12.0 refuses one more") {
+    // `ebReferenceEntries maxTxsPerBlock` and one more (`Dijkstra/Binary/Golden.hs:622-631`,
+    // cardano-ledger 89d02d31 `eras/dijkstra/impl/testlib/Test/Cardano/Ledger`)
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    // written by hand, past the test encoder's own limit: a map of `count` hashes, each of a
+    // transaction of 100 bytes
+    def entries(count: Int, hashOf: Int => Int = identity): Bytes =
+      val out = java.nio.ByteBuffer.allocate(5 + count * 36)
+      val _ = out.put(0xba.toByte).putInt(count)
+      (0 until count).foreach { i =>
+        val hash = java.nio.ByteBuffer.allocate(32).putInt(hashOf(i)).array
+        val _ = out.put(0x58.toByte).put(32.toByte).put(hash).put(0x18.toByte).put(100.toByte)
+      }
+      Bytes.fromArray(out.array)
+    val most = entries(65535)
+    val more = entries(65536)
+    def read(build: ReferenceBuild, bytes: Bytes) =
+      EbReferences.decode(bytes, build).map(_.txRefs.length)
+    assertEquals(read(ReferenceBuild.Release12_0, most), Right(65535))
+    assertEquals(
+      read(ReferenceBuild.Release12_0, more),
+      Left(xyz.kd5ujc.scarab.ledger.LedgerDecodeError.TransactionCount(65536, 65535))
+    )
+    assertEquals(read(ReferenceBuild.Leios, more), Right(65536))
+    // crafted, not a reference recording: one too many, the last a duplicate of the first, is
+    // refused for the duplicate, which the map's decoder meets before the count is checked
+    // (`decCBOR`, then `guardMaxTxsPerBlock`, `Dijkstra/Block/Endorser.hs:75-79`,
+    // cardano-ledger 89d02d31)
+    assertEquals(
+      read(ReferenceBuild.Release12_0, entries(65536, i => if i == 65535 then 0 else i)),
+      Left(
+        xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+          .DuplicateKey(xyz.kd5ujc.scarab.ledger.DecodeField.EndorserBlockReferences)
+      )
+    )
+    // no reference at all is refused for being empty, as before
+    assertEquals(
+      read(ReferenceBuild.Release12_0, referencesBytes(Vector.empty)),
+      EbReferences.decode(referencesBytes(Vector.empty)).map(_.txRefs.length)
+    )
   }
 
   // ---- validated EB and EBLEDGERS rules (cardano-ledger 8261c3ff, `EbSpec.hs`) --------------------

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   BytesSize,
@@ -730,7 +731,7 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
           problems <- Ref
             .of[IO, Vector[xyz.kd5ujc.scarab.ledger.GenesisInternalProblem]](Vector.empty)
           runtime <- setup()
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           raised <- Handle
             .allow[PeerError](
               GenesisRuntime

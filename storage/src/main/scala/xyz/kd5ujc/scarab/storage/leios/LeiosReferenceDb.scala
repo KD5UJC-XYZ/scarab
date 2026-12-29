@@ -13,7 +13,7 @@ import org.sqlite.SQLiteConfig
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, RocksLeiosStore}
 
@@ -144,15 +144,21 @@ object LeiosReferenceDb:
     case Partition.Volatile  => RocksLeiosStore.Partition.Volatile
     case Partition.Immutable => RocksLeiosStore.Partition.Immutable
 
-  /** Read the reference's database `source` into `store`. */
-  def importInto[F[_]: Async](source: Source, store: RocksLeiosStore[F])(using
+  /** Read the reference's database `source`, which a node of `build` wrote, into `store`. */
+  def importInto[F[_]: Async](
+      source: Source,
+      store: RocksLeiosStore[F],
+      build: ReferenceBuild
+  )(using
       Raise[F, Error]
   ): F[Counts] =
     given Raise[F, LeiosStoreError] = storeRaise[F]
     // each file read in one transaction, its schema checked again in it
     def read[A](partition: Partition)(use: Connection => F[A]): F[A] =
       opened(source, partition).use(c => snapshot(c, partition)(marked(c, partition) *> use(c)))
-    read(Partition.Volatile)(vol => read(Partition.Immutable)(imm => importMarked(vol, imm, store)))
+    read(Partition.Volatile)(vol =>
+      read(Partition.Immutable)(imm => importMarked(vol, imm, store, build))
+    )
 
   /** The file of `partition` in `dir`, as `Access` says it is opened. */
   private def opened[F[_]: Async](dir: Path, partition: Partition)(using
@@ -199,7 +205,8 @@ object LeiosReferenceDb:
   private def importMarked[F[_]: Async](
       vol: Connection,
       imm: Connection,
-      store: RocksLeiosStore[F]
+      store: RocksLeiosStore[F],
+      build: ReferenceBuild
   )(using
       Raise[F, Error],
       Raise[F, LeiosStoreError]
@@ -230,7 +237,7 @@ object LeiosReferenceDb:
       ).evalMap(checked(_))
     (scan(vol, Partition.Volatile) ++ scan(imm, Partition.Immutable))
       .evalMap(row =>
-        checked(markedBody(row)).flatMap((point, eb, txs) =>
+        checked(markedBody(row, build)).flatMap((point, eb, txs) =>
           store.importEb(held(row.partition), point, eb, txs).as(Counts(1L, 1L, txs.size.toLong))
         )
       )
@@ -240,12 +247,15 @@ object LeiosReferenceDb:
   /** Read.hs:100-114,293-303 at d6856cd1. The written markers are independent of the transaction
     * bytes. Every unmarked slice is still the original zeroblob (Insert.hs:143-151).
     */
-  private def markedBody(row: MarkedRow): Either[Error, (EbPoint, LeiosEb, SortedMap[Int, Bytes])] =
+  private def markedBody(
+      row: MarkedRow,
+      build: ReferenceBuild
+  ): Either[Error, (EbPoint, LeiosEb, SortedMap[Int, Bytes])] =
     for
       hash <- hashOf(row.partition, row.hash.toArray)
       // the reference binds the slot's 64 bits as a signed integer (Insert.hs:146 at d6856cd1)
       point = EbPoint(Word64.fromUnsigned(row.slot), hash)
-      eb <- LeiosEb.decodeReferences(row.body).leftMap(Error.BadBody(row.partition, hash, _))
+      eb <- LeiosEb.decodeReferences(row.body, build).leftMap(Error.BadBody(row.partition, hash, _))
       _ <- Either.cond(eb.encoded == row.body, (), Error.BodyBytesChanged(point))
       _ <- Either.cond(
         Blake2b.hash256.hash(row.body) == row.hash,

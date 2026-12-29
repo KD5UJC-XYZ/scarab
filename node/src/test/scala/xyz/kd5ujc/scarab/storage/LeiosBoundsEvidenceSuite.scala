@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.FunSuite
@@ -18,7 +19,7 @@ import xyz.kd5ujc.scarab.consensus.state.{
   PerasState,
   Placement
 }
-import xyz.kd5ujc.scarab.ledger.Block
+import xyz.kd5ujc.scarab.ledger.{Block, PlutusStats}
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.ntc.{CborOut, EraHistory}
@@ -188,6 +189,7 @@ class LeiosBoundsEvidenceSuite extends FunSuite:
     ) match
       case Right(b: Block.Shelley) => b
       case other                   => fail(s"not a Shelley-based block: $other")
+    val counted = PlutusStats(succeeded = 1, failed = 0, scripts = 2, integrityChecked = 1)
     val after = MirrorStep
       .handover(
         byron,
@@ -195,9 +197,12 @@ class LeiosBoundsEvidenceSuite extends FunSuite:
         block,
         MirrorStep.nesOf(start).getOrElse(fail("expected a Shelley-based state")),
         start.protocol,
-        start.consensus
+        start.consensus,
+        counted
       )
       .fold(e => fail(e.toString), identity)
+    // the first block can be of an era with scripts: its counters are kept
+    assertEquals(after.plutus, counted)
     assertEquals(after.ext.layout, start.ext.layout)
     assertEquals(after.ext.ledgerState.past, start.ext.ledgerState.past)
     assertEquals(after.ext.ledgerState.current.start, Bound(0, 0, 0, round0))

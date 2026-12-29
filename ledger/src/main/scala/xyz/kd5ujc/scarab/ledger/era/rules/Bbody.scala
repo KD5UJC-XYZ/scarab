@@ -145,6 +145,25 @@ object ShelleyBbody:
       shelley: InjectBbodyFailure[ShelleyBbodyPredFailure[E], E],
       defect: Raise[F, LedgerDefect]
   )(using @unused era: ShelleyBbodyEra[E]): F[Unit] =
+    bodyAndLedgers[F, H, E](env, block)(ledgers)
+
+  /** What Shelley's transition and Conway's own from 12.0 do alike ([[bbodyTransition]],
+    * [[ConwayBbody.conwayBbody]]; `Conway/Rules/Bbody.hs:297-313`, cardano-ledger 89d02d31): the
+    * body's size and hash, LEDGERS, and the block counted.
+    */
+  private[rules] def bodyAndLedgers[F[_]: Monad, H, E <: EraTag](
+      env: BbodyEnv[E],
+      block: Block[H, E]
+  )(ledgers: (LedgersEnv[E], Vector[Tx[TxLevel.Top, E]]) => F[Unit])(using
+      h: EraBlockHeader[H, E],
+      bb: EraBlockBody[E],
+      p: EraPParams[E],
+      ask: Ask[F, Globals],
+      state: Stateful[F, ShelleyBbodyState[E]],
+      judge: Judge[F, BbodyPredFailure[E]],
+      shelley: InjectBbodyFailure[ShelleyBbodyPredFailure[E], E],
+      defect: Raise[F, LedgerDefect]
+  ): F[Unit] =
     val pp = env.bbodyPp
     val txs = bb.txSeqBlockBody(block.blockBody)
     val bhSlot = h.slotNoBlockHeader(block).toBigInt
@@ -479,14 +498,17 @@ object ConwayBbody:
     *     gate checks it ([[HeaderProtVerGate]], `:308-312`) on the network of the judgment's
     *     `Globals` (`liftSTS $ asks networkId`, `:306`, the Shelley genesis's); a major with no
     *     version after it (`maxBound`) is never too high;
-    *   - the block's reference scripts against the UTxO set before LEDGERS (`ls ^. utxoL`, `:314`):
-    *     the stored outputs of the transactions' inputs and reference inputs, the only ones
-    *     `totalRefScriptSizeInBlock` looks up, read into the era (one the era does not read is
-    *     raised, [[UtxoStateDefect]]).
+    *   - where BBODY checks it (`limits`, [[ConwayBlockLimits]]), the block's reference scripts
+    *     against the UTxO set before LEDGERS (`ls ^. utxoL`, `:314`): the stored outputs of the
+    *     transactions' inputs and reference inputs, the only ones `totalRefScriptSizeInBlock` looks
+    *     up, read into the era (one the era does not read is raised, [[UtxoStateDefect]]). 12.0's
+    *     `bbodyTransition` has the header's check alone here (`Conway/Rules/Bbody.hs:270-295`,
+    *     cardano-ledger 89d02d31).
     */
   def conwayBbodyTransition[F[_]: Monad, H, E <: EraTag](
       env: BbodyEnv[E],
-      block: Block[H, E]
+      block: Block[H, E],
+      limits: ConwayBlockLimits
   )(using
       h: PraosEraBlockHeader[H, E],
       bb: EraBlockBody[E],
@@ -509,7 +531,19 @@ object ConwayBbody:
         .mkVersion(BigInt(curProtVerMajor.value) + 1)
         .filter(nextProtVerMajor => bhProtVerMajor.value > nextProtVerMajor.value)
         .map(nextProtVerMajor => Mismatch(bhProtVerMajor, nextProtVerMajor))
-    val txs = bb.txSeqBlockBody(block.blockBody)
+    def refScripts: F[Unit] =
+      val txs = bb.txSeqBlockBody(block.blockBody)
+      for
+        before <- state.get
+        utxo <- stored.readAt(
+          before.ls.utxo.utxo.utxo,
+          txs.foldLeft(Set.empty[TxIn]) { (keys, tx) =>
+            val txBody = t.body[TxLevel.Top](tx)
+            keys ++ t.bodyOf.inputs[TxLevel.Top](txBody) ++ b.referenceInputs[TxLevel.Top](txBody)
+          }
+        )
+        _ <- bbodyTest(validateBodyRefScriptsSizeTooBig[E](pp, txs, utxo))
+      yield ()
     for
       globals <- ask.ask[Globals]
       netId = globals.networkId
@@ -521,15 +555,9 @@ object ConwayBbody:
             )
           )
         else Monad[F].unit
-      before <- state.get
-      utxo <- stored.readAt(
-        before.ls.utxo.utxo.utxo,
-        txs.foldLeft(Set.empty[TxIn]) { (keys, tx) =>
-          val txBody = t.body[TxLevel.Top](tx)
-          keys ++ t.bodyOf.inputs[TxLevel.Top](txBody) ++ b.referenceInputs[TxLevel.Top](txBody)
-        }
-      )
-      _ <- bbodyTest(validateBodyRefScriptsSizeTooBig[E](pp, txs, utxo))
+      _ <- limits match
+        case ConwayBlockLimits.InBbody   => refScripts
+        case ConwayBlockLimits.InLedgers => Monad[F].unit
     yield ()
 
   private val t = EraTx.conway
@@ -546,6 +574,11 @@ object ConwayBbody:
     * the two header classes. LEDGERS raises its own defects. The proposals GOV judges are the
     * caller's, beside the BBODY state (`proposals`), as LEDGER takes them ([[ConwayLedger]]).
     * LEDGERS takes the contexts made `ahead` of the rules where they are its collection (#1499).
+    *
+    * 12.0's BBODY is Conway's own `bbodyTransition` (`Conway/Rules/Bbody.hs:254-313`,
+    * cardano-ledger 89d02d31): the header's check, the body's size and hash, and Conway's own
+    * LEDGERS ([[ConwayLedgers.ledgersTransition]]), which holds the block to its limits, so that
+    * neither `TooManyExUnits` nor `BodyRefScriptsSizeTooBig` is BBODY's ([[ConwayBlockLimits]]).
     */
   def conwayBbody[F[_]: Monad, H](
       env: BbodyEnv[Conway],
@@ -574,20 +607,33 @@ object ConwayBbody:
     val embed = EmbedLedgersInBbody.conway
     given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
     given EraBlockBody[Conway] = bb
-    for
-      _ <- conwayBbodyTransition[F, H, Conway](env, block)
-      _ <- AlonzoBbody.alonzoBbodyTransition[F, H, Conway](env, block) { (ledgersEnv, txs) =>
-        given Stateful[F, LedgerState[Conway]] = state.focus(ShelleyBbodyState.ls[Conway])
-        given Judge[F, LedgersPredFailure[Conway]] = judge.contramap(embed.wrapFailed)
-        given Tell[F, Chain[LedgersEvent[Conway]]] = told(events)(embed.wrapEvent)
-        ShelleyLedgers.ledgersTransition[F, Conway](
-          ledgersEnv,
-          txs,
-          context,
-          verdicts,
-          decoder,
-          slotToPOSIXTime,
-          ahead
-        )
-      }
-    yield ()
+    given Stateful[F, LedgerState[Conway]] = state.focus(ShelleyBbodyState.ls[Conway])
+    given Judge[F, LedgersPredFailure[Conway]] = judge.contramap(embed.wrapFailed)
+    given Tell[F, Chain[LedgersEvent[Conway]]] = told(events)(embed.wrapEvent)
+    ask.ask[Globals].map(g => ConwayBlockLimits.of(g.ledger.referenceBuild)).flatMap { limits =>
+      conwayBbodyTransition[F, H, Conway](env, block, limits) *> (limits match
+        case ConwayBlockLimits.InBbody =>
+          AlonzoBbody.alonzoBbodyTransition[F, H, Conway](env, block)((ledgersEnv, txs) =>
+            ShelleyLedgers.ledgersTransition[F, Conway](
+              ledgersEnv,
+              txs,
+              context,
+              verdicts,
+              decoder,
+              slotToPOSIXTime,
+              ahead
+            )
+          )
+        case ConwayBlockLimits.InLedgers =>
+          ShelleyBbody.bodyAndLedgers[F, H, Conway](env, block)((ledgersEnv, txs) =>
+            ConwayLedgers.ledgersTransition[F](
+              ledgersEnv,
+              txs,
+              context,
+              verdicts,
+              decoder,
+              slotToPOSIXTime,
+              ahead
+            )
+          ))
+    }

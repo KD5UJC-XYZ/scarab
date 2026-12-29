@@ -23,7 +23,7 @@
   },
   "def storage.LeiosBackground.Info.of": {
    "class": "Mirror",
-   "digest": "b186bd63e1f7dcde",
+   "digest": "43490b3bb3d1e94e",
    "evidence": [
     "LeiosBackgroundSuite"
    ],

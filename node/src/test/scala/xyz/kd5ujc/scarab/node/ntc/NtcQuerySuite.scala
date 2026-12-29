@@ -479,8 +479,8 @@ class NtcQuerySuite extends FunSuite:
       def poolCount = innerConway.poolCount
       def delegationCount = innerConway.delegationCount
       def leaderPools(nextEpoch: Boolean) = innerConway.leaderPools(nextEpoch)
-      def paramsNextEpoch(globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals) =
-        innerConway.paramsNextEpoch(globals)
+      def forecastParams(globals: xyz.kd5ujc.scarab.ledger.rules.Globals, slot: BigInt) =
+        innerConway.forecastParams(globals, slot)
       def definiteUpdateMajor = innerConway.definiteUpdateMajor
       def genDelegsAt(slot: BigInt) = innerConway.genDelegsAt(slot)
       def cert: Read[ConwayCertState] =
@@ -631,8 +631,8 @@ class NtcQuerySuite extends FunSuite:
       def poolCount = innerConway.poolCount
       def delegationCount = innerConway.delegationCount
       def leaderPools(nextEpoch: Boolean) = innerConway.leaderPools(nextEpoch)
-      def paramsNextEpoch(globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals) =
-        innerConway.paramsNextEpoch(globals)
+      def forecastParams(globals: xyz.kd5ujc.scarab.ledger.rules.Globals, slot: BigInt) =
+        innerConway.forecastParams(globals, slot)
       def definiteUpdateMajor = innerConway.definiteUpdateMajor
       def genDelegsAt(slot: BigInt) = innerConway.genDelegsAt(slot)
       def cert: Read[ConwayCertState] = innerConway.cert

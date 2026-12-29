@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import java.lang.management.ManagementFactory
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.protocol.WireCorpus
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, WireCorpus}
 
 /** Development tool: the cost of reading detached `RecD` records (#687) on real blocks. It times
   * [[Block.decodeShelley]] over the Shelley-based blocks of the protocol corpus (`WireCorpus`: the
@@ -53,32 +53,36 @@ object DetachedRecordsBench:
       f"RESULT $name%-48s ns/op ${ns}%12.0f (min ${samples.map(_.nsPerOp).min}%12.0f max ${samples.map(_.nsPerOp).max}%12.0f)  MB/s ${bytes / ns * 1e3}%8.1f  B/op ${median(samples.map(_.bytesPerOp))}%14.0f"
     )
 
+  // the corpus holds no Dijkstra block
+  private val build = ReferenceBuild.Release11_1
+  private val shape = DetachedRecords.Shapes.blockAt(DecoderVersion.of, build)
+
   def main(args: Array[String]): Unit =
     val rounds = args.headOption.flatMap(_.toIntOption).getOrElse(10)
-    val blocks = WireCorpus.all.filter(b => Block.decodeShelley(b).isRight)
+    val blocks = WireCorpus.all.filter(b => Block.decodeShelley(b, build).isRight)
     val limits =
       Cbor.Limits(maxInputBytes = Block.MaxInputBytes, maxItems = 1000000, maxStringBytes = 2500000)
     val walked = blocks.filter(b => Cbor.decode(b, limits).exists(_.decodeHasEmptyIndefiniteList))
-    val found = walked.count(b =>
-      DetachedRecords.detached(b, DetachedRecords.Shapes.block).exists(!_.isEmpty)
-    )
+    val found = walked.count(b => DetachedRecords.detached(b, shape).exists(!_.isEmpty))
     println(
       s"corpus: ${blocks.size} Shelley-based blocks, ${blocks.map(_.size.toLong).sum} bytes; ${walked.size} hold an empty indefinite list; the walk finds detached records in $found"
     )
     println(
       s"jvm ${System.getProperty("java.vm.version")}, processors ${Runtime.getRuntime.availableProcessors}, rounds $rounds"
     )
-    measure(s"Block.decodeShelley (${blocks.size} blocks)", blocks, rounds)(Block.decodeShelley(_))
+    measure(s"Block.decodeShelley (${blocks.size} blocks)", blocks, rounds)(
+      Block.decodeShelley(_, build)
+    )
     measure(s"Cbor.decode (${blocks.size} blocks)", blocks, rounds)(Cbor.decode(_, limits))
     // what the walk would cost if every block held an empty indefinite list: a peer's worst case
     measure(s"walk alone (${blocks.size} blocks)", blocks, rounds)(
-      DetachedRecords.detached(_, DetachedRecords.Shapes.block)
+      DetachedRecords.detached(_, shape)
     )
     if walked.nonEmpty then
       measure(s"Block.decodeShelley (${walked.size} walked blocks)", walked, rounds)(
-        Block.decodeShelley(_)
+        Block.decodeShelley(_, build)
       )
       measure(s"walk alone (${walked.size} walked blocks)", walked, rounds)(
-        DetachedRecords.detached(_, DetachedRecords.Shapes.block)
+        DetachedRecords.detached(_, shape)
       )
     if sink == null then println("no result")

@@ -8,6 +8,7 @@ import cats.syntax.all.*
 import monocle.Lens
 import scala.collection.immutable.SortedSet
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
@@ -837,8 +838,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         h.raw.size,
         pp.maxBlockHeaderSize,
         obsolete.flat.bodySize,
-        maxBody,
-        mainnet = false
+        maxBody
       )
     assertEquals(header.protocolVersion._1, BigInt(12), "the header's major")
     assertEquals(envelope(header, pp.maxBlockBodySize, pp.protocolMajor), expectedEnvelope(pp))

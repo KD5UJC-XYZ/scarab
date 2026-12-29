@@ -13,7 +13,6 @@
   "def node.read.EraRead#leaderPools": null,
   "def node.read.EraRead#nes": null,
   "def node.read.EraRead#params": null,
-  "def node.read.EraRead#paramsNextEpoch": null,
   "def node.read.EraRead#pd": null,
   "def node.read.EraRead#poolCount": null,
   "def node.read.EraRead#ppup": null,
@@ -34,7 +33,6 @@
   "def node.read.MirrorEraRead#leaderPools": null,
   "def node.read.MirrorEraRead#nes": null,
   "def node.read.MirrorEraRead#params": null,
-  "def node.read.MirrorEraRead#paramsNextEpoch": null,
   "def node.read.MirrorEraRead#pd": null,
   "def node.read.MirrorEraRead#ppup": null,
   "def node.read.MirrorEraRead#pulsed": null,
@@ -87,5 +85,14 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.read.EraRead#forecastParams",
+    "def node.read.MirrorEraRead#forecastParams"
+   ],
+   "reason": "The parameters of a ledger view forecast to a slot, read from any state of a Shelley-based era: those in force, or EraLedger.nextEpochParamsAt's, which is mapped"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/EraRead.scala"
 }

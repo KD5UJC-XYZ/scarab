@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{Block, BlockFailure, BlockRule, LedgerDecodeError}
 import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig}
@@ -113,8 +114,7 @@ class DijkstraNotYetSuite extends FunSuite:
         BigInt(raw.size),
         BigInt(1100),
         header.bodySize,
-        BigInt(90112),
-        mainnet = false
+        BigInt(90112)
       ),
       Left(EnvelopeError.WrongEra(Era.Dijkstra, Era.Conway, epoch, BigInt(12)))
     )

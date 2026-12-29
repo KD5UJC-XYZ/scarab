@@ -11,7 +11,7 @@ import java.util.zip.GZIPOutputStream
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, Header}
 import xyz.kd5ujc.scarab.network.{ChainSyncClient, NetworkError, NodeToNode, NodeToNodeConnection}
-import xyz.kd5ujc.scarab.protocol.{CardanoBlockFetch, ChainSync, HfcHeader}
+import xyz.kd5ujc.scarab.protocol.{CardanoBlockFetch, ChainSync, HfcHeader, ReferenceBuild}
 import scala.concurrent.duration.*
 
 /** Development tool, not part of the node: `xyz.kd5ujc.scarab.node.tools.LeiosCaptureMain`.
@@ -93,7 +93,7 @@ object LeiosCaptureMain extends IOApp:
       case HfcHeader.Supported(h) =>
         // the Leios testnet's Conway-index headers have the 12-element shape too
         val info = Header
-          .fromNtN(h, BigInt(21600))
+          .fromNtN(h, BigInt(21600), ReferenceBuild.Leios)
           .toOption
           .map(x => (x.blockNo, x.slot, x.hash))
           .orElse(LeiosHeader.decode(h.raw).toOption.map(x => (x.blockNo, x.slot, x.hash)))

@@ -11,6 +11,8 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 // cardano-ledger 9df9f98c `State/SnapShots.hs:444-467` (`mkMarkSnapShot`), `:542-550`
 // (`mkSetSnapShot`) and `:630-636` (`leiosCandidates`). The seats take the registered keys as they
 // are, their possession proven at registration (ledger#6226); the 11.1 layout has no committee.
+// cardano-node 12.0.0 seats it by the same `selectLeiosCommittee`, over the pools of the mark's
+// pool distribution (cardano-ledger 48bf9494 `State/SnapShots.hs:456-471, 634-645`).
 
 /** `EpochInterval` (cardano-base c1e1ed8d `cardano-slotting/src/Cardano/Slotting/Slot.hs:145-147`):
   * a count of epochs, a `Word32`.
@@ -112,10 +114,11 @@ object LeiosCommitteeSelection:
     * `leiosCandidates` of the snapshot's pools (9df9f98c `State/SnapShots.hs:630-636`): the `size`
     * pools with the most stake, largest first, pools of equal stake by ascending id, each seat
     * weighted by the pool's stored stake ratio. A size of zero is the empty committee, the pools
-    * not inspected. A seated pool's key is offered while `epoch < registeredIn + maxKeyAge` (both
-    * `Word64`, the sum wrapping); a pool with no key or an aged-out key is seated keyless. No proof
-    * of possession is checked here: the key's was checked when it was registered (`LeiosCommittee`
-    * straight, `:101`, where 16f321e871 had `mkLeiosCommittee`).
+    * not evaluated (`State/Leios.hs:92-95`, cardano-ledger 48bf9494). A seated pool's key is
+    * offered while `epoch < registeredIn + maxKeyAge` (both `Word64`, the sum wrapping); a pool
+    * with no key or an aged-out key is seated keyless. No proof of possession is checked here: the
+    * key's was checked when it was registered (`LeiosCommittee` straight, `:101`, where 16f321e871
+    * had `mkLeiosCommittee`).
     *
     * @param epoch
     *   the epoch the committee governs, against which a key's age is judged
@@ -124,7 +127,7 @@ object LeiosCommitteeSelection:
       epoch: EpochNo,
       maxKeyAge: EpochInterval,
       size: LeiosCommitteeSize,
-      pools: SortedMap[KeyHash[StakePool], StakePoolSnapShot]
+      pools: => SortedMap[KeyHash[StakePool], StakePoolSnapShot]
   ): Either[LeiosCommitteeError, LeiosCommittee] =
     if size.toInt == 0 then Right(LeiosCommittee.empty)
     else
@@ -138,7 +141,8 @@ object LeiosCommitteeSelection:
     * (9df9f98c `State/SnapShots.hs:453-467, 544-550`): selected from the mark snapshot's pools,
     * with its committee size and key age, for the epoch after the one it was taken in
     * (`addEpochInterval epochNo (EpochInterval 1)`, wrapping at 2^64 - 1). The rotation derives it
-    * once; it is not stored with the mark snapshot.
+    * once; it is not stored with the mark snapshot. The pools it is selected from are the layout's
+    * ([[candidates]]).
     */
   def ofMark(
       mark: SnapShot,
@@ -147,8 +151,26 @@ object LeiosCommitteeSelection:
     for
       size <- LeiosCommitteeSize.fromBigInt(layout.markCommitteeSize)
       age <- EpochInterval.fromBigInt(layout.markMaxKeyAge)
-      committee <- select(layout.markEpoch.addInterval(EpochInterval.one), age, size, mark.pools)
+      committee <- select(
+        layout.markEpoch.addInterval(EpochInterval.one),
+        age,
+        size,
+        candidates(mark, layout)
+      )
     yield committee
+
+  /** `leiosCandidates`: the pools a committee is selected from. The Leios build projects every pool
+    * of the mark snapshot (9df9f98c `State/SnapShots.hs:630-636`); 12.0 projects the snapshot's
+    * pool distribution (48bf9494 `State/SnapShots.hs:634-645`, passed at `:470`), which holds the
+    * pools with at least one delegator (`calculatePoolDistr'`, `:689-704`), so a pool nobody
+    * delegates to takes no seat there, and one whose delegators hold no stake may.
+    */
+  private def candidates(
+      mark: SnapShot,
+      layout: SnapShots.CommitteeLayout
+  ): SortedMap[KeyHash[StakePool], StakePoolSnapShot] = layout match
+    case _: SnapShots.Layout.Leios  => mark.pools
+    case _: SnapShots.Layout.Node12 => mark.pools.filter((_, p) => !p.numDelegators.isZero)
 
   /** SNAP's rotation in the Leios layout (`snapTransition`, cardano-ledger 9df9f98c
     * `Shelley/Rules/Snap.hs:75-102` and `Dijkstra/Rules/Snap.hs:105-146`): the new mark snapshot

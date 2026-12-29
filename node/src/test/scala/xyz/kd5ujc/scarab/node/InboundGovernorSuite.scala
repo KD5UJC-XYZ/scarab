@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
 import com.comcast.ip4s.*
@@ -36,7 +35,7 @@ class InboundGovernorSuite extends FailsOnUncaught:
         IO.pure(xyz.kd5ujc.scarab.network.Peers.unknown)
       ),
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]

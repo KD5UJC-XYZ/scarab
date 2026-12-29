@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Supervisor
 import cats.mtl.{Handle, Raise, Stateful}
@@ -33,7 +33,7 @@ class OutboundLossReportSuite extends FailsOnUncaught:
       ) =
         IO.pure(Peers.unknown)
     val transactions = new TxSubmissionServer.Sink[IO]:
-      def reader = RelayedTransactions
+      def reader = EraDefaultNode.relayed
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
@@ -85,7 +85,7 @@ class OutboundLossReportSuite extends FailsOnUncaught:
         outbound <- Resource.eval {
           given Handle[IO, NodeError] = node
           for
-            pool <- BlockPool.create[IO]
+            pool <- BlockPool.ofDefaultBuild[IO]
             manager <- ConnectionManager.create[IO]()
             metrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
             hot = OutboundPeers.Hot[IO](

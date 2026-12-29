@@ -7,13 +7,14 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, BlockRules, FollowerEvent, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{BlockFailure, Header, NodeError, StorageError, ValidationError}
 import xyz.kd5ujc.scarab.network.selection.Gsm
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.ReceivedBlocks
 
 /** A follower with its selection worker, as `Main` installs it, for the suites of the forged blocks
@@ -171,7 +172,8 @@ private[node] object ForgedRetention extends munit.Assertions:
     * (`noVerdict`) and whose later ones are valid (and the node's `faults`, set by the case, those
     * whose judgement has none while they are in it), `preparation` what writing a forged block
     * does, and `received` the log the pool reads bodies back from (whose recovered blocks
-    * `Main.seedReceived` seeds first). `use` runs once the worker's startup selection is done.
+    * `Main.seedReceived` seeds first), with `build` the build the pool reads blocks as. `use` runs
+    * once the worker's startup selection is done.
     */
   def node[A](
       phase: Option[Gsm.Phase],
@@ -180,7 +182,8 @@ private[node] object ForgedRetention extends munit.Assertions:
       withheldOnce: Set[Bytes] = Set.empty,
       preparation: Preparation = Preparation.Records,
       received: Option[ReceivedBlocks[IO]] = None,
-      initial: Option[VolatileChain[BigInt]] = None
+      initial: Option[VolatileChain[BigInt]] = None,
+      build: ReferenceBuild = ReferenceBuild.Default
   )(
       use: Handle[IO, NodeError] ?=> Node => IO[A]
   ): IO[A] =
@@ -209,8 +212,12 @@ private[node] object ForgedRetention extends munit.Assertions:
         event => events.update(_ :+ event),
         ForgedChain.geometry
       )
-      pool <- received.fold(BlockPool.create[IO])(log =>
-        BlockPool.create[IO](BlockPool.FetchPolicy(), follower.fetchSelection, recovered(log))
+      pool <- BlockPool.create[IO](
+        BlockPool.FetchPolicy(),
+        BlockPool.AttributionPolicy(),
+        build,
+        received.as(follower.fetchSelection),
+        received.map(recovered(_))
       )
       _ <- follower.installFetchCoordinator(pool.fetchCoordinator) *>
         follower.installInvalidBlocks(pool.invalidBlocks)
@@ -226,7 +233,7 @@ private[node] object ForgedRetention extends munit.Assertions:
       result <- Handle
         .allow[NodeError] {
           given xyz.kd5ujc.scarab.node.log.Log[IO] = xyz.kd5ujc.scarab.node.log.Log.none[IO]
-          Main.seedReceived(pool, received, BigInt(21600)) *>
+          Main.seedReceived(pool, received, BigInt(21600), ReferenceBuild.Leios) *>
             follower
               .blockSelection(pool, work, fault => fatals.update(_ :+ fault))
               .use(_ =>

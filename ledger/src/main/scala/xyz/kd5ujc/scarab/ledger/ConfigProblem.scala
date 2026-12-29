@@ -195,6 +195,11 @@ enum ConfigProblem:
   /** A `--plutus-vm` value that names no Plutus evaluator this build knows (#43). */
   case PlutusVmUnknown(cause: xyz.kd5ujc.scarab.plutus.UnknownPlutusVm)
 
+  /** The JVM, `name` of `version`, is known to run without the options that keep it from
+    * miscompiling the node's code (issue 1521).
+    */
+  case JitWorkaroundMissing(name: String, version: String, options: List[String])
+
   /** `--forge` combined with `--plutus-vm scalus`, refused whatever gates the Scalus artifact
     * passes: block production with Scalus waits for the full Scalus mode, in which Scalus's ledger
     * rules and VM run together (ADR 0027, amendment of 2026-12-25).
@@ -284,6 +289,10 @@ enum ConfigProblem:
         "which this build keeps in the database directory; give one with --db or the " +
         "configuration's DatabasePath"
     case PlutusVmUnknown(cause) => s"--plutus-vm: ${cause.message}"
+    case JitWorkaroundMissing(name, version, options) =>
+      s"this JVM ($name $version) can compile the node's code wrongly, so that a read gives null, 0 or " +
+        s"false (issue 1521); start java with ${options.mkString(" ")} before -jar or the main class, " +
+        "as the scarab-jvm launcher does. --jit-workaround optional starts the node all the same"
     case PlutusVmForgingUnsupported(vm) =>
       s"--forge cannot be used with --plutus-vm ${vm.name}: block production with Scalus waits " +
         "for the full Scalus mode (ADR 0027)"

@@ -6,6 +6,7 @@ import cats.mtl.Handle
 import cats.syntax.all.*
 import java.nio.file.{Files as JFiles, Path as JPath}
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Block,

@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.era.dijkstra.DijkstraProposals.proposal": {
    "class": "Mirror",
-   "digest": "d4358fab527dd454",
+   "digest": "b1d7b002aa8a1507",
    "evidence": [
     "EraGovStateSuite"
    ],

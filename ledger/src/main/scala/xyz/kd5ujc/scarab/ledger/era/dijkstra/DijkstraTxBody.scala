@@ -417,7 +417,7 @@ object DijkstraTxBody:
       _ <- V12.nonEmpty(read, DecodeField.Certificates)
     yield read.zip(items))
       .leftMap(EraTxError.Decode(_))
-      .flatMap(_.traverse((c, item) => DijkstraProcedures.cert(c, Right(item))))
+      .flatMap(_.traverse((c, item) => DijkstraProcedures.cert(c, Right(item), build)))
 
   /** Key 23: `decodeSubTransactions` (`TxBody.hs:452-456`,
     * `decodeNonEmptySetLikeEnforceNoDuplicatesAnn`, cardano-ledger 9df9f98c): the tag 258 allowed,
@@ -461,13 +461,6 @@ object DijkstraTxBody:
   /** A top-level body read from its item ([[read]]), with its sub-transactions read by `subTx`. */
   private[dijkstra] def readTop(
       n: Node,
-      subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]]
-  )(using proof: DijkstraTx.FromBytes): Either[EraTxError, DijkstraTxBody[TxLevel.Top]] =
-    readTop(n, subTx, ReferenceBuild.Leios)
-
-  /** [[readTop]] for `build`. */
-  private[dijkstra] def readTop(
-      n: Node,
       subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]],
       build: ReferenceBuild,
       annotations: DijkstraTx.Annotations = DijkstraTx.Annotations.InBlock
@@ -498,12 +491,6 @@ object DijkstraTxBody:
 
   /** A sub-transaction's body read from its item ([[read]]), whose keys leave out the top level's.
     */
-  private[dijkstra] def readSub(n: Node)(using
-      proof: DijkstraTx.FromBytes
-  ): Either[EraTxError, DijkstraTxBody[TxLevel.Sub]] =
-    readSub(n, ReferenceBuild.Leios)
-
-  /** [[readSub]] for `build`. */
   private[dijkstra] def readSub(
       n: Node,
       build: ReferenceBuild,

@@ -9,6 +9,7 @@ import monocle.{Getter, Lens}
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}

@@ -23,7 +23,9 @@ import NodeOrders.given
   */
 object DijkstraCodecs:
   private given ProtVer = ProtVer(Word64.fromUnsigned(12), Word64.zero)
-  private given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
+  // the reference these values are written as
+  private val build = ReferenceBuild.Leios
+  private given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
   private val state = HaskellStateCodecs
 
   /** The ledger owns decoding and its constraints. Checking a constructed value requires that the
@@ -52,20 +54,21 @@ object DijkstraCodecs:
     * ports and IP bytes. The decoded IPv6 already holds the reference's four little-endian words.
     * Reference: cardano-ledger 9df9f98c.
     */
-  val relay: Codec[DijkstraRelay] = codec("StakePoolRelay")(DijkstraRelay.decode) { (r, out) =>
-    r match
-      case DijkstraRelay.SingleHostAddr(port, ipv4, ipv6) =>
-        alternative(out, 4, 0)
-        optional(port, out)((p, w) => w.uint(p.toLong))
-        optional(ipv4, out)((b, w) => w.bytes(b))
-        optional(ipv6, out)((b, w) => w.bytes(b))
-      case DijkstraRelay.SingleHostName(port, name) =>
-        alternative(out, 3, 1)
-        optional(port, out)((p, w) => w.uint(p.toLong))
-        out.text(name)
-      case DijkstraRelay.MultiHostName(name) =>
-        alternative(out, 2, 2)
-        out.text(name)
+  val relay: Codec[DijkstraRelay] = codec("StakePoolRelay")(DijkstraRelay.decode(_, build)) {
+    (r, out) =>
+      r match
+        case DijkstraRelay.SingleHostAddr(port, ipv4, ipv6) =>
+          alternative(out, 4, 0)
+          optional(port, out)((p, w) => w.uint(p.toLong))
+          optional(ipv4, out)((b, w) => w.bytes(b))
+          optional(ipv6, out)((b, w) => w.bytes(b))
+        case DijkstraRelay.SingleHostName(port, name) =>
+          alternative(out, 3, 1)
+          optional(port, out)((p, w) => w.uint(p.toLong))
+          out.text(name)
+        case DijkstraRelay.MultiHostName(name) =>
+          alternative(out, 2, 2)
+          out.text(name)
   }(_ == _)
 
   /** `encodeScript`, `Alonzo/Scripts.hs:723-726`, with Dijkstra's language tags 0..4 and the
@@ -102,34 +105,35 @@ object DijkstraCodecs:
     * without an inline datum or reference script, otherwise the sparse map, whose nested script is
     * re-encoded and whose inline data keeps its own bytes. Reference: cardano-ledger 9df9f98c.
     */
-  val txOut: Codec[DijkstraTxOut] = codec("BabbageTxOut")(DijkstraTxOut.decode(_)) { (o, out) =>
-    def value(): Unit = UtxoCodecs.value.encode(Value(o.value.coin, o.value.assets), out)
-    (o.datum, o.referenceScript) match
-      case (DijkstraDatum.NoDatum, None) =>
-        out.arrayHead(2)
-        out.bytes(o.address.raw)
-        value()
-      case (DijkstraDatum.Hash(hash), None) =>
-        out.arrayHead(3)
-        out.bytes(o.address.raw)
-        value()
-        out.bytes(hash)
-      case (DijkstraDatum.Inline(_), None | Some(_)) | (DijkstraDatum.NoDatum, Some(_)) |
-          (DijkstraDatum.Hash(_), Some(_)) =>
-        val hasDatum = o.datum != DijkstraDatum.NoDatum
-        out.mapHead(2 + (if hasDatum then 1 else 0) + o.referenceScript.size)
-        out.uint(0L)
-        out.bytes(o.address.raw)
-        out.uint(1L)
-        value()
-        if hasDatum then
-          out.uint(2L)
-          datum.encode(o.datum, out)
-        o.referenceScript.foreach { s =>
-          out.uint(3L)
-          out.tag(24)
-          out.bytes(script.encodeUnchecked(s))
-        }
+  val txOut: Codec[DijkstraTxOut] = codec("BabbageTxOut")(DijkstraTxOut.decode(_, build)) {
+    (o, out) =>
+      def value(): Unit = UtxoCodecs.value.encode(Value(o.value.coin, o.value.assets), out)
+      (o.datum, o.referenceScript) match
+        case (DijkstraDatum.NoDatum, None) =>
+          out.arrayHead(2)
+          out.bytes(o.address.raw)
+          value()
+        case (DijkstraDatum.Hash(hash), None) =>
+          out.arrayHead(3)
+          out.bytes(o.address.raw)
+          value()
+          out.bytes(hash)
+        case (DijkstraDatum.Inline(_), None | Some(_)) | (DijkstraDatum.NoDatum, Some(_)) |
+            (DijkstraDatum.Hash(_), Some(_)) =>
+          val hasDatum = o.datum != DijkstraDatum.NoDatum
+          out.mapHead(2 + (if hasDatum then 1 else 0) + o.referenceScript.size)
+          out.uint(0L)
+          out.bytes(o.address.raw)
+          out.uint(1L)
+          value()
+          if hasDatum then
+            out.uint(2L)
+            datum.encode(o.datum, out)
+          o.referenceScript.foreach { s =>
+            out.uint(3L)
+            out.tag(24)
+            out.bytes(script.encodeUnchecked(s))
+          }
   }((a, b) => a.copy(raw = b.raw) == b)
 
   /** `EncCBOR PParamsUpdate`, `Core/PParams.hs:250-264`, and Dijkstra's `eraPParams`: sparse
@@ -137,7 +141,7 @@ object DijkstraCodecs:
     * Reference: cardano-ledger 9df9f98c.
     */
   val paramUpdate: Codec[DijkstraParamUpdate] =
-    codec("PParamsUpdate")(DijkstraParamUpdate.decode) { (u, out) =>
+    codec("PParamsUpdate")(DijkstraParamUpdate.decode(_, build)) { (u, out) =>
       out.mapHead(u.fields.size)
       u.fields.toVector.sortBy(_._1).foreach { (key, value) =>
         out.uint(key.toLong)
@@ -244,92 +248,93 @@ object DijkstraCodecs:
   /** `EncCBOR ProposalProcedure`, `Procedures.hs:582-589`: deposit, account, action and anchor.
     * Reference: cardano-ledger 9df9f98c.
     */
-  val proposal: Codec[DijkstraProposal] = codec("ProposalProcedure")(DijkstraProposal.decode) {
-    (p, out) =>
+  val proposal: Codec[DijkstraProposal] =
+    codec("ProposalProcedure")(DijkstraProposal.decode(_, build)) { (p, out) =>
       out.arrayHead(4)
       out.uint(p.deposit)
       state.rewardAccount.encode(p.returnAccount, out)
       action(p.action, out)
       anchor(p.anchor, out)
-  }(_ == _)
+    }(_ == _)
 
   /** `EncCBOR DijkstraTxCert`, `Dijkstra/TxCert.hs:98-140,255-259`: delegation, pool and Conway
     * governance certificates. Pool fields follow `withStakePoolParamsFlatEncoding`,
     * `State/StakePool.hs:716-739`; the BLS key slot is omitted when there is no key, even if the
     * decoder read an explicit null slot. Reference: cardano-ledger 9df9f98c.
     */
-  val certificate: Codec[DijkstraCert] = codec("DijkstraTxCert")(DijkstraCert.decode) { (c, out) =>
-    import DijkstraCert.*
-    def cred(c: xyz.kd5ujc.scarab.ledger.Credential): Unit = state.nodeCredential.encode(c, out)
-    def delegatee(d: DijkstraDelegatee): Unit = d match
-      case DijkstraDelegatee.Stake(pool) => out.bytes(pool)
-      case DijkstraDelegatee.Vote(drep)  => state.nodeDRep.encode(drep, out)
-      case DijkstraDelegatee.StakeVote(pool, drep) =>
-        out.bytes(pool)
-        state.nodeDRep.encode(drep, out)
-    c match
-      case Register(c, deposit) =>
-        alternative(out, 3, 7); cred(c); out.uint(deposit)
-      case Unregister(c, refund) =>
-        alternative(out, 3, 8); cred(c); out.uint(refund)
-      case Delegate(c, d) =>
-        val (size, tag) = d match
-          case DijkstraDelegatee.Stake(_)        => (3, 2)
-          case DijkstraDelegatee.Vote(_)         => (3, 9)
-          case DijkstraDelegatee.StakeVote(_, _) => (4, 10)
-        alternative(out, size, tag); cred(c); delegatee(d)
-      case RegisterDelegate(c, d, deposit) =>
-        val (size, tag) = d match
-          case DijkstraDelegatee.Stake(_)        => (4, 11)
-          case DijkstraDelegatee.Vote(_)         => (4, 12)
-          case DijkstraDelegatee.StakeVote(_, _) => (5, 13)
-        alternative(out, size, tag); cred(c); delegatee(d); out.uint(deposit)
-      case RegisterPool(p) =>
-        alternative(out, 10 + p.blsKey.size, 3)
-        out.bytes(p.operator)
-        out.bytes(p.vrf)
-        p.blsKey.foreach { key =>
-          out.arrayHead(2)
-          out.bytes(key.key)
-          out.bytes(key.proofOfPossession)
-        }
-        out.uint(p.pledge)
-        out.uint(p.cost)
-        Wire.unitInterval.encode(p.margin, out)
-        state.rewardAccount.encode(p.account, out)
-        Wire.sortedSetOf(Wire.hash(28)).encode(p.owners, out)
-        out.variableArray(p.relays.size)(p.relays.foreach(relay.encode(_, out)))
-        optional(p.metadata, out) { (m, w) =>
-          w.arrayHead(2)
-          w.text(m.url)
-          w.bytes(m.hash)
-        }
-      case RetirePool(pool, epoch) =>
-        alternative(out, 3, 4); out.bytes(pool); out.uint(epoch)
-      case AuthorizeCommitteeHotKey(cold, hot) =>
-        alternative(out, 3, 14); cred(cold); cred(hot)
-      case ResignCommitteeColdKey(cold, a) =>
-        alternative(out, 3, 15); cred(cold); optional(a, out)(anchor)
-      case RegisterDRep(c, deposit, a) =>
-        alternative(out, 4, 16); cred(c); out.uint(deposit); optional(a, out)(anchor)
-      case UnregisterDRep(c, refund) =>
-        alternative(out, 3, 17); cred(c); out.uint(refund)
-      case UpdateDRep(c, a) =>
-        alternative(out, 3, 18); cred(c); optional(a, out)(anchor)
+  val certificate: Codec[DijkstraCert] = codec("DijkstraTxCert")(DijkstraCert.decode(_, build)) {
+    (c, out) =>
+      import DijkstraCert.*
+      def cred(c: xyz.kd5ujc.scarab.ledger.Credential): Unit = state.nodeCredential.encode(c, out)
+      def delegatee(d: DijkstraDelegatee): Unit = d match
+        case DijkstraDelegatee.Stake(pool) => out.bytes(pool)
+        case DijkstraDelegatee.Vote(drep)  => state.nodeDRep.encode(drep, out)
+        case DijkstraDelegatee.StakeVote(pool, drep) =>
+          out.bytes(pool)
+          state.nodeDRep.encode(drep, out)
+      c match
+        case Register(c, deposit) =>
+          alternative(out, 3, 7); cred(c); out.uint(deposit)
+        case Unregister(c, refund) =>
+          alternative(out, 3, 8); cred(c); out.uint(refund)
+        case Delegate(c, d) =>
+          val (size, tag) = d match
+            case DijkstraDelegatee.Stake(_)        => (3, 2)
+            case DijkstraDelegatee.Vote(_)         => (3, 9)
+            case DijkstraDelegatee.StakeVote(_, _) => (4, 10)
+          alternative(out, size, tag); cred(c); delegatee(d)
+        case RegisterDelegate(c, d, deposit) =>
+          val (size, tag) = d match
+            case DijkstraDelegatee.Stake(_)        => (4, 11)
+            case DijkstraDelegatee.Vote(_)         => (4, 12)
+            case DijkstraDelegatee.StakeVote(_, _) => (5, 13)
+          alternative(out, size, tag); cred(c); delegatee(d); out.uint(deposit)
+        case RegisterPool(p) =>
+          alternative(out, 10 + p.blsKey.size, 3)
+          out.bytes(p.operator)
+          out.bytes(p.vrf)
+          p.blsKey.foreach { key =>
+            out.arrayHead(2)
+            out.bytes(key.key)
+            out.bytes(key.proofOfPossession)
+          }
+          out.uint(p.pledge)
+          out.uint(p.cost)
+          Wire.unitInterval.encode(p.margin, out)
+          state.rewardAccount.encode(p.account, out)
+          Wire.sortedSetOf(Wire.hash(28)).encode(p.owners, out)
+          out.variableArray(p.relays.size)(p.relays.foreach(relay.encode(_, out)))
+          optional(p.metadata, out) { (m, w) =>
+            w.arrayHead(2)
+            w.text(m.url)
+            w.bytes(m.hash)
+          }
+        case RetirePool(pool, epoch) =>
+          alternative(out, 3, 4); out.bytes(pool); out.uint(epoch)
+        case AuthorizeCommitteeHotKey(cold, hot) =>
+          alternative(out, 3, 14); cred(cold); cred(hot)
+        case ResignCommitteeColdKey(cold, a) =>
+          alternative(out, 3, 15); cred(cold); optional(a, out)(anchor)
+        case RegisterDRep(c, deposit, a) =>
+          alternative(out, 4, 16); cred(c); out.uint(deposit); optional(a, out)(anchor)
+        case UnregisterDRep(c, refund) =>
+          alternative(out, 3, 17); cred(c); out.uint(refund)
+        case UpdateDRep(c, a) =>
+          alternative(out, 3, 18); cred(c); optional(a, out)(anchor)
   }(_ == _)
 
   /** `EncCBOR OSet`, `Data/OSet/Strict.hs:112-113`: tag 258 and insertion order, with the
     * reference's sequence framing. Decoding enforces uniqueness by the decoded value. Reference:
     * cardano-ledger 9df9f98c.
     */
-  val certificates: Codec[Vector[DijkstraCert]] = codec("OSet TxCert")(DijkstraCert.set) {
+  val certificates: Codec[Vector[DijkstraCert]] = codec("OSet TxCert")(DijkstraCert.set(_, build)) {
     (cs, out) =>
       out.tag(258)
       out.variableArray(cs.size)(cs.foreach(certificate.encode(_, out)))
   }(_ == _)
 
   val proposals: Codec[Vector[DijkstraProposal]] =
-    codec("OSet ProposalProcedure")(DijkstraProposal.set) { (ps, out) =>
+    codec("OSet ProposalProcedure")(DijkstraProposal.set(_, build)) { (ps, out) =>
       out.tag(258)
       out.variableArray(ps.size)(ps.foreach(proposal.encode(_, out)))
     }(_ == _)

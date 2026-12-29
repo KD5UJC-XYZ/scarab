@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.log
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.FileText.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
@@ -440,7 +441,12 @@ object LogSamples:
     ),
     MempoolEvent.Rejected(
       Some(hash),
-      Rejection.TooSlow(hash, xyz.kd5ujc.scarab.protocol.Era.Conway, 1234567891.nanos),
+      Rejection.TooSlow(
+        hash,
+        xyz.kd5ujc.scarab.protocol.Era.Conway,
+        1234567891.nanos,
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      ),
       2,
       600L
     ),

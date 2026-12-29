@@ -7,6 +7,7 @@ import cats.data.NonEmptyChain
 import cats.mtl.{Raise, Stateful}
 import cats.syntax.all.*
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{TestLedger, TxOut as FlatTxOut, Utxo, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{

@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Verdicts
 }
 import xyz.kd5ujc.scarab.ledger.era.{
+  EraPlutusContext,
   AlonzoEraPParams,
   AlonzoTx,
   Block,
@@ -244,23 +245,24 @@ object DijkstraBlockRun:
       observer: DijkstraPhase2.Observation => Unit,
       pp: PParams[Dijkstra],
       slot: BigInt
-  ): Phase2Deferral[F, Dijkstra] = new Phase2Deferral[F, Dijkstra]:
-    private def watch(w: Option[Watched]): F[Unit] =
-      summon[Stateful[F, S]].modify(_.copy(watched = w))
-    def evalScripts(
-        stAnnTx: StAnnTx[TxLevel.Top, Dijkstra],
-        scripts: NonEmptyList[PlutusWithContext]
-    )(now: F[Unit]): F[Unit] =
-      val tx = EraTx.dijkstra.txStAnnTx[TxLevel.Top](stAnnTx)(using BothLevels.Top)
-      val located = DijkstraPhase2
-        .located(stAnnTx, pp)
-        .filter(_.map(_._2).toList == scripts.toList)
-      watch(located.map(Watched(tx, _, Vector.empty))) *>
-        running.evalScripts(stAnnTx, scripts)(now) <* watch(None)
-    def uncollected(
-        tx: Tx[TxLevel.Top, Dijkstra],
-        errors: NonEmptyList[CollectError[Dijkstra]]
-    ): F[Unit] = uncollecting(observer, slot)(tx, errors)
+  )(using EraPlutusContext[Dijkstra]): Phase2Deferral[F, Dijkstra] =
+    new Phase2Deferral[F, Dijkstra]:
+      private def watch(w: Option[Watched]): F[Unit] =
+        summon[Stateful[F, S]].modify(_.copy(watched = w))
+      def evalScripts(
+          stAnnTx: StAnnTx[TxLevel.Top, Dijkstra],
+          scripts: NonEmptyList[PlutusWithContext]
+      )(now: F[Unit]): F[Unit] =
+        val tx = EraTx.dijkstra.txStAnnTx[TxLevel.Top](stAnnTx)(using BothLevels.Top)
+        val located = DijkstraPhase2
+          .located(stAnnTx, pp)
+          .filter(_.map(_._2).toList == scripts.toList)
+        watch(located.map(Watched(tx, _, Vector.empty))) *>
+          running.evalScripts(stAnnTx, scripts)(now) <* watch(None)
+      def uncollected(
+          tx: Tx[TxLevel.Top, Dijkstra],
+          errors: NonEmptyList[CollectError[Dijkstra]]
+      ): F[Unit] = uncollecting(observer, slot)(tx, errors)
 
   /** `evaluator` in the run ([[lifted]]), each result it gives for a script the run watches
     * ([[Watched]]) kept, and the batch's observation told by `observer` once its scripts came to an
@@ -324,31 +326,32 @@ object DijkstraBlockRun:
       observer: Option[DijkstraPhase2.Observation => Unit],
       pp: PParams[Dijkstra],
       slot: BigInt
-  ): Phase2Deferral[F, Dijkstra] = new Phase2Deferral[F, Dijkstra]:
-    def evalScripts(
-        stAnnTx: StAnnTx[TxLevel.Top, Dijkstra],
-        scripts: NonEmptyList[PlutusWithContext]
-    )(now: F[Unit]): F[Unit] =
-      places.get(DijkstraPhase2.txId(stAnnTx)).fold(running.evalScripts(stAnnTx, scripts)(now)) {
-        index =>
-          val t = EraTx.dijkstra
-          val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using BothLevels.Top)
-          val job = Deferred(
-            index,
-            t.isValid(tx),
-            scripts,
-            observer.map(_ => deferredObservation(stAnnTx, tx, scripts, pp, slot))
-          )
-          Monad[F].unit.map(_ => recorder.append(Recorded.Scripts(job))) *>
-            summon[Stateful[F, S]].modify(s => s.copy(told = s.told :+ Told.At(job)))
-      }
-    def uncollected(
-        tx: Tx[TxLevel.Top, Dijkstra],
-        errors: NonEmptyList[CollectError[Dijkstra]]
-    ): F[Unit] =
-      observer.fold(Monad[F].unit)(_ =>
-        uncollecting(o => recorder.append(Recorded.Uncollected(o)), slot)(tx, errors)
-      )
+  )(using EraPlutusContext[Dijkstra]): Phase2Deferral[F, Dijkstra] =
+    new Phase2Deferral[F, Dijkstra]:
+      def evalScripts(
+          stAnnTx: StAnnTx[TxLevel.Top, Dijkstra],
+          scripts: NonEmptyList[PlutusWithContext]
+      )(now: F[Unit]): F[Unit] =
+        places.get(DijkstraPhase2.txId(stAnnTx)).fold(running.evalScripts(stAnnTx, scripts)(now)) {
+          index =>
+            val t = EraTx.dijkstra
+            val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)(using BothLevels.Top)
+            val job = Deferred(
+              index,
+              t.isValid(tx),
+              scripts,
+              observer.map(_ => deferredObservation(stAnnTx, tx, scripts, pp, slot))
+            )
+            Monad[F].unit.map(_ => recorder.append(Recorded.Scripts(job))) *>
+              summon[Stateful[F, S]].modify(s => s.copy(told = s.told :+ Told.At(job)))
+        }
+      def uncollected(
+          tx: Tx[TxLevel.Top, Dijkstra],
+          errors: NonEmptyList[CollectError[Dijkstra]]
+      ): F[Unit] =
+        observer.fold(Monad[F].unit)(_ =>
+          uncollecting(o => recorder.append(Recorded.Uncollected(o)), slot)(tx, errors)
+        )
 
   /** How the observation of a deferred batch's scripts is made once they ran, as [[observed]] makes
     * it: its scripts located in the batch `stAnnTx` with the parameters `pp`, each result at its
@@ -360,7 +363,7 @@ object DijkstraBlockRun:
       scripts: NonEmptyList[PlutusWithContext],
       pp: PParams[Dijkstra],
       slot: BigInt
-  ): Evaluated => Option[DijkstraPhase2.Observation] =
+  )(using EraPlutusContext[Dijkstra]): Evaluated => Option[DijkstraPhase2.Observation] =
     val located =
       DijkstraPhase2.located(stAnnTx, pp).filter(_.map(_._2).toList == scripts.toList)
     evaluated =>
@@ -561,6 +564,7 @@ object DijkstraBlockRun:
     val txs = EraBlockBody.dijkstra.txSeqBlockBody(block.blockBody)
     val places = DijkstraPhase2.places(txs)
     val slot = h.slotNoBlockHeader(block).toBigInt
+    given EraPlutusContext[Dijkstra] = EraPlutusContext.dijkstra(globals.ledger.referenceBuild)
     def run(mode: Mode): Ran =
       // observed only where the scripts are evaluated, and with no observer as without observation
       given ScriptEvaluator[F] = (mode, observer) match

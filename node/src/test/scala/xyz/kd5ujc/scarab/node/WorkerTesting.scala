@@ -6,9 +6,10 @@ import cats.syntax.all.*
 import cats.mtl.{Raise, Stateful}
 import cats.mtl.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.ledger.{Header, NodeError, PeerError, ValidationError}
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 
 /** Sessions as the node runs them: a session follows the headers its peer announces, the bodies
   * reach the node's block pool as the session's BlockFetch client delivers them, and the node's
@@ -21,9 +22,19 @@ private[scarab] object WorkerTesting extends munit.Assertions:
   def unexpected(fault: Fatal): IO[Unit] =
     IO.raiseError(new AssertionError(s"the node was told to stop: $fault"))
 
-  /** A block pool whose decisions read `follower`'s committed selection, as `Main` creates it. */
-  def pool[S](follower: Follower[IO, S]): IO[BlockPool[IO]] =
-    BlockPool.create[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
+  /** A block pool whose decisions read `follower` 's committed selection, as `Main` creates it,
+    * with `build` the build it reads blocks as.
+    */
+  def pool[S](
+      follower: Follower[IO, S],
+      build: ReferenceBuild = ReferenceBuild.Default
+  ): IO[BlockPool[IO]] =
+    BlockPool.create[IO](
+      BlockPool.FetchPolicy(),
+      BlockPool.AttributionPolicy(),
+      build,
+      Some(follower.fetchSelection)
+    )
 
   /** The node's selection worker for `follower` over `pool`, as `Main` installs it before the
     * network starts: the follower reads the pool's fetch coordinator and invalid-block registry,

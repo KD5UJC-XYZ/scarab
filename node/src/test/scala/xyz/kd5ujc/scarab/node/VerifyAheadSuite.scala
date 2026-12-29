@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, PraosConfig, SelectView, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch

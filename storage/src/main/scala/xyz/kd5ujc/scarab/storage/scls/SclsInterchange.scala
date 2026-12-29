@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.ConsensusMirrorEnv
 import xyz.kd5ujc.scarab.ledger.StorageError
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{
   AtomicFile,
   DatabaseOwnership,
@@ -248,12 +248,14 @@ object SclsInterchange:
                 F.whenA(found)(outer.raise[Error, Unit](Error.Collision(config.db / name)))
               )
             }
+            // the base is a snapshot in the 11.1 layout (`SclsBase`), so its block is the 11.1 line's
             _ <- SnapshotPoint.check[F](
               ownedTarget,
               config.base.identity,
               config.base.anchor,
               Era.Conway,
-              config.byronEpochSlots
+              config.byronEpochSlots,
+              ReferenceBuild.Release11_1
             )
             report <- SclsBase.resourceExcluding[F](config.base, allProtected).use { base =>
               val basePath = base.database.toNioPath

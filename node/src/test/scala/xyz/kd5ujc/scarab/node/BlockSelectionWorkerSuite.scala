@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Collecting, Made, Property}
 import io.circe.syntax.*
 import cats.effect.{Deferred, IO, Ref, Resource, Outcome}
@@ -77,7 +78,7 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
     for
       state <- Ref.of[IO, VolatileChain[BigInt]](initial.getOrElse(VolatileChain.genesis(k, -1)))
       given Stateful[IO, VolatileChain[BigInt]] = RefStateful(state)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- pool.seedRecoveredHeaders(recovered)
       reports <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
       fatals <- Ref.of[IO, Vector[Fatal]](Vector.empty)
@@ -1127,7 +1128,7 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
       state <- Ref.of[IO, VolatileChain[BigInt]](VolatileChain.genesis(5, -1))
       given Stateful[IO, VolatileChain[BigInt]] = RefStateful(state)
       given Assertions[IO] = Assertions.noop[IO]
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- pool.seedRecoveredHeaders(bodies)
       follower <- Follower.create[IO, BigInt](
         BlockRules.from((_, _, _) => Raise[IO, StorageError].raise(failure)),

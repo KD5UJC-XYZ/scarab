@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault, Certificate, Signature, Signers}
 import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError, Tx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx as EraDijkstraTx
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx as EraDijkstraTx, TransactionCount}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, VocabError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, Era, HfcHeader, ReferenceBuild}
 
@@ -213,9 +213,12 @@ object LeiosHeader:
     * header, read by [[Header.fromRaw]] (Babbage and Conway a 10-field Praos header). The Praos
     * rules read either as a [[Header.Shelley]], a Leios header through [[LeiosHeader.praosView]].
     */
-  def byEra(header: HfcHeader): Either[ChainError, Header.Shelley] = header match
+  def byEra(
+      header: HfcHeader,
+      build: ReferenceBuild
+  ): Either[ChainError, Header.Shelley] = header match
     case HfcHeader.Dijkstra(raw) => decode(raw).map(_.praosView)
-    case HfcHeader.Supported(h)  => Header.fromRaw(h.era, h.raw)
+    case HfcHeader.Supported(h)  => Header.fromRaw(h.era, h.raw, build)
     case HfcHeader.Unrecognised(index, _) =>
       Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, index)))
 
@@ -323,7 +326,7 @@ end LeiosHeader
 /** A Dijkstra block of the Leios testnet, block tag 8: `[header, block_body]` with `block_body =
   * [transactions, leios_certificate / nil, peras_certificate / nil]`. Each transaction is whole,
   * `[body, witnesses, auxiliary_data / nil, is_valid]`, read as the build decodes it straight into
-  * Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlock]]), and the block body hash is the
+  * Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlockFor]]), and the block body hash is the
   * Blake2b-256 digest of the whole encoded body (cardano-ledger 9df9f98c
   * `Dijkstra/BlockBody/Internal.hs:120`: `hashBlockBody = extractHash . getMemoBytesHash`), not a
   * merkle of component hashes (the CDDL comment "merkle triple root" is stale).
@@ -511,13 +514,20 @@ object LeiosBlock:
     * a transaction are read by `decodeRecordNamed` from version 12, e.g. `Mary/Value.hs:308-321`),
     * so the block is read as a tree of items, and an empty indefinite list with fields after it is
     * refused where the reference refuses it. Each transaction is decoded in full at version 12, in
-    * one pass into Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlock]]): its body, witness set,
-    * auxiliary data and sub-transactions, each with its original bytes; no ledger rule is applied.
-    * The decoder's refusal is the block's, the first in the order of the items; a value its own
-    * bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
-    * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]).
+    * one pass into Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlockFor]]): its body, witness
+    * set, auxiliary data and sub-transactions, each with its original bytes; no ledger rule is
+    * applied. The decoder's refusal is the block's, the first in the order of the items; a value
+    * its own bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
+    * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]). The 12.0 build reads the block as the
+    * Leios build does but for the values of its transactions' outputs
+    * ([[EraDijkstraTx.inBlockFor]]) and the number of transactions, checked once they are read
+    * ([[era.dijkstra.TransactionCount]]) and before the lengths of the body and of the block
+    * ([[lengthFirst]]).
     */
-  def decode(raw: Bytes): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlock)
+  def decode(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlockFor(build), build)
 
   /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read alone, its
     * body not read at all, as a chain database's follower reads a stored block's header from the
@@ -593,14 +603,15 @@ object LeiosBlock:
     */
   def withEndorserBlockTxs(
       block: LeiosBlock,
-      txs: Vector[Bytes]
+      txs: Vector[Bytes],
+      build: ReferenceBuild
   ): Either[(Int, EraTxError), Bytes] =
     txs.zipWithIndex
       .traverse_((tx, index) =>
         Cbor
           .decode(tx, limits)
           .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-          .flatMap(EraDijkstraTx.inBlock)
+          .flatMap(EraDijkstraTx.inBlockFor(build))
           .leftMap(index -> _)
       )
       .as(
@@ -617,16 +628,17 @@ object LeiosBlock:
   /** [[decode]] with the transactions read by `reader`: the era's decoder, or a test's. */
   private[ledger] def decodeWith(
       raw: Bytes,
-      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]]
+      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]],
+      build: ReferenceBuild
   ): Either[ChainError, LeiosBlock] =
-    CborRead.decode(raw, limits).leftMap(fail).flatMap(readWith(_, reader))
+    CborRead.decode(raw, limits).leftMap(fail).flatMap(readWith(_, reader, build))
 
   /** [[decode]] of a block already read as a tree of items; [[Block.decode]] reads a block of tag 8
     * with it. A Dijkstra block holds no `RecD` record at its decoder version 12
-    * ([[DetachedRecords.Shapes.block]]), so the tree is the reference's reading of it.
+    * ([[DetachedRecords.Shapes.blockAt]]), so the tree is the reference's reading of it.
     */
-  private[ledger] def read(root: Node): Either[ChainError, LeiosBlock] =
-    readWith(root, EraDijkstraTx.inBlock)
+  private[ledger] def read(root: Node, build: ReferenceBuild): Either[ChainError, LeiosBlock] =
+    readWith(root, EraDijkstraTx.inBlockFor(build), build)
 
   /** [[read]] with the transactions read by `reader`. The first refusal of the decoder in the order
     * of the items is the block's, and no item after it is read, as the build's decoder stops; the
@@ -636,25 +648,33 @@ object LeiosBlock:
     */
   private def readWith(
       root: Node,
-      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]]
+      reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]],
+      build: ReferenceBuild
   ): Either[ChainError, LeiosBlock] =
     for
-      (header, body) <- framed(root)
-      xs <- array(body, 3)
-      items <- list(xs(0))
+      record <- enveloped(root)
+      _ <- lengthFirst(record, 2, build)
+      (header, body) <- parts(record)
+      _ <- lengthFirst(body, 3, build)
+      items <- field(body, 0, 3).flatMap(list)
       // `traverse` of `Either` stops at the first refusal: no item after it is read
       readings <- items.zipWithIndex.traverse((n, i) => reading(i, reader(n)))
       txs = readings.collect { case Reading.Read(t) => t }
       unread = readings.collect { case Reading.Kept(u) => u }
       outsideEra = readings.collect { case Reading.Outside(o) => o }
-      cert <- nullable(xs(1))(certificate)
-      peras <- nullable(xs(2))(c =>
+      _ <- TransactionCount.of(build).guard(items.size).leftMap(fail)
+      leiosItem <- field(body, 1, 3)
+      cert <- nullable(leiosItem)(certificate(_, build))
+      perasItem <- field(body, 2, 3)
+      peras <- nullable(perasItem)(c =>
         CborRead
           .bytes(c, DecodeField.PerasCertificate)(using
-            ByteStrings.forBuild(DecoderVersion.Dijkstra, ReferenceBuild.Leios)
+            ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
           )
           .leftMap(fail)
       )
+      _ <- array(body, 3)
+      _ <- array(record, 2)
       bytes = body.original
     yield LeiosBlock(
       header,
@@ -678,8 +698,43 @@ object LeiosBlock:
   private[ledger] def commitment(root: Node): Either[ChainError, (LeiosHeader, Bytes)] =
     framed(root).map((header, body) => header -> Blake2b.hash256.hash(body.original))
 
-  /** The envelope, the block's two parts and its header: what [[read]] and [[header]] share. */
+  /** The length of a list of `size` fields, judged before its fields by the builds other than 12.0.
+    * The reference judges it after them (`decodeListLikeT`, `Decoding/Decoder.hs:677-695`,
+    * cardano-ledger 89d02d31, and the same at 8261c3ff), as [[readWith]] does for every build once
+    * the fields are read, so that 12.0 names the number of transactions
+    * ([[era.dijkstra.TransactionCount]]) before a field too many. The other builds have no such
+    * bound: they refuse the same blocks either way, and only the refusal named differs, where a
+    * field is refused as well.
+    */
+  private def lengthFirst(n: Node, size: Int, build: ReferenceBuild): Either[ChainError, Unit] =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        array(n, size).void
+      case ReferenceBuild.Release12_0 => Right(())
+
+  /** The field at `index` of a list of `size` fields whose length is not yet judged; a list that
+    * ends before it is refused by its length.
+    */
+  private def field(n: Node, index: Int, size: Int): Either[ChainError, Node] =
+    CborRead
+      .array(n, DecodeField.Header)
+      .flatMap(xs =>
+        xs.lift(index)
+          .toRight(LedgerDecodeError.ArrayLength(DecodeField.Header, size, xs.size))
+      )
+      .leftMap(fail)
+
+  /** The envelope, the block's two parts and its header: what [[header]] and [[commitment]] share.
+    */
   private def framed(root: Node): Either[ChainError, (LeiosHeader, Node)] =
+    for
+      record <- enveloped(root)
+      _ <- array(record, 2)
+      read <- parts(record)
+    yield read
+
+  /** The block's record, from its envelope. */
+  private def enveloped(root: Node): Either[ChainError, Node] =
     for
       outer <- CborRead.enforceSize(root, 2, DecodeField.LeiosBlock).leftMap(fail)
       tag <- uint(outer(0))
@@ -688,9 +743,15 @@ object LeiosBlock:
         (),
         fail(LedgerDecodeError.UnknownTag(DecodeField.LeiosBlockTag, tag))
       )
-      parts <- array(outer(1), 2)
-      header <- LeiosHeader.decode(parts(0).original)
-    yield (header, parts(1))
+    yield outer(1)
+
+  /** The header and the body of a block's record, whose length is not judged. */
+  private def parts(record: Node): Either[ChainError, (LeiosHeader, Node)] =
+    for
+      item <- field(record, 0, 2)
+      header <- LeiosHeader.decode(item.original)
+      body <- field(record, 1, 2)
+    yield (header, body)
 
   /** `DecCBOR LeiosCert` (cardano-ledger-binary `Decoding/DecCBOR.hs:721-736`, 9df9f98c):
     * `decodeRecordNamed` of the signers, a byte string of at most 8192 bytes, and the signature, a
@@ -698,9 +759,6 @@ object LeiosBlock:
     * definite or chunked (`decodeByteArray`, `decodeBytes`,
     * `Decoding/Decoder.hs:359-364, 1388-1394`).
     */
-  private[ledger] def certificate(n: Node): Either[ChainError, CertificateBytes] =
-    certificate(n, ReferenceBuild.Leios)
-
   private[ledger] def certificate(
       n: Node,
       build: ReferenceBuild

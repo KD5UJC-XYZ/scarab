@@ -6,6 +6,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Block as FlatBlock,
@@ -208,6 +209,61 @@ class ShelleyEraBlockSuite extends FunSuite:
           )
         )
     }
+  }
+
+  test("a block of another era is read by the decoder of the layout's build") {
+    // a Dijkstra block with an output of 1,489 names under one policy, which 12.0 reads
+    // (`Mary/Value.hs:397-409`, cardano-ledger 48bf9494); each layout before it refuses it by the
+    // Leios build's decoder, 11.1's and 11.2's too
+    val names = (0 until 1489).map(i => f"42$i%04x01").mkString
+    val value = s"8200a1581c${"11" * 28}b905d1$names"
+    val output = s"82581d61${"22" * 28}$value"
+    val tx = s"84a30081825820${"01" * 32}000181${output}0200a0f6f5"
+    val recorded = Files
+      .readString(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+      .linesIterator
+      .map(_.split("\t", -1))
+      .collectFirst { case p if p(0) == "announcing-with-txs" => hex(p(5)) }
+      .getOrElse(fail("no recorded block"))
+    val header = items(items(recorded)(1).original)(0).original
+    val block = hex("820882") ++ header ++ hex(s"8381${tx}f6f6")
+    readers.foreach { r =>
+      assertEquals(
+        r.read(block, StateLayout.Node12).map(_ => ()),
+        Left(AlonzoBlockError.OtherEra(Era.Dijkstra)),
+        r.era.toString
+      )
+      Vector(StateLayout.Node11_1, StateLayout.Node11_2, StateLayout.Leios).foreach { layout =>
+        r.read(block, layout).map(_ => ()) match
+          case Left(AlonzoBlockError.Decode(ChainError.Decode(_, cause))) =>
+            assertEquals(
+              cause,
+              LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1),
+              s"${r.era} at $layout"
+            )
+          case other => fail(s"${r.era} at $layout: $other")
+      }
+    }
+  }
+
+  test("a Dijkstra block's header record is walked as the reader after the walk reads it") {
+    // `[8, [9f ff, body, signature, body]]`, the header a `RecD` record written as an empty
+    // indefinite list with its fields after it: 11.1 alone reads such a record in Dijkstra's
+    // header, and the readers here read the block as the Leios build does under 11.1 and 11.2, so
+    // the bytes past the block's list of two are trailing under every layout
+    val block = hex("8208829fff") ++ hex("8a" + "00" * 10) ++ hex("40") ++ hex("80")
+    for
+      r <- readers
+      layout <- StateLayout.values
+    do
+      r.read(block, layout).map(_ => ()) match
+        case Left(AlonzoBlockError.Decode(ChainError.Decode(at, cause))) =>
+          assertEquals(
+            (at, cause),
+            (DecodeField.Block, LedgerDecodeError.Syntax(Cbor.Error.TrailingBytes)),
+            s"${r.era} at $layout"
+          )
+        case other => fail(s"${r.era} at $layout: $other")
   }
 
   private type Reading =

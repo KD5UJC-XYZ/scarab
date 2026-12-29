@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.fetch.LeiosVotingHorizon
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef}

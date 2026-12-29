@@ -1,0 +1,34 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class uplc.builtin.core.Division.Divided",
+    "class uplc.builtin.core.Division.Plan",
+    "def uplc.builtin.core.Division.Divided#quotient",
+    "def uplc.builtin.core.Division.Divided#remainder",
+    "def uplc.builtin.core.Division.Plan#divided",
+    "def uplc.builtin.core.Division.digit",
+    "def uplc.builtin.core.Division.divide",
+    "def uplc.builtin.core.Division.fits",
+    "def uplc.builtin.core.Division.method",
+    "def uplc.builtin.core.Division.modulus",
+    "def uplc.builtin.core.Division.plan",
+    "def uplc.builtin.core.Division.quotient",
+    "def uplc.builtin.core.Division.reciprocal",
+    "def uplc.builtin.core.Division.remainder",
+    "enum uplc.builtin.core.Division.Method",
+    "object uplc.builtin.core.Division",
+    "val uplc.builtin.core.Division.LargestBits",
+    "val uplc.builtin.core.Division.LongestDivisor",
+    "val uplc.builtin.core.Division.Plan#shift",
+    "val uplc.builtin.core.Division.Plan#width",
+    "val uplc.builtin.core.Division.SmallestByOneWord",
+    "val uplc.builtin.core.Division.SmallestOneWord",
+    "val uplc.builtin.core.Division.SmallestProduct",
+    "val uplc.builtin.core.Division.SmallestQuotient"
+   ],
+   "reason": "The division of divideInteger, modInteger, quotientInteger and remainderInteger (`div`, `mod`, `quot` and `rem` on `Integer`, `Builtins.hs:1144-1203`, plutus 1.70.0.0, which GHC computes with GMP (`mpn_tdiv_qr`, for the quotient or the remainder alone too, and `mpn_divrem_1` or `mpn_mod_1` by one word: `ghc-bignum`, `GHC/Num/Backend/GMP.hs:243-306` and `cbits/gmp_wrappers.c:343-387`, GHC 9.10.3)) of #1403, an Optimisation beside `BigInteger`'s division, which every other size still takes: one choice of method by the operands' sizes, schoolbook division on 64-bit limbs at the sizes where it measured clearly faster, and the rounding of `div` and `mod` over both. The reference suites of the four builtins are unchanged (CoreDenotationsSuite, CekConformanceSuite). DivisionSuite compares both ways with `BigInteger` and with x = q y + r, and has a case shown to reach each rare branch of the limb division; the fuzz target integer-division compares with `BigInteger`"
+  }
+ ],
+ "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/core/Division.scala"
+}

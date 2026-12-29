@@ -241,7 +241,7 @@ object HaskellImport:
           _.traverse(source =>
             // a new store, as stored, in place of the previous one once both files are read
             RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
-              LeiosReferenceDb.importInto[F](source, _)
+              LeiosReferenceDb.importInto[F](source, _, config.build)
             )
           )
         )
@@ -260,7 +260,7 @@ object HaskellImport:
           confirmLegacy = false,
           byronEpochSlots = config.byronEpochSlots,
           chunkSlots = config.chunkSlots.value,
-          referenceBuild = Some(config.build)
+          referenceBuild = config.build
         )
         _ <- NetworkIdentityFile.admit[F](config.db, config.identity, admission)
       yield began

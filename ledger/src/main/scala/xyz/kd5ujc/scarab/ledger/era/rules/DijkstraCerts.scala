@@ -43,7 +43,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64,
   addInterval
 }
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 // Dijkstra's certificate rules and ENTITIES as the reference writes them (cardano-ledger 9df9f98c,
 // `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/{Pool,Cert,Entities}.hs`). Dijkstra's
@@ -363,6 +363,21 @@ final case class EntitiesEnv[E <: EraTag](
     originalAccounts: Accounts[E]
 )
 
+/** What the top level may withdraw in the legacy mode, where a Plutus V1 to V3 script runs: the
+  * Leios build asks each withdrawal to drain its account (cardano-ledger 9df9f98c
+  * `Dijkstra/Rules/Entities.hs:388-411`), 12.0 to drain it or be zero (cardano-ledger 89d02d31
+  * `Dijkstra/Rules/Entities.hs:388-409`), so that a script's withdrawal of zero does not fail when
+  * its account has been paid into. Dijkstra is refused under 11.1 and 11.2.
+  */
+enum LegacyModeWithdrawals derives CanEqual:
+  case Draining, DrainingOrZero
+
+object LegacyModeWithdrawals:
+  /** The rule of the build `build`. */
+  def of(build: ReferenceBuild): LegacyModeWithdrawals = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Draining
+    case ReferenceBuild.Release12_0 => DrainingOrZero
+
 /** ENTITIES (`Dijkstra/Rules/Entities.hs`, cardano-ledger 9df9f98c): a top-level transaction's
   * withdrawals, direct deposits, account balance intervals and certificates, over the certificate
   * state after its sub-transactions. Written at Dijkstra, the one era with the rule, as Dijkstra's
@@ -450,6 +465,18 @@ object ENTITIES:
       accounts: Accounts[Dijkstra]
   ): Option[(Withdrawals, SortedMap[AccountAddress, Mismatch[RelEQ, Coin]])] =
     categorizeWithdrawals[RelEQ](Order[Coin].eqv)(withdrawals, network, accounts)
+
+  /** `nonZeroWithdrawalsThatDoNotDrainAccounts` (`Dijkstra/State/Account.hs:42-60`, cardano-ledger
+    * 89d02d31): as [[withdrawalsThatDoNotDrainAccounts]], a withdrawal of zero left out.
+    */
+  def nonZeroWithdrawalsThatDoNotDrainAccounts(
+      withdrawals: Withdrawals,
+      network: Network,
+      accounts: Accounts[Dijkstra]
+  ): Option[(Withdrawals, SortedMap[AccountAddress, Mismatch[RelEQ, Coin]])] =
+    categorizeWithdrawals[RelEQ]((amount, bal) =>
+      Order[Coin].eqv(amount, Coin.zero) || Order[Coin].eqv(amount, bal)
+    )(withdrawals, network, accounts)
 
   /** `withdrawalsThatExceedAccountBalance` (`State/Account.hs:219-228`, cardano-ledger 9df9f98c).
     */
@@ -594,15 +621,22 @@ object ENTITIES:
 
   /** `validateWithdrawalsAgainstCurrentAccounts` (`Dijkstra/Rules/Entities.hs:388-411`,
     * cardano-ledger 9df9f98c): the top level's withdrawals of an account the current accounts lack
-    * and, in the legacy mode, those that do not drain their account.
+    * and, in the legacy mode, those that do not drain their account, or in 12.0 those that neither
+    * drain it nor are zero ([[LegacyModeWithdrawals]]).
     */
   def validateWithdrawalsAgainstCurrentAccounts(
+      rule: LegacyModeWithdrawals,
       legacyMode: PlutusLegacyMode,
       topTxWithdrawals: Withdrawals,
       network: Network,
       accounts: Accounts[Dijkstra]
   ): Test[EntitiesPredFailure[Dijkstra]] =
-    withdrawalsThatDoNotDrainAccounts(topTxWithdrawals, network, accounts)
+    val categorized = rule match
+      case LegacyModeWithdrawals.Draining =>
+        withdrawalsThatDoNotDrainAccounts(topTxWithdrawals, network, accounts)
+      case LegacyModeWithdrawals.DrainingOrZero =>
+        nonZeroWithdrawalsThatDoNotDrainAccounts(topTxWithdrawals, network, accounts)
+    categorized
       .fold(Test.pass[EntitiesPredFailure[Dijkstra]]) { (missingAccounts, inexact) =>
         Test.all(
           failWithdrawals(missingAccounts)(
@@ -611,7 +645,13 @@ object ENTITIES:
           legacyMode match
             case PlutusLegacyMode.Legacy =>
               failMismatches(inexact)(
-                EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](_)
+                rule match
+                  case LegacyModeWithdrawals.Draining =>
+                    EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](_)
+                  case LegacyModeWithdrawals.DrainingOrZero =>
+                    EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode[Dijkstra](
+                      _
+                    )
               )
             case PlutusLegacyMode.NotLegacy => Test.pass
         )
@@ -792,7 +832,13 @@ object ENTITIES:
       )
       _ <- Sts.whenFailureFree[F, EntitiesPredFailure[Dijkstra]](
         Sts.runTest[F, EntitiesPredFailure[Dijkstra]](
-          validateWithdrawalsAgainstCurrentAccounts(legacyMode, topTxWithdrawals, network, accounts)
+          validateWithdrawalsAgainstCurrentAccounts(
+            LegacyModeWithdrawals.of(globals.ledger.referenceBuild),
+            legacyMode,
+            topTxWithdrawals,
+            network,
+            accounts
+          )
         )
       )
       voted <- vocab[F, CertState[Dijkstra]](

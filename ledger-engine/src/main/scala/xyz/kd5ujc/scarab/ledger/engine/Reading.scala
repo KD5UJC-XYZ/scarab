@@ -87,6 +87,6 @@ private[engine] object Reading:
           D.MultiAssetTooBig(_, _, _) | D.Version(_) | D.Delegation(_) | D.CrcMismatch(_, _) |
           D.EmptyInputsOrOutputs | D.DuplicateGenesisAddress | D.ByronLayout |
           D.ByronBlockUnexpected | D.BodyWitnessCount(_, _) | D.TransactionIndex(_, _) |
-          D.InvalidTransactionOrder(_, _) | D.RetiredCertificate(_) | D.LeiosCertificate(_) |
-          D.InvalidFlagSubmitted =>
+          D.TransactionCount(_, _) | D.InvalidTransactionOrder(_, _) | D.RetiredCertificate(_) |
+          D.LeiosCertificate(_) | D.InvalidFlagSubmitted =>
         None

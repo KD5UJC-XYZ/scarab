@@ -11,6 +11,8 @@ import java.nio.file.{Files as JFiles, Path as JPath}
 import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{
   AcquiredLeiosEbs,
@@ -120,7 +122,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   private val config = ChainStorage.Config(
     SnapshotPolicy.EverySlots(1_000_000),
-    byronEpochSlots = epochSlots
+    byronEpochSlots = epochSlots,
+    referenceBuild = ReferenceBuild.Leios
   )
 
   private def typed[A](run: Handle[IO, NodeError] ?=> IO[A]): IO[A] =
@@ -321,7 +324,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       leios: Option[LeiosStore[IO]],
       events: StorageEvents[IO] = _ => IO.unit,
       beforeCopyStep: Option[ChainStorage.CopyStep => IO[Unit]] = None,
-      build: Option[ReferenceBuild] = None,
+      build: ReferenceBuild = ReferenceBuild.Leios,
       settings: ChainStorage.Config = config
   )(using Handle[IO, NodeError]) =
     ChainStorage.open[IO, Int](
@@ -334,7 +337,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       _ => IO.unit,
       leios = leios,
       beforeCopyStep = beforeCopyStep
-    )(build.fold(ReceivedBlockRecovery.startUp(epochSlots))(_ => leiosCheck))
+    )(leiosCheck)
 
   /** Endorser blocks of one transaction, each held whole. */
   private def wholeAt(leios: LeiosStore[IO], points: Vector[EbPoint]): IO[Unit] =
@@ -398,7 +401,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           _ => IO.unit,
           _ => IO.unit,
           AcquiredLeiosEbs.of(acquired),
-          referenceBuild = leiosBuild
+          referenceBuild = ReferenceBuild.Leios
         )
         .map(_.map(_.ref))
       _ <- recovered.persistence.extended(
@@ -557,7 +560,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         )
         _ <- snapshotsDropped(dir)
         resumed <- leiosStore(dir).use(leios =>
-          typed(opened(dir, Some(leios), build = leiosBuild).use(carriedOn(_, leios)))
+          typed(opened(dir, Some(leios), build = ReferenceBuild.Leios).use(carriedOn(_, leios)))
         )
       yield
         assertEquals(
@@ -653,7 +656,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           // the next run: what it finds immutable, what it selects of the rest, and its copy
           (tipThen, (selected, reached), closure) <- leiosStore(dir).use(leios =>
             typed(
-              opened(dir, Some(leios), build = leiosBuild).use(recovered =>
+              opened(dir, Some(leios), build = ReferenceBuild.Leios).use(recovered =>
                 (
                   recovered.store.tip,
                   carriedOn(recovered, leios),
@@ -841,7 +844,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     */
   private def underBuild[A](
       dir: Path,
-      build: Option[ReferenceBuild],
+      build: ReferenceBuild,
       check: ReceivedBlocks.Check,
       events: StorageEvents[IO] = _ => IO.unit
   )(use: ChainStorage.Recovered[IO, Int] => IO[A])(using Handle[IO, NodeError]): IO[A] =
@@ -859,8 +862,6 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   private val leiosCheck = ReceivedBlockRecovery.startUp(epochSlots, ReferenceBuild.Leios)
 
-  private val leiosBuild = Some(ReferenceBuild.Leios)
-
   /** The received log is gone, as an import or the loss of its files leaves it. */
   private def receivedLost(dir: Path): IO[Unit] =
     fs2.io.file.Files[IO].deleteRecursively(dir / "received")
@@ -870,7 +871,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     */
   private def tipAnnounces(dir: Path): IO[Unit] =
     typed(
-      underBuild(dir, leiosBuild, leiosCheck)(recovered =>
+      underBuild(dir, ReferenceBuild.Leios, leiosCheck)(recovered =>
         recovered.persistence.extended(
           announcerRef,
           announcing,
@@ -896,7 +897,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         _ => IO.unit,
         _ => IO.unit,
         AcquiredLeiosEbs.of(Vector(certified)),
-        referenceBuild = leiosBuild
+        referenceBuild = ReferenceBuild.Leios
       )
       .map(_.map(_.ref))
 
@@ -906,7 +907,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   ) {
     StorageTestKit.tempDir.use { dir =>
       tipAnnounces(dir) *> typed(
-        underBuild(dir, leiosBuild, leiosCheck)(recovered =>
+        underBuild(dir, ReferenceBuild.Leios, leiosCheck)(recovered =>
           (
             recovered.received.get(announcerRef.hash),
             recovered.received.info.map(_(announcerRef.hash).flatMap(_.announced.map(_.ebHash))),
@@ -930,7 +931,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           .fill(2)(())
           .traverse(_ =>
             typed(
-              underBuild(dir, leiosBuild, leiosCheck, e => seen.update(_ :+ e))(
+              underBuild(dir, ReferenceBuild.Leios, leiosCheck, e => seen.update(_ :+ e))(
                 _.received.refs
               )
             )
@@ -954,14 +955,11 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     val raw = conway
     val tip = refOf(decoded(raw))
     Vector(
-      leiosBuild -> Vector(tip),
-      Some(ReferenceBuild.Release11_1) -> Vector.empty,
-      Some(ReferenceBuild.Release11_2) -> Vector.empty,
-      None -> Vector.empty
+      ReferenceBuild.Leios -> Vector(tip),
+      ReferenceBuild.Release11_1 -> Vector.empty,
+      ReferenceBuild.Release11_2 -> Vector.empty
     ).traverse_ { (build, expected) =>
-      val check = build.fold(ReceivedBlockRecovery.startUp(epochSlots))(
-        ReceivedBlockRecovery.startUp(epochSlots, _)
-      )
+      val check = ReceivedBlockRecovery.startUp(epochSlots, build)
       StorageTestKit.tempDir.use { dir =>
         for
           _ <- typed(
@@ -990,13 +988,20 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           .allow[NodeError](
             underBuild(
               dir,
-              leiosBuild,
+              ReferenceBuild.Leios,
               (_, _) => Left(VolatileStore.Refusal.Undecodable(refusal))
             )(_ => IO.unit).map(_.asRight[NodeError])
           )
           .rescue(error => IO.pure(error.asLeft[Unit]))
-        // read back by an open that adds nothing
-        refs <- typed(underBuild(dir, None, leiosCheck)(_.received.refs))
+        // read back from the log alone, which adds nothing
+        refs <- typed(
+          ReceivedBlocks
+            .open[IO](dir / "received")(
+              ChainStorage.fieldsOf(epochSlots, ReferenceBuild.Leios),
+              leiosCheck
+            )
+            .use(_.refs)
+        )
       yield
         assertEquals(opened, Left(refusal))
         assertEquals(refs, Vector.empty)

@@ -13,6 +13,7 @@ import munit.Assertions.{assertEquals, fail}
 import munit.Location
 import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,

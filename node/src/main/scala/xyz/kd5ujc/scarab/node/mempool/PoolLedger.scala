@@ -566,8 +566,10 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
   private def unjudged(id: Bytes)(cause: DijkstraUnjudged): Rejection =
     Rejection.DijkstraUnjudged(Some(id), cause)
 
-  private def refused(id: Bytes)(failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]) =
-    Rejection.DijkstraRefused(id, failures)
+  private def refused(build: ReferenceBuild, id: Bytes)(
+      failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]
+  ) =
+    Rejection.DijkstraRefused(id, failures, build)
 
   /** The state's parameters and proposals: its governance state's. */
   private def readable: DijkstraState.Readable =
@@ -600,7 +602,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
     * failure Dijkstra's (`MaxTxSizeUTxO DijkstraEra`, `:536-546`; `ExUnitsTooBigUTxO DijkstraEra`,
     * `:718-728`). The measure's bytes are the size plus [[Capacity.PerTxOverhead]].
     */
-  def phase1(t: DijkstraRead): Either[Rejection, TxMeasure] =
+  def phase1(t: DijkstraRead, build: ReferenceBuild): Either[Rejection, TxMeasure] =
     val r = readable
     val size = BigInt(t.size)
     val maxTxSize = EraPParams.ppMaxTxSizeL[Dijkstra].get(r.pp).value
@@ -619,7 +621,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
     )
     NonEmptyChain
       .fromSeq(tooBig.toList ++ tooMuch.toList)
-      .map(refused(t.id))
+      .map(refused(build, t.id))
       .toLeft(TxMeasure(t.size + Capacity.PerTxOverhead, units.mem, units.steps, 0L))
 
   /** `txMeasurePhase2` of Dijkstra (`txMeasureRefScripts Dijkstra.batchNonDistinctRefScriptsSize`,
@@ -629,7 +631,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
     * `maxRefScriptSizePerTx` of the parameters (`ppMaxRefScriptSizePerTxG`), or Dijkstra's
     * `DijkstraTxRefScriptsSizeTooBig` (`:810-818`).
     */
-  def phase2(t: DijkstraRead): Either[Rejection, Long] =
+  def phase2(t: DijkstraRead, build: ReferenceBuild): Either[Rejection, Long] =
     val r = readable
     for
       u <- utxoOf(t.tx)
@@ -638,7 +640,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       _ <- Either.cond(
         size <= limit,
         (),
-        refused(t.id)(
+        refused(build, t.id)(
           NonEmptyChain.one(
             DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
               DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig[Dijkstra](
@@ -674,7 +676,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
         env.decoder
       )
       .leftMap(d => unjudged(id)(DijkstraUnjudged.Rules(d)))
-      .flatMap(_.leftMap(refused(id)))
+      .flatMap(_.leftMap(refused(env.build, id)))
       .map(withProposals)
 
   /** The state of the ledger state `after` a rule, its governance state's proposals `proposals`. */
@@ -710,7 +712,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
     val r = readable
     for
       u <- utxoOf(tx)
-      stAnnTx = DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx)
+      stAnnTx = DijkstraMempoolRun.annotate(env.build, env.clock.posix, r.pp, u, tx)
       next <- judged(tx.id, r, stAnnTx, env, TxEnv.Validation.All)
     yield (
       next,
@@ -776,7 +778,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       .ledger(
         env.rules,
         DijkstraClosure.mkMempoolEnv(env.slot, r.pp, account),
-        DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx),
+        DijkstraMempoolRun.annotate(env.build, env.clock.posix, r.pp, u, tx),
         u,
         env.context(validation),
         ls,
@@ -812,7 +814,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       case Source.Local => applyFull(t, env)
       case Source.Remote =>
         applyFull(t.withIsValid(IsPhase2Valid.Phase2Valid), env) match
-          case Left(Rejection.DijkstraRefused(_, failures))
+          case Left(Rejection.DijkstraRefused(_, failures, _))
               if DijkstraState.isIncorrectClaimedFlag(failures) =>
             applyFull(t.withIsValid(IsPhase2Valid.Phase2Invalid), env)
           case other => other
@@ -900,9 +902,11 @@ final case class DijkstraLedger private (
 
   def withUtxo(u: Utxo): DijkstraLedger = copy(state = state.withUtxo(u))
 
-  def phase1(t: DijkstraRead): Either[Rejection, TxMeasure] = state.phase1(t)
+  def phase1(t: DijkstraRead, build: ReferenceBuild): Either[Rejection, TxMeasure] =
+    state.phase1(t, build)
 
-  def phase2(t: DijkstraRead): Either[Rejection, Long] = state.phase2(t)
+  def phase2(t: DijkstraRead, build: ReferenceBuild): Either[Rejection, Long] =
+    state.phase2(t, build)
 
   def admit(
       t: DijkstraRead,

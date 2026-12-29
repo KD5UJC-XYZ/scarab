@@ -755,12 +755,13 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
 
   // ---- the checks Babbage adds, which Alonzo must not run (P1)
 
-  /** Alonzo's UTXO does not count the collateral inputs: `validateTooManyCollateralInputs`
-    * (`Alonzo/Rules/Utxo.hs:470-481`, cardano-ledger f649f975) is run by Babbage's
-    * (`Babbage/Rules/Utxo.hs:412`) and not by Alonzo's, where only its comment stands (`:570`; the
-    * same at 9df9f98c, `:581`). A transaction with redeemers and more collateral inputs than the
-    * parameters allow is accepted, as the flat UTXO accepts it, while the predicate Babbage runs
-    * refuses the same body and parameters.
+  /** Alonzo's UTXO does not count the collateral inputs before 12.0, whose own test is in
+    * `PreConwayUtxoPredicatesSuite` ([[builds]] are those before it):
+    * `validateTooManyCollateralInputs` (`Alonzo/Rules/Utxo.hs:470-481`, cardano-ledger f649f975) is
+    * run by Babbage's (`Babbage/Rules/Utxo.hs:412`) and not by Alonzo's, where only its comment
+    * stands (`:570`; the same at 9df9f98c, `:581`). A transaction with redeemers and more
+    * collateral inputs than the parameters allow is accepted, as the flat UTXO accepts it, while
+    * the predicate Babbage runs refuses the same body and parameters.
     */
   recordedTest(
     "p1-more-collateral",

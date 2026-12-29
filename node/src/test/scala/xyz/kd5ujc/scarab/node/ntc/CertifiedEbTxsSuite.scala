@@ -7,12 +7,13 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CertRbWithoutEbTxs, LeiosBlock}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.ChainSyncServer
 import xyz.kd5ujc.scarab.node.RecordedLeiosClosure
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, Tip}
 
@@ -57,18 +58,19 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
 
   test("a block without a certificate is sent as stored, and so are bytes that are no block") {
     assertEquals(
-      CertifiedEbTxs.prepared[Id](closure)(Some(eb), announcing),
+      CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(Some(eb), announcing),
       Right(CertifiedEbTxs.Sent.AsStored)
     )
     assertEquals(
-      CertifiedEbTxs.prepared[Id](closure)(None, Bytes.fromArray(Array[Byte](1, 2, 3))),
+      CertifiedEbTxs
+        .prepared[Id](closure, ReferenceBuild.Leios)(None, Bytes.fromArray(Array[Byte](1, 2, 3))),
       Right(CertifiedEbTxs.Sent.AsStored)
     )
   }
 
   test("a certifying block is sent with the endorser block's transactions, its header as it came") {
     val stored = decoded(certifying)
-    CertifiedEbTxs.prepared[Id](closure)(Some(eb), certifying) match
+    CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(Some(eb), certifying) match
       case Right(CertifiedEbTxs.Sent.Inlined(point, bytes)) =>
         val sent = decoded(bytes)
         assertEquals(point, stored.header.point)
@@ -90,16 +92,16 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
   test("no announcement, an endorser block not stored and a transaction that does not decode") {
     val point = decoded(certifying).header.point
     assertEquals(
-      CertifiedEbTxs.prepared[Id](closure)(None, certifying),
+      CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(None, certifying),
       Left(CertRbWithoutEbTxs.NoAnnouncement(point))
     )
     val other = EbPoint(eb.slot, EbHash.fromBytes(Bytes.fromArray(Array.fill[Byte](32)(7))))
     assertEquals(
-      CertifiedEbTxs.prepared[Id](closure)(Some(other), certifying),
+      CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(Some(other), certifying),
       Left(CertRbWithoutEbTxs.MissingEndorserBlock(point, other))
     )
     val broken = txs.take(2) :+ Bytes.fromArray(Array[Byte](0x80.toByte)) :+ txs(2)
-    CertifiedEbTxs.prepared[Id](_ => Some(broken))(Some(eb), certifying) match
+    CertifiedEbTxs.prepared[Id](_ => Some(broken), ReferenceBuild.Leios)(Some(eb), certifying) match
       case Left(CertRbWithoutEbTxs.EbTxsNotInlined(p, index, _)) =>
         assertEquals((p, index), (point, 2))
       case other => fail(other.toString)
@@ -111,25 +113,28 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
     // ouroboros-consensus a65b396b `Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs:221-235`)
     val point = decoded(certifying).header.point
     val truncated = certifying.take(certifying.size - 1)
-    CertifiedEbTxs.prepared[Id](closure)(Some(eb), truncated) match
+    CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(Some(eb), truncated) match
       case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
       case other                                      => fail(other.toString)
     // the block's record of an indefinite length, `[8, [_ header, body]]`, its body cut short
     assertEquals(certifying.take(3), Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x82.toByte)))
     val indefinite = Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x9f.toByte)) ++
       certifying.drop(3).take(certifying.size - 4)
-    CertifiedEbTxs.prepared[Id](closure)(Some(eb), indefinite) match
+    CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(Some(eb), indefinite) match
       case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
       case other                                      => fail(other.toString)
     // a record that declares three items, `[8, [header, body, ...]]`, its header intact: the
     // header is read at its place, the block is known to certify, and it does not decode
     val threeItems = Bytes.fromArray(Array[Byte](0x82.toByte, 8, 0x83.toByte)) ++ certifying.drop(3)
-    CertifiedEbTxs.prepared[Id](closure)(Some(eb), threeItems) match
+    CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(Some(eb), threeItems) match
       case Left(CertRbWithoutEbTxs.Undecodable(p, _)) => assertEquals(p, point)
       case other                                      => fail(other.toString)
     // a block that announces without certifying is still sent as stored, not decoded
     assertEquals(
-      CertifiedEbTxs.prepared[Id](closure)(Some(eb), announcing.take(announcing.size - 1)),
+      CertifiedEbTxs.prepared[Id](closure, ReferenceBuild.Leios)(
+        Some(eb),
+        announcing.take(announcing.size - 1)
+      ),
       Right(CertifiedEbTxs.Sent.AsStored)
     )
   }
@@ -160,7 +165,8 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
         inner,
         eb => IO.pure(closure(eb)),
         point => IO.pure(held.get(point)),
-        reason => failures.update(_ :+ reason).as(raw(Bytes.empty))
+        reason => failures.update(_ :+ reason).as(raw(Bytes.empty)),
+        ReferenceBuild.Leios
       )
       sent <- outer.poll.replicateA(updates.size)
       failed <- failures.get

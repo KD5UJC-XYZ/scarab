@@ -363,33 +363,16 @@ object Main extends IOApp:
   private[node] def restoreReceived(
       received: ReceivedBlocks[IO],
       resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
-      epochSlots: BigInt
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    restoreReceivedWith(received, resumed, epochSlots, None)
-
-  private[node] def restoreReceived(
-      received: ReceivedBlocks[IO],
-      resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
       epochSlots: BigInt,
       build: ReferenceBuild
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    restoreReceivedWith(received, resumed, epochSlots, Some(build))
-
-  private def restoreReceivedWith(
-      received: ReceivedBlocks[IO],
-      resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
-      epochSlots: BigInt,
-      build: Option[ReferenceBuild]
   )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
     received.holds.flatMap(held =>
       resumed.traverse_ { (ref, raw) =>
         val restore = received.restoreSelected(ref, raw)
         if held(ref.hash) then restore
         else
-          build
-            .fold(ReceivedBlockRecovery.checked(ref, raw, epochSlots))(
-              ReceivedBlockRecovery.checked(ref, raw, epochSlots, _)
-            )
+          ReceivedBlockRecovery
+            .checked(ref, raw, epochSlots, build)
             .fold(
               error => Log[IO].emit(NodeEvent.ReceivedBlockDiscarded(ref.hash, error)),
               _ => restore
@@ -400,23 +383,8 @@ object Main extends IOApp:
   private[node] def seedReceived(
       pool: BlockPool[IO],
       received: Option[ReceivedBlocks[IO]],
-      epochSlots: BigInt
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    seedReceivedWith(pool, received, epochSlots, None)
-
-  private[node] def seedReceived(
-      pool: BlockPool[IO],
-      received: Option[ReceivedBlocks[IO]],
       epochSlots: BigInt,
       build: ReferenceBuild
-  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
-    seedReceivedWith(pool, received, epochSlots, Some(build))
-
-  private def seedReceivedWith(
-      pool: BlockPool[IO],
-      received: Option[ReceivedBlocks[IO]],
-      epochSlots: BigInt,
-      build: Option[ReferenceBuild]
   )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
     received.traverse_(cache =>
       cache.refs.flatMap { refs =>
@@ -431,9 +399,7 @@ object Main extends IOApp:
             cache.get(ref.hash).flatMap {
               case None => IO.pure(None)
               case Some((_, raw)) =>
-                build.fold(ReceivedBlockRecovery.seeded(raw, epochSlots))(
-                  ReceivedBlockRecovery.seeded(raw, epochSlots, _)
-                ) match
+                ReceivedBlockRecovery.seeded(raw, epochSlots, build) match
                   case Right(metadata) => IO.pure(Some(metadata))
                   case Left(error) =>
                     Log[IO].emit(NodeEvent.ReceivedBlockDiscarded(ref.hash, error)).as(None)
@@ -731,6 +697,9 @@ object Main extends IOApp:
     * @param keyLock
     *   `--key-lock on|off`: with `--forge`, hold an exclusive lock for the KES key file, taken
     *   before the credentials are read (see [[forge.KeyGuard]]).
+    * @param jitWorkaround
+    *   `--jit-workaround required|optional`: whether a JVM known to run without the JIT workaround
+    *   of #1521 is refused, the default, or only warned of ([[JitWorkaround]]).
     * @param producerSignal
     *   `--producer-id scarab|opt-out`: with `--forge`, what the minor protocol version of the
     *   forged headers says of the software (CIP-0203,
@@ -807,6 +776,7 @@ object Main extends IOApp:
         xyz.kd5ujc.scarab.network.ChainSyncPipelineDecision.Window.Default,
       stallDump: Option[Path] = None,
       keyLock: Boolean = true,
+      jitWorkaround: JitWorkaround.Policy = JitWorkaround.Policy.Required,
       producerSignal: ProducerSignal = ProducerSignal.Default,
       referenceBuild: ReferenceBuild = ReferenceBuild.Default,
       startAsNonProducingNode: Boolean = false,
@@ -962,36 +932,50 @@ object Main extends IOApp:
         xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
       case _ => runFollow(args, forgingVmPolicy, startedAt)
 
-  /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2), or
-    * the configuration file's tracing options, which the reference reports as a configuration
-    * exception on stderr with exit 1 (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242).
+  /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2); the
+    * JVM it runs on ([[JitWorkaround]]), on stderr with exit 1; or the configuration file's tracing
+    * options, which the reference reports as a configuration exception on stderr with exit 1
+    * (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242).
     */
   private enum Refused:
     case Usage(error: ConfigError)
+    case Runtime(error: ConfigError)
     case Configuration(error: ConfigError)
+
+  /** The options and what there is to say of the JVM, which is judged before any file is opened,
+    * the log's included, so that no other refusal hides its own.
+    */
+  private def commandLine(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy
+  ): EitherT[IO, Refused, (Options, Option[NodeEvent])] =
+    for
+      parsed <- EitherT.fromEither[IO](parseWith(args, forgingVmPolicy)).leftMap(Refused.Usage(_))
+      warning <- EitherT(
+        JitWorkaround.running[IO].map(JitWorkaround.assess(_, parsed.jitWorkaround))
+      ).leftMap(Refused.Runtime(_))
+      options <- EitherT(traced(parsed)).leftMap(Refused.Configuration(_))
+    yield options -> warning
 
   private def runFollow(
       args: List[String],
       forgingVmPolicy: ForgingVmPolicy,
       startedAt: StartFloor
   ): IO[ExitCode] =
-    EitherT
-      .fromEither[IO](parseWith(args, forgingVmPolicy))
-      .leftMap(Refused.Usage(_))
-      .flatMapF(options => traced(options).map(_.leftMap(Refused.Configuration(_))))
-      .value
+    commandLine(args, forgingVmPolicy).value
       .flatMap:
-        case Left(Refused.Usage(error)) => IO.println(error.message).as(ExitCode(2))
+        case Left(Refused.Usage(error))   => IO.println(error.message).as(ExitCode(2))
+        case Left(Refused.Runtime(error)) => failedStart(error.message).as(ExitCode.Error)
         case Left(Refused.Configuration(error)) =>
           failedStart(error.message).as(ExitCode.Error)
-        case Right(options) =>
+        case Right((options, warning)) =>
           LogRouter.resource[IO](options.log).use { router =>
             given Log[IO] = router
             def logged(event: NodeEvent) = Log[IO].emit(event)
             // released once the run is over, the start's failure included, so that what the node
             // asserted last is written
             assertions(options.assertionsFile).use { case given Assertions[IO] =>
-              Handle
+              warning.traverse_(logged) *> Handle
                 .allow[NodeError](
                   official(options, OfficialNetwork.files[IO](_))(requested =>
                     follow(requested, router.dropped, startedAt)
@@ -1960,9 +1944,6 @@ object Main extends IOApp:
     def startFrom(setup: NodeSetup, startedAt: StartFloor)(using
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
     ): IO[ExitCode] = for
-      _ <- JitWorkaround
-        .running[IO]
-        .flatMap(JitWorkaround.assess(_).traverse_(Log[IO].emit[NodeEvent](_)))
       layout <- referenceLayout(
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
@@ -2100,7 +2081,7 @@ object Main extends IOApp:
               Some(setup.identity),
               options.adoptLegacyNetworkIdentity,
               setup.genesis.geometry.byron.epochSlots,
-              referenceBuild = Some(options.referenceBuild)
+              referenceBuild = options.referenceBuild
             )
             .flatMap(admission =>
               NetworkIdentityFile.admit[IO](
@@ -2680,7 +2661,7 @@ object Main extends IOApp:
             byronEpochSlots = genesis.geometry.byron.epochSlots,
             identity = Some(setup.identity),
             adoptLegacyNetworkIdentity = options.adoptLegacyNetworkIdentity,
-            referenceBuild = Some(options.referenceBuild)
+            referenceBuild = options.referenceBuild
           ),
           rules.rules,
           setup.mirrorStart,
@@ -2725,7 +2706,7 @@ object Main extends IOApp:
                   rules.warm,
                   acquired,
                   Some(scheduling.compute),
-                  referenceBuild = Some(options.referenceBuild)
+                  referenceBuild = options.referenceBuild
                 )
                 .map(resumed =>
                   Storage(
@@ -3877,7 +3858,8 @@ object Main extends IOApp:
                       .allow[LeiosStoreError](leios.lookupEbClosure(eb).map(_.map(_.map(_._2))))
                       .rescue(e => ends(Fatal.Storage(StorageError.LeiosStore(e))) *> IO.never),
                   point => StorageBoundary.run(ends)(server.blockAt(point)),
-                  reason => ends(Fatal.Internal(reason)) *> IO.never
+                  reason => ends(Fatal.Internal(reason)) *> IO.never,
+                  options.referenceBuild
                 )
               )
           }
@@ -4152,7 +4134,12 @@ object Main extends IOApp:
     // ([[LeiosClaimCheck]]), its outcome traced; a rejected claim is the block's invalidity
     // (`checkLeiosCert`, ouroboros-consensus ee9649b0 `Storage/ChainDB/Impl/ChainSel.hs` 527-546)
     val precheck = LeiosClaimCheck.arrival[IO](
-      LeiosClaimCheck.precheck[IO](supply.leiosClaims, rules.rules.seated, supply.forgedCertRb),
+      LeiosClaimCheck.precheck[IO](
+        supply.leiosClaims,
+        rules.rules.seated,
+        supply.forgedCertRb,
+        options.referenceBuild
+      ),
       logged
     )
     // the certifying blocks the start does not select are forgotten, once the start's chain
@@ -4463,7 +4450,7 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--plutus-vm scarab|scalus] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--plutus-vm scarab|scalus] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--jit-workaround required|optional] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
 
   private val RunUsage =
@@ -4517,6 +4504,7 @@ object Main extends IOApp:
     "opcert",
     "shelley-bls-key",
     "key-lock",
+    "jit-workaround",
     "producer-id",
     "reference-build",
     "assertions-file",
@@ -4780,6 +4768,11 @@ object Main extends IOApp:
         .fold(Right(true))(v =>
           Map("on" -> true, "off" -> false).get(v).toRight(invalid("key-lock"))
         )
+      jitWorkaround <- flags
+        .get("jit-workaround")
+        .fold(Right(JitWorkaround.Policy.Required))(v =>
+          JitWorkaround.Policy.byName.get(v).toRight(invalid("jit-workaround"))
+        )
       producerSignal <- flags
         .get("producer-id")
         .fold(Right(ProducerSignal.Default))(v =>
@@ -4911,6 +4904,7 @@ object Main extends IOApp:
       chainSyncWindow = chainSyncWindow,
       adoptLegacyNetworkIdentity = flags.contains("adopt-legacy-network-identity"),
       keyLock = keyLock,
+      jitWorkaround = jitWorkaround,
       producerSignal = producerSignal,
       referenceBuild = referenceBuild,
       startAsNonProducingNode =

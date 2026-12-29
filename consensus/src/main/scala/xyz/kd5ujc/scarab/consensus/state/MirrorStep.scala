@@ -325,11 +325,12 @@ object MirrorStep:
         .filter(e => e.index > m.ext.ledgerState.era.index && e.index <= era.index)
         .foldLeft(next)((p, e) => p.entered(e, entered))
 
-  /** The mirror of a chain that has just left Byron, with the first Shelley block applied: the
-    * hand-over's state `nes` (of Shelley, at the epoch the chain entered it) and the
-    * chain-dependent state Shelley starts from, on the Byron mirror's telescopes (Byron's current
-    * era ends where Shelley's begins), the node's bookkeeping being `consensus` (its chain-follow
-    * state finished and without a ledger).
+  /** The mirror of a chain that has just left Byron, with the first Shelley-based block applied:
+    * the state `nes` that block left (of Shelley at the epoch the chain entered it, or of a later
+    * era that starts there too) and the chain-dependent state after it, on the Byron mirror's
+    * telescopes (Byron's current era ends where Shelley's begins), the node's bookkeeping being
+    * `consensus` (its chain-follow state finished and without a ledger) and the block's phase-2
+    * counters `plutus`.
     */
   def handover(
       byron: MirrorState,
@@ -337,7 +338,8 @@ object MirrorStep:
       block: Block.Shelley,
       nes: EraNes,
       protocol: ProtocolState,
-      consensus: ConsensusExtras
+      consensus: ConsensusExtras,
+      plutus: PlutusStats
   ): Either[StateMirrorError, MirrorState] =
     MirrorStep.block(
       byron.copy(extras = MirrorExtras.InShelley(NodeExtras.empty, consensus)),
@@ -346,7 +348,7 @@ object MirrorStep:
       nes,
       protocol,
       consensus,
-      PlutusStats.zero
+      plutus
     )
 
   /** The mirror after a Byron block: the chain-follow state with the block applied (the PBFT window

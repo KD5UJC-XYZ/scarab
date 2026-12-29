@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import scala.util.Random
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** [[DetachedRecords.prefix]] walked on from where the walk of a shorter prefix stopped answers as
@@ -16,7 +17,9 @@ class DetachedRecordsResumeSuite extends FunSuite:
   private def shape(row: Row): Option[(Bytes, DetachedRecords.Shape)] = row.kind match
     case Kind.Transaction => Some((row.raw, DetachedRecords.Shapes.transaction(row.era)))
     case Kind.Body        => Some((row.raw, DetachedRecords.Shapes.body(row.era)))
-    case Kind.BlockBody   => Some((block(row.era, row.raw), DetachedRecords.Shapes.block))
+    case Kind.BlockBody =>
+      val raw = block(row.era, row.raw)
+      Some((raw, DetachedRecords.Shapes.blockShape(raw)))
     case Kind.Witnesses | Kind.Auxiliary | Kind.GovActionIds => None
 
   private val inputs: Vector[(Bytes, DetachedRecords.Shape)] = load.flatMap(shape)

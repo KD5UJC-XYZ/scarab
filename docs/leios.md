@@ -962,7 +962,7 @@ the configuration and validation follow-ups are linked below.
 Each transaction of a Dijkstra block is decoded as the build decodes it, by
 `decodeDijkstraTopTxInBlock` at decoder version 12 (cardano-ledger 9df9f98c,
 `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:175-182`); `ledger/.../dijkstra/` holds the
-readers, `DijkstraTx.inBlock` the entry, and `LeiosBlock.decode` refuses a block whose transaction
+readers, `DijkstraTx.inBlockFor` the entry, and `LeiosBlock.decode` refuses a block whose transaction
 the build refuses. Decoding only: no rule of the Dijkstra ledger is applied (X3). What the readers
 mirror, at that revision:
 

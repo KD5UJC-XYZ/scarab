@@ -76,10 +76,10 @@ object Hfc:
     val target = globals.epochOf(slot.toBigInt)
     type Result[A] = Either[TickFailure, A]
     // one step: translate into the next era (the slot is past the end of the state's era, as
-    // decided from the state before it, whatever the state's own epoch), or tick
+    // decided from the state before it, whatever the state's own epoch: a state just handed over
+    // from Byron is already of the slot's epoch, where a later era can start too), or tick
     Monad[Result].tailRecM(start) { current =>
-      val epoch = current.epoch.toBigInt
-      if epoch < target && transition(pending(current, afterVoting)).exists(_ <= target) then
+      if transition(pending(current, afterVoting)).exists(_ <= target) then
         Translate.next(globals, current).flatMap {
           case Some(translated) => Right(Left(translated))
           case None             => finish(current).map(Right(_))

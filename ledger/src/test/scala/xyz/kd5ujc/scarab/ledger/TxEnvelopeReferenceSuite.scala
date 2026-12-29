@@ -6,6 +6,7 @@ import io.circe.{Decoder, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, EraTxBody, EraTxError, IsPhase2Valid}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx

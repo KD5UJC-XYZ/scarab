@@ -6,6 +6,7 @@ import cats.mtl.{Handle, Raise, Stateful}
 import cats.syntax.all.*
 import fs2.io.file.Files
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{
   AcquiredLeiosEbs,
@@ -45,7 +46,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ChainSync, EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   ChainPersistence,
@@ -458,6 +459,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
                 _ => IO.unit,
                 _ => IO.unit,
                 AcquiredLeiosEbs.empty,
+                referenceBuild = ReferenceBuild.Leios,
                 leiosOf = b => leios.getOrElse(b.header.hash, LeiosBlockInfo.Absent)
               )
             )

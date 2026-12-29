@@ -8,7 +8,7 @@
  "entries": {
   "def ledger.BlockTransport.fetchedWith": {
    "class": "Deviation",
-   "digest": "08b311e2d917283d",
+   "digest": "e8fce3bba7c376cd",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1403",
    "note": "compares the era, the point and the body hash before the body's contents are decoded, where the reference's codec decodes the block and its client compares afterwards; the same blocks are accepted. DetachedRecordsReferenceSuite holds it to the check that decodes first, on the block bodies whose verdicts and hashes the reference recorded; a comparison of the refusal of a block with two faults is outstanding.",
    "record": "docs/decisions.md#networking-and-local-clients",
@@ -32,15 +32,14 @@
    "definitions": [
     "def ledger.BlockTransport.checkWith"
    ],
-   "reason": "internal Option[ReferenceBuild] dispatch and projection-failure test seam shared by BlockTransport.check overloads so no-build callers let the fetched block envelope select the fallback decoder instead of guessing from the announced era (#85)"
+   "reason": "the check of BlockTransport.check with the transactions' reader given, so that a test forces a projection failure (#85)"
   },
   {
    "definitions": [
     "def ledger.BlockTransport.decodeEraTx",
-    "def ledger.BlockTransport.matches",
     "def ledger.BlockTransport.matchesWith"
    ],
-   "reason": "the ranking block's transactions whose one-pass reading met a value the decoder's own bounds rule out, kept apart by whose the failure is: the node's defect, typed as one of the era errors that are defects only (LeiosBlock.Unread, LeiosBlock.Defect), or a field Dijkstra does not have, the bytes' fault (LeiosBlock.OutsideEra), the first of them the failure of the block's application (LeiosBlock#firstUnheld, LeiosBlock#transactionCount), so that the block decodes, passes the fetch checks (BlockTransport.matches, the checks of a decoded block split from its decoding) and is withheld by its application, as the flat decoder and its projection routed it; and the decoders taking the transaction reader (LeiosBlock.decodeWith, DijkstraBlock.decodeWith), so that a test forces that path, which the decoder's bounds make unreachable (#85); the reference's decoder has no such value and no counterpart"
+   "reason": "the ranking block's transactions whose one-pass reading met a value the decoder's own bounds rule out, kept apart by whose the failure is: the node's defect, typed as one of the era errors that are defects only (LeiosBlock.Unread, LeiosBlock.Defect), or a field Dijkstra does not have, the bytes' fault (LeiosBlock.OutsideEra), the first of them the failure of the block's application (LeiosBlock#firstUnheld, LeiosBlock#transactionCount), so that the block decodes, passes the fetch checks (BlockTransport.matchesWith, the checks of a decoded block split from its decoding) and is withheld by its application, as the flat decoder and its projection routed it; and the decoders taking the transaction reader (LeiosBlock.decodeWith, DijkstraBlock.decodeWith), so that a test forces that path, which the decoder's bounds make unreachable (#85); the reference's decoder has no such value and no counterpart"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/BlockTransport.scala"

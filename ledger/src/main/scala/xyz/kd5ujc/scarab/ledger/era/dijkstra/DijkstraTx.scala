@@ -48,10 +48,10 @@ sealed abstract class DijkstraTx[L <: TxLevel] private[dijkstra] (
   def sizeTxF: Long = 1L + body.raw.size + wits.raw.size + auxData.fold(1L)(_.raw.size.toLong)
 
 object DijkstraTx:
-  /** That a value of the era's types was read from bytes by the decoder here, in [[inBlock]],
-    * [[submitted]] or [[translate]] (or a witness set's or auxiliary data's decoder through them):
-    * only this object makes one, and it keeps it, so a body's level and bytes are the ones it was
-    * read with.
+  /** That a value of the era's types was read from bytes by the decoder here, in [[inBlockFor]],
+    * [[submittedFor]] or [[translate]] (or a witness set's or auxiliary data's decoder through
+    * them): only this object makes one, and it keeps it, so a body's level and bytes are the ones
+    * it was read with.
     */
   final class FromBytes private[DijkstraTx] ()
 
@@ -60,14 +60,14 @@ object DijkstraTx:
   /** A witness set read from its item in the era's types ([[DijkstraTxWits.read]]). */
   private[dijkstra] def witsOf(
       n: Node,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[EraTxError, DijkstraTxWits] =
     DijkstraTxWits.read(n, build)
 
   /** Auxiliary data read from its item in the era's types ([[DijkstraTxAuxData.read]]). */
   private[dijkstra] def auxDataOf(
       n: Node,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[EraTxError, DijkstraTxAuxData] =
     DijkstraTxAuxData.read(n, build)
 
@@ -165,10 +165,6 @@ object DijkstraTx:
     * CBOR parser's, its value the reading of its bytes, as every decoder of the node assumes: a
     * node built by hand (`Node.apply`) can hold a value its bytes are not (#85).
     */
-  def inBlock(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
-    inBlockFor(ReferenceBuild.Leios)(n)
-
-  /** [[inBlock]] for `build`. */
   private[ledger] def inBlockFor(build: ReferenceBuild)(
       n: Node
   ): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
@@ -216,23 +212,23 @@ object DijkstraTx:
   /** `decodeDijkstraTopTx` (`Tx.hs:152-169`, cardano-ledger 9df9f98c): a transaction as a client or
     * a peer submits it, valid.
     */
-  def fromSubmission(raw: Bytes): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+  def fromSubmission(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
     Cbor
       .decode(raw, Cbor.Limits.Unbounded)
       .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-      .flatMap(submitted)
+      .flatMap(submittedFor(build))
 
   /** The mempool form read from its item, already read as CBOR within the reader's own bounds (the
     * node-to-node transaction submission's, `RelayedTransactions`): three items, or four with a
     * boolean third, which must be `true`, before the auxiliary data (`decodeDijkstraTopTx`,
     * `Tx.hs:152-169`, cardano-ledger 9df9f98c).
-    */
-  def submitted(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
-    submittedFor(ReferenceBuild.Leios)(n)
-
-  /** [[submitted]] with the body and witness decoders of `build`: the mempool form is the same in
-    * every build (`decodeDijkstraTopTx`, `Tx.hs:138-158` at cardano-ledger f649f975, release 11.1,
-    * whose `DecCBOR` passes `True` for the flag; `Tx.hs:152-169` at 29a7d656, release 11.2, and at
+    *
+    * Its body and witness decoders are those of `build`: the mempool form is the same in every
+    * build (`decodeDijkstraTopTx`, `Tx.hs:138-158` at cardano-ledger f649f975, release 11.1, whose
+    * `DecCBOR` passes `True` for the flag; `Tx.hs:152-169` at 29a7d656, release 11.2, and at
     * 9df9f98c, Leios), its body and witness set those of the build's ledger. A release build's
     * node-to-node codec reads it: its reference enables every era on the wire
     * (`CardanoNodeToNodeVersion2`, `Cardano/Node.hs:279-292`, ouroboros-consensus 82ecba32).
@@ -334,9 +330,6 @@ object DijkstraTx:
     * `decodeRecordNamed "DijkstraSubTx" (const 3)` of a body of the sub-transaction level, a
     * witness set and auxiliary data or null, read from the item into Dijkstra's types.
     */
-  private def subTx(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
-    subTxFor(ReferenceBuild.Leios)(n)
-
   private def subTxFor(
       build: ReferenceBuild
   )(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
@@ -409,12 +402,17 @@ object DijkstraTx:
     * again instead (`rematchValidatedTxs` and `matchTx`, `InjectTxs.hs:75, 164, 177, 215`,
     * ouroboros-consensus 808e4005 and d91b3557), the node's `EraInjection.Redecode`.
     */
-  def translate(conway: ConwayTx): Either[DijkstraTxTranslationError, DijkstraTx[TxLevel.Top]] =
+  def translate(
+      conway: ConwayTx,
+      build: ReferenceBuild
+  ): Either[DijkstraTxTranslationError, DijkstraTx[TxLevel.Top]] =
     for
-      body <- throughCbor(DijkstraTxPart.TxBody, conway.body.raw)(DijkstraTxBody.readTop(_, subTx))
-      wits <- throughCbor(DijkstraTxPart.TxWits, conway.wits.raw)(DijkstraTxWits.decode)
+      body <- throughCbor(DijkstraTxPart.TxBody, conway.body.raw)(
+        DijkstraTxBody.readTop(_, subTxFor(build), build)
+      )
+      wits <- throughCbor(DijkstraTxPart.TxWits, conway.wits.raw)(DijkstraTxWits.decode(_, build))
       aux <- conway.auxData.traverse(a =>
-        throughCbor(DijkstraTxPart.TxAuxData, a.raw)(DijkstraTxAuxData.decode)
+        throughCbor(DijkstraTxPart.TxAuxData, a.raw)(DijkstraTxAuxData.decode(_, build))
       )
     yield TopTx(
       body,

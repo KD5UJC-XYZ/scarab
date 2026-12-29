@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.effect.{IO, IOApp}
 import cats.effect.std.Queue
 import cats.mtl.Handle
@@ -48,7 +49,7 @@ object FiberBoundaryBench extends IOApp.Simple:
         var i = 0
         measure(IO.delay {
           i = (i + 1) % blocks.size
-          Block.decodeShelley(blocks(i)).isRight
+          Block.decodeShelley(blocks(i), ReferenceBuild.Release11_1).isRight
         }.void)
       }
       _ <- report("decode one forged block (the work a header and its block need)", decode)

@@ -400,6 +400,26 @@ object EraLedger:
   ] =
     Lens[GovState[E], ShelleyGovState](ev(_))(v => _ => ev.flip(v))
 
+  /** The parameters TICKF puts in force at `slot` when it crosses into the epoch after `epoch`, the
+    * state's; none where it does not cross, whose view keeps the current ones (`Shelley/Rules/
+    * Tick.hs:185-242`, `Conway/Rules/Tickf.hs:42-70`, cardano-ledger f649f975). Only a definite
+    * update is adopted (`nextEpochPParams`, `State/Governance.hs:121-133`), and a potential one
+    * becomes definite only from the slot of no return of the epoch of `slot`, not of the state's
+    * (`solidifyNextEpochPParams`, `Shelley/Rules/Tick.hs:140-155`).
+    */
+  def nextEpochParamsAt(
+      globals: Globals,
+      epoch: EpochNo,
+      current: ProtocolParams,
+      future: FuturePParams,
+      slot: BigInt
+  ): Option[ProtocolParams] =
+    val entered = globals.epochOf(slot)
+    Option.when(entered == epoch.toBigInt + 1) {
+      val settled = if slot < globals.slotOfNoReturn(entered) then future else solidify(future)
+      settled.definite.getOrElse(current)
+    }
+
   /** `solidifyFuturePParams` (`State/Governance.hs:135`, cardano-ledger f649f975). */
   def solidify(f: FuturePParams): FuturePParams = f match
     case FuturePParams.PotentialPParamsUpdate(None)    => FuturePParams.NoPParamsUpdate

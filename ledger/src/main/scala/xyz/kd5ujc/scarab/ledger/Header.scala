@@ -219,19 +219,6 @@ object Header:
       case HeaderVrf.Praos(r) => Some(r)
       case _                  => None
 
-  /** Decode a ChainSync node-to-node header envelope `[era, payload]`, defaulting each era to its
-    * historical build ([[ReferenceBuild.Leios]] for Dijkstra, [[ReferenceBuild.Release11_1]] for
-    * earlier eras).
-    */
-  def fromEnvelope(
-      envelope: Bytes,
-      byronEpochSlots: BigInt
-  ): Either[ChainError, Header] =
-    NtNHeader.codec
-      .decode(envelope)
-      .leftMap(e => fail(LedgerDecodeError.Protocol(e)))
-      .flatMap(fromNtN(_, byronEpochSlots))
-
   /** Decode a ChainSync node-to-node header envelope `[era, payload]` for `build`. */
   def fromEnvelope(
       envelope: Bytes,
@@ -242,12 +229,6 @@ object Header:
       .decode(envelope)
       .leftMap(e => fail(LedgerDecodeError.Protocol(e)))
       .flatMap(fromNtN(_, byronEpochSlots, build))
-
-  def fromNtN(
-      h: NtNHeader,
-      byronEpochSlots: BigInt
-  ): Either[ChainError, Header] =
-    fromNtN(h, byronEpochSlots, defaultBuildFor(h.era))
 
   def fromNtN(
       h: NtNHeader,
@@ -290,11 +271,8 @@ object Header:
     * runs, read by [[LeiosHeader.decode]] (ouroboros-consensus 2416493b: `ShelleyProtocolHeader
     * (Praos2 c) = Leios.Header c`, `Ouroboros/Consensus/Protocol/Praos2.hs:57`).
     */
-  def fromRaw(era: Era, raw: Bytes): Either[ChainError, Header.Shelley] =
-    fromRaw(era, raw, DecoderVersion.of(era))
-
-  private[scarab] def defaultBuildFor(era: Era): ReferenceBuild =
-    if era == Era.Dijkstra then ReferenceBuild.Leios else ReferenceBuild.Release11_1
+  def fromRaw(era: Era, raw: Bytes, build: ReferenceBuild): Either[ChainError, Header.Shelley] =
+    fromRaw(era, raw, DecoderVersion.of(era), build)
 
   private[ledger] def buildFor(layout: StateLayout): ReferenceBuild = layout match
     case StateLayout.Node11_1 => ReferenceBuild.Release11_1
@@ -302,16 +280,13 @@ object Header:
     case StateLayout.Node12   => ReferenceBuild.Release12_0
     case StateLayout.Node11_2 => ReferenceBuild.Release11_2
 
-  /** [[fromRaw]] at `version`, read as given, as `decodeFull'` reads a type at any `Version`. */
-  def fromRaw(era: Era, raw: Bytes, version: DecoderVersion): Either[ChainError, Header.Shelley] =
-    fromRaw(era, raw, version, defaultBuildFor(era))
-
-  /** [[fromRaw]] at `version` for `build`: Dijkstra uses the 12-field Leios header under
-    * [[ReferenceBuild.Leios]] (`Praos2`) and the 10-field Praos header under release builds
-    * (`Cardano/Node.hs:824-837`, ouroboros-consensus 82ecba329). All Praos eras (`Babbage`,
-    * `Conway`, `Dijkstra`) use `RecD` in release 11.1 (`f649f975` `:203-229`), and `RecD` below
-    * version 12 and `decodeRecordNamed` from it in release 11.2 (cardano-protocol 0.2.0.3,
-    * `526942ec` `:207-248`) and in Leios (`df9c5805` `:207-236`).
+  /** [[fromRaw]] at `version`, read as given, as `decodeFull'` reads a type at any `Version`, for
+    * `build`: Dijkstra uses the 12-field Leios header under [[ReferenceBuild.Leios]] (`Praos2`) and
+    * the 10-field Praos header under release builds (`Cardano/Node.hs:824-837`, ouroboros-consensus
+    * 82ecba329). All Praos eras (`Babbage`, `Conway`, `Dijkstra`) use `RecD` in release 11.1
+    * (`f649f975` `:203-229`), and `RecD` below version 12 and `decodeRecordNamed` from it in
+    * release 11.2 (cardano-protocol 0.2.0.3, `526942ec` `:207-248`) and in Leios (`df9c5805`
+    * `:207-236`).
     */
   def fromRaw(
       era: Era,

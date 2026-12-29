@@ -2,11 +2,12 @@
  "entries": {
   "def storage.leios.LeiosReferenceDb.importInto": {
    "class": "Mirror",
-   "digest": "1a32a11d5a391cac",
+   "digest": "df3e293d1f238a19",
    "evidence": [
     "LeiosReferenceDbSuite",
     "HaskellImportSuite"
    ],
+   "note": "the bodies read by the decoder of the build that wrote the database",
    "structure": "differs",
    "upstream": [
     {

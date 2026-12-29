@@ -13,7 +13,8 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.ledger.{DecodeField, DecodeSite, LedgerDecodeError}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{point as _, *}
 
@@ -180,14 +181,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
       _ <- IO.blocking {
         Using.resource(open(from / "leios.vol.db")) { c =>
           w49Schema(c)
-          update(c, "INSERT INTO ebs VALUES (?, ?, ?, ?, ?, ?)")(
-            1L,
-            hash.bytes.toArray,
-            Array[Byte](0, 0),
-            Array.emptyByteArray,
-            raw.toArray,
-            Array.emptyByteArray
-          )
+          insertBody(c, 1L, raw, Array[Byte](0, 0))
         }
         Using.resource(open(from / "leios.imm.db"))(w49Schema)
       }
@@ -196,6 +190,84 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
       case Left(LeiosReferenceDb.Error.BadBody(LeiosReferenceDb.Partition.Volatile, found, _)) =>
         assertEquals(found, hash)
       case other => fail(s"expected invalid W49 body, got $other")
+  }
+
+  dirs.test("a 12.0 import refuses a body of more references than a block has transactions") {
+    dir =>
+      // `guardMaxTxsPerBlock` after the references (`Dijkstra/Block/Endorser.hs:75-79`,
+      // cardano-ledger 89d02d31)
+      def of(count: Int): LeiosEb =
+        val refs = Vector.tabulate(count)(i =>
+          LeiosEb.hashTx(Bytes(Vector((i >> 16).toByte, (i >> 8).toByte, i.toByte)))
+            -> word32(0)
+        )
+        LeiosEb
+          .from(NonEmptyVector.fromVector(refs).getOrElse(fail("no references")))
+          .fold(e => fail(e.toString), identity)
+      def attempt(count: Int, build: ReferenceBuild) =
+        val from = dir / s"$count-$build"
+        IO.blocking {
+          Using.resource(open(from / "leios.vol.db")) { c =>
+            w49Schema(c)
+            insertMarked(c, 1L, of(count), new Array[Byte](count), Array.emptyByteArray)
+          }
+          Using.resource(open(from / "leios.imm.db"))(w49Schema)
+        } *> store(from / "result").use(attemptImport(from, _, build))
+      for
+        most <- attempt(65535, ReferenceBuild.Release12_0)
+        over <- attempt(65536, ReferenceBuild.Release12_0)
+        leios <- attempt(65536, ReferenceBuild.Leios)
+      yield
+        assertEquals(most, Right(LeiosReferenceDb.Counts(1, 1, 0)))
+        assertEquals(leios, Right(LeiosReferenceDb.Counts(1, 1, 0)))
+        over match
+          case Left(
+                error @ LeiosReferenceDb.Error.BadBody(
+                  LeiosReferenceDb.Partition.Volatile,
+                  hash,
+                  LeiosEb.Error.Undecodable(cause)
+                )
+              ) =>
+            assertEquals(cause, LedgerDecodeError.TransactionCount(65536, 65535))
+            // the text of `guardMaxTxsPerBlock` (`Dijkstra/BlockBody/Internal.hs:221-230`,
+            // cardano-ledger 89d02d31)
+            assertEquals(
+              error.message,
+              s"leios.vol.db: the body of ${hash.bytes.hex} does not decode: " +
+                "Undecodable(Number of transactions 65536 exceeded 65535)"
+            )
+          case other => fail(s"expected the count's refusal, got $other")
+  }
+
+  dirs.test("an import refuses a body of a chunked hash whatever its build, as the store does") {
+    dir =>
+      // the hash as an indefinite-length byte string of two chunks, which 11.1's and 11.2's byte
+      // string decoder reads and the store's reader, the Leios build's, does not
+      val tx = LeiosEb.hashTx(Bytes(Vector(1.toByte))).bytes.hex
+      val chunked =
+        Bytes.fromHex(s"a15f50${tx.take(32)}50${tx.drop(32)}ff01").getOrElse(fail("not hex"))
+      val refused = LeiosEb.Error.Undecodable(
+        LedgerDecodeError.IndefiniteLength(
+          DecodeField.EndorserBlockReferences / DecodeSite.Qualifier.Key
+        )
+      )
+      assertEquals(LeiosEb.decodeReferences(chunked, ReferenceBuild.Leios), Left(refused))
+      ReferenceBuild.values.toVector.traverse_ { build =>
+        val from = dir / s"chunked-$build"
+        IO.blocking {
+          Using.resource(open(from / "leios.vol.db")) { c =>
+            w49Schema(c)
+            insertBody(c, 1L, chunked, Array[Byte](0))
+          }
+          Using.resource(open(from / "leios.imm.db"))(w49Schema)
+        } *> store(from / "result").use(attemptImport(from, _, build)).map {
+          case Left(
+                LeiosReferenceDb.Error.BadBody(LeiosReferenceDb.Partition.Volatile, _, cause)
+              ) =>
+            assertEquals(cause, refused, build.toString)
+          case other => fail(s"$build: expected the hash's refusal, got $other")
+        }
+      }
   }
 
   dirs.test("a database without W49's written-transaction markers is refused when it is found") {
@@ -239,7 +311,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
             IO.blocking {
               java.nio.file.Files.delete((from / "leios.imm.db").toNioPath)
               Using.resource(open(from / "leios.imm.db"))(w47Schema(_, volatile = false))
-            } *> LeiosReferenceDb.importInto(found, s)
+            } *> LeiosReferenceDb.importInto(found, s, ReferenceBuild.Leios)
           }).product(RocksLeiosStore.Partition.values.toVector.flatTraverse(pointsIn(s, _)))
         }
       yield
@@ -345,7 +417,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
             source(from).flatMap(found =>
               ok(
                 RocksLeiosStore.replacing[IO, LeiosReferenceDb.Counts](leios, locks)(
-                  LeiosReferenceDb.importInto(found, _)
+                  LeiosReferenceDb.importInto(found, _, ReferenceBuild.Leios)
                 )
               )
             )
@@ -463,9 +535,10 @@ object LeiosReferenceDbSuite:
 
   def attemptImport(
       dir: Path,
-      s: RocksLeiosStore[IO]
+      s: RocksLeiosStore[IO],
+      build: ReferenceBuild = ReferenceBuild.Leios
   ): IO[Either[LeiosReferenceDb.Error, LeiosReferenceDb.Counts]] =
-    attemptRaise(source(dir).flatMap(LeiosReferenceDb.importInto(_, s)))
+    attemptRaise(source(dir).flatMap(LeiosReferenceDb.importInto(_, s, build)))
 
   def imported(dir: Path, s: RocksLeiosStore[IO]): IO[LeiosReferenceDb.Counts] =
     attemptImport(dir, s).flatMap(
@@ -522,6 +595,17 @@ object LeiosReferenceDbSuite:
       eb.txBounds.getOrElse(throw new AssertionError("test bounds exceed Word32")).toArray,
       eb.encoded.toArray,
       closure
+    )
+
+  /** A row of the body `raw`, whatever its bytes, of these markers and none of its transactions. */
+  def insertBody(c: Connection, s: Long, raw: Bytes, markers: Array[Byte]): Unit =
+    update(c, "INSERT INTO ebs VALUES (?, ?, ?, ?, ?, ?)")(
+      s,
+      xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(raw).toArray,
+      markers,
+      Array.emptyByteArray,
+      raw.toArray,
+      Array.emptyByteArray
     )
 
   def update(c: Connection, sql: String)(values: Any*): Unit =

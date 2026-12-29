@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.fuzz
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.Credential
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, EraTxBody, TxLevel}
@@ -520,6 +521,16 @@ class GuardSuite extends ScalaCheckSuite:
       Set("library", "pieces", "transform"),
       "the methods the seeds reach"
     )
+  }
+
+  test("the integer-division seeds reach each method of the dispatch") {
+    import xyz.kd5ujc.scarab.uplc.builtin.core.Division.Method
+    val target = Targets.all.find(_.name == "integer-division").getOrElse(fail("missing target"))
+    val reached = target.corpus().flatMap(DivisionTargets.dispatched).map {
+      case Method.Library  => "library"
+      case Method.Limbs(_) => "limbs"
+    }
+    assertEquals(reached.toSet, Set("library", "limbs"), "the methods the seeds reach")
   }
 
   test(

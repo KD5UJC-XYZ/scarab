@@ -5,6 +5,7 @@ import cats.effect.{Deferred, IO, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 
@@ -21,7 +22,7 @@ class BlockAdmissionsSuite extends FailsOnUncaught:
       _ <- IO(assertEquals(checked.size, 11))
       _ <- TestControl.executeEmbed {
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           done <- Deferred[IO, Unit]
           _ <- pool.admissions.resource(_ => IO.unit).use { _ =>
             pool.session.use { sender =>

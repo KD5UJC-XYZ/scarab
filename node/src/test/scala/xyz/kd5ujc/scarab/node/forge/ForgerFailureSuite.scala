@@ -351,12 +351,11 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         )
       )(nes)
     val slot = leaderSlot(p)
-    val epoch = geometry.epochOf(slot)
     val crossed = Forger.crossed(
-      (None, epoch),
+      None,
       Forger.TipLedger.InConway(broken, 0L),
       mirrorState(nes).protocol,
-      epoch,
+      slot,
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
       config.forks,
       xyz.kd5ujc.scarab.protocol.Era.Conway

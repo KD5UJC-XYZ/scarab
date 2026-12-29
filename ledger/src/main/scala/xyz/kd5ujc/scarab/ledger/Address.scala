@@ -376,6 +376,13 @@ final case class Value(coin: BigInt, assets: Map[Bytes, Map[Bytes, BigInt]]):
   def -(o: Value): Value = Value(coin - o.coin, Value.merge(assets, o.assets, -1))
   def isZero: Boolean = coin == 0 && assets.isEmpty
 
+  /** The coin and the assets as a case class shows them, each map as `Map(...)` in the order of its
+    * keys: the text of a refusal that holds a value does not tell which class of map the rules
+    * worked it out in ([[Value.sum]]).
+    */
+  override def toString: String =
+    s"Value($coin,${Value.shown(assets)(Value.shown(_)(_.toString))})"
+
   /** Bytes of the value as the ledger serialises it (`serialize v` in `validateOutputTooBigUTxO`):
     * a bare unsigned integer for an ada-only value, otherwise `[coin, {policy: {name: quantity}}]`
     * whatever encoding the transaction arrived in. A map of more than 23 entries is written
@@ -409,13 +416,20 @@ object Value:
   def burned(mint: Map[Bytes, Map[Bytes, BigInt]]): Value =
     Value(0, select(mint)(q => Option.when(q < 0)(-q)))
 
+  private def shown[A](entries: Map[Bytes, A])(value: A => String): String =
+    entries.toVector.sortBy(_._1).map((k, v) => s"$k -> ${value(v)}").mkString("Map(", ", ", ")")
+
+  // sorted maps, as [[sum]]'s and for its reason
   private def select(mint: Map[Bytes, Map[Bytes, BigInt]])(
       keep: BigInt => Option[BigInt]
   ): Map[Bytes, Map[Bytes, BigInt]] =
-    mint.view
-      .map((policy, assets) => policy -> assets.flatMap((name, q) => keep(q).map(name -> _)))
-      .filter(_._2.nonEmpty)
-      .toMap
+    TreeMap.from(
+      mint.view
+        .map((policy, assets) =>
+          policy -> TreeMap.from(assets.view.flatMap((name, q) => keep(q).map(name -> _)))
+        )
+        .filter(_._2.nonEmpty)
+    )
 
   /** Size of a CBOR head carrying `n` (a length or an unsigned integer up to 2^32). */
   private[ledger] def headSize(n: BigInt): Int =
@@ -465,7 +479,9 @@ object Value:
     * Sums are taken over a transaction's inputs one after the other, so the left side is the one
     * that grows. The entries of `b` are folded into `a`: a persistent map shares what they do not
     * touch, and an ada-only value costs nothing (issue 133: this was a third of the time the rules
-    * spent on mainnet, where the inputs carry many tokens).
+    * spent on mainnet, where the inputs carry many tokens). What `a` does not hold starts in a
+    * sorted map, for [[sum]]'s reason: the names of a collateral return, subtracted from what the
+    * collateral holds, may share a hash code.
     */
   private def merge(
       a: Map[Bytes, Map[Bytes, BigInt]],
@@ -474,8 +490,9 @@ object Value:
   ): Map[Bytes, Map[Bytes, BigInt]] =
     if b.isEmpty then normal(a)
     else
-      b.foldLeft(normal(a)) { case (acc, (policy, names)) =>
-        val merged = names.foldLeft(acc.getOrElse(policy, Map.empty[Bytes, BigInt])) {
+      val from: Map[Bytes, Map[Bytes, BigInt]] = if a.isEmpty then TreeMap.empty else normal(a)
+      b.foldLeft(from) { case (acc, (policy, names)) =>
+        val merged = names.foldLeft(acc.getOrElse(policy, TreeMap.empty[Bytes, BigInt])) {
           case (held, (name, quantity)) =>
             val sum = held.getOrElse(name, BigInt(0)) + (if sign > 0 then quantity else -quantity)
             if sum.signum == 0 then held - name else held.updated(name, sum)
@@ -533,8 +550,59 @@ object Value:
   private val Int64Min = -(BigInt(1) << 63)
   private val Int64Max = (BigInt(1) << 63) - 1
 
+  /** Whether a decoder refuses a multi-asset map too big for the compact form of the builds before
+    * 12.0 ([[compactable]]).
+    */
+  enum CompactBound derives CanEqual:
+    case Enforced, Lifted
+
+  object CompactBound:
+    /** From decoder version 12: 12.0 checks the bound only below it (`decodeMultiAssetInternal`,
+      * `eras/mary/impl/src/Cardano/Ledger/Mary/Value.hs:397-409`, cardano-ledger 48bf9494), the
+      * builds before it in every version (`Mary/Value.hs:319-329`, cardano-ledger f649f975).
+      */
+    def from12(build: ReferenceBuild): CompactBound = build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        Enforced
+      case ReferenceBuild.Release12_0 => Lifted
+
+    /** Under the rules of `decoding`, which name the decoder version. */
+    def of(decoding: Decoding, build: ReferenceBuild): CompactBound = decoding match
+      case Decoding.CoinOnly | Decoding.Pruning | Decoding.Rejecting => Enforced
+      case Decoding.NonEmpty                                         => from12(build)
+
+  /** The refusal of `assets` names under `policies` policies the compact form has no room for,
+    * where `bound` is enforced.
+    */
+  private[ledger] def bounded(
+      bound: CompactBound,
+      what: DecodeSite,
+      assets: Int,
+      policies: Int
+  ): Either[LedgerDecodeError, Unit] = bound match
+    case CompactBound.Lifted => Right(())
+    case CompactBound.Enforced =>
+      Either.cond(
+        compactable(assets, policies),
+        (),
+        LedgerDecodeError.MultiAssetTooBig(what, assets, policies)
+      )
+
+  /** The maps of policies and names each given once and none dropped. Those past the compact form's
+    * bound, which only a decoder with the bound lifted gives, are sorted maps, as the reference's
+    * are: nothing else limits how many of their keys share a hash code, and a hash map of such keys
+    * costs the square of their number.
+    */
+  private[ledger] def distinct(
+      read: Vector[(Bytes, Vector[(Bytes, BigInt)])]
+  ): Map[Bytes, Map[Bytes, BigInt]] =
+    if compactable(read.map(_._2.size).sum, read.size) then
+      read.iterator.map((p, qs) => p -> qs.toMap).toMap
+    else TreeMap.from(read.iterator.map((p, qs) => p -> TreeMap.from(qs)))
+
   /** The most the compact form holds: `44 * assets + 28 * policies <= 65535`
-    * (`isMultiAssetSmallEnough`, checked after the maps are read in every decoder version).
+    * (`isMultiAssetSmallEnough`, checked after the maps are read in every decoder version before
+    * 12.0, [[CompactBound]]).
     */
   private val CompactLimit = 65535
 
@@ -624,11 +692,7 @@ object Value:
       count = kept.iterator.map(_._2.size).sum
       // the bound is checked on what the value keeps before its maps are built, so a value too big
       // to compact costs its sort and no more, whatever the hash codes of its keys
-      _ <- Either.cond(
-        compactable(count, kept.size),
-        (),
-        LedgerDecodeError.MultiAssetTooBig(what, count, kept.size)
-      )
+      _ <- bounded(CompactBound.of(decoding, build), what, count, kept.size)
     yield built(read)
 
   /** Of each key the first position and the last value, as `toMap` keeps them: below version 9 a
@@ -673,8 +737,7 @@ object Value:
   private def built(
       read: Vector[(Bytes, Vector[(Bytes, BigInt)])]
   ): Map[Bytes, Map[Bytes, BigInt]] =
-    if read.forall((_, qs) => qs.nonEmpty && qs.forall(_._2.signum != 0)) then
-      read.iterator.map((p, qs) => p -> qs.toMap).toMap
+    if read.forall((_, qs) => qs.nonEmpty && qs.forall(_._2.signum != 0)) then distinct(read)
     else
       val order = if read.sizeIs <= 4 then read else inHashOrder(read)
       order.iterator

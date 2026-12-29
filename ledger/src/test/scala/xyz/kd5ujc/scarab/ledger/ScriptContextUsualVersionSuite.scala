@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.{
@@ -20,7 +21,8 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, DijkstraTxInfo}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
@@ -267,17 +269,23 @@ class ScriptContextUsualVersionSuite extends FunSuite:
           )
           val res = language match
             case PlutusLanguage.V1 =>
-              EraPlutusTxInfo.dijkstraPlutusV1
+              DijkstraTxInfo
+                .context(ReferenceBuild.Leios)
+                .plutusV1
                 .toPlutusTxInfo(lti)
                 .unPlutusTxInfoResult
                 .map(ToData[PV1.TxInfo].toBuiltinData)
             case PlutusLanguage.V2 =>
-              EraPlutusTxInfo.dijkstraPlutusV2
+              DijkstraTxInfo
+                .context(ReferenceBuild.Leios)
+                .plutusV2
                 .toPlutusTxInfo(lti)
                 .unPlutusTxInfoResult
                 .map(ToData[PV2.TxInfo].toBuiltinData)
             case PlutusLanguage.V3 =>
-              EraPlutusTxInfo.dijkstraPlutusV3
+              DijkstraTxInfo
+                .context(ReferenceBuild.Leios)
+                .plutusV3
                 .toPlutusTxInfo(lti)
                 .unPlutusTxInfoResult
                 .map(ToData[PV3.TxInfo].toBuiltinData)

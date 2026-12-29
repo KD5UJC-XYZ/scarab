@@ -58,11 +58,12 @@ object EbReferences:
     * (`decodeWord32`), in the order of the map (`decodeOMap`,
     * `libs/cardano-data/src/Data/SimpleOMap/Strict.hs:375-386`, cardano-ledger 2db03976); a hash
     * twice is refused (`decodeListLikeEnforceNoDuplicates`), and so is an empty map ("Empty
-    * EbReferences are not allowed", `Endorser.hs:66-69`).
+    * EbReferences are not allowed", `Endorser.hs:66-69`). Between the two, 12.0 refuses more
+    * references than a block has transactions ([[TransactionCount]]).
     */
   def decode(
       bytes: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[LedgerDecodeError, EbReferences] =
     given ByteStrings = ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
     for
@@ -79,6 +80,7 @@ object EbReferences:
         (),
         LedgerDecodeError.DuplicateKey(site)
       )
+      _ <- TransactionCount.of(build).guard(refs.size)
       nonEmpty <- NonEmptyVector.fromVector(refs).toRight(LedgerDecodeError.Empty(site))
     yield new EbReferences(bytes, nonEmpty)
 

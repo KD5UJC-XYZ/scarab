@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraRuleDefect, DijkstraUtxoConte
 import xyz.kd5ujc.scarab.ledger.rules.Globals
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, Network}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** A Dijkstra transaction as a client or a peer submitted it, read once from its mempool form
   * (`decodeDijkstraTopTx`, cardano-ledger 9df9f98c `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/
@@ -55,8 +55,11 @@ final case class DijkstraRead private (tx: Tx[TxLevel.Top, Dijkstra]):
 
 object DijkstraRead:
   /** The transaction `raw` in its mempool form, read once ([[DijkstraTx.fromSubmission]]). */
-  def submitted(raw: Bytes): Either[EraTxError, DijkstraRead] =
-    DijkstraTx.fromSubmission(raw).map(DijkstraRead(_))
+  def submitted(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[EraTxError, DijkstraRead] =
+    DijkstraTx.fromSubmission(raw, build).map(DijkstraRead(_))
 
 /** `ValidatedTx` (`Shelley/API/Mempool.hs:81-88`, cardano-ledger 9df9f98c): the annotation the
   * transaction was admitted with (`vtStAnnTx`), the protocol version in force then
@@ -110,6 +113,9 @@ final case class DijkstraPoolEnv(
     decoder: ScriptDecoder[Id],
     verdicts: Verdicts
 ):
+  /** The reference build the transaction is judged under. */
+  def build: ReferenceBuild = rules.ledger.referenceBuild
+
   /** The context of Dijkstra's UTXO with `validation`: the network, the system start and the era
     * history of the clock, as `MirrorDijkstra.envOf` gives the block path its own. A clock with no
     * horizon ([[PosixClock.Total]], pools of tests without a chain) is one era with no end of the

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{FiberIO, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.ChainSelection
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
@@ -23,7 +24,7 @@ class FetchCoordinationLawsSuite extends FailsOnUncaught:
     TestControl.executeEmbed {
       for
         coordinator <- FetchCoordinator.create[IO]()
-        pool <- BlockPool.create[IO]
+        pool <- BlockPool.ofDefaultBuild[IO]
         _ <- (coordinator.session(0), coordinator.session(1), pool.session, pool.session).tupled
           .use { (source, borrower, sourceClaims, borrowedClaims) =>
             val h = header(1)

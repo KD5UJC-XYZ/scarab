@@ -5,6 +5,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -32,7 +33,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Dijkstra's script ([[DijkstraScript]]) and output ([[DijkstraTxOut]]) against the Leios build:
   *   - every output of every transaction the build accepted in
@@ -47,7 +48,7 @@ import xyz.kd5ujc.scarab.protocol.Era
 class DijkstraTxOutSuite extends FunSuite:
   private given xyz.kd5ujc.scarab.ledger.ByteStrings =
     xyz.kd5ujc.scarab.ledger.dijkstra.V12.byteStrings(
-      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios
+      ReferenceBuild.Leios
     )
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
@@ -98,7 +99,9 @@ class DijkstraTxOutSuite extends FunSuite:
   test("every output the build read reads, with its fields and its reference script") {
     assert(outputs.sizeIs > 100, outputs.size.toString)
     outputs.foreach { (name, flat) =>
-      val out = node(flat.raw).flatMap(DijkstraTxOut.read).fold(e => fail(s"$name: $e"), _.rep)
+      val out = node(flat.raw)
+        .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
+        .fold(e => fail(s"$name: $e"), _.rep)
       assertEquals(out.raw, flat.raw, name)
       assertEquals(out.address, flat.address, name)
       assertEquals(out.value, MultiAssetValue.of(Value(flat.value.coin, flat.value.assets)), name)
@@ -114,7 +117,7 @@ class DijkstraTxOutSuite extends FunSuite:
   test("the outputs the build read hold reference scripts of every Dijkstra language") {
     val prefixes = outputs.flatMap((_, flat) =>
       node(flat.raw)
-        .flatMap(DijkstraTxOut.read)
+        .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
         .toOption
         .flatMap(_.rep.scriptRef)
         .map(DijkstraScript.instance.scriptPrefixTag)
@@ -124,7 +127,9 @@ class DijkstraTxOutSuite extends FunSuite:
 
   test("every output the build read is written to the store's form and read back unchanged") {
     outputs.foreach { (name, flat) =>
-      val out = node(flat.raw).flatMap(DijkstraTxOut.read).fold(e => fail(s"$name: $e"), identity)
+      val out = node(flat.raw)
+        .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
+        .fold(e => fail(s"$name: $e"), identity)
       val stored = DijkstraTxOut.toStored(out)
       assertEquals(DijkstraTxOut.fromStored(stored), Right(out), name)
       assertEquals(stored.raw, flat.raw, name)
@@ -144,7 +149,7 @@ class DijkstraTxOutSuite extends FunSuite:
   test("the store keeps each Dijkstra language's kind, PlutusV4 among them") {
     val kinds = outputs.flatMap((_, flat) =>
       node(flat.raw)
-        .flatMap(DijkstraTxOut.read)
+        .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
         .toOption
         .flatMap(o => DijkstraTxOut.toStored(o).scriptRef)
         .map(_.kind)
@@ -164,7 +169,7 @@ class DijkstraTxOutSuite extends FunSuite:
     val raw = hex("a3" + "00" + "581d61" + "66" * 28 + "01" + "1a000f4240" + "02" + "8201d81841f6")
     // the block decoder refuses it
     assertEquals(
-      node(raw).flatMap(DijkstraTxOut.read),
+      node(raw).flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios)),
       Left(
         xyz.kd5ujc.scarab.ledger.LedgerDecodeError
           .PlutusData(xyz.kd5ujc.scarab.ledger.DecodeField.InlineDatum, refusal)
@@ -193,7 +198,9 @@ class DijkstraTxOutSuite extends FunSuite:
     val script = "82" + "00" + native
     val wrapped = "d818" + f"58${script.length / 2}%02x" + script
     val raw = hex("a3" + "00" + "581d61" + "66" * 28 + "01" + "1a000f4240" + "03" + wrapped)
-    val out = node(raw).flatMap(DijkstraTxOut.read).fold(e => fail(e.toString), identity)
+    val out = node(raw)
+      .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
+      .fold(e => fail(e.toString), identity)
     val stored = DijkstraTxOut.toStored(out)
     val kept = stored.scriptRef.getOrElse(fail("no reference script"))
     assertEquals(kept.kind, xyz.kd5ujc.scarab.ledger.ScriptKind.Native)
@@ -214,7 +221,9 @@ class DijkstraTxOutSuite extends FunSuite:
     val address = "581d61" + "00" * 28
     val value = "9f" + "1a000f4240" + "a1581c" + "33" * 28 + "a14001" + "ff"
     val raw = hex("a200" + address + "01" + value)
-    val out = node(raw).flatMap(DijkstraTxOut.read).fold(e => fail(e.toString), _.rep)
+    val out = node(raw)
+      .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
+      .fold(e => fail(e.toString), _.rep)
     assertEquals(out.valueSize, value.length / 2)
   }
 
@@ -368,7 +377,7 @@ class DijkstraTxOutSuite extends FunSuite:
     assert(outputs eq EraTxOut.dijkstra)
     assert(scripts eq EraScript.dijkstra)
     val read: TxOut[Dijkstra] = node(hex("a200" + "581d61" + "00" * 28 + "01" + "1a000f4240"))
-      .flatMap(DijkstraTxOut.read)
+      .flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
       .fold(e => fail(e.toString), identity)
     val script: Option[Script[Dijkstra]] = EraTxOut.dijkstra.referenceScript(read)
     assertEquals(script, None)
@@ -378,7 +387,7 @@ class DijkstraTxOutSuite extends FunSuite:
   test("a refusal of the block decoder is the type's, with its cause") {
     // an output map without its value
     val raw = hex("a100" + "581d61" + "00" * 28)
-    val ours = node(raw).flatMap(DijkstraTxOut.read)
+    val ours = node(raw).flatMap(DijkstraTxOut.read(_, ReferenceBuild.Leios))
     assert(ours match {
       case Left(
             xyz.kd5ujc.scarab.ledger.LedgerDecodeError

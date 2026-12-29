@@ -94,6 +94,12 @@
   },
   {
    "definitions": [
+    "def ledger.Block.buildOfTag"
+   ],
+   "reason": "the build a block is read as where the reader has none of its own, by the era its tag names: a capture session that names no build, and the Byron rule of the builds before 12.0, for the refusal of a block of another era (#1979); a reference node is one build"
+  },
+  {
+   "definitions": [
     "def ledger.Block.decodeCommitted",
     "enum ledger.Block.Commitment"
    ],

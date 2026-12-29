@@ -77,9 +77,10 @@ enum Rejection:
   /** The validation of the transaction `id`, submitted in `era`, took `took`, longer than the soft
     * limit, or was cut off by the hard one for a local client, and the era of the pool's ledger has
     * an error for it ([[Mempool.tooSlow]]): the reference's soft rejection, `MempoolTxTooSlow`
-    * (ouroboros-consensus 82ecba32 `Mempool/Update.hs` 266-296).
+    * (ouroboros-consensus 82ecba32 `Mempool/Update.hs` 266-296). It names the build that refused
+    * it, as [[DijkstraRefused]] does, for the tags of the reply under a Dijkstra ledger.
     */
-  case TooSlow(id: Bytes, era: Era, took: FiniteDuration)
+  case TooSlow(id: Bytes, era: Era, took: FiniteDuration, build: ReferenceBuild)
 
   /** The hard limit cut the validation off where the reference throws ([[MempoolTimeout]]): no
     * verdict, and the connection the transaction came from ends.
@@ -89,9 +90,14 @@ enum Rejection:
   /** Dijkstra's refusal of the transaction `id` (`DijkstraApplyTxError`, cardano-ledger 9df9f98c
     * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra.hs:88-89`): MEMPOOL's failures in the
     * reference's order, or a measure's (`txMeasurePhase1`, `txMeasurePhase2`), each in the era's
-    * types.
+    * types, and the build whose rules refused it, which numbers the context errors
+    * ([[xyz.kd5ujc.scarab.node.ntc.DijkstraFailureCbor]]).
     */
-  case DijkstraRefused(id: Bytes, failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]])
+  case DijkstraRefused(
+      id: Bytes,
+      failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]],
+      build: ReferenceBuild
+  )
 
   /** No verdict on a Dijkstra transaction, its id when it was read: the node's own limit or defect
     * ([[DijkstraUnjudged]]), which no peer is charged for.
@@ -130,9 +136,9 @@ enum Rejection:
     case NoLedger(why)   => s"no ledger state: ${cats.Show[ConwayView.Unavailable].show(why)}"
     case InputDefect(t)  => s"the transaction decoder threw: $t"
     case RulesDefect(t)  => s"the ledger rules threw on the transaction: $t"
-    case TooSlow(id, era, took) => MempoolProblem.TooSlow(took, era, id).message
-    case TimedOut(timeout)      => timeout.message
-    case DijkstraRefused(id, fs) =>
+    case TooSlow(id, era, took, _) => MempoolProblem.TooSlow(took, era, id).message
+    case TimedOut(timeout)         => timeout.message
+    case DijkstraRefused(id, fs, _) =>
       s"tx ${id.hex.take(16)} is refused by Dijkstra's rules: ${fs.toChain.toVector.mkString("; ")}"
     case DijkstraUnjudged(id, cause) =>
       s"no verdict on ${id.fold("the transaction")(i => s"tx ${i.hex.take(16)}")}: $cause"
@@ -556,7 +562,7 @@ final case class MempoolState private (
   ): Either[Rejection, (MempoolState, Entry)] =
     for
       measured <- measure(read, env)
-      refScriptBytes <- checked(measured)
+      refScriptBytes <- checked(measured, env)
       admitted <- admitted(measured, refScriptBytes, env, source)
     yield hold(admitted, Duration.Zero)
 
@@ -575,7 +581,7 @@ final case class MempoolState private (
     for
       ledger <- current.leftMap(Rejection.NoLedger(_))
       baseLedger <- base.leftMap(Rejection.NoLedger(_))
-      matched <- MempoolState.inject(read, env.injection, ledger) match
+      matched <- MempoolState.inject(read, env.injection, ledger, env.globals.referenceBuild) match
         case Right((submitted, in)) => Right(MempoolState.Measured.Matched(submitted, in))
         case Left(mismatch: Rejection.WrongEra) =>
           env.mismatch match
@@ -588,7 +594,8 @@ final case class MempoolState private (
       phase1 <- MempoolState.judging(
         for
           phase1 <- matched match
-            case MempoolState.Measured.Matched(_, in) => MempoolState.phase1(ledger, in)
+            case MempoolState.Measured.Matched(_, in) =>
+              MempoolState.phase1(ledger, in, env)
             // `txMeasurePhase1` of a transaction of another era: `Measure.zero`
             // (`HardFork/Combinator/Mempool.hs` 376, ouroboros-consensus 82ecba32)
             case MempoolState.Measured.Unmatched(_, _) => Right(TxMeasure.zero)
@@ -610,7 +617,7 @@ final case class MempoolState private (
       source: Source,
       capacity: Option[DiffTime]
   ): MempoolState.Tried =
-    checked(measured).fold(
+    checked(measured, env).fold(
       rejection => MempoolState.Tried.Done(Left(rejection)),
       refScriptBytes =>
         capacity
@@ -624,11 +631,15 @@ final case class MempoolState private (
     * for a transaction of another era (`txMeasurePhase2`, `HardFork/Combinator/Mempool.hs` 421,
     * ouroboros-consensus 82ecba32).
     */
-  private def checked(measured: MempoolState.Measured): Either[Rejection, Long] =
+  private def checked(
+      measured: MempoolState.Measured,
+      env: MempoolEnv
+  ): Either[Rejection, Long] =
     MempoolState.judging(
       for
         refScriptBytes <- measured.matched match
-          case MempoolState.Measured.Matched(_, in)  => MempoolState.phase2(measured.ledger, in)
+          case MempoolState.Measured.Matched(_, in) =>
+            MempoolState.phase2(measured.ledger, in, env)
           case MempoolState.Measured.Unmatched(_, _) => Right(0L)
         _ <- room(measured.phase1.copy(refScriptsBytes = refScriptBytes))
       yield refScriptBytes
@@ -921,7 +932,7 @@ object MempoolState:
           case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             decoding(
               DijkstraRead
-                .submitted(submission.raw)
+                .submitted(submission.raw, build)
                 .bimap(dijkstraUnread, r => Read.Decoded(InEra.InDijkstra(r)))
             )
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
@@ -948,23 +959,28 @@ object MempoolState:
   private[mempool] def inject(
       read: Read,
       injection: EraInjection,
-      ledger: PoolLedger
+      ledger: PoolLedger,
+      build: ReferenceBuild
   ): Either[Rejection, (Era, InEra)] =
     read match
       case Read.Foreign(index) => Left(Rejection.WrongEra(index, ledger.era))
       case Read.Decoded(transaction) =>
-        decoding(injection.into(transaction, ledger)).map(transaction.era -> _)
+        decoding(injection.into(transaction, ledger, build)).map(transaction.era -> _)
 
   /** The first measure of `in` against `ledger` ([[ConwayPoolLedger.phase1]],
     * [[DijkstraLedger.phase1]]): a transaction of another era than the ledger's is the era
     * mismatch.
     */
-  private def phase1(ledger: PoolLedger, in: InEra): Either[Rejection, TxMeasure] =
+  private def phase1(
+      ledger: PoolLedger,
+      in: InEra,
+      env: MempoolEnv
+  ): Either[Rejection, TxMeasure] =
     (ledger, in) match
       case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
         e.ofEra(t).toRight(Rejection.WrongEra(in.era.index, ledger.era)).flatMap(e.phase1)
       case (c: ConwayPoolLedger, InEra.InConway(t)) => c.phase1(t)
-      case (d: DijkstraLedger, InEra.InDijkstra(t)) => d.phase1(t)
+      case (d: DijkstraLedger, InEra.InDijkstra(t)) => d.phase1(t, env.rules.ledger.referenceBuild)
       case (_: EarlierPoolLedger[?], InEra.InDijkstra(_) | InEra.InConway(_)) |
           (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
           (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
@@ -975,11 +991,15 @@ object MempoolState:
     * phase is trivial (`TrivialTxMeasurePhase2`, `Shelley/Ledger/Mempool.hs:522-544, 668-677,
     * 751-761`, ouroboros-consensus 82ecba32, Babbage's included): nothing is measured.
     */
-  private def phase2(ledger: PoolLedger, in: InEra): Either[Rejection, Long] =
+  private def phase2(
+      ledger: PoolLedger,
+      in: InEra,
+      env: MempoolEnv
+  ): Either[Rejection, Long] =
     (ledger, in) match
       case (_: EarlierPoolLedger[?], InEra.InEarlier(_)) => Right(0L)
       case (c: ConwayPoolLedger, InEra.InConway(t))      => c.phase2(t)
-      case (d: DijkstraLedger, InEra.InDijkstra(t))      => d.phase2(t)
+      case (d: DijkstraLedger, InEra.InDijkstra(t)) => d.phase2(t, env.rules.ledger.referenceBuild)
       case (_: EarlierPoolLedger[?], InEra.InDijkstra(_) | InEra.InConway(_)) |
           (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
           (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
@@ -1097,7 +1117,7 @@ object MempoolState:
         d.reapply(held, DijkstraPoolEnv.of(env, slot)).map(_ -> entry)
       case _ =>
         for
-          in <- decoding(env.injection.into(entry.held.in, current))
+          in <- decoding(env.injection.into(entry.held.in, current, env.globals.referenceBuild))
           out <- env.injection.revalidation match
             case EraInjection.Revalidation.Reapply =>
               (current, in) match
@@ -1122,8 +1142,9 @@ object MempoolState:
       ledger: ConwayPoolLedger,
       env: ConwayPoolEnv
   ): Either[Rejection, (ConwayPoolLedger, ConwayAdmitted)] =
-    val injection = EraInjection.of(env.judging.globals.ledger.referenceBuild)
-    decoding(injection.into(entry.held.in, ledger)).flatMap {
+    val build = env.judging.globals.ledger.referenceBuild
+    val injection = EraInjection.of(build)
+    decoding(injection.into(entry.held.in, ledger, build)).flatMap {
       case InEra.InConway(tx) =>
         injection.revalidation match
           case EraInjection.Revalidation.Reapply => ledger.reapplyTranslated(tx, env)

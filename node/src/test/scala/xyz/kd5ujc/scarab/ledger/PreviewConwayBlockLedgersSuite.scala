@@ -5,10 +5,12 @@ import cats.data.Chain
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.ledger.era.{EraLedgerRun, EraTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayGovPredFailure,
   ConwayLedgerPredFailure,
@@ -18,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LedgerEvent,
   LedgerPredFailure,
   ShelleyLedgersEvent,
+  LedgersPredFailure,
   ShelleyLedgersPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayNewEpochState, NewEpochState}
@@ -129,9 +132,9 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
 
   /** LEDGERS's failures unwrapped to LEDGER's. */
   private def ledgerFailures(
-      fs: NonEmptyChain[ShelleyLedgersPredFailure[Conway]]
+      fs: NonEmptyChain[LedgersPredFailure[Conway]]
   ): Vector[LedgerPredFailure[Conway]] =
-    fs.toChain.toVector.map { case ShelleyLedgersPredFailure.LedgerFailure(f) => f }
+    fs.toChain.toVector.map(ConwayTestKit.ledgerFailure)
 
   private def plus(a: (Long, Long, Long), b: (Long, Long, Long)): (Long, Long, Long) =
     (a._1 + b._1, a._2 + b._2, a._3 + b._3)

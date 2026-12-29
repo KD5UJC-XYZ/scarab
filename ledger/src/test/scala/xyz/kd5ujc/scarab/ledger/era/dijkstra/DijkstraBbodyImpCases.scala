@@ -5,6 +5,7 @@ import cats.{Id, Monad}
 import cats.syntax.all.*
 import cats.data.{NonEmptyList, NonEmptySet}
 import scala.collection.immutable.SortedSet
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger as flat

@@ -56,7 +56,7 @@
   },
   "def ledger.TxEnvelope.parts": {
    "class": "Mirror",
-   "digest": "f89d98634eb407c5",
+   "digest": "9e8b10eea47abf56",
    "evidence": [
     "AllegraMaryTxDifferentialSuite",
     "DijkstraTxSuite"

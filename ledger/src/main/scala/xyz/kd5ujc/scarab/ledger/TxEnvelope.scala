@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Whole-transaction envelope splitter and Alonzo+ serializer: extracts `Block.Transaction` parts
   * from a wire CBOR node without coupling callers to any flat transaction AST, and writes the
@@ -24,15 +24,19 @@ object TxEnvelope:
     * `decodeRecordNamed "AlonzoTx"` (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs:532-553`),
     * definite or indefinite: the third item is the validity flag when it is a boolean, the list
     * then holding four items, and otherwise the auxiliary data or null of a valid transaction of
-    * three (#699). In Dijkstra it is `decodeDijkstraTopTx`, read whole by Dijkstra's era decoder
-    * ([[era.dijkstra.DijkstraTx.submitted]]), whose refusal is the decoder's error; a value its own
-    * bounds rule out is no refusal of the bytes, and the parts are its items'.
+    * three (#699). In Dijkstra it is `decodeDijkstraTopTx`, read whole by `build` 's Dijkstra
+    * decoder ([[era.dijkstra.DijkstraTx.submittedFor]]), whose refusal is the decoder's error; a
+    * value its own bounds rule out is no refusal of the bytes, and the parts are its items'.
     */
-  def parts(node: Node, era: Era): Either[LedgerDecodeError, Block.Transaction] =
+  def parts(
+      node: Node,
+      era: Era,
+      build: ReferenceBuild
+  ): Either[LedgerDecodeError, Block.Transaction] =
     era match
       // the mempool form of Dijkstra, decoded whole: the flag, if given, must be `true`
       case Era.Dijkstra =>
-        DijkstraTx.submitted(node) match
+        DijkstraTx.submittedFor(build)(node) match
           case Right(t) =>
             Right(Block.Transaction(t.body.raw, t.wits.raw, t.auxData.map(_.raw), true))
           case Left(EraTxError.Decode(e)) => Left(e)

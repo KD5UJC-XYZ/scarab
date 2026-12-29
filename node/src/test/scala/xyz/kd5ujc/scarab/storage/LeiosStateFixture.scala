@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.Assertions.fail

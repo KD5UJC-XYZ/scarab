@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TxLevel
 }
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, Dijkstra, Hash32, KeyHash, SlotNo, VocabError}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `DijkstraBlockBody era` (`Dijkstra/BlockBody/Internal.hs:100-176`, cardano-ledger 9df9f98c): the
   * top-level transactions, the optional Leios and Peras certificates, and, as the memoized body
@@ -40,7 +41,7 @@ final class DijkstraBlockBody private (
 object DijkstraBlockBody:
   /** The body of a block the block decoder read from its bytes (`LeiosBlock.decode`, the build's
     * `DecCBOR (Annotator (DijkstraBlockBody era))`), each transaction read in Dijkstra's types
-    * ([[DijkstraTx.inBlock]]), the first that Dijkstra's types do not hold
+    * ([[DijkstraTx.inBlockFor]]), the first that Dijkstra's types do not hold
     * ([[LeiosBlock.firstUnheld]]) its failure: the hash is the Blake2b-256 digest of the body's
     * bytes (`hashBlockBody = extractHash . getMemoBytesHash`, `Internal.hs:120`, cardano-ledger
     * 9df9f98c), which the decoder computed, and the size their length. Only
@@ -191,16 +192,20 @@ object DijkstraBlock:
     * (`LeiosBlock.decode`): its header ([[DijkstraBlockHeader.fromHeader]]) and its body, made from
     * the same bytes as its size and hash ([[DijkstraBlockBody.ofDecoded]]).
     */
-  def decode(raw: Bytes): Either[DijkstraBlockError, Block[DijkstraBlockHeader, Dijkstra]] =
-    decodeWith(raw, DijkstraTx.inBlock)
+  def decode(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[DijkstraBlockError, Block[DijkstraBlockHeader, Dijkstra]] =
+    decodeWith(raw, DijkstraTx.inBlockFor(build), build)
 
   /** [[decode]] with the transactions read by `reader`: the era's decoder, or a test's. */
   private[ledger] def decodeWith(
       raw: Bytes,
-      reader: Node => Either[EraTxError, DijkstraTx[TxLevel.Top]]
+      reader: Node => Either[EraTxError, DijkstraTx[TxLevel.Top]],
+      build: ReferenceBuild
   ): Either[DijkstraBlockError, Block[DijkstraBlockHeader, Dijkstra]] =
     LeiosBlock
-      .decodeWith(raw, reader)
+      .decodeWith(raw, reader, build)
       .leftMap(DijkstraBlockError.Decode(_))
       .flatMap(block =>
         (DijkstraBlockHeader.fromHeader(block.header), DijkstraBlockBody.ofDecoded(block))
