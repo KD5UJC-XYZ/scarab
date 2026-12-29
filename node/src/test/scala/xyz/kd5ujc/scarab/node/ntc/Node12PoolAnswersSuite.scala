@@ -209,6 +209,24 @@ class Node12PoolAnswersSuite extends FunSuite:
       .map(_.pool.bytes.hex)
     assertEquals(seated(3), Vector(two, one, a))
     assertEquals(seated(6), Vector(two, one, a, e))
+    assertEquals(seated(0), Vector.empty)
+  }
+
+  test("the seats are those of the whole distribution in order, whatever their number") {
+    // 60 pools of 7 stakes, so that most stakes are shared, in no order of either
+    val pools = Vector.tabulate(60)(n => pool(f"${n * 37 % 60}%02x" * 28) -> coin(n * 11L % 7))
+    val distribution = PoolDistr(
+      Sorted.map(pools.map((id, stake) => id -> IndividualPoolStake(Rational(1, 60), stake, vrf))),
+      ok(NonZero.from(Coin(180)))
+    )
+    val ordered =
+      pools.sortBy((id, stake) => (-stake.toBigInt, id.bytes.hex)).map(_._1)
+    List(0, 1, 2, 9, 59, 60, 61).foreach { seats =>
+      val committee = LeiosCommittee(Vector.tabulate(seats)(n => LeiosSeat(Rational(n, 99), None)))
+      val answered = QueriedSeat.of(committee, distribution)
+      assertEquals(answered.map(_.pool), ordered.take(seats), s"$seats seats")
+      assertEquals(answered.map(_.weight), committee.seats.map(_.weight).take(60), s"$seats seats")
+    }
   }
 
   private val setup: NodeSetup = NtcGolden.setup

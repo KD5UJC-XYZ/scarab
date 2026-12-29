@@ -153,7 +153,7 @@
   },
   "def node.ntc.QueriedSeat.of": {
    "class": "Mirror",
-   "digest": "e2e52e5dc1509cad",
+   "digest": "828c836cea3ddbd8",
    "evidence": [
     "Node12PoolAnswersSuite"
    ],

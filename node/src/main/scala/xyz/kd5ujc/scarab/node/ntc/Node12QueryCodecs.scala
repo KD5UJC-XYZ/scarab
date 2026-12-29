@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.ntc
 
 import cats.Order
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.{SortedMap, TreeSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.Codec
@@ -72,12 +72,24 @@ private[ntc] final case class QueriedSeat(
 private[ntc] object QueriedSeat:
   /** `toQueryResultLeiosSeats` (`Api/State/Query.hs:1118-1130` at cardano-ledger 48bf9494): the
     * seats beside the pools of the distribution the committee was selected from, largest stake
-    * first, equal stakes by ascending id. The pairing is by position and ends with the shorter.
+    * first, equal stakes by ascending id. The pairing is by position and ends with the shorter, so
+    * only as many pools are ordered as there are seats.
     */
   def of(committee: LeiosCommittee, distribution: PoolDistr): Vector[QueriedSeat] =
     committee.seats
-      .zip(distribution.distribution.toVector.sorted(using seating).map(_._1))
+      .zip(seated(committee.seats.size, distribution))
       .map((seat, pool) => QueriedSeat(seat.weight, seat.verificationKey, pool))
+
+  /** The `count` pools that come before the others, in their order. No two entries are equal under
+    * [[seating]], which ends with the id.
+    */
+  private def seated(count: Int, distribution: PoolDistr): Vector[KeyHash[StakePool]] =
+    if count == 0 then Vector.empty
+    else
+      distribution.distribution.iterator
+        .foldLeft(TreeSet.empty(using seating))((kept, pool) => (kept + pool).take(count))
+        .toVector
+        .map(_._1)
 
   private val seating: Ordering[(KeyHash[StakePool], IndividualPoolStake)] = (a, b) =>
     val byStake = b._2.totalPoolStake.toBigInt.compare(a._2.totalPoolStake.toBigInt)
