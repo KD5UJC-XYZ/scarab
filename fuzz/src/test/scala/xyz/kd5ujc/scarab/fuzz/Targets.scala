@@ -4505,6 +4505,35 @@ object Targets:
       }
     )
 
+  /** cardano-node 12.0.0 reads Dijkstra's fields whatever `ExperimentalHardForksEnabled` says, and
+    * refuses a configuration that names no Dijkstra genesis (`v .: "DijkstraGenesisFile"`, d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:692-698,731-732`). So does the strict
+    * reading; a genesis directory's, which the reference has no form of, takes the standard name,
+    * as it does for the other eras' files.
+    */
+  private def alwaysDijkstra(text: String, config: xyz.kd5ujc.scarab.node.NodeConfig): Unit =
+    import xyz.kd5ujc.scarab.node.{GenesisFiles, NodeConfig}
+    val fields = io.circe.parser.parse(text).toOption.flatMap(_.asObject)
+    def stated(key: String) = fields.flatMap(_(key)).filterNot(_.isNull)
+    val file = stated("DijkstraGenesisFile").flatMap(_.asString)
+    req(
+      config.files.dijkstra.contains(file.getOrElse(GenesisFiles.StandardDijkstra)),
+      "12.0's Dijkstra genesis is neither the stated file nor the directory's standard name"
+    )
+    req(
+      config.hashes.dijkstra.isDefined == stated("DijkstraGenesisHash").isDefined &&
+        config.settings.dijkstraHardForkEpoch.isDefined ==
+        stated("TestDijkstraHardForkAtEpoch").isDefined &&
+        config.settings.dijkstraHardForkVersion.isDefined ==
+        stated("TestDijkstraHardForkAtVersion").isDefined,
+      "a stated Dijkstra field was dropped under 12.0, or one was made up"
+    )
+    if file.isEmpty then
+      req(
+        NodeConfig.parse(ReferenceBuild.Release12_0)(text, strict = true).isLeft,
+        "12.0 accepts a configuration that names no Dijkstra genesis"
+      )
+
   private val nodeConfig: Target =
     import xyz.kd5ujc.scarab.node.NodeConfig
     Target(
@@ -4518,6 +4547,8 @@ object Targets:
           """{"LeiosAdaptiveEndorsements":{"Enabled":false,"GainP":"+inf","AliveWindow":9223372036854775807},"LedgerDB":{"Snapshots":"Mithril"}}"""
             .getBytes(java.nio.charset.StandardCharsets.UTF_8),
           """{"LedgerDB":{"Backend":"V2LSM","QueryBatchSize":18446744073709551615,"Snapshots":{"SnapshotInterval":1,"RateLimit":-1,"MinDelay":-2,"MaxDelay":0}}}"""
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+          """{"DijkstraGenesisFile":"dijkstra.json","TestDijkstraHardForkAtEpoch":3,"TestDijkstraHardForkAtVersion":12}"""
             .getBytes(java.nio.charset.StandardCharsets.UTF_8)
         ),
       probe("node-config") { bytes =>
@@ -4525,12 +4556,15 @@ object Targets:
         ReferenceBuild.values.foreach { build =>
           NodeConfig.parse(build)(text).foreach { config =>
             hit("node-config")
-            if !config.settings.experimentalHardForksEnabled then
-              req(
-                config.files.dijkstra.isEmpty && config.hashes.dijkstra.isEmpty &&
-                  config.settings.dijkstraHardForkEpoch.isEmpty && config.settings.dijkstraHardForkVersion.isEmpty,
-                "disabled Dijkstra fields were retained"
-              )
+            build match
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+                if !config.settings.experimentalHardForksEnabled then
+                  req(
+                    config.files.dijkstra.isEmpty && config.hashes.dijkstra.isEmpty &&
+                      config.settings.dijkstraHardForkEpoch.isEmpty && config.settings.dijkstraHardForkVersion.isEmpty,
+                    "disabled Dijkstra fields were retained"
+                  )
+              case ReferenceBuild.Release12_0 => alwaysDijkstra(text, config)
           }
         }
       }
