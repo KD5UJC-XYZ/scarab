@@ -108,7 +108,10 @@ has to change both before they run out. The node does four things for that; a dr
   that a later write-back or the next start tries again; see "When the KES key file and its stage disagree" below. Thus process-crash recovery
   has a complete replacement after predecessor erasure. Power-loss durability depends on the filesystem,
   mount, device and storage controller honoring file and directory force and same-filesystem atomic rename;
-  unsupported or failed directory force is surfaced as a typed persistence failure. Injected tests do not
+  unsupported or failed directory force is surfaced as a typed persistence failure, but for the force a start or a
+  SIGHUP makes of a key file it found in order: if that one fails, the key is taken and nothing is reported. A key file
+  you put in place yourself is only as durable as your copy: run `sync` after it, before you start the node or send
+  SIGHUP (`scripts/pool/rotate_kes.py` forces its files itself). Injected tests do not
   reproduce physical power loss. If persistence fails the node reports `kesPersistFailed`, counts
   `scarab_kes_persist_failures_total` and signs on with the key in memory
   ([ADR 0015](../adr/0015-kes-key-written-back-and-checked-reload.md#amendment-2026-12-28-a-failed-write-back-does-not-stop-the-node)).
@@ -398,13 +401,15 @@ run. At a SIGHUP it refuses the reload and keeps the credentials it has, and aft
 the key in memory and tries again; both log `kesPersistFailed` with the file's name. (A credential file that is not there at that check, or whose lookup fails then,
 disables forging, as in the reference.)
 
-A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no `kes.skey.next` beside it. It
+A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no file found at `kes.skey.next`
+(a symbolic link there that leads nowhere is not noticed, and fails the next write-back that needs the name: remove it;
+#FOLLOWUP). It
 erases a key only once the same key, at the same period or later, is on disk under the other name; a damaged
 `kes.skey.next` it erases once `kes.skey` is whole and on disk. Otherwise it fails (`kesPersistFailed`) and keeps both
 files, among others in these cases:
 
 - `kes.skey.next` holds a whole key of another KES key. Every attempt fails while it is there, also when `kes.skey`
-  holds the key in memory already. If that belongs to a new pair whose certificate is in place and
+  holds the key in memory already; the message names this file unless another cause was met first. If that belongs to a new pair whose certificate is in place and
   `kes.skey` is damaged, send SIGHUP: the recovery judges both files by that certificate. Otherwise move it away.
 - A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back; `kes.skey.next` may
   then hold the node's own evolved key. If the message says that it could not be moved back, look at both files before
@@ -421,6 +426,10 @@ system call makes the look and the step one. In the instant between them a key p
 (`kesWrittenByRename`) it can be erased or renamed over, and with it a crash before the node has moved the key back
 leaves the key in `kes.skey.next`. The path given with `--kes-skey` may lead through links, but must lead to a file: a
 link whose target is missing is a missing key file.
+
+Nor put a copy of the same key over the live file while the node runs: in the instant between the node's force of the
+file and its readback it is taken for the file already on disk, and the stage is erased although the copy may not be on
+disk yet (#FOLLOWUP).
 
 If `kes.skey.next` is a second name of `kes.skey` itself (a hard or a symbolic link), the node removes that name and
 erases nothing.

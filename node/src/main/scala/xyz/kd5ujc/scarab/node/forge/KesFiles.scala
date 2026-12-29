@@ -65,7 +65,7 @@ final case class KeyOnFile(file: Option[Path], verificationKey: Bytes)
 
 /** What became of an evolved key handed to a [[HotKeySource]] to write back. */
 enum Persisted:
-  /** The key file holds the key at its period, its directory is forced, and nothing is left at the
+  /** The key file holds the key at its period, its directory is forced, and no file is found at the
     * stage's name; put there now, or found there ([[Unchanged]]).
     */
   case Written(by: WriteProtocol)
@@ -112,9 +112,13 @@ private[forge] enum KesFileBoundary:
   *     or the node's own stage while the key file, judged whole, has not been touched. Once the
   *     erasure of the key file has begun, the stage stays, whatever is found next. One exception: a
   *     damaged stage, whoever left it, is erased beside a key file that holds the key wanted whole,
-  *     forced to disk and read back, though nothing says which key the stage held.
+  *     forced to disk and read back, though nothing says which key the stage held. One limit: the
+  *     force is of the file at the name when it is opened, and the readback tells files apart by
+  *     key and period only, so that one with the same key at the same period, put over the key file
+  *     in between, is taken for the one forced (#FOLLOWUP).
   *   - '''What success is.''' For a write-back, the key file holds the key at its period, its
-  *     directory is forced after the last change to it, and nothing is left at the stage's name.
+  *     directory is forced after the last change to it, and no file is found at the stage's name. A
+  *     link there that leads nowhere counts as none, and fails the next stage's write (#FOLLOWUP).
   *     Anything else is a failure, and the whole write-back is made again later. For a recovery, a
   *     stage of another key may stay, and the force of a key file that needed no repair may fail.
   */
@@ -844,7 +848,7 @@ object KesFiles:
 
     /** Beside `main`, a whole stage of another KES key, which is never erased: it is in the way of
       * a write-back that needs the stage's name. One that does not goes on, so that the key file is
-      * forced, and fails at its end ([[written]]); a start or a reload goes on.
+      * forced, and fails at its end ([[written]]), or at that force; a start or a reload goes on.
       */
     def besideOther(file: Path, main: Content): Either[ForgeError, Unit] = (this, main) match
       case (InMemory(own), _) if main != Content.Key(own) =>
@@ -999,8 +1003,10 @@ object KesFiles:
     *
     * The key file and its directory are forced before the key is read, also where nothing had to be
     * put in order: a rename may have been made whose force failed, or never came. Where that force
-    * fails the key is still taken. Nothing is erased after it, and what a loss of power could bring
-    * back, the stage beside the erased predecessor, a start recovers.
+    * fails the key is still taken, and nothing says so. Nothing is erased after it, and what a loss
+    * of power could bring back after the node's own rename, the stage beside the erased
+    * predecessor, a start recovers. A key put there from outside has no such stage: it is as
+    * durable as whoever put it there made it.
     */
   private[forge] def recoverWith(
       file: Path,

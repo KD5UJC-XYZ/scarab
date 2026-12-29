@@ -1051,7 +1051,8 @@ enum KesFileFailureCause:
   case LaterKeyOnFile
 
   /** At a write-back, the stage's name holds a whole key of another KES key: it is not the
-    * write-back's to erase, and it is kept. The key file may hold the key in memory already.
+    * write-back's to erase, and it is kept. The key file may hold the key in memory already. A
+    * write-back that fails for another cause first (a later key on file, a force) names that one.
     */
   case OtherKeyStaged
 

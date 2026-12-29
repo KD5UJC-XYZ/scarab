@@ -274,7 +274,7 @@ The reference's file path is the weakest of the three: it keeps the seed from wh
 which is exactly why its constructor is called `Unsound`. Ours removes the predecessor from the file when it
 evolves, so after a successful write-back what a reader can reach is the current and future periods rather than
 the whole key — at the cost of a persistence protocol the reference does not have. While write-backs fail, the
-file keeps an earlier period and the node signs on. "Removes from the file" is the claim, not "erased from
+file may keep an earlier period and the node signs on. "Removes from the file" is the claim, not "erased from
 the medium": on copy-on-write, journalling or SSD media the old bytes may survive the overwrite (ADR 0015 says
 the same). The agent path is the only one where the node holds nothing durable.
 
