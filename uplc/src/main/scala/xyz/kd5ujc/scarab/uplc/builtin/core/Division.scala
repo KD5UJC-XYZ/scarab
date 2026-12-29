@@ -7,16 +7,20 @@ import java.nio.ByteBuffer
 /** The four divisions of integers: `div`, `mod`, `quot` and `rem` on `Integer`, which
   * `divideInteger`, `modInteger`, `quotientInteger` and `remainderInteger` denote
   * (`toBuiltinMeaning`, `PlutusCore/Default/Builtins.hs:1144-1203`, plutus 1.70.0.0 `507cab8c`) and
-  * which GHC computes with GMP: `mpn_tdiv_qr`, and `mpn_divrem_1` or `mpn_mod_1` by a divisor of
-  * one word (`ghc-bignum`, `GHC/Num/Backend/GMP.hs:258-339`, GHC 9.10.3).
+  * which GHC computes with GMP: `mpn_tdiv_qr`, `mpn_tdiv_q` and `mpn_tdiv_r`, and `mpn_divrem_1` or
+  * `mpn_mod_1` by a divisor of one word (`ghc-bignum`, `GHC/Num/Backend/GMP.hs:243-306`, GHC
+  * 9.10.3).
   *
   * There are two ways to divide. `BigInteger` 's, as before, is the one of every size but those at
   * which schoolbook division on 64-bit limbs measured clearly faster for random digits, a quarter
   * of the multiplications of `BigInteger` 's on 32-bit ones (#1403, an Optimisation,
-  * `docs/performance.md` section 79). [[method]] is the one place where the way is chosen, by the
-  * operands' sizes alone, so the choice changes the time of a division and nothing else
-  * (`DivisionSuite`, the fuzz target `integer-division`). Both give the quotient rounded towards
-  * zero and the remainder that goes with it, and [[divide]] and [[modulus]] round either the same.
+  * `docs/performance.md` section 79). A quotient of zeros, of ones or of half digits, which no size
+  * tells, `BigInteger` can compute in less time than the limbs take; that cost is part of what was
+  * approved. [[method]] is the one place where the way is chosen, by the operands' sizes without
+  * the power of two they have in common, so the choice changes the time of a division and nothing
+  * else (`DivisionSuite`, the fuzz target `integer-division`). Both give the quotient rounded
+  * towards zero and the remainder that goes with it, and [[divide]] and [[modulus]] round either
+  * the same.
   *
   * The schoolbook division is Knuth's algorithm D (The Art of Computer Programming 2, 4.3.1) in
   * GMP's form (`mpn_sbpi1_div_qr`): the divisor is shifted until its top bit is set
