@@ -139,7 +139,8 @@ approved Deviation ([decisions register](../decisions/genesis-storage-and-keys.m
 ## The node stops at start: the database records no Dijkstra genesis
 
 The node, started with `--reference-build 12.0`, exits with status 1 and logs an `error` with `kind`
-`DijkstraBindingNeedsConfirmation`. The database holds data, and its network identity
+`DijkstraBindingNeedsConfirmation`. A store of the database holds data (in `immutable`, `volatile`, `received`,
+`snapshots`, `utxo` or `leios`, or where such a name links to; a file of your own, such as a log, does not count), and its network identity
 (`<db>/network-identity`) records no Dijkstra genesis. A `12.0` node records the one its configuration names before it
 opens any store, so another build wrote this database, most likely one stopped before its first snapshot, which would
 have named the build. Nothing was changed. `import-haskell-db` and `import-ledger-snapshot` refuse such a target for the

@@ -10,7 +10,7 @@ import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.FormatVersion
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.storage.{NetworkIdentityFile, StorageTestKit}
+import xyz.kd5ujc.scarab.storage.{DatabasePlace, NetworkIdentityFile, StorageTestKit}
 
 /** `follow --reference-build` end to end (#826): `11.2` runs as `11.1` does (#1002), `12.0` runs on
   * a configuration that names a Dijkstra genesis (#1979), a Leios build or `12.0` without a
@@ -120,6 +120,91 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
         assertEquals(kept, written)
         assertEquals(reopened, ExitCode.Success)
         assertEquals(confirmed, ExitCode.Success)
+    }
+  }
+
+  test("12.0 refuses an 11.1 database reached through a link, or whose immutable store is one") {
+    StorageTestKit.tempDir.use { dir =>
+      val (db, link, disk) = (dir / "db", dir / "link", dir / "disk")
+      for
+        genesis <- withDijkstra(dir)
+        first <- Main.run(follow(db.toString, "11.1"))
+        _ <- IO.blocking(Files.createSymbolicLink(link.toNioPath, db.toNioPath))
+        whole <- tree(db.toNioPath)
+        throughLink <- Main.run(follow(link.toString, "12.0", genesis.toString))
+        keptWhole <- tree(db.toNioPath)
+        // the only store left is the one behind the link
+        _ <- IO.blocking {
+          Files.move((db / "immutable").toNioPath, disk.toNioPath)
+          Files.createSymbolicLink((db / "immutable").toNioPath, disk.toNioPath)
+        }
+        _ <- List("volatile", "received", "snapshots", "utxo").traverse_(name =>
+          fs2.io.file.Files[IO].deleteRecursively(db / name).attempt
+        )
+        store <- (tree(db.toNioPath), tree(disk.toNioPath)).tupled
+        linkedStore <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        keptStore <- (tree(db.toNioPath), tree(disk.toNioPath)).tupled
+        reopened <- Main.run(follow(db.toString, "11.1"))
+      yield
+        assertEquals((first, reopened), (ExitCode.Success, ExitCode.Success))
+        assertEquals((throughLink, linkedStore), (ExitCode(1), ExitCode(1)))
+        assertEquals(keptWhole, whole)
+        assertEquals(keptStore, store)
+    }
+  }
+
+  test("12.0 refuses an immutable store of another chunk size before it writes anything") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      val format = (db / "immutable" / "format").toNioPath
+      for
+        genesis <- withDijkstra(dir)
+        first <- Main.run(follow(db.toString, "11.1"))
+        _ <- IO.blocking(
+          Files.writeString(
+            format,
+            Files.readString(format).replaceAll("chunkSlots=.*", "chunkSlots=99")
+          )
+        )
+        before <- tree(db.toNioPath)
+        code <- Main.run(
+          follow(db.toString, "12.0", genesis.toString) :+ "--adopt-legacy-network-identity"
+        )
+        after <- tree(db.toNioPath)
+      yield
+        assertEquals((first, code), (ExitCode.Success, ExitCode(1)))
+        assertEquals(after, before)
+    }
+  }
+
+  // the log's file is there before the database is judged
+  test("12.0 starts with its log in a directory that holds only an unbound identity, and again") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        genesis <- withDijkstra(dir)
+        unbound = NodeSetup
+          .fromDirectory(ReferenceBuild.Release12_0)(genesis)
+          .fold(e => fail(e.message), _.identity)
+          .copy(dijkstraGenesis = None)
+        _ <- IO.blocking {
+          Files.createDirectory(db.toNioPath)
+          Files.writeString((db / NetworkIdentityFile.FileName).toNioPath, unbound.render)
+        }
+        args = follow(db.toString, "12.0", genesis.toString) ++
+          List("--log-file", (db / "node.log").toString)
+        first <- Main.run(args)
+        again <- Main.run(args)
+        logged <- IO.blocking(Files.size((db / "node.log").toNioPath))
+        left <- fs2.io.file.Files[IO].list(db).compile.to(Set)
+      yield
+        // whatever else a run leaves is a store, which the admission of another build looks into
+        assertEquals(
+          (left -- DatabasePlace.paths(db)).map(_.fileName.toString),
+          Set(NetworkIdentityFile.FileName, "leios.lock", "node.log")
+        )
+        assertEquals((first, again), (ExitCode.Success, ExitCode.Success))
+        assert(logged > 0)
     }
   }
 

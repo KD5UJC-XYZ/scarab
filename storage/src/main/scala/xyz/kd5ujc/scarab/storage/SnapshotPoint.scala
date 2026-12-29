@@ -32,7 +32,7 @@ private[storage] object SnapshotPoint:
       build: ReferenceBuild
   )(using Raise[F, StorageError]): F[AdmittedDatabase.Checked] =
     val F = Async[F]
-    val root = db / "immutable"
+    val root = DatabasePlace.Immutable.in(db)
     val slots = FileImmutableStore.DefaultChunkSlots
     def corrupt[E <: DomainError](detail: E): StorageError =
       StorageError.Corrupt("snapshot immutable point", detail)

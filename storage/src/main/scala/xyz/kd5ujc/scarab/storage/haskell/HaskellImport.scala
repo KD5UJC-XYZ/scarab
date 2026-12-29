@@ -12,7 +12,12 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, ChainError, NetworkIdentity, StorageError}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
-import xyz.kd5ujc.scarab.storage.{DatabaseOwnership, AdmittedDatabase, FileImmutableStore}
+import xyz.kd5ujc.scarab.storage.{
+  AdmittedDatabase,
+  DatabaseOwnership,
+  DatabasePlace,
+  FileImmutableStore
+}
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
 import scala.concurrent.duration.FiniteDuration
@@ -222,7 +227,7 @@ object HaskellImport:
     def admittedStore(db: AdmittedDatabase): F[Unit] = targetStore(db)(_ => F.unit)
 
     def targetStore(db: AdmittedDatabase)(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
-      val target = db.dir / "leios"
+      val target = DatabasePlace.Leios.in(db.dir)
       files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), F.unit)
 
     def importLeios(
@@ -238,9 +243,10 @@ object HaskellImport:
         .flatMap(
           _.traverse(source =>
             // a new store, as stored, in place of the previous one once both files are read
-            RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](db.dir / "leios", leiosLocks)(
-              LeiosReferenceDb.importInto[F](source, _, config.build)
-            )
+            RocksLeiosStore
+              .staging[F, LeiosReferenceDb.Counts](DatabasePlace.Leios.in(db.dir), leiosLocks)(
+                LeiosReferenceDb.importInto[F](source, _, config.build)
+              )
           )
         )
 
@@ -251,14 +257,14 @@ object HaskellImport:
         _ <- F.unlessA(magic == config.identity.magic)(
           fail[Unit](HaskellImportError.MagicMismatch(magic, config.identity.magic))
         )
-        // a target written under another build is refused before anything is written (#1969)
+        // a target written under another build is refused before anything is written (#1969); its
+        // chunks are of the store's own size, not of the source's `config.chunkSlots`
         db <- AdmittedDatabase.admit[F](
           config.db,
           AdmittedDatabase.Request(
             Some(config.identity),
             config.byronEpochSlots,
-            config.build,
-            chunkSlots = config.chunkSlots.value
+            config.build
           )
         )
       yield (began, db)
@@ -279,7 +285,7 @@ object HaskellImport:
         truncation <- cats.effect.Ref.of[F, Option[(ChunkNo, Truncation)]](None)
         chunkCount <- cats.effect.Ref.of[F, Int](0)
         beyond <- cats.effect.Ref.of[F, Boolean](false)
-        result <- FileImmutableStore.open[F](db.dir / "immutable").use { (store, _) =>
+        result <- FileImmutableStore.open[F](DatabasePlace.Immutable.in(db.dir)).use { (store, _) =>
           def step(st: State, b: HaskellBlock): F[State] =
             decode(b).flatMap { (block, ref) =>
               val h = block.header

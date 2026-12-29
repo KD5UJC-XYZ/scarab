@@ -41,6 +41,7 @@ import xyz.kd5ujc.scarab.storage.{
   ChainPersistence,
   AdmittedDatabase,
   ChainStorage,
+  DatabasePlace,
   ImmutableStore,
   LeiosStore,
   LeiosStoreError,
@@ -1361,7 +1362,7 @@ object Main extends IOApp:
     val kind = options.utxoStore.getOrElse(if database.isDefined then "rocksdb" else "memory")
     (kind, database) match
       case ("rocksdb", Some(db)) =>
-        val root = db.dir / "utxo"
+        val root = DatabasePlace.Utxo.in(db.dir)
         for
           budget <- Resource.eval(
             options.utxoWarmMb.fold(

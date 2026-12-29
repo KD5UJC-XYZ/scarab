@@ -463,7 +463,7 @@ object ChainStorage:
       // ([[LeiosStore.ChainMark]]); with no Leios store, the newest chunk's checksums alone
       mark <- Resource.eval(leios.traverse(chainMarkOf(_)))
       opened <- FileImmutableStore.open[F](
-        dir / "immutable",
+        DatabasePlace.Immutable.in(dir),
         chunkSlots,
         (leios, mark).tupled.fold(ImmutableStore.Validation.Newest[F]()) { (eb, m) =>
           val complete = certifiesPromotedEb(eb, byronEpochSlots, referenceBuild)
@@ -507,12 +507,13 @@ object ChainStorage:
           case (_, LeiosStore.ChainMark.Checked)    => F.unit
         }
       )
-      volatileOpened <- VolatileStore.open[F](dir / "volatile", config.volatileFileBlocks)
+      volatileOpened <- VolatileStore
+        .open[F](DatabasePlace.Volatile.in(dir), config.volatileFileBlocks)
       (volatile, logged) = volatileOpened
       _ <- Resource.eval(events.emit(StorageEvent.VolatileOpened(logged.report)))
       // each cut of the received log is reported just before it is made, as the reference traces it
       receivedOpened <- ReceivedBlocks.recovering[F](
-        dir / "received",
+        DatabasePlace.Received.in(dir),
         config.receivedFileBlocks,
         config.receivedCacheBytes
       )(
@@ -538,7 +539,9 @@ object ChainStorage:
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
       )
       migratedSnapshots <- Resource.eval(
-        snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(_.run(dir / "snapshots"))
+        snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(
+          _.run(DatabasePlace.Snapshots.in(dir))
+        )
       )
       _ <- Resource.eval(
         migratedSnapshots.migrated.traverse_(m => events.emit(StorageEvent.FormatMigrated(m))) *>
@@ -547,7 +550,7 @@ object ChainStorage:
           ) *> migratedSnapshots.skipped.traverse_(skippedEvents(events, _))
       )
       snapshots <- Resource.eval(
-        FileLedgerSnapshots.open[F, S](dir / "snapshots", config.keepSnapshots)
+        FileLedgerSnapshots.open[F, S](DatabasePlace.Snapshots.in(dir), config.keepSnapshots)
       )
       supervisor <- Supervisor[F](await = false)
       // a snapshot is used once its anchor is stored and its checkpoint is admitted and restored

@@ -90,6 +90,103 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     }
   }
 
+  /** An unbound identity in `dir / "db"`, and what `more` makes beside it; the database. */
+  private def unboundWith(dir: Path)(more: Path => Unit): IO[Path] =
+    val db = dir / "db"
+    IO.blocking(JFiles.createDirectory(db.toNioPath)) *>
+      seeded(db, setup.identity.copy(dijkstraGenesis = None).render) *>
+      IO.blocking(more(db)).as(db)
+
+  private def linked(link: Path, target: Path): Unit =
+    val _ = JFiles.createSymbolicLink(link.toNioPath, target.toNioPath)
+
+  private def judged(db: Path, build: ReferenceBuild, confirm: Boolean = false) =
+    attempt(StorageTestKit.checked(db, Some(setup.identity), confirm, referenceBuild = build))
+
+  private val admitted: Either[StorageError, NetworkIdentityFile.Admission] =
+    Right(NetworkIdentityFile.Admission.Unchanged)
+
+  // a store kept on another disk, or the whole database, reached through a link
+  test("12.0 sees the data of a store, and of a database, that is reached through a link") {
+    tempDir.use { dir =>
+      for
+        db <- unboundWith(dir) { db =>
+          JFiles.createDirectory((dir / "disk").toNioPath)
+          JFiles.writeString((dir / "disk" / "00000.chunk").toNioPath, "data")
+          linked(db / "immutable", dir / "disk")
+        }
+        store <- judged(db, ReferenceBuild.Release12_0)
+        others <- ReferenceBuild.values.toList
+          .filterNot(_ == ReferenceBuild.Release12_0)
+          .traverse(judged(db, _))
+        _ <- IO.blocking {
+          JFiles.delete((db / "immutable").toNioPath)
+          JFiles.createDirectory((db / "volatile").toNioPath)
+          JFiles.writeString((db / "volatile" / "00000000.log").toNioPath, "data")
+          linked(dir / "link", db)
+        }
+        whole <- judged(dir / "link", ReferenceBuild.Release12_0)
+      yield
+        val refused = Left(
+          StorageError.DijkstraBindingNeedsConfirmation(db.toString, ReferenceBuild.Release12_0)
+        )
+        assertEquals(store, refused)
+        assertEquals(others, others.as(admitted))
+        assertEquals(whole, refused)
+    }
+  }
+
+  test("12.0 refuses a store it cannot look into, on the operator's confirmation too") {
+    tempDir.use { dir =>
+      for
+        db <- unboundWith(dir)(db => linked(db / "received", dir / "unmounted"))
+        alone <- judged(db, ReferenceBuild.Release12_0)
+        confirmed <- judged(db, ReferenceBuild.Release12_0, confirm = true)
+        others <- ReferenceBuild.values.toList
+          .filterNot(_ == ReferenceBuild.Release12_0)
+          .traverse(judged(db, _))
+      yield
+        List(alone, confirmed).foreach {
+          case Left(StorageError.Io(path, _)) => assertEquals(path, (db / "received").toString)
+          case other                          => fail(s"admitted, or refused otherwise: $other")
+        }
+        assertEquals(others, others.as(admitted))
+    }
+  }
+
+  test("a file of the operator's own, and an empty store, are no data of another build's") {
+    tempDir.use { dir =>
+      unboundWith(dir) { db =>
+        JFiles.writeString((db / "node.log").toNioPath, "a line")
+        val _ = JFiles.createDirectory((db / "immutable").toNioPath)
+      }.flatMap(judged(_, ReferenceBuild.Release12_0)).map(assertEquals(_, admitted))
+    }
+  }
+
+  // the open's recovery owns the newest chunk a crash cut short, so it refuses no start of 12.0
+  test("12.0 checks the versions of the immutable store, and not what a crash cut short") {
+    tempDir.use { dir =>
+      for
+        db <- unboundWith(dir) { db =>
+          JFiles.createDirectory((db / "immutable").toNioPath)
+          JFiles.write(
+            (db / "immutable" / "00000.index").toNioPath,
+            FileImmutableStore.IndexMagic :+ 1.toByte
+          )
+          val _ = JFiles.write((db / "immutable" / "00001.index").toNioPath, Array[Byte](1, 2))
+        }
+        _ <- seeded(db, setup.identity.render)
+        cut <- judged(db, ReferenceBuild.Release12_0)
+        _ <- IO.blocking(
+          JFiles.writeString((db / "immutable" / "00000.index").toNioPath, "NOTANIDX")
+        )
+        foreign <- judged(db, ReferenceBuild.Release12_0)
+      yield
+        assertEquals(cut, admitted)
+        assert(foreign.isLeft, foreign.toString)
+    }
+  }
+
   test("12.0 has recorded its Dijkstra genesis once it is admitted, the other builds have not") {
     val none = setup.identity.copy(dijkstraGenesis = None).render
     List("a V9 file recording none" -> none, "a V6 file" -> v6).traverse_ { (what, recorded) =>

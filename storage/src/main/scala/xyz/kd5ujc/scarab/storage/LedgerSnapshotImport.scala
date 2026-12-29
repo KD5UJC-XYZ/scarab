@@ -477,8 +477,8 @@ object LedgerSnapshotImport:
         guard(db.toString)(JFiles.exists((db / name).toNioPath, LinkOption.NOFOLLOW_LINKS))
           .flatMap(exists => F.whenA(exists)(errors.raise[Error, Unit](Error.Collision(name))))
     }
-    val utxo = db / "utxo"
-    val snapshots = db / "snapshots"
+    val utxo = DatabasePlace.Utxo.in(db)
+    val snapshots = DatabasePlace.Snapshots.in(db)
     F.uncancelable { _ =>
       fresh *> sync(stage / "artifacts" / "utxo" / "checkpoints") *>
         sync(stage / "artifacts" / "utxo") *> sync(stage / "artifacts") *>

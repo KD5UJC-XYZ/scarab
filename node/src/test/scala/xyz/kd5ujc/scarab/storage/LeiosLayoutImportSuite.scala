@@ -412,6 +412,33 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
     }
   }
 
+  test("a 12.0 snapshot is refused for an 11.1 database behind a link, or whose blocks are") {
+    tempDir.use { root =>
+      val (link, disk) = (root / "link", root / "disk")
+      for
+        (ledger, db, _) <- source12(root)
+        _ <- recordIdentity(db, unbound.render)
+        _ <- IO.blocking {
+          JFiles.move((db / "immutable").toNioPath, disk.toNioPath)
+          JFiles.createSymbolicLink((db / "immutable").toNioPath, disk.toNioPath)
+          JFiles.createSymbolicLink(link.toNioPath, db.toNioPath)
+        }
+        before <- (tree(db), tree(disk)).tupled
+        reports <- List(db, link).traverse(at => imported(config(ledger, at, node12)))
+        after <- (tree(db), tree(disk)).tupled
+      yield
+        val refused = StorageError
+          .DijkstraBindingNeedsConfirmation(db.toString, ReferenceBuild.Release12_0)
+        reports.foreach(report =>
+          assertEquals(
+            report.leftMap(_.message),
+            Left(LedgerSnapshotImport.Error.Storage(refused).message)
+          )
+        )
+        assertEquals(after, before)
+    }
+  }
+
   // what tells a 12.0 database from another build's: its Dijkstra genesis, for a configuration that
   // names none, and its snapshots, for every one
   test("a snapshot of another build is refused for a 12.0 database, which stays as it was") {

@@ -1,0 +1,15 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def storage.DatabasePlace#in",
+    "def storage.DatabasePlace.anyHolds",
+    "def storage.DatabasePlace.paths",
+    "enum storage.DatabasePlace",
+    "object storage.DatabasePlace"
+   ],
+   "reason": "where Scarab's own database directory keeps each of its stores, and whether any holds anything: its layout is not the reference's, whose database marker has no counterpart in it"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/DatabasePlace.scala"
+}

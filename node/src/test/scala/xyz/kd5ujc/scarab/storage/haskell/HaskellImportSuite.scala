@@ -779,6 +779,39 @@ class HaskellImportSuite extends FailsOnUncaught:
     }
   }
 
+  test("12.0 imports nothing into a database of another build's that is reached through a link") {
+    val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
+    val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    tempDir.use { dir =>
+      val db = dir.toNioPath.resolve("scala-db")
+      val link = dir.toNioPath.resolve("link")
+      val asked = config(previewRoot, db, previewSetup, previewChunk).copy(identity = unbound)
+      def identityText = IO.blocking(JFiles.readString(db.resolve(NetworkIdentityFile.FileName)))
+      for
+        first <- attempt(importing(asked, _ => IO.unit))
+        recorded <- identityText
+        _ <- IO.blocking(JFiles.createSymbolicLink(link, db))
+        through = asked
+          .copy(db = fsPath(link), identity = bound, build = ReferenceBuild.Release12_0)
+        refused <- attempt(importing(through, _ => IO.unit))
+        kept <- identityText
+      yield
+        assert(first.exists(_.appended > 0), first.toString)
+        assertEquals(
+          refused.leftMap(_.message),
+          Left(
+            HaskellImportError
+              .Target(
+                StorageError
+                  .DijkstraBindingNeedsConfirmation(db.toString, ReferenceBuild.Release12_0)
+              )
+              .message
+          )
+        )
+        assertEquals(kept, recorded)
+    }
+  }
+
   test("a database whose first block names another genesis is refused") {
     tempDir.use { dir =>
       val db = dir.toNioPath.resolve("scala-db")

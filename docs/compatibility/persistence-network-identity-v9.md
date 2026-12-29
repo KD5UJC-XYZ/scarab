@@ -16,9 +16,10 @@ its other fields equal the configured identity, keeping its provenance; one of a
 when `ChainStorage.open` runs (`NetworkIdentityFile.adoptDijkstra`, logged as `networkRecorded` with
 `adoptedDijkstraGenesis`); a recorded binding is never replaced, so a different configured one, or none
 configured, is a `NetworkMismatch`. `verify` and the read-only preflight accept a V6 file and a pending
-adoption without writing. Under the `12.0` build the preflight refuses both in a database that holds data, without
-the operator's confirmation (`DijkstraBindingNeedsConfirmation`, #1979), for a start and for an import alike, and
-otherwise records the binding as the build is admitted (`AdmittedDatabase`), before any store opens. The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
+adoption without writing. Under the `12.0` build the preflight refuses both in a database that holds data (a store
+of it, or what one links to, is not empty: `DatabasePlace`; a store that cannot be read is an error), without the operator's confirmation (`DijkstraBindingNeedsConfirmation`, #1979), for a start and for an import alike, and
+otherwise records the binding as the build is admitted (`AdmittedDatabase`), once the versions of the immutable
+store's files have been read too, before any store opens. The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
 ([decisions](../decisions.md)); the layout is in [persistence](../architecture/persistence.md).
 
 ## Evidence

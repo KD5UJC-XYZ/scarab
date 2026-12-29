@@ -261,6 +261,22 @@ object FileImmutableStore:
     */
   private[storage] def preflightReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long)(using
       Raise[F, StorageError]
+  ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.Refused)
+
+  /** [[preflightReadOnly]] of a store that a crash may have cut short: an index that ends within
+    * its header or an entry is left to the open, which recovers it, and any other version is
+    * refused.
+    */
+  private[storage] def versionsReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long)(using
+      Raise[F, StorageError]
+  ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.LeftToOpen)
+
+  /** What a read-only check makes of an index that ends within its header or an entry. */
+  private enum CutShort:
+    case Refused, LeftToOpen
+
+  private def checkedReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long, cutShort: CutShort)(using
+      Raise[F, StorageError]
   ): F[Unit] =
     val format = dir / "format"
     val formatMigration = FileImmutableStore.formatMigration[F](chunkSlots)
@@ -283,9 +299,10 @@ object FileImmutableStore:
       .flatMap(_.traverse_ { chunk =>
         val index = dir / s"${FileNumber.padded(chunk, 5)}.index"
         AtomicFile.guard[F, Long](index.toString)(JFiles.size(index.toNioPath)).flatMap { size =>
-          if size < HeaderSize || (size - HeaderSize) % EntrySize != 0 then
-            StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry).raise[F, Unit]
-          else indexMigration.detect(index).void
+          cutShort match
+            case CutShort.Refused if size < HeaderSize || (size - HeaderSize) % EntrySize != 0 =>
+              StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry).raise[F, Unit]
+            case _ => indexMigration.detect(index).void
         }
       })
 

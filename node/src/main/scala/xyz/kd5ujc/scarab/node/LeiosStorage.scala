@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, StorageError}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.{
   AdmittedDatabase,
+  DatabasePlace,
   LeiosBackground,
   LeiosStore,
   LeiosStoreError,
@@ -22,7 +23,7 @@ private[node] object LeiosStorage:
   /** Where the store lives in the node's database directory: one RocksDB database in place of the
     * reference's `leios.vol.db` and `leios.imm.db` ([[RocksLeiosStore]]).
     */
-  def directory(db: Path): Path = db / "leios"
+  def directory(db: Path): Path = DatabasePlace.Leios.in(db)
 
   /** Whether `build` keeps an endorser-block store: the W49 node opens an on-disk LeiosDB beside
     * its chain database (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Node.hs:1315-1321`),
