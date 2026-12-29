@@ -691,18 +691,30 @@ class DijkstraCertsSuite extends FunSuite:
     * node's network (body field 25), the rest of the transaction as it was read, encoded again.
     */
   private def withDeposit(j: io.circe.Json, cred: Credential[Staking], amount: BigInt): Bytes =
+    withAmount(j, 25, cred, amount)
+
+  /** [[withDeposit]] with a withdrawal (body field 5) in place of the deposit. */
+  private def withWithdrawal(j: io.circe.Json, cred: Credential[Staking], amount: BigInt): Bytes =
+    withAmount(j, 5, cred, amount)
+
+  private def withAmount(
+      j: io.circe.Json,
+      field: Int,
+      cred: Credential[Staking],
+      amount: BigInt
+  ): Bytes =
     val account = Convert.back(cred) match
       case flat.Credential.Key(h)    => f"${0xe0 | network.wire}%02x${h.hex}"
       case flat.Credential.Script(h) => f"${0xf0 | network.wire}%02x${h.hex}"
     def leaf(v: Value): Node = Node(v, Bytes.empty)
-    val deposit = leaf(Value.UInt(25)) ->
+    val added = leaf(Value.UInt(field)) ->
       leaf(Value.Map(Vector(leaf(Value.ByteString(hex(account))) -> leaf(Value.UInt(amount)))))
     node(hex(str(j, "bytes"))).value match
       case Value.Arr(txBody +: rest) =>
         txBody.value match
           case Value.Map(fields) =>
             Cbor
-              .encode(Value.Arr(leaf(Value.Map(fields :+ deposit)) +: rest))
+              .encode(Value.Arr(leaf(Value.Map(fields :+ added)) +: rest))
               .fold(e => fail(s"$e"), identity)
           case other => fail(s"not a body: $other")
       case other => fail(s"not a transaction: $other")
@@ -840,6 +852,57 @@ class DijkstraCertsSuite extends FunSuite:
         )
       )
     )
+  }
+
+  test("crafted: ENTITIES judges a legacy transaction's withdrawals by the node's build") {
+    // a crafted case, not a reference recording: a chain transaction given one withdrawal, its
+    // annotation set to the legacy mode, through the rule that picks the check of the build
+    // (`Entities.hs:388-411`, cardano-ledger 9df9f98c; `:388-409` at 89d02d31). The account is
+    // another than the one the transaction registers and holds 10
+    val (j, _) = registersAnAccount
+    val holds10 = withAccounts(account(cred(1), 10))
+    def judged(build: ReferenceBuild, amount: Int) =
+      val tx = ok(DijkstraTx.inBlock(node(withWithdrawal(j, cred(1), BigInt(amount)))))
+      assertEquals(
+        b.withdrawals[TxLevel.Top](tx.body).unWithdrawals.toVector,
+        Vector(address(1) -> Coin(amount))
+      )
+      val annotated = DijkstraStAnnTx
+        .mkDijkstraStAnnTopTx(s => Right(s * 1000), pp, utxoOf(j), Map.empty, tx)
+        .copy(dsattPlutusLegacyMode = cats.Eval.now(PlutusLegacyMode.Legacy))
+      EraCertsRun
+        .entities(
+          leios.copy(ledger = leios.ledger.copy(referenceBuild = build)),
+          EntitiesEnv[Dijkstra](epoch5, pp, None, Map.empty, accountsOf(holds10)),
+          holds10,
+          annotated
+        )
+        .map(
+          _.left.map(_.toChain.toVector).map((after, _) => balanceOf(cred(1), accountsOf(after)))
+        )
+    def held(amount: Int) =
+      NonEmptyMap.one(address(1), Mismatch[RelEQ, Coin](Coin(amount), Coin(10)))
+    def inexact(amount: Int) =
+      Right(
+        Left(
+          Vector(EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode[Dijkstra](held(amount)))
+        )
+      )
+    assertEquals(judged(ReferenceBuild.Leios, 0), inexact(0))
+    assertEquals(judged(ReferenceBuild.Leios, 3), inexact(3))
+    assertEquals(judged(ReferenceBuild.Leios, 10), Right(Right(Some(Coin(0)))))
+    assertEquals(judged(ReferenceBuild.Release12_0, 0), Right(Right(Some(Coin(10)))))
+    assertEquals(
+      judged(ReferenceBuild.Release12_0, 3),
+      Right(
+        Left(
+          Vector(
+            EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode[Dijkstra](held(3))
+          )
+        )
+      )
+    )
+    assertEquals(judged(ReferenceBuild.Release12_0, 10), Right(Right(Some(Coin(0)))))
   }
 
   // ---- the injections ----------------------------------------------------------------------------

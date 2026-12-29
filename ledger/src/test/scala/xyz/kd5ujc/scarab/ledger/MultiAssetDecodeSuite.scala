@@ -290,6 +290,42 @@ class MultiAssetDecodeSuite extends FunSuite:
     both.foreach(d => assertEquals(flat(node12, d), tooBig(DecodeField.Value)))
   }
 
+  test("at decoder version 12 the bound of every build but 12.0 is 1488 names, or many policies") {
+    // the same bound as below version 12: 44 bytes a name and 28 a policy within 65,535
+    import dijkstra.MultiAsset
+    def decoded(build: ReferenceBuild, hex: String) =
+      Value
+        .decode(
+          node(value(1, hex)),
+          DecodeField.Value,
+          Value.Decoding.NonEmpty,
+          ConwayParam.Records.Body,
+          build
+        )
+        .map(v => (v.assets.values.map(_.size).sum, v.assets.size))
+    def own(build: ReferenceBuild, hex: String) =
+      MultiAsset
+        .decode(node(hex), DecodeField.Value, build)(MultiAsset.held)(using V12.byteStrings(build))
+        .map(assets => (assets.values.map(_.size).sum, assets.size))
+    def many(perPolicy: Int) = assets((1 to 255).map(p => p -> names(perPolicy))*)
+    val within = Vector(assets(1 -> names(1488)) -> (1488, 1), many(5) -> (1275, 255))
+    val past = Vector(assets(1 -> names(1489)) -> (1489, 1), many(6) -> (1530, 255))
+    ReferenceBuild.values.foreach { build =>
+      within.foreach { (hex, counts) =>
+        assertEquals(decoded(build, hex), Right(counts), build.name)
+        assertEquals(own(build, hex), Right(counts), build.name)
+      }
+      past.foreach { (hex, counts) =>
+        val expected = build match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+            Left(LedgerDecodeError.MultiAssetTooBig(DecodeField.Value, counts._1, counts._2))
+          case ReferenceBuild.Release12_0 => Right(counts)
+        assertEquals(decoded(build, hex), expected, build.name)
+        assertEquals(own(build, hex), expected, build.name)
+      }
+    }
+  }
+
   test("each policy counts against the bound as well as each asset") {
     def spread(policies: Int, perPolicy: Int) =
       assets((1 to policies).map(p => p -> names(perPolicy))*)
