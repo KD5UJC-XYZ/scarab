@@ -3556,12 +3556,7 @@ object Forger:
     // From Byron the translated ledger is already the one successor that oneForecast can enter.
     val expected =
       if anchorEra == Era.Byron then Era.Shelley
-      else
-        forks
-          .transition(globals.geometry.k)(pending)
-          .filter(_ <= epoch)
-          .flatMap(_ => HardForkConfig.next(pending.era))
-          .getOrElse(pending.era)
+      else forks.forecastEra(globals.geometry.k)(pending, epoch)
     state match
       case i: EraNes.InEra[t] =>
         given ShelleyBasedEra[t] = i.era

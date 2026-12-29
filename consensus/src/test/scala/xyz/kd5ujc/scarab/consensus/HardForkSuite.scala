@@ -97,6 +97,18 @@ class HardForkSuite extends ScalaCheckSuite:
     assertEquals(c.eraOf(k)(pending(Era.Shelley, None, 0, epoch = 1), 2), Era.Mary)
   }
 
+  test("a forecast enters the next era alone, where the tick enters every era that is due") {
+    val c = HardForkConfig.fromEpochs(Map(Era.Allegra -> 2, Era.Mary -> 2))
+    val before = pending(Era.Shelley, None, 0, epoch = 1)
+    assertEquals(c.forecastEra(k)(before, 1), Era.Shelley)
+    assertEquals(c.forecastEra(k)(before, 2), Era.Allegra)
+    assertEquals(c.eraOf(k)(before, 2), Era.Mary)
+    val decided = pending(Era.Babbage, Some(9))
+    assertEquals(byVersion.forecastEra(k)(decided, 40), Era.Babbage)
+    assertEquals(byVersion.forecastEra(k)(decided, 41), Era.Conway)
+    assertEquals(byVersion.forecastEra(k)(pending(Era.Conway, Some(10)), 41), Era.Conway)
+  }
+
   test("Dijkstra's trigger is carried but never fires while the maximum major version is 11") {
     val atEpoch = HardForkConfig.fromEpochs(Map(Era.Dijkstra -> 3))
     assertEquals(HardForkConfig.MaxMajorProtVer, 11)

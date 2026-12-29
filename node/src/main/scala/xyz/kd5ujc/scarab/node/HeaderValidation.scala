@@ -57,9 +57,12 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
 ):
   /** @param afterVoting
     *   the blocks of the ledger's epoch after its voting deadline, which decide with its definite
-    *   update whether the next epoch is of the next era ([[HardForkConfig.eraOf]])
+    *   update whether the next epoch is of the next era ([[HardForkConfig.forecastEra]])
     * @param parent
     *   the header the checked one extends, the tip of `prev` (none at the chain's origin)
+    * @param forecastLimit
+    *   for an anchor still in Byron only, whose `ledger` is the one translated into Shelley: the
+    *   exclusive bound of its forecast, which replaces the anchor's own
     */
   private[node] def prepareShelley[E <: EraTag](
       anchor: S,
@@ -187,15 +190,15 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
         if nextEpoch then ledger.paramsNextEpoch(glob)
         else ledgerParams
       val pools = ledger.leaderPools(nextEpoch = nextEpoch)
-      val expected = cfg.forks.eraOf(geometry.k)(
-        Hfc.Pending(
-          EraNes.eraOf(ledger.era),
-          ledgerEpoch,
-          ledger.definiteUpdateMajor,
-          afterVoting
-        ),
-        epoch
-      )
+      val anchorEra = EraNes.eraOf(ledger.era)
+      // the translated ledger of a Byron anchor is already the one era its forecast may enter
+      val expected =
+        if forecastLimit.isDefined then anchorEra
+        else
+          cfg.forks.forecastEra(geometry.k)(
+            Hfc.Pending(anchorEra, ledgerEpoch, ledger.definiteUpdateMajor, afterVoting),
+            epoch
+          )
       val envelope =
         cfg.forks
           .check(

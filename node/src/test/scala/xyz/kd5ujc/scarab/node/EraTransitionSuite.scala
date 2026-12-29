@@ -517,6 +517,28 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assert(validate(states(allegra), allegra).isRight)
   }
 
+  test("where two eras start together a header's forecast enters the first, its block both") {
+    // `oneForecast` crosses one transition (`HardFork/Combinator/Ledger.hs:499-515`), from Byron
+    // into Shelley alone, and `extendToSlot` every one that is due (ouroboros-consensus 82ecba32)
+    Vector(
+      (boundaries(0), Era.Shelley, Era.Allegra),
+      (boundaries(1), Era.Allegra, Era.Mary)
+    ).foreach { (i, first, second) =>
+      assertEquals(eraAt(i), first)
+      val epoch = geometry.epochOf(headers(i).slot)
+      val praos = setup.praos.copy(forks =
+        consensus.HardForkConfig.fromEpochs(setup.config.hardForkEpochs.updated(second, epoch))
+      )
+      val check =
+        NodeHeaderRules[MirrorState](praos, setup.globals, setup.byronRules, setup.handOver)
+      val outcome =
+        check.validate(states(i), Some(ref(i - 1)), check.at(states(i)), headers(i))
+      assert(outcome.isInstanceOf[consensus.HeaderRules.Outcome.Valid[?]], s"$first: $outcome")
+      val block = applyBlock(states(i), headers(i), raws(i), praos)
+      assert(block.left.exists(_.reason.contains(s"the chain is in $second")), s"$first: $block")
+    }
+  }
+
   test("the node's block rules accept the whole chain from the genesis state") {
     assertEquals(states.size, blocks.size + 1)
     assertEquals(states.last.consensus.follow.era, Some(Era.Conway))

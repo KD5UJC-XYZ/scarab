@@ -95,11 +95,24 @@ final case class HardForkConfig(triggers: Map[Era, ForkTrigger], maxMajorProtVer
         case None       => era
     go(pending.era)
 
+  /** The era a ledger view forecast from the state `pending` to a slot of `epoch` is in: the
+    * state's own, or once its known end is reached the next alone, never a later one
+    * (`oneForecast`, `HardFork/Combinator/Ledger.hs:499-515`, ouroboros-consensus 82ecba32), where
+    * the ledger's tick enters every era that is due ([[eraOf]]). A header of any other era is of the
+    * wrong one (`HardForkEnvelopeErrWrongEra`, `:339-350`).
+    */
+  def forecastEra(k: BigInt)(pending: Hfc.Pending, epoch: BigInt): Era =
+    transition(k)(pending)
+      .filter(_ <= epoch)
+      .flatMap(_ => HardForkConfig.next(pending.era))
+      .getOrElse(pending.era)
+
   /** Envelope checks on a Shelley-based header, against the ledger state ticked to its slot.
     *
     * @param expected
-    *   the era the hard-fork combinator has the chain in at the header's slot (the ticked state's,
-    *   [[eraOf]]); a header of another era is `WrongEra`
+    *   the era the hard-fork combinator has the chain in at the header's slot: the ticked state's
+    *   for a block ([[eraOf]]), the forecast view's for a header ([[forecastEra]]); a header of
+    *   another era is `WrongEra`
     */
   def check(
       era: Era,
