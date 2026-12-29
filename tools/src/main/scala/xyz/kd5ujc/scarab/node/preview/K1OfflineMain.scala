@@ -227,10 +227,14 @@ object K1OfflineMain extends IOApp:
             .map(Some(_))
       resolvedDbFs <- DatabaseOwnership.resolve[IO](FsPath.fromNioPath(c.db))
       resolvedDb = resolvedDbFs.toNioPath
+      // `received` among them: the startup reads that log as the default build and cuts it at the
+      // first block that build refuses, so a log another build wrote would lose blocks; the staging
+      // makes none
       checkDbFresh = Vector(
         resolvedDb.resolve("snapshots"),
         resolvedDb.resolve("utxo"),
-        resolvedDb.resolve("volatile")
+        resolvedDb.resolve("volatile"),
+        resolvedDb.resolve("received")
       ).traverse_(path =>
         guard(path)(Files.exists(path)).flatMap(exists =>
           refuse[Unit](Error.NotFresh(path)).whenA(exists)
