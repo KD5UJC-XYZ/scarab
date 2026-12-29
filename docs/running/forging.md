@@ -310,8 +310,10 @@ forging from one block producer to a standby: stop it on one, start it on the ot
   `cardano_node_metrics_forging_enabled_int` to 0 and `/forging`'s `enabled` to false, and erases the KES key
   from memory. From then on it starts no slot (no leader check, no trace of the slot, no block) and writes
   nothing back, so a key file moved away does not reappear. The line is logged once the switch is made: a
-  script that waits for it knows that nothing signs any more. Every SIGHUP that finds a file absent logs it
-  again, as the reference does.
+  script that waits for it knows that the node forges no more blocks. It does not mean that nothing signs: a node of a
+  Leios build started with `--shelley-bls-key` goes on voting with the keys it read at start ("Keys in memory" below).
+  Stop such a node before a standby with the same BLS keys starts: both would vote. Every SIGHUP that finds a
+  file absent logs it again, as the reference does.
 - **On.** Put the files back and send SIGHUP. They are read and checked as at any reload (the cold key, the
   certificate's signature, its window and its counter, above). If they pass, the node logs `kesReloaded` and
   `blockForgingUpdate` `EnabledBlockForging`, sets the gauge to 1 and forges from the next slot with the key
@@ -376,10 +378,10 @@ A start and a SIGHUP read the operational certificate first and then `kes.skey`,
 write-back left beside it, a stage at `kes.skey.next`. When the key file holds a key the certificate does not name,
 the start or the SIGHUP is refused and neither file is touched: install the key and the certificate that belong
 together. Otherwise, beside a key file that can be read, a stage of the same key at a later period replaces it, one of
-the same key at the same period or an earlier one is erased and removed, and so is one that is no whole key. A whole
-key of another KES key is never erased: it stays at `kes.skey.next`, the start or the SIGHUP goes on, and the next
-write-back fails until you move it away. When the key file cannot be read as a key, its stage replaces it only if both
-hold:
+the same key at the same period or an earlier one is erased and removed, and so is one that is no whole key. Another
+key, a KES key or another file of the pool such as a VRF key, is never erased: it stays at `kes.skey.next`, the start or
+the SIGHUP goes on, and the next write-back fails until you move it away. When the key file cannot be read as a key,
+its stage replaces it only if both hold:
 
 - the stage's verification key is the one the operational certificate names;
 - the key file holds a zero byte, which no envelope does: Scarab was erasing it, and erases a key file only once the
@@ -401,18 +403,25 @@ run. At a SIGHUP it refuses the reload and keeps the credentials it has, and aft
 the key in memory and tries again; both log `kesPersistFailed` with the file's name. (A credential file that is not there at that check, or whose lookup fails then,
 disables forging, as in the reference.)
 
-A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no file found at `kes.skey.next`
-(a symbolic link there that leads nowhere is not noticed, and fails the next write-back that needs the name: remove it;
-if you made `kes.skey` a link to `kes.skey.next`, the same happens: move the file to `kes.skey`;
-[#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)). It
+**No symbolic link may be at `kes.skey.next`, nor at the file that `--kes-skey` led to when the node read it.** The
+node makes only regular files there. It refuses a link wherever it leads, and neither follows nor removes it
+(`SymbolicLink`; the message names the file): one at `kes.skey.next` refuses a start or a SIGHUP and fails a
+write-back, and one put at the key file later fails the write-backs until the next SIGHUP. Remove the link, or put the
+file itself there. The path you give with `--kes-skey` may lead through links, which are followed when the key is
+read.
+
+A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with nothing at `kes.skey.next`. It
 erases a key only once the same key, at the same period or later, is on disk under the other name; a damaged
-`kes.skey.next` it erases once `kes.skey` is whole and on disk. Otherwise it fails (`kesPersistFailed`) and keeps both
+`kes.skey.next` it erases once `kes.skey` is whole and on disk. What it finds at either name it first writes over itself,
+the same bytes, because a file can read back whole after a failed write to the disk; so the node needs write access to
+`kes.skey`, also at a start that finds a stage beside it. Otherwise it fails (`kesPersistFailed`) and keeps both
 files, among others in these cases:
 
-- `kes.skey.next` holds a whole key of another KES key. Every attempt fails while it is there, also when `kes.skey`
-  holds the key in memory already; the message names this file unless another cause was met first. If that belongs to a new pair whose certificate
-  is in place and `kes.skey` is damaged, send SIGHUP: the recovery takes it if `kes.skey` holds a zero byte, as the
-  node's own erasure leaves. If the reload is refused, install the pair again. Otherwise move it away.
+- `kes.skey.next` holds another key, a KES key or another file of the pool. Every attempt fails while it is there,
+  also when `kes.skey` holds the key in memory already; the message names this file unless another cause was met
+  first. If it is a KES key that belongs to a new pair whose certificate is in place and `kes.skey` is damaged, send
+  SIGHUP: the recovery takes it if `kes.skey` holds a zero byte, as the node's own erasure leaves. If the reload is
+  refused, install the pair again. Otherwise move it away.
 - A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back; `kes.skey.next` may
   then hold the node's own evolved key. If the message says that it could not be moved back, look at both files before
   you remove either (`cardano-cli` derives the verification key): the new key can be at either name.
@@ -439,8 +448,7 @@ Nor put a copy of the same key over the live file while the node runs: in the in
 file and its readback it is taken for the file already on disk, and the stage is erased although the copy may not be on
 disk yet ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).
 
-If `kes.skey.next` is a second name of `kes.skey` itself (a hard or a symbolic link), the node removes that name and
-erases nothing.
+If `kes.skey.next` is a hard link to `kes.skey`, the node removes that name and erases nothing.
 
 Three limits remain:
 

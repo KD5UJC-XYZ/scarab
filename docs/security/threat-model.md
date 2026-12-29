@@ -89,8 +89,9 @@ and forgetting hold the key's monitor until their storage is zeroed. A BLS votin
 the native library in a key of the binding, whose storage is on the JVM heap and is zeroed when the
 use ends; the binding's native code copies the scalar for each call and frees those copies without
 clearing them. The VRF, KES and BLS key files are read, and the KES key file written, as bytes (`secret.KeyText`), through native memory zeroed before it is freed and a
-scratch, with no `String` of the key, except an envelope that is not flat, or whose hex or CBOR the
-text reader refuses, which is read as text as before. `scripts/check_crypto_guard.py` holds these
+scratch, with no `String` of the key, except where an envelope is not flat, or its hex or CBOR is refused by the
+text reader: then the whole file is read as text as before, so that one such envelope in a file of several voting
+keys leaves every key of that file in a `String` that nothing erases. `scripts/check_crypto_guard.py` holds these
 packages to the secret path's rules. The node's hot keys own the keys once read, one generation of
 credentials at a time: an evaluation of the VRF key leases the generation in force for its duration,
 a reload installs the next at once, and a superseded, disabled or refused generation's keys are
