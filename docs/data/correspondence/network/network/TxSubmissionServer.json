@@ -8,5 +8,26 @@
   "object network.TxSubmissionServer": null,
   "trait network.TxSubmissionServer.Sink": null
  },
+ "entries": {
+  "def network.TxSubmissionServer.bodiesPerRequest": {
+   "class": "Gap",
+   "digest": "3319f48c4041fdd7",
+   "note": "two under 12.0, as the reference; the earlier builds ask for up to eight, where their references ask for two as well",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V1.hs",
+     "lines": [
+      74,
+      76
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "defaultMaxNumTxsToRequest"
+    }
+   ]
+  }
+ },
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmissionServer.scala"
 }

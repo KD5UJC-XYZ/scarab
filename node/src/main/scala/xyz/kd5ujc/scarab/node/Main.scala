@@ -1780,7 +1780,10 @@ object Main extends IOApp:
         ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
       ),
       chainSync = ChainSyncServer.Settings(idle = settings.node12.chainSyncIdle),
-      transactions = TxSubmissionServer.Settings(initDelay = settings.node12.txSubmissionInitDelay),
+      transactions = TxSubmissionServer.Settings(
+        initDelay = settings.node12.txSubmissionInitDelay,
+        bodiesPerRequest = TxSubmissionServer.bodiesPerRequest(options.referenceBuild)
+      ),
       offerPeerSharing = settings.peerSharingEnabled(options.forge.isDefined),
       maxVersion = settings.maxNtnVersion(bundle.versions),
       peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),

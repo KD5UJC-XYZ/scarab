@@ -5,7 +5,7 @@ import cats.effect.Temporal
 import cats.syntax.all.*
 import cats.mtl.Raise
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.TxSubmission2
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, TxSubmission2}
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 
 import NetworkError.RuntimeViolation
@@ -43,8 +43,24 @@ object TxSubmissionServer:
     * @param initDelay
     *   The wait before the first request ([[TxSubmission2Runtime.ServerSettings]]); none by
     *   default.
+    * @param bodiesPerRequest
+    *   The most bodies asked for in one request; the wanted ones are fetched by as many requests as
+    *   that takes ([[bodiesPerRequest]]).
     */
-  final case class Settings(idsPerRequest: Int = 3, initDelay: DiffTime = DiffTime.Zero)
+  final case class Settings(
+      idsPerRequest: Int = 3,
+      initDelay: DiffTime = DiffTime.Zero,
+      bodiesPerRequest: Int = 8
+  )
+
+  /** The most bodies the node asks a peer for in one request under `build`. Under 12.0 two, as the
+    * reference's first logic does (`defaultMaxNumTxsToRequest`,
+    * `TxSubmission/Inbound/V1.hs:74-76, 218-219, 488` at ouroboros-network e1d9cb90, which
+    * ouroboros-consensus ea09ca5b `Network/NodeToNode.hs:530-538` runs it with).
+    */
+  def bodiesPerRequest(build: ReferenceBuild): Int = build match
+    case ReferenceBuild.Release12_0                                                     => 2
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => 8
 
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
@@ -70,6 +86,7 @@ object TxSubmissionServer:
       TxSubmission2Runtime
         .ServerSettings(
           settings.idsPerRequest,
+          maxTxToRequest = settings.bodiesPerRequest,
           maxUnacked = settings.idsPerRequest,
           initDelay = settings.initDelay
         ),
