@@ -3,11 +3,12 @@
 {-# OPTIONS_GHC -fno-full-laziness #-}
 -- | The time the reference's evaluator takes for the programs `BuiltinTimeMain export` writes:
 -- `deserialiseScript` and `evaluateScriptRestricting`, as the ledger evaluates a script. A pass runs
--- every program once; the passes given first are warm-up and not reported.
+-- every program once; the passes given first are warm-up and not reported. The exit status is nonzero
+-- when any program fails or spends other units than its request says, or there is none.
 module Main (main) where
 
 import Control.Exception (evaluate)
-import Control.Monad (foldM, forM_)
+import Control.Monad (foldM, forM_, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Writer.Strict (runWriter)
 import Data.Aeson (FromJSON (..), eitherDecode, encode, object, withObject, (.:), (.=))
@@ -24,7 +25,7 @@ import qualified PlutusLedgerApi.V1 as V1
 import qualified PlutusLedgerApi.V2 as V2
 import qualified PlutusLedgerApi.V3 as V3
 import System.Environment (getArgs)
-import System.Exit (die)
+import System.Exit (die, exitFailure)
 
 data Request = Request
   { requestId :: String
@@ -93,7 +94,10 @@ main = do
   forM_ prepared $ \(_, p) -> evaluate (either length (\(Prepared _ _ _ b) -> SBS.length b) p)
   _ <- foldM (\n _ -> n + 1 <$ one n) (0 :: Int) (replicate warmUp ())
   runs <- traverse one (take passes [warmUp ..])
-  forM_ (zip prepared (transpose runs)) $ \((name, _), results) ->
-    BL.putStrLn . encode . object $ ("name" .= name) : case sequence results of
+  let rows = [(name, sequence results) | ((name, _), results) <- zip prepared (transpose runs)]
+  forM_ rows $ \(name, results) ->
+    BL.putStrLn . encode . object $ ("name" .= name) : case results of
       Left err -> ["error" .= err]
       Right nanos -> ["nanos" .= nanos]
+  -- no program timed, or one that failed or spent other units, is no comparison
+  when (null rows || or [True | (_, Left _) <- rows]) exitFailure

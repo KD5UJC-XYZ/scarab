@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc
 
-import munit.FunSuite
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.atomic.AtomicInteger
+import munit.CatsEffectSuite
 
 /** The catalogue [[BuiltinBudget]] measures: every builtin is in it, and a program of each succeeds
   * within a transaction's limits. Times are not asserted.
   */
-class BuiltinBudgetSuite extends FunSuite:
+class BuiltinBudgetSuite extends CatsEffectSuite:
   test("every builtin a mainnet script may name has a shape, and no two shapes share a name") {
     assertEquals(BuiltinBudgetShapes.missing, Set.empty[DefaultFun])
     val names = BuiltinBudgetShapes.all.map(_.name)
@@ -23,6 +25,22 @@ class BuiltinBudgetSuite extends FunSuite:
       }
     }
   }
+
+  private case object Broken extends RuntimeException("a program that fails")
+
+  test("a program that fails while its heap is sampled fails the measurement") {
+    // the first two runs, before the sampling, succeed
+    val runs = AtomicInteger()
+    BuiltinBudget
+      .held(Vector(() => if runs.incrementAndGet > 2 then throw Broken))
+      .attempt
+      .map {
+        case Left(failure: ExecutionException) => assertEquals(root(failure), Broken)
+        case other                             => fail(s"$other")
+      }
+  }
+
+  private def root(e: Throwable): Throwable = Option(e.getCause).fold(e)(root)
 
   test("the modes are read from the command line, anything else is none") {
     import BuiltinBudget.Mode

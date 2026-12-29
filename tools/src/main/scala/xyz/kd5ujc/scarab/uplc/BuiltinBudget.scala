@@ -7,7 +7,7 @@ import com.sun.management.{GarbageCollectorMXBean, ThreadMXBean}
 import io.circe.Json
 import io.circe.syntax.*
 import java.lang.management.ManagementFactory
-import java.util.concurrent.{Callable, ConcurrentHashMap, ExecutorService, Executors}
+import java.util.concurrent.{Callable, ConcurrentHashMap, ExecutorService, Executors, FutureTask}
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -25,7 +25,8 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * time and what its thread allocated; and the time of a block filled with such programs, one after
   * the other and on four threads ([[BlockThreads]]). A pass runs every shape once, so a shape's
   * runs are spread over the whole measurement and the JIT compiles for the mixture. The first pass
-  * is cold.
+  * is reported apart; it is not a first run, since finding the number of repetitions runs one of
+  * them, then two, then the program itself.
   *
   * `heap [name ...]`: the most heap a program holds, for the program that drops each result and the
   * one that holds them all, and the most a block of the latter holds on [[BlockThreads]] threads:
@@ -65,7 +66,7 @@ object BuiltinBudget:
       turns: Long,
       spent: Spent
   ):
-    def evaluate(): Unit = succeeded(shape, profile, script, transaction): Unit
+    val evaluate: () => Unit = () => succeeded(shape, profile, script, transaction): Unit
 
   private def fail(shape: Shape, reason: String): Nothing =
     throw new IllegalStateException(s"${shape.name}: $reason")
@@ -252,16 +253,17 @@ object BuiltinBudget:
   /** The most heap in use while `programs` run on [[BlockThreads]] threads, again and again, less
     * that before, over [[HeapSamples]] collections. Each waits until the programs have used
     * [[SampleStep]] of a run's CPU time since the one before: collections forced back to back leave
-    * the programs almost no time to advance, and would all fall in the start of a run.
+    * the programs almost no time to advance, and would all fall in the start of a run. A program
+    * that fails, at any run, fails the measurement.
     */
-  private def held(programs: Vector[Filled]): IO[Long] =
-    val tasks = programs.map(p => (() => p.evaluate()): Callable[Unit]).asJava
+  private[uplc] def held(programs: Vector[() => Unit]): IO[Long] =
+    val tasks = programs.map(p => (() => p()): Callable[Unit]).asJava
     Resource
       .make(IO(Executors.newFixedThreadPool(BlockThreads)))(p => IO(p.shutdown()))
       .use(pool =>
         IO.blocking {
           pool.invokeAll(tasks).forEach(_.get)
-          val step = (programs.map(p => timed(p.evaluate()).cpu).sum * SampleStep).toLong
+          val step = (programs.map(p => timed(p()).cpu).sum * SampleStep).toLong
           val before = Vector.fill(3)(live()).min
           // the threads of the pool that run programs
           val workers = ConcurrentHashMap.newKeySet[Long]()
@@ -269,21 +271,30 @@ object BuiltinBudget:
             .map(p =>
               (() =>
                 workers.add(Thread.currentThread.threadId): Unit
-                p.evaluate()
+                p()
               ): Callable[Unit]
             )
             .asJava
           val stop = AtomicBoolean(false)
-          val runner = new Thread(() => while !stop.get do pool.invokeAll(running).forEach(_.get))
-          runner.start()
+          // it ends before it is stopped only if a program fails, and then `get` throws that failure
+          val runner =
+            FutureTask[Unit](() => while !stop.get do pool.invokeAll(running).forEach(_.get))
+          val thread = new Thread(runner)
+          thread.start()
           def used: Long = workers.asScala.iterator.map(threads.getThreadCpuTime(_)).sum
-          val samples = Vector.fill(HeapSamples) {
-            val from = used
-            while used - from < step do Thread.onSpinWait()
-            live()
-          }
-          stop.set(true)
-          runner.join()
+          val samples =
+            try
+              Vector.fill(HeapSamples) {
+                val from = used
+                while used - from < step do
+                  if runner.isDone then runner.get
+                  Thread.onSpinWait()
+                live()
+              }
+            finally
+              stop.set(true)
+              thread.join()
+          runner.get
           samples.max - before
         }
       )
@@ -294,9 +305,9 @@ object BuiltinBudget:
         dropped <- IO.blocking(filled(shape, Results.Dropped, transaction))
         holding <- IO.blocking(filled(shape, Results.Held, transaction))
         all <- IO.blocking(holding.map(blockOf(_, Results.Held)))
-        one <- dropped.traverse(p => held(Vector(p)))
-        kept <- holding.traverse(p => held(Vector(p)))
-        block <- all.traverse(held)
+        one <- dropped.traverse(p => held(Vector(p.evaluate)))
+        kept <- holding.traverse(p => held(Vector(p.evaluate)))
+        block <- all.traverse(ps => held(ps.map(p => p.evaluate)))
         _ <- IO.println(
           Json
             .obj(

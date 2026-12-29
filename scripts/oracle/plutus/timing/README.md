@@ -3,7 +3,8 @@
 Times the reference's evaluator on the programs of `BuiltinTimeMain`: `deserialiseScript` and
 `evaluateScriptRestricting` of the released plutus-ledger-api 1.70.0.0, GHC 9.10.3 with the packages'
 default optimisation and the native cryptography libraries. It is not the official node's binary, and it
-runs no ledger rule. A program whose spent units differ from Scarab's is reported as an error, not timed.
+runs no ledger rule. A program whose spent units differ from Scarab's is reported as an error, not timed, and
+the exit status is then nonzero, as it is when no program was given.
 
 Build the [context oracle's image](../context/README.md), then, from the repository root:
 

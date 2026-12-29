@@ -47,15 +47,15 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * Each builtin shape ([[xyz.kd5ujc.scarab.uplc.BuiltinBudgetShapes]]) adds a transaction whose
   * script spends the whole budget on it. A round offers every transaction once.
   *
-  * With no load, also a block of five transactions that reference 1 MiB of distinct scripts and
-  * spend the block's units.
+  * With no load, also a block of five transactions that reference nearly 1 MiB of distinct scripts
+  * and spend the block's units.
   *
-  * One JSON object a line: for each transaction its size and, per round, the time the mempool
-  * counts against its limits (`took`) and what it is made of: until the validation's thread began
-  * (`before`), the thread's CPU time (`cpu`), the time the thread was in the validation without
-  * running, its waits for a CPU and for collections (`waited`), and until the fiber resumed
-  * (`after`); and the whole of [[Mempool.add]] (`add`), which also measures the transaction before
-  * the limited step.
+  * One JSON object a line: for each transaction its size, the bytes of the scripts it references
+  * and, per round, the time the mempool counts against its limits (`took`) and what it is made of:
+  * until the validation's thread began (`before`), the thread's CPU time (`cpu`), the time the
+  * thread was in the validation without running, its waits for a CPU and for collections
+  * (`waited`), and until the fiber resumed (`after`); and the whole of [[Mempool.add]] (`add`),
+  * which also measures the transaction before the limited step.
   */
 object MempoolTimeMain extends IOApp with munit.Assertions:
   private given ShelleyBasedEra[Conway] = ShelleyBasedEra.SConway
@@ -117,8 +117,13 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
 
   // ---- the transactions ----
 
-  /** A transaction and the outputs it needs. */
-  private final case class Case(name: String, tx: Built, funds: Vector[(TxIn, Out)]):
+  /** A transaction, the outputs it needs and the bytes of the scripts it references. */
+  private final case class Case(
+      name: String,
+      tx: Built,
+      funds: Vector[(TxIn, Out)],
+      referenced: Int = 0
+  ):
     val raw: Bytes = rawOf(tx)
 
   private def rawOf(t: Built): Bytes =
@@ -268,7 +273,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
         }.toMap
       ),
       references ++ spent
-    )
+    ).copy(referenced = scripts.map(_.size).sum)
 
   /** More than a script that drops its context and returns spends. */
   private val small = ExUnits(BigInt(1000), BigInt(200000L))
@@ -405,7 +410,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
       scheduling: Scheduling[IO],
       scripts: Vector[Bytes],
       times: Ref[IO, Vector[Long]]
-  ): IO[Unit] =
+  ): IO[Nothing] =
     // two transactions that spend their steps spend the block's
     val blocks = scripts.map(s => ConwayScriptedBlocks.declaring(2, s, txUnits))
     ParallelPlutus.create[IO](ParallelPlutus.Workers.default).flatMap { plutus =>
@@ -419,13 +424,22 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
         .foreverM
     }
 
-  /** A block at two of its limits, 1 MiB of reference scripts and its units, run by the era's rules
-    * with a backend whose caches are empty: the time of the whole body, its scripts one after the
-    * other, as the node runs a block whose transactions depend on each other or declare few steps
-    * (`Phase2.pays`), and on the node's workers.
+  /** `rounds` while `load` runs, which never ends of itself: its failure is the measurement's. */
+  private[mempool] def beside[A](load: IO[Nothing])(rounds: IO[A]): IO[A] =
+    load.race(rounds).map(_.merge)
+
+  /** The transactions of a block near two of its limits, 1 MiB of reference scripts and its units.
+    */
+  private lazy val referencingBlockTxs: Vector[Case] =
+    Vector.tabulate(5)(i => referencing(s"$i", 20 + i, Option.when(i < 2)(hashing)))
+
+  /** The block of [[referencingBlockTxs]], run by the era's rules with a backend whose caches are
+    * empty: the time of the whole body, its scripts one after the other, as the node runs a block
+    * whose transactions depend on each other or declare few steps (`Phase2.pays`), and on the
+    * node's workers.
     */
   private def referencingBlock(rounds: Int): IO[(Vector[Long], Vector[Long])] =
-    val txs = Vector.tabulate(5)(i => referencing(s"$i", 20 + i, Option.when(i < 2)(hashing)))
+    val txs = referencingBlockTxs
     val state = Build.funded[Conway](
       Build.nes[Conway](0L, stored),
       txs.map(c => ConwayImp.outputs(c.funds*)).reduce(_ ++ _)
@@ -494,9 +508,9 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
         _ <- IO(assert(first.forall(_.answer == Answer.Held)))
         times <- Ref.of[IO, Vector[Long]](Vector.empty)
         load = o.load match
-          case Load.Idle   => IO.never[Unit]
+          case Load.Idle   => IO.never[Nothing]
           case Load.Blocks => applying(scheduling, heavy, times)
-        rows <- load.background.use { _ =>
+        rounds =
           for
             _ <- round(enforced = true).replicateA_(o.warmUp)
             _ <- times.set(Vector.empty)
@@ -505,7 +519,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
             after <- IO(collections)
             blocks <- times.get
           yield (took._1, took._2.toVector, after - collected, blocks)
-        }
+        rows <- beside(load)(rounds)
         (elapsed, samples, collected, blocks) = rows
         large <- o.load match
           case Load.Idle   => referencingBlock(o.rounds).map(Some(_))
@@ -521,6 +535,8 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
               "collectionMillis" -> collected.asJson,
               "blocksApplied" -> blocks.size.asJson,
               "blockNanos" -> blocks.asJson,
+              "referencingBlockScriptBytes" ->
+                large.map(_ => referencingBlockTxs.map(_.referenced).sum).asJson,
               "referencingBlockSerial" -> large.map(_._1).asJson,
               "referencingBlockParallel" -> large.map(_._2).asJson
             )
@@ -535,6 +551,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
       "name" -> c.name.asJson,
       "load" -> load.toString.asJson,
       "bytes" -> c.raw.size.asJson,
+      "referencedScriptBytes" -> c.referenced.asJson,
       "firstTook" -> cold.parts.took.asJson,
       "took" -> of(_.parts.took),
       "before" -> of(_.parts.before),
