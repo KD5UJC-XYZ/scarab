@@ -130,20 +130,20 @@ object AdmittedDatabase:
     // 12.0 records its Dijkstra genesis before it opens a store, so a store beside an identity
     // without one is another build's, which the binding would lock out of its own database. The
     // stores are looked into on the operator's confirmation too: none that cannot be read is opened.
-    def refuseAdoption(expected: NetworkIdentity): F[Unit] = referenceBuild match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
+    // Whether the genesis will be recorded.
+    def adoption(expected: NetworkIdentity): F[Boolean] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        F.pure(false)
       case ReferenceBuild.Release12_0 =>
-        (
-          NetworkIdentityFile.read[F](dir).map(_.exists(adoptsBinding(_, expected))),
-          DatabasePlace.anyHolds[F](dir)
-        ).mapN(_ && _ && !confirmLegacy)
-          .flatMap(
-            F.whenA(_)(
-              StorageError
-                .DijkstraBindingNeedsConfirmation(dir.toString, referenceBuild)
-                .raise[F, Unit]
-            )
+        for
+          adopts <- NetworkIdentityFile.read[F](dir).map(_.exists(adoptsBinding(_, expected)))
+          holdsData <- DatabasePlace.anyHolds[F](dir)
+          _ <- F.whenA(adopts && holdsData && !confirmLegacy)(
+            StorageError
+              .DijkstraBindingNeedsConfirmation(dir.toString, referenceBuild)
+              .raise[F, Unit]
           )
+        yield adopts
     def validateFirstPredecessor(expected: NetworkIdentity): F[Unit] =
       FileImmutableStore.firstBlockReadOnly[F](DatabasePlace.Immutable.in(dir)).flatMap {
         case None => F.unit
@@ -158,12 +158,12 @@ object AdmittedDatabase:
                 .ForeignChain(show(block.header.prevHash), show(expected.byronGenesis))
                 .raise[F, Unit]
       }
-    // 12.0 records its binding before the store opens, so it reads the versions of the store's files
-    // here always; what a crash cut short is then no refusal, as the open recovers it
-    def immutableFormats(admission: NetworkIdentityFile.Admission): F[Unit] =
+    // A database whose identity is about to be written has to have whole indexes, as nothing of it
+    // may change if the open then refuses it. 12.0 reads the versions of its own database's files
+    // too, and leaves an index that a crash cut short to the open, which recovers it.
+    def immutableFormats(recording: Boolean): F[Unit] =
       val immutable = DatabasePlace.Immutable.in(dir)
-      if admission != NetworkIdentityFile.Admission.Unchanged then
-        FileImmutableStore.preflightReadOnly[F](immutable, chunkSlots)
+      if recording then FileImmutableStore.preflightReadOnly[F](immutable, chunkSlots)
       else
         referenceBuild match
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
@@ -182,9 +182,11 @@ object AdmittedDatabase:
       // a database written under another build is refused here, before any store is opened and
       // before the format check reads any file past its header (#1969)
       _ <- SnapshotBuild.admit[F](DatabasePlace.Snapshots.in(dir), referenceBuild)
-      _ <- identity.traverse_(refuseAdoption)
+      adopts <- identity.fold(F.pure(false))(adoption)
       _ <- SnapshotMigration.preflight[F](DatabasePlace.Snapshots.in(dir))
-      _ <- immutableFormats(admission)
+      _ <- immutableFormats(
+        recording = adopts || admission != NetworkIdentityFile.Admission.Unchanged
+      )
     yield new Checked(dir, request, admission)
 
   /** [[check]], then [[Checked.record]], for a caller that has nothing to refuse in between. */

@@ -10,7 +10,12 @@ import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.FormatVersion
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.storage.{DatabasePlace, NetworkIdentityFile, StorageTestKit}
+import xyz.kd5ujc.scarab.storage.{
+  DatabasePlace,
+  FileImmutableStore,
+  NetworkIdentityFile,
+  StorageTestKit
+}
 
 /** `follow --reference-build` end to end (#826): `11.2` runs as `11.1` does (#1002), `12.0` runs on
   * a configuration that names a Dijkstra genesis (#1979), a Leios build or `12.0` without a
@@ -166,6 +171,32 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
             Files.readString(format).replaceAll("chunkSlots=.*", "chunkSlots=99")
           )
         )
+        before <- tree(db.toNioPath)
+        code <- Main.run(
+          follow(db.toString, "12.0", genesis.toString) :+ "--adopt-legacy-network-identity"
+        )
+        after <- tree(db.toNioPath)
+      yield
+        assertEquals((first, code), (ExitCode.Success, ExitCode(1)))
+        assertEquals(after, before)
+    }
+  }
+
+  // the open refuses a finished chunk whose index is cut, and it runs after the binding is recorded
+  test("12.0 does not take over an 11.1 database with a cut immutable index, and writes nothing") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        genesis <- withDijkstra(dir)
+        first <- Main.run(follow(db.toString, "11.1"))
+        _ <- IO.blocking {
+          def write(name: String, bytes: Array[Byte]) =
+            Files.write((db / "immutable" / name).toNioPath, bytes)
+          write("00000.index", FileImmutableStore.IndexMagic :+ 1.toByte)
+          write("00000.chunk", Array.emptyByteArray)
+          write("00001.index", FileImmutableStore.IndexMagic)
+          write("00001.chunk", Array.emptyByteArray)
+        }
         before <- tree(db.toNioPath)
         code <- Main.run(
           follow(db.toString, "12.0", genesis.toString) :+ "--adopt-legacy-network-identity"

@@ -150,7 +150,8 @@ same reason; neither takes the option below. The ways on:
 - **Follow the chain under `12.0`:** sync a new database.
 - **Change the build of this database on purpose:** remove `<db>/snapshots` and `<db>/utxo` if they are there, and start
   once with `--adopt-legacy-network-identity`. The start records the Dijkstra genesis and replays the stored blocks
-  under `12.0`'s rules. A configuration that names no Dijkstra genesis no longer opens the database after that.
+  under `12.0`'s rules. If the start is refused with `FirstImmutable`, the other build did not stop cleanly: start and stop
+  it once more, which repairs its files, and try again. A configuration that names no Dijkstra genesis no longer opens the database after that.
 
 ## The JVM does not take an option
 
