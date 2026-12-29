@@ -804,6 +804,12 @@ class ConwayBbodySuite extends FailsOnUncaught:
     case Right(b: FlatBlock.Shelley) => b.bodySize
     case other                       => fail(s"$other")
 
+  /** The release builds: 12.0's BBODY is Conway's own transition, which runs the header's check
+    * before its LEDGERS (`Conway/Rules/Bbody.hs:278-313`, cardano-ledger 89d02d31).
+    */
+  private val builds =
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Release12_0)
+
   test(
     "the header's major version past the one after the parameters': refused on mainnet by the era BBODY"
   ) {
@@ -811,7 +817,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
       ConwayNewEpochState.gov.get(judge(first, first.raw).ticked).curPParams.protocolMajor.toInt
     def at(m: Int) =
       crafted(first.raw)(identity, (fields, parts) => withMajor(committing(fields, parts), m))
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+    builds.foreach { build =>
       val tooHigh = judge(first, at(major + 2), Network.Mainnet, build)
       assertEquals(
         tooHigh.era,
@@ -834,6 +840,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
       HeaderProtVerGate.MainnetOrFromVersion12
     )
     assertEquals(HeaderProtVerGate.of(ReferenceBuild.Release11_2), HeaderProtVerGate.MainnetOnly)
+    assertEquals(HeaderProtVerGate.of(ReferenceBuild.Release12_0), HeaderProtVerGate.MainnetOnly)
     assertEquals(HeaderProtVerGate.of(ReferenceBuild.Leios), HeaderProtVerGate.MainnetOnly)
     val v12 = Version.mkVersion(12).getOrElse(fail("12"))
     val v11 = Version.mkVersion(11).getOrElse(fail("11"))
@@ -846,7 +853,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     assertEquals(Version.mkVersion(14), None)
     val at13 =
       crafted(first.raw)(identity, (fields, parts) => withMajor(committing(fields, parts), 13))
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+    builds.foreach { build =>
       val j = judge(
         first,
         at13,
