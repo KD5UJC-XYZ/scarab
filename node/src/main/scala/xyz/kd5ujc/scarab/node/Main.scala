@@ -97,6 +97,7 @@ import xyz.kd5ujc.scarab.network.{
   ConnectionManager,
   NodeToClientServer,
   ChainSyncServer,
+  TxSubmissionServer,
   LocalStateQueryServer,
   LocalTxMonitorServer,
   LocalTxSubmissionServer,
@@ -144,6 +145,7 @@ import xyz.kd5ujc.scarab.node.log.{
   PlutusVmSelection,
   Severity,
   Sink,
+  StandardStream,
   Traced
 }
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
@@ -248,6 +250,7 @@ object Main extends IOApp:
       path: String,
       magic: Long,
       logged: NodeEvent => IO[Unit],
+      writer: NodeToClientServer.LocalWriter,
       counters: Option[MuxCounters[IO]] = None,
       offer: NtcVersionOffer = NtcVersionOffer.Release
   )(backends: (Fatal => IO[Unit]) => LocalBackends)(using
@@ -272,9 +275,7 @@ object Main extends IOApp:
               serving.stateQuery,
               chainSync = serving.chainSync,
               txMonitor = serving.txMonitor,
-              openMux = counters.fold(NodeToClientServer.MuxFactory.nodeToClient[IO])(
-                NodeToClientServer.MuxFactory.counted[IO]
-              ),
+              openMux = NodeToClientServer.MuxFactory.of[IO](writer, counters),
               offer = offer
             )
           )
@@ -1050,17 +1051,15 @@ object Main extends IOApp:
       file: Path,
       bytes: Array[Byte]
   ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
-    build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
-      // 12.0's node takes `HermodTracing` as an object or a path (cardano-node d9ee5c7a
-      // `CardanoConfigResolve.hs:164-172`), of an envelope in format 5: still to come (#1979)
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
+    cardanoconfig.ConfigFormat
+      .of(build)
+      .flatMap(format =>
         xyz.kd5ujc.scarab.ledger.json.NativeJson
-          .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
+          .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes), format.repeatedKey)
           .toOption
           .filter(cardanoconfig.Envelope.classify)
           .map(document =>
-            cardanoconfig.Envelope.tracingSource(file.toString, document) match
+            cardanoconfig.Envelope.tracingSource(format, file.toString, document) match
               case Left(_) | Right(None) => IO.pure(Right(log.TraceOptions.fallback))
               case Right(Some(cardanoconfig.Sections.TracingSource.Inline(options))) =>
                 IO.pure(
@@ -1079,6 +1078,7 @@ object Main extends IOApp:
                       .flatMap(tracingFile(build, _, TracingRedirects))
                 )
           )
+      )
 
   /** The file `named` against the directory of `file` (`takeDirectory file </> named`); a name the
     * file system cannot hold is refused as a file that cannot be read.
@@ -1420,7 +1420,12 @@ object Main extends IOApp:
   )(run: Options => IO[A]): IO[A] =
     options.network.fold(run(options))(network =>
       open(network).use(files =>
-        run(options.copy(configFile = Some(files.config), topologyFile = Some(files.topology)))
+        run(
+          options.copy(
+            configFile = Some(files.config(options.referenceBuild)),
+            topologyFile = Some(files.topology)
+          )
+        )
       )
     )
 
@@ -1452,6 +1457,7 @@ object Main extends IOApp:
             .withNodeSocket(read.rpcSocket(options.localSocket))
             .leftMap(_.refusal)
           setup <- NodeSetup.fromConfig(options.referenceBuild)(config, file, options.genesisDir)
+          _ <- submissionLogic(setup)
         yield setup
       case None =>
         options.genesisDir
@@ -1461,6 +1467,15 @@ object Main extends IOApp:
             )
           )
           .flatMap(NodeSetup.fromDirectory(options.referenceBuild))
+          .flatTap(submissionLogic)
+
+  /** The transaction submission window, which the reference checks as its node kernel starts, once
+    * the configuration and the genesis files are read, and stops for: here before the database is
+    * opened ([[TxSubmissionLogic.checked]]).
+    */
+  private def submissionLogic(setup: NodeSetup): Either[ConfigError, Unit] =
+    setup.config.settings.node12.txSubmission.checked
+      .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
 
   /** The command line as cardano-config's `parseCliArgs` reads the flags the node shares with it,
     * against which an envelope configuration is resolved ([[NodeSetup.readConfigFile]]): the
@@ -1736,6 +1751,45 @@ object Main extends IOApp:
       .leftMap(e => ConfigError(ConfigProblem.InvalidPath(name, e)))).sequence
       .map(file => PeerNetwork.roots(options.peers, topology).copy(snapshotFile = file))
 
+  /** The connection manager's limits: those the command line and the configuration state, and the
+    * configured idle and time-wait timeouts.
+    */
+  private[node] def connectionLimits(
+      options: Options,
+      settings: ConfigSettings,
+      seed: Long
+  ): ConnectionManager.Limits =
+    ConnectionManager.Limits(
+      accepted = options.accepted(settings),
+      outbound = options.outboundLimit(settings),
+      timeWait = settings.node12.timeWait,
+      outboundIdle = settings.protocolIdleTimeout,
+      seed = seed
+    )
+
+  /** The responder side of every connection, accepted or dialled. */
+  private[node] def responderSettings(
+      options: Options,
+      settings: ConfigSettings,
+      bundle: HotBundle
+  ): NodeToNodeServer.Settings =
+    NodeToNodeServer.Settings(
+      protocolIdleTimeout = settings.protocolIdleTimeout,
+      mux = Mux.Config(
+        role = Mux.Role.Responder,
+        ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
+      ),
+      chainSync = ChainSyncServer.Settings(idle = settings.node12.chainSyncIdle),
+      transactions = TxSubmissionServer.Settings(
+        initDelay = settings.node12.txSubmissionInitDelay,
+        bodiesPerRequest = TxSubmissionServer.bodiesPerRequest(options.referenceBuild)
+      ),
+      offerPeerSharing = settings.peerSharingEnabled(options.forge.isDefined),
+      maxVersion = settings.maxNtnVersion(bundle.versions),
+      peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),
+      bundle = bundle
+    )
+
   /** The governor's targets: the deadline ones (the defaults of the node's role with the
     * configuration's `TargetNumberOf...`) and the sync ones (`SyncTargetNumberOf...`), or why they
     * are not sane.
@@ -1832,10 +1886,13 @@ object Main extends IOApp:
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
     * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195). The write is waited for at most
     * [[FailedStartBound]], then abandoned, never cancelled or joined, as the log's own summary at
-    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end.
+    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end. It
+    * takes its turn with what else writes to stderr ([[log.StandardStream]]).
     */
-  private def failedStart(text: String): IO[Unit] =
-    StallDiagnostics.bounded[IO](FailedStartBound)(IO.consoleForIO.errorln(s"scarab: $text"))
+  private[node] def failedStart(text: String): IO[Unit] =
+    StallDiagnostics.bounded[IO](FailedStartBound)(
+      IO.blocking(StandardStream.errorln(s"scarab: $text"))
+    )
 
   /** How long a failed start's line waits for stderr: the bound of the log's summary. */
   private val FailedStartBound = 1.second
@@ -1903,6 +1960,9 @@ object Main extends IOApp:
     def startFrom(setup: NodeSetup, startedAt: StartFloor)(using
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
     ): IO[ExitCode] = for
+      _ <- JitWorkaround
+        .running[IO]
+        .flatMap(JitWorkaround.assess(_).traverse_(Log[IO].emit[NodeEvent](_)))
       layout <- referenceLayout(
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
@@ -1966,7 +2026,7 @@ object Main extends IOApp:
       _ <- Log[IO].emit[NodeEvent](NodeEvent.PlutusVmChosen(vmSelection))
       // which official set `--network` reads, before any of its files is
       _ <- requested.network.traverse_(network =>
-        Log[IO].emit[NodeEvent](NodeEvent.OfficialConfiguration(network))
+        Log[IO].emit[NodeEvent](NodeEvent.OfficialConfiguration(network, requested.referenceBuild))
       )
       // the configuration, then the VRF key's permissions, then the genesis and the credentials
       // (`Run.hs` 183-201)
@@ -2293,7 +2353,7 @@ object Main extends IOApp:
   private final case class Supply(
       blockPool: BlockPool[IO],
       genesisRuntime: Option[GenesisRuntime[IO]],
-      leiosFetch: Option[LeiosFetchNode[IO]],
+      leiosFetch: Option[LeiosNode.Any[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       leiosElections: Option[LeiosVoteElections[IO]],
       voting: Resource[IO, Unit],
@@ -2374,7 +2434,7 @@ object Main extends IOApp:
             topology,
             store,
             warm,
-            leios.map(LeiosCacheRetirement(txCache, _)),
+            leios.map(LeiosCacheRetirement.under(options.referenceBuild)(txCache, _)),
             txCache,
             cache,
             scheduling,
@@ -3144,30 +3204,34 @@ object Main extends IOApp:
           cats.effect.std.Queue
             .bounded[IO, LeiosPrevalidation.Arrived](LeiosPrevalidation.QueueDepth)
         )
-      leiosFetch <- run.leios.traverse { store =>
-        (
-          cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
-          chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
-        ).flatMapN { (seed, tip) =>
-          // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
-          // body's transactions are looked up in the mempool's index of them by the hash an endorser
-          // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
-          // ouroboros-consensus d6856cd1)
-          LeiosFetchNode.create[IO](
-            store,
-            xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
-            xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
-            sinceStart,
-            onset,
-            slotOnset,
-            blockPool.leios.acquisitions,
-            chain.mempool.leiosTxIndex,
-            run.txCache,
-            setup.config.settings.leios.announcementAges,
-            event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
-            prevalidation.map(LeiosPrevalidation.offer[IO])
-          )(using summon, LeiosStorage.lifted[IO])
-        }
+      leiosFetch <- (run.leios, LeiosFetchPolicy.of(run.options.referenceBuild)).tupled.traverse {
+        (store, policy) =>
+          (
+            cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
+            chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
+          ).flatMapN { (seed, tip) =>
+            // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
+            // body's transactions are looked up in the mempool's index of them by the hash an endorser
+            // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
+            // ouroboros-consensus d6856cd1)
+            LeiosNode.of[IO](
+              policy,
+              LeiosNodeContext(
+                store,
+                xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
+                xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
+                sinceStart,
+                onset,
+                slotOnset,
+                blockPool.leios.acquisitions,
+                chain.mempool.leiosTxIndex,
+                run.txCache,
+                setup.config.settings.leios.announcementAges,
+                event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
+                prevalidation.map(LeiosPrevalidation.offer[IO])
+              )
+            )(using summon, LeiosStorage.lifted[IO])
+          }
       }
       // the vote state of the Leios build, of the committee of the selection's tip for the node's
       // own votes, read for each vote, taking those only for the newest blocks of the selection
@@ -3379,12 +3443,12 @@ object Main extends IOApp:
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val genesisGovernor = genesisRuntime.map(_.governor)
-    // the Leios build adds LeiosNotify and LeiosFetch to every connection's hot protocols, where it
-    // has an endorser-block store; a release build's connections are as they were
-    val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.Leios)
+    // a build with Leios adds LeiosNotify and LeiosFetch to every connection's hot protocols, where
+    // it has an endorser-block store; the other builds' connections are as they were
+    val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.of(options.referenceBuild))
     val peerSharing = setup.config.settings.peerSharingEnabled(options.forge.isDefined)
+    val responders = responderSettings(options, setup.config.settings, bundle)
     // the connection manager (G2): one connection per peer address, limits, accounting
-    val accepted = options.accepted(setup.config.settings)
     val connectionEvents =
       Log.sink[ConnectionEvents, ConnectionEvent, IO].alongside(measured.connection)
     for
@@ -3409,11 +3473,7 @@ object Main extends IOApp:
         )
       )
       manager <- ConnectionManager.create[IO](
-        ConnectionManager.Limits(
-          accepted = accepted,
-          outbound = options.outboundLimit(setup.config.settings),
-          seed = seed
-        ),
+        connectionLimits(options, setup.config.settings, seed),
         Some(connectionEvents)
       )
       egress <- chain.fresh.flatTraverse(reading =>
@@ -3452,16 +3512,7 @@ object Main extends IOApp:
         manager,
         InboundGovernor.Config(
           genesis.networkMagic,
-          NodeToNodeServer.Settings(
-            mux = Mux.Config(
-              role = Mux.Role.Responder,
-              ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
-            ),
-            offerPeerSharing = peerSharing,
-            maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
-            peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),
-            bundle = bundle
-          )
+          responders
         ),
         handlers,
         events = Some(Log.inbound[IO].alongside(measured.inbound)),
@@ -3519,6 +3570,7 @@ object Main extends IOApp:
         lost = lost,
         fatal = fatalSink,
         serve = Some(handlers),
+        server = responders,
         genesis = genesisRuntime,
         inboundGovernor = inboundGovernor,
         egress = registerEgress,
@@ -3681,7 +3733,8 @@ object Main extends IOApp:
               trace => logged(NodeEvent.RemoteServer(trace)),
               maxConnections = None,
               beforeAccept = Some(
-                AcceptedConnectionsLimit.rateLimit(manager, accepted, connectionEvents)
+                AcceptedConnectionsLimit
+                  .rateLimit(manager, options.accepted(setup.config.settings), connectionEvents)
               )
             )((remote, failure) =>
               ListenerFailures.report(remote.toString, failure, logged, fatalSink)
@@ -3754,7 +3807,7 @@ object Main extends IOApp:
       headerRules: NodeHeaderRules[MirrorState],
       globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals,
       leiosStore: Option[LeiosStore[IO]],
-      leiosFetch: Option[LeiosFetchNode[IO]],
+      leiosFetch: Option[LeiosNode.Any[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       caughtUp: IO[Boolean],
       started: StartFloor
@@ -3807,6 +3860,7 @@ object Main extends IOApp:
           path,
           genesis.networkMagic,
           logged,
+          W49NodeEgress.localWriter(options.referenceBuild.egress),
           instruments.muxCounters.flatMap(_.local),
           setup.config.settings.ntcVersionOffer(options.referenceBuild)
         ) { ends =>

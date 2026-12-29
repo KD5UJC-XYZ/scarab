@@ -41,9 +41,10 @@
   },
   "class node.cardanoconfig.Resolve.Resolved": {
    "class": "Mirror",
-   "digest": "fc73183b0ad2bfee",
+   "digest": "51e56fb6950d64d5",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
    "note": "the resolved sections; the genesis values and the command line's own settings are read apart",
    "structure": "differs",
@@ -56,6 +57,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "NodeConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      184,
+      228
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "NodeConfiguration"
     }
    ]
@@ -271,9 +282,10 @@
   },
   "def node.cardanoconfig.Resolve.finalizeNetwork": {
    "class": "Mirror",
-   "digest": "cd03110b65c08b5d",
+   "digest": "b221ba7b60877582",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
    "note": "finalizeNetwork, its requirements in its order",
    "structure": "differs",
@@ -287,14 +299,25 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "finalizeNetwork"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Network.hs",
+     "lines": [
+      371,
+      429
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "finalizeNetwork"
     }
    ]
   },
   "def node.cardanoconfig.Resolve.finalizeTesting": {
    "class": "Mirror",
-   "digest": "97fea7eb017ad464",
+   "digest": "b7786eadb66a58d0",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
    "note": "finalizeTesting, its requirements in its order",
    "structure": "differs",
@@ -307,6 +330,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "finalizeTesting"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Testing.hs",
+     "lines": [
+      101,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "finalizeTesting"
     }
    ]
@@ -349,7 +382,7 @@
   },
   "def node.cardanoconfig.Resolve.resolve": {
    "class": "Mirror",
-   "digest": "7c32db3e8ae4fbf2",
+   "digest": "8ccdeb434d2062e2",
    "note": "resolveConfiguration: with the default checks",
    "structure": "same",
    "upstream": [
@@ -361,6 +394,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      424,
+      428
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "resolveConfiguration"
     }
    ]
@@ -403,11 +446,12 @@
   },
   "def node.cardanoconfig.Resolve.resolveWith": {
    "class": "Mirror",
-   "digest": "9df3e43b9c01474e",
+   "digest": "571181d6ce657093",
    "evidence": [
-    "ResolveSuite"
+    "ResolveSuite",
+    "Resolve12Suite"
    ],
-   "note": "resolution, in its order: Network, Testing, Mempool, LocalConnections, Storage, Protocol, Consensus",
+   "note": "resolution, in its order: Network, Testing, Mempool, LocalConnections, Storage, Protocol, Consensus. Format 5 adds Peras and Leios after Mempool.",
    "structure": "differs",
    "upstream": [
     {
@@ -418,6 +462,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "resolveConfigurationWith"
+    },
+    {
+     "file": "src/Cardano/Configuration.hs",
+     "lines": [
+      457,
+      557
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "resolveConfigurationWith"
     }
    ]

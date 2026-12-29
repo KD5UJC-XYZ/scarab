@@ -5,19 +5,21 @@ import cats.data.NonEmptyList
 import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
+import xyz.kd5ujc.scarab.network.{ChainSyncRuntime, DiffTime, ProtocolDeadline}
 import xyz.kd5ujc.scarab.network.selection.ConsensusMode
 import xyz.kd5ujc.scarab.node.log.{EventKind, NodeEvent, Render, Traced}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The two dialects of a node configuration: the flat one, every key at the top level, and the
-  * cardano-config envelope, every setting nested under `Configuration`. Under 11.2 a `--config`
-  * envelope is resolved with cardano-config; elsewhere an envelope is refused wherever the
-  * reference's dialect test (`classifyConfigurationFile`) applies, never read as an empty
-  * configuration. The keys of a genesis directory's configuration that the node does not read are
-  * reported.
+  * cardano-config envelope, every setting nested under `Configuration`. Under 11.2 and 12.0 a
+  * `--config` envelope is resolved with the build's cardano-config; elsewhere an envelope is
+  * refused wherever the reference's dialect test (`classifyConfigurationFile`) applies, never read
+  * as an empty configuration. The keys of a genesis directory's configuration that the node does
+  * not read are reported.
   */
 class ConfigDialectSuite extends FunSuite:
   private val preview = Path.of("fixtures", "preview", "genesis")
@@ -170,6 +172,213 @@ class ConfigDialectSuite extends FunSuite:
       )
       .fold(e => fail(e.message), identity)
     assertEquals(problem(Main.nodeSetup(options)), refused, "--config, Leios build")
+  }
+
+  /** cardano-node 12.0.0's `configuration/cardano/mainnet-config.json` (d9ee5c7a), an envelope of
+    * format 5, as the 12.0.0 corpus of `config migrate` holds it.
+    */
+  private def shipped12: String =
+    Files
+      .readAllLines(Path.of("fixtures", "reference", "cardano-config-migrate-12.0", "cases.jsonl"))
+      .asScala
+      .toList
+      .flatMap(parser.parse(_).toOption)
+      .find(_.hcursor.get[String]("name").contains("node/mainnet-config"))
+      .flatMap(_.hcursor.downField("input").focus)
+      .fold(fail("no node/mainnet-config"))(_.noSpaces)
+
+  /** What the envelope reader refused `config` with under `build`, if it did. */
+  private def envelopeRefusal(build: ReferenceBuild, file: Path) =
+    NodeSetup.readConfig(build)(file).left.map(_.problem) match
+      case Left(ConfigProblem.Ancillary(e: cardanoconfig.Envelope.EnvelopeError)) => Some(e)
+      case _                                                                      => None
+
+  genesisDir.test("12.0's envelope loads under 12.0 alone, with the Dijkstra genesis it requires") {
+    dir =>
+      import cardanoconfig.{
+        ConfigFile,
+        ConfigFormat,
+        Envelope,
+        GenesisKeys,
+        Reason,
+        Sections,
+        Section
+      }
+      val file = configured(dir, shipped12)
+      val read = NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(file)
+        .fold(e => fail(e.message), identity)
+      assertEquals(read.files.dijkstra, Some("mainnet-dijkstra-genesis.json"))
+      assert(read.hashes.dijkstra.isDefined)
+      assertEquals(read.settings.consensusMode, ConsensusMode.GenesisMode)
+      envelopeRefusal(ReferenceBuild.Release11_2, file) match
+        case Some(
+              Envelope.EnvelopeError.Reader(
+                ConfigFile.ConfigFileError.UnsupportedVersion(_, 5L, ConfigFormat.V2)
+              )
+            ) =>
+          ()
+        case other => fail(s"11.2: $other")
+      assertEquals(problem(NodeSetup.readConfig(ReferenceBuild.Leios)(file)), refused, "Leios")
+      assertEquals(
+        problem(NodeSetup.readConfig(ReferenceBuild.Release11_1)(file)),
+        Left(ConfigProblem.MissingField("configuration", "ByronGenesisFile (or GenesisFile)")),
+        "11.1"
+      )
+      // 11.2's file, of format 2, is migrated, and names no Dijkstra genesis
+      envelopeRefusal(ReferenceBuild.Release12_0, configured(dir, envelope)) match
+        case Some(
+              Envelope.EnvelopeError.InSection(
+                Sections.SectionFailure(
+                  Section.Protocol,
+                  cardanoconfig.Failure(_, Reason.KeyNotFound(key))
+                )
+              )
+            ) =>
+          assertEquals(key.text.asString, GenesisKeys.Dijkstra.file)
+        case other => fail(s"12.0 of format 2: $other")
+  }
+
+  genesisDir.test("12.0 takes PreparedForging and the announcement age limits from the envelope") {
+    dir =>
+      val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
+      def leios(configuration: Json) =
+        NodeSetup.readConfig(ReferenceBuild.Release12_0)(
+          configured(dir, document.deepMerge(Json.obj("Configuration" -> configuration)).noSpaces)
+        )
+      def limits(send: Int, receive: Int) = Json.obj(
+        "Consensus" -> Json.obj("PreparedForging" -> Json.False),
+        "Leios" -> Json.obj(
+          "AnnouncementAgeLimits" -> Json
+            .obj("Send" -> Json.fromInt(send), "Receive" -> Json.fromInt(receive))
+        )
+      )
+      val stated = leios(limits(60, 120)).fold(e => fail(e.message), _.settings.leios)
+      assertEquals(stated.preparedForging, forge.PreparationLeadSlots.NoPreparation)
+      assertEquals(stated.announcementAges.send, DiffTime.of(60.seconds))
+      assertEquals(stated.announcementAges.receive, DiffTime.of(120.seconds))
+      val absent = leios(Json.obj()).fold(e => fail(e.message), _.settings.leios)
+      assertEquals(absent, LeiosSettings())
+      assert(leios(limits(60, 60)).isLeft)
+  }
+
+  genesisDir.test("12.0 takes its network settings from the envelope") { dir =>
+    val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
+    def network(settings: Json) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(
+          configured(
+            dir,
+            document
+              .deepMerge(Json.obj("Configuration" -> Json.obj("Network" -> settings)))
+              .noSpaces
+          )
+        )
+        .fold(e => fail(e.message), _.settings)
+    def logic(window: Int) =
+      Json.obj("V2" -> Json.obj("MaxUnacknowledgedTxIds" -> Json.fromInt(window)))
+    val stated = network(
+      Json.obj(
+        "ProtocolIdleTimeout" -> Json.fromInt(17),
+        "EgressPollInterval" -> Json.fromBigDecimal(0.1),
+        "TimeWaitTimeout" -> Json.fromInt(7),
+        "ChainSyncIdleTimeout" -> Json.fromInt(0),
+        "TxSubmissionInitDelay" -> Json.fromInt(9),
+        "ResponderCoreAffinityPolicy" -> Json.fromString("ResponderCoreAffinity"),
+        "TxSubmissionLogic" -> logic(1490)
+      )
+    )
+    assertEquals(stated.node12.timeWait, 7.seconds)
+    assertEquals(stated.node12.chainSyncIdle, ProtocolDeadline.Unbounded)
+    assertEquals(stated.node12.txSubmissionInitDelay, DiffTime.of(9.seconds))
+    // what the node has no use for is said
+    assertEquals(stated.leios.configured, Set("ResponderCoreAffinityPolicy", "TxSubmissionLogic"))
+    List("ResponderCoreAffinityPolicy", "TxSubmissionLogic").foreach(field =>
+      assert(stated.unsupported.contains(s"$field: recognised but unused"), stated.unsupported)
+    )
+    assertEquals(
+      network(Json.obj("ChainSyncIdleTimeout" -> Json.fromInt(8))).node12.chainSyncIdle,
+      ProtocolDeadline.After(8.seconds)
+    )
+    assertEquals(stated.leios.egressPollInterval, 100.millis)
+    assertEquals(
+      network(Json.obj("EgressPollInterval" -> Json.fromInt(3))).leios.egressPollInterval,
+      200.millis
+    )
+    assertEquals(stated.protocolIdleTimeout, 17.seconds)
+    assertEquals(
+      stated.node12.txSubmission.checked,
+      Left(TxConfigurationError.NumUnacknowledgedTxIdsTooLarge(1490))
+    )
+    val absent = network(Json.obj())
+    assertEquals(absent.protocolIdleTimeout, 5.seconds)
+    assertEquals(absent.leios.egressPollInterval, Duration.Zero)
+    assertEquals(absent.node12.txSubmission, TxSubmissionLogic.V1)
+    assertEquals(absent.node12.timeWait, 60.seconds)
+    assertEquals(absent.node12.chainSyncIdle, ChainSyncRuntime.DefaultIdle)
+    assertEquals(absent.node12.txSubmissionInitDelay, DiffTime.of(60.seconds))
+    assertEquals(absent.leios.configured, Set.empty)
+  }
+
+  /** `document` with a member before the one of the same key that `key` names. */
+  private def repeated(document: String, key: String, first: String): String =
+    val at = document.indexOf(s""""$key":""")
+    assert(at >= 0, key)
+    document.take(at) + s""""$key":$first,""" + document.drop(at)
+
+  // Data.Yaml's `parseM` inserts each member over the one before it (yaml 0.11.11.2)
+  genesisDir.test("of a repeated key of an envelope 12.0 takes the last, at any depth") { dir =>
+    val stated = parser
+      .parse(shipped12)
+      .fold(e => fail(e.message), identity)
+      .deepMerge(
+        Json.obj(
+          "Configuration" -> Json.obj(
+            "Network" -> Json.obj(
+              "PeerSharing" -> Json.False,
+              "ProtocolIdleTimeout" -> Json.fromInt(17)
+            )
+          )
+        )
+      )
+      .noSpaces
+    def settings(document: String) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(configured(dir, document))
+        .fold(e => fail(e.message), _.settings)
+    val once = settings(stated)
+    assertEquals((once.peerSharing, once.protocolIdleTimeout), (Some(false), 17.seconds))
+    List(
+      "PeerSharing" -> "true",
+      "ProtocolIdleTimeout" -> "\"none\"",
+      "Network" -> """{"PeerSharing":true}""",
+      "Configuration" -> "{}"
+    ).foreach((key, first) => assertEquals(settings(repeated(stated, key, first)), once, key))
+    // the 11.2 build takes the first, as it did
+    NodeSetup.readConfig(ReferenceBuild.Release11_2)(
+      configured(dir, repeated(envelope, "ConsensusMode", "\"PraosMode\""))
+    ) match
+      case Right(read) => assertEquals(read.settings.consensusMode, ConsensusMode.PraosMode)
+      case Left(e)     => fail(e.message)
+  }
+
+  genesisDir.test("12.0 says that it does not use the Peras an envelope turns on") { dir =>
+    val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
+    def unused(peras: Json) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(
+          configured(
+            dir,
+            document.deepMerge(Json.obj("Configuration" -> Json.obj("Peras" -> peras))).noSpaces
+          )
+        )
+        .fold(e => fail(e.message), _.settings.unsupported.filter(_.startsWith("Peras")))
+    assertEquals(
+      unused(Json.obj("PerasEnabled" -> Json.True)),
+      List("PerasEnabled: recognised but unused")
+    )
+    assertEquals(unused(Json.obj("PerasEnabled" -> Json.False)), Nil)
+    assertEquals(unused(Json.obj()), Nil)
   }
 
   genesisDir.test(
@@ -420,6 +629,7 @@ class ConfigDialectSuite extends FunSuite:
         if Set("PreparedForging", "LeiosAnnouncementAgeLimits")(key) then ReferenceBuild.Leios
         else if key.startsWith("RpcListen") || key.startsWith("RpcTls") then
           ReferenceBuild.Release11_2
+        else if NodeConfig.ReadBy12(key) then ReferenceBuild.Release12_0
         else ReferenceBuild.Default
       assert(
         NodeConfig.parse(build)(wrong) match {
@@ -431,7 +641,13 @@ class ConfigDialectSuite extends FunSuite:
                 )
               ) | Left(
                 ConfigError(
-                  ConfigProblem.Ancillary(xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _))
+                  ConfigProblem.Ancillary(
+                    xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _) |
+                    xyz.kd5ujc.scarab.node.ConfigFieldError
+                      .LogicVersion(_, LogicVersionError.NotText(_)) |
+                    xyz.kd5ujc.scarab.node.ConfigFieldError
+                      .CoreAffinity(_, _, CoreAffinityError.NotText(_))
+                  )
                 )
               ) | Left(
                 ConfigError(
@@ -452,6 +668,39 @@ class ConfigDialectSuite extends FunSuite:
         key
       )
     }
+  }
+
+  test("12.0 reads its Peras and submission window keys and uses none; the others list them") {
+    // the Leios build polls, so `EgressPollInterval` is its key too
+    val keys: List[String] = LeiosSettings.Unused12.filter(NodeConfig.ReadBy12)
+    val stated = flat.deepMerge(
+      Json.obj(
+        "PerasEnabled" -> Json.True,
+        "TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2"),
+        "TxSubmissionMaxUnacknowledgedTxIds" -> Json.fromInt(10),
+        "TxSubmissionMaxTxIdsToRequest" -> Json.fromInt(65535),
+        "ResponderCoreAffinityPolicy" -> Json.fromString("ResponderCoreAffinity"),
+        "ForkPolicy" -> Json.fromString("NoResponderCoreAffinity"),
+        "DijkstraGenesisFile" -> Json.fromString("dijkstra-genesis.json")
+      )
+    )
+    def read(build: ReferenceBuild, config: Json) =
+      NodeConfig.parse(build)(config.noSpaces, strict = true)
+    ReferenceBuild.values.foreach { build =>
+      val config = read(build, stated).fold(e => fail(e.message), identity)
+      val used = config.settings.unsupported
+      build match
+        case ReferenceBuild.Release12_0 =>
+          assertEquals(config.ignoredKeys.filter(keys.contains), Nil)
+          assert(keys.forall(key => used.exists(_.startsWith(key))), used)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          assertEquals(config.ignoredKeys.filter(keys.contains).toSet, keys.toSet, build.name)
+          assert(!keys.exists(key => used.exists(_.startsWith(key))), used)
+    }
+    // a `Word16`
+    val past = stated.deepMerge(Json.obj("TxSubmissionMaxTxIdsToRequest" -> Json.fromInt(65536)))
+    assert(read(ReferenceBuild.Release12_0, past).isLeft)
+    assert(read(ReferenceBuild.Leios, past).isRight)
   }
 
   test("a hard-fork trigger is read by the key its number field names") {

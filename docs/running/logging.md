@@ -27,7 +27,7 @@ these lines; the field names and values are fixed by a golden (`fixtures/log/gol
 |---|---|---|
 | `--log-stdout json\|human\|cardano\|off` | `json` under `follow`, `cardano` under `run` | the stdout sink and its format |
 | `--log-stderr json\|human\|cardano\|off` | `off` | an error stream on stderr; it lets through `Warning` and above unless a `--log-severity stderr:...` says otherwise |
-| `--log-file <path>` | off | a log file, appended to (a restart continues it) and rotated by size: at `--log-file-size` it becomes `<path>.1`, the older ones move up to `<path>.<keep>`, and a new `<path>` starts |
+| `--log-file <path>` | off | a log file, appended to (a restart continues it) and rotated by size: at `--log-file-size` it becomes `<path>.1`, the older ones move up to `<path>.<keep>`, and a new `<path>` starts. A path that leads to stdout or stderr (`/dev/stdout`, or the file a stream is redirected to) takes turns with that stream and never turns over, nor does any other path that is no regular file. To send stdout to the log file itself, use `>>`: with `>` stdout keeps its own place in the file and overwrites what the log file's sink appended |
 | `--log-file-format json\|human\|cardano` | `json` | with `--log-file` |
 | `--log-file-size N[K\|M\|G]` | `100M` | with `--log-file`: the size at which the file turns over (powers of 1024, at least `1K`); a line is never split |
 | `--log-file-keep N` | `10` | with `--log-file`: rotated files kept |
@@ -137,13 +137,17 @@ comes out a little after it is logged, as in the reference.
   said when nothing was left. Its count of dropped lines not yet said includes those a discarded line was to say. When
   stderr is itself the stalled sink, that line is lost too. A write that fails is reported as any failure is, and does
   not hold the end up. A line logged once the run's end has begun is no longer taken by any sink, and is not counted as
-  dropped: no queue was full. The stderr sink's lines and the reports on stderr are written one at a time, so neither
-  breaks into the other; when stdout and stderr are one destination (one file, pipe or terminal, as `2>&1` makes them),
-  the stdout sink's lines take their turn with them too, and otherwise stdout never waits on stderr nor stderr on stdout.
-  The line a failed start writes on stderr (`scarab: ...`), and the runtime's starvation warning
-  when no log is open, are waited for at most 1 second each, so a stderr nobody reads does not keep the process from
-  its exit code either. For the failed start's line cardano-node waits without a bound: an approved Deviation
-  ([decisions](../decisions/reference-fidelity.md)).
+  dropped: no queue was full. The sinks stop taking lines at one moment, so the end does not split a line between them; a
+  threshold, a sampling or a full queue still keeps a line from one sink alone.
+  Everything the node writes on stderr (the stderr sink's lines, the reports, a failed start's line, a warning with no
+  log open) is written one line at a time, so none breaks into another; when stdout and stderr are one destination (one
+  file, pipe or terminal, as `2>&1` makes them), the stdout sink's lines take their turn with them too. Where the two
+  are not known to be one, which includes a redirect to `/dev/tty`, long lines may break into each other, and
+  stdout never waits on stderr nor stderr on stdout.
+  The line a failed start writes on stderr (`scarab: ...`), and the runtime's starvation warning when no log is open, are
+  waited for at most 1 second each, so a stderr nobody reads does not keep the process from its exit code either; nor does
+  a log file whose close does not return, waited for as long. For the
+  failed start's line cardano-node waits without a bound: an approved Deviation ([decisions](../decisions/reference-fidelity.md)).
 
 ```
 scarab: the log closed with lines unwritten: its stdout sink 2048 queued lines discarded, a line in flight unconfirmed
@@ -289,6 +293,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `praosSyncUntrusted` | `Node.PraosSyncUntrusted` | Warning | `consensusMode`, `start` (`origin` or `behind`), `slotsBehind` |
 | `referenceBuild` | `Node.ReferenceBuild` | Notice | `build` (the `--reference-build` value), `stability` (`stable`, `pre-release` for a release line whose pinned release upstream publishes as a pre-release, or `unstable`), `node` (the pinned release tag, or the node commit of an unstable build), `ledger`, `ledgerBinary`, `consensus` (pinned commits); logged at start, before any store opens; see [flags](flags.md) |
 | `unstableReferenceBuild` | `Node.UnstableReferenceBuild` | Warning | `build`, `experimentalHardForksEnabled` (`false`): an unstable build runs without `ExperimentalHardForksEnabled`, which it is meant for |
+| `jitWorkaroundMissing` | `Node.JitWorkaroundMissing` | Warning | `vm`, `version`, `reduceAllocationMerges` (what the JVM answered: `on`, or `notReported` when it gives no value, as HotSpot does while its diagnostic options are locked), `recommendedOptions` (the two options to start with; a later argument can have undone them), `issue`; logged at start when the JVM, of JDK 23 or later, does not say that C2's reduction of allocation merges is off, so its compiled code may read a field as null, 0 or false; see [the JIT workaround](launcher.md#the-jit-workaround-1521) |
 | `plutusCrypto` | `Node.PlutusCrypto` | Info | `platform`, `library` (`source`, `path`, `sha256`); logged lazily at start-up only when `--plutus-vm scalus` is selected and `libscalus_crypto` passes pin, shadowing and known-answer verification ([ADR 0020](../adr/0020-plutus-native-crypto-through-scalus-crypto-jni.md#amendment-2026-12-14-optional-native-crypto-for-the-opt-in-scalus-vm)) |
 | `plutusVm` | `Node.PlutusVm` | Notice | `vm` (`scarab` or `scalus`) and, when `scalus`, `eligibility` (`evaluation-only` or `production-eligible`); logged at start-up for the Plutus evaluator chosen by `--plutus-vm` ([ADR 0027](../adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)) |
 | `officialConfiguration` | `Node.OfficialConfiguration` | Notice | `network` (the `--network` value), `page` (where the network's official files are published), `repository` and `revision` (the repository the page publishes them from, and the commit of it whose files the copies are, byte for byte), `retrieved` (the date they were fetched): the official set built into the node that `--network` reads, logged at start before any of its files is read; see [the official files built in](configuration.md#the-official-files-built-in) |

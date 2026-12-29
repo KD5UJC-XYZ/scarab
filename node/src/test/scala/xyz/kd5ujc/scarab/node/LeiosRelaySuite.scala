@@ -26,8 +26,9 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, right}
 import xyz.kd5ujc.scarab.ledger.{LeiosHeader, LeiosNotifyFault, PeerError}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotification, NetworkError, Settled}
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.Reply
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
-import xyz.kd5ujc.scarab.protocol.HfcHeader
+import xyz.kd5ujc.scarab.protocol.{HfcHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** What one node relays between its peers over LeiosNotify, and when: the node's cases of the
@@ -634,9 +635,9 @@ object LeiosRelaySuite:
           case LeiosNotifyEvent.Certified(rb)         => certified.update(_ :+ rb)
           case _                                      => IO.unit
         },
-        AnnouncedHeaders(BigInt(21600))
+        AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
       )
-      node.registered(LeiosPeer(id.toLong, None)).use { registered =>
+      node.registered(LeiosPeer(id.toLong, None), PeerPopulation.Ordinary).use { registered =>
         node.notifyClients.client.use { state =>
           val handling = node.notifyHandling(registered, context, state)
           Handle

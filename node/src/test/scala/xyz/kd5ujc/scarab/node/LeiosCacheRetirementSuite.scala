@@ -9,7 +9,7 @@ import fs2.io.file.Files
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.consensus.leios.TxState
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.protocol.{EbPoint, TxLocation}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild, TxLocation}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{
   LeiosEb,
@@ -100,6 +100,31 @@ class LeiosCacheRetirementSuite extends FailsOnUncaught:
       assertEquals(failed, Left(LeiosStoreError.Closed))
       assertEquals(retained, false)
       assertEquals(older, Right(()))
+  }
+
+  test("the 12.0 build promotes with its cache as it is, the others retire it first") {
+    ReferenceBuild.values.toVector
+      .traverse(build =>
+        for
+          cache <- filled
+          promoted <- attempt(
+            LeiosCacheRetirement
+              .under(build)(cache, Promoting(IO.unit))
+              .promoteToImmutable(slot(5), Vector.empty)
+          )
+          retained <- cache.retains(old)
+        yield
+          assertEquals(promoted, Right(()))
+          (build, retained)
+      )
+      .assertEquals(
+        Vector(
+          ReferenceBuild.Release11_1 -> false,
+          ReferenceBuild.Release11_2 -> false,
+          ReferenceBuild.Leios -> false,
+          ReferenceBuild.Release12_0 -> true
+        )
+      )
   }
 
   dirs.test("late positive receipt preserves newer cache location") { dir =>

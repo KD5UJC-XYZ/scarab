@@ -19,6 +19,13 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   *
   * `tools/runMain xyz.kd5ujc.scarab.uplc.BuiltinTimeMain [rounds] [shape ...]`
   *
+  * `BuiltinTimeMain budget <warm-up passes> <passes> [name ...]` measures every builtin at the
+  * limits of a transaction and of a block instead (#1403), with programs that end in success
+  * ([[BuiltinBudgetShapes]]); `heap` and `export` in place of `budget` measure the heap those
+  * programs hold and write them for the reference's timer (`scripts/oracle/plutus/timing`).
+  * [[BuiltinBudget]] says what each prints. Start it by hand with the JVM options the measurement
+  * is to state, on `tools/runtimeClasspathFile` 's class path.
+  *
   * Each shape prints its CPU and memory spent, the median time of `rounds` runs after two warm-up
   * runs, that time per 10^10 CPU, and its ratio to the baseline's time per 10^10 CPU. The timed
   * region reads `System.nanoTime` directly (FUN-2 (e)): `Clock[IO]` would add its allocation to
@@ -286,10 +293,15 @@ object BuiltinTimeMain extends IOApp:
       f"ms=${m.nanos / 1e6}%.1f ms_per_1e10_cpu=${m.perBudget}%.1f ratio_to_sha2=${ratio}%.1f"
 
   def run(args: List[String]): IO[ExitCode] =
+    BuiltinBudget.mode(args).fold(loops(args))(BuiltinBudget.run)
+
+  private def loops(args: List[String]): IO[ExitCode] =
     args.headOption.fold(Option(5))(_.toIntOption).filter(_ > 0) match
       case None =>
-        IO.println("usage: BuiltinTimeMain [rounds, a positive integer] [shape ...]")
-          .as(ExitCode(2))
+        IO.println(
+          "usage: BuiltinTimeMain [rounds, a positive integer] [shape ...], " +
+            "budget <warm-up passes> <passes> [name ...], heap [name ...] or export [name ...]"
+        ).as(ExitCode(2))
       case Some(rounds) =>
         val wanted = args.drop(1).toSet
         for

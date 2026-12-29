@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{Ref, Temporal}
 import com.comcast.ip4s.{Host, IpAddress, Ipv4Address, SocketAddress}
 import xyz.kd5ujc.scarab.ledger.LedgerRelay
+import xyz.kd5ujc.scarab.network.NodeToClientServer
 import xyz.kd5ujc.scarab.network.selection.{GovernorState, LocalRoots}
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -88,14 +89,27 @@ object W49NodeEgress:
     F
   ] => NegotiatedEgress.Writer[F]
 
+  /** The writer of each node-to-node connection, the mux's own where there is none. 12.0's batch
+    * writer is W49's without a budget, whatever the interval.
+    */
   def writers[F[_]](
       mode: ReferenceBuild.Egress,
       pollInterval: FiniteDuration,
       budget: Option[ForConnection[F]]
   ): Option[ForConnection[F]] = mode match
     case ReferenceBuild.Egress.Ordinary => None
+    case ReferenceBuild.Egress.Batched =>
+      Some(_ => NegotiatedEgress.Unscheduled(pollInterval))
     case ReferenceBuild.Egress.W49 =>
       Some(budget.getOrElse(_ => NegotiatedEgress.Unscheduled(pollInterval)))
+
+  /** The writer of each local socket's connections: 12.0's takes what is queued in batches; the
+    * earlier builds keep the writer of one SDU.
+    */
+  def localWriter(mode: ReferenceBuild.Egress): NodeToClientServer.LocalWriter = mode match
+    case ReferenceBuild.Egress.Batched => NodeToClientServer.LocalWriter.Batched
+    case ReferenceBuild.Egress.Ordinary | ReferenceBuild.Egress.W49 =>
+      NodeToClientServer.LocalWriter.OneSdu
 
   /** `ncEgressBudgetMbps` is a decimal megabit rate (W49 cardano-node 2d43d1c5,
     * `Cardano/Node/Run.hs:1036-1045`). Capacity, shares and period are the W49 network defaults
@@ -106,7 +120,7 @@ object W49NodeEgress:
       mbps: Double,
       rotationSeed: Long
   ): Option[W49EgressBudget.Config] = mode match
-    case ReferenceBuild.Egress.Ordinary => None
+    case ReferenceBuild.Egress.Ordinary | ReferenceBuild.Egress.Batched => None
     case ReferenceBuild.Egress.W49 =>
       Option.unless(mbps <= 0)(
         W49EgressBudget.Config(

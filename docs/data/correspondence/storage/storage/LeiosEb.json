@@ -102,7 +102,7 @@
   },
   "def storage.LeiosEb.decode": {
    "class": "Mirror",
-   "digest": "42ab1af54051e9e4",
+   "digest": "547f9bb80f06c867",
    "evidence": [
     "LeiosStoreSuite",
     "RepliesSuite"
@@ -124,7 +124,7 @@
   },
   "def storage.LeiosEb.decodeReferences": {
    "class": "Mirror",
-   "digest": "f826a74fc4326c79",
+   "digest": "755743fb42604018",
    "evidence": [
     "LeiosReferenceDbSuite"
    ],

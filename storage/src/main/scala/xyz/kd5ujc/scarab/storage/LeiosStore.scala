@@ -77,6 +77,20 @@ enum LeiosWrite[R]:
       txs: SortedMap[Int, Bytes]
   ) extends LeiosWrite[BodyWriteReceipt]
 
+  /** [[EbBody]], giving what the write itself found rather than a receipt read once it has
+    * committed (`writeEbBody` of cardano-node 12.0.0, ouroboros-consensus ea09ca5b
+    * `Storage/LeiosDB/Impl/SQLite.hs:272-275` and `Impl/SQLite/Insert.hs:74-90`): the offsets the
+    * volatile partition holds at the point, filled, given or held already, and none at a point
+    * promotion had passed when the write ran. A promotion that passes the point after the write
+    * takes nothing from them.
+    */
+  case EbBodyOffsets(
+      point: EbPoint,
+      body: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  ) extends LeiosWrite[SortedSet[Int]]
+
   /** Store transactions of the endorser block at this point, and only there, by offset in the
     * volatile partition (`writeTxs`, `sqlInsertTxs`, ouroboros-consensus d6856cd1
     * `Storage/LeiosDB/API.hs:154-169` and `Impl/SQLite/Insert.hs:159-206`). All are dropped if the
@@ -87,6 +101,12 @@ enum LeiosWrite[R]:
     * ee9649b0).
     */
   case Txs(point: EbPoint, txs: SortedMap[Int, Bytes]) extends LeiosWrite[TxWriteReceipt]
+
+  /** [[Txs]], done once the write has committed, with no receipt read (`writeTxs` of cardano-node
+    * 12.0.0, ouroboros-consensus ea09ca5b `Storage/LeiosDB/Impl/SQLite.hs:276-279`): at once at a
+    * point promotion had passed when the write ran. What the point holds is not told.
+    */
+  case TxsLanded(point: EbPoint, txs: SortedMap[Int, Bytes]) extends LeiosWrite[Unit]
 
   def point: EbPoint
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Reference verdicts of cardano-config's resolution for #1002, read from cardano-node 11.2.4.
+"""Reference verdicts of cardano-config's resolution for #1002 and #1979, read from cardano-node 11.2.4 and 12.0.0.
 
-Every case is one configuration file and a command line, run through `cardano-node config resolve` of the 11.2.4
-release binary, which links cardano-config 2.2.3 (6ab54503). `resolve` reads the file as the node reads an
+Every case is one configuration file and a command line, run through `cardano-node config resolve` of a release
+binary (`--release`, 11.2 by default): 11.2.4, which links cardano-config 2.2.3 (6ab54503), or 12.0.0, which links
+5.0.0 (a0a47d43). `resolve` reads the file as the node reads an
 envelope (`parseConfigurationFiles`), prints its warnings, resolves it against the role's defaults and the
 command line (`resolveConfiguration`), prints resolution's warnings and then the resolved configuration as YAML
 (`nodeConfigurationToJSON`, keys sorted, unset values left out), and, for a file the node's own parser can read,
@@ -13,17 +14,19 @@ configuration read back from its YAML (`resolved`, or `null`) and the lines afte
 The cases are:
   - every configuration document under cardano-config's `test/examples`, in that directory (beside the genesis,
     injection and tracing files they name), as a relay and as a block producer;
-  - cardano-node 11.2.4's `configuration/cardano` configurations, in that directory, likewise;
+  - the release's `configuration/cardano` configurations, in that directory, likewise;
   - the repository's flat configurations, in their own directories, likewise;
   - `all-sections.json` with command-line overrides;
   - `all-sections.json` with one property of one section replaced by a value of another shape, for every
     property of the pinned schema; these record the change (`mutation`) rather than the document, and keep only
-    the property's section of a resolved configuration;
+    the property's section of a resolved configuration (for 12.0.0, the properties whose schema differs from
+    2.2.3's: the others are read as they were);
   - `all-sections.json` with edits (`edits`, each a path from the document's root and the value set there) and,
     for some, files of their own beside it (`files`, name and text): each section and `HermodTracing` as a value
     that is not an object; tracing as a file that is missing and as a malformed object; genesis hashes in upper
     case, of the wrong length and wrong; genesis files that are missing, malformed or lack a field, Byron's with
-    the other `RequiresNetworkMagic`, and the experimental genesis with the flag off and on;
+    the other `RequiresNetworkMagic`, and the experimental genesis with the flag off and on
+    (for 12.0.0 a Dijkstra genesis like the other eras'), and for 12.0.0 the settings 5.0.0 added;
   - a peel of `all-sections.json`: every property of the schema set to `[1]`, then, run after run, the property
     the refusal names restored (or every bad property of its section when the refusal names none), until the
     document resolves; the steps pin the order in which the reader reports properties and sections.
@@ -34,6 +37,8 @@ from whether any is named (`roleFromCredentials`).
   run.py            offline: the corpus has its recorded digest and the named files are unchanged
   run.py --replay   run the image and compare every verdict with the fixture
   run.py --record   run the image and rewrite the fixture and its provenance
+
+Each release has a fixture of its own.
 """
 import argparse
 import concurrent.futures
@@ -47,19 +52,55 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = ROOT / "fixtures/reference/cardano-config-resolve"
-CASES_FILE = FIXTURE / "cases.jsonl"
-PROVENANCE = FIXTURE / "provenance.json"
-IMAGE = "cardano-reference-11.2.4:local"
 BINARY = "/opt/reference/bin/cardano-node"
-NODE_REVISION = "206291115de9cc2c6661827e60748468062f421b"
-CONFIG_REVISION = "6ab54503e3ca6912cddb746185053b530b491a11"
 REFERENCE = ROOT / ".workspace/reference"
 DOCKER_RUN = ["docker", "run", "--rm", "--network", "none", "--read-only", "--pull=never"]
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 WORKERS = 4
+
+
+class Release(NamedTuple):
+    """A cardano-node release whose cardano-config is recorded, and where its record is kept."""
+
+    node: str
+    node_revision: str
+    config: str
+    config_revision: str
+    fixture: str
+
+    @property
+    def image(self):
+        return f"cardano-reference-{self.node}:local"
+
+
+RELEASES = {
+    "11.2": Release(
+        "11.2.4", "206291115de9cc2c6661827e60748468062f421b", "2.2.3.0", "6ab54503e3ca6912cddb746185053b530b491a11",
+        "cardano-config-resolve",
+    ),
+    "12.0": Release(
+        "12.0.0", "d9ee5c7aae585c611c1f16111da100955451b998", "5.0.0.0", "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+        "cardano-config-resolve-12.0",
+    ),
+}
+
+
+def select(release):
+    """Take `release`'s pins, image and fixture for the run."""
+    global RELEASE, FIXTURE, CASES_FILE, PROVENANCE, IMAGE, NODE_REVISION, CONFIG_REVISION
+    RELEASE = RELEASES[release]
+    FIXTURE = ROOT / "fixtures/reference" / RELEASE.fixture
+    CASES_FILE = FIXTURE / "cases.jsonl"
+    PROVENANCE = FIXTURE / "provenance.json"
+    IMAGE = RELEASE.image
+    NODE_REVISION = RELEASE.node_revision
+    CONFIG_REVISION = RELEASE.config_revision
+
+
+select("11.2")
 
 PRODUCER = [
     "--shelley-kes-key", "/nonexistent/kes.skey",
@@ -240,6 +281,7 @@ def read_yaml(text):
 
 
 SHAPES = {"number": 5, "string": "x", "array": [], "bool": True, "null": None}
+SECTIONS_12_0 = ["Peras", "Leios"]
 SECTIONS = ["Storage", "Consensus", "Protocol", "Network", "LocalConnections", "Mempool", "Testing", "HermodTracing"]
 ERAS = {"Byron": "Protocol", "Shelley": "Protocol", "Alonzo": "Protocol", "Conway": "Protocol"}
 ZERO_HASH = "0" * 64
@@ -255,7 +297,8 @@ def blake2b_256(data):
 def edited_cases():
     """(name, edits, files): `all-sections.json` with `edits`, and `files` written beside it."""
     out = []
-    for section in SECTIONS:
+    release_12_0 = RELEASE.node == "12.0.0"
+    for section in SECTIONS + (SECTIONS_12_0 if release_12_0 else []):
         for shape, value in SHAPES.items():
             out.append((f"edit/section-shape/{section}/{shape}", [(["Configuration", section], value)], {}))
     tracing = ["Configuration", "HermodTracing"]
@@ -272,7 +315,7 @@ def edited_cases():
     out.append(("edit/hash/odd-length", [(protocol + ["ShelleyGenesisHash"], shelley_hash[:63])], {}))
     out.append(("edit/hash/not-hex", [(protocol + ["ShelleyGenesisHash"], "g" + shelley_hash[1:])], {}))
     malformed, empty = "{", "{}\n"
-    for era in ERAS:
+    for era in [*ERAS, "Dijkstra"] if release_12_0 else ERAS:
         file_key, hash_key = protocol + [f"{era}GenesisFile"], protocol + [f"{era}GenesisHash"]
         out.append((f"edit/genesis/{era}/wrong-hash", [(hash_key, ZERO_HASH)], {}))
         out.append((f"edit/genesis/{era}/missing-file", [(file_key, "no-such-genesis.json")], {}))
@@ -283,6 +326,8 @@ def edited_cases():
                                                         (hash_key, blake2b_256(empty.encode()))],
                     {"empty-genesis.json": empty}))
     out.append(("edit/genesis/Byron/requires-magic", [(protocol + ["RequiresNetworkMagic"], "RequiresMagic")], {}))
+    if release_12_0:
+        return out + edited_cases_12_0()
     testing = ["Configuration", "Testing"]
     out.append(("edit/genesis/Dijkstra/flag-off-missing-file",
                 [(testing + ["ExperimentalHardForksEnabled"], False), (testing + ["DijkstraGenesisFile"], "no-such-genesis.json")], {}))
@@ -295,6 +340,36 @@ def edited_cases():
                                                       (testing + ["DijkstraGenesisHash"], blake2b_256(empty.encode()))],
                 {"empty-genesis.json": empty}))
     return out
+
+
+def edited_cases_12_0():
+    """What cardano-config 5.0.0 reads and 2.2.3 does not, beyond the shapes the mutations give."""
+    logic = ["Configuration", "Network", "TxSubmissionLogic"]
+    limits = ["Configuration", "Leios", "AnnouncementAgeLimits"]
+    values = {
+        "logic/v1": (logic, "V1"),
+        "logic/v2-defaults": (logic, {"V2": {}}),
+        "logic/v2-both": (logic, {"V2": {"MaxUnacknowledgedTxIds": 7, "MaxTxIdsToRequest": 65535}}),
+        "logic/v2-zero": (logic, {"V2": {"MaxUnacknowledgedTxIds": 0}}),
+        "logic/v2-above": (logic, {"V2": {"MaxTxIdsToRequest": 65536}}),
+        "logic/v2-fraction": (logic, {"V2": {"MaxTxIdsToRequest": 1.5}}),
+        "logic/v2-number": (logic, {"V2": 1}),
+        "logic/v2-string": (logic, "V2"),
+        "logic/old-value": (logic, "TxSubmissionLogicV2"),
+        "limits/both": (limits, {"Send": 0, "Receive": 0.5}),
+        "limits/equal": (limits, {"Send": 60, "Receive": 60}),
+        "limits/below": (limits, {"Send": 60.25, "Receive": 1e-3}),
+        "limits/negative": (limits, {"Send": -1, "Receive": 1}),
+        "limits/negative-fraction": (limits, {"Send": 0, "Receive": -0.5}),
+        "limits/send-alone": (limits, {"Send": 1}),
+        "limits/receive-alone": (limits, {"Receive": 1}),
+        "limits/below-a-picosecond": (limits, {"Send": 0, "Receive": 1e-13}),
+        "peras/on": (["Configuration", "Peras", "PerasEnabled"], True),
+        "forging/off": (["Configuration", "Consensus", "PreparedForging"], False),
+        "testing/hard-forks-on": (["Configuration", "Testing", "ExperimentalHardForksEnabled"], True),
+        "testing/dijkstra-genesis": (["Configuration", "Testing", "DijkstraGenesisFile"], "no-such-genesis.json"),
+    }
+    return [(f"edit/12.0/{name}", [edit], {}) for name, edit in values.items()]
 
 
 def apply_edits(document, edits):
@@ -361,9 +436,26 @@ def resolve(directory, config, args):
     return {"exit": run.returncode, "stderr": run.stderr.decode().splitlines(), "resolved": resolved, "report": report}
 
 
+def schema_sections(repo, revision):
+    schema = json.loads(git_show(repo, revision, "schemas/config.schema.json"))
+    return schema["properties"]["Configuration"]["properties"]
+
+
+def mutated_properties(repo):
+    """The properties the mutations go through: all of them, or those 12.0.0 reads by another schema than 11.2.4."""
+    if RELEASE.node != "12.0.0":
+        return schema_properties(repo)
+    then = schema_sections(repo, RELEASES["11.2"].config_revision)
+    now = schema_sections(repo, CONFIG_REVISION)
+    return [
+        (section, name)
+        for section, name in schema_properties(repo)
+        if then.get(section, {}).get("properties", {}).get(name) != now[section]["properties"][name]
+    ]
+
+
 def schema_properties(repo):
-    schema = json.loads(git_show(repo, CONFIG_REVISION, "schemas/config.schema.json"))
-    sections = schema["properties"]["Configuration"]["properties"]
+    sections = schema_sections(repo, CONFIG_REVISION)
     return [
         (section, name)
         for section, body in sorted(sections.items())
@@ -395,7 +487,7 @@ def plan(work):
         out.append((f"override/grpc-tls-listener/{override}", "this exporter", "examples", "grpc-tls-listener.json",
                     args, None))
     base = json.loads(git_show(config_repo, CONFIG_REVISION, "test/examples/all-sections.json"))
-    for section, prop in schema_properties(config_repo):
+    for section, prop in mutated_properties(config_repo):
         for mutation, value in MUTATIONS.items():
             doc = copy.deepcopy(base)
             doc["Configuration"].setdefault(section, {})[prop] = value
@@ -469,9 +561,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--record", action="store_true", help="run the image and rewrite the fixture")
     mode.add_argument("--replay", action="store_true", help="run the image and compare with the fixture")
+    parser.add_argument("--release", choices=sorted(RELEASES), default="11.2", help="the release to run or check")
     parser.add_argument("--reference", type=Path, default=REFERENCE, help="the directory of the git clones")
     args = parser.parse_args()
     REFERENCE = args.reference
+    select(args.release)
     if args.record:
         image, version = image_identity()
         cases = record_all()
@@ -480,9 +574,9 @@ def main():
         CASES_FILE.write_text(text)
         provenance = {
             "schemaVersion": 1,
-            "scope": "cardano-config resolution (parseConfigurationFiles, resolveConfiguration and their warnings) as cardano-node 11.2.4's config resolve runs it",
+            "scope": f"cardano-config resolution (parseConfigurationFiles, resolveConfiguration and their warnings) as cardano-node {RELEASE.node}'s config resolve runs it",
             "referenceGitRevision": NODE_REVISION,
-            "cardanoConfig": {"version": "2.2.3.0", "revision": CONFIG_REVISION},
+            "cardanoConfig": {"version": RELEASE.config, "revision": CONFIG_REVISION},
             "image": {"name": IMAGE, "id": image, "version": version},
             "command": "cardano-node config resolve --config <file> <args>",
             "cases": len(cases),

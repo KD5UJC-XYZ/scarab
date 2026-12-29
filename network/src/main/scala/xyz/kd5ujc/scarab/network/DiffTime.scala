@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.*
 
 /** `Word32`: the two's-complement bits of an `Int`, read as unsigned. Every bit pattern is a word,
   * so there is no failure to report.
@@ -31,6 +31,12 @@ object DiffTime:
 
   extension (d: DiffTime)
     def toPicoseconds: BigInt = d
+
+    /** As a time to wait: none for a negative one, and never more than a century, which no node
+      * sees the end of and which a deadline still holds.
+      */
+    def toTimeout: FiniteDuration =
+      (d / 1000).max(0).min(BigInt(36500.days.toNanos)).toLong.nanos
     def -(other: DiffTime): DiffTime = d - other
 
     /** `fromIntegral n * d`. */

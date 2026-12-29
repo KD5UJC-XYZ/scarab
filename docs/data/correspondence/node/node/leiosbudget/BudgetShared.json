@@ -1,0 +1,153 @@
+{
+ "entries": {
+  "class node.leiosbudget.BudgetShared": {
+   "class": "Mirror",
+   "digest": "acb89770f6d0bf87",
+   "note": "the handles of the kernel in one value",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      152,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetShared#admitAnnouncement": {
+   "class": "Mirror",
+   "digest": "91756349ee9e6d43",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "the caller accepts the announcement in the same uncancelable step",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      454,
+      459
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "enqueueLeiosAnnouncement"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetShared#admitForged": {
+   "class": "Mirror",
+   "digest": "6afd4b7041be158b",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "the caller accepts the announcement in the same uncancelable step",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      636,
+      641
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "forgedEbs"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetShared#session": {
+   "class": "Mirror",
+   "digest": "a0dfe1fa0eb7e0eb",
+   "evidence": [
+    "BudgetOutboundSuite"
+   ],
+   "note": "registered with the class the governor chose the peer by, as the reference's connection context has it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1501,
+      1524
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "aLeiosFetchClient"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetShared#threads": {
+   "class": "Mirror",
+   "digest": "a98d31cb93ff0497",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "every thread linked to the node, with the failure of a write a client waited for told to it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      579,
+      635
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "leiosFetchDecisionLoop"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetShared.create": {
+   "class": "Mirror",
+   "digest": "68f3e439e3997b97",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      561,
+      578
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "newLeiosFetchKernel"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.leiosbudget.BudgetShared"
+   ],
+   "reason": "the companion object of a type"
+  },
+  {
+   "definitions": [
+    "def node.leiosbudget.BudgetShared#classOf"
+   ],
+   "reason": "the governor's population as the fetch's IsBigLedgerPeer, one type in the reference"
+  },
+  {
+   "definitions": [
+    "def node.leiosbudget.BudgetShared#prunedToImmTip",
+    "val node.leiosbudget.BudgetShared#client",
+    "val node.leiosbudget.BudgetShared#kernel",
+    "val node.leiosbudget.BudgetShared#outstanding",
+    "val node.leiosbudget.BudgetShared#peers",
+    "val node.leiosbudget.BudgetShared#readiness",
+    "val node.leiosbudget.BudgetShared#registry"
+   ],
+   "reason": "the parts it holds, mapped in their own files, and its pruning, the kernel's"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosbudget/BudgetShared.scala"
+}

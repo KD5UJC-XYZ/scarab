@@ -192,14 +192,20 @@ class DijkstraPoolAnswersSuite extends FunSuite:
   }
 
   test(
-    "a metadata URL of chunked text, which Dijkstra's decoder reads at version 12, is answered"
+    "a metadata URL of chunked text is answered in the Leios build, and refused in 12.0"
   ) {
     // `decodeUrl` reads a URL's text in either form from version 12 in the Leios build
     // (`PoolMetadata.read`), so the pool's parameters are written rather than refused; which bytes
     // its URL is then written with is the state's, an open difference (the reference writes the
     // decoded URL as definite text)
     val chunked = "82" + "7f" + url + "ff" + metadataHash
-    assert(
-      CertStateAnswers.withKey(0, hex(a), state(PoolBlsKey.Leios(None), Some(hex(chunked)))).isRight
-    )
+    def answered(key: PoolBlsKey, metadata: String) =
+      CertStateAnswers.withKey(0, hex(a), state(key, Some(hex(metadata))))
+    assert(answered(PoolBlsKey.Leios(None), chunked).isRight)
+    // 12.0 reads a URL as definite text at every version (cardano-ledger 89d02d31
+    // `Decoding/Decoder.hs:1383-1384`)
+    answered(PoolBlsKey.Node12(None), chunked) match
+      case Left(Unanswered.UnreadablePoolMetadata(_)) => ()
+      case other                                      => fail(s"not refused: $other")
+    assert(answered(PoolBlsKey.Node12(None), "82" + url + metadataHash).isRight)
   }

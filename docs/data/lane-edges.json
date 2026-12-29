@@ -57,7 +57,7 @@
   {
    "type": "xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb",
    "kind": "must-deliver",
-   "decision": "Mirror of ouroboros-consensus ee9649b0 (onForgedLeiosEb, MiniProtocol/LeiosFetch/Kernel.hs:593-636): the forge waits, before it submits its ranking block and with no deadline, while four forged endorser blocks are unsettled or 128 announcements queued; closing the node's fetch ends the wait, and so does cancelling the forge",
+   "decision": "Mirror of ouroboros-consensus ee9649b0 (onForgedLeiosEb, MiniProtocol/LeiosFetch/Kernel.hs:593-636): the forge waits, before it submits its ranking block and with no deadline, while four forged endorser blocks are unsettled or 128 announcements queued; closing the node's fetch ends the wait, and so does cancelling the forge. Under the 12.0 build, as in ouroboros-consensus ea09ca5b (NodeKernel.hs:602-641), both queues have no bound and the forge does not wait",
    "suites": [
     {
      "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/leiosfetch/FetchKernelSuite.scala",
@@ -66,6 +66,10 @@
     {
      "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosAdmissionSuite.scala",
      "test": "a node that stops while the forge waits for room lets it go on, and writes what it queued"
+    },
+    {
+     "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/leiosbudget/BudgetKernelSuite.scala",
+     "test": "the node's own endorser blocks are queued without a bound and taken in one at a time"
     }
    ]
   }
@@ -74,7 +78,7 @@
   {
    "id": "log-offers",
    "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
-   "what": "the router's lock around the sampling count and the offers of one line to its sinks' queues (LogRouter.refusing): what it encloses is read in that method; the suites show that fibers logging at once with every sink stalled all complete in no virtual time, and that lines keep one order in every sink",
+   "what": "the router's lock around the sampling count and the offers of one line to its sinks' queues (LogRouter.refusing), and around the shutting of those queues at the log's closing (Writers.resource's release): what it encloses is read in those two places; the suites show that fibers logging at once with every sink stalled all complete in no virtual time, and that lines keep one order in every sink",
    "suites": [
     {
      "suite": "node/src/test/scala/xyz/kd5ujc/scarab/node/log/LogNeverWaitsSuite.scala",
@@ -85,7 +89,7 @@
      "test": "lines that fibers log at once are in the same order in every sink"
     }
    ],
-   "decision": "ADR 0028: one lock around the offers of a line to the sinks' queues, so that lines are in the same order in every sink; held only for the sampling count and the offers, which never wait"
+   "decision": "ADR 0028: one lock around the offers of a line to the sinks' queues, so that lines are in the same order in every sink; held only for the sampling count and the offers, and once for shutting the queues at the closing (amendment of 2026-12-28), none of which waits"
   }
  ],
  "allowed": []

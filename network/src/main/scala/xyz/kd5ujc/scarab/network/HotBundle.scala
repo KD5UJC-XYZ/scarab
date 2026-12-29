@@ -3,35 +3,38 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.Resource
 import cats.mtl.Raise
-import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersion, NtnVersionTable}
+import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersion, NtnVersionTable, ReferenceBuild}
 
 /** The hot mini-protocols a build adds to the node-to-node bundle. A release build adds none, so
   * its connections carry the protocols they always did and an SDU of another one ends them. The
   * Leios testnet's build adds LeiosNotify and LeiosFetch, hot only and started on demand, with
   * their own ingress limits (`initiator` and `initiatorAndResponder` 's `withHot`,
   * `Ouroboros/Consensus/Network/NodeToNode.hs` 2000-2020 and 2079-2100 of ouroboros-consensus
-  * 2416493b).
+  * 2416493b). cardano-node 12.0.0 adds the same two, and has a version table of its own
+  * (`Ouroboros/Consensus/Network/NodeToNode.hs:1670-1690` of ouroboros-consensus ea09ca5b).
   */
 enum HotBundle derives CanEqual:
   case Release
   case Leios
+  case Node12
 
   /** The mini-protocols this build adds on a connection of some version, each in both directions:
     * what the multiplexer has channels for before the handshake agreed on a version. A connection
     * then installs and starts those of its version only ([[leiosAt]]).
     */
   def protocols: Set[Int] = this match
-    case Release => LeiosProtocols.Absent.numbers
-    case Leios   => LeiosProtocols.NotifyAndFetch.numbers
+    case Release        => LeiosProtocols.Absent.numbers
+    case Leios | Node12 => LeiosProtocols.NotifyAndFetch.numbers
 
-  /** The Leios mini-protocols of a connection that agreed on version `version`: the Leios build's
-    * from version 16 (`versionHasLeios`, `leiosProtocols`,
-    * `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714` of ouroboros-consensus ee9649b0), so
-    * that a peer of an earlier version never gets a message of a protocol it does not know.
+  /** The Leios mini-protocols of a connection that agreed on version `version`: from version 16
+    * under the Leios build and 12.0 (`versionHasLeios`, `leiosProtocols`,
+    * `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714` of ouroboros-consensus ee9649b0 and
+    * `:1669-1690` of ea09ca5b), so that a peer of an earlier version never gets a message of a
+    * protocol it does not know.
     */
   def leiosAt(version: Int): LeiosProtocols = this match
     case Release => LeiosProtocols.Absent
-    case Leios =>
+    case Leios | Node12 =>
       NtnVersion.known(version) match
         case Some(NtnVersion.V16 | NtnVersion.V17)        => LeiosProtocols.NotifyAndFetch
         case Some(NtnVersion.V14 | NtnVersion.V15) | None => LeiosProtocols.Absent
@@ -40,11 +43,20 @@ enum HotBundle derives CanEqual:
   def versions: NtnVersionTable = this match
     case Release => NtnVersionTable.Release
     case Leios   => NtnVersionTable.Leios
+    case Node12  => NtnVersionTable.Node12
 
   /** The handshake of this build's node-to-node connections: its version table's suite. */
   def suite: Handshake.Suite = this match
     case Release => Handshake.Suite.NodeToNode
     case Leios   => Handshake.Suite.LeiosNodeToNode
+    case Node12  => Handshake.Suite.Node12NodeToNode
+
+object HotBundle:
+  /** The bundle of the network layer of `build`. */
+  def of(build: ReferenceBuild): HotBundle = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Release
+    case ReferenceBuild.Leios                                    => Leios
+    case ReferenceBuild.Release12_0                              => Node12
 
 /** The Leios mini-protocols of one connection, which its bundle and the version it agreed on decide
   * ([[HotBundle.leiosAt]]): both or neither (`leiosProtocols`,

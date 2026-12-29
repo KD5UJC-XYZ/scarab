@@ -1,0 +1,194 @@
+{
+ "entries": {
+  "class node.ntc.QueriedPoolDistr": {
+   "class": "Mirror",
+   "digest": "c046a8e5cc2a4277",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      925,
+      928
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultPoolDistr"
+    }
+   ]
+  },
+  "class node.ntc.QueriedPoolStake": {
+   "class": "Mirror",
+   "digest": "1ba700a90e39c223",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      916,
+      922
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultIndividualPoolStake"
+    }
+   ]
+  },
+  "class node.ntc.QueriedSeat": {
+   "class": "Mirror",
+   "digest": "4b54e7a4cc079b7c",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1034,
+      1038
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultLeiosSeat"
+    }
+   ]
+  },
+  "def node.ntc.Node12QueryCodecs.committees": {
+   "class": "Mirror",
+   "digest": "7838cbfb20cfa423",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1044,
+      1049
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultLeiosSeat"
+    },
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1092,
+      1096
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultLeiosCommittee"
+    }
+   ]
+  },
+  "def node.ntc.Node12QueryCodecs.poolDistr": {
+   "class": "Mirror",
+   "digest": "8138895e9f13e18f",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/PoolDistr.hs",
+     "lines": [
+      86,
+      98
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "IndividualPoolStake"
+    }
+   ]
+  },
+  "def node.ntc.Node12QueryCodecs.setDistribution": {
+   "class": "Mirror",
+   "digest": "164c68d85e055ce2",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      962,
+      970
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultIndividualPoolStake"
+    }
+   ]
+  },
+  "def node.ntc.QueriedPoolDistr.of": {
+   "class": "Mirror",
+   "digest": "3b39c4d6581d314d",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "note": "The mirror's distribution holds the key without its epoch, which the snapshot's pools give back.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/SnapShots.hs",
+     "lines": [
+      686,
+      706
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "calculatePoolDistr"
+    }
+   ]
+  },
+  "def node.ntc.QueriedSeat.of": {
+   "class": "Mirror",
+   "digest": "828c836cea3ddbd8",
+   "evidence": [
+    "Node12PoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1118,
+      1130
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "toQueryResultLeiosSeats"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.ntc.Node12QueryCodecs",
+    "object node.ntc.QueriedPoolDistr",
+    "object node.ntc.QueriedSeat"
+   ],
+   "reason": "holders of the 12.0 query results"
+  },
+  {
+   "definitions": [
+    "def node.ntc.PoolDistrResult.of",
+    "enum node.ntc.PoolDistrResult",
+    "object node.ntc.PoolDistrResult"
+   ],
+   "reason": "which build's form a distribution is reported in: each reference binary has its own only"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/Node12QueryCodecs.scala"
+}

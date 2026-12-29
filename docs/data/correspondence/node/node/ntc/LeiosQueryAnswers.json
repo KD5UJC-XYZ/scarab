@@ -1,17 +1,16 @@
 {
  "baseline": {
-  "class node.ntc.LeiosCommitteeResult": null,
   "class node.ntc.StakePoolStateResult": null,
   "object node.ntc.LeiosQueryAnswers": null
  },
  "entries": {
   "def node.ntc.LeiosQueryAnswers.evaluateLeiosCommittee": {
    "class": "Mirror",
-   "digest": "23074d57461e97b2",
+   "digest": "d4e23f7290373625",
    "evidence": [
     "LeiosQueryAnswersSuite"
    ],
-   "note": "Mirrors queryLeiosCommittee over cached EraFacts snapshots into semantic LeiosCommitteeResult (#85 Stage 6b) Under the 11.2 layout the query is Unsupported (#1002).",
+   "note": "Mirrors queryLeiosCommittee over cached EraFacts snapshots into semantic LeiosCommitteeResult (#85 Stage 6b) Under the 11.2 layout the query is Unsupported (#1002). Under the 12.0 layout each seat is given its pool, as cardano-ledger 48bf9494 does.",
    "structure": "differs",
    "upstream": [
     {
@@ -22,6 +21,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "queryLeiosCommittee"
+    },
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1103,
+      1130
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
      "symbol": "queryLeiosCommittee"
     }
    ]
@@ -44,6 +53,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "queryStakePoolState"
+    }
+   ]
+  },
+  "enum node.ntc.LeiosCommitteeResult": {
+   "class": "Mirror",
+   "digest": "d778afde714ec9e3",
+   "evidence": [
+    "LeiosQueryAnswersSuite"
+   ],
+   "note": "One case for each build's result type: rc-2026w51's seats have no pool id.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1073,
+      1096
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "QueryResultLeiosCommittee"
     }
    ]
   }

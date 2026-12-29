@@ -300,10 +300,13 @@ does. Moving verification onto the same pool serialised it behind the rules, and
 # base: git archive 7842866 into a directory, build it there, freeze its classes (as devnet.py does)
 # final: freeze this checkout's classes; then, for each CPU count and JVM flags, in parallel:
 docker run --rm --cpus 1 --memory 10g -v <frozen classes>:/run/classes:ro ... scarab-jdk:local \
-  java -Xms3g -Xmx3g -XX:+UseG1GC -XX:MaxGCPauseMillis=20 -cp <classpath> xyz.kd5ujc.scarab.node.Main follow \
+  java -Xms3g -Xmx3g -XX:+UseG1GC -XX:MaxGCPauseMillis=20 -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges \
+  -cp <classpath> xyz.kd5ujc.scarab.node.Main follow \
   --genesis-dir <preview config> --peer preview-node.play.dev.cardano.org:3001 --db <fresh dir> --seconds 1860
 ```
 <!-- /register -->
+
+The recorded runs predate the two `ReduceAllocationMerges` options (#1521), which a run today needs.
 
 The log's `extended` lines give blocks per second, the `scheduling` object of each `ledgerEpoch` and
 `epochValidated` line the timer lateness and the longest step, `-Xlog:gc` the collector's pauses, and the

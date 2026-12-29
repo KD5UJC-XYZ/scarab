@@ -92,7 +92,11 @@ class HotDemotionModeSuite extends FailsOnUncaught:
               kind: IO[xyz.kd5ujc.scarab.network.OutboundLimit.Dial],
               generation: BigInt
           ) = establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int) = IO.pure(Right(PeerStateActions.Deactivation.Warm))
           def close(peer: Int) =

@@ -20,9 +20,10 @@
   },
   "def node.cardanoconfig.ConfigFile.ConfigFileError#message": {
    "class": "Mirror",
-   "digest": "9b49e601e192ed7a",
+   "digest": "382c442547911be1",
    "evidence": [
-    "MigrateSuite"
+    "MigrateSuite",
+    "Migrate12Suite"
    ],
    "note": "its Show, with formatError of the path",
    "structure": "same",
@@ -62,7 +63,7 @@
   },
   "def node.cardanoconfig.ConfigFile.checkUnknownKeys": {
    "class": "Mirror",
-   "digest": "8c0f9aed942d108c",
+   "digest": "b6cdcf4b8ede73ca",
    "note": "keys outside recognisedKeys, in key order",
    "structure": "same",
    "upstream": [
@@ -74,6 +75,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "checkUnknownKeys"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Lint.hs",
+     "lines": [
+      118,
+      123
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "checkUnknownKeys"
     }
    ]
@@ -101,9 +112,10 @@
   },
   "def node.cardanoconfig.ConfigFile.migrateConfiguration": {
    "class": "Mirror",
-   "digest": "08f45239bbeb14d9",
+   "digest": "b4936adad2963448",
    "evidence": [
-    "MigrateSuite"
+    "MigrateSuite",
+    "Migrate12Suite"
    ],
    "note": "the declared version, the refusal of a newer one, migrate and the split of its warnings",
    "structure": "same",
@@ -117,14 +129,25 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "migrateConfiguration"
+    },
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      244,
+      296
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "migrateConfiguration"
     }
    ]
   },
   "def node.cardanoconfig.ConfigFile.read": {
    "class": "Mirror",
-   "digest": "612a21edcd673c5b",
+   "digest": "8aea4c6b4149512c",
    "evidence": [
-    "MigrateSuite"
+    "MigrateSuite",
+    "Migrate12Suite"
    ],
    "note": "migrateConfiguration, splitEnvelope and configWarnings, before the sections are read (#1002: the sections are not read yet)",
    "structure": "differs",
@@ -137,6 +160,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationFiles"
+    },
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      228,
+      239
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "parseConfigurationFiles"
     }
    ]
@@ -161,9 +194,10 @@
   },
   "enum node.cardanoconfig.ConfigFile.ConfigFileError": {
    "class": "Mirror",
-   "digest": "af4a6ab4f972aabb",
+   "digest": "a77b36ff7ace3465",
    "evidence": [
-    "MigrateSuite"
+    "MigrateSuite",
+    "Migrate12Suite"
    ],
    "note": "the ConfigurationParsingError values of these steps, one constructor each",
    "structure": "differs",
@@ -203,9 +237,10 @@
   },
   "object node.cardanoconfig.ConfigFile": {
    "class": "Mirror",
-   "digest": "58ba2d3d66c3fb30",
+   "digest": "faa7eb127e39f0a6",
    "evidence": [
-    "MigrateSuite"
+    "MigrateSuite",
+    "Migrate12Suite"
    ],
    "note": "parseConfigurationFiles up to its sections, on a decoded document",
    "structure": "differs",
@@ -218,6 +253,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
+     "symbol": "parseConfigurationFiles"
+    },
+    {
+     "file": "src/Cardano/Configuration/File.hs",
+     "lines": [
+      228,
+      239
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
      "symbol": "parseConfigurationFiles"
     }
    ]

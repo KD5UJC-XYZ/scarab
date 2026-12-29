@@ -1674,26 +1674,31 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     }
   }
 
-  test("a fetched Dijkstra body that is not the header's is refused before it is decoded") {
-    val (raw, ntn) = leiosOnly
-    val header = Block
-      .decode(raw, epochSlots, ReferenceBuild.Leios)
-      .fold(e => fail(e.message), _.header)
-    assertEquals(
-      FetchedBlockIntegrity.fetched(header, raw, Some(ReferenceBuild.Leios)).map(_.header),
-      Right(header)
-    )
-    assertEquals(ntn, header.raw)
-    // a body no decoder reads: only a check before the decode names its hash
-    val changed = replace(raw, parts(raw)(1), encoded(Value.UInt(0)))
-    assert(Block.decode(changed, epochSlots, ReferenceBuild.Leios).isLeft)
-    FetchedBlockIntegrity.fetched(header, changed, Some(ReferenceBuild.Leios)) match
-      case Left(
-            PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.WrongBodyHash(_, _))
-          ) =>
-        ()
-      case other => fail(s"expected WrongBodyHash, got $other")
-  }
+  // the builds that decode a Dijkstra block as Leios has it: each named, not one read as the other
+  Vector(ReferenceBuild.Leios, ReferenceBuild.Release12_0).foreach(build =>
+    test(s"$build: a fetched Dijkstra body that is not the header's is refused undecoded") {
+      val (raw, ntn) = leiosOnly
+      val header = Block
+        .decode(raw, epochSlots, build)
+        .fold(e => fail(e.message), _.header)
+      assertEquals(
+        FetchedBlockIntegrity.fetched(header, raw, Some(build)).map(_.header),
+        Right(header)
+      )
+      assertEquals(ntn, header.raw)
+      // a body no decoder reads: only a check before the decode names its hash
+      val changed = replace(raw, parts(raw)(1), encoded(Value.UInt(0)))
+      assert(Block.decode(changed, epochSlots, build).isLeft)
+      FetchedBlockIntegrity.fetched(header, changed, Some(build)) match
+        case Left(
+              PeerError.ProtocolProblem.FetchedBlockIntegrity(
+                BlockTransportError.WrongBodyHash(_, _)
+              )
+            ) =>
+          ()
+        case other => fail(s"expected WrongBodyHash, got $other")
+    }
+  )
 
   test("the recovery of a stored block still tells an undecodable transaction from a wrong hash") {
     val (block, raw) = withTransaction(Era.Babbage)

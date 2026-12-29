@@ -338,6 +338,17 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- node(
           NodeEvent.UnstableReferenceBuild(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
         )
+        _ <- List(
+          xyz.kd5ujc.scarab.node.JitWorkaround.Merges.NotReported,
+          xyz.kd5ujc.scarab.node.JitWorkaround.Merges.On
+        ).traverse_(merges =>
+          node(
+            NodeEvent.JitWorkaroundMissing(
+              xyz.kd5ujc.scarab.node.JitWorkaround
+                .Jvm("OpenJDK 64-Bit Server VM", "25.0.4.1+1-LTS", 25, merges)
+            )
+          )
+        )
         _ <- xyz.kd5ujc.scarab.node.ntc.DebugStateForm.Query.values.toList.traverse_(q =>
           node(
             NodeEvent.DebugStateInOlderLayout(
@@ -347,7 +358,11 @@ class LogGoldenSuite extends CatsEffectSuite:
           )
         )
         _ <- xyz.kd5ujc.scarab.node.OfficialNetwork.values.toList
-          .traverse_(n => node(NodeEvent.OfficialConfiguration(n)))
+          .traverse_(n =>
+            node(
+              NodeEvent.OfficialConfiguration(n, xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)
+            )
+          )
         _ <- node(
           NodeEvent.ConfigKeysIgnored(cats.data.NonEmptyList.of("MinNodeVersion", "TraceOptions"))
         )

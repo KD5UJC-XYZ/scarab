@@ -41,5 +41,14 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.LeiosCacheRetirement.under",
+    "object node.LeiosCacheRetirement"
+   ],
+   "reason": "the choice by the build whether a promotion retires the cache first: rc-2026w51 wraps its store so, cardano-node 12.0.0 has no such wrapper"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosCacheRetirement.scala"
 }

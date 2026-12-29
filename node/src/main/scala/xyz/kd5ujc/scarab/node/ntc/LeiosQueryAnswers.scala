@@ -30,12 +30,15 @@ private[ntc] final case class StakePoolStateResult(
 )
 
 /** `QueryResultLeiosCommittee` (cardano-ledger 9df9f98c `Api/State/Query.hs:989-997`): the Leios
-  * voting committees of the current epoch and of the next.
+  * voting committees of the current epoch and of the next, as the state's build reports them.
   */
-private[ntc] final case class LeiosCommitteeResult(
-    current: LeiosCommittee,
-    future: Option[LeiosCommittee]
-)
+private[ntc] enum LeiosCommitteeResult:
+  case Leios(current: LeiosCommittee, future: Option[LeiosCommittee])
+
+  /** cardano-node 12.0.0 names the pool of each seat (`Api/State/Query.hs:1034-1096`,
+    * cardano-ledger 48bf9494).
+    */
+  case Node12(current: Vector[QueriedSeat], future: Option[Vector[QueriedSeat]])
 
 /** The answers of the two queries the Leios build adds, `GetStakePoolState` (40) and
   * `GetLeiosCommittee` (41) ([[QueryTable.Leios]]). The reference answers both in every
@@ -78,6 +81,8 @@ object LeiosQueryAnswers:
   /** `queryLeiosCommittee` (`Api/State/Query.hs:1019-1026`, cardano-ledger 9df9f98c): the committee
     * of the set snapshot, which votes this epoch, and the one the mark snapshot selects for the
     * next ([[LeiosCommitteeSelection.ofMark]]; `mkMarkSnapShot`, `State/SnapShots.hs:444-467`).
+    * 12.0.0 names each seat's pool by the distribution of the committee's own snapshot
+    * (`:1103-1116`, 48bf9494).
     */
   def evaluateLeiosCommittee[E <: EraTag](
       fx: EraFacts[E]
@@ -88,7 +93,16 @@ object LeiosQueryAnswers:
           LeiosCommitteeSelection
             .ofMark(s.mark, leios)
             .leftMap(Unanswered.UnselectableCommittee(_))
-            .map(next => LeiosCommitteeResult(leios.setCommittee, Some(next)))
+            .map(next =>
+              leios match
+                case _: SnapShots.Layout.Leios =>
+                  LeiosCommitteeResult.Leios(leios.setCommittee, Some(next))
+                case _: SnapShots.Layout.Node12 =>
+                  LeiosCommitteeResult.Node12(
+                    QueriedSeat.of(leios.setCommittee, s.set.poolDistr),
+                    Some(QueriedSeat.of(next, s.mark.poolDistr))
+                  )
+            )
         case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
           Left(Unanswered.Unsupported)
     }
@@ -98,7 +112,10 @@ object LeiosQueryAnswers:
       result: LeiosCommitteeResult
   ): Either[Unanswered, Bytes] =
     given ProtVer = Versions.eraLow(era)
-    committees.write(result).leftMap(_ => Unanswered.Unwritable)
+    val written = result match
+      case leios: LeiosCommitteeResult.Leios   => committees.write(leios)
+      case node12: LeiosCommitteeResult.Node12 => Node12QueryCodecs.committees.write(node12)
+    written.leftMap(_ => Unanswered.Unwritable)
 
   /** `toQueryResultStakePoolState` (`Api/State/Query.hs:642-660`, cardano-ledger 9df9f98c): the
     * voting key of the Leios layout's state; a pool's state of the release builds' layouts has none
@@ -170,8 +187,8 @@ object LeiosQueryAnswers:
     * the two committees, the next one as a `StrictMaybe` with its own `encCBOR`, a list of none or
     * one.
     */
-  private def committees(using ProtVer): Codec[LeiosCommitteeResult] =
+  private def committees(using ProtVer): Codec[LeiosCommitteeResult.Leios] =
     import LeiosStateCodecs.given
-    Record.of[LeiosCommitteeResult](
+    Record.of[LeiosCommitteeResult.Leios](
       (summon[Codec[LeiosCommittee]], Wire.strictMaybe(summon[Codec[LeiosCommittee]]))
     )

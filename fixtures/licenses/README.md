@@ -21,6 +21,9 @@ Upstream licenses and notices for the test vectors under `fixtures/`:
   (Apache-2.0, as the repository NOTICE records for cardano-node).
 - `reference/cardano-config-resolve/`: what cardano-node 11.2.4 makes of those documents (the same licence files).
 - `reference/cardano-config-defaults/`: cardano-config's role defaults (`cardano-config-LICENSE`).
+- `reference/cardano-config-migrate-12.0/`, `reference/cardano-config-resolve-12.0/` and
+  `reference/cardano-config-defaults-12.0/`: the same of cardano-config 5.0.0.0 and cardano-node 12.0.0 (the same
+  licence files).
 - `witness/`: the strict Ed25519 corpus. It keeps its own license and provenance
   files under `fixtures/witness/licenses` and `fixtures/witness/provenance`
   (sodium ISC, speccheck/Wycheproof, Cardano Apache-2.0 and the Weavechain

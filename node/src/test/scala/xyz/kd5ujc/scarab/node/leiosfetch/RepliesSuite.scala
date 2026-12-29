@@ -21,7 +21,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.protocol.{LeiosFetchFault, TxLocation}
+import xyz.kd5ujc.scarab.protocol.{LeiosFetchFault, ReferenceBuild, TxLocation}
 import xyz.kd5ujc.scarab.storage.{
   BodyWriteReceipt,
   LeiosEb,
@@ -72,15 +72,19 @@ class RepliesSuite extends FailsOnUncaught:
   test("serialized body validation keeps exact bytes and rejects invalid payloads") {
     val request = fixture.request()
     val raw = fixture.eb.encoded
-    assertEquals(Replies.validated(request, raw).map(_.encoded), Right(raw))
+    assertEquals(Replies.validated(request, raw, ReferenceBuild.Leios).map(_.encoded), Right(raw))
     val twice = raw ++ raw
     val malformed = point.copy(hash = hashOf(twice))
-    Replies.validated(request.copy(point = malformed), twice) match
+    Replies.validated(request.copy(point = malformed), twice, ReferenceBuild.Leios) match
       case Left(LeiosFetchFault.BlockUndecodable(p, _)) => assertEquals(p, malformed)
       case other => fail(s"invalid inner encoding accepted: $other")
     assertEquals(
       Replies
-        .validated(request.copy(bounds = unbounded.copy(body = fixture.size - one)), raw)
+        .validated(
+          request.copy(bounds = unbounded.copy(body = fixture.size - one)),
+          raw,
+          ReferenceBuild.Leios
+        )
         .left
         .toOption,
       Some(
@@ -89,7 +93,11 @@ class RepliesSuite extends FailsOnUncaught:
     )
     assertEquals(
       Replies
-        .validated(request.copy(bounds = unbounded.copy(txs = BytesSize.zero)), raw)
+        .validated(
+          request.copy(bounds = unbounded.copy(txs = BytesSize.zero)),
+          raw,
+          ReferenceBuild.Leios
+        )
         .left
         .toOption,
       Some(
@@ -105,10 +113,30 @@ class RepliesSuite extends FailsOnUncaught:
     val raw =
       LeiosEb.encode(Vector(x, y, x).map(t => LeiosEb.hashTx(t) -> word32(sized(t))))
     val twice = point.copy(hash = hashOf(raw))
-    Replies.validated(fixture.request().copy(point = twice), raw) match
+    Replies.validated(fixture.request().copy(point = twice), raw, ReferenceBuild.Leios) match
       case Left(LeiosFetchFault.BlockUndecodable(p, LeiosEb.Error.Undecodable(_))) =>
         assertEquals(p, twice)
       case other => fail(s"not refused as undecodable: $other")
+  }
+
+  // a hash sent in chunks (`Definite` byte strings, `ByteStrings.forBuild`): both builds that run
+  // Leios refuse it, and the build given is the one that decides
+  test("a body is decoded as the build it is given reads it") {
+    val tx = fixture.txs(0)
+    val hash = LeiosEb.hashTx(tx).bytes
+    val chunked =
+      Bytes(Vector(0xa1, 0x5f, 0x58, 0x20).map(_.toByte)) ++ hash ++
+        Bytes(Vector(0xff.toByte, tx.size.toByte))
+    val request = fixture.request().copy(point = point.copy(hash = hashOf(chunked)))
+    def undecodable(build: ReferenceBuild): Boolean =
+      Replies.validated(request, chunked, build) match
+        case Left(LeiosFetchFault.BlockUndecodable(_, _)) => true
+        case Left(other)                                  => fail(s"another refusal: $other")
+        case Right(_)                                     => false
+    assertEquals(
+      ReferenceBuild.values.toVector.filter(undecodable).toSet,
+      Set(ReferenceBuild.Leios, ReferenceBuild.Release12_0)
+    )
   }
 
   // `decodeSerialisedEndorserBlock` keeps an indefinite map indefinite, the client hashes those
@@ -275,8 +303,9 @@ class RepliesSuite extends FailsOnUncaught:
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land.map(replacement.getOrElse(_))
-            case LeiosWrite.Txs(_, _)          => land
+            case LeiosWrite.EbBody(_, _, _, _)        => land.map(replacement.getOrElse(_))
+            case LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+            case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) => land
     )
 
   over("incomplete forged confirmation is a supervised local invariant failure")(store =>
@@ -562,11 +591,14 @@ class RepliesSuite extends FailsOnUncaught:
   )
 
   over("only confirmed TX offsets become held cache entries")(store =>
-    val partial = landing(store)(
+    val partial = landing(
+      store
+    )(
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land
+            case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+            case LeiosWrite.TxsLanded(_, _)                                           => land
             case LeiosWrite.Txs(_, _) =>
               land.map {
                 case TxWriteReceipt.BodyPresent(held, wrong) =>
@@ -696,8 +728,8 @@ class RepliesSuite extends FailsOnUncaught:
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land
-            case LeiosWrite.Txs(_, _) =>
+            case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+            case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) =>
               IO.raiseError[R](new AssertionError("wrote invalid transactions"))
     )
     for

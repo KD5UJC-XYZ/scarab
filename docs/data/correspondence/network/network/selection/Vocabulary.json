@@ -27,6 +27,29 @@
   "type network.selection.SourceRefusal.Typed#Cause": null,
   "val network.selection.SourceRefusal#cause": null
  },
+ "entries": {
+  "enum network.selection.PeerPopulation": {
+   "class": "Mirror",
+   "digest": "16d97620b237f51f",
+   "evidence": [
+    "BigLedgerSuite",
+    "JobHandlersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/api/lib/Ouroboros/Network/PeerSelection/LedgerPeers/Type.hs",
+     "lines": [
+      432,
+      435
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "IsBigLedgerPeer"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

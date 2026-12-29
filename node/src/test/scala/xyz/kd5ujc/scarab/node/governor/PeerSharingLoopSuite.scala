@@ -91,7 +91,11 @@ class PeerSharingLoopSuite extends FailsOnUncaught:
         ) =
           generation match
             case _ => establish(peer, mode, provenance)
-        def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+        def activate(
+            peer: Int,
+            trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+            population: PeerPopulation
+        ) =
           IO.pure(Right(()))
         def deactivate(peer: Int) = IO.pure(Right(PeerStateActions.Deactivation.Warm))
         def close(peer: Int) =
@@ -155,7 +159,11 @@ class PeerSharingLoopSuite extends FailsOnUncaught:
           ) =
             generation match
               case _ => establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int) = IO.pure(Right(PeerStateActions.Deactivation.Warm))
           def close(peer: Int) =
@@ -242,7 +250,11 @@ class PeerSharingLoopSuite extends FailsOnUncaught:
           ) =
             generation match
               case _ => establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int) = IO.pure(Right(PeerStateActions.Deactivation.Warm))
           def close(peer: Int) =
@@ -332,7 +344,11 @@ class PeerSharingLoopSuite extends FailsOnUncaught:
           ) =
             generation match
               case _ => establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int) = IO.pure(Right(PeerStateActions.Deactivation.Warm))
           def close(peer: Int) =
@@ -462,7 +478,11 @@ class PeerSharingLoopSuite extends FailsOnUncaught:
               generation: BigInt
           ) =
             liveLinkGeneration.set(Some(generation)) *> establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int) = IO.pure(Right(PeerStateActions.Deactivation.Warm))
           def close(peer: Int) = closeCalls

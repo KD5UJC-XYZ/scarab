@@ -1,0 +1,208 @@
+{
+ "entries": {
+  "class node.leiosbudget.BudgetPeer": {
+   "class": "Mirror",
+   "digest": "678e13b8698bcb20",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "one immutable value where the reference has a TVar for each field",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      186,
+      203
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "LeiosFetchPeer"
+    }
+   ]
+  },
+  "class node.leiosbudget.BudgetRegistry": {
+   "class": "Gap",
+   "digest": "aebcd25534ebbe23",
+   "note": "the peers and the pruned slot in one value, for the TVars one transaction reads together; a peer unregistered while a mini-protocol of it runs is kept (PeerTable)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      152,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "lfkPrunedSlot"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetPeer#prunedTo": {
+   "class": "Mirror",
+   "digest": "91ea44db99a6064f",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      666,
+      669
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "lfpOfferings"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetPeers#noteClaim": {
+   "class": "Mirror",
+   "digest": "f7b0dc5ace1080a0",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "the second claim is a typed fault",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      373,
+      385
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "noteCertificationClaim"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetPeers#recordCertOffer": {
+   "class": "Mirror",
+   "digest": "895be97ce3d5f9c4",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "given the predecessor's announcement and its bounds, which its caller reads from the ledger view",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      322,
+      354
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "recordLeiosCertOffer"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetPeers#recordJump": {
+   "class": "Mirror",
+   "digest": "c7c0c1f1412164bf",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "note": "the headers after the previous jump are walked by the caller's record",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      401,
+      413
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "recordLeiosJumpOffers"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetPeers#recordOffer": {
+   "class": "Mirror",
+   "digest": "c3373e746ff81299",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      299,
+      311
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "recordLeiosOffer"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetPeers#withRequests": {
+   "class": "Mirror",
+   "digest": "edd88cc671fc83bd",
+   "evidence": [
+    "BudgetKernelSuite",
+    "BudgetConnectionSuite"
+   ],
+   "note": "the first mini-protocol to end unregisters the peer under the outstanding lock, and gives back what it had in flight",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      254,
+      294
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "withLeiosFetchPeer"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetRegistry#prunedTo": {
+   "class": "Mirror",
+   "digest": "c3b30e565aee095d",
+   "evidence": [
+    "BudgetKernelSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      662,
+      669
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "lfkPrunedSlot"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosbudget.BudgetPeer.fresh",
+    "def node.leiosbudget.BudgetRegistry#changed",
+    "def node.leiosbudget.BudgetRegistry#isPruned",
+    "object node.leiosbudget.BudgetPeer"
+   ],
+   "reason": "reads and writes of the values that stand for the peers' map and variables"
+  },
+  {
+   "definitions": [
+    "class node.leiosbudget.BudgetPeers",
+    "def node.leiosbudget.BudgetPeers#registered"
+   ],
+   "reason": "what its operations run over, and the registration without its requests, for the mini-protocols that send none"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosbudget/BudgetPeers.scala"
+}

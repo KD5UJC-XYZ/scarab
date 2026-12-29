@@ -6,6 +6,7 @@ import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import cats.effect.Resource
+import scala.concurrent.duration.Duration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{Handshake, LocalTxSubmission, NtcVersion, NtcVersionOffer}
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch
@@ -63,6 +64,22 @@ object NodeToClientServer:
       )
       .use(mux => acceptOn(mux, magic, submit, txs, stateQuery, chainSync, txMonitor, offer))
 
+  /** How the multiplexer of a local connection writes what is queued. */
+  enum LocalWriter derives CanEqual:
+    /** One SDU a write. */
+    case OneSdu
+
+    /** What is queued in one write, up to 100 SDUs or 131,072 bytes, without a wait once the queue
+      * is empty: the bearer of a local socket is `makeSocketBearer`, whose egress interval is 0
+      * whatever `EgressPollInterval` says (`makeLocalBearer`,
+      * `ouroboros-network/framework/lib/Ouroboros/Network/Snocket.hs:455-456`;
+      * `network-mux/src/Network/Mux/Bearer.hs:75-88`; `buildBatch`,
+      * `network-mux/src/Network/Mux/Egress.hs:213-300`; `diNtcBearer`,
+      * `ouroboros-network/lib/Ouroboros/Network/Diffusion.hs:962`, all at ouroboros-network
+      * e1d9cb90).
+      */
+    case Batched
+
   /** Opens a connection's multiplexer over its bearer. */
   trait MuxFactory[F[_]]:
     def open(bearer: Bearer[F], protocols: Set[Int])(using
@@ -75,19 +92,29 @@ object NodeToClientServer:
       * and the default of [[acceptBackend]]'s `openMux`. A caller that wraps this one serves the
       * production set and config, and differs from the node only in the decoder it injects.
       */
-    def nodeToClient[F[_]]: MuxFactory[F] = new MuxFactory[F]:
-      def open(bearer: Bearer[F], protocols: Set[Int])(using
-          Async[F],
-          Raise[F, NetworkError]
-      ): Resource[F, Mux[F]] = Mux.resource(bearer, protocols, Mux.Config.nodeToClient)
+    def nodeToClient[F[_]]: MuxFactory[F] = of(LocalWriter.OneSdu, None)
 
     /** The node's own, its muxes counting in `counters` ([[MuxCounters]]). */
-    def counted[F[_]](counters: MuxCounters[F]): MuxFactory[F] = new MuxFactory[F]:
-      def open(bearer: Bearer[F], protocols: Set[Int])(using
-          Async[F],
-          Raise[F, NetworkError]
-      ): Resource[F, Mux[F]] =
-        Mux.resource(bearer, protocols, Mux.Config.nodeToClient, counters = Some(counters))
+    def counted[F[_]](counters: MuxCounters[F]): MuxFactory[F] =
+      of(LocalWriter.OneSdu, Some(counters))
+
+    /** The node's own, writing as `writer` says and counting in `counters` where there are any. */
+    def of[F[_]](writer: LocalWriter, counters: Option[MuxCounters[F]]): MuxFactory[F] =
+      new MuxFactory[F]:
+        def open(bearer: Bearer[F], protocols: Set[Int])(using
+            Async[F],
+            Raise[F, NetworkError]
+        ): Resource[F, Mux[F]] =
+          Mux.resource(
+            bearer,
+            protocols,
+            Mux.Config.nodeToClient,
+            scheduling = writer match
+              case LocalWriter.OneSdu  => None
+              case LocalWriter.Batched => Some(Mux.Unscheduled[F](Duration.Zero))
+            ,
+            counters = counters
+          )
 
   /** The mini-protocols a connection serves: the handshake and submission always, the others when
     * their source is given. A multiplexer handed to [[acceptOn]] is opened for these.

@@ -83,6 +83,9 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case UnstableReferenceBuild extends EventKind(Area.Node, Severity.Warning)
 
+  /** The JVM was started without the JIT workaround of #1521, so its compiled code may be wrong. */
+  case JitWorkaroundMissing extends EventKind(Area.Node, Severity.Warning)
+
   /** Lazy start-up check of `libscalus_crypto` under `--plutus-vm scalus` (ADR 0020). */
   case PlutusCrypto extends EventKind(Area.Node, Severity.Info)
 

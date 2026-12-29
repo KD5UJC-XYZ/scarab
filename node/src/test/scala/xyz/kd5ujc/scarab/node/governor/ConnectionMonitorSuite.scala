@@ -82,7 +82,11 @@ class ConnectionMonitorSuite extends FailsOnUncaught:
               kind: IO[xyz.kd5ujc.scarab.network.OutboundLimit.Dial],
               generation: BigInt
           ) = establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int): IO[PeerStateActions.Result[PeerStateActions.Deactivation]] =
             IO.pure(deactivationFailure.toLeft(PeerStateActions.Deactivation.Warm))
@@ -103,7 +107,7 @@ class ConnectionMonitorSuite extends FailsOnUncaught:
                   BigInt(0),
                   false,
                   IO.pure(monitoring),
-                  trust => actions.activate(peer, trust),
+                  actions.activate(peer, _, _),
                   actions.deactivate(peer),
                   actions.close(peer),
                   IO.unit,
@@ -317,7 +321,7 @@ class ConnectionMonitorSuite extends FailsOnUncaught:
         BigInt(0),
         false,
         IO.pure(PeerStateActions.Monitoring(PeerStateActions.Status.Warm, None)),
-        _ => IO.pure(Right(())),
+        (_, _) => IO.pure(Right(())),
         IO.pure(Right(PeerStateActions.Deactivation.Warm)),
         IO.pure(Right(PeerStateActions.CloseResult(PeerStateActions.Release.Released))),
         IO.unit,
@@ -372,7 +376,11 @@ class ConnectionMonitorSuite extends FailsOnUncaught:
               kind: IO[xyz.kd5ujc.scarab.network.OutboundLimit.Dial],
               generation: BigInt
           ) = establish(peer, mode, provenance)
-          def activate(peer: Int, trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust) =
+          def activate(
+              peer: Int,
+              trust: xyz.kd5ujc.scarab.network.ChainSyncTimeouts.PeerTrust,
+              population: PeerPopulation
+          ) =
             IO.pure(Right(()))
           def deactivate(peer: Int): IO[PeerStateActions.Result[PeerStateActions.Deactivation]] =
             IO.pure(Right(PeerStateActions.Deactivation.Warm))

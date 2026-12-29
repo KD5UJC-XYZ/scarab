@@ -106,7 +106,7 @@ class LocalRootExemptionSuite extends FailsOnUncaught:
     /** Carry out a job, and give its outcome, if it has one. */
     def run(pending: Pending): IO[Option[Outcome[Int]]] = pending.job match
       case Job.Connect(p, _, _, generation) => dial(p, pending.decided, generation).map(Some(_))
-      case Job.Activate(p, _)               => IO.pure(Some(Outcome.Activated(p)))
+      case Job.Activate(p, _, _)            => IO.pure(Some(Outcome.Activated(p)))
       case Job.Deactivate(p)                => IO.pure(Some(Outcome.Deactivated(p)))
       case Job.Close(p, _) =>
         held

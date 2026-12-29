@@ -7,9 +7,64 @@
   "object node.LeiosSettings": null
  },
  "entries": {
+  "def node.LeiosSettings.announcementAges": {
+   "class": "Mirror",
+   "digest": "c59712c1b294b52d",
+   "evidence": [
+    "ConfigDialectSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      1154,
+      1158
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "parseLeiosAnnouncementAgeLimits"
+    }
+   ]
+  },
+  "def node.LeiosSettings.boundedPoll": {
+   "class": "Mirror",
+   "digest": "10281788d11c3139",
+   "evidence": [
+    "Node12SettingsSuite",
+    "ConfigDialectSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      1062,
+      1068
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "egressInterval"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      948,
+      953
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "egressInterval"
+    }
+   ]
+  },
   "def node.LeiosSettings.pollInterval": {
    "class": "Mirror",
-   "digest": "76921e2f38f45510",
+   "digest": "68eec14846db8bb0",
+   "evidence": [
+    "Node12SettingsSuite",
+    "W49NodeEgressSuite"
+   ],
    "structure": "same",
    "upstream": [
     {
@@ -23,17 +78,25 @@
      "symbol": "EgressPollInterval"
     },
     {
-     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
      "lines": [
-      1062,
-      1068
+      404,
+      404
      ],
-     "repository": "IntersectMBO/ouroboros-network",
-     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
-     "symbol": "egressInterval"
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "EgressPollInterval"
     }
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.LeiosSettings.Unused12"
+   ],
+   "reason": "the flat keys the 12.0 build reads and does not use, named for the start-up report"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosSettings.scala"
 }

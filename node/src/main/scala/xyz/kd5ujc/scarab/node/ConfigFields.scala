@@ -3,9 +3,9 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
-import xyz.kd5ujc.scarab.codec.WordedError
+import xyz.kd5ujc.scarab.codec.{HaskellShow, WordedError}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, JsonPreview, JsonValue, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -26,6 +26,53 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
 
   def required[A: Decoder](key: K): Either[ConfigError, A] =
     optional[A](key).flatMap(_.toRight(ConfigError(ConfigProblem.MissingField(name, key))))
+
+  /** `FromJSON GenesisFile` (cardano-node d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Types.hs:103-106`) of a field read by `.:`, whose null is a
+    * value of another type, where it is `required`, and by `.:?`, whose null is an absent field,
+    * where it is not. An absent field is none in both.
+    */
+  def genesisFile(key: K, required: Boolean): Either[ConfigError, Option[String]] =
+    fields(key)
+      .filter(json => required || !json.isNull)
+      .traverse(json =>
+        json.asString.toRight(ConfigFields.error(ConfigFieldError.NotGenesisFile(name, key, json)))
+      )
+
+  /** `FromJSON CheckpointsFile` (cardano-node d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Types.hs:113-116`) of a field read by `.:?`, whose null is an
+    * absent field.
+    */
+  def checkpointsFile(key: K): Either[ConfigError, Option[String]] =
+    value(key).traverse(json =>
+      json.asString.toRight(
+        ConfigFields.error(ConfigFieldError.NotCheckpointsFile(name, key, json))
+      )
+    )
+
+  /** `FromJSON NodeDiffusionMode` (cardano-node d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Types.hs:158-166`): why a value is refused.
+    */
+  def diffusionMode(key: K): Either[ConfigError, Unit] =
+    value(key).traverse_(json =>
+      json.asString match
+        case Some("InitiatorOnly" | "InitiatorAndResponder") => Right(())
+        case Some(_) => Left(ConfigFields.error(ConfigFieldError.UnknownDiffusionMode(name, key)))
+        case None    => Left(ConfigFields.error(ConfigFieldError.DiffusionModeNotText(name, key)))
+    )
+
+  /** `FromJSON Protocol` (cardano-node d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Protocol/Types.hs:38-42`): why a value is refused.
+    */
+  def protocol(key: K): Either[ConfigError, Unit] =
+    value(key).traverse_(json =>
+      json.asString match
+        case Some("Cardano") => Right(())
+        case Some(other) =>
+          Left(ConfigFields.error(ConfigFieldError.UnknownProtocol(name, key, other)))
+        case None =>
+          Left(ConfigFields.error(ConfigFieldError.ProtocolNotText(name, key, JsonKind.of(json))))
+    )
 
   def obj(key: K): Either[ConfigError, Option[ConfigFields[String]]] =
     value(key).traverse(ConfigFields.read(s"$name.$key", _))
@@ -125,6 +172,26 @@ private[node] enum ConfigFieldError extends WordedError:
   case AboveIntRange(context: String, field: String, value: Long)
   case SnapshotDelayRange(minimum: BigInt, maximum: BigInt)
   case AnnouncementAges(context: String, cause: LeiosAnnouncementAgeLimits.Invalid)
+  case LogicVersion(context: String, cause: LogicVersionError)
+  case CoreAffinity(context: String, field: String, cause: CoreAffinityError)
+
+  /** The name of a genesis file that is no text, in the words of `FromJSON GenesisFile`
+    * ([[ConfigFields.genesisFile]]).
+    */
+  case NotGenesisFile(context: String, field: String, found: Json)
+
+  /** The name of the checkpoints file that is no text ([[ConfigFields.checkpointsFile]]). */
+  case NotCheckpointsFile(context: String, field: String, found: Json)
+
+  /** A text that names no diffusion mode, and a value of another type
+    * ([[ConfigFields.diffusionMode]]).
+    */
+  case UnknownDiffusionMode(context: String, field: String)
+  case DiffusionModeNotText(context: String, field: String)
+
+  /** A text that names no protocol, and `withText` of another type ([[ConfigFields.protocol]]). */
+  case UnknownProtocol(context: String, field: String, value: String)
+  case ProtocolNotText(context: String, field: String, found: JsonKind)
 
   def message: String = this match
     case Number(context, field, cause) => s"$context.$field: ${cause.message}"
@@ -135,3 +202,27 @@ private[node] enum ConfigFieldError extends WordedError:
     case SnapshotDelayRange(minimum, maximum) =>
       s"LedgerDB: MinDelay $minimum exceeds MaxDelay $maximum"
     case AnnouncementAges(context, cause) => s"$context: ${cause.message}"
+    case LogicVersion(context, cause)     => s"$context.TxSubmissionLogicVersion: ${cause.message}"
+    case CoreAffinity(context, field, cause) => s"$context.$field: ${cause.message}"
+    case NotGenesisFile(context, field, found) =>
+      s"$context.$field: Parsing of GenesisFile failed due to type mismatch. Encountered: ${shown(found)}"
+    case NotCheckpointsFile(context, field, found) =>
+      s"$context.$field: Parsing of CheckpointsFile failed due to type mismatch. Encountered: ${shown(found)}"
+    case UnknownDiffusionMode(context, field) =>
+      s"$context.$field: Parsing NodeDiffusionMode failed: can be either 'InitiatorOnly' or 'InitiatorAndResponder'"
+    case DiffusionModeNotText(context, field) =>
+      s"$context.$field: Parsing NodeDiffusionMode failed"
+    case UnknownProtocol(context, field, value) =>
+      s"$context.$field: Parsing of Protocol failed. ${HaskellShow.text(value)} is not a valid protocol"
+    case ProtocolNotText(context, field, found) =>
+      s"$context.$field: parsing Protocol failed, expected String, but encountered $found"
+
+  // `show` of the value; a list or an object is previewed, since it may be of any size
+  private def shown(found: Json): String =
+    val scalar: Option[JsonValue] =
+      if found.isNull then Some(JsonValue.Null)
+      else
+        found.asBoolean
+          .map(JsonValue.Bool(_))
+          .orElse(FromJson.scientific(found).toOption.map(JsonValue.Number(_)))
+    scalar.fold(JsonPreview.of(found))(_.show)

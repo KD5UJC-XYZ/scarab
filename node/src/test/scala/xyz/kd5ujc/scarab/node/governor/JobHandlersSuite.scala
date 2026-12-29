@@ -85,7 +85,8 @@ class JobHandlersSuite extends FailsOnUncaught:
       establishing: IO[Either[EstablishmentError, PeerStateActions.Connection[IO]]] = IO.never,
       activating: IO[Either[PeerActionError, Unit]] = IO.never,
       deactivating: IO[PeerStateActions.Result[PeerStateActions.Deactivation]] = IO.never,
-      closing: IO[PeerStateActions.Result[PeerStateActions.CloseResult]] = IO.never
+      closing: IO[PeerStateActions.Result[PeerStateActions.CloseResult]] = IO.never,
+      activatedFrom: PeerPopulation => IO[Unit] = _ => IO.unit
   ): PeerStateActions[IO, Int] = new PeerStateActions[IO, Int]:
     def establish(peer: Int, mode: DiffusionMode, provenance: Provenance) = establishing
     def establishAt(
@@ -95,7 +96,8 @@ class JobHandlersSuite extends FailsOnUncaught:
         kind: IO[xyz.kd5ujc.scarab.network.OutboundLimit.Dial],
         generation: BigInt
     ) = establishing
-    def activate(peer: Int, trust: PeerTrust) = activating
+    def activate(peer: Int, trust: PeerTrust, population: PeerPopulation) =
+      activatedFrom(population) *> activating
     def deactivate(peer: Int) = deactivating
     def exempt(peer: Int) = IO.unit
     def close(peer: Int) = closing
@@ -120,7 +122,7 @@ class JobHandlersSuite extends FailsOnUncaught:
             BigInt(0),
             false,
             IO.pure(PeerStateActions.Monitoring(reads, None)),
-            trust => actions.activate(peer, trust),
+            actions.activate(peer, _, _),
             actions.deactivate(peer),
             actions.close(peer),
             cold,
@@ -277,6 +279,33 @@ class JobHandlersSuite extends FailsOnUncaught:
       assert(retryIn(applied).nonEmpty, s"the peer should be cold, was ${applied.record}")
     }
   }
+
+  // the governor's `IsBigLedgerPeer` reaches the connection (`jobPromoteWarmPeer`, ouroboros-network
+  // e1d9cb90 `Governor/ActivePeers.hs:180,406,563`), retained or not
+  for
+    (origin, population) <- List(
+      Origin.Other -> PeerPopulation.Ordinary,
+      Origin.BigLedger -> PeerPopulation.BigLedger
+    )
+    connected <- List(true, false)
+  do
+    test(s"a peer of origin $origin is activated as $population, connections kept: $connected") {
+      val aims = Targets
+        .validated(0, 1, 1, 1, 1, 1, 1)
+        .fold(problem => fail(problem.message), identity)
+      for
+        told <- Ref.of[IO, Vector[PeerPopulation]](Vector.empty)
+        _ <- govern(
+          state(aims, Peer -> warm.copy(origin = origin)),
+          actions(activating = IO.pure(Right(())), activatedFrom = p => told.update(_ :+ p)),
+          connected = connected
+        ) {
+          case Outcome.Activated(Peer) => true
+          case _                       => false
+        }
+        populations <- told.get
+      yield assertEquals(populations, Vector(population))
+    }
 
   test("a failed activation whose report raises still completes, with its failure's class") {
     val inactive = PeerActionError.Inactive(PeerOperation.Activate, PeerStatus.Cold)

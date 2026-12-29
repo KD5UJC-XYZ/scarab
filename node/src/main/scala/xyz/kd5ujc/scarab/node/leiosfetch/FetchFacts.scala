@@ -208,7 +208,7 @@ final class FetchFacts[F[_], P, A, G, E] private (
   /** The registered peers now. */
   def peers: F[FetchPeerTable[P]] = shared.get.map(_.peers)
 
-  /** [[FetchPeerTable.register]] as one step. */
+  /** [[PeerTable.register]] as one step. */
   private[leiosfetch] def register(
       existing: SortedMap[P, FetchPeer] => Option[P],
       key: Long => P,
@@ -218,7 +218,7 @@ final class FetchFacts[F[_], P, A, G, E] private (
       shared
         .write(held =>
           held.peers
-            .register(existing, key, isBig)
+            .register(existing, key, FetchPeer.fresh(isBig))
             .fold(
               error => (held, error.asLeft),
               (table, id) => (held.copy(peers = table), id.asRight)
@@ -711,7 +711,7 @@ object FetchFacts:
             OwnedWork.empty(capacities.forged),
             ReceiptState.empty,
             prunedSlot,
-            FetchPeerTable.empty
+            PeerTable.empty
           ),
           readiness
         )

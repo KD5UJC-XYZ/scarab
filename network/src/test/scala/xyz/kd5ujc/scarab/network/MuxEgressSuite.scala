@@ -368,6 +368,45 @@ class MuxEgressSuite extends FailsOnUncaught:
       assertEquals(after, Vector(9, 18))
   }
 
+  test(
+    "a batch writer without an interval batches what is queued and never waits; one SDU a write"
+  ) {
+    // the sizes written while the first write is held and once it is released, no time passing
+    def written(scheduling: Option[Mux.BatchPolicy[IO]]): IO[Vector[Int]] =
+      for
+        first <- Deferred[IO, Unit]
+        release <- Deferred[IO, Unit]
+        sizes <- Ref.of[IO, Vector[Int]](Vector.empty)
+        clock <- TestControl.execute(Peers.typed {
+          Mux
+            .resource(
+              transport(b => sizes.update(_ :+ b.size) *> first.complete(()) *> release.get),
+              Set(2, 3),
+              Mux.Config(sduSize = 1),
+              scheduling
+            )
+            .use { mux =>
+              for
+                a <- mux.channel(2)
+                b <- mux.channel(3)
+                _ <- a.send(hex("01")) *> first.get
+                _ <- a.send(hex("02")) *> b.send(hex("03"))
+                _ <- release.complete(()) *> b.flush
+              yield ()
+            }
+        })
+        _ <- clock.tick
+        result <- finished(clock)
+        seen <- sizes.get
+      yield
+        assertEquals(result, Right(()))
+        seen
+    (written(Some(Mux.Unscheduled(Duration.Zero))), written(None)).mapN((batched, ordinary) =>
+      assertEquals(batched, Vector(9, 18))
+      assertEquals(ordinary, Vector(9, 9, 9))
+    )
+  }
+
   test("messages granted together during batch extraction share the next SDU and its charge") {
     for
       writing <- Deferred[IO, Unit]

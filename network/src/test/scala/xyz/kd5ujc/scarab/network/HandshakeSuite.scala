@@ -127,6 +127,52 @@ class HandshakeSuite extends FailsOnUncaught:
       assertEquals(r, Left(NetworkError.VersionMismatch(Vector(14, 15), Vector(16))))
     )
 
+  /** How the handshake ends on each side where the client of `theirs` offers `offers` and the
+    * server of `ours` supports `supported`.
+    */
+  private def bothEnds(
+      theirs: Handshake.Suite,
+      offers: Vector[Int],
+      ours: Handshake.Suite,
+      supported: Vector[Int]
+  ) =
+    def data(versions: Vector[Int]) = versions.map(_ -> Handshake.Data(42L))
+    typed {
+      linked(protocols = Set(0)).use { (client, server) =>
+        (client.channel(0), server.channel(0)).tupled.flatMap((c, s) =>
+          (
+            typed(HandshakeClient.run(c, data(offers), suite = theirs)),
+            typed(HandshakeServer.run(s, data(supported), suite = ours))
+          ).parTupled
+        )
+      }
+    }
+
+  // `acceptOrRefuse` gives the refusal its own versions and no unknown one, and `decodeVersions` has
+  // dropped those of the peer that the node does not know: the same at ouroboros-network c45735a5,
+  // f4bf3dd0, b658ab88 and e1d9cb90 (`Handshake/Client.hs:203-205`, `Codec.hs:217-241`). This node
+  // names the peer's versions it knows beside its own, under every build.
+  test("without a common version every build reports its own versions, and none it does not know"):
+    import Handshake.Suite.*
+    // what the peer's build offers, what this build supports, and which of the peer's it knows
+    Vector(
+      (NodeToNode, Vector(14, 15), NodeToNode, Vector(16), Vector(14, 15)),
+      (NodeToNode, Vector(14, 15), LeiosNodeToNode, Vector(16), Vector(14, 15)),
+      (NodeToNode, Vector(14, 15), Node12NodeToNode, Vector(16), Vector(14, 15)),
+      (NodeToClient, Vector(16, 22), NodeToClient, Vector(23), Vector(16, 22)),
+      (Node12NodeToClient, Vector(24), NodeToClient, Vector(23), Vector.empty),
+      (NodeToClient, Vector(16, 22), LeiosNodeToClient, Vector(23), Vector(16, 22)),
+      (NodeToClient, Vector(16, 22), Node12NodeToClient, Vector(23, 24), Vector.empty)
+    ).traverse_ { (theirs, offers, ours, supported, known) =>
+      bothEnds(theirs, offers, ours, supported).map(ends =>
+        assertEquals(
+          ends.map(_._2),
+          Right(Left(NetworkError.VersionMismatch(known, supported))),
+          s"$ours"
+        )
+      )
+    }
+
   test("a malformed reply is a decode error"):
     typed {
       linked(protocols = Set(0)).use { (client, server) =>

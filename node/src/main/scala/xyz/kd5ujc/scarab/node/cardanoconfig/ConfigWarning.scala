@@ -4,9 +4,9 @@ package xyz.kd5ujc.scarab.node.cardanoconfig
 import cats.data.NonEmptyList
 import xyz.kd5ujc.scarab.ledger.json.JsonKey
 
-/** cardano-config 2.2.3.0 `ConfigWarning` (`src/Cardano/Configuration/File/Lint.hs:26-57`), the
-  * warnings reading a configuration returns rather than raises; [[message]] is
-  * `renderConfigWarning` (`61-90`). cardano-node 11.2.4 traces each at start, after
+/** cardano-config 2.2.3.0 `ConfigWarning` (`src/Cardano/Configuration/File/Lint.hs:26-57`), and the
+  * one 5.0.0.0 adds, the warnings reading a configuration returns rather than raises; [[message]]
+  * is `renderConfigWarning` (`61-90`). cardano-node 11.2.4 traces each at start, after
   * `cardano-config: ` (`CardanoConfigResolve.hs:210-213`, at cardano-node 11.2.4).
   *
   * Resolution's `ConsistencyWarning` s, whose text is a check's description or the gRPC TLS
@@ -29,6 +29,11 @@ enum ConfigWarning:
 
   /** A key both beside `Configuration` and inside it: the one inside is kept. */
   case EnvelopeKeyCollision(key: JsonKey)
+
+  /** A flat key whose section states it too (`Lint.hs:52-56` at cardano-config a0a47d43, format 5):
+    * the one in the section is kept.
+    */
+  case SectionKeyCollision(section: JsonKey, key: JsonKey)
 
   /** `ConsistencyWarning` of a check of severity `CheckWarning` that failed (`runConfigChecks`). */
   case CheckFailed(check: Resolve.ConfigCheck)
@@ -57,3 +62,6 @@ enum ConfigWarning:
     case EnvelopeKeyCollision(key) =>
       s"""the key "${key.text.asString}" appears both at the top level and inside Configuration; """ +
         "keeping the value inside Configuration"
+    case SectionKeyCollision(section, key) =>
+      val (s, k) = (section.text.asString, key.text.asString)
+      s"""the key "$k" appears both on its own and inside the $s section; keeping the value inside $s"""

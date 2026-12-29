@@ -85,6 +85,27 @@
     }
    ]
   },
+  "def node.LeiosTxCache#insertArrived": {
+   "class": "Mirror",
+   "digest": "ffc158c61d2cf513",
+   "evidence": [
+    "BudgetRepliesSuite"
+   ],
+   "note": "the landing and its classification in one step; the Leios build classifies an answer before its write",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "insertLandedTxs"
+    }
+   ]
+  },
   "def node.LeiosTxCache#insertBody": {
    "class": "Mirror",
    "digest": "6fd16d3743094060",

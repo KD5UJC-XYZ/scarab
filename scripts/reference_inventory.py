@@ -147,7 +147,7 @@ def scope_digest(scope: dict, build: str) -> str:
 
 CASE = re.compile(r'\bcase\s+(\w+)\s+extends\s+ReferenceBuild\(\s*"([^"]*)",\s*ReferenceBuild\.Stability\.\w+,\s*'
                   r'ReferenceBuild\.Pins\(\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*\)'
-                  r'(?:\s*,\s*ReferenceBuild\.Egress\.(?:Ordinary|W49))?\s*\)')
+                  r'(?:\s*,\s*ReferenceBuild\.Egress\.(?:Ordinary|Batched|W49))?\s*\)')
 ANY_CASE = re.compile(r'\bcase\s+\w+\s+extends\s+ReferenceBuild\b')
 
 
@@ -167,7 +167,8 @@ def parse_reference_builds(text: str) -> dict[str, dict[str, str]]:
         raise InventoryError(f'{REFERENCE_BUILD}: a case of ReferenceBuild is not in the form '
                              '`case X extends ReferenceBuild("name", ReferenceBuild.Stability.S, '
                              'ReferenceBuild.Pins("node", "ledger", "binary", "consensus"))`'
-                             ' with an optional final ReferenceBuild.Egress.Ordinary or ReferenceBuild.Egress.W49')
+                             ' with an optional final ReferenceBuild.Egress.Ordinary, '
+                             'ReferenceBuild.Egress.Batched or ReferenceBuild.Egress.W49')
     return found
 
 

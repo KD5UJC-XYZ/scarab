@@ -1,0 +1,17 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.JitWorkaround.Jvm",
+    "def node.JitWorkaround.assess",
+    "def node.JitWorkaround.merges",
+    "def node.JitWorkaround.running",
+    "enum node.JitWorkaround.Merges",
+    "object node.JitWorkaround",
+    "val node.JitWorkaround.Options"
+   ],
+   "reason": "the check at start that the JVM runs with the workaround of a HotSpot fault (#1521, #1618): a JVM concern, so no upstream counterpart"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/JitWorkaround.scala"
+}

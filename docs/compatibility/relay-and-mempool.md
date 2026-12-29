@@ -40,7 +40,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   measure or the read of the UTxO entries.
 - **Soft:** a validation that finished after strictly longer than the soft limit is refused, whatever its result and
   whoever submitted it, where the era of the pool's ledger has an error for it: only Conway's (`mkMempoolApplyTxError`,
-  `shelley` `Shelley/Eras.hs` 169-220; none from Shelley to Babbage, and none in Dijkstra). The refusal is
+  `shelley` `Shelley/Eras.hs` 169-220; none from Shelley to Babbage, and none in Dijkstra), and under the `12.0` build
+  Dijkstra's too, its `MempoolFailure` of the same text (ouroboros-consensus `ea09ca5b`, `Shelley/Eras.hs` 322-323). The
+  refusal in Conway is
   `ConwayMempoolFailure` with the reference's text, `MempoolTxTooSlow (<duration>) <txid>`: the duration as Haskell
   shows a `DiffTime` (`1.234567891s`) and the id as the hard-fork combinator shows the submitted transaction's
   (`HardForkGenTxId {getHardForkGenTxId = S (S (... (Z (WrapGenTxId {unwrapGenTxId = txid: TxId {unTxId = SafeHash
@@ -50,8 +52,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   ([`ScarabEvaluator.interruptible`](../../plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/ScarabEvaluator.scala)) polls
   for the interrupt once every 200 counted steps of the machine, and decoding, weighing, building a script's context
   and a single builtin call are not interrupted mid-way, so the cut-off returns once the validation reaches its next
-  poll or its end. A local client's Conway transaction is then refused as above; otherwise (a peer's, or before
-  Conway) the submitter's connection ends, as `ExnMempoolTimeout`, which no rethrow policy names, ends the
+  poll or its end. A local client's Conway transaction is then refused as above, and under the `12.0` build its
+  Dijkstra transaction too (ouroboros-consensus `ea09ca5b`, `Mempool/Update.hs` 283-292), the connection staying open;
+  otherwise (a peer's, or in an era without such an error) the submitter's connection ends, as `ExnMempoolTimeout`, which no rethrow policy names, ends the
   reference's, and the node goes on. The limit is taken as the reference's runtime takes it: floored to
   microseconds and narrowed to 64 bits (io-classes 1.8.0.1 `MonadTimer/SI.hs` 43-49, 262), negative being none and
   zero a cut-off before the validation starts; a limit past 292 years is not distinguished from none.

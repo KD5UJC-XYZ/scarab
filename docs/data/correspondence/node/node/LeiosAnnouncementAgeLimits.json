@@ -181,6 +181,12 @@
     "object node.LeiosAnnouncementAgeLimits"
    ],
    "reason": "Scala namespace for the limits, their default and their refusals."
+  },
+  {
+   "definitions": [
+    "def node.LeiosAnnouncementAgeLimits.show"
+   ],
+   "reason": "the time library's show of a NominalDiffTime, which the refusal's text and cardano-config's both print"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosAnnouncementAgeLimits.scala"

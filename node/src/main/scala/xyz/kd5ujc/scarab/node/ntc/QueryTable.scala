@@ -31,8 +31,8 @@ enum QueryTable:
 
   /** ouroboros-consensus ea09ca5b, cardano-node 12.0.0's: its query module is the Leios build's,
     * byte for byte (`Shelley/Ledger/Query.hs`), so it reads what [[Leios]] reads. Three replies
-    * differ (`GetLeiosCommittee`, `GetPoolDistr2` and `GetStakeDistribution2`), which are still
-    * written as the Leios build writes them (#1979).
+    * differ, `GetLeiosCommittee`, `GetPoolDistr2` and `GetStakeDistribution2`
+    * ([[Node12QueryCodecs]]).
     */
   case Node12
 

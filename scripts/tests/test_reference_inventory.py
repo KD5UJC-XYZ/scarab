@@ -182,7 +182,7 @@ class GlobsAndProjectTest(unittest.TestCase):
         prefix = ('case Leios extends ReferenceBuild("leios", ReferenceBuild.Stability.Unstable, '
                   f'ReferenceBuild.Pins("{OLD}", "{LEDGER}", "{LEDGER}", "{CONSENSUS_OLD}")')
         pins = ri.parse_reference_builds(prefix + ')')
-        for policy in ('Ordinary', 'W49'):
+        for policy in ('Ordinary', 'Batched', 'W49'):
             self.assertEqual(ri.parse_reference_builds(prefix + f', ReferenceBuild.Egress.{policy})'), pins)
         with self.assertRaises(ri.InventoryError):
             ri.parse_reference_builds(prefix + ', ReferenceBuild.Egress.Unknown)')

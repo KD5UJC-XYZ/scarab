@@ -308,7 +308,9 @@ run.
 
 The tool alone, in the JDK image, prints its table and the run's own assessment, and with a path writes the report:
 `java -XX:+UseSerialGC -Xbatch -cp <tools classpath> xyz.kd5ujc.scarab.crypto.vrf.SecretPathTiming [measurements
-[report]]` (the export of the classpath is in performance section 67).
+[report]]` (the export of the classpath is in performance section 67). It leaves out the JIT
+workaround of #1521, as `scripts/secret_timing.py` does: the JVM's options are part of the recorded method, and the tool
+times key code and gives no ledger result.
 
 **Showing that it can fail.** After a change to the check, put a secret-dependent step into a multiplication the
 targets use, run the program, see the targets that take that multiplication confirmed as leaks and the others and

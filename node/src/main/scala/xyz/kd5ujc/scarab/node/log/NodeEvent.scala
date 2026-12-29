@@ -87,6 +87,9 @@ enum NodeEvent:
     */
   case UnstableReferenceBuild(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
 
+  /** `jvm` runs without the JIT workaround of #1521 ([[xyz.kd5ujc.scarab.node.JitWorkaround]]). */
+  case JitWorkaroundMissing(jvm: xyz.kd5ujc.scarab.node.JitWorkaround.Jvm)
+
   /** A debug state answered in the 11.1 layout from the 11.2 layout ([[ntc.DebugStateForm]]). */
   case DebugStateInOlderLayout(rewritten: xyz.kd5ujc.scarab.node.ntc.DebugStateForm.Rewritten)
 
@@ -97,9 +100,13 @@ enum NodeEvent:
   case PlutusVmChosen(selection: PlutusVmSelection)
 
   /** `--network`: the node reads the official files of `network` built into it, the set
-    * [[xyz.kd5ujc.scarab.node.OfficialNetwork]] pins (#1635).
+    * [[xyz.kd5ujc.scarab.node.OfficialNetwork]] pins (#1635); the revision and date are those of
+    * the configuration `build` reads.
     */
-  case OfficialConfiguration(network: xyz.kd5ujc.scarab.node.OfficialNetwork)
+  case OfficialConfiguration(
+      network: xyz.kd5ujc.scarab.node.OfficialNetwork,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild
+  )
 
   /** The configuration of a genesis directory (`--genesis-dir`) has top-level keys the node does
     * not read ([[NodeConfig.ignoredKeys]]), in the file's order.
@@ -558,6 +565,14 @@ object NodeEvent:
         "build" -> build.name.asJson,
         "experimentalHardForksEnabled" -> false.asJson
       )
+    case JitWorkaroundMissing(jvm) =>
+      EventKind.JitWorkaroundMissing.line(
+        "vm" -> jvm.name.asJson,
+        "version" -> jvm.version.asJson,
+        "reduceAllocationMerges" -> jvm.merges.label.asJson,
+        "recommendedOptions" -> xyz.kd5ujc.scarab.node.JitWorkaround.Options.asJson,
+        "issue" -> "https://github.com/KD5UJC-XYZ/scarab/issues/1521".asJson
+      )
     case PlutusCrypto(report) =>
       EventKind.PlutusCrypto.line(
         "platform" -> report.platform.directory.asJson,
@@ -582,14 +597,15 @@ object NodeEvent:
         "vm" -> PlutusVm.Scalus.name.asJson,
         "eligibility" -> eligibility.label.asJson
       )
-    case OfficialConfiguration(network) =>
+    case OfficialConfiguration(network, build) =>
       import xyz.kd5ujc.scarab.node.OfficialNetwork
+      val source = OfficialNetwork.source(build)
       EventKind.OfficialConfiguration.line(
         "network" -> network.label.asJson,
         "page" -> OfficialNetwork.page(network).toString.asJson,
         "repository" -> OfficialNetwork.Repository.toString.asJson,
-        "revision" -> OfficialNetwork.Revision.asJson,
-        "retrieved" -> OfficialNetwork.Retrieved.toString.asJson
+        "revision" -> source.revision.asJson,
+        "retrieved" -> source.retrieved.toString.asJson
       )
     case ConfigKeysIgnored(keys) => EventKind.ConfigKeysIgnored.line("keys" -> keys.toList.asJson)
     case Listening(address)      => EventKind.Listening.line("address" -> address.asJson)
