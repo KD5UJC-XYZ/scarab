@@ -1056,8 +1056,8 @@ often as a transaction's budget allows and then succeeds.
 <!-- register:table perf-85.t1 -->
 | What spends the budget | One transaction, ms | The same programs under the reference's evaluator, ms | A block, scripts one after the other / on four threads, ms |
 |---|---:|---:|---:|
-| V1/V2 `modInteger`, 4,096 by 40 words | 419 (386–444) | 32.9 (32.7–36.8) | 818 / 410 |
-| V1/V2 `quotientInteger`, 4,096 by 40 words | 399 (393–415) | 34.6 (31.9–38.6) | 787 / 403 |
+| V2, at the V1/V2 prices: `modInteger`, 4,096 by 40 words | 419 (386–444) | 32.9 (32.7–36.8) | 818 / 410 |
+| V2, at the V1/V2 prices: `quotientInteger`, 4,096 by 40 words | 399 (393–415) | 34.6 (31.9–38.6) | 787 / 403 |
 | `bls12_381_G2_hashToGroup`, 1 byte | 377 (361–414) | 7.2 (6.8–7.8) | 781 / 383 |
 | `bls12_381_G1_hashToGroup`, 1 byte | 102 (95.4–118) | 8.0 (7.6–8.8) | 195 / 105 |
 | `decodeUtf8`, 16,384 three-byte characters | 64.6 (63.9–67.6) | 7.9 (7.6–9.2) | 157 / 68.8 |
@@ -1090,9 +1090,10 @@ one after the other, and half of that on the node's four workers. Transactions t
 
 Two cautions. The times of the smaller builtins depend on what else the JIT has compiled: in the shorter passes over
 all 504 programs on the busier host, `findFirstSetBit` took 89 ms and `integerToByteString` 80 ms, against 19 and 22 ms
-here, while the division and hashing rows of table 1 changed by less than a third. And a first run can be far slower
-than the rest: 0.6 s for `complementByteString`, 0.2 s for `andByteString` and `orByteString` on 65,536 bytes, before
-their loops were compiled.
+here, while the division and hashing rows of table 1 changed by less than a third. And the first timed pass can be far
+slower than the later ones: 0.6 s for `complementByteString`, 0.2 s for `andByteString` and `orByteString` on 65,536
+bytes. It is not the program's first run, since the program had run when its number of calls was found; why it is slow
+is not established.
 
 A program that drops its results holds under 1 MiB, one that holds them all at most 89 MiB, and a block of the latter
 on four threads at most 333 MiB. The shapes were chosen for time, so another may hold more. Allocation is up to 690 MiB
@@ -1153,8 +1154,9 @@ redeemer declares 200,000 CPU units. A transaction names them by reference, so i
 683 ms is 57 ms a script, which includes decoding, weighing for the cache, and running. The reference decodes and runs
 a script of the same list, without the lambda that takes the context, in 2.4 (2.0–2.5) ms. In a profile of the mempool
 runs, 2,542 of the 2,991 samples under the constant decoder were in `DefaultUni`'s equality: `Constant.List.of`
-compares the type of each element with the list's, and a pair makes its type anew. A block at the limit of reference
-scripts, which also spends its units on hashing to G2 (15 runs, no warm-up of its own):
+compares the type of each element with the list's, and a pair makes its type anew. The twelve scripts are 186,402 bytes
+of the 204,800 a transaction may reference. A block near the limit of reference scripts, 928,966 bytes of 1,048,576,
+which also spends its units on hashing to G2 (15 runs, no warm-up of its own):
 
 <!-- register:table perf-85.t3 -->
 | A block of five transactions: 60 distinct reference scripts and the block's units | ms |
@@ -1197,9 +1199,10 @@ to 14), 15 rounds after three, the block 15 times:
 One script now takes about 12 ms where it took 52 (six CPUs, alone). Decoding alone, over two runs each of 40 distinct
 scripts of 16,000 bytes (`ProgramCacheHeapMain programs 40`, the median program): a list of nested pairs of lists went
 from 46.7 and 48.2 ms to 4.7 and 5.6, a list of empty lists from 21.8 and 26.0 to 3.3 and 3.8, a list of empty `value`s
-from 20.3 and 22.7 to 5.7 and 6.2. The scripts of the recorded Leios testnet chain stayed at 0.3 ms. One shape got
-slower: a type of thousands of nested lists around an empty value, which only protocols before 11 admit, from 3.1 and
-3.9 ms to 6.8 and 6.6, since the form is chosen for each level of the type whether a list of it is read or not.
+from 20.3 and 22.7 to 5.7 and 6.2. The scripts of the recorded Leios testnet chain stayed at 0.3 ms. A type of thousands
+of nested lists around an empty value, which only protocols before 11 admit, takes as long as before: 3.3 ms in both
+runs before, 3.7 and 3.4 after (a later session, load 8 to 12, with the form chosen at the first list read, not for
+every level of the type).
 
 The transaction with hashing is no longer too slow alone, nor beside blocks on six CPUs; beside blocks on two it is in 3
 of 15 offers, for the hashing's time and the wait for a CPU, and none is cut off. In a profile of the mempool runs after
@@ -1207,7 +1210,8 @@ the change, 526 of the 966 samples in decoding and weighing are in `ProgramWeigh
 constant's class, and no other single place has more than 149. *Recommendation*: the weight of a constant could be added
 up as it is decoded; how much that saves is not established.
 
-**Not measured.** Mainnet's other cost model parameters; protocols before 11, where operands have no size bound; the
+**Not measured.** Mainnet's other cost model parameters; the builtins and whole transactions at protocols before 11,
+where operands have no size bound (the deep type above is at protocol 10); the
 builtins that mainnet's plutus release does not have; other shapes of script to decode, some of which may be slower;
 whole-transaction validation by the reference; a running node with peers; other hardware.
 
@@ -1216,7 +1220,7 @@ is the most heap in use after any of 60 full collections spread over about six r
 that drops each result, for one that holds them all, and for a block of the latter on four threads.
 
 <!-- register:table perf-85.t4 -->
-| Builtin and operands | Calls | CPU / memory of the budget | One transaction, ms | First run, ms | Reference, ms | Allocated, MiB | Heap held, results dropped / held / block of held, MiB | A block, one after the other / four threads, ms |
+| Builtin and operands | Calls | CPU / memory of the budget | One transaction, ms | First timed pass, ms | Reference, ms | Allocated, MiB | Heap held, results dropped / held / block of held, MiB | A block, one after the other / four threads, ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `modInteger` 4096 words by 40 words [V2] | 341 | 100% / 6% | 419 (386–444) | 398 | 32.9 (32.7–36.8) | 320 | 0.2 / 0.4 / 0.7 | 818 / 410 |
 | `quotientInteger` 4096 words by 40 words [V2] | 341 | 100% / 14% | 399 (393–415) | 407 | 34.6 (31.9–38.6) | 320 | 0.2 / 10.7 / 21.3 | 787 / 403 |

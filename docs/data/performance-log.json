@@ -7957,13 +7957,13 @@
      "separator": "|---|---:|---:|---:|",
      "rows": [
       [
-       "V1/V2 `modInteger`, 4,096 by 40 words",
+       "V2, at the V1/V2 prices: `modInteger`, 4,096 by 40 words",
        "419 (386–444)",
        "32.9 (32.7–36.8)",
        "818 / 410"
       ],
       [
-       "V1/V2 `quotientInteger`, 4,096 by 40 words",
+       "V2, at the V1/V2 prices: `quotientInteger`, 4,096 by 40 words",
        "399 (393–415)",
        "34.6 (31.9–38.6)",
        "787 / 403"
@@ -8169,7 +8169,7 @@
       "Calls",
       "CPU / memory of the budget",
       "One transaction, ms",
-      "First run, ms",
+      "First timed pass, ms",
       "Reference, ms",
       "Allocated, MiB",
       "Heap held, results dropped / held / block of held, MiB",
