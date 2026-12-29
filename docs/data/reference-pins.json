@@ -1176,6 +1176,17 @@
    ]
   },
   {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "version": "12.0.1",
+   "revision": "3d11801b2dbec354dfcd66943981f553a6b0093b",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
+   "role": "Release 12.0.1 (a pre-release; tag 12.0.1 at this commit), read for one thing: the Dijkstra genesis of mainnet, preprod and preview, whose minPoolMargin it corrects from 0.015 to 0. Its Haskell dependencies are those of 12.0.0, at which the `12.0` reference build and its image stay pinned (#1979).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala"
+   ]
+  },
+  {
    "name": "cardano-ledger",
    "repository": "IntersectMBO/cardano-ledger",
    "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",

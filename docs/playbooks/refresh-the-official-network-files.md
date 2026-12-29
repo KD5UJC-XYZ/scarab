@@ -23,7 +23,8 @@ change ([CONTRIBUTING](../../CONTRIBUTING.md#levels)) with its own pull request 
    (`.gitattributes` keeps their bytes).
    `config-12.0.json` and `dijkstra-genesis.json` are the `12.0` build's: the page's `config.json` of format 5 and the
    genesis it names (for a network whose main page has none yet, from `environments-pre/<network>/`), with their
-   revision and date in `OfficialNetwork.source`.
+   revision and date in `OfficialNetwork.source`. The pages can be deployed from a branch (`next-<date>`) before `main`
+   has it: step 3's comparison finds the revision.
 5. In `node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala`, set `Revision` and `Retrieved`, and make
    `pinned` list every file of each set with its `sha256sum`.
 6. Run `node/testOnly xyz.kd5ujc.scarab.node.OfficialNetworkSuite`: it checks that each set holds exactly its pinned

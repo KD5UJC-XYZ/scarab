@@ -2,7 +2,7 @@
  "entries": {
   "def network.HotBundle#leiosAt": {
    "class": "Mirror",
-   "digest": "412066393c990530",
+   "digest": "560891e8ad05977c",
    "evidence": [
     "LeiosVersionSuite"
    ],
@@ -23,7 +23,7 @@
   },
   "def network.HotBundle#protocols": {
    "class": "Mirror",
-   "digest": "6f16ecbbfb7ec808",
+   "digest": "ae72cec8d48a5253",
    "evidence": [
     "LeiosFetchRegistrationSuite"
    ],
@@ -171,17 +171,17 @@
   },
   {
    "definitions": [
-    "def network.LeiosProtocols#numbers",
-    "def network.LeiosProtocols#run"
-   ],
-   "reason": "the numbers of a connection's Leios mini-protocols, and what the node runs only where it has them: the reference tests versionHasLeios where it builds each"
-  },
-  {
-   "definitions": [
     "def network.HotBundle.of",
     "object network.HotBundle"
    ],
    "reason": "the choice of the bundle by the build: the reference has one bundle in each release"
+  },
+  {
+   "definitions": [
+    "def network.LeiosProtocols#numbers",
+    "def network.LeiosProtocols#run"
+   ],
+   "reason": "the numbers of a connection's Leios mini-protocols, and what the node runs only where it has them: the reference tests versionHasLeios where it builds each"
   },
   {
    "definitions": [

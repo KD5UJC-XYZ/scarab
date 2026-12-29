@@ -17,8 +17,8 @@
   parameters are answered in the build's own layout, as cardano-node 12.0.0 does.
 - Under the `12.0` build `--config` reads the cardano-config envelope in format 5, as cardano-node 12.0.0 reads it:
   the Dijkstra genesis is required, and `PreparedForging` and the Leios announcement age limits are taken from it.
-  `--network` reads each network's published configuration for cardano-node 12.0.0, now built in with its Dijkstra
-  genesis. The other builds read the files they did.
+  `--network` reads each network's published configuration for cardano-node 12.0.1, now built in with its Dijkstra
+  genesis, whose `minPoolMargin` that release corrected from 0.015 to 0. The other builds read the files they did.
 - Under the `12.0` build a node-to-node connection's writer sends what is queued in batches; `EgressPollInterval` sets
   how long it waits once the queue is empty, at most 200 ms and none by default, and `ProtocolIdleTimeout` how long an
   unused connection stays open. A flat file's
