@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# reproduce.sh OUT: rebuilds the report's scripts into OUT, a new or empty directory, and compares them byte for byte
-# with scripts/ (the unapplied validators, the lab guards, the public guards, the native scripts) and uplc/.
+# reproduce.sh OUT: rebuilds the report's scripts into OUT, a new or empty directory. The unapplied validators are
+# checked against their published sizes and script hashes (scripts/unapplied.tsv); the lab guards, the public guards,
+# the native scripts and uplc/ are compared with their published bytes.
 # Needs aiken v1.1.21+42babe5 (it fetches aiken-lang/stdlib v2.2.0 on the first build), Go 1.27.4 with the modules
 # pinned by ../2026-12-28-pq-fndsa-plutus/harness/go.mod and go.sum, and python3. Stops at the first difference.
 set -euo pipefail
