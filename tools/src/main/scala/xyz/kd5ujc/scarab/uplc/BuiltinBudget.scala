@@ -94,6 +94,20 @@ object BuiltinBudget:
   private def profileOf(shape: Shape): ProfileContext =
     Verdict.context(shape.language, Protocol, costModel(shape.language))
 
+  /** Whether `program` succeeds at the protocol, its cost and its size not limited. */
+  def succeeds(language: PlutusLanguage, program: String): Boolean =
+    val profile = Verdict.context(language, Protocol, costModel(language))
+    UplcParser.program(program).exists { parsed =>
+      Verdict.evaluate(
+        profile,
+        ScriptWriter.script(parsed),
+        Vector.empty,
+        ExBudget.of(1L << 60, 1L << 60)
+      ) match
+        case Right(Verdict.Ran(xyz.kd5ujc.scarab.uplc.oracle.Outcome.Success, _, _)) => true
+        case _                                                                       => false
+    }
+
   /** The program of `shape` with the most turns within `limit`, or none when one turn is over it. A
     * turn costs the same each time, so two short runs give the cost of any number of them.
     */

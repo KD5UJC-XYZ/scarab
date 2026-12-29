@@ -19,7 +19,8 @@ object BuiltinBudgetShapes:
 
   /** One builtin applied to the operands `arguments`, which are terms closed under `bindings` (a
     * name and the term it is bound to, in order). `calls` applications make one turn of the loop:
-    * more of them leave less of the budget to the loop's own steps.
+    * more of them leave less of the budget to the loop's own steps. `words` has the size its name
+    * gives each operand that is an integer of a size.
     */
   final case class Shape(
       function: DefaultFun,
@@ -27,7 +28,8 @@ object BuiltinBudgetShapes:
       bindings: Vector[(String, String)],
       arguments: Vector[String],
       language: PlutusLanguage = PlutusLanguage.V3,
-      calls: Int = 1
+      calls: Int = 1,
+      words: Vector[(String, Int)] = Vector.empty
   ):
     def name: String = function.name + (if operands.isEmpty then "" else s" $operands") +
       (if language == PlutusLanguage.V3 then "" else s" [$language]")
@@ -53,6 +55,25 @@ object BuiltinBudgetShapes:
         let(name, term)(inner)
       }
       s"(program 1.0.0 ${"(lam argument " * parameters}$whole${")" * parameters})"
+
+    /** For each operand of [[words]], a program that succeeds when the operand has exactly as many.
+      */
+    def sized: Vector[(String, String)] = words.map { (operand, size) =>
+      def test(relation: DefaultFun, bound: BigInt)(inner: String): String =
+        s"(force [[[(force (builtin ifThenElse)) ${call(relation, operand, int(bound))}] " +
+          s"(delay (error))] (delay $inner)])"
+      val least = BigInt(1) << (64 * (size - 1))
+      // the most an integer has from protocol 11 is less than the last of 4,096 words
+      val most = (BigInt(1) << (64 * size).min(262143)) - 1
+      val whole = bindings.foldRight(
+        test(DefaultFun.LessThanInteger, least)(
+          s"(force [[[(force (builtin ifThenElse)) " +
+            s"${call(DefaultFun.LessThanEqualsInteger, operand, int(most))}] " +
+            "(delay (con unit ()))] (delay (error))])"
+        )
+      ) { case ((name, term), inner) => let(name, term)(inner) }
+      s"$name: $operand" -> s"(program 1.0.0 $whole)"
+    }
 
   private def head(function: DefaultFun): String =
     (0 until function.signature.forces)
@@ -83,9 +104,9 @@ object BuiltinBudgetShapes:
   // ---- operands that a script makes ----
 
   /** `name` bound to an integer of `words` words: a constant up to 512 words, else the product of
-    * an integer of half as many and its successor, so `words` is 512 or less times a power of two.
-    * A made one is some bits short of its last word, to be within what the arithmetic takes from
-    * protocol 11 (`CInteger`, 262,143 bits and a sign).
+    * an integer of half as many and its successor, times one of a word where `words` is odd. A made
+    * one is some bits short of its last word, to be within what the arithmetic takes from protocol
+    * 11 (`CInteger`, 262,143 bits and a sign).
     */
   private def integer(name: String, words: Int, seed: Int): Vector[(String, String)] =
     if words <= 512 then Vector(name -> int(number(words, seed)))
@@ -93,6 +114,9 @@ object BuiltinBudgetShapes:
 
   private def made(name: String, words: Int, seed: Int): Vector[(String, String)] =
     if words <= 512 then Vector(name -> int(number(words, seed) >> 1))
+    else if words % 2 == 1 then
+      made(s"${name}e", words - 1, seed) :+
+        (name -> call(DefaultFun.MultiplyInteger, s"${name}e", int(number(1, seed + 1))))
     else
       made(s"${name}h", words / 2, seed) ++ Vector(
         s"${name}l" -> call(DefaultFun.AddInteger, s"${name}h", int(1)),
@@ -202,7 +226,8 @@ object BuiltinBudgetShapes:
       s"${words(x)} by ${words(y)}",
       integer("x", x, 1) ++ integer("y", y, 11),
       Vector("x", "y"),
-      calls = calls
+      calls = calls,
+      words = Vector("x" -> x, "y" -> y)
     )
 
   /** Many calls a turn while the operands are small. */
@@ -219,7 +244,8 @@ object BuiltinBudgetShapes:
             s"two equal of ${words(n)}",
             integer("x", n, 1) ++ integer("y", n, 1),
             Vector("x", "y"),
-            calls = perTurn(n)
+            calls = perTurn(n),
+            words = Vector("x" -> n, "y" -> n)
           )
         )
       ) ++
@@ -279,6 +305,63 @@ object BuiltinBudgetShapes:
       )
     yield numbers(f, x, y, perTurn(x)).copy(language = language)
 
+  /** What a quotient is made of, for which `BigInteger` divides in less time than its length says.
+    */
+  private enum Quotient(val name: String):
+    case Zeros extends Quotient("zeros but for its first digit and last")
+    case Halves extends Quotient("digits of 32 bits")
+    case Ones extends Quotient("ones")
+
+  /** Exact divisions, by a divisor of `divisor` words, whose quotient has about `quotient`: 256 or
+    * fewer, times a power of two.
+    */
+  private def structured(f: DefaultFun, q: Quotient, divisor: Int, quotient: Int): Shape =
+    val base = quotient.min(256)
+    val power = BigInt(1) << (64 * base)
+    val unit = q match
+      case Quotient.Zeros  => BigInt(1)
+      case Quotient.Halves => (power - 1) / ((BigInt(1) << 64) - 1) * BigInt(0x9e3779b9L)
+      case Quotient.Ones   => power - 1
+    val doublings = Iterator.iterate(base)(_ * 2).takeWhile(_ < quotient).size
+    val powers = Vector("b0" -> int(power)) ++
+      (1 to doublings).map(i => s"b$i" -> call(MultiplyInteger, s"b${i - 1}", s"b${i - 1}"))
+    val repeated = Vector("q0" -> int(unit)) ++ (1 to doublings).map(i =>
+      s"q$i" -> call(
+        AddInteger,
+        s"q${i - 1}",
+        call(MultiplyInteger, s"q${i - 1}", s"b${i - 1}")
+      )
+    )
+    val whole = q match
+      case Quotient.Zeros                  => call(AddInteger, s"b$doublings", int(1))
+      case Quotient.Halves | Quotient.Ones => s"q$doublings"
+    Shape(
+      f,
+      s"by ${words(divisor)}, a quotient of ${words(quotient)}, ${q.name}",
+      powers ++ repeated ++ integer("y", divisor, 11) :+
+        ("x" -> call(MultiplyInteger, "y", whole)),
+      Vector("x", "y"),
+      calls = perTurn(divisor + quotient)
+    )
+
+  private val structuredDivisions: Vector[Shape] =
+    for
+      language <- Vector(PlutusLanguage.V3, PlutusLanguage.V2)
+      f <- Vector(DivideInteger, ModInteger)
+      (divisor, quotient) <- Vector(
+        (1, 1024),
+        (1, 2048),
+        (2, 2048),
+        (8, 2048),
+        (32, 96),
+        (32, 2048),
+        (64, 2048),
+        (128, 96),
+        (128, 2048)
+      )
+      q <- Quotient.values.toVector
+    yield structured(f, q, divisor, quotient).copy(language = language)
+
   private val exponentiation: Vector[Shape] =
     def shape(b: Int, e: Int, m: Int, even: Boolean, negative: Boolean): Shape =
       // no operand may have more than 8,191 bits
@@ -323,7 +406,8 @@ object BuiltinBudgetShapes:
       s"${words(n)}, $order",
       integer("x", n, 1),
       Vector(bool(big), int(0), "x"),
-      calls = perTurn(n)
+      calls = perTurn(n),
+      words = Vector("x" -> n)
     )) ++ Vector(true, false).map(big =>
       Shape(
         IntegerToByteString,
@@ -713,7 +797,7 @@ object BuiltinBudgetShapes:
 
   /** Every shape. */
   lazy val all: Vector[Shape] =
-    arithmetic ++ divisions ++ exponentiation ++ conversions ++ byteStrings ++ hashes ++ signatures ++
+    arithmetic ++ divisions ++ structuredDivisions ++ exponentiation ++ conversions ++ byteStrings ++ hashes ++ signatures ++
       strings ++ control ++ lists ++ data ++ bls ++ bits ++ arrays ++ values
 
   /** The builtins no program of the release the mainnet builds link may name, at any protocol:
