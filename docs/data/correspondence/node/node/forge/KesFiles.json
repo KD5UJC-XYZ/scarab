@@ -44,23 +44,16 @@
   },
   {
    "definitions": [
+    "def node.forge.KesFiles.FileOps#forceKeyFile",
     "def node.forge.KesFiles.FileOps#lookUp"
    ],
-   "reason": "The lookup of a KES key file or its stage, a seam for the suites beside the other file operations of the write-back."
+   "reason": "The force of a KES key file to disk, and the lookup of it or its stage: seams for the suites beside the other file operations of the write-back."
   },
   {
    "definitions": [
     "class node.forge.KeyOnFile"
    ],
    "reason": "Which file the KES key is written back to and which key it is (ADR 0015); the reference writes no key back."
-  },
-  {
-   "definitions": [
-    "def node.forge.KesFiles.Successor#admits",
-    "def node.forge.KesFiles.Successor#refuses",
-    "enum node.forge.KesFiles.Successor"
-   ],
-   "reason": "recovery of Scarab's own write-back of the KES key (ADR 0015), which the reference does not have"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KesFiles.scala"

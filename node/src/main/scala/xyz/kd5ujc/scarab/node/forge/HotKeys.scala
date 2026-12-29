@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.ledger.{
   EpochGeometry,
   ForgeError,
   ForgeKeyProblem,
+  KesFileFailureCause,
   Header,
   OCertError,
   OCertRules,
@@ -450,18 +451,20 @@ final class HotKeys[F[_]: Async] private (
   private def write(confirmed: HotKeys.Confirmed): F[Unit] =
     val kesPeriod = confirmed.kesPeriod
     val filed = onDisk.update(_.written(confirmed.relative))
+    val again = onDisk.update(_.unwritten(confirmed))
+    def failed(e: ForgeError) =
+      again *> events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e, HotKeys.retry(e)))
+    // the rename, where there is no atomic exchange, said once (#918)
+    def byRename(reason: NoExchange) =
+      renamed.getAndSet(true).flatMap(events.emit(ForgeEvent.KesWrittenByRename(reason)).unlessA(_))
     source.fold(filed) { s =>
       s.persist(confirmed.credentials.kes.key).flatMap {
-        case Persisted.Failed(e) =>
-          onDisk.update(_.failed(confirmed)) *>
-            events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e, KesRetry.ByNode))
+        case Persisted.Failed(e)                              => failed(e)
+        case Persisted.FailedAfterRename(e, reason)           => byRename(reason) *> failed(e)
+        case Persisted.Written(WriteProtocol.Renamed(reason)) => filed *> byRename(reason)
+        // nothing written and nothing failed: looked at again as after a failure
         case Persisted.Absent(file) =>
-          filed *> events.emit(ForgeEvent.KesFileAbsent(kesPeriod, file))
-        // the rename, where there is no atomic exchange, said once (#918)
-        case Persisted.Written(WriteProtocol.Renamed(reason)) =>
-          filed *> renamed
-            .getAndSet(true)
-            .flatMap(events.emit(ForgeEvent.KesWrittenByRename(reason)).unlessA(_))
+          again *> events.emit(ForgeEvent.KesFileAbsent(kesPeriod, file))
         case Persisted.Written(WriteProtocol.Exchanged) | Persisted.Unchanged |
             Persisted.Superseded =>
           filed
@@ -960,14 +963,17 @@ object HotKeys:
     */
   private[forge] val SlotsToRetry: BigInt = 300
 
-  /** What is left to do for a key file after a file operation on it failed: a write, an erasure, or
-    * the directory force after them. A write-back does all of it, whether or not the key has moved
-    * on since ([[KesFiles.persist]]).
+  /** Whether the node can put right itself, by a later write-back, the failure `error` of one. */
+  private[forge] def retry(error: ForgeError): KesRetry = error match
+    case ForgeError.KesFileFailure(_, _, KesFileFailureCause.LaterKeyOnFile) => KesRetry.AtReload
+    case _                                                                   => KesRetry.ByNode
+
+  /** The last attempt on a key and its file did not succeed. The next is the whole write-back
+    * again, whichever of its operations failed and whether or not the key has moved on since
+    * ([[KesFiles.persist]]).
     */
   enum Pending:
-    /** To be done at the next confirmed slot: a reload's recovery failed, or a reload took the file
-      * again with the work undone.
-      */
+    /** At the next confirmed slot: a reload's recovery failed, or a reload took the file again. */
     case Due
 
     /** Tried by the write-back of the relative period `period`, at `slot`. */
@@ -983,8 +989,8 @@ object HotKeys:
         confirmed.slot - slot >= SlotsToRetry
 
   /** What the key files hold as far as the node knows: `key`, the key in use in the file it is
-    * written back to, is there at `period`, relative to the certificate; `pending` is the work left
-    * undone, by the key and the file it was for. Only that of `key` is tried again by the node; the
+    * written back to, is there at `period`, relative to the certificate; `pending` are the keys and
+    * files whose last attempt did not succeed. Only that of `key` is tried again by the node; the
     * rest waits for a reload to take its key and file.
     */
   final case class OnDisk(key: KeyOnFile, period: Int, pending: Map[KeyOnFile, Pending]):
@@ -992,11 +998,11 @@ object HotKeys:
     def awaits(confirmed: Confirmed): Boolean =
       pending.get(key).fold(confirmed.relative > period)(_.awaits(confirmed))
 
-    /** `period` is on disk, and nothing is left to do for it. */
+    /** `period` is on disk, or the file is not the key's any more. */
     def written(period: Int): OnDisk = OnDisk(key, period, pending - key)
 
-    /** The file as it was, and the attempt to write `confirmed`, which failed. */
-    def failed(confirmed: Confirmed): OnDisk =
+    /** The attempt to write `confirmed` failed, or found no key file. */
+    def unwritten(confirmed: Confirmed): OnDisk =
       copy(pending = pending.updated(key, Pending.Tried(confirmed.relative, confirmed.slot)))
 
     /** A reload's recovery of `at` failed. */

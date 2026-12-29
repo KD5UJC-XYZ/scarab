@@ -387,7 +387,7 @@ object Catalogue:
   val kesPersistFailures = CounterDef(
     MetricName("scarab_kes_persist_failures_total"),
     "Attempts to write the evolved KES key back, or to recover its file at a reload, that failed; " +
-      "the node signs on."
+      "credentials in force sign on."
   )
   val forgeSkipped = CounterDef(
     MetricName("scarab_forge_skipped_total"),
