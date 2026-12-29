@@ -995,7 +995,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       def known(txId: Bytes) = IO.pure(false)
       def submit(originals: Vector[TxSubmission2.EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
         IO.pure(0)
-    // the wait is counted from the peer's message, 5 s after the server's start
+    // the wait is counted from the peer's message, sent 5 s after the server, started at 0, has begun
+    // to wait for it (`tick` runs what is ready and moves no time)
     def asked(delay: DiffTime) =
       for
         ready <- Deferred[IO, Unit]
@@ -1014,7 +1015,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             yield at
           }
         })
-        _ <- clock.advanceAndTick(5.seconds) *> ready.complete(()) *> clock.tickAll
+        _ <- clock.tick *> clock.advanceAndTick(5.seconds) *> ready.complete(()) *> clock.tickAll
         ended <- clock.results.map {
           case Some(Outcome.Succeeded(result)) => result
           case other                           => fail(s"the server was not heard: $other")
