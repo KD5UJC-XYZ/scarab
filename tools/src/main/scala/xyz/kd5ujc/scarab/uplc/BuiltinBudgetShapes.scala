@@ -229,6 +229,8 @@ object BuiltinBudgetShapes:
         Vector(40 -> 120, 40 -> 1024, 40 -> 4096, 256 -> 4096, 1024 -> 4096))
         .map((x, y) => numbers(MultiplyInteger, x, y, perTurn(x * y)))
 
+  // among them the longest dividends that `Division` leaves to `BigInteger` for a divisor of one,
+  // two and three words
   private val divisions: Vector[Shape] =
     for
       language <- Vector(PlutusLanguage.V3, PlutusLanguage.V2)
@@ -257,10 +259,19 @@ object BuiltinBudgetShapes:
         (2048, 8),
         (2048, 20),
         (2048, 40),
+        (1024, 4),
+        (1024, 1),
+        (1537, 2),
+        (1026, 3),
+        (4096, 1),
+        (4096, 2),
+        (4096, 3),
         (4096, 4),
+        (4096, 8),
         (4096, 16),
         (4096, 40),
         (4096, 128),
+        (4096, 129),
         (1024, 960),
         (2048, 2040),
         (4096, 4096),
