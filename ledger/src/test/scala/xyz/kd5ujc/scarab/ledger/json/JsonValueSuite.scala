@@ -415,6 +415,16 @@ class JsonValueSuite extends FunSuite:
     assertEquals(obj(pairs*).hashCode, obj(pairs.reverse*).hashCode)
   }
 
+  test("a repeated key keeps its first value, or its last for a file yaml reads, at any depth") {
+    val text = """{"a": 1, "b": [{"c": true, "c": null, "c": false}], "a": 2, "a": 3}"""
+    def read(repeated: NativeJson.RepeatedKey) = NativeJson.decodeStrict(bytes(text), repeated)
+    def value(a: Int, c: Boolean) =
+      Right(obj("a" -> number(a, 0), "b" -> arr(obj("c" -> JsonValue.Bool(c)))))
+    assertEquals(read(NativeJson.RepeatedKey.First), value(1, true))
+    assertEquals(read(NativeJson.RepeatedKey.Last), value(3, false))
+    assertEquals(NativeJson.decodeStrict(bytes(text)), value(1, true))
+  }
+
   test("parsed numbers keep their representation and compare by value") {
     def parse(text: String) =
       NativeJson.decodeStrict(bytes(text)).fold(e => fail(e.message), identity)

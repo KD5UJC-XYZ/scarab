@@ -320,6 +320,48 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(absent.leios.configured, Set.empty)
   }
 
+  /** `document` with a member before the one of the same key that `key` names. */
+  private def repeated(document: String, key: String, first: String): String =
+    val at = document.indexOf(s""""$key":""")
+    assert(at >= 0, key)
+    document.take(at) + s""""$key":$first,""" + document.drop(at)
+
+  // Data.Yaml's `parseM` inserts each member over the one before it (yaml 0.11.11.2)
+  genesisDir.test("of a repeated key of an envelope 12.0 takes the last, at any depth") { dir =>
+    val stated = parser
+      .parse(shipped12)
+      .fold(e => fail(e.message), identity)
+      .deepMerge(
+        Json.obj(
+          "Configuration" -> Json.obj(
+            "Network" -> Json.obj(
+              "PeerSharing" -> Json.False,
+              "ProtocolIdleTimeout" -> Json.fromInt(17)
+            )
+          )
+        )
+      )
+      .noSpaces
+    def settings(document: String) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(configured(dir, document))
+        .fold(e => fail(e.message), _.settings)
+    val once = settings(stated)
+    assertEquals((once.peerSharing, once.protocolIdleTimeout), (Some(false), 17.seconds))
+    List(
+      "PeerSharing" -> "true",
+      "ProtocolIdleTimeout" -> "\"none\"",
+      "Network" -> """{"PeerSharing":true}""",
+      "Configuration" -> "{}"
+    ).foreach((key, first) => assertEquals(settings(repeated(stated, key, first)), once, key))
+    // the 11.2 build takes the first, as it did
+    NodeSetup.readConfig(ReferenceBuild.Release11_2)(
+      configured(dir, repeated(envelope, "ConsensusMode", "\"PraosMode\""))
+    ) match
+      case Right(read) => assertEquals(read.settings.consensusMode, ConsensusMode.PraosMode)
+      case Left(e)     => fail(e.message)
+  }
+
   genesisDir.test("12.0 says that it does not use the Peras an envelope turns on") { dir =>
     val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
     def unused(peras: Json) =

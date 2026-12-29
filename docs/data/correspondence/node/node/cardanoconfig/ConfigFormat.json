@@ -1,5 +1,24 @@
 {
  "entries": {
+  "def node.cardanoconfig.ConfigFormat#repeatedKey": {
+   "class": "Gap",
+   "digest": "52dfb8c449f1d8fe",
+   "note": "format 5 keeps a repeated key's last value, as the reference's reader does; format 2 keeps the first, where its reference keeps the last",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      47,
+      64
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "decodeValueBytes"
+    }
+   ]
+  },
   "def node.cardanoconfig.ConfigFormat#schemaId": {
    "class": "Mirror",
    "digest": "b964c8fba6665f62",

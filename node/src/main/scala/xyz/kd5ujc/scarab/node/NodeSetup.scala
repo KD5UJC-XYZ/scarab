@@ -344,7 +344,7 @@ object NodeSetup:
         cardanoconfig.ConfigFormat.of(build) match
           case None => flat(bytes)
           case Some(format) =>
-            NativeJson.decodeStrict(Bytes.fromArray(bytes)) match
+            NativeJson.decodeStrict(Bytes.fromArray(bytes), format.repeatedKey) match
               case Right(document) if cardanoconfig.Envelope.classify(document) =>
                 cardanoconfig.Envelope
                   .resolve(format, config.toString, document, cli)

@@ -101,11 +101,18 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
       for
         inline <- thresholds(build, dir, traced(silencing))
         inFile <- thresholds(build, dir, traced(""""tracing.json""""))
+        // of a repeated key the last counts, as in the reading of the configuration
+        repeated <- thresholds(
+          build,
+          dir,
+          traced(s"""{"Options": {}}, "HermodTracing": $silencing""")
+        )
         // the reader refuses a document of format 5 under 11.2, so nothing is traced from it
         older <- thresholds(ReferenceBuild.Release11_2, dir, traced(silencing))
       yield
         silenced(inline)
         silenced(inFile)
+        silenced(repeated)
         assertEquals(older, Right(TraceOptions.fallback))
   }
 

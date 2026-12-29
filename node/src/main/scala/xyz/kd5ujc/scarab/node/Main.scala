@@ -1055,7 +1055,7 @@ object Main extends IOApp:
       .of(build)
       .flatMap(format =>
         xyz.kd5ujc.scarab.ledger.json.NativeJson
-          .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
+          .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes), format.repeatedKey)
           .toOption
           .filter(cardanoconfig.Envelope.classify)
           .map(document =>
