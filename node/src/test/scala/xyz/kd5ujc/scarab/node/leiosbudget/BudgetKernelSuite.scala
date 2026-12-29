@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.leiosbudget
 
 import cats.data.NonEmptyVector
-import cats.effect.{Deferred, IO, Outcome, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
@@ -57,8 +57,15 @@ class BudgetKernelSuite extends FailsOnUncaught:
     IO.raiseError(new AssertionError(fault.toString))
 
   /** A run in simulated time, which goes as far as it can at each `tick`. */
-  private final class Driven[A](control: TestControl[Either[A, Unit]], stop: Deferred[IO, Unit]):
+  private final class Driven[A](
+      control: TestControl[Either[A, Unit]],
+      stop: Deferred[IO, Unit],
+      cancelled: Ref[IO, Boolean]
+  ):
     def tick: IO[Unit] = control.tick
+
+    /** Lets `time` pass, and what is then due run. */
+    def advance(time: FiniteDuration): IO[Unit] = control.advanceAndTick(time)
 
     /** What the run ended with, if it has ended. */
     def result: IO[Option[A]] = control.results.flatMap {
@@ -68,18 +75,44 @@ class BudgetKernelSuite extends FailsOnUncaught:
       case None                           => IO.pure(None)
     }
 
-    /** What has not ended is cancelled, and its finalizers run. */
-    def end: IO[Unit] = stop.complete(()) *> control.tick *>
-      control.results.map(ended => assert(ended.isDefined, "the run does not stop"))
+    /** What has not ended is cancelled, and its finalizers run; a run that failed, or was cancelled
+      * by another, fails the case.
+      */
+    def end: IO[Unit] = stop.complete(()) *> control.tick *> control.results.flatMap {
+      case Some(Outcome.Succeeded(_)) =>
+        cancelled.get.flatMap(early => IO(assert(!early, "the run was cancelled")))
+      case Some(Outcome.Errored(e)) => IO.raiseError(e)
+      case Some(Outcome.Canceled()) => IO(fail("the run was cancelled"))
+      case None                     => IO(fail("the run does not stop"))
+    }
 
-  /** `run` in simulated time, ended with its finalizers however the case ends. */
+  /** `run` in simulated time, ended with its finalizers however the case ends. A race whose one
+    * side is cancelled waits for the other, so that a run cancelled before the stop is noted here.
+    */
   private def driven[A](run: IO[A]): Resource[IO, Driven[A]] =
     Resource.make(
-      IO.deferred[Unit]
-        .flatMap(stop =>
-          TestControl.execute(IO.race(run, stop.get)).map(control => Driven(control, stop))
-        )
+      (IO.deferred[Unit], Ref.of[IO, Boolean](false)).flatMapN { (stop, cancelled) =>
+        val noted = run.onCancel(stop.tryGet.flatMap(ended => cancelled.set(ended.isEmpty)))
+        TestControl
+          .execute(IO.race(noted, stop.get))
+          .map(control => Driven(control, stop, cancelled))
+      }
     )(_.end)
+
+  test("a run that fails after its last look, or is cancelled within, fails its case") {
+    val fault = new IllegalStateException("after the look")
+    def ended(run: IO[Unit]) = driven(IO.sleep(1.second) *> run)
+      .use(d => d.tick *> d.result.map(assertEquals(_, None)) *> d.advance(1.second))
+      .attempt
+    for
+      errored <- ended(IO.raiseError(fault))
+      cancelled <- ended(IO.canceled)
+      quiet <- ended(IO.unit)
+    yield
+      assertEquals(errored, Left(fault))
+      assert(cancelled.isLeft, cancelled.toString)
+      assertEquals(quiet, Right(()))
+  }
 
   test("a decision queues a registered peer's requests and drops the offers it finds dead") {
     val (fresh, done) = (at(10, 1), at(11, 2))
