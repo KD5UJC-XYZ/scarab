@@ -16,7 +16,7 @@ class MempoolTimeSuite extends FailsOnUncaught:
     for
       started <- Deferred[IO, Unit]
       ended <- Deferred[IO, Unit]
-      load = started.complete(()) *> IO.never[Nothing].onCancel(ended.complete(()).void)
+      load = (started.complete(()) *> IO.never[Nothing]).onCancel(ended.complete(()).void)
       result <- MempoolTimeMain.beside(load)(started.get.as(1))
       over <- ended.tryGet
     yield

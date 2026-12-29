@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc
 
-import java.util.concurrent.ExecutionException
+import java.util.concurrent.{CountDownLatch, ExecutionException, TimeUnit}
 import java.util.concurrent.atomic.AtomicInteger
 import munit.CatsEffectSuite
 
@@ -32,8 +32,17 @@ class BuiltinBudgetSuite extends CatsEffectSuite:
     // the first two runs, before the sampling, succeed; the heap is not read, whichever collector
     // the tests run with
     val runs = AtomicInteger()
+    val third = CountDownLatch(1)
+    def program(): Unit = if runs.incrementAndGet > 2 then
+      third.countDown()
+      throw Broken
+    // three readings come before the sampling; the first in it waits for the run that fails
+    val readings = AtomicInteger()
+    def inUse(): Long =
+      if readings.incrementAndGet > 3 then assert(third.await(30, TimeUnit.SECONDS), "no third run")
+      0L
     BuiltinBudget
-      .held(Vector(() => if runs.incrementAndGet > 2 then throw Broken), () => 0L)
+      .held(Vector(() => program()), () => inUse())
       .attempt
       .map {
         case Left(failure: ExecutionException) => assertEquals(root(failure), Broken)
