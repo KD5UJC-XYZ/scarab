@@ -10,6 +10,8 @@ import java.security.{CodeSource, MessageDigest}
 import java.util.zip.{ZipEntry, ZipOutputStream}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
+import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.selection.LedgerPeerSnapshot
@@ -200,6 +202,15 @@ class OfficialNetworkSuite extends FailsOnUncaught:
           assertEquals(
             setup.config.files.dijkstra,
             Some("dijkstra-genesis.json"),
+            network.label
+          )
+          // 0.015 until cardano-node 12.0.1
+          assertEquals(
+            io.circe.parser
+              .parse(Files.readString(files.directory.resolve("dijkstra-genesis.json")))
+              .fold(e => fail(e.message), DijkstraGenesis.read(_)(using build))
+              .map(_.minPoolMargin),
+            Right(Rational.zero),
             network.label
           )
           // the envelope of format 5 is 12.0's alone: 11.2's reader is of format 2

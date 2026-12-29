@@ -70,24 +70,27 @@ object OfficialNetwork:
   val Retrieved: LocalDate = LocalDate.of(2026, 12, 4)
 
   /** The revision and day of the configuration `--network` reads under `build`. That of 12.0 is
-    * later: at [[Revision]] the pages had no configuration for cardano-node 12.0.0. It is
-    * `config.json` of `environments/preview`, and for preprod and mainnet of `environments-pre`,
-    * with the `dijkstra-genesis.json` beside it; the other files it names are those of the set,
-    * which the two revisions publish alike, and the topology and snapshot are the set's.
+    * later: at [[Revision]] the pages had no configuration for cardano-node 12.0.0. This one is for
+    * 12.0.1, whose one change is a `minPoolMargin` of 0, not 0.015, in the Dijkstra genesis
+    * (cardano-node 3d11801b `cardano-node/ChangeLog.md`), and is on the repository's branch
+    * `next-2026-12-22`, which the pages were deployed from. It is `config.json` of
+    * `environments/preview`, and for preprod and mainnet of `environments-pre`, with the
+    * `dijkstra-genesis.json` beside it; the other files it names are those of the set, which the
+    * two revisions publish alike, and the topology and snapshot are the set's.
     */
   def source(build: ReferenceBuild): OfficialSource = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
       OfficialSource(Revision, Retrieved)
     case ReferenceBuild.Release12_0 =>
-      OfficialSource("64400304f0fc5cbc1784cfe4d9c06c17f2335e7a", LocalDate.of(2026, 12, 25))
+      OfficialSource("a286468ed72397cc90872b298a9aecae5209c339", LocalDate.of(2026, 12, 29))
 
-  /** The Dijkstra genesis of all three networks, the file cardano-node 12.0.0 ships too
-    * (`configuration/cardano/mainnet-dijkstra-genesis.json` at d9ee5c7a).
+  /** The Dijkstra genesis of all three networks, the file cardano-node 12.0.1 ships too
+    * (`configuration/cardano/mainnet-dijkstra-genesis.json` at 3d11801b).
     */
   private val DijkstraGenesis: PinnedFile =
     PinnedFile(
       "dijkstra-genesis.json",
-      "3b142e393ed3baad140c35b2708341fbacc4b6d4ab33bc29f132f743f75f89dd"
+      "123850e5b261706b0d60cd87f855113b7429349c659868c55da3293218ce484e"
     )
 
   /** The page the network's official files are published on, which links each of them (they are
@@ -142,7 +145,7 @@ object OfficialNetwork:
         ),
         PinnedFile(
           "config-12.0.json",
-          "9ebf5b72c08e93ff5dac880e07b3ad4fd618f8cc3752ec2a91ac212796c9bc9c"
+          "8f71bf80066b2a4f4892a7982ed083d542145ddb934e18b16a125bd70e899a14"
         ),
         DijkstraGenesis
       )
@@ -178,7 +181,7 @@ object OfficialNetwork:
         ),
         PinnedFile(
           "config-12.0.json",
-          "27e754ee4b8cc383bacfd5349906ca56340ee307554755a3742cb7791dd8d1c5"
+          "773cc470147b7917cb7ae4385c28067dabe636adc180620979f04e4e608ae67f"
         ),
         DijkstraGenesis
       )
@@ -218,7 +221,7 @@ object OfficialNetwork:
         ),
         PinnedFile(
           "config-12.0.json",
-          "1c7a162582d4db034e0b557ffe1f918d2a8b3662e463d3e9105ea11d46320788"
+          "af2e7fe23782b8cded48cdc6370175d4c4482a389664f8bd0a63e4646cf1d672"
         ),
         DijkstraGenesis
       )
