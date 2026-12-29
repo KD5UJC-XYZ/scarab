@@ -71,19 +71,18 @@ class StandardStreamSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("a device that gives each opening an endpoint of its own has no identity; a file has one") {
-    for
-      file <- IO.blocking(Files.createTempFile("scarab-destination", ""))
-      link = file.resolveSibling(s"${file.getFileName}.link")
-      _ <- IO.blocking(Files.createSymbolicLink(link, file))
-      ptmx <- IO.blocking(Files.exists(Path.of("/dev/ptmx")))
-      _ = assume(ptmx, "no /dev/ptmx")
-      found <- IO.blocking(
-        List(file, link, Path.of("/dev/ptmx"), Path.of("/none")).map(Destination.of)
-      )
-      _ <- IO.blocking { Files.delete(link); Files.delete(file) }
-    yield found match
-      case List(Some(one), Some(linked), None, None) => assertEquals(one, linked)
-      case other                                     => fail(s"identities: $other")
+    StorageTestKit.tempDir.use { dir =>
+      IO.blocking {
+        val file = Files.createFile((dir / "file").toNioPath)
+        val link = Files.createSymbolicLink((dir / "link").toNioPath, file)
+        List(file, link, Path.of("/none")).map(Destination.of) match
+          case List(Some(one), Some(linked), None) => assertEquals(one, linked)
+          case other                               => fail(s"identities: $other")
+        val ptmx = Path.of("/dev/ptmx")
+        assume(Files.exists(ptmx), "no /dev/ptmx")
+        assertEquals(Destination.of(ptmx), None)
+      }
+    }
   }
 
   test("the device numbers of terminals: consoles and pseudo-terminals' slaves, no selector's") {

@@ -214,8 +214,8 @@ object LogRouter:
       queue.tryOffer(Some(report)).flatMap(lost.update(_ + 1).unlessA(_))
 
     /** Each report to `write` until the end (`None`). The writer has no other place to say that it
-      * failed, so a report it raises on, as [[SinkReport.toStderr]] does where stderr is a closed
-      * pipe, is not written, and the fiber ends with a value.
+      * failed, so a report it raises on is not written ([[SinkReport.toStderr]] does not raise: a
+      * `PrintStream` keeps an error flag), and the fiber ends with a value.
       */
     private def drain(write: SinkReport => F[Unit]): F[Unit] =
       val lostSince =
