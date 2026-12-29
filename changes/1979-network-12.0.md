@@ -27,5 +27,3 @@
   flat file with several bad fields is refused for the one cardano-node 12.0.0 names. Its
   `TxSubmissionLogicVersion` is checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0
   no longer reads is accepted, and a transaction submission window it would stop at is refused at start.
-- Under the `12.0` build a node that finds no common version in a peer's or a local client's handshake reports all the
-  versions it offered, those the node does not know included, and its own.

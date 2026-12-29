@@ -16,12 +16,6 @@ enum NetworkError extends DomainError:
   case SduTimeout(operation: NetworkError.SduOperation)
   case TxSubmission(violation: TxSubmissionPolicy.Violation)
   case HandshakeRefused(reason: NetworkError.HandshakeFailure)
-
-  /** No version is common. Of a peer that refused them, the versions this node `offered` and those
-    * the peer `supported`; of a peer refused by a build before 12.0, the known versions the peer
-    * `offered` and this node's. The 12.0 build refuses a peer with
-    * [[NetworkError.HandshakeFailure.NoCommonVersion]].
-    */
   case VersionMismatch(offered: Vector[Int], supported: Vector[Int])
   case IngressLimit(protocol: Int, bytes: Long)
 
@@ -188,24 +182,15 @@ object NetworkError:
   enum HandshakeFailure:
     case Local(cause: ProtocolError)
     case Remote(reason: Handshake.Reason)
-
-    /** The peer proposed no version this node has: the versions it offered, those this node does
-      * not know included, and this node's. The report of the 12.0 build.
-      */
-    case NoCommonVersion(offered: Vector[BigInt], supported: Vector[Int])
+    case VersionMismatch
     case QueryAnswered
     case UnexpectedQueryReply
     def message: String = this match
-      case Local(cause)   => cause.message
-      case Remote(reason) => reason.toString
-      case NoCommonVersion(offered, supported) =>
-        s"no common version (the peer offered ${HandshakeFailure.listed(offered)}, " +
-          s"this node supports ${HandshakeFailure.listed(supported)})"
-      case QueryAnswered        => "version query answered"
-      case UnexpectedQueryReply => "unexpected query reply"
-  object HandshakeFailure:
-    private def listed[A](versions: Vector[A]): String =
-      if versions.isEmpty then "none" else versions.mkString(",")
+      case Local(cause)                     => cause.message
+      case Remote(reason)                   => reason.toString
+      case HandshakeFailure.VersionMismatch => "version mismatch"
+      case QueryAnswered                    => "version query answered"
+      case UnexpectedQueryReply             => "unexpected query reply"
   enum RuntimeViolation:
     case ReplyNotExpected(state: ChainSync.State | BlockFetch.State)
     case NotRegistered(role: NetworkError.ConnectionRole)

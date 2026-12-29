@@ -61,11 +61,11 @@ object HandshakeServer:
     for
       proposal <- Timed.within(timeout, Protocols.Handshake, "propose")(
         channel.recv(Handshake.MaxMessageBytes)(
-          Handshake.proposed(suite)
+          Handshake.incremental(suite, Handshake.State.Propose)
         )
       )
       answer <- Handshake
-        .responder(suite, supported, proposal.message)
+        .responder(suite, supported, proposal)
         .fold(refuse, Temporal[F].pure)
       bytes <- Handshake
         .encode(suite, answer._1)
@@ -80,29 +80,15 @@ object HandshakeServer:
         case Handshake.Result.Negotiated(version, data) =>
           Temporal[F].pure(HandshakeClient.Agreed(version, data))
         case Handshake.Result.Rejected(Handshake.Reason.VersionMismatch(_, _)) =>
-          noCommonVersion(suite, proposal, supported.map(_._1)).raise[F, HandshakeClient.Agreed]
+          proposal match
+            case Handshake.Message.Propose(vs) =>
+              NetworkError
+                .VersionMismatch(vs.map(_._1), supported.map(_._1))
+                .raise[F, HandshakeClient.Agreed]
+            case _ => refuse(NetworkError.HandshakeFailure.VersionMismatch)
         case Handshake.Result.Rejected(Handshake.Reason.DecodeError(v, text)) =>
           refuse(NetworkError.HandshakeFailure.Remote(Handshake.Reason.DecodeError(v, text)))
         case Handshake.Result.Rejected(Handshake.Reason.Refused(v, text)) =>
           refuse(NetworkError.HandshakeFailure.Remote(Handshake.Reason.Refused(v, text)))
         case Handshake.Result.QueryResult(_) => refuse(NetworkError.HandshakeFailure.QueryAnswered)
     yield agreed
-
-  /** What is reported of a peer refused for its versions, the build's own by `suite`. The reference
-    * of every build, 12.0.0 included, reports its own versions and none of the peer's
-    * (`VersionMismatch`, `Handshake/Server.hs:46-48` and `Client.hs:203-205`, the same files at
-    * ouroboros-network c45735a5, f4bf3dd0, b658ab88 and e1d9cb90). The 12.0 build adds the versions
-    * the peer offered, those it does not know included (#1979); the others name the known ones.
-    */
-  private def noCommonVersion(
-      suite: Handshake.Suite,
-      proposal: Handshake.Proposed,
-      supported: Vector[Int]
-  ): NetworkError = suite match
-    case Handshake.Suite.Node12NodeToNode | Handshake.Suite.Node12NodeToClient =>
-      NetworkError.HandshakeRefused(
-        NetworkError.HandshakeFailure.NoCommonVersion(proposal.offered, supported)
-      )
-    case Handshake.Suite.NodeToNode | Handshake.Suite.LeiosNodeToNode |
-        Handshake.Suite.NodeToClient | Handshake.Suite.LeiosNodeToClient =>
-      NetworkError.VersionMismatch(proposal.known, supported)

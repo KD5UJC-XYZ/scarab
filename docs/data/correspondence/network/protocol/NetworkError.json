@@ -82,12 +82,6 @@
     "def protocol.NetworkError.RangeRefusal#message"
    ],
    "reason": "the text of a BlockFetch range refusal, for presentation only; the reference shows its exceptions with derived Show instances"
-  },
-  {
-   "definitions": [
-    "object protocol.NetworkError.HandshakeFailure"
-   ],
-   "reason": "the text of a list of versions in a report, never sent on the wire"
   }
  ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/NetworkError.scala"

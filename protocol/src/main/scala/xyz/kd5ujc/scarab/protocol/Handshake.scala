@@ -448,22 +448,16 @@ object Handshake:
     * read, accepted and refused as [[decodePrefix]] reads it, whatever the parts it arrives in.
     */
   def incremental[V: VersionCodec: Ordering](state: State): IncrementalDecoder[WireMessage[V]] =
-    incrementalOf(state)(message[V](state, _))
-
-  /** The decoder of one message, `read` from its generic term. */
-  private def incrementalOf[A](state: State)(
-      read: ProtocolWire.Scope ?=> Term => A
-  ): IncrementalDecoder[A] =
-    new IncrementalDecoder[A]:
+    new IncrementalDecoder[WireMessage[V]]:
       type Cursor = Option[Read[(Int, Term)]]
       val initial: Cursor = None
-      def resume(cursor: Cursor, input: Bytes): (Cursor, ChainSync.DecodeResult[A]) =
+      def resume(cursor: Cursor, input: Bytes): (Cursor, ChainSync.DecodeResult[WireMessage[V]]) =
         val parser = new Parser(input)
         cursor.fold(parser.message(state))(_(parser)) match
           case Step.Done((end, term)) =>
             (
               None,
-              attempt(read(term))
+              attempt(message[V](state, term))
                 .fold(ChainSync.DecodeResult.Failed(_), ChainSync.DecodeResult.Decoded(_, end))
             )
           case Step.Failed(error) => (None, ChainSync.DecodeResult.Failed(error))
@@ -489,29 +483,6 @@ object Handshake:
     */
   def incremental(suite: Suite, state: State): IncrementalDecoder[Message] =
     profile(suite).incremental(state)
-
-  /** A proposal as its receiver reads it: the message, whose versions are those the receiver knows,
-    * and every version number the peer offered, the unknown ones included, for the report of a peer
-    * no version was agreed with. The reference skips the unknown ones as it reads them
-    * (`decodeVersions`, ouroboros-network e1d9cb90
-    * `ouroboros-network/framework/lib/Ouroboros/Network/Protocol/Handshake/Codec.hs:217-241`) and
-    * reports its own versions only.
-    */
-  final case class Proposed(message: Message, offered: Vector[BigInt]):
-    /** The versions of the message, those the receiver knows. */
-    def known: Vector[Int] = message match
-      case Message.Propose(versions)                                        => versions.map(_._1)
-      case Message.Accept(_, _) | Message.Refuse(_) | Message.QueryReply(_) => Vector.empty
-
-  /** The decoder of the peer's first message ([[incremental]] in [[State.Propose]]). */
-  def proposed(suite: Suite): IncrementalDecoder[Proposed] = profile(suite).proposed
-
-  private def offeredNumbers(suite: Suite, term: Term): Vector[BigInt] = term match
-    case Term.Arr(Vector(_, Term.Map(entries, _)), _) =>
-      entries.collect { case (Term.Integer(n), _) =>
-        if suite.ntcVersions.isDefined && n.testBit(15) then n.clearBit(15) else n
-      }
-    case _ => Vector.empty
   def decode(suite: Suite, state: State, bytes: Bytes): Either[DecodeError, Message] =
     decodePrefix(suite, state, bytes).flatMap { case (m, rest) =>
       if rest.size == 0 then Right(m) else Left(DecodeError(ProtocolError.TrailingBytes))
@@ -534,7 +505,6 @@ object Handshake:
     def encode(msg: Message): Either[ProtocolError, Bytes]
     def decodePrefix(state: State, bytes: Bytes): Either[DecodeError, (Message, Bytes)]
     def incremental(state: State): IncrementalDecoder[Message]
-    def proposed: IncrementalDecoder[Proposed]
     def negotiate(offers: Vector[(Int, Data)], remote: Vector[(Int, Term)]): Result
 
   private def cardanoProfile[V: VersionCodec: Ordering](
@@ -572,10 +542,6 @@ object Handshake:
       Handshake.decodePrefix[V](state, bytes).map((msg, rest) => (untyped(msg), rest))
     def incremental(state: State): IncrementalDecoder[Message] =
       Handshake.incremental[V](state).map(untyped)
-    def proposed: IncrementalDecoder[Proposed] =
-      incrementalOf(State.Propose)(term =>
-        Proposed(untyped(message[V](State.Propose, term)), offeredNumbers(suite, term))
-      )
     private given DataCodec[V, Data, ProtocolError] with
       def decode(version: V, term: Term): Either[ProtocolError, Data] =
         decodeData(suite, number(version), term)

@@ -148,16 +148,21 @@ class HandshakeSuite extends FailsOnUncaught:
       }
     }
 
-  test("without a common version the earlier builds report the versions they know, as they did"):
+  // `acceptOrRefuse` gives the refusal its own versions and no unknown one, and `decodeVersions` has
+  // dropped those of the peer that the node does not know: the same at ouroboros-network c45735a5,
+  // f4bf3dd0, b658ab88 and e1d9cb90 (`Handshake/Client.hs:203-205`, `Codec.hs:217-241`). This node
+  // names the peer's versions it knows beside its own, under every build.
+  test("without a common version every build reports its own versions, and none it does not know"):
     import Handshake.Suite.*
-    // 16 and 22 are versions they know and do not offer here; what they do not know, the last row's
-    // 24, is left out
+    // what the peer's build offers, what this build supports, and which of the peer's it knows
     Vector(
       (NodeToNode, Vector(14, 15), NodeToNode, Vector(16), Vector(14, 15)),
       (NodeToNode, Vector(14, 15), LeiosNodeToNode, Vector(16), Vector(14, 15)),
+      (NodeToNode, Vector(14, 15), Node12NodeToNode, Vector(16), Vector(14, 15)),
       (NodeToClient, Vector(16, 22), NodeToClient, Vector(23), Vector(16, 22)),
+      (Node12NodeToClient, Vector(24), NodeToClient, Vector(23), Vector.empty),
       (NodeToClient, Vector(16, 22), LeiosNodeToClient, Vector(23), Vector(16, 22)),
-      (Node12NodeToClient, Vector(24), NodeToClient, Vector(23), Vector.empty)
+      (NodeToClient, Vector(16, 22), Node12NodeToClient, Vector(23, 24), Vector.empty)
     ).traverse_ { (theirs, offers, ours, supported, known) =>
       bothEnds(theirs, offers, ours, supported).map(ends =>
         assertEquals(
@@ -166,33 +171,6 @@ class HandshakeSuite extends FailsOnUncaught:
           s"$ours"
         )
       )
-    }
-
-  test("without a common version a side of 12.0 reports all the peer offered"):
-    import Handshake.Suite.*
-    // a version the server's build does not know at all, and versions it knows and does not offer
-    Vector(
-      (NodeToClient, Vector(16, 22), Node12NodeToClient, Vector(23, 24)),
-      (NodeToNode, Vector(14, 15), Node12NodeToNode, Vector(16))
-    ).traverse_ { (theirs, offers, ours, supported) =>
-      bothEnds(theirs, offers, ours, supported).map { ends =>
-        val refused = NetworkError.HandshakeRefused(
-          NetworkError.HandshakeFailure.NoCommonVersion(offers.map(BigInt(_)), supported)
-        )
-        assertEquals(ends.map(_._2), Right(Left(refused)))
-        assertEquals(
-          refused.message,
-          s"handshake refused: no common version (the peer offered ${offers.mkString(",")}, " +
-            s"this node supports ${supported.mkString(",")})"
-        )
-        assert(
-          ends.exists {
-            case (Left(NetworkError.VersionMismatch(sent, _)), _) => sent == offers
-            case _                                                => false
-          },
-          ends.toString
-        )
-      }
     }
 
   test("a malformed reply is a decode error"):
