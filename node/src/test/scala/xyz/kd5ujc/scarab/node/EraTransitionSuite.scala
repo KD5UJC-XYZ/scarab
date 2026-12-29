@@ -535,7 +535,10 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         check.validate(states(i), Some(ref(i - 1)), check.at(states(i)), headers(i))
       assert(outcome.isInstanceOf[consensus.HeaderRules.Outcome.Valid[?]], s"$first: $outcome")
       val block = applyBlock(states(i), headers(i), raws(i), praos)
-      assert(block.left.exists(_.reason.contains(s"the chain is in $second")), s"$first: $block")
+      block match
+        case Left(BlockFailure.Envelope(ledger.EnvelopeError.WrongEra(`first`, `second`, _, _))) =>
+          ()
+        case other => fail(s"$first: ${other.fold(_.reason, _ => "accepted")}")
     }
   }
 

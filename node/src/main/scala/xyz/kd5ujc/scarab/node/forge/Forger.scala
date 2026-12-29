@@ -2450,7 +2450,7 @@ final class Forger[F[_]: Async, S](
     * whose tip names no state, is not cached). This is where the ledger view of the slot comes
     * from. The forecast follows the slot's protocol across an era boundary.
     */
-  private def crossedTo(
+  private[forge] def crossedTo(
       current: VolatileChain[S],
       epoch: BigInt,
       slot: BigInt
@@ -2513,7 +2513,7 @@ final class Forger[F[_]: Async, S](
     * chain at its origin is not kept): what the slot driver decides a slot not claimed with, and
     * the scheduler derives the inputs from, with no ledger tick.
     */
-  private def viewOf(
+  private[forge] def viewOf(
       base: VolatileChain[S],
       epoch: BigInt,
       slot: BigInt

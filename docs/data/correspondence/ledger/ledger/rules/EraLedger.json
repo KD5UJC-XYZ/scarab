@@ -34,14 +34,14 @@
    "evidence": [
     "DijkstraHeaderRulesSuite"
    ],
-   "note": "the parameters TICKF puts in force, apart from the rest of the state it ticks: solidifyNextEpochPParams at the slot, then nextEpochPParams where the slot is of the epoch after the state's; before Conway the reference reaches nextEpochPParams through UPEC",
+   "note": "the parameters TICKF puts in force, apart from the rest of the state it ticks: solidifyNextEpochPParams at the slot, then nextEpochPParams where the slot is of the epoch after the state's; before Conway the reference reaches nextEpochPParams through UPEC; the evidence suite's headers have no potential update, so no recorded reference answer covers the slot of no return (#2024)",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Tickf.hs",
      "lines": [
-      33,
-      70
+      42,
+      66
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
