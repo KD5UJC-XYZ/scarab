@@ -403,7 +403,7 @@ disables forging, as in the reference.)
 
 A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no file found at `kes.skey.next`
 (a symbolic link there that leads nowhere is not noticed, and fails the next write-back that needs the name: remove it;
-#FOLLOWUP). It
+[#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)). It
 erases a key only once the same key, at the same period or later, is on disk under the other name; a damaged
 `kes.skey.next` it erases once `kes.skey` is whole and on disk. Otherwise it fails (`kesPersistFailed`) and keeps both
 files, among others in these cases:
@@ -429,7 +429,7 @@ link whose target is missing is a missing key file.
 
 Nor put a copy of the same key over the live file while the node runs: in the instant between the node's force of the
 file and its readback it is taken for the file already on disk, and the stage is erased although the copy may not be on
-disk yet (#FOLLOWUP).
+disk yet ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).
 
 If `kes.skey.next` is a second name of `kes.skey` itself (a hard or a symbolic link), the node removes that name and
 erases nothing.

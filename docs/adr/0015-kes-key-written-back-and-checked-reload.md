@@ -344,7 +344,7 @@ What follows from them, and is meant:
   fails. After such an exchange, also when it had to be made because the displaced file could not be read, the node's
   own stage stays beside the key file.
 
-**Two known limits (#FOLLOWUP).**
+**Two known limits ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).**
 
 - A file with the same key at the same period, put over the key file from outside between its force and its readback, is
   taken for the file that was forced, and the stage is erased. If the new file's data had not reached the disk, a loss of
