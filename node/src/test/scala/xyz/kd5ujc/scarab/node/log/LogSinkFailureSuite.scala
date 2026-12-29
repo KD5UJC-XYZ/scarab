@@ -506,17 +506,19 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("a file whose close does not return holds the release for its bound, not until it does") {
     val gate = new java.util.concurrent.CountDownLatch(1)
-    val entered = new java.util.concurrent.atomic.AtomicBoolean(false)
+    val entered = new java.util.concurrent.CountDownLatch(1)
     // the release is given two seconds more than its bound; the gate then opens whatever it did
     closing { () =>
-      entered.set(true); gate.await()
+      entered.countDown(); gate.await()
     }.use(release =>
       release.start
         .flatMap(_.joinWithNever.as(true).timeoutTo(3.seconds, IO.pure(false)))
         .timed
+        // on a busy host the close may be entered only after the release has given it up
+        .product(IO.blocking(entered.await(30, java.util.concurrent.TimeUnit.SECONDS)))
         .guarantee(IO(gate.countDown()))
-        .map { (took, ended) =>
-          assert(entered.get, "the file was not closed")
+        .map { case ((took, ended), closed) =>
+          assert(closed, "the file was not closed")
           assert(ended, "the release waited for the close")
           assert(took >= 1.second, s"the close was given only $took")
         }
