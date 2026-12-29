@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.leiosbudget
 
 import cats.data.NonEmptyMap
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Resource}
+import cats.effect.{FiberIO, IO, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
@@ -56,6 +56,16 @@ class BudgetRepliesSuite extends FailsOnUncaught:
 
   private def over[A](dir: Path)(use: Context => IO[A]): IO[A] =
     stored(dir / "leios").use(context(_, point).flatMap(use))
+
+  /** `answers`, each on a fiber of its own while `use` runs. However the case ends, what they wait
+    * for at `gate` is let go and they are ended, before the store they write to is closed.
+    */
+  private def answering[A](gate: Hold)(answers: Vector[IO[Unit]])(
+      use: Vector[FiberIO[Unit]] => IO[A]
+  ): IO[A] =
+    answers
+      .traverse(answer => Resource.make(answer.start)(gate.release *> _.cancel))
+      .use(use)
 
   dirs.test("the client emits a body's acquisition, then its closure's, once each is durable")(
     over(_)(ctx =>
@@ -178,12 +188,15 @@ class BudgetRepliesSuite extends FailsOnUncaught:
       for
         held <- hold
         ctx <- context(holdingBodies(store, held), point)
-        client <- ctx.receive(peer, fixture).start
-        _ <- held.awaitHeld(1)
-        arrived <- ctx.woken
-        _ <- ctx.outstanding.update(meanwhile)
-        _ <- held.release
-        _ <- client.joinWithNever.soon
+        arrived <- answering(held)(Vector(ctx.receive(peer, fixture)))(clients =>
+          for
+            _ <- held.awaitHeld(1)
+            arrived <- ctx.woken
+            _ <- ctx.outstanding.update(meanwhile)
+            _ <- held.release
+            _ <- clients.traverse_(_.joinWithNever).soon
+          yield arrived
+        )
         settled <- ctx.woken
       yield
         assert(arrived, "the arrival wakes the decision")
@@ -417,10 +430,9 @@ class BudgetRepliesSuite extends FailsOnUncaught:
       for
         held <- hold
         ctx <- context(holdingBodies(store, held), point)
-        clients <- Vector(peer, otherPeer).traverse(ctx.receive(_, fixture).start)
-        _ <- held.awaitHeld(2)
-        _ <- held.release
-        _ <- clients.traverse_(_.joinWithNever).soon
+        _ <- answering(held)(Vector(peer, otherPeer).map(ctx.receive(_, fixture)))(clients =>
+          held.awaitHeld(2) *> held.release *> clients.traverse_(_.joinWithNever).soon
+        )
         arrivals <- ctx.blockArrivals
         notes <- ctx.notes
       yield
@@ -515,10 +527,9 @@ class BudgetRepliesSuite extends FailsOnUncaught:
         ctx <- context(holdingTxs(store, held), point)
         _ <- ctx.receive(peer, fixture)
         request <- ctx.closureRequest(point)
-        clients <- Vector(peer, otherPeer).traverse(ctx.receiveTxs(_, request, fixture.txs).start)
-        _ <- held.awaitHeld(2)
-        _ <- held.release
-        _ <- clients.traverse_(_.joinWithNever).soon
+        _ <- answering(held)(
+          Vector(peer, otherPeer).map(ctx.receiveTxs(_, request, fixture.txs))
+        )(clients => held.awaitHeld(2) *> held.release *> clients.traverse_(_.joinWithNever).soon)
         arrivals <- ctx.txsArrivals
         notes <- ctx.notes
       yield
@@ -828,11 +839,13 @@ class BudgetRepliesSuite extends FailsOnUncaught:
           InterruptedLeiosStore(store, accepted = accepted.complete(()).void),
           point
         )
-        client <- ctx.receive(peer, fixture).start
-        _ <- accepted.get.soon
-        _ <- client.cancel.soon
-        ended <- client.join.soon
-        before <- LeiosStoreSuite.ok(store.lookupEbBody(point))
+        // ended with the case too, before the store it writes to is closed
+        (ended, before) <- Resource
+          .make(ctx.receive(peer, fixture).start)(gate.complete(()) *> _.cancel)
+          .use(client =>
+            accepted.get.soon *> client.cancel.soon *>
+              client.join.soon.product(LeiosStoreSuite.ok(store.lookupEbBody(point)))
+          )
         _ <- gate.complete(())
         _ <- LeiosStoreSuite.ok(store.flush).soon
         after <- LeiosStoreSuite.ok(store.lookupEbBody(point))
@@ -883,10 +896,9 @@ class BudgetRepliesSuite extends FailsOnUncaught:
           confirming = BudgetRepliesSuite.Walked(_, () => walks.incrementAndGet(): Unit)
         )
         ctx <- context(store, point)
-        clients <- Vector(peer, otherPeer, 2, 3).traverse(ctx.receive(_, fixture).start)
-        _ <- held.awaitHeld(clients.size)
-        _ <- held.release
-        _ <- clients.traverse_(_.joinWithNever)
+        _ <- answering(held)(Vector(peer, otherPeer, 2, 3).map(ctx.receive(_, fixture)))(clients =>
+          held.awaitHeld(clients.size) *> held.release *> clients.traverse_(_.joinWithNever)
+        )
         notes <- ctx.notes
         walked <- IO(walks.get)
       yield

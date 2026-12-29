@@ -361,14 +361,12 @@ class BudgetKernelSuite extends FailsOnUncaught:
   }
 
   test("the node's own endorser blocks are queued without a bound and taken in one at a time") {
-    val points = Vector(5L, 6L, 7L)
+    // one more than the fetch of the Leios build admits before its worker takes one (4,
+    // ouroboros-consensus ee9649b0 `MiniProtocol/LeiosFetch/Kernel.hs:286`)
+    val points = Vector(5L, 6L, 7L, 8L, 9L)
     for
-      writing <- IO.ref(0)
-      most <- IO.ref(0)
-      store <- MemoryLeiosWriter.create(
-        accepting = _ => writing.updateAndGet(_ + 1).flatMap(n => most.update(_.max(n))),
-        landing = _ => writing.update(_ - 1)
-      )
+      gate <- hold
+      store <- MemoryLeiosWriter.create(landing = _ => gate.pass)
       acquisitions <- LeiosAcquisitions.create[IO]
       acquired <- acquisitions.subscribed
       shared <- BudgetRig.shared(store, acquisitions = Some(acquisitions))
@@ -379,28 +377,76 @@ class BudgetKernelSuite extends FailsOnUncaught:
           AnnouncementFields(ElId(slot(n), electee), forged.point.hash, forgedBlock.size)
         )
       )
-      admitted <- ancs.traverse(shared.admitForged(_, None, forged))
+      admitting <- TestControl.execute(ancs.traverse(shared.admitForged(_, None, forged)))
+      _ <- admitting.tick
+      admitted <- admitting.results
       before <- shared.outstanding.read
-      notes <- shared
-        .threads(IO.pure(None), unlimited, IO.never, failed)
-        .surround(acquired.take.replicateA(6))
-        .soon
+      taking <- TestControl.execute(
+        shared
+          .threads(IO.pure(None), unlimited, IO.never, failed)
+          .surround(acquired.take.replicateA(2 * points.size))
+      )
+      _ <- taking.tick
+      writing <- store.writes
+      _ <- gate.release *> taking.tick
+      taken <- taking.results
       after <- shared.outstanding.read
-      peak <- most.get
     yield
-      assertEquals(admitted, points.map(_ => Admission.Admitted[IO]()))
+      admitted match
+        case Some(Outcome.Succeeded(all)) =>
+          assertEquals(all, points.map(_ => Admission.Admitted[IO]()))
+        case other => fail(s"the forge waits for no worker: $other")
       assert(before.ebState.isEmpty, "nothing is focused before the endorser block is taken in")
-      assertEquals(
-        notes.toVector.map {
-          case LeiosAcquisition.Eb(p, _, _, _) => Note.Body(p)
-          case LeiosAcquisition.EbTxs(p)       => Note.Closure(p)
-        },
-        points.flatMap(n =>
-          Vector(Note.Body(forgedBlock.at(n).point), Note.Closure(forgedBlock.at(n).point))
+      assertEquals(writing.size, 1, "the next waits until the first has landed")
+      taken match
+        case Some(Outcome.Succeeded(notes)) =>
+          assertEquals(
+            notes.toVector.map {
+              case LeiosAcquisition.Eb(p, _, _, _) => Note.Body(p)
+              case LeiosAcquisition.EbTxs(p)       => Note.Closure(p)
+            },
+            points.flatMap(n =>
+              Vector(Note.Body(forgedBlock.at(n).point), Note.Closure(forgedBlock.at(n).point))
+            )
+          )
+        case other => fail(s"not every endorser block is taken in: $other")
+      assertEquals(after.elFocus.size, points.size)
+  }
+
+  test(
+    "announcements are queued without a bound, and each is focused once the node takes them in"
+  ) {
+    // one more than the fetch of the Leios build admits (128, ouroboros-consensus ee9649b0
+    // `MiniProtocol/LeiosFetch/Kernel.hs:284`)
+    val points = Vector.range(1L, 130L).map(at(_))
+    for
+      shared <- empty.flatMap(BudgetRig.shared(_))
+      admitting <- TestControl.execute(
+        points.traverse(p =>
+          shared.admitAnnouncement(
+            AnnouncingHeader(
+              LeiosFetchRig.header,
+              AnnouncementFields(ElId(p.slot, electee), p.hash, fixture.size)
+            ),
+            None
+          )
         )
       )
-      assertEquals(peak, 1)
-      assertEquals(after.elFocus.size, 3)
+      _ <- admitting.tick
+      admitted <- admitting.results
+      before <- shared.outstanding.read
+      taking <- TestControl.execute(
+        shared.threads(IO.pure(None), unlimited, IO.never, failed).surround(IO.never[Unit])
+      )
+      _ <- taking.tick
+      after <- shared.outstanding.read
+    yield
+      admitted match
+        case Some(Outcome.Succeeded(all)) =>
+          assertEquals(all, points.map(_ => Admission.Admitted[IO]()))
+        case other => fail(s"an announcement waits for no worker: $other")
+      assert(before.ebState.isEmpty)
+      assertEquals(after.ebState.keySet.toSet, points.toSet)
   }
 
   test(
@@ -464,27 +510,41 @@ class BudgetKernelSuite extends FailsOnUncaught:
     yield assertEquals(from, Vector(ChainSync.Point.Origin, header(3)))
   }
 
-  test("a client is given the stop before any request, and nothing after it") {
+  test("a cancelled wait for a request takes none, and a stop comes before those still queued") {
     for
       requests <- RequestsToSend.create[IO]
-      waiting <- TestControl.execute(requests.take)
-      _ <- waiting.tick
+      (cancelling, waiting) <- (
+        IO.deferred[Unit],
+        TestControl.execute(requests.take)
+      ).tupled
+      // a wait of its own, cancelled while there is nothing to take
+      cancelled <- TestControl.execute(
+        requests.take.start.flatMap(wait => cancelling.get *> wait.cancel *> wait.join)
+      )
+      _ <- waiting.tick *> cancelled.tick
       before <- waiting.results
-      _ <- requests.offer(cats.data.NonEmptyVector.of(asked(at(1)), asked(at(2))))
-      _ <- waiting.tick
+      _ <- cancelling.complete(()) *> cancelled.tick
+      ended <- cancelled.results
+      _ <- requests.offer(NonEmptyVector.of(asked(at(1)), asked(at(2)), asked(at(3))))
+      // whatever is left of the cancelled wait has its turn at the queue first
+      _ <- cancelled.tick *> waiting.tick
       first <- waiting.results
-      // a cancelled wait takes nothing
-      _ <- requests.take.start.flatMap(_.cancel)
+      second <- requests.take.soon
       _ <- requests.terminate
-      stopped <- requests.take
-      _ <- requests.offer(cats.data.NonEmptyVector.one(asked(at(3))))
-      again <- requests.take
+      stopped <- requests.take.soon
+      _ <- requests.offer(NonEmptyVector.one(asked(at(4))))
+      again <- requests.take.soon
     yield
       assertEquals(before, None)
+      ended match
+        case Some(Outcome.Succeeded(wait)) => assert(wait.isCanceled, s"$wait")
+        case other                         => fail(s"the wait is cancelled: $other")
       first match
         case Some(Outcome.Succeeded(taken)) =>
           assertEquals(taken, RequestsToSend.Taken.Request(asked(at(1))))
         case other => fail(s"the wait ends with the request: $other")
+      assertEquals(second, RequestsToSend.Taken.Request(asked(at(2))))
+      // the third is still queued
       assertEquals((stopped, again), (RequestsToSend.Taken.Stop, RequestsToSend.Taken.Stop))
   }
 
