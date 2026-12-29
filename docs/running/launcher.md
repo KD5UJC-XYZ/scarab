@@ -209,7 +209,7 @@ A JVM started any other way gets none of this: `java -cp ... xyz.kd5ujc.scarab.n
 the two options on its command line, as the commands of these guides do. A node of `run` or `follow` asks its JVM (of
 JDK 23 or later), not the command line, at start:
 
-- **Refused**, exit status 1 before it opens a database: a JVM that says the reduction is on, or whose diagnostic
+- **Refused**, exit status 1 before it opens any file, with the reason on stderr only: a JVM that says the reduction is on, or whose diagnostic
   options are locked, as with a plain `java`. The message names the two options.
 - **Started with the warning `jitWorkaroundMissing`**: a JVM that does not say, since it is no HotSpot or has no
   `jdk.management` module.

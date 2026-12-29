@@ -46,7 +46,9 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     /** It started and ended well; its warnings said this of the option. */
     case Ran(warnings: List[String])
 
-    /** It ended with this status before it opened a database, and named the options on stderr. */
+    /** It ended with this status before it opened its log file or a database, and named the options
+      * on stderr.
+      */
     case Refused(status: Int)
 
   /** The start of a node with `flags` in a JVM of `options`, with `variable` as `_JAVA_OPTIONS`. */
@@ -62,6 +64,7 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           List("-cp", System.getProperty("java.class.path"), "xyz.kd5ujc.scarab.node.Main") ++
           List("follow", "--genesis-dir", "fixtures/eras/genesis", "--db", (dir / "db").toString) ++
           List("--peer", "127.0.0.1:1", "--seconds", "1", "--query-listen", "off") ++
+          List("--log-file", (dir / "log" / "node.log").toString) ++
           flags
       val (out, err) = (Path.of((dir / "stdout").toString), Path.of((dir / "stderr").toString))
       Resource
@@ -89,7 +92,9 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             case (Some(0), 1) => warnings.liftTo[IO].map(Start.Ran(_))
             case (Some(status), 0)
                 if status != 0 && errors.contains(JitWorkaround.Options.mkString(" ")) =>
-              IO.blocking(assert(!Files.exists(Path.of((dir / "db").toString)), output)) *>
+              List("db", "log").traverse_(made =>
+                IO.blocking(assert(!Files.exists(Path.of((dir / made).toString)), output))
+              ) *>
                 IO(assertEquals(warnings, Right(Nil), output)).as(Start.Refused(status))
             case _ => IO(fail(output))
         }

@@ -966,36 +966,50 @@ object Main extends IOApp:
         xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
       case _ => runFollow(args, forgingVmPolicy, startedAt)
 
-  /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2), or
-    * the configuration file's tracing options, which the reference reports as a configuration
-    * exception on stderr with exit 1 (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242).
+  /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2); the
+    * JVM it runs on ([[JitWorkaround]]), on stderr with exit 1; or the configuration file's tracing
+    * options, which the reference reports as a configuration exception on stderr with exit 1
+    * (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242).
     */
   private enum Refused:
     case Usage(error: ConfigError)
+    case Runtime(error: ConfigError)
     case Configuration(error: ConfigError)
+
+  /** The options and what there is to say of the JVM, which is judged before any file is opened,
+    * the log's included, so that no other refusal hides its own.
+    */
+  private def commandLine(
+      args: List[String],
+      forgingVmPolicy: ForgingVmPolicy
+  ): EitherT[IO, Refused, (Options, Option[NodeEvent])] =
+    for
+      parsed <- EitherT.fromEither[IO](parseWith(args, forgingVmPolicy)).leftMap(Refused.Usage(_))
+      warning <- EitherT(
+        JitWorkaround.running[IO].map(JitWorkaround.assess(_, parsed.jitWorkaround))
+      ).leftMap(Refused.Runtime(_))
+      options <- EitherT(traced(parsed)).leftMap(Refused.Configuration(_))
+    yield options -> warning
 
   private def runFollow(
       args: List[String],
       forgingVmPolicy: ForgingVmPolicy,
       startedAt: StartFloor
   ): IO[ExitCode] =
-    EitherT
-      .fromEither[IO](parseWith(args, forgingVmPolicy))
-      .leftMap(Refused.Usage(_))
-      .flatMapF(options => traced(options).map(_.leftMap(Refused.Configuration(_))))
-      .value
+    commandLine(args, forgingVmPolicy).value
       .flatMap:
-        case Left(Refused.Usage(error)) => IO.println(error.message).as(ExitCode(2))
+        case Left(Refused.Usage(error))   => IO.println(error.message).as(ExitCode(2))
+        case Left(Refused.Runtime(error)) => failedStart(error.message).as(ExitCode.Error)
         case Left(Refused.Configuration(error)) =>
           failedStart(error.message).as(ExitCode.Error)
-        case Right(options) =>
+        case Right((options, warning)) =>
           LogRouter.resource[IO](options.log).use { router =>
             given Log[IO] = router
             def logged(event: NodeEvent) = Log[IO].emit(event)
             // released once the run is over, the start's failure included, so that what the node
             // asserted last is written
             assertions(options.assertionsFile).use { case given Assertions[IO] =>
-              Handle
+              warning.traverse_(logged) *> Handle
                 .allow[NodeError](
                   official(options, OfficialNetwork.files[IO](_))(requested =>
                     follow(requested, router.dropped, startedAt)
@@ -2017,11 +2031,6 @@ object Main extends IOApp:
       }
     yield code
     for
-      // before any file is read, so that no other refusal hides this one
-      _ <- JitWorkaround
-        .running[IO]
-        .flatMap(jvm => admitted(JitWorkaround.assess(jvm, requested.jitWorkaround)))
-        .flatMap(_.traverse_(Log[IO].emit[NodeEvent](_)))
       _ <- nativeLibrary(requested.plutusVm)
       vmSelection = requested.plutusVm match
         case PlutusVm.Scarab => PlutusVmSelection.Scarab

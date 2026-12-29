@@ -162,8 +162,10 @@ environment variables of its own ([launcher.md](launcher.md)). Its lines on stan
   `--entrypoint java` needs the two options on its own command line. If they are there, report it on #1521.
 - **The node stops at once with exit status 1** and `this JVM (...) can compile the node's code wrongly`: it was
   started with `java` by hand or with `--entrypoint java`, without the two options of the
-  [JIT workaround](launcher.md#the-jit-workaround-1521), or a later argument or variable turned the reduction on
-  again. Start it with the launcher, or put the options before `-jar` or the main class.
+  [JIT workaround](launcher.md#the-jit-workaround-1521), or a later argument or variable (`_JAVA_OPTIONS`) turned the
+  reduction on again (`-XX:+ReduceAllocationMerges`) or locked the diagnostic options again
+  (`-XX:-UnlockDiagnosticVMOptions`), which hides the workaround from the node although both options are there. Start it
+  with the launcher, or put the options before `-jar` or the main class, and remove the later one.
 - **The container stops at once with exit status 2** and a `scarab-jvm:` line that names `SCARAB_HEAP_SIZE`,
   `SCARAB_RUN_PROCESSORS` or `SCARAB_JVM_DIAGNOSTICS`: the value is not one the launcher accepts
   ([environment variables](launcher.md#environment-variables)).
