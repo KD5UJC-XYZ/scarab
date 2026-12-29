@@ -467,31 +467,31 @@ class BudgetRepliesSuite extends FailsOnUncaught:
     )
   )
 
-  /** `cancelThenAcquireAgain`: the settling thread cancelled as soon as it told of the closure, and
-    * the same acquired again. Neither the state nor what was told of it is lost or repeated.
+  /** `cancelThenAcquireAgain`: the settling thread cancelled as it tells of the closure, before the
+    * state is changed, and the same acquired again. Neither the state nor what was told of it is
+    * lost or repeated.
     */
   private def cancelled(dir: Path, block: Block)(
       acquire: Context => IO[Int => IO[Unit]]
   ): IO[Unit] =
     stored(dir / "leios").use(store =>
       for
-        told <- IO.deferred[Unit]
+        untold <- IO.ref(true)
         base <- context(store, block.point)
         ctx = base.copy(emitting = _.traverse_ {
-          case LeiosAcquisition.EbTxs(_)       => told.complete(()).void
+          case LeiosAcquisition.EbTxs(_)       => untold.getAndSet(false).ifM(IO.canceled, IO.unit)
           case LeiosAcquisition.Eb(_, _, _, _) => IO.unit
         })
         again <- acquire(ctx)
         // cancelled with the test too, before the store it writes to is closed
-        _ <- Resource
-          .make((again(peer) *> IO.never[Unit]).start)(_.cancel)
-          .use(settling => (told.get *> settling.cancel).soon)
+        settled <- Resource.make(again(peer).start)(_.cancel).use(_.join.soon)
         between <- ctx.notes
         _ <- ctx.assertNoJobLeft(block.point)
         _ <- again(otherPeer)
         after <- ctx.notes
         _ <- ctx.assertNoJobLeft(block.point)
       yield
+        assert(settled.isCanceled, s"$settled")
         assertEquals(between, Vector(Note.Body(block.point), Note.Closure(block.point)))
         assertEquals(after, between)
     )
@@ -843,8 +843,12 @@ class BudgetRepliesSuite extends FailsOnUncaught:
         (ended, before) <- Resource
           .make(ctx.receive(peer, fixture).start)(gate.complete(()) *> _.cancel)
           .use(client =>
-            accepted.get.soon *> client.cancel.soon *>
-              client.join.soon.product(LeiosStoreSuite.ok(store.lookupEbBody(point)))
+            // the cancellation waits for the client, which a timeout of it would wait for too
+            accepted.get.soon *> Resource
+              .make(client.cancel.start)(gate.complete(()) *> _.joinWithNever)
+              .surround(
+                client.join.soon.product(LeiosStoreSuite.ok(store.lookupEbBody(point)))
+              )
           )
         _ <- gate.complete(())
         _ <- LeiosStoreSuite.ok(store.flush).soon

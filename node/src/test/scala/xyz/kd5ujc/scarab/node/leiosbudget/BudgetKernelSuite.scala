@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node.leiosbudget
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Outcome}
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
@@ -45,12 +45,41 @@ class BudgetKernelSuite extends FailsOnUncaught:
 
   private def at(n: Long, i: Int = 0): EbPoint =
     EbPoint(slot(n), if i == 0 then fixture.point.hash else LeiosStoreSuite.hash(i))
+
+  /** The focus of the elections of these points, each on what it announced. */
+  private def focused(points: Vector[EbPoint]): Map[ElId, ElectionFocus] =
+    points.map(p => ElId(p.slot, electee) -> ElectionFocus.Announced(p.hash)).toMap
   private def decide(shared: BudgetShared[IO, Int], n: Long): IO[Unit] =
     shared.kernel.decide(IO.pure(Some(slot(n))), unlimited)
   private def asked(point: EbPoint): FetchRequest =
     FetchRequest.Body(point, fixture.size, unbounded)
   private def failed(fault: KernelFault): IO[Unit] =
     IO.raiseError(new AssertionError(fault.toString))
+
+  /** A run in simulated time, which goes as far as it can at each `tick`. */
+  private final class Driven[A](control: TestControl[Either[A, Unit]], stop: Deferred[IO, Unit]):
+    def tick: IO[Unit] = control.tick
+
+    /** What the run ended with, if it has ended. */
+    def result: IO[Option[A]] = control.results.flatMap {
+      case Some(Outcome.Succeeded(ended)) => IO.pure(ended.left.toOption)
+      case Some(Outcome.Errored(e))       => IO.raiseError(e)
+      case Some(Outcome.Canceled())       => IO(fail("the run was cancelled"))
+      case None                           => IO.pure(None)
+    }
+
+    /** What has not ended is cancelled, and its finalizers run. */
+    def end: IO[Unit] = stop.complete(()) *> control.tick *>
+      control.results.map(ended => assert(ended.isDefined, "the run does not stop"))
+
+  /** `run` in simulated time, ended with its finalizers however the case ends. */
+  private def driven[A](run: IO[A]): Resource[IO, Driven[A]] =
+    Resource.make(
+      IO.deferred[Unit]
+        .flatMap(stop =>
+          TestControl.execute(IO.race(run, stop.get)).map(control => Driven(control, stop))
+        )
+    )(_.end)
 
   test("a decision queues a registered peer's requests and drops the offers it finds dead") {
     val (fresh, done) = (at(10, 1), at(11, 2))
@@ -97,24 +126,24 @@ class BudgetKernelSuite extends FailsOnUncaught:
           IO.deferred[Unit],
           IO.deferred[Unit]
         ).tupled
-        control <- TestControl.execute(
+        ended <- driven(
           (
             shared.outstanding.evalUpdate(release.get.as(_)),
             registered(shared, 1).use((id, _) =>
               shared.peers.recordOffer(id, at(10), fullOffer) *> ending.get
             ),
             deciding.get *> decide(shared, 11)
-          ).parTupled
+          ).parTupled.void
+        ).use(run =>
+          // the state is held, then the two come to wait for it one after the other
+          run.tick *>
+            (if decisionFirst then deciding else ending).complete(()) *> run.tick *>
+            (if decisionFirst then ending else deciding).complete(()) *> run.tick *>
+            release.complete(()) *> run.tick *> run.result
         )
-        // the state is held, then the two come to wait for it one after the other
-        _ <- control.tick
-        _ <- (if decisionFirst then deciding else ending).complete(()) *> control.tick
-        _ <- (if decisionFirst then ending else deciding).complete(()) *> control.tick
-        _ <- release.complete(()) *> control.tick
-        ended <- control.results
         after <- shared.outstanding.read
       yield
-        assert(ended.exists(_.isSuccess), s"$ended")
+        assertEquals(ended, Some(()))
         assert(after.requestedEbPeers.isEmpty, s"decision first: $decisionFirst")
         assert(after.requestedBytesSizePerPeer.isEmpty)
     }
@@ -130,7 +159,7 @@ class BudgetKernelSuite extends FailsOnUncaught:
         IO.deferred[Unit],
         IO.deferred[Unit]
       ).tupled
-      control <- TestControl.execute(
+      (registeredStill, result) <- driven(
         (
           shared.outstanding.evalUpdate(release.get.as(_)),
           registered(shared, 1)
@@ -144,17 +173,20 @@ class BudgetKernelSuite extends FailsOnUncaught:
             ),
           deciding.get *> decide(shared, 11) *> decided.complete(())
         ).parTupled.map(_._2)
+      ).use(run =>
+        for
+          _ <- run.tick *> ending.complete(()) *> run.tick
+          registeredStill <- shared.registry.get.map(_.peers.registered.size)
+          _ <- deciding.complete(()) *> run.tick
+          _ <- release.complete(()) *> run.tick
+          result <- run.result
+        yield (registeredStill, result)
       )
-      _ <- control.tick *> ending.complete(()) *> control.tick
-      registeredStill <- shared.registry.get.map(_.peers.registered.size)
-      _ <- deciding.complete(()) *> control.tick
-      _ <- release.complete(()) *> control.tick
-      result <- control.results
       after <- shared.outstanding.read
     yield
       assertEquals(registeredStill, 1, "the peer's end waits for the state")
       result match
-        case Some(Outcome.Succeeded((first, second, onRetired, onRegistered))) =>
+        case Some((first, second, onRetired, onRegistered)) =>
           assertNotEquals(first, second, "each registration has a key of its own")
           assertEquals((onRetired, onRegistered), (Vector.empty, Vector.empty))
         case other => fail(s"the decision ends: $other")
@@ -286,22 +318,24 @@ class BudgetKernelSuite extends FailsOnUncaught:
       accepted <- IO.deferred[Unit]
       shared <- empty.flatMap(BudgetRig.shared(_, published = accepted.get))
       fields = AnnouncementFields(ElId(slot(10), electee), fixture.point.hash, fixture.size)
-      control <- TestControl.execute(
+      (before, after) <- driven(
         shared
           .threads(IO.pure(None), unlimited, IO.never, failed)
           .surround(
             shared.admitAnnouncement(AnnouncingHeader(LeiosFetchRig.header, fields), None) *>
               IO.never[Unit]
           )
+      ).use(run =>
+        for
+          _ <- run.tick
+          before <- shared.outstanding.read
+          _ <- accepted.complete(()) *> run.tick
+          after <- shared.outstanding.read
+        yield (before, after)
       )
-      _ <- control.tick
-      before <- shared.outstanding.read
-      ended <- control.results
-      _ <- accepted.complete(()) *> control.tick
-      after <- shared.outstanding.read
     yield
       assert(before.ebState.isEmpty)
-      assertEquals(ended, None)
+      assert(before.elFocus.isEmpty)
       assertEquals(after.ebState.keySet.toSet, Set(at(10)))
   }
 
@@ -377,40 +411,40 @@ class BudgetKernelSuite extends FailsOnUncaught:
           AnnouncementFields(ElId(slot(n), electee), forged.point.hash, forgedBlock.size)
         )
       )
-      admitting <- TestControl.execute(ancs.traverse(shared.admitForged(_, None, forged)))
-      _ <- admitting.tick
-      admitted <- admitting.results
+      admitted <- driven(ancs.traverse(shared.admitForged(_, None, forged)))
+        .use(run => run.tick *> run.result)
       before <- shared.outstanding.read
-      taking <- TestControl.execute(
+      (writing, taken) <- driven(
         shared
           .threads(IO.pure(None), unlimited, IO.never, failed)
           .surround(acquired.take.replicateA(2 * points.size))
+      ).use(run =>
+        (run.tick *> store.writes, gate.release *> run.tick *> run.result).tupled
+          .guarantee(gate.release)
       )
-      _ <- taking.tick
-      writing <- store.writes
-      _ <- gate.release *> taking.tick
-      taken <- taking.results
       after <- shared.outstanding.read
     yield
-      admitted match
-        case Some(Outcome.Succeeded(all)) =>
-          assertEquals(all, points.map(_ => Admission.Admitted[IO]()))
-        case other => fail(s"the forge waits for no worker: $other")
+      assertEquals(
+        admitted,
+        Some(points.map(_ => Admission.Admitted[IO]())),
+        "the forge waits for no worker"
+      )
       assert(before.ebState.isEmpty, "nothing is focused before the endorser block is taken in")
+      assert(before.elFocus.isEmpty)
       assertEquals(writing.size, 1, "the next waits until the first has landed")
-      taken match
-        case Some(Outcome.Succeeded(notes)) =>
-          assertEquals(
-            notes.toVector.map {
-              case LeiosAcquisition.Eb(p, _, _, _) => Note.Body(p)
-              case LeiosAcquisition.EbTxs(p)       => Note.Closure(p)
-            },
-            points.flatMap(n =>
-              Vector(Note.Body(forgedBlock.at(n).point), Note.Closure(forgedBlock.at(n).point))
-            )
+      assertEquals(
+        taken.map(_.toVector.map {
+          case LeiosAcquisition.Eb(p, _, _, _) => Note.Body(p)
+          case LeiosAcquisition.EbTxs(p)       => Note.Closure(p)
+        }),
+        Some(
+          points.flatMap(n =>
+            Vector(Note.Body(forgedBlock.at(n).point), Note.Closure(forgedBlock.at(n).point))
           )
-        case other => fail(s"not every endorser block is taken in: $other")
-      assertEquals(after.elFocus.size, points.size)
+        ),
+        "every endorser block is taken in"
+      )
+      assertEquals(after.elFocus.toMap, focused(points.map(forgedBlock.at(_).point)))
   }
 
   test(
@@ -421,7 +455,7 @@ class BudgetKernelSuite extends FailsOnUncaught:
     val points = Vector.range(1L, 130L).map(at(_))
     for
       shared <- empty.flatMap(BudgetRig.shared(_))
-      admitting <- TestControl.execute(
+      admitted <- driven(
         points.traverse(p =>
           shared.admitAnnouncement(
             AnnouncingHeader(
@@ -431,21 +465,20 @@ class BudgetKernelSuite extends FailsOnUncaught:
             None
           )
         )
-      )
-      _ <- admitting.tick
-      admitted <- admitting.results
+      ).use(run => run.tick *> run.result)
       before <- shared.outstanding.read
-      taking <- TestControl.execute(
+      after <- driven(
         shared.threads(IO.pure(None), unlimited, IO.never, failed).surround(IO.never[Unit])
-      )
-      _ <- taking.tick
-      after <- shared.outstanding.read
+      ).use(_.tick *> shared.outstanding.read)
     yield
-      admitted match
-        case Some(Outcome.Succeeded(all)) =>
-          assertEquals(all, points.map(_ => Admission.Admitted[IO]()))
-        case other => fail(s"an announcement waits for no worker: $other")
+      assertEquals(
+        admitted,
+        Some(points.map(_ => Admission.Admitted[IO]())),
+        "an announcement waits for no worker"
+      )
       assert(before.ebState.isEmpty)
+      assert(before.elFocus.isEmpty)
+      assertEquals(after.elFocus.toMap, focused(points))
       assertEquals(after.ebState.keySet.toSet, points.toSet)
   }
 
@@ -513,22 +546,23 @@ class BudgetKernelSuite extends FailsOnUncaught:
   test("a cancelled wait for a request takes none, and a stop comes before those still queued") {
     for
       requests <- RequestsToSend.create[IO]
-      (cancelling, waiting) <- (
-        IO.deferred[Unit],
-        TestControl.execute(requests.take)
-      ).tupled
-      // a wait of its own, cancelled while there is nothing to take
-      cancelled <- TestControl.execute(
-        requests.take.start.flatMap(wait => cancelling.get *> wait.cancel *> wait.join)
+      cancelling <- IO.deferred[Unit]
+      (before, ended, first) <- (
+        driven(requests.take),
+        // a wait of its own, cancelled while there is nothing to take
+        driven(requests.take.start.flatMap(wait => cancelling.get *> wait.cancel *> wait.join))
+      ).tupled.use((waiting, cancelled) =>
+        for
+          _ <- waiting.tick *> cancelled.tick
+          before <- waiting.result
+          _ <- cancelling.complete(()) *> cancelled.tick
+          ended <- cancelled.result
+          _ <- requests.offer(NonEmptyVector.of(asked(at(1)), asked(at(2)), asked(at(3))))
+          // whatever is left of the cancelled wait has its turn at the queue first
+          _ <- cancelled.tick *> waiting.tick
+          first <- waiting.result
+        yield (before, ended, first)
       )
-      _ <- waiting.tick *> cancelled.tick
-      before <- waiting.results
-      _ <- cancelling.complete(()) *> cancelled.tick
-      ended <- cancelled.results
-      _ <- requests.offer(NonEmptyVector.of(asked(at(1)), asked(at(2)), asked(at(3))))
-      // whatever is left of the cancelled wait has its turn at the queue first
-      _ <- cancelled.tick *> waiting.tick
-      first <- waiting.results
       second <- requests.take.soon
       _ <- requests.terminate
       stopped <- requests.take.soon
@@ -536,13 +570,8 @@ class BudgetKernelSuite extends FailsOnUncaught:
       again <- requests.take.soon
     yield
       assertEquals(before, None)
-      ended match
-        case Some(Outcome.Succeeded(wait)) => assert(wait.isCanceled, s"$wait")
-        case other                         => fail(s"the wait is cancelled: $other")
-      first match
-        case Some(Outcome.Succeeded(taken)) =>
-          assertEquals(taken, RequestsToSend.Taken.Request(asked(at(1))))
-        case other => fail(s"the wait ends with the request: $other")
+      assert(ended.exists(_.isCanceled), s"the wait is cancelled: $ended")
+      assertEquals(first, Some(RequestsToSend.Taken.Request(asked(at(1)))))
       assertEquals(second, RequestsToSend.Taken.Request(asked(at(2))))
       // the third is still queued
       assertEquals((stopped, again), (RequestsToSend.Taken.Stop, RequestsToSend.Taken.Stop))
