@@ -87,6 +87,9 @@ enum NodeEvent:
     */
   case UnstableReferenceBuild(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
 
+  /** `jvm` runs without the JIT workaround of #1521 ([[xyz.kd5ujc.scarab.node.JitWorkaround]]). */
+  case JitWorkaroundMissing(jvm: xyz.kd5ujc.scarab.node.JitWorkaround.Jvm)
+
   /** A debug state answered in the 11.1 layout from the 11.2 layout ([[ntc.DebugStateForm]]). */
   case DebugStateInOlderLayout(rewritten: xyz.kd5ujc.scarab.node.ntc.DebugStateForm.Rewritten)
 
@@ -561,6 +564,14 @@ object NodeEvent:
       EventKind.UnstableReferenceBuild.line(
         "build" -> build.name.asJson,
         "experimentalHardForksEnabled" -> false.asJson
+      )
+    case JitWorkaroundMissing(jvm) =>
+      EventKind.JitWorkaroundMissing.line(
+        "vm" -> jvm.name.asJson,
+        "version" -> jvm.version.asJson,
+        "reduceAllocationMerges" -> jvm.merges.label.asJson,
+        "recommendedOptions" -> xyz.kd5ujc.scarab.node.JitWorkaround.Options.asJson,
+        "issue" -> "https://github.com/KD5UJC-XYZ/scarab/issues/1521".asJson
       )
     case PlutusCrypto(report) =>
       EventKind.PlutusCrypto.line(

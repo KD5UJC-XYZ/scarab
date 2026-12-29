@@ -99,7 +99,8 @@ object ReferenceName:
       Mirrored("LeiosFetch.Client.PenaltyCharged", "PenaltyCharged")
     case EventKind.Started | EventKind.Blst | EventKind.PlutusCrypto | EventKind.PlutusVm |
         EventKind.PraosSyncUntrusted | EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
-        EventKind.OfficialConfiguration | EventKind.ConfigKeysIgnored | EventKind.Listening |
+        EventKind.JitWorkaroundMissing | EventKind.OfficialConfiguration |
+        EventKind.ConfigKeysIgnored | EventKind.Listening |
         EventKind.CreateSystemdSocketForSnocketPath | EventKind.CreatedLocalSocket |
         EventKind.ConfiguringLocalSocket | EventKind.InsecureLocalSocketPermissions |
         EventKind.InsecureLocalSocketDirectory | EventKind.ConfiguredLocalSocket |
