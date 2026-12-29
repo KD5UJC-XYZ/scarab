@@ -1437,6 +1437,12 @@ class NodeImageTest(unittest.TestCase):
         self.assertEqual(cluster.node_images(["ref:a", "3=ref:b"]), {1: "ref:a", 2: "ref:a", 3: "ref:b"},
                          "a later value for a pool replaces an earlier one")
 
+    def test_the_reference_containers_own_image_named_is_its_own_node(self):
+        own = cluster.REFERENCE_IMAGE
+        self.assertEqual(cluster.node_images([own]), {})
+        self.assertEqual(cluster.node_images(["ref:a", f"1={own}"]), {2: "ref:a", 3: "ref:a"})
+        self.assertEqual(cluster.node_images([own, "2=ref:a"]), {2: "ref:a"})
+
     def test_a_pool_outside_the_cluster_or_an_empty_image_is_refused(self):
         for value in ("4=ref:11", "0=ref:11", "x=ref:11", "=ref:11", "2=", ""):
             with self.assertRaises(ValueError, msg=value):

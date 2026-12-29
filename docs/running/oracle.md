@@ -85,7 +85,7 @@ both sides while the other is also syncing.
 
 On a devnet cluster: `python3 scripts/devnet.py e2e --oracle` (or `soak --oracle`, or `follow --dump-state`
 then `oracle`) runs `db-analyser` inside the reference container on a copy of node 1's ImmutableDB and
-compares at every epoch boundary the follower digested (`scripts/oracle/devnet.py`), for the `11.1` build and its own node only, as that `db-analyser` is 11.1.3's; the summary is in
+compares at every epoch boundary the follower digested (`scripts/oracle/devnet.py`), only for a follower whose log says that it mirrored the `11.1` build, beside the image's own node, as that `db-analyser` is 11.1.3's; the summary is in
 `oracle-summary.json` of the run directory and in the `oracle` block of `e2e-summary.json`.
 The first epoch of a chain the follower started in Byron has no digest (the follower digests an epoch
 when it sees the epoch number change in Shelley-based blocks).

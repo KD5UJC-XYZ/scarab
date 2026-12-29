@@ -108,7 +108,8 @@ def start_reference(name, node_bin=None, root=None, launch_id=None, expect_launc
 
 def node_images(values, pools=POOLS):
     """`up --node-image` values as {pool: image}: `IMAGE` names every pool, `N=IMAGE` pool N; a later value for a
-    pool replaces an earlier one. Raises ValueError for a pool outside `pools` or an empty image."""
+    pool replaces an earlier one. REFERENCE_IMAGE is no other image: its pools run the reference container's own node,
+    as those not named do. Raises ValueError for a pool outside `pools` or an empty image."""
     chosen = {}
     for value in values or ():
         pool, named, image = value.partition("=")
@@ -117,7 +118,7 @@ def node_images(values, pools=POOLS):
         if not image or (named and pool not in {str(p) for p in pools}):
             raise ValueError(f"--node-image {value!r}: expected IMAGE or N=IMAGE with N one of {list(pools)}")
         chosen.update({p: image for p in pools} if not named else {int(pool): image})
-    return chosen
+    return {pool: image for pool, image in chosen.items() if image != REFERENCE_IMAGE}
 
 
 def node_path(pool, images):

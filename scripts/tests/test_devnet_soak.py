@@ -3,6 +3,7 @@
 import io
 import json
 import pathlib
+import signal
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,15 @@ from devnet.scenarios import soak
 class SoakTranscriptTests(unittest.TestCase):
     MATCHED = {"slot": 1, "answers": {"DebugNewEpochState": {"matched": True}, "GetUTxOWhole": {"matched": True}}}
 
-    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, load_exit=None):
+    @staticmethod
+    def process(ended, stopped):
+        """A load process that has ended with `ended` when it is asked, or ends with `stopped` when it is stopped."""
+        process = Mock()
+        process.poll.return_value = ended
+        process.wait.return_value = stopped if ended is None else ended
+        return process
+
+    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, exits=None, stopped=None):
         with tempfile.TemporaryDirectory(prefix="scarab-soak-transcript-") as temporary:
             root = pathlib.Path(temporary)
             transcript = root / "follower.jsonl"
@@ -31,10 +40,8 @@ class SoakTranscriptTests(unittest.TestCase):
                     streams.append(stdout)
                     stdout.write(json.dumps({"submitted": 1}) + "\n")
                     stdout.flush()
-                process = Mock()
-                process.poll.return_value = load_exit if "load" in command else None
-                process.wait.return_value = 0
-                return process
+                kind = next((k for k in ("load", "govload") if k in command), None)
+                return self.process((exits or {}).get(kind), (stopped or {}).get(kind, -signal.SIGTERM))
 
             output = io.StringIO()
             try:
@@ -93,10 +100,18 @@ class SoakTranscriptTests(unittest.TestCase):
         self.assertIn("conway: 1 same-point GetUTxOWhole answers differ", output)
 
     def test_a_load_process_that_ended_before_the_run_fails_the_gate(self):
-        for status in (1, 0):
-            code, summary, output = self.run_gate([], load_exit=status)
-            self.assertEqual((code, summary["loadExit"]), (1, status))
-            self.assertIn(f"the load process ended with {status} before the run did", output)
+        for kind, key in (("load", "loadExit"), ("govload", "governanceLoadExit")):
+            for status in (1, 0):
+                # it had ended when the run looked, or between that look and the signal
+                for ended in ({"exits": {kind: status}}, {"stopped": {kind: status}}):
+                    with self.subTest(kind=kind, **ended):
+                        code, summary, output = self.run_gate([], **ended)
+                        self.assertEqual((code, summary[key]), (1, status))
+                        self.assertIn(f"the {kind} process ended with {status} before the run did", output)
+
+    def test_the_load_processes_the_run_stops_are_no_failure(self):
+        code, summary, _ = self.run_gate([])
+        self.assertEqual((code, summary["loadExit"], summary["governanceLoadExit"]), (0, None, None))
 
     def test_an_oracle_run_of_another_build_is_refused_before_its_cluster_starts(self):
         with patch.object(soak, "up", side_effect=AssertionError("the cluster started")), \

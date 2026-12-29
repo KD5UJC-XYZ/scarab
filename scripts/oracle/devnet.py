@@ -13,12 +13,14 @@ import subprocess
 import time
 
 from devnet.cluster import NODE_BIN, node_images
-from devnet.util import ENV, SINGLE_FOLLOWER, docker, is_starvation_warning, ref
+from devnet.util import ENV, REFERENCE_IMAGE, SINGLE_FOLLOWER, docker, is_starvation_warning, read_log, ref
 from . import compare, finality, ledger
 from .analyse import Analyser, AnalyserError
 
 WORK = "/work/oracle"
 DB = f"{WORK}/db"
+# the build whose rules the reference container's db-analyser applies
+ANALYSER_BUILD = "11.1"
 NODE_DB = f"{ENV}/node-data/node1/db"
 
 
@@ -27,9 +29,9 @@ def require_analyser(args):
     `db-analyser` of every prepared reference image is 11.1.3's (docs/reference-image.md: an image of a later release
     replaces the node, the CLI and `cardano-testnet` alone), so it would judge that build by another one's rules."""
     build = getattr(args, "reference_build", None)
-    if build not in (None, "11.1") or 1 in node_images(getattr(args, "node_image", None)):
+    if build not in (None, ANALYSER_BUILD) or 1 in node_images(getattr(args, "node_image", None)):
         raise SystemExit(f"--oracle runs the db-analyser of 11.1.3, the only one a reference image has: it cannot judge "
-                         f"a run of --reference-build {build or '11.1'} with --node-image "
+                         f"a run of --reference-build {build or ANALYSER_BUILD} with --node-image "
                          f"{getattr(args, 'node_image', None) or 'none'}")
 
 
@@ -37,6 +39,12 @@ def own_analyser(name, container=None):
     """Whether pool 1, whose ImmutableDB the analyser reads, runs the node of the reference container's own image."""
     return docker("exec", container or ref(name), "/bin/sh", "-c",
                   f"test -e {NODE_BIN}/1/cardano-node && echo other || echo own").stdout.strip() == "own"
+
+
+def mirrored_builds(root, site=SINGLE_FOLLOWER):
+    """The builds the follower mirrored, by its own log: a `referenceBuild` line for each start (`NodeEvent.scala`,
+    `ReferenceBuildChosen`). The run's flags are not at hand for a cluster that was left up."""
+    return {e.get("build") for e in read_log(site.log(root))[0] if e.get("event") == "referenceBuild"}
 
 
 def in_ref(name, script, timeout=300, container=None):
@@ -254,6 +262,11 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
     if not own_analyser(name, ref_container):
         return {"digests": len(dumps)}, ["oracle: pool 1 runs another image's node, and the reference container's "
                                          "db-analyser is 11.1.3's: it judges no run of another release"]
+    builds = mirrored_builds(root)
+    if builds != {ANALYSER_BUILD}:
+        return {"digests": len(dumps)}, [f"oracle: the follower's log names {sorted(map(str, builds)) or 'no build'} as "
+                                         f"what it mirrored, and the reference container's db-analyser judges "
+                                         f"{ANALYSER_BUILD} alone"]
     k = security_param(root)
     newest = max(d.slot for d in dumps)
     deadline = time.monotonic() + wait_seconds

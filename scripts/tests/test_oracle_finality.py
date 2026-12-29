@@ -396,7 +396,9 @@ class AnalyserTest(unittest.TestCase):
         from types import SimpleNamespace
         from oracle import devnet
         other = "cardano-reference-12.0.0:local"
-        for build, images in ((None, None), ("11.1", None), ("11.1", [f"2={other}"])):
+        own = devnet.REFERENCE_IMAGE
+        for build, images in ((None, None), ("11.1", None), ("11.1", [f"2={other}"]), ("11.1", [own]),
+                              (None, [f"1={own}"]), (None, [other, f"1={own}"])):
             devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
         devnet.require_analyser(SimpleNamespace())
         for build, images in (("12.0", [other]), ("12.0", None), ("11.2", None), (None, [other]),
@@ -405,7 +407,8 @@ class AnalyserTest(unittest.TestCase):
                     self.assertRaisesRegex(SystemExit, "cannot judge a run of --reference-build"):
                 devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
 
-    def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
+    def refused_run(self, builds, node):
+        """`run` over a follower's log that names `builds`, beside a pool 1 whose node is `node`; its failure."""
         from types import SimpleNamespace
         from unittest.mock import patch
         from oracle import devnet
@@ -413,12 +416,26 @@ class AnalyserTest(unittest.TestCase):
             root = pathlib.Path(t)
             (root / "dump").mkdir()
             (root / "dump" / f"{10:012d}-{h(1)}.json").write_text("{}")
+            (root / "follower.jsonl").write_text("".join(
+                json.dumps(e) + "\n" for b in builds for e in ({"event": "referenceBuild", "build": b}, started())))
             with patch.object(devnet, "follower_chain", return_value=None), \
+                    patch.object(devnet, "security_param", return_value=K), \
                     patch.object(devnet, "copy_db", side_effect=AssertionError("the analyser was used")), \
-                    patch.object(devnet, "docker", return_value=SimpleNamespace(stdout="other\n")):
+                    patch.object(devnet, "docker", return_value=SimpleNamespace(stdout=f"{node}\n")):
                 summary, failures = devnet.run("pw-test", root)
-        self.assertEqual(summary, {"digests": 1})
-        self.assertIn("pool 1 runs another image's node", failures[0])
+        self.assertEqual((summary, len(failures)), ({"digests": 1}, 1))
+        return failures[0]
+
+    def test_a_follower_that_mirrored_another_build_is_not_compared(self):
+        # a mixed cluster, whose pool 1 runs the container's own node
+        for builds in (["12.0"], ["11.2"], ["11.1", "12.0"], []):
+            with self.subTest(builds=builds):
+                self.assertIn("the follower's log names", self.refused_run(builds, "own"))
+        with self.assertRaisesRegex(AssertionError, "the analyser was used"):
+            self.refused_run(["11.1", "11.1"], "own")
+
+    def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
+        self.assertIn("pool 1 runs another image's node", self.refused_run(["11.1"], "other"))
 
 
 class StopFollowerTest(unittest.TestCase):

@@ -3,6 +3,7 @@
 same-point ledger state (`compare.whole_state`)."""
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -58,6 +59,17 @@ def scrape_metrics(name, root):
     return out
 
 
+def stop_load(process):
+    """Stop a load process, which runs until then; its exit status if it had ended before, else None. One that ends
+    between the look and the signal keeps its own status, which is not the signal's."""
+    ended = process.poll()
+    if ended is None:
+        process.terminate()
+        status = process.wait()
+        ended = None if status == -signal.SIGTERM else status
+    return ended
+
+
 def soak(args):
     """Fresh cluster, Scala follower, transaction load and periodic comparison."""
     root = data_root(args.name)
@@ -77,7 +89,7 @@ def soak(args):
                                   stdout=(root / "govload.log").open("w"), stderr=subprocess.STDOUT)
     results = []
     whole = Comparisons(root)
-    scraped, load_exit = {}, None
+    scraped, load_exit, governance_exit = {}, None, None
     deadline = time.monotonic() + args.seconds
     try:
         while time.monotonic() < deadline:
@@ -95,11 +107,7 @@ def soak(args):
             same_point = whole_state(args.name, "conway", reselections=WHOLE_STATE_RESELECTIONS)
             whole.record_whole("conway", f"sample {len(results)}", same_point)
     finally:
-        load_exit = loader.poll()  # it runs until it is stopped here, so an exit before that is its failure
-        loader.terminate()
-        loader.wait()
-        governance.terminate()
-        governance.wait()
+        load_exit, governance_exit = stop_load(loader), stop_load(governance)
         follower_alive = follower.poll() is None
         if follower_alive and own_build(args):
             scraped = scrape_metrics(args.name, root)
@@ -124,7 +132,9 @@ def soak(args):
         "errors": [e for e in log if e.get("event") == "error"],
         "unparsedFollowerOutput": other[:10],
         "loadExit": load_exit,
+        "governanceLoadExit": governance_exit,
         "load": (root / "load.log").read_text().strip().splitlines()[-1:],
+        "governanceLoad": (root / "govload.log").read_text().strip().splitlines()[-1:],
     }
     if scraped:
         summary["metrics"] = scraped
@@ -154,8 +164,10 @@ def soak(args):
     if scraped:
         for label in ("queryServer", "listener"):
             failures += [f"metrics ({label}): {f}" for f in scraped.get(label, {}).get("failures", ["not scraped"])]
-    if load_exit is not None:
-        failures.append(f"the load process ended with {load_exit} before the run did: {summary['load']}")
+    for process, status, last in (("load", load_exit, summary["load"]),
+                                  ("govload", governance_exit, summary["governanceLoad"])):
+        if status is not None:
+            failures.append(f"the {process} process ended with {status} before the run did: {last}")
     if not follower_alive:
         failures.append("follower exited before the end")
     if extended is not None:
