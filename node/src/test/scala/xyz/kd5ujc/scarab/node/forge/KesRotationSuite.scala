@@ -5,7 +5,8 @@ import cats.effect.{IO, Ref, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
-import java.nio.file.{Files, Path}
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.{Files, LinkOption, Path}
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.nio.channels.FileChannel
@@ -1069,7 +1070,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   /** The files as they are, with the lookup of `file` failing without saying whether it is there.
     */
   private def lookupFails(file: Path): KesFiles.FileOps = new Swapping:
-    override def lookUp(path: Path): Unit =
+    override def lookUp(path: Path): BasicFileAttributes =
       if path == file then throw new IOException("injected lookup") else super.lookUp(path)
 
   test("a lookup that fails is not an absence: a recovery and a write-back leave both files") {
@@ -1105,46 +1106,250 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
-  /** The reload in `events` failed on `file`: said as a failure of the write-back, and refused. */
-  private def unreadableStage(events: Vector[ForgeEvent], file: Path)(using
-      munit.Location
-  ): Unit =
-    val failures = events.collect {
-      case ForgeEvent.KesPersistFailed(_, ForgeError.KeyFile(n, ForgeKeyProblem.Io(_)), _) => n
-    }
-    assertEquals(failures.map(Path.of(_).getFileName), Vector(file.getFileName))
+  /** The reload in `events` failed on a file operation: said as a failure of the write-back, once,
+    * with its error, and refused.
+    */
+  private def unrecovered(events: Vector[ForgeEvent])(using munit.Location): ForgeError =
     assertEquals(
       events.collect { case ForgeEvent.KesReloadRefused(ReloadRefusal.Unreadable(_)) => () }.size,
       1
     )
+    events.collect { case ForgeEvent.KesPersistFailed(_, error, _) => error } match
+      case Vector(error) => error
+      case other         => fail(s"expected one failure, found $other")
+
+  /** The stage could not be read: `file` is its name. */
+  private def unreadableStage(error: ForgeError, file: Path)(using munit.Location): Unit =
+    error match
+      case ForgeError.KeyFile(n, ForgeKeyProblem.Io(_: IOException)) =>
+        assertEquals(Path.of(n).getFileName, file.getFileName)
+      case other => fail(s"expected the failed read of $file, found $other")
+
+  /** A symbolic link is at the name `file`. */
+  private def linked(error: ForgeError, file: Path)(using munit.Location): Unit = error match
+    case ForgeError.KesFileFailure(n, KesFileOperation.LookUp, KesFileFailureCause.SymbolicLink) =>
+      assertEquals(Path.of(n).getFileName, file.getFileName)
+    case other => fail(s"expected the refusal of the link $file, found $other")
 
   test(
-    "a stage whose lookup fails refuses a start and a SIGHUP, which keeps the credentials in force"
+    "a stage that is a link or cannot be read refuses a start and a SIGHUP, which keeps the credentials"
   ) {
-    val p = pool(kesStart = 50, seed = 15)
+    Vector[(Files3 => Path, (ForgeError, Path) => Unit)](
+      (f => Files.createSymbolicLink(f.next, f.next.getFileName), linked(_, _)),
+      // a directory, which no user can read as a file
+      (f => Files.createDirectory(f.next), unreadableStage(_, _))
+    ).traverse_ { (put, refused) =>
+      val p = pool(kesStart = 50, seed = 15)
+      withDir { f =>
+        f.installPool(p)
+        withHandle {
+          for
+            src <- source(f)
+            h <- harness(p, ledgerWith(p, 1), source = Some(src))
+            _ <- IO.blocking(put(f))
+            key <- IO.blocking(Files.readAllBytes(f.kes).toVector)
+            _ <- IO.blocking(KeyFiles.load(f.vrf, f.kes, f.cert)).map {
+              case Left(error) => refused(error, f.next)
+              case Right(_)    => fail("the start was not refused")
+            }
+            result <- h.forger.reload
+            events <- h.seen
+            current <- currentHot(h.forger.hot)
+          yield
+            assertEquals(result, Right(()))
+            refused(unrecovered(events), f.next)
+            assert(!current.kes.isForgotten, "the key in use stays")
+            assertEquals(Files.readAllBytes(f.kes).toVector, key)
+            assert(Files.exists(f.next, LinkOption.NOFOLLOW_LINKS))
+        }
+      }
+    }
+  }
+
+  test("a lookup of the stage that fails at a SIGHUP is a file operation to be made again") {
     withDir { f =>
-      f.installPool(p)
-      withHandle {
-        for
-          src <- source(f)
-          h <- harness(p, ledgerWith(p, 1), source = Some(src))
-          // a link to itself: no user can look up where it leads
-          _ <- IO.blocking(Files.createSymbolicLink(f.next, f.next.getFileName))
-          key <- IO.blocking(Files.readAllBytes(f.kes).toVector)
-          _ <- IO.blocking(KeyFiles.load(f.vrf, f.kes, f.cert)).map {
-            case Left(ForgeError.KeyFile(named, ForgeKeyProblem.Io(_: IOException))) =>
-              assertEquals(Path.of(named).getFileName, f.next.getFileName)
-            case other => fail(s"expected the failed lookup of the stage, found $other")
-          }
-          result <- h.forger.reload
-          events <- h.seen
-          current <- currentHot(h.forger.hot)
-        yield
-          assertEquals(result, Right(()))
-          unreadableStage(events, f.next)
-          assert(!current.kes.isForgotten, "the key in use stays")
-          assertEquals(Files.readAllBytes(f.kes).toVector, key)
-          assert(Files.isSymbolicLink(f.next))
+      IO {
+        f.install(hotFor(TestLedger.key(), 83, 0, 0))
+        KesFiles.rereadWith(
+          f.vrf,
+          f.kes,
+          f.cert,
+          None,
+          KeyFiles.loadBlsSigningKeys,
+          lookupFails(f.next)
+        ) match
+          case Right(KesFiles.Reread.Unrecovered(error, at)) =>
+            unreadableStage(error, f.next)
+            assertEquals(at.flatMap(_.file), Some(f.kes.toRealPath()))
+          case other => fail(s"expected the failed lookup of the stage, found $other")
+      }
+    }
+  }
+
+  test("a symbolic link at either name is refused, and neither it nor any file is changed") {
+    // to nothing, to the other of the two names, and to another key's file
+    val links = Vector[(Files3 => Path, Files3 => Path)](
+      (_.kes, _.dir.resolve("nowhere")),
+      (_.kes, _.next),
+      (_.kes, _.vrf),
+      (_.next, _.dir.resolve("nowhere")),
+      (_.next, _.kes),
+      (_.next, _.vrf)
+    )
+    val protocols = Vector[KesFiles.FileOps](new Swapping {}, new Renaming {})
+    // the key in memory is the one on disk, or further on
+    (links, protocols, Vector(0, 3)).tupled.traverse_ { case ((at, to), ops, period) =>
+      withDir { f =>
+        IO {
+          val h = hotFor(TestLedger.key(), 84, 0, 0)
+          f.install(h)
+          val inMemory = f.onDisk
+          inMemory.evolveTo(period)
+          val link = at(f)
+          if link == f.kes then Files.move(f.kes, f.next)
+          val _ = Files.createSymbolicLink(link, to(f).getFileName)
+          def files = Vector(f.vrf, f.kes, f.next).map(file =>
+            if Files.isSymbolicLink(file) then Left(Files.readSymbolicLink(file).toString)
+            else if Files.exists(file) then Right(Files.readAllBytes(file).toVector)
+            else Left("absent")
+          )
+          val before = files
+          recoveredWith(f, ops) match
+            case Left(error) => linked(error, link)
+            case Right(_)    => fail("the link was followed")
+          assertEquals(files, before)
+          KesFiles.persistWith(f.kes, inMemory, ops) match
+            case Persisted.Failed(error) => linked(error, link)
+            case other                   => fail(s"the link was followed: $other")
+          assertEquals(files, before)
+        }
+      }
+    }
+  }
+
+  test("a link put at a name after its lookup is not opened for writing") {
+    withDir { f =>
+      IO {
+        val h = hotFor(TestLedger.key(), 85, 0, 0)
+        f.install(h)
+        val elsewhere = Files.write(f.dir.resolve("elsewhere"), Files.readAllBytes(f.vrf))
+        val held = Files.readAllBytes(elsewhere).toVector
+        def linkAt(file: Path): Unit =
+          Files.delete(file)
+          val _ = Files.createSymbolicLink(file, elsewhere.getFileName)
+        def notOpened(got: Either[ForgeError, Any], file: Path, operation: KesFileOperation) =
+          got match
+            case Left(ForgeError.KesFileFailure(n, o, KesFileFailureCause.FileSystem(_))) =>
+              assertEquals((n, o), (file.toString, operation))
+            case other => fail(s"expected $file not to be opened, found $other")
+          assertEquals(Files.readAllBytes(elsewhere).toVector, held)
+        // the stage, to be erased
+        assertEquals(KesFiles.stage(f.kes, h.kes), Right(()))
+        linkAt(f.next)
+        notOpened(KesFiles.scrub(f.next), f.next, KesFileOperation.ScrubWrite)
+        Files.delete(f.next)
+        // the key file, to be written again before the stage beside it is erased
+        assertEquals(KesFiles.stage(f.kes, h.kes), Right(()))
+        def swapped(path: Path) =
+          val read = KeyFiles.kesSigningKey(path)
+          if path == f.next then linkAt(f.kes)
+          read
+        notOpened(
+          recoveredWith(f, new Swapping {}, swapped),
+          f.kes,
+          KesFileOperation.DirectorySyncAfterRename
+        )
+        assert(Files.exists(f.next), "the stage stays")
+      }
+    }
+  }
+
+  test("a stage that is another file of the pool is kept, as another KES key's is") {
+    val voting = xyz.kd5ujc.scarab.ledger.KeyEnvelopeType.BlsSigningKey.text
+    Vector[Files3 => String](
+      f => Files.readString(f.vrf),
+      f => Files.readString(f.cert),
+      _ => s"""{"type": "of another tool", "description": "", "cborHex": "4100"}""",
+      _ => s"""[{"type": "$voting", "description": "", "cborHex": "4100"}]"""
+    ).traverse_ { text =>
+      withDir { f =>
+        IO {
+          val h = hotFor(TestLedger.key(), 86, 0, 0)
+          f.install(h)
+          val key = f.onDisk
+          Files.writeString(f.next, text(f))
+          val before = bothOf(f)
+          assertEquals(recovered(f).map(_.verificationKey), Right(h.kes.verificationKey))
+          assertEquals(bothOf(f), before)
+          renaming(KesFiles.persist(f.kes, key), KesFileFailureCause.OtherKeyStaged)
+          key.evolveTo(2)
+          renaming(KesFiles.persist(f.kes, key), KesFileFailureCause.OtherKeyStaged)
+          assertEquals(bothOf(f), before)
+          // and at the key file's name it is not the write-back's to replace
+          Files.delete(f.next)
+          Files.writeString(f.kes, text(f))
+          assertEquals(KesFiles.persist(f.kes, key), Persisted.Superseded)
+          assertEquals(Files.readString(f.kes), text(f))
+          assert(recovered(f).isLeft)
+        }
+      }
+    }
+  }
+
+  /** The key file's and the stage's own writes and forces, in their order. */
+  private enum Step:
+    case Rewritten, StageForced, KeyForced, Erased
+
+  test("what a failed force left is written again before the other copy is erased") {
+    withDir { f =>
+      IO {
+        val h = hotFor(TestLedger.key(), 87, 0, 0)
+        f.install(h)
+        val evolved = f.onDisk
+        evolved.evolveTo(1)
+        val failing = new Swapping:
+          override def forceStageFile(channel: FileChannel): Unit =
+            throw new IOException("injected EIO")
+        class Steps extends Swapping:
+          var made: Vector[Step] = Vector.empty
+          private def step(now: Step): Unit = if !made.lastOption.contains(now) then made :+= now
+          override def rewrite(channel: FileChannel, bytes: ByteBuffer, position: Long): Int =
+            step(Step.Rewritten)
+            super.rewrite(channel, bytes, position)
+          override def forceStageFile(channel: FileChannel): Unit = step(Step.StageForced)
+          override def forceKeyFile(channel: FileChannel): Unit = step(Step.KeyForced)
+          override def forcePredecessorFile(channel: FileChannel): Unit = step(Step.Erased)
+        val byStage = Vector(Step.Rewritten, Step.StageForced, Step.KeyForced, Step.Erased)
+        // the stage, reused by a write-back made again and by a start
+        assert(KesFiles.persistWith(f.kes, evolved, failing).isInstanceOf[Persisted.Failed])
+        val again = new Steps
+        assertEquals(
+          KesFiles.persistWith(f.kes, evolved, again),
+          Persisted.Written(WriteProtocol.Exchanged)
+        )
+        assertEquals(again.made.take(4), byStage)
+        evolved.evolveTo(2)
+        assert(KesFiles.persistWith(f.kes, evolved, failing).isInstanceOf[Persisted.Failed])
+        val started = new Steps
+        assertEquals(recoveredWith(f, started).map(_.period), Right(2))
+        assertEquals(started.made.take(4), byStage)
+        // the key file, before the stage beside it is erased
+        assertEquals(KesFiles.stage(f.kes, h.kes), Right(()))
+        val beside = new Steps
+        assertEquals(recoveredWith(f, beside).map(_.period), Right(2))
+        assertEquals(beside.made.take(3), Vector(Step.Rewritten, Step.KeyForced, Step.Erased))
+        // a stage this call wrote and forced is not written again
+        evolved.evolveTo(3)
+        val fresh = new Steps
+        assert(KesFiles.persistWith(f.kes, evolved, fresh).isInstanceOf[Persisted.Written])
+        assertEquals(
+          fresh.made,
+          Vector(Step.StageForced, Step.KeyForced, Step.Erased)
+        )
+        // nor is the key file at a start that erases nothing
+        val plain = new Steps
+        assertEquals(recoveredWith(f, plain).map(_.period), Right(3))
+        assertEquals(plain.made, Vector(Step.KeyForced))
       }
     }
   }
@@ -1158,10 +1363,13 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         evolved.evolveTo(4)
         assertEquals(KesFiles.stage(f.kes, evolvedTo(h, 6)), Right(()))
         val before = bothOf(f)
-        val looks = new java.util.concurrent.atomic.AtomicInteger(0)
+        var staging = false
         val late = new Swapping:
-          override def lookUp(path: Path): Unit =
-            if path == f.next && looks.incrementAndGet() == 1 then
+          override def envelope[A](key: Sum6KesSigning.SigningKey)(use: ByteBuffer => A): A =
+            staging = true
+            super.envelope(key)(use)
+          override def lookUp(path: Path): BasicFileAttributes =
+            if path == f.next && !staging then
               throw new java.nio.file.NoSuchFileException(path.toString)
             else super.lookUp(path)
         KesFiles.persistWith(f.kes, evolved, late) match
@@ -1179,13 +1387,10 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
-  test("a stage that is the key file under a second name loses the name, and nothing is erased") {
-    val links = Vector[Files3 => Path](
-      f => Files.createLink(f.next, f.kes),
-      f => Files.createSymbolicLink(f.next, f.kes)
-    )
+  test("a stage that is a hard link to the key file loses the name, and nothing is erased") {
+    def link(f: Files3) = Files.createLink(f.next, f.kes)
     val protocols = Vector[KesFiles.FileOps](new Swapping {}, new Renaming {})
-    (links, protocols).tupled.traverse_ { (link, ops) =>
+    protocols.traverse_ { ops =>
       withDir { f =>
         IO {
           f.install(hotFor(TestLedger.key(), 82, 0, 0))

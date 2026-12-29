@@ -1035,11 +1035,21 @@ enum KesFileOperation:
   case StageWrite, StageSync, StageReadback, DirectorySyncBeforeErase
   case ScrubWrite, ScrubSync, Rename, DirectorySyncAfterRename, Cleanup
 
+  /** The look at a name before anything is read or done there. */
+  case LookUp
+
+  /** A file's own bytes written over themselves, before the force that must bring them to disk. */
+  case Rewrite
+
 enum KesFileFailureCause:
   case FileSystem(cause: Throwable)
   case NoWriteProgress
   case StageReadback(cause: ForgeError)
   case StagedKeyMismatch(mismatch: KesStageMismatch)
+
+  /** The file's name is a symbolic link, wherever it leads: nothing was read, changed or removed.
+    */
+  case SymbolicLink
 
   /** A stage of the key is there after its write-back. */
   case StageStillPresent
@@ -1050,7 +1060,7 @@ enum KesFileFailureCause:
     */
   case LaterKeyOnFile
 
-  /** At a write-back, the stage's name holds a whole key of another KES key: it is not the
+  /** At a write-back, the stage's name holds another key, a KES key or not: it is not the
     * write-back's to erase, and it is kept. The key file may hold the key in memory already. A
     * write-back that fails for another cause first (a later key on file, a force) names that one.
     */
@@ -1075,13 +1085,16 @@ enum KesFileFailureCause:
     case NoWriteProgress          => "file channel made no write progress"
     case StageReadback(cause)     => cause.message
     case StagedKeyMismatch(value) => value.message
+    case SymbolicLink =>
+      "it is a symbolic link, which the node neither follows nor removes: put a file there, or " +
+        "remove the link"
     case StageStillPresent => "a stage of the key is beside the key file after the write-back"
     case LaterKeyOnFile =>
       "the key file, or the .next file beside it, holds the key at a later period than the key " +
         "in memory; both files are kept"
     case Exchange(errno) => s"renameat2 RENAME_EXCHANGE failed with errno $errno"
     case OtherKeyStaged =>
-      "the .next file beside it holds another KES key, which a write-back does not erase; both " +
+      "the .next file beside it holds another key, which a write-back does not erase; both " +
         "files are kept"
     case KeyFileReplaced =>
       "the key file was replaced while a key was being written to it; what was put there is kept"
