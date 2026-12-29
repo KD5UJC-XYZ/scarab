@@ -389,6 +389,38 @@ class RunTest(unittest.TestCase):
         self.assertIn("cannot be rebuilt from its log", failures[0])
 
 
+class AnalyserTest(unittest.TestCase):
+    """The db-analyser of the reference container is 11.1.3's, whichever node the pools run."""
+
+    def test_a_run_of_another_build_or_node_is_refused(self):
+        from types import SimpleNamespace
+        from oracle import devnet
+        other = "cardano-reference-12.0.0:local"
+        for build, images in ((None, None), ("11.1", None), ("11.1", [f"2={other}"])):
+            devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
+        devnet.require_analyser(SimpleNamespace())
+        for build, images in (("12.0", [other]), ("12.0", None), ("11.2", None), (None, [other]),
+                              (None, [f"1={other}"])):
+            with self.subTest(build=build, images=images), \
+                    self.assertRaisesRegex(SystemExit, "cannot judge a run of --reference-build"):
+                devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
+
+    def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from oracle import devnet
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            (root / "dump").mkdir()
+            (root / "dump" / f"{10:012d}-{h(1)}.json").write_text("{}")
+            with patch.object(devnet, "follower_chain", return_value=None), \
+                    patch.object(devnet, "copy_db", side_effect=AssertionError("the analyser was used")), \
+                    patch.object(devnet, "docker", return_value=SimpleNamespace(stdout="other\n")):
+                summary, failures = devnet.run("pw-test", root)
+        self.assertEqual(summary, {"digests": 1})
+        self.assertIn("pool 1 runs another image's node", failures[0])
+
+
 class StopFollowerTest(unittest.TestCase):
     """`stop_follower` against a scripted docker: SIGCONT and the follower's removal in every outcome."""
     TIP = {"point": {"slot": 40, "hash": h(4)}}

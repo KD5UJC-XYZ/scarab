@@ -915,6 +915,9 @@ def e2e(args):
     keyed = len(plan) > 1
     if args.oracle and keyed:
         raise SystemExit("--oracle takes one follower; pass at most one --plutus-vm")
+    if args.oracle:
+        from oracle import devnet as oracle_devnet
+        oracle_devnet.require_analyser(args)
     root.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(e2e_lock_file(root), os.O_CREAT | os.O_RDWR, 0o600)
     try:

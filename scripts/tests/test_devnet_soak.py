@@ -18,7 +18,7 @@ from devnet.scenarios import soak
 class SoakTranscriptTests(unittest.TestCase):
     MATCHED = {"slot": 1, "answers": {"DebugNewEpochState": {"matched": True}, "GetUTxOWhole": {"matched": True}}}
 
-    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None):
+    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, load_exit=None):
         with tempfile.TemporaryDirectory(prefix="scarab-soak-transcript-") as temporary:
             root = pathlib.Path(temporary)
             transcript = root / "follower.jsonl"
@@ -26,13 +26,13 @@ class SoakTranscriptTests(unittest.TestCase):
             transcript.write_text(original)
             streams = []
 
-            def launch(_command, stdout=None, **_kwargs):
+            def launch(command, stdout=None, **_kwargs):
                 if hasattr(stdout, "write"):
                     streams.append(stdout)
                     stdout.write(json.dumps({"submitted": 1}) + "\n")
                     stdout.flush()
                 process = Mock()
-                process.poll.return_value = None
+                process.poll.return_value = load_exit if "load" in command else None
                 process.wait.return_value = 0
                 return process
 
@@ -91,6 +91,17 @@ class SoakTranscriptTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(summary["wholeState"]["GetUTxOWhole"]["mismatched"], 1)
         self.assertIn("conway: 1 same-point GetUTxOWhole answers differ", output)
+
+    def test_a_load_process_that_ended_before_the_run_fails_the_gate(self):
+        for status in (1, 0):
+            code, summary, output = self.run_gate([], load_exit=status)
+            self.assertEqual((code, summary["loadExit"]), (1, status))
+            self.assertIn(f"the load process ended with {status} before the run did", output)
+
+    def test_an_oracle_run_of_another_build_is_refused_before_its_cluster_starts(self):
+        with patch.object(soak, "up", side_effect=AssertionError("the cluster started")), \
+                self.assertRaisesRegex(SystemExit, "db-analyser of 11.1.3"):
+            soak.soak(SimpleNamespace(name="test", oracle=True, reference_build="12.0", node_image=None))
 
     def test_no_complete_comparison_fails_the_gate(self):
         code, summary, output = self.run_gate([], whole={"skipped": "the Scala node has no node-to-client socket"})

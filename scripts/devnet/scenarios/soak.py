@@ -61,6 +61,9 @@ def scrape_metrics(name, root):
 def soak(args):
     """Fresh cluster, Scala follower, transaction load and periodic comparison."""
     root = data_root(args.name)
+    if getattr(args, "oracle", False):
+        from oracle import devnet as oracle_devnet
+        oracle_devnet.require_analyser(args)
     up(args)
     follower = subprocess.Popen([sys.executable, str(ENTRY), "--name", args.name, "follow",
                                  *arguments(args), "--local-socket",
@@ -74,7 +77,7 @@ def soak(args):
                                   stdout=(root / "govload.log").open("w"), stderr=subprocess.STDOUT)
     results = []
     whole = Comparisons(root)
-    scraped = {}
+    scraped, load_exit = {}, None
     deadline = time.monotonic() + args.seconds
     try:
         while time.monotonic() < deadline:
@@ -92,6 +95,7 @@ def soak(args):
             same_point = whole_state(args.name, "conway", reselections=WHOLE_STATE_RESELECTIONS)
             whole.record_whole("conway", f"sample {len(results)}", same_point)
     finally:
+        load_exit = loader.poll()  # it runs until it is stopped here, so an exit before that is its failure
         loader.terminate()
         loader.wait()
         governance.terminate()
@@ -119,6 +123,7 @@ def soak(args):
         "reconnects": sum(1 for e in log if e.get("event") == "reconnecting"),
         "errors": [e for e in log if e.get("event") == "error"],
         "unparsedFollowerOutput": other[:10],
+        "loadExit": load_exit,
         "load": (root / "load.log").read_text().strip().splitlines()[-1:],
     }
     if scraped:
@@ -149,6 +154,8 @@ def soak(args):
     if scraped:
         for label in ("queryServer", "listener"):
             failures += [f"metrics ({label}): {f}" for f in scraped.get(label, {}).get("failures", ["not scraped"])]
+    if load_exit is not None:
+        failures.append(f"the load process ended with {load_exit} before the run did: {summary['load']}")
     if not follower_alive:
         failures.append("follower exited before the end")
     if extended is not None:
