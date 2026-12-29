@@ -143,15 +143,20 @@ object Block:
     * its refusal alone.
     */
   private[scarab] def buildOfTag(raw: Bytes): ReferenceBuild =
-    // the length of the outer list's head
-    val head = raw.headOption.fold(0)(_ & 31) match
-      case 24 => 2
-      case 25 => 3
-      case 26 => 5
-      case 27 => 9
-      case _  => 1
-    Cbor.decodePrefix(raw.drop(head), limits).map(_.value) match
-      case Right(Value.UInt(tag)) if Era.fromBlockTag(tag).contains(Era.Dijkstra) =>
+    // the length of the outer list's head, where the list says it holds an item: an item after an
+    // empty list, or after another value than a list, is no tag of the envelope. An indefinite list
+    // that ends at once has its break there, which is no item either
+    val head = raw.headOption.map(_ & 0xff).filter(_ >> 5 == 4).flatMap { first =>
+      first & 31 match
+        case 31          => Some(1)
+        case n if n < 24 => Option.when(n > 0)(1)
+        case n if n < 28 =>
+          val width = 1 << (n - 24)
+          raw.bigEndian(1, width).filter(_ != 0).as(1 + width)
+        case _ => None
+    }
+    head.map(n => Cbor.decodePrefix(raw.drop(n), limits).map(_.value)) match
+      case Some(Right(Value.UInt(tag))) if Era.fromBlockTag(tag).contains(Era.Dijkstra) =>
         ReferenceBuild.Leios
       case _ => ReferenceBuild.Release11_1
 

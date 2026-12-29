@@ -53,6 +53,43 @@ class BlockEnvelopeSuite extends ScalaCheckSuite:
       ChainError.Decode(DecodeField.Block, LedgerDecodeError.IndefiniteLength(DecodeField.Block))
     )
 
+  test("the build of a block's tag is the Leios build's for the first item 8 of a list alone") {
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    firstOfTag.foreach((tag, raw) =>
+      assertEquals(
+        Block.buildOfTag(raw),
+        if tag == 8 then ReferenceBuild.Leios else ReferenceBuild.Release11_1,
+        s"tag $tag"
+      )
+    )
+    // every form of a list's head, the indefinite one's included
+    Vector("8208", "980208", "99000208", "9a0000000208", "9b000000000000000208", "9f08ff")
+      .foreach(list => assertEquals(Block.buildOfTag(hex(list)), ReferenceBuild.Leios, list))
+    // no list, an empty one with bytes after it, or a head cut short names no era
+    Vector(
+      "",
+      "08",
+      "0808",
+      "a108",
+      "c208",
+      "80",
+      "8008",
+      "980008",
+      "99000008",
+      "9a0000000008",
+      "9b000000000000000008",
+      "9fff08",
+      "82",
+      "98",
+      "9908",
+      "9c08",
+      "8207",
+      "820908"
+    ).foreach(other =>
+      assertEquals(Block.buildOfTag(hex(other)), ReferenceBuild.Release11_1, other)
+    )
+  }
+
   test("the definite blocks of every envelope tag decode and pass the transport check") {
     firstOfTag.foreach { case (tag, raw) =>
       val block = decoded(raw)
