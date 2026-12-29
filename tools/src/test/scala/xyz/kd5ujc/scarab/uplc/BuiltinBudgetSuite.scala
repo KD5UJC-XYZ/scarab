@@ -29,10 +29,11 @@ class BuiltinBudgetSuite extends CatsEffectSuite:
   private case object Broken extends RuntimeException("a program that fails")
 
   test("a program that fails while its heap is sampled fails the measurement") {
-    // the first two runs, before the sampling, succeed
+    // the first two runs, before the sampling, succeed; the heap is not read, whichever collector
+    // the tests run with
     val runs = AtomicInteger()
     BuiltinBudget
-      .held(Vector(() => if runs.incrementAndGet > 2 then throw Broken))
+      .held(Vector(() => if runs.incrementAndGet > 2 then throw Broken), () => 0L)
       .attempt
       .map {
         case Left(failure: ExecutionException) => assertEquals(root(failure), Broken)

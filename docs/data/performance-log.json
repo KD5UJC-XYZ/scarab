@@ -8147,7 +8147,7 @@
     {
      "id": "perf-85.t3",
      "header": [
-      "A block of five transactions: 60 distinct reference scripts and the block's units",
+      "A block of five transactions: 60 distinct list scripts, one hashing script named twice, and the block's units",
       "ms"
      ],
      "separator": "|---|---:|",
@@ -9573,28 +9573,28 @@
        "3 / 0"
       ],
       [
-       "the block of 60 reference scripts, six CPUs, one after the other",
+       "the same block of 60 list scripts, six CPUs, one after the other",
        "3,895 (3,685–4,626)",
        "–",
        "1,643 (1,524–1,729)",
        "–"
       ],
       [
-       "the block of 60 reference scripts, six CPUs, on the workers",
+       "the same block of 60 list scripts, six CPUs, on the workers",
        "1,649 (1,526–1,810)",
        "–",
        "807 (750–986)",
        "–"
       ],
       [
-       "the block of 60 reference scripts, two CPUs, one after the other",
+       "the same block of 60 list scripts, two CPUs, one after the other",
        "4,330 (4,044–4,592)",
        "–",
        "2,272 (2,134–2,452)",
        "–"
       ],
       [
-       "the block of 60 reference scripts, two CPUs, on the workers",
+       "the same block of 60 list scripts, two CPUs, on the workers",
        "2,775 (2,434–3,621)",
        "–",
        "1,590 (1,505–1,791)",

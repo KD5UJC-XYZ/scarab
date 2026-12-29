@@ -254,9 +254,9 @@ object BuiltinBudget:
     * that before, over [[HeapSamples]] collections. Each waits until the programs have used
     * [[SampleStep]] of a run's CPU time since the one before: collections forced back to back leave
     * the programs almost no time to advance, and would all fall in the start of a run. A program
-    * that fails, at any run, fails the measurement.
+    * that fails, at any run, fails the measurement. `inUse` reads the heap in use.
     */
-  private[uplc] def held(programs: Vector[() => Unit]): IO[Long] =
+  private[uplc] def held(programs: Vector[() => Unit], inUse: () => Long = () => live()): IO[Long] =
     val tasks = programs.map(p => (() => p()): Callable[Unit]).asJava
     Resource
       .make(IO(Executors.newFixedThreadPool(BlockThreads)))(p => IO(p.shutdown()))
@@ -264,7 +264,7 @@ object BuiltinBudget:
         IO.blocking {
           pool.invokeAll(tasks).forEach(_.get)
           val step = (programs.map(p => timed(p()).cpu).sum * SampleStep).toLong
-          val before = Vector.fill(3)(live()).min
+          val before = Vector.fill(3)(inUse()).min
           // the threads of the pool that run programs
           val workers = ConcurrentHashMap.newKeySet[Long]()
           val running = programs
@@ -289,7 +289,7 @@ object BuiltinBudget:
                 while used - from < step do
                   if runner.isDone then runner.get
                   Thread.onSpinWait()
-                live()
+                inUse()
               }
             finally
               stop.set(true)

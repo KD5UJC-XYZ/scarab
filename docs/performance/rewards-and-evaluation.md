@@ -1066,7 +1066,7 @@ often as a transaction's budget allows and then succeeds.
 | `sha2_256`, 32 bytes (the baseline) | 9.8 (8.9–11.0) | 6.5 (5.9–6.7) | 19.4 / 11.0 |
 <!-- /register -->
 
-A slot is one second, so a block of V1 or V2 divisions, or of hashes to G2, takes most of a slot when its scripts run
+A slot is one second, so a block of V2 divisions, or of hashes to G2, takes most of a slot when its scripts run
 one after the other, and half of that on the node's four workers. Transactions that depend on each other
 (`TxDependencies`) run one after the other, and whoever sends them can make them so.
 
@@ -1159,7 +1159,7 @@ of the 204,800 a transaction may reference. A block near the limit of reference 
 which also spends its units on hashing to G2 (15 runs, no warm-up of its own):
 
 <!-- register:table perf-85.t3 -->
-| A block of five transactions: 60 distinct reference scripts and the block's units | ms |
+| A block of five transactions: 60 distinct list scripts, one hashing script named twice, and the block's units | ms |
 |---|---:|
 | its scripts one after the other | 3,738 (3,561–4,171) |
 | on the node's four workers | 1,475 (1,356–1,744) |
@@ -1190,19 +1190,19 @@ to 14), 15 rounds after three, the block 15 times:
 | the same 12 and `bls12_381_G2_hashToGroup`, six CPUs, beside blocks | 1,098 (1,030–1,184) | 15 / 0 | 543 (491–616) | 0 / 0 |
 | the same 12 and `bls12_381_G2_hashToGroup`, two CPUs, alone | 1,099 (984–1,359) | 13 / 0 | 724 (595–771) | 0 / 0 |
 | the same 12 and `bls12_381_G2_hashToGroup`, two CPUs, beside blocks | 1,664 (1,445–1,939) | 1 / 14 | 908 (771–1,079) | 3 / 0 |
-| the block of 60 reference scripts, six CPUs, one after the other | 3,895 (3,685–4,626) | – | 1,643 (1,524–1,729) | – |
-| the block of 60 reference scripts, six CPUs, on the workers | 1,649 (1,526–1,810) | – | 807 (750–986) | – |
-| the block of 60 reference scripts, two CPUs, one after the other | 4,330 (4,044–4,592) | – | 2,272 (2,134–2,452) | – |
-| the block of 60 reference scripts, two CPUs, on the workers | 2,775 (2,434–3,621) | – | 1,590 (1,505–1,791) | – |
+| the same block of 60 list scripts, six CPUs, one after the other | 3,895 (3,685–4,626) | – | 1,643 (1,524–1,729) | – |
+| the same block of 60 list scripts, six CPUs, on the workers | 1,649 (1,526–1,810) | – | 807 (750–986) | – |
+| the same block of 60 list scripts, two CPUs, one after the other | 4,330 (4,044–4,592) | – | 2,272 (2,134–2,452) | – |
+| the same block of 60 list scripts, two CPUs, on the workers | 2,775 (2,434–3,621) | – | 1,590 (1,505–1,791) | – |
 <!-- /register -->
 
 One script now takes about 12 ms where it took 52 (six CPUs, alone). Decoding alone, over two runs each of 40 distinct
 scripts of 16,000 bytes (`ProgramCacheHeapMain programs 40`, the median program): a list of nested pairs of lists went
 from 46.7 and 48.2 ms to 4.7 and 5.6, a list of empty lists from 21.8 and 26.0 to 3.3 and 3.8, a list of empty `value`s
-from 20.3 and 22.7 to 5.7 and 6.2. The scripts of the recorded Leios testnet chain stayed at 0.3 ms. A type of thousands
-of nested lists around an empty value, which only protocols before 11 admit, takes as long as before: 3.3 ms in both
-runs before, 3.7 and 3.4 after (a later session, load 8 to 12, with the form chosen at the first list read, not for
-every level of the type).
+(at protocol 12) from 20.3 and 22.7 to 5.7 and 6.2. The scripts of the recorded Leios testnet chain stayed at 0.3 ms. A type of thousands
+of nested lists around an empty value, which only protocols before 11 admit, took 3.3 ms in both runs before,
+3.7 and 3.4 after (a later session, load 8 to 12, with the form chosen at the first list read, not for every level of
+the type).
 
 The transaction with hashing is no longer too slow alone, nor beside blocks on six CPUs; beside blocks on two it is in 3
 of 15 offers, for the hashing's time and the wait for a CPU, and none is cut off. In a profile of the mempool runs after

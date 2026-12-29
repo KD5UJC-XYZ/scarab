@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import cats.effect.IO
-import munit.CatsEffectSuite
+import cats.effect.{Deferred, IO}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
 /** How [[MempoolTimeMain]] runs its rounds beside a load. Times are not asserted. */
-class MempoolTimeSuite extends CatsEffectSuite:
+class MempoolTimeSuite extends FailsOnUncaught:
   private case object Broken extends RuntimeException("a load that fails")
 
   test("a load that fails fails the measurement, its rounds unfinished") {
@@ -13,5 +13,13 @@ class MempoolTimeSuite extends CatsEffectSuite:
   }
 
   test("the rounds' result ends the load") {
-    MempoolTimeMain.beside(IO.never)(IO.pure(1)).assertEquals(1)
+    for
+      started <- Deferred[IO, Unit]
+      ended <- Deferred[IO, Unit]
+      load = started.complete(()) *> IO.never[Nothing].onCancel(ended.complete(()).void)
+      result <- MempoolTimeMain.beside(load)(started.get.as(1))
+      over <- ended.tryGet
+    yield
+      assertEquals(result, 1)
+      assertEquals(over, Some(()))
   }

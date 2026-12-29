@@ -6,8 +6,8 @@ import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.rng.Seed
 import scala.annotation.tailrec
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.{Constant, DefaultUni}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
+import xyz.kd5ujc.scarab.uplc.{Constant, DefaultUni, PlutusData}
 import xyz.kd5ujc.scarab.uplc.Value.Invalid
 
 /** The decoder does not compare the type of each element with its list's, since the compiler knows
@@ -219,9 +219,16 @@ final class TypedConstantSuite extends ScalaCheckSuite:
     refused.foreach { (name, uni, bits, refusal) =>
       assertEquals(decoded(uni, bits), Left(refusal), name)
     }
-    decoded(PairOf(Data, String), NoData + NotUtf8) match
-      case Left(FlatError.MalformedData(_)) => ()
-      case other                            => fail(s"data before a string, both malformed: $other")
+    // the data is `ff`, a break outside an item: additional information 31
+    assertEquals(
+      decoded(PairOf(Data, String), NoData + NotUtf8),
+      Left(
+        FlatError.MalformedData(
+          PlutusData.DecodeError.Syntax(Cbor.Error.UnsupportedSimpleValue(31))
+        )
+      ),
+      "data before a string, both malformed"
+    )
   }
 
   private def list(element: DefaultUni, items: Constant*): Constant.List =
