@@ -372,7 +372,7 @@ class Node12SettingsSuite extends FunSuite:
       List(false, true).foreach(strict =>
         assertEquals(
           parsed(key, Json.fromInt(5), strict).leftMap(e => (e.problem, e.message)).void,
-          mismatch(key, Json.fromInt(5), "5")
+          mismatch(key, Json.fromInt(5), "Number 5.0")
         )
       )
     }
@@ -409,6 +409,47 @@ class Node12SettingsSuite extends FunSuite:
         .leftMap(_.problem)
         .void,
       Left(ConfigProblem.MissingField("configuration", "AlonzoGenesisFile"))
+    )
+  }
+
+  test("a file, mode or protocol 12.0 cannot read is refused in cardano-node's words") {
+    def words(key: String, value: Json) =
+      read(Release12_0)(key -> value).fold(_.message, _ => fail(s"$key ${value.noSpaces} is taken"))
+    def checkpoints(shown: String) =
+      "config: configuration.CheckpointsFile: Parsing of CheckpointsFile failed due to type " +
+        s"mismatch. Encountered: $shown"
+    val mode = "config: configuration.DiffusionMode: Parsing NodeDiffusionMode failed"
+    val protocol = "config: configuration.Protocol: "
+    List(
+      ("CheckpointsFile", Json.False, checkpoints("Bool False")),
+      ("CheckpointsFile", Json.fromInt(-5), checkpoints("Number (-5.0)")),
+      ("CheckpointsFile", Json.arr(Json.True), checkpoints("[true]")),
+      (
+        "DiffusionMode",
+        Json.fromString("Both"),
+        s"$mode: can be either 'InitiatorOnly' or 'InitiatorAndResponder'"
+      ),
+      ("DiffusionMode", Json.True, mode),
+      (
+        "Protocol",
+        Json.fromString("Byron"),
+        protocol + "Parsing of Protocol failed. \"Byron\" is not a valid protocol"
+      ),
+      (
+        "Protocol",
+        Json.fromInt(1),
+        protocol + "parsing Protocol failed, expected String, but encountered Number"
+      )
+    ).foreach((key, value, expected) => assertEquals(words(key, value), expected))
+    // null is absent, and a text is taken
+    List("CheckpointsFile", "DiffusionMode", "Protocol").foreach(key =>
+      assert(read(Release12_0)(key -> Json.Null).isRight, key)
+    )
+    // the builds before it are as they were
+    earlier.foreach(build =>
+      read(build)("CheckpointsFile" -> Json.False).leftMap(_.problem) match
+        case Left(ConfigProblem.JsonField(_, "CheckpointsFile", _)) => ()
+        case other => fail(s"${build.name}: $other")
     )
   }
 

@@ -21,10 +21,50 @@
   "object node.ConfigFields": null
  },
  "entries": {
+  "def node.ConfigFields#checkpointsFile": {
+   "class": "Gap",
+   "digest": "0017e232c87c1391",
+   "note": "the refusal shows a list or an object as short JSON, where the instance shows it with show",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Types.hs",
+     "lines": [
+      113,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "CheckpointsFile"
+    }
+   ]
+  },
+  "def node.ConfigFields#diffusionMode": {
+   "class": "Mirror",
+   "digest": "8a605c94bfcac3ab",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "which values are refused; the value taken is read by the reader every build shares",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Types.hs",
+     "lines": [
+      157,
+      166
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "NodeDiffusionMode"
+    }
+   ]
+  },
   "def node.ConfigFields#genesisFile": {
    "class": "Gap",
    "digest": "4e9d8ce5321e55c1",
-   "note": "the refusal shows a value other than null as short JSON, where the instance shows it with show; a required field is read as .: reads it, null included, and another as .:? does",
+   "note": "the refusal shows a list or an object as short JSON, where the instance shows it with show; a required field is read as .: reads it, null included, and another as .:? does",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
    "structure": "differs",
    "upstream": [
@@ -37,6 +77,27 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
      "symbol": "GenesisFile"
+    }
+   ]
+  },
+  "def node.ConfigFields#protocol": {
+   "class": "Mirror",
+   "digest": "577ccc4626094431",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "which values are refused; there is one protocol",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Types.hs",
+     "lines": [
+      38,
+      42
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "Protocol"
     }
    ]
   }

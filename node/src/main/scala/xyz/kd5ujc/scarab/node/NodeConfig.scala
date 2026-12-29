@@ -808,12 +808,12 @@ object NodeConfig:
       k.opt[Boolean]("StartAsNonProducingNode"),
       k.opt[String]("SocketPath"),
       k.opt[String]("DatabasePath"),
-      diffusionMode(k),
+      fields.diffusionMode("DiffusionMode"),
       renamed(k, "ExperimentalProtocolsEnabled", "TestEnableDevelopmentNetworkProtocols"),
       fields.optional[Boolean]("PerasEnabled"),
       fields.machineWord("MaxConcurrencyBulkSync"),
       fields.machineWord("MaxConcurrencyDeadline"),
-      protocolName(k),
+      fields.protocol("Protocol"),
       renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
     )
     val forks: List[Either[ConfigError, Any]] = HardForks.toList.flatMap((era, epoch, version) =>
@@ -845,7 +845,7 @@ object NodeConfig:
       k.hash("ConwayGenesisHash"),
       named("DijkstraGenesisFile")(fields.genesisFile("DijkstraGenesisFile", required = strict)),
       k.hash("DijkstraGenesisHash"),
-      k.opt[String]("CheckpointsFile"),
+      fields.checkpointsFile("CheckpointsFile"),
       k.hash("CheckpointsFileHash")
     )
     val limits = List[Either[ConfigError, Any]](
