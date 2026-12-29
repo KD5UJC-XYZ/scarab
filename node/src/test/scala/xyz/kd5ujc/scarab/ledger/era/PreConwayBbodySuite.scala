@@ -837,8 +837,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
         h.raw.size,
         pp.maxBlockHeaderSize,
         obsolete.flat.bodySize,
-        maxBody,
-        mainnet = false
+        maxBody
       )
     assertEquals(header.protocolVersion._1, BigInt(12), "the header's major")
     assertEquals(envelope(header, pp.maxBlockBodySize, pp.protocolMajor), expectedEnvelope(pp))

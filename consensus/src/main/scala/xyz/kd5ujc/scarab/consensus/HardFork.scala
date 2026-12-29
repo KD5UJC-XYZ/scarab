@@ -31,9 +31,9 @@ enum ForkTrigger:
   *   - `Shelley.Protocol.EnvelopeChecks.envelopeCheck` (lines 77-91): header and body size against
   *     the ticked pparams, and `ObsoleteNode` against the maximum major version, which is the
   *     header's for TPraos (`Protocol/TPraos.hs` lines 70-80) and the ledger view's for Praos
-  *     (`Protocol/Praos.hs` lines 85-110);
-  *   - `Cardano.Ledger.Conway.Rules.Bbody` `checkHeaderProtVerTooHigh` (lines 312-328): on mainnet
-  *     only, the header's major version must not exceed the ledger's plus one.
+  *     (`Protocol/Praos.hs` lines 85-110). Conway's limit on the header's own major version is no
+  *     part of it: BBODY checks that with the block
+  *     ([[xyz.kd5ujc.scarab.ledger.era.rules.HeaderProtVerGate]]).
   *
   * Byron to Shelley is decided by the Byron rules (`ByronRules.Config`), not here.
   */
@@ -95,11 +95,24 @@ final case class HardForkConfig(triggers: Map[Era, ForkTrigger], maxMajorProtVer
         case None       => era
     go(pending.era)
 
+  /** The era a ledger view forecast from the state `pending` to a slot of `epoch` is in: the
+    * state's own, or once its known end is reached the next alone, never a later one
+    * (`oneForecast`, `HardFork/Combinator/Ledger.hs:499-515`, ouroboros-consensus 82ecba32), where
+    * the ledger's tick enters every era that is due ([[eraOf]]). A header of any other era is of
+    * the wrong one (`HardForkEnvelopeErrWrongEra`, `:339-350`).
+    */
+  def forecastEra(k: BigInt)(pending: Hfc.Pending, epoch: BigInt): Era =
+    transition(k)(pending)
+      .filter(_ <= epoch)
+      .flatMap(_ => HardForkConfig.next(pending.era))
+      .getOrElse(pending.era)
+
   /** Envelope checks on a Shelley-based header, against the ledger state ticked to its slot.
     *
     * @param expected
-    *   the era the hard-fork combinator has the chain in at the header's slot (the ticked state's,
-    *   [[eraOf]]); a header of another era is `WrongEra`
+    *   the era the hard-fork combinator has the chain in at the header's slot: the ticked state's
+    *   for a block ([[eraOf]]), the forecast view's for a header ([[forecastEra]]); a header of
+    *   another era is `WrongEra`
     */
   def check(
       era: Era,
@@ -110,8 +123,7 @@ final case class HardForkConfig(triggers: Map[Era, ForkTrigger], maxMajorProtVer
       headerSize: BigInt,
       maxHeaderSize: BigInt,
       bodySize: BigInt,
-      maxBodySize: BigInt,
-      mainnet: Boolean
+      maxBodySize: BigInt
   ): Either[EnvelopeError, Unit] =
     val maxMajor = BigInt(maxMajorProtVer)
     val checked = era match
@@ -133,11 +145,6 @@ final case class HardForkConfig(triggers: Map[Era, ForkTrigger], maxMajorProtVer
         bodySize <= maxBodySize,
         (),
         EnvelopeError.BlockSizeTooLarge(bodySize, maxBodySize)
-      )
-      _ <- Either.cond(
-        !(mainnet && era == Era.Conway) || headerMajor <= ledgerMajor + 1,
-        (),
-        EnvelopeError.HeaderProtVerTooHigh(headerMajor, ledgerMajor + 1)
       )
     yield ()
 

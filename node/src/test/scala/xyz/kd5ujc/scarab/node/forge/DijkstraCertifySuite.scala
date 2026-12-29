@@ -296,7 +296,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     Forger.leaderView(
       ledger,
       state.protocol,
-      targetEpoch,
+      geometry.firstSlot(targetEpoch),
       Globals(setup.globals, geometry),
       setup.praos.forks,
       Era.Dijkstra
@@ -428,7 +428,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .leaderView(
             ledger,
             state.protocol,
-            epoch,
+            geometry.firstSlot(epoch),
             Globals(setup.globals, geometry),
             setup.praos.forks,
             Era.Dijkstra
@@ -794,7 +794,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .leaderView(
             ledger,
             after.protocol,
-            next,
+            geometry.firstSlot(next),
             Globals(setup.globals, geometry),
             setup.praos.forks,
             Era.Dijkstra

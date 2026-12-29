@@ -97,6 +97,18 @@ class HardForkSuite extends ScalaCheckSuite:
     assertEquals(c.eraOf(k)(pending(Era.Shelley, None, 0, epoch = 1), 2), Era.Mary)
   }
 
+  test("a forecast enters the next era alone, where the tick enters every era that is due") {
+    val c = HardForkConfig.fromEpochs(Map(Era.Allegra -> 2, Era.Mary -> 2))
+    val before = pending(Era.Shelley, None, 0, epoch = 1)
+    assertEquals(c.forecastEra(k)(before, 1), Era.Shelley)
+    assertEquals(c.forecastEra(k)(before, 2), Era.Allegra)
+    assertEquals(c.eraOf(k)(before, 2), Era.Mary)
+    val decided = pending(Era.Babbage, Some(9))
+    assertEquals(byVersion.forecastEra(k)(decided, 40), Era.Babbage)
+    assertEquals(byVersion.forecastEra(k)(decided, 41), Era.Conway)
+    assertEquals(byVersion.forecastEra(k)(pending(Era.Conway, Some(10)), 41), Era.Conway)
+  }
+
   test("Dijkstra's trigger is carried but never fires while the maximum major version is 11") {
     val atEpoch = HardForkConfig.fromEpochs(Map(Era.Dijkstra -> 3))
     assertEquals(HardForkConfig.MaxMajorProtVer, 11)
@@ -132,7 +144,6 @@ class HardForkSuite extends ScalaCheckSuite:
       ledgerMajor: Int = 10,
       headerSize: Int = 900,
       bodySize: Int = 1000,
-      mainnet: Boolean = false,
       expected: Option[Era] = None,
       epoch: Int = 50,
       cfg: HardForkConfig = byVersion
@@ -146,8 +157,7 @@ class HardForkSuite extends ScalaCheckSuite:
       headerSize,
       1100,
       bodySize,
-      90112,
-      mainnet
+      90112
     )
 
   test("a block of the era the combinator has the chain in passes") {
@@ -174,7 +184,7 @@ class HardForkSuite extends ScalaCheckSuite:
       check(Era.Conway, headerMajor = 10, ledgerMajor = v + 1),
       Left(EnvelopeError.ObsoleteNode(v + 1, v))
     )
-    // the header's own version is not looked at in Praos (the mainnet rule is separate)
+    // the header's own version is not looked at in Praos: Conway's BBODY has the rule for it
     assertEquals(check(Era.Conway, headerMajor = v + 5, ledgerMajor = v), Right(()))
     // TPraos: the header's version counts, the ledger's does not
     assertEquals(check(Era.Alonzo, headerMajor = v, ledgerMajor = 6), Right(()))
@@ -185,7 +195,7 @@ class HardForkSuite extends ScalaCheckSuite:
     assertEquals(
       HardForkConfig
         .fromEpochs(Map.empty, maxMajorProtVer = 9)
-        .check(Era.Conway, Era.Conway, 50, 9, 10, 900, 1100, 1, 2, false),
+        .check(Era.Conway, Era.Conway, 50, 9, 10, 900, 1100, 1, 2),
       Left(EnvelopeError.ObsoleteNode(10, 9))
     )
   }
@@ -203,22 +213,9 @@ class HardForkSuite extends ScalaCheckSuite:
     )
   }
 
-  test("the order of the checks is era, version, header size, body size, header version") {
-    val all = check(Era.Babbage, 20, 20, 5000, 99999, mainnet = true, expected = Some(Era.Conway))
+  test("the order of the checks is era, version, header size, body size") {
+    val all = check(Era.Babbage, 20, 20, 5000, 99999, expected = Some(Era.Conway))
     assert(all.left.exists(_.isInstanceOf[EnvelopeError.WrongEra]))
     val sizes = check(Era.Conway, 10, 10, 5000, 99999)
     assertEquals(sizes, Left(EnvelopeError.HeaderSizeTooLarge(5000, 1100)))
-  }
-
-  test("Conway on mainnet: the header's version may exceed the ledger's by at most one") {
-    assertEquals(check(Era.Conway, headerMajor = 11, ledgerMajor = 10, mainnet = true), Right(()))
-    assertEquals(
-      check(Era.Conway, headerMajor = 12, ledgerMajor = 10, mainnet = true),
-      Left(EnvelopeError.HeaderProtVerTooHigh(12, 11))
-    )
-    // a header version below the ledger's is fine
-    assertEquals(check(Era.Conway, headerMajor = 9, ledgerMajor = 10, mainnet = true), Right(()))
-    // not on a test network, and not before Conway
-    assertEquals(check(Era.Conway, headerMajor = 12, ledgerMajor = 10), Right(()))
-    assertEquals(check(Era.Babbage, headerMajor = 12, ledgerMajor = 8, mainnet = true), Right(()))
   }

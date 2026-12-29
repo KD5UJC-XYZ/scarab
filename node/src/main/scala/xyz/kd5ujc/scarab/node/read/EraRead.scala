@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.read
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as flat
-import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, Rewards}
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, Globals, Rewards}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.node.read.LeaderPools.given
 
@@ -59,10 +59,10 @@ trait EraRead[E <: EraTag]:
     */
   def leaderPools(nextEpoch: Boolean): flat.PoolDistribution
 
-  /** The protocol parameters of the next epoch as the header rules forecast them: those the pending
-    * update proposals adopt at the boundary, before Conway.
+  /** The protocol parameters of the ledger view forecast to `slot`: those in force, or in the next
+    * epoch the ones TICKF puts in force there ([[EraLedger.nextEpochParamsAt]]).
     */
-  def paramsNextEpoch(globals: flat.LedgerGlobals): flat.ProtocolParams
+  def forecastParams(globals: Globals, slot: BigInt): flat.ProtocolParams
 
   /** The protocol major version of the definite parameter update the next boundary adopts: what the
     * hard-fork combinator reads of the state (`ShelleyHFC.hs:222`, ouroboros-consensus 82ecba32).
@@ -170,9 +170,10 @@ final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
     (if nextEpoch then EraRead.leaderPools(PoolDistr.of(state.es.snapshots.mark))
      else state.leaderPools)
 
-  def paramsNextEpoch(globals: flat.LedgerGlobals): flat.ProtocolParams =
-    val g = ls.utxo.gov
-    EraLedger.futurePParams(g).nextParams.getOrElse(EraLedger.curPParams(g))
+  def forecastParams(globals: Globals, slot: BigInt): flat.ProtocolParams =
+    EraLedger
+      .nextEpochParamsAt(globals, epoch, params, EraLedger.futurePParams(ls.utxo.gov), slot)
+      .getOrElse(params)
 
   def definiteUpdateMajor: Option[BigInt] =
     EraLedger.futurePParams(ls.utxo.gov).definite.map(_.protocolMajor)

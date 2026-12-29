@@ -113,7 +113,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
   *
   * A refusal is compared in the node's form (`refusedOf`): the body's size or hash
   * `BodyCommitment`, which holds neither; the units `BlockExUnitsTooBig`; the reference scripts
-  * `RefScriptsTooLarge`; the header's version the envelope's `HeaderProtVerTooHigh`; LEDGERS's
+  * `RefScriptsTooLarge`; the header's version with both versions (`Refused.Version`); LEDGERS's
   * failures in the era's form, as the block's one transaction's (`Refused.Ledgers`); and where the
   * order matters, as the era's own failures.
   *
@@ -177,10 +177,12 @@ class ConwayBbodySuite extends FailsOnUncaught:
     * the blocks made after it.
     */
   /** A failure of the era BBODY as the suite compares it: one of the block's own in the node's
-    * form, or LEDGERS's, the failures of the block's one transaction, in the era's.
+    * form, the header's major version with the highest allowed, or LEDGERS's, the failures of the
+    * block's one transaction, in the era's.
     */
   private enum Refused:
     case Block(failure: BlockFailure)
+    case Version(supplied: Int, allowed: Int)
     case Ledgers(failures: NonEmptyChain[LedgerPredFailure[Conway]])
 
   private type Verdict = Either[Vector[Refused], (LedgerState[Conway], BlocksMade)]
@@ -536,14 +538,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
       case (ConwayBbodyPredFailure.BodyRefScriptsSizeTooBig(m), _) =>
         Vector(Refused.Block(BlockFailure.RefScriptsTooLarge(m.stored)))
       case (ConwayBbodyPredFailure.HeaderProtVerTooHigh(m), _) =>
-        Vector(
-          Refused.Block(
-            BlockFailure.Envelope(
-              EnvelopeError
-                .HeaderProtVerTooHigh(BigInt(m.supplied.value), BigInt(m.expected.value))
-            )
-          )
-        )
+        Vector(Refused.Version(m.supplied.value.toInt, m.expected.value.toInt))
       case (ConwayBbodyPredFailure.LedgersFailure(_), i) =>
         if i == firstLedgers then rejected.toVector else Vector.empty
     }
@@ -705,9 +700,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     onMainnet.foreach(v =>
       assertEquals(
         v,
-        Left(
-          Vector(Refused.Block(BlockFailure.Envelope(EnvelopeError.HeaderProtVerTooHigh(11, 10))))
-        )
+        Left(Vector(Refused.Version(11, 10)))
       )
     )
   }
@@ -811,6 +804,12 @@ class ConwayBbodySuite extends FailsOnUncaught:
     case Right(b: FlatBlock.Shelley) => b.bodySize
     case other                       => fail(s"$other")
 
+  /** The release builds: 12.0's BBODY is Conway's own transition, which runs the header's check
+    * before its LEDGERS (`Conway/Rules/Bbody.hs:278-313`, cardano-ledger 89d02d31).
+    */
+  private val builds =
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2, ReferenceBuild.Release12_0)
+
   test(
     "the header's major version past the one after the parameters': refused on mainnet by the era BBODY"
   ) {
@@ -818,17 +817,11 @@ class ConwayBbodySuite extends FailsOnUncaught:
       ConwayNewEpochState.gov.get(judge(first, first.raw).ticked).curPParams.protocolMajor.toInt
     def at(m: Int) =
       crafted(first.raw)(identity, (fields, parts) => withMajor(committing(fields, parts), m))
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+    builds.foreach { build =>
       val tooHigh = judge(first, at(major + 2), Network.Mainnet, build)
       assertEquals(
         tooHigh.era,
-        Left(
-          Vector(
-            Refused.Block(
-              BlockFailure.Envelope(EnvelopeError.HeaderProtVerTooHigh(major + 2, major + 1))
-            )
-          )
-        ),
+        Left(Vector(Refused.Version(major + 2, major + 1))),
         s"$build"
       )
       // the boundary, and another network, admitted
@@ -847,6 +840,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
       HeaderProtVerGate.MainnetOrFromVersion12
     )
     assertEquals(HeaderProtVerGate.of(ReferenceBuild.Release11_2), HeaderProtVerGate.MainnetOnly)
+    assertEquals(HeaderProtVerGate.of(ReferenceBuild.Release12_0), HeaderProtVerGate.MainnetOnly)
     assertEquals(HeaderProtVerGate.of(ReferenceBuild.Leios), HeaderProtVerGate.MainnetOnly)
     val v12 = Version.mkVersion(12).getOrElse(fail("12"))
     val v11 = Version.mkVersion(11).getOrElse(fail("11"))
@@ -859,7 +853,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     assertEquals(Version.mkVersion(14), None)
     val at13 =
       crafted(first.raw)(identity, (fields, parts) => withMajor(committing(fields, parts), 13))
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+    builds.foreach { build =>
       val j = judge(
         first,
         at13,

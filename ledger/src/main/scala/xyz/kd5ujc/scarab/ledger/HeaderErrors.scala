@@ -56,8 +56,7 @@ enum HeaderError:
     case Structure(r) => s"structure: $r"
 
 /** Why a header fails the envelope checks (ouroboros-consensus `EnvelopeError`, plus the era
-  * history and the Conway ledger's header protocol-version rule). A closed set; `message` is the
-  * rendering used in validation errors.
+  * history). A closed set; `message` is the rendering used in validation errors.
   */
 enum EnvelopeError:
   case CheckpointMismatch(blockNo: BigInt, expected: Bytes, actual: Bytes)
@@ -69,9 +68,6 @@ enum EnvelopeError:
   case HeaderSizeTooLarge(size: BigInt, max: BigInt)
   case BlockSizeTooLarge(size: BigInt, max: BigInt)
 
-  /** Conway BBODY on mainnet: the header's major version may exceed the ledger's by at most one. */
-  case HeaderProtVerTooHigh(supplied: BigInt, expected: BigInt)
-
   /** The block's era is not the era the hard-fork combinator is in at its epoch. */
   case WrongEra(header: Era, expected: Era, epoch: BigInt, ledgerMajor: BigInt)
 
@@ -82,7 +78,6 @@ enum EnvelopeError:
       s"obsolete node: protocol major version $v exceeds the maximum $max this node supports"
     case HeaderSizeTooLarge(s, max) => s"header size $s exceeds $max"
     case BlockSizeTooLarge(s, max)  => s"body size $s exceeds $max"
-    case HeaderProtVerTooHigh(s, e) => s"header protocol major version $s exceeds the allowed $e"
     case WrongEra(h, e, epoch, major) =>
       s"$h block in epoch $epoch at protocol major version $major, the chain is in $e"
 

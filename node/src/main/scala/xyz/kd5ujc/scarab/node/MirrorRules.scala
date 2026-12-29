@@ -1041,7 +1041,8 @@ object MirrorRules:
         plutus: PlutusStats
     ): Either[BlockFailure, MirrorState] =
       val consensus = followed(pre, announced, config.geometry.epochOf(announced.slot), leader)
-      (if pre.entered then MirrorStep.handover(state, placement, block, nes, praos, consensus)
+      (if pre.entered then
+         MirrorStep.handover(state, placement, block, nes, praos, consensus, plutus)
        else MirrorStep.block(state, placement, block, nes, praos, consensus, plutus))
         .leftMap(mirror)
 

@@ -113,8 +113,7 @@ class DijkstraNotYetSuite extends FunSuite:
         BigInt(raw.size),
         BigInt(1100),
         header.bodySize,
-        BigInt(90112),
-        mainnet = false
+        BigInt(90112)
       ),
       Left(EnvelopeError.WrongEra(Era.Dijkstra, Era.Conway, epoch, BigInt(12)))
     )

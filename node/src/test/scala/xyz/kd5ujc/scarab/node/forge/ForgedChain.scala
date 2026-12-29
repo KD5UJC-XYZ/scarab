@@ -92,8 +92,14 @@ object ForgedChainSetup:
       activeSlotsCoeff = TestGeometry.f("0.5")
     )
 
-/** Forging under `geometry`; [[ForgedChain]] is the default geometry's. */
-class ForgedChainSetup(val geometry: EpochGeometry):
+/** Forging under `geometry`, the headers declaring `protocolVersion`; [[ForgedChain]] is the
+  * default geometry's.
+  */
+class ForgedChainSetup(
+    val geometry: EpochGeometry,
+    protocolVersion: (BigInt, BigInt) =
+      ConfigSettings().protocolVersion(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1)
+):
   private given Assertions[IO] = Assertions.noop[IO]
   val config: PraosConfig = PraosConfig(
     geometry,
@@ -374,7 +380,7 @@ class ForgedChainSetup(val geometry: EpochGeometry):
             config,
             globals,
             xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
-            ConfigSettings().protocolVersion(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1),
+            protocolVersion,
             p.creds,
             follower,
             mempool,

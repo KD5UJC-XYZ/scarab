@@ -223,6 +223,16 @@
   },
   {
    "definitions": [
+    "class node.forge.Forger.ViewKey",
+    "def node.forge.Forger#crossedTo",
+    "def node.forge.Forger#viewOf",
+    "def node.forge.Forger.ViewKey.of",
+    "object node.forge.Forger.ViewKey"
+   ],
+   "reason": "The leader views the forger keeps, and what names one: the tip, the slot's epoch and which side of the epoch's slot of no return the slot is on. The reference derives the ledger view for each slot and caches none"
+  },
+  {
+   "definitions": [
     "def node.forge.Forger.until"
    ],
    "reason": "The signed time between two instants, which the reference takes with diffRelTime."
