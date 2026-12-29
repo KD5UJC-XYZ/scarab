@@ -666,6 +666,13 @@ class SnapshotRestartTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.verdict(events)["verdict"], "failed")
 
+    def test_an_immutable_tip_of_another_branch_at_the_same_height_fails(self):
+        events = self.events()
+        events[0]["tip"] = {**self.at(2), "hash": "other"}
+        verdict = self.verdict(events)
+        self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
+        self.assertIn("opened its immutable chain at", verdict["problems"][0])
+
     def test_a_closure_with_other_transactions_after_the_restart_fails(self):
         for closure in (0, 2, 4):
             with self.subTest(closure):

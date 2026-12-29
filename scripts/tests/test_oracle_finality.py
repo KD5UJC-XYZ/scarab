@@ -438,10 +438,12 @@ class AnalyserTest(unittest.TestCase):
                 "12.0": start("12.0"), "11.2": start("11.2"), "no session": [], "no build": start(),
                 "a second start of 12.0": [*own, *start("12.0")], "a first one": [*start("12.0"), *own],
                 "a second start that names none": [*own, *start()], "a first one that names none": [*start(), *own],
-                "the build of a start that failed": [*start("11.1", reached=False), *start()]}.items():
+                "the build of a start that failed": [*start("11.1", reached=False), *start()],
+                "a start of 12.0 that lost its line": [*own, *start("12.0", reached=False)],
+                "a failed one of 12.0": [*start("12.0", reached=False), *own]}.items():
             with self.subTest(name):
                 self.assertIn("the follower's log names", self.refused_run(log, "own"))
-        for log in (own, [*own, *own], [*start("12.0", reached=False), *own]):
+        for log in (own, [*own, *own], [*start("11.1", reached=False), *own]):
             with self.assertRaisesRegex(AssertionError, "the analyser was used"):
                 self.refused_run(log, "own")
 

@@ -28,7 +28,7 @@ class SoakTranscriptTests(unittest.TestCase):
         return process
 
     def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, exits=None, stopped=None,
-                 stages=({"stage": "gfund", "ok": True, "try": 1},)):
+                 stages=({"stage": "greg", "ok": True, "try": 1},)):
         with tempfile.TemporaryDirectory(prefix="scarab-soak-transcript-") as temporary:
             root = pathlib.Path(temporary)
             transcript = root / "follower.jsonl"
@@ -117,13 +117,16 @@ class SoakTranscriptTests(unittest.TestCase):
 
     def test_a_governance_load_without_a_successful_stage_fails_the_gate(self):
         failed = {"govloadFailed": "RuntimeError('no protocol parameters')"}
-        for stages in ((), (failed, failed), ({"stage": "gfund", "ok": False, "try": 1},)):
+        # the wallets' funding, which submits nothing of governance
+        funded = {"stage": "gfund", "ok": True, "try": 1}
+        for stages, done in (((), []), ((failed, failed), []), (({"stage": "greg", "ok": False, "try": 1},), []),
+                             ((funded, {"stage": "greg", "ok": False, "try": 1}), ["gfund"])):
             with self.subTest(stages):
                 code, summary, output = self.run_gate([], stages=stages)
-                self.assertEqual((code, summary["governanceStagesDone"]), (1, []))
-                self.assertIn("the governance load completed no stage", output)
-        code, summary, _ = self.run_gate([], stages=(failed, {"stage": "gfund", "ok": True, "try": 2}))
-        self.assertEqual((code, summary["governanceStagesDone"]), (0, ["gfund"]))
+                self.assertEqual((code, summary["governanceStagesDone"]), (1, done))
+                self.assertIn("the governance load submitted no registration or proposal", output)
+        code, summary, _ = self.run_gate([], stages=(failed, funded, {"stage": "greg", "ok": True, "try": 2}))
+        self.assertEqual((code, summary["governanceStagesDone"]), (0, ["gfund", "greg"]))
 
     def test_an_oracle_run_of_another_build_is_refused_before_its_cluster_starts(self):
         with patch.object(soak, "up", side_effect=AssertionError("the cluster started")), \

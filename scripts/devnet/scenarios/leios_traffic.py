@@ -720,6 +720,10 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
         problems.append(f"the restart logged no volatileResumed or no tip in immutableOpened ({resumed}, {opened})")
     else:
         above, dropped = [b for b in logged if b["blockNo"] > opened], resumed.get("dropped", 0)
+        tip = first("immutableOpened")["tip"]
+        same = next((b for b in logged if b["blockNo"] == opened), None)
+        if same is not None and tip.get("hash") != same["hash"]:
+            problems.append(f"the restart opened its immutable chain at {tip}, where the first run's chain has {same}")
         if dropped:
             problems.append(f"the restart dropped {dropped} blocks of its chain")
         if resumed.get("resumed", 0) + dropped != len(above):

@@ -176,8 +176,9 @@ def soak(args):
                                   ("govload", governance_exit, summary["governanceLoad"])):
         if status is not None:
             failures.append(f"the {process} process ended with {status} before the run did: {last}")
-    if not summary["governanceStagesDone"]:
-        failures.append(f"the governance load completed no stage: {summary['governanceLoad']}")
+    # `gfund` only pays the governance wallets, and the Plutus stages submit no governance either
+    if not any(stage == "greg" or stage.startswith("gproposals") for stage in summary["governanceStagesDone"]):
+        failures.append(f"the governance load submitted no registration or proposal: {summary['governanceLoad']}")
     if not follower_alive:
         failures.append("follower exited before the end")
     if extended is not None:

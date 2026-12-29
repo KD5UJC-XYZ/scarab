@@ -42,21 +42,24 @@ def own_analyser(name, container=None):
 
 
 def mirrored_builds(root, site=SINGLE_FOLLOWER):
-    """The builds each session of the follower mirrored, by its own log: one set for each `started` line, of the
+    """The builds each start of the follower mirrored, by its own log: one set for each `started` line, of the
     `referenceBuild` lines the same start wrote before it. A start writes `plutusVm`, `referenceBuild` and `started`
-    in that order (`Main.scala`), so the lines of a start that got no further than its build are no later one's.
+    in that order (`Main.scala`), so the lines of a start that got no further than its build are no later one's: they
+    are an entry of their own, as such a process may have followed blocks and lost its `started` line.
     The run's flags are not at hand for a cluster that was left up."""
     sessions, builds = [], set()
     for e in read_log(site.log(root))[0]:
         kind = e.get("event")
         if kind == "plutusVm":
+            if builds:
+                sessions.append(builds)
             builds = set()
         elif kind == "referenceBuild":
             builds.add(e.get("build"))
         elif kind == "started":
             sessions.append(builds)
             builds = set()
-    return sessions
+    return [*sessions, builds] if builds else sessions
 
 
 def in_ref(name, script, timeout=300, container=None):
@@ -277,7 +280,7 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
     builds = mirrored_builds(root)
     if not builds or any(session != {ANALYSER_BUILD} for session in builds):
         named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
-        return {"digests": len(dumps)}, [f"oracle: the follower's log names {named} as what each of its sessions "
+        return {"digests": len(dumps)}, [f"oracle: the follower's log names {named} as what each of its starts "
                                          f"mirrored, and the reference container's db-analyser judges "
                                          f"{ANALYSER_BUILD} alone"]
     k = security_param(root)
