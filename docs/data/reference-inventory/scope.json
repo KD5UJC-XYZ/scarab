@@ -4,6 +4,7 @@
   "IntersectMBO/cardano-node": {
    "citedCommits": {"2570ee81": "the cardano-node commit whose cabal.project links cardano-base 3446787a, as MinSig.scala cites: a reference",
     "f96cc4d3": "the draft specification of the performance evaluation's observables (branch mkarg/observability-spec, bench/perf-observables-spec), which DiffusionEvent.scala, ResourceStats.scala and Render.scala cite: a specification, not a pin"},
+   "otherPins": {"3d11801b2dbec354dfcd66943981f553a6b0093b": "release 12.0.1, the source of the bundled Dijkstra genesis files (OfficialNetwork.scala): its Haskell code and dependencies are those of 12.0.0, the pin of the 12.0 build"},
    "watch": ["**/*.hs", "**/*.lhs", "**/*.cabal", "cabal.project", "**/*.cddl", "**/golden/**"],
    "tests": ["**/test/**", "cardano-testnet/**", "**/golden/**"],
    "rules": [
