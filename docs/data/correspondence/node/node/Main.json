@@ -150,6 +150,12 @@
   },
   {
    "definitions": [
+    "def node.Main.failedStart"
+   ],
+   "reason": "The line a failed start writes on stderr, waited for at most 1 second where the reference's top-level handler waits without a bound (cardano-node 11.1.3 938cba99 cardano-node/src/Cardano/Node/Handlers/TopLevel.hs 189-195): an approved Deviation (decisions register, 2026-12-18, #1147); held by LogExitSuite"
+  },
+  {
+   "definitions": [
     "def node.Main.exitCode",
     "def node.Main.finishedLine",
     "enum node.Main.RunEnd"

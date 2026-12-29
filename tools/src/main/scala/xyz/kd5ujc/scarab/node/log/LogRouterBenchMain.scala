@@ -9,13 +9,13 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 
-/** What the router's one sink lock costs: `tell` throughput with several fibers writing at once,
-  * against a file sink that admits every line (`file`), and against the same sink with every line
-  * silenced (`silenced`), where the route filter drops the line before the lock, the clock, the
-  * render and the write. The difference between `writers = 1` and more writers includes the
-  * contention the writers cause on the one lock, the fiber dispatch, and the writers sharing cores
-  * for the render; what is lost between `file` and `silenced` is the render, the write, the lock
-  * and the clock together, which this harness does not separate.
+/** What logging costs the fibers that log, and what the file sink keeps of it: the time several
+  * fibers take to offer their lines at once, against a file sink that admits every line (`file`),
+  * and against the same sink with every line silenced (`silenced`), where the route filter drops
+  * the line before the clock, the offers' lock and the queue. `tell` never waits for a write (ADR
+  * 0028), so the time is the offers' alone, and a sink slower than the fibers drops what its full
+  * queue does not hold: each round says apart how many lines were offered, how many the sink
+  * dropped, and how many it wrote, with those it wrote as the log closed.
   *
   * Not part of `check`: run it with `bash scripts/sbtw "tools/runMain
   * xyz.kd5ujc.scarab.node.log.LogRouterBenchMain"`. It prints a `HOST` line with the processors the
@@ -56,22 +56,41 @@ object LogRouterBenchMain extends IOApp.Simple:
       severity = if silenced then Map((Sink.File, Scope.All) -> Threshold.Silence) else Map.empty
     )
 
+  /** A round: how long its offers took, how many lines they were, how many of them the sink's full
+    * queue dropped, and how many are in the file once the log has closed.
+    */
+  private final case class Round(nanos: Long, offered: Long, dropped: Long, written: Long)
+
+  /** The lines of the event in `file`, without the router's own `logLinesDropped` lines. */
+  private def written(file: Path): IO[Long] =
+    IO.blocking(Files.exists(file))
+      .ifM(
+        Resource
+          .fromAutoCloseable(IO.blocking(Files.lines(file)))
+          .use(all => IO.blocking(all.filter(_.startsWith("""{"event":"extended",""")).count)),
+        IO.pure(0L)
+      )
+
   /** `writers` fibers, each writing its share of `lines`, started one per fiber after the clock is
     * read, so the starts fall inside the timing and the `tell` calls overlap on the lock. The sink
     * is emptied first, so the digest taken after a round is that round's bytes.
     */
-  private def round(s: LogSettings, w: Int, file: Path): IO[Long] =
-    IO.blocking(Files.deleteIfExists(file)) *> LogRouter.resource[IO](s).use { log =>
-      val per = lines / w
-      // One IO per writer, each started on its own fiber, so the tells overlap on the lock.
-      val loops = List.fill(w)((0 until per).toList.traverse_(_ => log.tell(line)))
-      for
-        began <- IO.monotonic
-        fibers <- loops.traverse(_.start)
-        _ <- fibers.traverse_(_.joinWithNever)
-        took <- IO.monotonic.map(_ - began)
-      yield took.toNanos
-    }
+  private def round(s: LogSettings, w: Int, file: Path): IO[Round] =
+    IO.blocking(Files.deleteIfExists(file)) *> LogRouter
+      .resource[IO](s)
+      .use { log =>
+        val per = lines / w
+        // One IO per writer, each started on its own fiber, so the tells overlap on the lock.
+        val loops = List.fill(w)((0 until per).toList.traverse_(_ => log.tell(line)))
+        for
+          began <- IO.monotonic
+          fibers <- loops.traverse(_.start)
+          _ <- fibers.traverse_(_.joinWithNever)
+          took <- IO.monotonic.map(_ - began)
+          dropped <- log.dropped
+        yield Round(took.toNanos, per.toLong * w, dropped.values.sum, _)
+      }
+      .ap(written(file))
 
   private def bytes(file: Path): IO[String] =
     IO.blocking(s"${if Files.exists(file) then Files.size(file) else 0L}")
@@ -81,14 +100,12 @@ object LogRouterBenchMain extends IOApp.Simple:
     * the last of its rounds — one round's bytes, not a sum over them.
     */
   private def measure(name: String, s: LogSettings, w: Int, file: Path): IO[Unit] =
-    round(s, w, file) *> List.fill(2)(()).traverse(_ => round(s, w, file)).map { times =>
-      val nanos = times.min
-      // The lines the round actually wrote, which is `lines` whenever the writer count divides it.
-      val total = lines / w * w
-      val us = nanos.toDouble / total / 1000.0
-      val rate = total.toDouble / (nanos.toDouble / 1e9)
+    round(s, w, file) *> List.fill(2)(()).traverse(_ => round(s, w, file)).map { rounds =>
+      val best = rounds.minBy(_.nanos)
+      val us = best.nanos.toDouble / best.offered / 1000.0
+      val rate = best.offered.toDouble / (best.nanos.toDouble / 1e9)
       println(
-        f"METRIC config=$name writers=$w lines=$total us_per_line=$us%.3f lines_per_s=$rate%.0f"
+        f"METRIC config=$name writers=$w offered=${best.offered} dropped=${best.dropped} written=${best.written} us_per_offer=$us%.3f offers_per_s=$rate%.0f"
       )
       ()
     }
