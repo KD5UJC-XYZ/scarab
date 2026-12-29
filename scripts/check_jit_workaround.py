@@ -292,8 +292,8 @@ LAUNCHERS: dict[str, Launcher] = {
     "node/src/test/scala/xyz/kd5ujc/scarab/node/LogExitSuite.scala": Launcher(
         1, check_quoted_options, "the log's exit tests' JVMs: the node, and the log's exit probe"),
     "node/src/test/scala/xyz/kd5ujc/scarab/node/JitWorkaroundStartSuite.scala": Launcher(
-        1, None, "exempt: the node started with and without the options, to see its warning of a JVM that lacks them "
-                 "(#1618); it applies no block"),
+        1, None, "exempt: the node started with and without the options, to see its refusal and warning of a JVM that lacks "
+                 "them (#2013); it applies no block"),
     "plutus-scalus/src/test/scala/xyz/kd5ujc/scarab/plutus/scalus/ScalusNativeCryptoIsolationSuite.scala": Launcher(
         1, check_quoted_options, "the shadowed-library native crypto isolation probe's JVM"),
 }

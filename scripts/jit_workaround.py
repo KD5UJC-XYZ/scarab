@@ -11,7 +11,7 @@ The Python launchers (`devnet/cluster.py`, `conformance/scenarios.py`) take the 
 are not Python, or that ship alone in an image, carry the same options as literals, each marked with #1521:
 `build.sbt` (`jitWorkaround`), `scripts/sbtw`, `scripts/scarab-jvm` and `antithesis/pool/scarab/scarab-node.sh`.
 `scripts/check_jit_workaround.py` holds every copy to this list, and every place that starts a JVM to a recorded
-classification. The node warns at start when its JVM lacks them (`JitWorkaround.scala`, #1618).
+classification. The node refuses to start when its JVM is known to lack them (`JitWorkaround.scala`, #2013).
 
 docs/running/launcher.md says what the fault is (OpenJDK's JDK-8385993) and, under "When the options go", what must hold
 before they are dropped.
