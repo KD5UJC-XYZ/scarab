@@ -91,7 +91,7 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
   directory.test("12.0 takes the options of its envelope of format 5, inline and in a named file") {
     dir =>
       val dijkstra = """"DijkstraGenesisFile": "mainnet-dijkstra-genesis.json",
-        |"DijkstraGenesisHash": "079b78337d60d2a6b384fda58d1a5bf30582996ffb1f40b75a9d346b6ce654b2",
+        |"DijkstraGenesisHash": "f1d98b8cc0e1f7bbd628c5cb5f7accf8f3c6496027d4d71e5d85374cbdd15ee3",
         |""".stripMargin
       val silencing = """{"Options": {"Forge": {"severity": "Silence"}}}"""
       written(dir, "tracing.json", silencing)
