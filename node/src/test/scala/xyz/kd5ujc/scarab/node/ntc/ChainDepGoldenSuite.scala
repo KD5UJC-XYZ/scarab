@@ -145,16 +145,20 @@ class ChainDepGoldenSuite extends FunSuite:
     goldens.foreach(g => assertEquals(answered(g, ReferenceBuild.Release11_2), g.answer, label(g)))
   }
 
-  // Protocol/PolyPraos.hs:385-409 and Protocol/TPraos.hs:318-324 of ouroboros-consensus ee9649b0
-  // write the fields these recorded answers hold, less the version around them and, in Praos, the
-  // constructor of the last slot. The codecs themselves are held to rc-2026w51's own examples in
+  // Protocol/PolyPraos.hs:385-409 and Protocol/TPraos.hs:318-324 of ouroboros-consensus ee9649b0,
+  // and the same file's 385-415 and 317-327 of ea09ca5b, write the fields these recorded answers
+  // hold, less the version around them and, in Praos, the constructor of the last slot;
+  // cardano-cli 12.0.0 refuses the recorded form ("Size mismatch when decoding PraosState. Expected
+  // 8, but found 2."). The codecs themselves are held to rc-2026w51's own examples in
   // `W49ConsensusGoldenSuite`
-  test("the Leios build answers the same states without a version") {
+  test("the Leios build and 12.0 answer the same states without a version") {
     val recorded = "81820[01](82|88)(?:8201|81)(.*)".r
     goldens.foreach { g =>
       val expected = g.answer match
         case recorded(fields, rest) => s"81${fields}81$rest"
         case other                  => fail(s"${label(g)}: not a versioned state: $other")
-      assertEquals(answered(g, ReferenceBuild.Leios), expected, label(g))
+      List(ReferenceBuild.Leios, ReferenceBuild.Release12_0).foreach(build =>
+        assertEquals(answered(g, build), expected, s"${label(g)} $build")
+      )
     }
   }

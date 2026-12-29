@@ -60,6 +60,42 @@
     }
    ]
   },
+  "def protocol.HandshakeTermShow.nodeToClient": {
+   "class": "Mirror",
+   "digest": "9d6cc0281fe05ec1",
+   "note": "the derived Show of the record, its magic by Quiet (Magic.hs:16-18)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs",
+     "lines": [
+      120,
+      124
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "NodeToClientVersionData"
+    }
+   ]
+  },
+  "def protocol.HandshakeTermShow.nodeToNode": {
+   "class": "Mirror",
+   "digest": "8b1fdf0aa57f7f58",
+   "note": "the derived Show of the record, its magic by Quiet (Magic.hs:16-18)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      122,
+      129
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "NodeToNodeVersionData"
+    }
+   ]
+  },
   "def protocol.HandshakeTermShow.term": {
    "class": "Gap",
    "digest": "7ace5741a1e75873",
@@ -91,8 +127,8 @@
   },
   "object protocol.HandshakeTermShow": {
    "class": "Gap",
-   "digest": "b637d2e72776aad4",
-   "note": "W49 builds its diagnostic with derived Show for an entire CBOR term or list. Tests cover constructor precedence, integers, strings, bytes, float spellings and deep nesting. Full differential coverage of malformed handshake terms remains part of the existing handshake diagnostic gap. HandshakeTermShowSuite supplies local regression coverage.",
+   "digest": "beba40c9b86b13c4",
+   "note": "W49 builds its diagnostic with derived Show for an entire CBOR term or list. Tests cover constructor precedence, integers, strings, bytes, float spellings and deep nesting. Full differential coverage of malformed handshake terms remains part of the existing handshake diagnostic gap. HandshakeTermShowSuite supplies local regression coverage. The version data records of ouroboros-network e1d9cb90 are shown too, for the refusals of the 12.0 build.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/796",
    "structure": "differs",
    "upstream": [

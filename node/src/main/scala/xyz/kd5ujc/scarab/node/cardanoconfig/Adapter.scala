@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.cardanoconfig
 
+import cats.Id
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.json.Scientific
@@ -15,6 +16,8 @@ import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode as NodeDiffusionMode
 }
 import xyz.kd5ujc.scarab.node.{
+  Node12Settings,
+  TxSubmissionLogic as NodeTxSubmissionLogic,
   ConfigSettings,
   GenesisFiles,
   GenesisHashes,
@@ -24,11 +27,13 @@ import xyz.kd5ujc.scarab.node.{
   LedgerQueryBatchSize,
   LedgerSnapshotInterval,
   LedgerSnapshotSettings,
+  LeiosSettings,
   NodeConfig,
   PeerTargetOverrides,
   RpcSettings
 }
 import xyz.kd5ujc.scarab.node.cardanoconfig.Sections.*
+import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
@@ -39,7 +44,11 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * The settings the node's flat reader does not read either are left at what it leaves them: the
   * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
   * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
-  * is enabled.
+  * is enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config
+  * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits,
+  * `EgressPollInterval`, the timeouts and `TxSubmissionInitDelay`, which the node takes under the
+  * `12.0` build, and the settings of the second `TxSubmission` logic and the core affinity, which
+  * it does not use; it leaves `PerasEnabled` at the node's default.
   */
 object Adapter:
 
@@ -152,12 +161,97 @@ object Adapter:
       t.activeBigLedger
     )
 
+  /** `pncPreparedForging` and `pncLeiosAnnouncementAgeLimits` (cardano-node d9ee5c7a
+    * `CardanoConfigAdapter.hs:121-124`), each default where the format has no such setting, and
+    * `pncEgressPollInterval` (`:164`), which the earlier adapters leave.
+    */
+  private def leiosSettings(
+      consensus: Consensus[Id],
+      added: Option[Added[Id]],
+      network: Network[Id],
+      build: ReferenceBuild
+  ): Either[AdapterError, LeiosSettings] =
+    val defaults = LeiosSettings()
+    val poll = build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        Right(defaults.egressPollInterval)
+      case ReferenceBuild.Release12_0 =>
+        diffTime(network.egressPollInterval).map(LeiosSettings.boundedPoll)
+    poll.map(interval =>
+      defaults.copy(
+        preparedForging = PreparationLeadSlots.of(consensus.preparedForging),
+        egressPollInterval = interval,
+        configured = unused(network, added, build),
+        announcementAges =
+          added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
+      )
+    )
+
+  /** What the `Network` and `Peras` sections ask for under the `12.0` build and the node does not
+    * do, by the envelope's names, for the log to say: an envelope resolves every field, so only a
+    * value other than the reference's default tells that it was asked for. The node uses what the
+    * other sections set, or says that it does not ([[ConfigSettings.unsupported]]), but for the
+    * gRPC server, of which it says nothing under any build ([[RpcSettings]]).
+    */
+  private def unused(
+      network: Network[Id],
+      added: Option[Added[Id]],
+      build: ReferenceBuild
+  ): Set[String] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Set.empty
+    case ReferenceBuild.Release12_0 =>
+      val affinity = network.responderCoreAffinityPolicy match
+        case ResponderCoreAffinityPolicy.NoResponderCoreAffinity => None
+        case ResponderCoreAffinityPolicy.ResponderCoreAffinity =>
+          Some("ResponderCoreAffinityPolicy")
+      val logic = network.txSubmissionLogic match
+        case TxSubmissionLogic.V1    => None
+        case TxSubmissionLogic.V2(_) => Some("TxSubmissionLogic")
+      val peras = added.filter(_.peras.enabled).as("PerasEnabled")
+      (affinity ++ logic ++ peras).toSet
+
+  /** `pncProtocolIdleTimeout`, `pncTimeWaitTimeout`, `pncChainSyncIdleTimeout`,
+    * `pncTxSubmissionInitDelay` and the submission logic of `txSubmissionLogicParameters`
+    * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162-163,165-167,185-192`). What becomes of the
+    * other fields of the `Network` section: `EgressPollInterval` is the writers'
+    * ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no use here, since a fiber belongs to
+    * no core ([[unused]]), and all others are read under every build ([[nodeConfig]]).
+    */
+  private def node12Settings(
+      network: Network[Id],
+      build: ReferenceBuild
+  ): Either[AdapterError, Node12Settings] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      Right(Node12Settings())
+    case ReferenceBuild.Release12_0 =>
+      (
+        diffTime(network.protocolIdleTimeout),
+        diffTime(network.timeWaitTimeout),
+        diffTime(network.chainSyncIdleTimeout),
+        diffTime(network.txSubmissionInitDelay)
+      ).mapN((idle, timeWait, chainSyncIdle, delay) =>
+        Node12Settings(
+          Some(idle),
+          Some(timeWait),
+          Node12Settings.idleOf(chainSyncIdle),
+          delay,
+          network.txSubmissionLogic match
+            case TxSubmissionLogic.V1 => NodeTxSubmissionLogic.V1
+            case TxSubmissionLogic.V2(stated) =>
+              val window = stated.getOrElse(TxSubmissionWindow.Default)
+              NodeTxSubmissionLogic.V2(window.maxUnacknowledged, window.maxToRequest)
+        )
+      )
+
   /** The node's configuration of a resolved one, read under `build`. */
   def nodeConfig(
       resolved: Resolve.Resolved,
       build: ReferenceBuild
   ): Either[AdapterError, NodeConfig] =
-    val Resolve.Resolved(storage, consensus, protocol, network, local, testing, mempool) = resolved
+    val Resolve.Resolved(storage, consensus, protocol, network, local, testing, mempool, added) =
+      resolved
+    // format 5 names the file under `Protocol`, format 2 under `Testing`
+    val dijkstraGenesis = protocol.dijkstra.orElse(testing.experimentalGenesis)
     val database = storage.databasePath match
       case DatabasePaths.Single(path) => Right(path)
       case DatabasePaths.Split(immutable, volatile) =>
@@ -171,6 +265,8 @@ object Adapter:
       soft <- diffTime(mempool.timeoutSoft)
       hard <- diffTime(mempool.timeoutHard)
       capacityTimeout <- diffTime(mempool.timeoutCapacity)
+      node12 <- node12Settings(network, build)
+      leios <- leiosSettings(consensus, added, network, build)
     yield
       val eras = List(
         Era.Shelley -> testing.shelley,
@@ -196,7 +292,7 @@ object Adapter:
           protocol.shelley.file,
           protocol.alonzo.file,
           protocol.conway.file,
-          testing.experimentalGenesis.map(_.file),
+          dijkstraGenesis.map(_.file),
           protocol.checkpoints.map(_.file)
         ),
         hashes = GenesisHashes(
@@ -204,7 +300,7 @@ object Adapter:
           Some(protocol.shelley.hash.bytes),
           Some(protocol.alonzo.hash.bytes),
           Some(protocol.conway.hash.bytes),
-          testing.experimentalGenesis.map(_.hash.bytes),
+          dijkstraGenesis.map(_.hash.bytes),
           protocol.checkpoints.flatMap(_.hash).map(_.bytes)
         ),
         settings = ConfigSettings(
@@ -247,6 +343,8 @@ object Adapter:
           ledgerDb = ledgerDb(storage.ledgerDb, build),
           startAsNonProducingNode = Some(protocol.startAsNonProducingNode),
           mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
-          rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled
+          leios = leios,
+          rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled,
+          node12 = node12
         )
       )

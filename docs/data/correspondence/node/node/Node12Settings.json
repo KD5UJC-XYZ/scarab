@@ -1,0 +1,190 @@
+{
+ "entries": {
+  "def node.Node12Settings.coreAffinity": {
+   "class": "Mirror",
+   "digest": "cc1ca02732c96fd4",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      448,
+      451
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ResponderCoreAffinityPolicy"
+    }
+   ]
+  },
+  "def node.Node12Settings.idleOf": {
+   "class": "Mirror",
+   "digest": "ebac2e4826b43cce",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      547,
+      551
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "customizeChainSyncTimeout"
+    }
+   ]
+  },
+  "def node.Node12Settings.parse": {
+   "class": "Mirror",
+   "digest": "a1eb22a8e525c793",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "the timeouts, the initial delay of TxSubmission, its logic and its window; the responders' core affinity is read and not used",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      402,
+      403
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ProtocolIdleTimeout"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      432,
+      432
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ChainSyncIdleTimeout"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      455,
+      463
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "TxSubmissionLogicVersion"
+    }
+   ]
+  },
+  "def node.Node12Settings.secondLogic": {
+   "class": "Mirror",
+   "digest": "a6cb2dbeccb6d368",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      455,
+      455
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "TxSubmissionLogicVersion"
+    }
+   ]
+  },
+  "enum node.CoreAffinityError": {
+   "class": "Mirror",
+   "digest": "6571c63ee5ba25f7",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "the derived instance's two refusals, in aeson 2.2.5.1's words (parseAllNullarySum): a text that is no constructor's name, and withText's of another type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      242,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ResponderCoreAffinityPolicy"
+    }
+   ]
+  },
+  "enum node.LogicVersionError": {
+   "class": "Mirror",
+   "digest": "000a29858b860ce1",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "note": "the instance's two refusals: another text, and withText's of another type",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/orphan-instances/Ouroboros/Network/OrphanInstances.hs",
+     "lines": [
+      112,
+      116
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "TxSubmissionLogicVersion"
+    }
+   ]
+  },
+  "val node.Node12Settings.DefaultInitDelay": {
+   "class": "Mirror",
+   "digest": "31f2c47f8813e39e",
+   "evidence": [
+    "Node12SettingsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V2/Types.hs",
+     "lines": [
+      1236,
+      1237
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "defaultTxSubmissionInitDelay"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.Node12Settings#timeWait"
+   ],
+   "reason": "the stated time-wait timeout as the connection manager's duration, or its default"
+  },
+  {
+   "definitions": [
+    "def node.CoreAffinityError#message",
+    "def node.LogicVersionError#message"
+   ],
+   "reason": "the texts of the refusals"
+  },
+  {
+   "definitions": [
+    "class node.Node12Settings",
+    "object node.Node12Settings"
+   ],
+   "reason": "what only the 12.0 build reads of the network settings"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Node12Settings.scala"
+}

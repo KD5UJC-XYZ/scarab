@@ -33,7 +33,7 @@ object HandshakeServer:
       magic: Long,
       offer: NtcVersionOffer = NtcVersionOffer.Release
   ): Vector[(Int, Handshake.Data)] =
-    Handshake.nodeToClientOffers(offer.max, Handshake.Data(magic))
+    Handshake.nodeToClientOffers(offer, Handshake.Data(magic))
 
   /** @param timeout
     *   The time the client has to propose: `shortWait`, 10 s, in node-to-node

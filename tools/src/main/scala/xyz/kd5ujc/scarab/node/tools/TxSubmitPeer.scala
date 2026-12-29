@@ -217,12 +217,9 @@ object TxSubmitPeer extends IOApp:
     ).as(ExitCode.Error)
 
   /** The node-to-node versions of `build` 's network and their handshake, as the node of that build
-    * has them ([[HotBundle.versions]] and [[HotBundle.suite]]): the Leios build's table, whose
-    * version data carries the Peras flag from 17 only, or the release builds', from 16.
+    * has them ([[HotBundle.versions]] and [[HotBundle.suite]]).
     */
-  private[tools] def bundle(build: ReferenceBuild): HotBundle = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HotBundle.Release
-    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => HotBundle.Leios
+  private[tools] def bundle(build: ReferenceBuild): HotBundle = HotBundle.of(build)
 
   private def submit(
       peer: SocketAddress[Host],

@@ -201,6 +201,20 @@ object Codec:
       case other =>
         Left(fail(Reason.Mismatch(Some("Scientific"), JsonType.Number, JsonType.of(other))))
 
+  /** `scientificWithBoundsCodec` with a lower bound of 0: a number, then `checkBounds`. */
+  case object NonNegativeNumber extends Codec[Scientific]:
+    private val zero = Scientific(0, 0)
+    def decode(value: JsonValue): Either[Failure, Scientific] =
+      Number
+        .decode(value)
+        .flatMap(n =>
+          Either.cond(
+            Order[Scientific].gteqv(n, zero),
+            n,
+            fail(Reason.BelowLower(Shown.Decimal(n), Shown.Decimal(zero)))
+          )
+        )
+
   /** The safety bounds of `IntegerCodec`: `±1e1024` (`Decode.hs:85-90`, autodocodec 0.6.0.0). */
   private val SafetyLower = Scientific(-1, 1024)
   private val SafetyUpper = Scientific(1, 1024)

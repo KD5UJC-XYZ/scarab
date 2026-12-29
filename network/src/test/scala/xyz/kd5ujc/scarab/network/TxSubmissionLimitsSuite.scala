@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import xyz.kd5ujc.scarab.protocol.TxSubmission2Fixtures
 import xyz.kd5ujc.scarab.protocol.TxSubmission2Fixtures.given
-import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -988,6 +988,44 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             (Right((Right(()), Right(()))), Vector(1L, 2L, 3L), offers.map(_._2))
           )
         )
+
+  test("the server asks for nothing until its initial delay after the peer's MsgInit has passed"):
+    val sink = new TxSubmissionServer.Sink[IO]:
+      def reader = TxSubmission2Fixtures.structural
+      def known(txId: Bytes) = IO.pure(false)
+      def submit(originals: Vector[TxSubmission2.EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
+        IO.pure(0)
+    // the wait is counted from the peer's message, sent 5 s after the server, started at 0, has begun
+    // to wait for it (`tick` runs what is ready and moves no time)
+    def asked(delay: DiffTime) =
+      for
+        ready <- Deferred[IO, Unit]
+        clock <- TestControl.execute(typed {
+          linked(protocols = Set(4)).use { (client, server) =>
+            for
+              c <- client.channel(4)
+              s <- server.channel(4)
+              settings = TxSubmissionServer.Settings(initDelay = delay)
+              at <- Resource
+                .make(typed(TxSubmissionServer.run(s, sink, settings)).start)(_.cancel)
+                .surround(
+                  ready.get *> send(c, State.Init, Role.Client, Message.Init) *>
+                    receive(c, State.Idle, Role.Server) *> IO.monotonic
+                )
+            yield at
+          }
+        })
+        _ <- clock.tick *> clock.advanceAndTick(5.seconds) *> ready.complete(()) *> clock.tickAll
+        ended <- clock.results.map {
+          case Some(Outcome.Succeeded(result)) => result
+          case other                           => fail(s"the server was not heard: $other")
+        }
+      yield ended
+    List(
+      DiffTime.of(60.seconds) -> 65.seconds,
+      DiffTime.Zero -> 5.seconds,
+      DiffTime.of(-(1.second)) -> 5.seconds
+    ).traverse_((delay, expected) => asked(delay).map(assertEquals(_, Right(expected))))
 
   for unexpected <- List(false, true) do
     test(s"uncaught local source ${if unexpected then "bug" else "IOException"} remains a defect"):

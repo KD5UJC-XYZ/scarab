@@ -1176,6 +1176,17 @@
    ]
   },
   {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "version": "12.0.1",
+   "revision": "3d11801b2dbec354dfcd66943981f553a6b0093b",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
+   "role": "Release 12.0.1 (a pre-release; tag 12.0.1 at this commit), read for one thing: the Dijkstra genesis of mainnet, preprod and preview, whose minPoolMargin it corrects from 0.015 to 0. Its Haskell dependencies are those of 12.0.0, at which the `12.0` reference build and its image stay pinned (#1979).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/OfficialNetwork.scala"
+   ]
+  },
+  {
    "name": "cardano-ledger",
    "repository": "IntersectMBO/cardano-ledger",
    "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
@@ -1236,9 +1247,21 @@
    "version": "5.0.0.0",
    "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
    "urlPattern": "https://github.com/IntersectMBO/cardano-config/commit/{revision}",
-   "role": "cardano-config 5.0.0.0 (tag cardano-config-5.0.0.0 at this commit), the configuration reader cardano-node 12.0.0 links: the release the `12.0` reference build is pinned at, whose rules are not followed yet (#1979; ADR 0001 amendment of 2026-12-25).",
+   "role": "cardano-config 5.0.0.0 (tag cardano-config-5.0.0.0 at this commit), the configuration reader cardano-node 12.0.0 links: the envelope configurations of the `12.0` reference build are read as it reads them, in format 5 (#1979; ADR 0001 amendment of 2026-12-25).",
    "dependents": [
-    "docs/adr/0001-haskell-node-as-reference.md"
+    "docs/adr/0001-haskell-node-as-reference.md",
+    "fixtures/reference/cardano-config-defaults-12.0/README.md",
+    "fixtures/reference/cardano-config-migrate-12.0/README.md",
+    "fixtures/reference/cardano-config-resolve-12.0/README.md",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigFile.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigFormat.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigRule.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ConfigWarning.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Migrate.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Resolve.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/RoleDefaults.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Section.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/cardanoconfig/Sections.scala"
    ]
   },
   {

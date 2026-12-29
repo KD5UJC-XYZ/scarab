@@ -1169,13 +1169,15 @@ class GenesisStartSuite extends FunSuite:
     // parameters' reader refused the number through Circe after the check had accepted it
     val plain = "\"minFeeA\": 1,"
     val probe: String => Option[Array[Byte]] = name =>
-      unchanged(name).map(bytes =>
-        if name != "shelley-genesis.json" then bytes
-        else
-          val text = new String(bytes, "UTF-8")
-          assert(text.contains(plain), "the devnet's minFeeA")
-          text.replace(plain, "\"minFeeA\": 44e18446744073709551616,").getBytes("UTF-8")
-      )
+      EveryBuildGenesis
+        .files(devnet)(name)
+        .map(bytes =>
+          if name != "shelley-genesis.json" then bytes
+          else
+            val text = new String(bytes, "UTF-8")
+            assert(text.contains(plain), "the devnet's minFeeA")
+            text.replace(plain, "\"minFeeA\": 44e18446744073709551616,").getBytes("UTF-8")
+        )
     def minFeeA(read: String => Option[Array[Byte]])(build: ReferenceBuild) =
       NodeSetup
         .fromFiles(build)(read)

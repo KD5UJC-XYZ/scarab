@@ -180,7 +180,7 @@
   },
   "def node.W49NodeEgress.config": {
    "class": "Gap",
-   "digest": "4fe44e29e777dc78",
+   "digest": "648fb933c1e2285f",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
@@ -243,11 +243,11 @@
   },
   "def node.W49NodeEgress.writers": {
    "class": "Mirror",
-   "digest": "00431635ea0fdd72",
+   "digest": "ee4afcd2115ef72a",
    "evidence": [
     "W49NodeEgressSuite"
    ],
-   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered.",
+   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered. The writer of 11.1 and 11.2 is the mux's own, one SDU a write; the 12.0 build's is the batch writer at every poll interval, zero and the default among them, and the interval is only what its muxer waits out once its queue is empty.",
    "structure": "same",
    "upstream": [
     {
@@ -259,6 +259,16 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "newMux"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      178,
+      229
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "muxer"
     }
    ]
   },
@@ -292,6 +302,12 @@
     "type node.W49NodeEgress.ForConnection"
    ],
    "reason": "Type of the connection-manager adapter that binds one negotiated DataFlow to one scheduler handle."
+  },
+  {
+   "definitions": [
+    "def node.W49NodeEgress.localWriter"
+   ],
+   "reason": "the build selector of the local socket's writer, which is mapped under NodeToClientServer.LocalWriter"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/W49NodeEgress.scala"

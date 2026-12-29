@@ -261,6 +261,23 @@ class LedgerConfigSuite extends FunSuite:
       }
   }
 
+  // cardano-node 12.0.0 answered so on a devnet: the shape's Dijkstra entry has a fifth item, 90
+  // (`Shelley/Eras.hs:325`, `Peras/Params.hs:244-245`, ouroboros-consensus ea09ca5b)
+  test("the 12.0 build's shape gives Dijkstra, and no other era, a Peras round length of 90") {
+    val build = ReferenceBuild.Release12_0
+    val setup = started(build, "fixtures/dijkstra-devnet-w49/genesis")
+    val config = Cbor
+      .decode(answerAt(setup, build, NtcVersion.V23), HaskellState.limits)
+      .fold(e => fail(e.message), identity)
+    val eras = config.items
+      .flatMap(_.nextOption())
+      .flatMap(_.items)
+      .fold(fail("no shape"))(_.toVector)
+      .map(_.items.fold(fail("no parameters"))(_.toVector))
+    assertEquals(eras.map(_.length), Vector.fill(7)(4) :+ 5)
+    assertEquals(eras.last.last.original.hex, "185a")
+  }
+
   // the form itself is held to the upstream golden in `W49ConsensusGoldenSuite`; this is the answer
   // to the query at each version, with the epoch the configuration sets for the fork into Dijkstra
   test("the Leios build answers the same bytes at every version, the configured fork in them") {

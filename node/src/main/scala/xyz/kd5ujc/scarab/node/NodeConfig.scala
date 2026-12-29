@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.json.{FromJson, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import cats.syntax.all.*
+import scala.concurrent.duration.*
 import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{
@@ -20,8 +21,8 @@ import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, DiffusionMode, Target
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 
 /** The genesis files a configuration names (`ByronGenesisFile` or the older `GenesisFile`,
-  * `ShelleyGenesisFile`, `AlonzoGenesisFile`, `ConwayGenesisFile`, and, with experimental hard
-  * forks enabled, `DijkstraGenesisFile`, plus the optional `CheckpointsFile`), as written. The
+  * `ShelleyGenesisFile`, `AlonzoGenesisFile`, `ConwayGenesisFile`, and, where the build reads
+  * Dijkstra's keys, `DijkstraGenesisFile`, plus the optional `CheckpointsFile`), as written. The
   * reference resolves a relative name against the directory of the configuration file.
   */
 final case class GenesisFiles(
@@ -44,6 +45,9 @@ object GenesisFiles:
       "alonzo-genesis.json",
       "conway-genesis.json"
     )
+
+  /** The Dijkstra genesis's name in a genesis directory, under a build that always reads one. */
+  val StandardDijkstra: String = "dijkstra-genesis.json"
 
 /** The hashes a configuration lists (`ByronGenesisHash`, `ShelleyGenesisHash`, `AlonzoGenesisHash`,
   * `ConwayGenesisHash`, `DijkstraGenesisHash`, `CheckpointsFileHash`). The Byron hash is that of
@@ -138,6 +142,8 @@ final case class PeerTargetOverrides(
   *   defaults, 1, 1.5 and 5 ([[mempool.MempoolTimeouts]]).
   * @param rpc
   *   `EnableRpc` and the keys beside it ([[RpcSettings]]): read for what the reference refuses.
+  * @param node12
+  *   What only the `12.0` build reads of the network's settings ([[Node12Settings]]).
   */
 final case class ConfigSettings(
     protocol: String = "Cardano",
@@ -165,17 +171,18 @@ final case class ConfigSettings(
     startAsNonProducingNode: Option[Boolean] = None,
     maxOutboundConnections: Option[OutboundLimit.Connections] = None,
     mempoolTimeouts: MempoolTimeouts = MempoolTimeouts.default,
-    rpc: RpcSettings = RpcSettings.Disabled
+    rpc: RpcSettings = RpcSettings.Disabled,
+    node12: Node12Settings = Node12Settings()
 ):
   /** The highest node-to-node version the node offers and accepts under the build's version table
-    * `table`: 15 unless `ExperimentalProtocolsEnabled` is set, as the reference's
-    * `limitToLatestReleasedVersion`, then the table's latest.
+    * `table`: its latest released one unless `ExperimentalProtocolsEnabled` is set, as the
+    * reference's `limitToLatestReleasedVersion`, then its latest.
     */
   def maxNtnVersion(table: NtnVersionTable): NtnVersion =
     table.maximum(experimentalProtocols = experimentalProtocolsEnabled)
 
   /** The node-to-client versions the node offers and accepts under `build`: its build's table, up
-    * to 23 unless `ExperimentalProtocolsEnabled` is set, as the reference's
+    * to its latest released one unless `ExperimentalProtocolsEnabled` is set, as the reference's
     * `limitToLatestReleasedVersion` (cardano-node 644be620
     * `cardano-node/src/Cardano/Node/Run.hs:592-602`).
     */
@@ -214,6 +221,13 @@ final case class ConfigSettings(
     * wins.
     */
   def peerSharingEnabled(producer: Boolean): Boolean = peerSharing.getOrElse(!producer)
+
+  /** How long a connection stays that neither side uses: `ProtocolIdleTimeout`, which the reference
+    * gives its inbound governor and its connection manager alike (`dcProtocolIdleTimeout`,
+    * ouroboros-network e1d9cb90 `Ouroboros/Network/Diffusion.hs:517,762`), or its default, 5 s.
+    */
+  def protocolIdleTimeout: FiniteDuration =
+    node12.protocolIdleTimeout.fold(5.seconds)(_.toTimeout)
 
   def syncTargets(defaults: Targets): Either[ConfigError, Targets] = syncPeerTargets(defaults)
 
@@ -375,6 +389,16 @@ object NodeConfig:
       "LeiosAdaptiveEndorsements",
       "PreparedForging",
       "LeiosAnnouncementAgeLimits",
+      "PerasEnabled",
+      "ProtocolIdleTimeout",
+      "TimeWaitTimeout",
+      "ChainSyncIdleTimeout",
+      "ResponderCoreAffinityPolicy",
+      "ForkPolicy",
+      "TxSubmissionInitDelay",
+      "TxSubmissionLogicVersion",
+      "TxSubmissionMaxUnacknowledgedTxIds",
+      "TxSubmissionMaxTxIdsToRequest",
       "LedgerDB",
       "SnapshotInterval",
       "NumOfDiskSnapshots",
@@ -394,10 +418,18 @@ object NodeConfig:
   private[node] val TopLevelKeys: Set[String] =
     scala.compiletime.constValueTuple[TopLevel].toList.toSet[String]
 
-  /** The ordinary writer keeps its historical unknown-key handling for the W49 polling control. */
-  private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build.egress match
-    case ReferenceBuild.Egress.Ordinary => TopLevelKeys - "EgressPollInterval"
-    case ReferenceBuild.Egress.W49      => TopLevelKeys
+  /** The releases before 12.0 keep their historical unknown-key handling for the W49 polling
+    * control.
+    */
+  private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+      TopLevelKeys - "EgressPollInterval"
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => TopLevelKeys
+
+  /** The keys only the `12.0` build's parser reads. */
+  private[node] val ReadBy12: Set[String] =
+    LeiosSettings.Unused12.toSet[String] ++
+      Set("ProtocolIdleTimeout", "TimeWaitTimeout", "ChainSyncIdleTimeout", "TxSubmissionInitDelay")
 
   /** The keys of the gRPC listener that cardano-node 11.1.3 does not read ([[RpcSettings.parse]]).
     */
@@ -582,7 +614,7 @@ object NodeConfig:
         )
       )
 
-  private def oneOf(
+  private[node] def oneOf(
       name: String,
       value: Option[String],
       allowed: Set[String]
@@ -671,8 +703,8 @@ object NodeConfig:
 
   /** Read a configuration (`config.json`). With `strict`, as `cardano-node run` does: the Byron,
     * Shelley, Alonzo and Conway genesis files and `LastKnownBlockVersion-Major`, `-Minor` and
-    * `-Alt` must be named (`-Alt` may be `null`, which is 0), and a Dijkstra genesis file once
-    * experimental hard forks are enabled. Without it (a genesis directory) a missing genesis file
+    * `-Alt` must be named (`-Alt` may be `null`, which is 0), and a Dijkstra genesis file where the
+    * build reads one ([[readsDijkstra]]). Without it (a genesis directory) a missing genesis file
     * takes the directory's standard name. In both the protocol must be `Cardano`, `GenesisFile`
     * must not be given next to the specific name, a listed hash must be 32 bytes of hexadecimal,
     * and the keys the parser does not read are listed ([[NodeConfig.ignoredKeys]]). A
@@ -691,11 +723,11 @@ object NodeConfig:
       config <- declared(build)(json, strict)
     yield
       val recognised = build match
+        // the Leios build's node reads the keys of `ReadBy12` too (cardano-node 644be620
+        // `Configuration/POM.hs`); the node uses none there, and lists them as not read
         case ReferenceBuild.Leios =>
-          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
-        // 12.0 reads no adaptive setting and no egress budget; the three keys it adds, `PerasEnabled`,
-        // `TxSubmissionMaxUnacknowledgedTxIds` and `TxSubmissionMaxTxIdsToRequest` (cardano-node
-        // d9ee5c7a `Configuration/POM.hs:375,460-463`), are still to come (#1979)
+          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead") -- ReadBy12
+        // 12.0 reads no egress budget and no adaptive setting
         case ReferenceBuild.Release12_0 =>
           topLevelKeys(build) --
             Set(
@@ -706,10 +738,167 @@ object NodeConfig:
             )
         case ReferenceBuild.Release11_1 =>
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
-            RpcListenerKeys
+            ReadBy12 -- RpcListenerKeys
         case ReferenceBuild.Release11_2 =>
-          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits")
+          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") -- ReadBy12
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
+
+  /** Whether `build` reads Dijkstra's keys, its genesis file then being required: up to 11.x and in
+    * the Leios build only with `ExperimentalHardForksEnabled`; cardano-node 12.0.0 always
+    * (`parseDijkstraProtocol` and `parseHardForkProtocol`, d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:692-698,731-732`), and its trigger and
+    * genesis with them (`Cardano/Node/Protocol/Cardano.hs:135-138,248-252`).
+    */
+  private def readsDijkstra(build: ReferenceBuild, experimentalHardForks: Boolean): Boolean =
+    alwaysReadsDijkstra(build) || experimentalHardForks
+
+  private def alwaysReadsDijkstra(build: ReferenceBuild): Boolean = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => false
+    case ReferenceBuild.Release12_0                                                     => true
+
+  /** `Protocol`, of which there is one. */
+  private def protocolName(k: Keys): Either[ConfigError, Option[String]] =
+    k.opt[String]("Protocol").flatMap(oneOf("Protocol", _, Set("Cardano")))
+
+  private def networkMagic(k: Keys): Either[ConfigError, Option[String]] =
+    k.opt[String]("RequiresNetworkMagic")
+      .flatMap(oneOf("RequiresNetworkMagic", _, Set("RequiresMagic", "RequiresNoMagic")))
+
+  private def consensusModeName(k: Keys): Either[ConfigError, Option[String]] =
+    k.opt[String]("ConsensusMode")
+      .flatMap(oneOf("ConsensusMode", _, Set("PraosMode", "GenesisMode")))
+
+  private def diffusionMode(k: Keys): Either[ConfigError, Option[DiffusionMode]] =
+    k.opt[String]("DiffusionMode")
+      .flatMap(_.traverse { name =>
+        DiffusionMode.values
+          .find(_.toString == name)
+          .toRight(
+            ConfigError(
+              ConfigProblem
+                .Selection("DiffusionMode", name, Set("InitiatorOnly", "InitiatorAndResponder"))
+            )
+          )
+      })
+
+  private def required(strict: Boolean)(name: String, present: Boolean): Either[ConfigError, Unit] =
+    Either.cond(
+      present || !strict,
+      (),
+      ConfigError(ConfigProblem.MissingField("configuration", name))
+    )
+
+  /** The first field of a flat `12.0` file that cannot be read, in the order cardano-node 12.0.0
+    * reads them (`FromJSON PartialNodeConfiguration`, d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Configuration/POM.hs:352-463`, with `parseHardForkProtocol`
+    * `:700-732` and the genesis and checkpoints files `:628-698,759-761`), which stops at the
+    * first. [[declared]] reads the fields again, in an order of its own, which the other builds
+    * report by.
+    */
+  private def inOrder12(
+      k: Keys,
+      fields: ConfigFields[TopLevelKey],
+      build: ReferenceBuild,
+      strict: Boolean
+  ): Either[ConfigError, Unit] =
+    given ReferenceBuild = build
+    def named[A](name: String)(read: Either[ConfigError, Option[A]]) =
+      read.flatMap(value => required(strict)(name, value.isDefined))
+    val network = List[Either[ConfigError, Any]](
+      k.opt[Boolean]("StartAsNonProducingNode"),
+      k.opt[String]("SocketPath"),
+      k.opt[String]("DatabasePath"),
+      fields.diffusionMode("DiffusionMode"),
+      renamed(k, "ExperimentalProtocolsEnabled", "TestEnableDevelopmentNetworkProtocols"),
+      fields.optional[Boolean]("PerasEnabled"),
+      fields.machineWord("MaxConcurrencyBulkSync"),
+      fields.machineWord("MaxConcurrencyDeadline"),
+      fields.protocol("Protocol"),
+      renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
+    )
+    val forks: List[Either[ConfigError, Any]] = HardForks.toList.flatMap((era, epoch, version) =>
+      List(
+        k.word64(epoch, ConfigNumberField.HardForkAtEpoch(era)),
+        k.word64(version, ConfigNumberField.HardForkAtVersion(era))
+      )
+    ) ++ List(
+      k.word64("TestDijkstraHardForkAtEpoch", ConfigNumberField.DijkstraHardForkAtEpoch),
+      k.word64("TestDijkstraHardForkAtVersion", ConfigNumberField.DijkstraHardForkAtVersion)
+    )
+    val files = List[Either[ConfigError, Any]](
+      fields.genesisFile("ByronGenesisFile", required = false),
+      fields.genesisFile("GenesisFile", required = false),
+      named("ByronGenesisFile (or GenesisFile)")(fileName(k, "ByronGenesisFile")),
+      k.hash("ByronGenesisHash"),
+      networkMagic(k),
+      fields.realFloat("PBftSignatureThreshold"),
+      named("LastKnownBlockVersion-Major")(k.byronVersion("LastKnownBlockVersion-Major", strict)),
+      named("LastKnownBlockVersion-Minor")(k.byronVersion("LastKnownBlockVersion-Minor", strict)),
+      required(strict)("LastKnownBlockVersion-Alt", k.present("LastKnownBlockVersion-Alt")),
+      fields.word(8)("LastKnownBlockVersion-Alt"),
+      fields.genesisFile("ShelleyGenesisFile", required = false),
+      named("ShelleyGenesisFile (or GenesisFile)")(fileName(k, "ShelleyGenesisFile")),
+      k.hash("ShelleyGenesisHash"),
+      named("AlonzoGenesisFile")(fields.genesisFile("AlonzoGenesisFile", required = strict)),
+      k.hash("AlonzoGenesisHash"),
+      named("ConwayGenesisFile")(fields.genesisFile("ConwayGenesisFile", required = strict)),
+      k.hash("ConwayGenesisHash"),
+      named("DijkstraGenesisFile")(fields.genesisFile("DijkstraGenesisFile", required = strict)),
+      k.hash("DijkstraGenesisHash"),
+      fields.checkpointsFile("CheckpointsFile"),
+      k.hash("CheckpointsFileHash")
+    )
+    val limits = List[Either[ConfigError, Any]](
+      capacity(k),
+      LedgerDbSettings.parse(fields, build),
+      fields.diffTime("ProtocolIdleTimeout"),
+      fields.diffTime("TimeWaitTimeout"),
+      fields.diffTime("EgressPollInterval"),
+      k.opt[Json]("AcceptedConnectionsLimit").flatMap(_.traverse(accepted)),
+      targets(fields),
+      syncTargets(fields),
+      fields.int("MinBigLedgerPeersForTrustedState"),
+      consensusModeName(k),
+      fields.diffTime("ChainSyncIdleTimeout"),
+      timeoutKeys(k),
+      fields.optional[Boolean]("PreparedForging"),
+      LeiosSettings.announcementAges(fields, build),
+      k.opt[Boolean]("PeerSharing"),
+      k.opt[Json]("LowLevelGenesisOptions").flatMap(GenesisSettings.parse),
+      Node12Settings.coreAffinity(fields),
+      RpcSettings.parse(fields, build),
+      Node12Settings.secondLogic(fields),
+      fields.diffTime("TxSubmissionInitDelay"),
+      fields.word(16)("TxSubmissionMaxUnacknowledgedTxIds"),
+      fields.word(16)("TxSubmissionMaxTxIdsToRequest")
+    )
+    (network ++ forks ++ files ++ limits).sequence_
+
+  private def targets(
+      fields: ConfigFields[TopLevelKey]
+  ): Either[ConfigError, PeerTargetOverrides] =
+    (
+      fields.int("TargetNumberOfRootPeers"),
+      fields.int("TargetNumberOfKnownPeers"),
+      fields.int("TargetNumberOfEstablishedPeers"),
+      fields.int("TargetNumberOfActivePeers"),
+      fields.int("TargetNumberOfKnownBigLedgerPeers"),
+      fields.int("TargetNumberOfEstablishedBigLedgerPeers"),
+      fields.int("TargetNumberOfActiveBigLedgerPeers")
+    ).mapN(PeerTargetOverrides.apply)
+
+  private def syncTargets(
+      fields: ConfigFields[TopLevelKey]
+  ): Either[ConfigError, PeerTargetOverrides] =
+    (
+      fields.int("SyncTargetNumberOfRootPeers"),
+      fields.int("SyncTargetNumberOfKnownPeers"),
+      fields.int("SyncTargetNumberOfEstablishedPeers"),
+      fields.int("SyncTargetNumberOfActivePeers"),
+      fields.int("SyncTargetNumberOfKnownBigLedgerPeers"),
+      fields.int("SyncTargetNumberOfEstablishedBigLedgerPeers"),
+      fields.int("SyncTargetNumberOfActiveBigLedgerPeers")
+    ).mapN(PeerTargetOverrides.apply)
 
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */
   private def declared(
@@ -719,16 +908,22 @@ object NodeConfig:
     given ReferenceBuild = build
     val k = Keys(json.hcursor)
     for
-      hardForks <- renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
       fields <- ConfigFields.keyed[TopLevelKey]("configuration", json)
+      _ <- build match
+        case ReferenceBuild.Release12_0 => inOrder12(k, fields, build, strict)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          Right(())
+      hardForks <- renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
+      dijkstra = readsDijkstra(build, hardForks.contains(true))
       leios <- LeiosSettings.parse(fields, build)
       ledgerDb <- LedgerDbSettings.parse(fields, build)
+      node12 <- Node12Settings.parse(fields, build)
       dijkstraEpoch <-
-        if hardForks.contains(true) then
+        if dijkstra then
           k.word64("TestDijkstraHardForkAtEpoch", ConfigNumberField.DijkstraHardForkAtEpoch)
         else Right(None)
       dijkstraVersion <-
-        if hardForks.contains(true) then
+        if dijkstra then
           k.word64("TestDijkstraHardForkAtVersion", ConfigNumberField.DijkstraHardForkAtVersion)
         else Right(None)
       byronHash <- k.hash("ByronGenesisHash")
@@ -738,12 +933,7 @@ object NodeConfig:
       versions <- HardForks.traverse((era, _, version) =>
         k.word64(version, ConfigNumberField.HardForkAtVersion(era)).map(_.map(era -> _))
       )
-      magic <- k
-        .opt[String]("RequiresNetworkMagic")
-        .flatMap(
-          oneOf("RequiresNetworkMagic", _, Set("RequiresMagic", "RequiresNoMagic"))
-        )
-        .map(_.map(_ == "RequiresMagic"))
+      magic <- networkMagic(k).map(_.map(_ == "RequiresMagic"))
       // `npcByronPbftSignatureThresh <- v .:? "PBftSignatureThreshold"`, a `Maybe Double`
       // (cardano-node 11.1.3 `POM.hs:600`)
       threshold <- fields.realFloat("PBftSignatureThreshold")
@@ -752,21 +942,16 @@ object NodeConfig:
       alonzoFile <- k.opt[String]("AlonzoGenesisFile")
       conwayFile <- k.opt[String]("ConwayGenesisFile")
       dijkstraFile <-
-        if hardForks.contains(true) then k.opt[String]("DijkstraGenesisFile") else Right(None)
+        if dijkstra then k.opt[String]("DijkstraGenesisFile") else Right(None)
       checkpointsFile <- k.opt[String]("CheckpointsFile")
       hashes <- (
         k.hash("ShelleyGenesisHash"),
         k.hash("AlonzoGenesisHash"),
         k.hash("ConwayGenesisHash"),
-        if hardForks.contains(true) then k.hash("DijkstraGenesisHash") else Right(None),
+        if dijkstra then k.hash("DijkstraGenesisHash") else Right(None),
         k.hash("CheckpointsFileHash")
       ).tupled
-      protocol <- k.opt[String]("Protocol")
-      _ <- Either.cond(
-        protocol.forall(_ == "Cardano"),
-        (),
-        ConfigError(ConfigProblem.Selection("Protocol", protocol.getOrElse(""), Set("Cardano")))
-      )
+      protocol <- protocolName(k)
       // `v .: "LastKnownBlockVersion-Major"` and `-Minor`, `Word16`s, and
       // `v .: "LastKnownBlockVersion-Alt" .!= 0`, a `Maybe Word8` (`POM.hs:601-603` at cardano-node
       // 11.1.3, `:599-601` at 11.2.1 and `:626-628` at b9c1dbea)
@@ -781,9 +966,7 @@ object NodeConfig:
         "ExperimentalProtocolsEnabled",
         "TestEnableDevelopmentNetworkProtocols"
       )
-      modeName <- k
-        .opt[String]("ConsensusMode")
-        .flatMap(oneOf("ConsensusMode", _, Set("PraosMode", "GenesisMode")))
+      modeName <- consensusModeName(k)
       mode <- modeName match
         case None                => Right(ConsensusMode.PraosMode)
         case Some("PraosMode")   => Right(ConsensusMode.PraosMode)
@@ -796,42 +979,15 @@ object NodeConfig:
           )
       sharing <- k.opt[Boolean]("PeerSharing")
       nonProducing <- k.opt[Boolean]("StartAsNonProducingNode")
-      diffusion <- k
-        .opt[String]("DiffusionMode")
-        .flatMap(_.traverse { name =>
-          DiffusionMode.values
-            .find(_.toString == name)
-            .toRight(
-              ConfigError(
-                ConfigProblem
-                  .Selection("DiffusionMode", name, Set("InitiatorOnly", "InitiatorAndResponder"))
-              )
-            )
-        })
+      diffusion <- diffusionMode(k)
       socket <- k.opt[String]("SocketPath")
       database <- k.opt[String]("DatabasePath")
       mempool <- capacity(k)
       timeoutsRead <- timeoutKeys(k)
       rpc <- RpcSettings.parse(fields, build)
       mempoolTimeouts <- timeouts(timeoutsRead)
-      targets <- (
-        fields.int("TargetNumberOfRootPeers"),
-        fields.int("TargetNumberOfKnownPeers"),
-        fields.int("TargetNumberOfEstablishedPeers"),
-        fields.int("TargetNumberOfActivePeers"),
-        fields.int("TargetNumberOfKnownBigLedgerPeers"),
-        fields.int("TargetNumberOfEstablishedBigLedgerPeers"),
-        fields.int("TargetNumberOfActiveBigLedgerPeers")
-      ).mapN(PeerTargetOverrides.apply)
-      syncTargets <- (
-        fields.int("SyncTargetNumberOfRootPeers"),
-        fields.int("SyncTargetNumberOfKnownPeers"),
-        fields.int("SyncTargetNumberOfEstablishedPeers"),
-        fields.int("SyncTargetNumberOfActivePeers"),
-        fields.int("SyncTargetNumberOfKnownBigLedgerPeers"),
-        fields.int("SyncTargetNumberOfEstablishedBigLedgerPeers"),
-        fields.int("SyncTargetNumberOfActiveBigLedgerPeers")
-      ).mapN(PeerTargetOverrides.apply)
+      targets <- targets(fields)
+      syncTargets <- syncTargets(fields)
       genesisOptions <- k.opt[Json]("LowLevelGenesisOptions").flatMap(GenesisSettings.parse)
       accepted <- k.opt[Json]("AcceptedConnectionsLimit").flatMap(_.traverse(accepted))
       // not a key of the reference: read as the reference reads its own `Int` keys, then positive and
@@ -863,21 +1019,15 @@ object NodeConfig:
       // (`POM.hs:862-864` at cardano-node 11.1.3) and only compares the active big ledger peers
       // with it (`GovernorState.outboundConnectionsState`); absent is its default, 5
       minBigLedgerPeers <- fields.int("MinBigLedgerPeersForTrustedState").map(_.getOrElse(5L))
-      required = (name: String, present: Boolean) =>
-        Either.cond(
-          present || !strict,
-          (),
-          ConfigError(ConfigProblem.MissingField("configuration", name))
-        )
-      _ <- required("ByronGenesisFile (or GenesisFile)", byronFile.isDefined)
-      _ <- required("ShelleyGenesisFile (or GenesisFile)", shelleyFile.isDefined)
-      _ <- required("AlonzoGenesisFile", alonzoFile.isDefined)
-      _ <- required("ConwayGenesisFile", conwayFile.isDefined)
-      _ <- required("LastKnownBlockVersion-Major", major.isDefined)
-      _ <- required("LastKnownBlockVersion-Minor", minor.isDefined)
+      _ <- required(strict)("ByronGenesisFile (or GenesisFile)", byronFile.isDefined)
+      _ <- required(strict)("ShelleyGenesisFile (or GenesisFile)", shelleyFile.isDefined)
+      _ <- required(strict)("AlonzoGenesisFile", alonzoFile.isDefined)
+      _ <- required(strict)("ConwayGenesisFile", conwayFile.isDefined)
+      _ <- required(strict)("LastKnownBlockVersion-Major", major.isDefined)
+      _ <- required(strict)("LastKnownBlockVersion-Minor", minor.isDefined)
       // `.:` and then `.!= 0`: the key must be there, and only `null` is the default
-      _ <- required("LastKnownBlockVersion-Alt", k.present("LastKnownBlockVersion-Alt"))
-      _ <- required("DijkstraGenesisFile", dijkstraFile.isDefined || !hardForks.contains(true))
+      _ <- required(strict)("LastKnownBlockVersion-Alt", k.present("LastKnownBlockVersion-Alt"))
+      _ <- required(strict)("DijkstraGenesisFile", dijkstraFile.isDefined || !dijkstra)
     yield
       val standard = GenesisFiles.standard
       val (shelleyHash, alonzoHash, conwayHash, dijkstraHash, checkpointsHash) = hashes
@@ -890,7 +1040,9 @@ object NodeConfig:
           shelleyFile.getOrElse(standard.shelley),
           alonzoFile.getOrElse(standard.alonzo),
           conwayFile.getOrElse(standard.conway),
-          dijkstraFile,
+          dijkstraFile.orElse(
+            Option.when(alwaysReadsDijkstra(build) && !strict)(GenesisFiles.StandardDijkstra)
+          ),
           checkpointsFile
         ),
         GenesisHashes(
@@ -927,6 +1079,7 @@ object NodeConfig:
           nonProducing,
           maxOutbound,
           mempoolTimeouts,
-          rpc
+          rpc,
+          node12
         )
       )

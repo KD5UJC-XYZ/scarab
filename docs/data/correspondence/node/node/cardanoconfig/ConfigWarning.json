@@ -2,10 +2,12 @@
  "entries": {
   "def node.cardanoconfig.ConfigWarning#message": {
    "class": "Mirror",
-   "digest": "2a450f2b4c535597",
+   "digest": "74ffa4fdd351fec9",
    "evidence": [
     "MigrateSuite",
-    "ResolveSuite"
+    "ResolveSuite",
+    "Migrate12Suite",
+    "Resolve12Suite"
    ],
    "note": "renderConfigWarning; a ConsistencyWarning's text is its check's description or the gRPC TLS downgrade's",
    "structure": "differs",
@@ -29,15 +31,27 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "grpcTlsDowngradeWarning"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Lint.hs",
+     "lines": [
+      66,
+      102
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "renderConfigWarning"
     }
    ]
   },
   "enum node.cardanoconfig.ConfigWarning": {
    "class": "Mirror",
-   "digest": "1b61a8579b30b735",
+   "digest": "12f427928098afb5",
    "evidence": [
     "MigrateSuite",
-    "ResolveSuite"
+    "ResolveSuite",
+    "Migrate12Suite",
+    "Resolve12Suite"
    ],
    "note": "every constructor; UnrecognisedKeys's list non-empty; resolution's ConsistencyWarning is CheckFailed, a failed check's description, or GrpcTlsDowngrade, as grpcTlsDowngradeWarning writes it",
    "structure": "differs",
@@ -71,6 +85,16 @@
      "repository": "IntersectMBO/cardano-config",
      "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "runConfigChecks"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Lint.hs",
+     "lines": [
+      26,
+      62
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "ConfigWarning"
     }
    ]
   }

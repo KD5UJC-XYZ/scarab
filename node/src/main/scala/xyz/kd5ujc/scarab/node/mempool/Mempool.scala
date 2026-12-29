@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.{Fatal, StorageBoundary}
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Property}
-import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, TxSubmission2}
+import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, ReferenceBuild, TxSubmission2}
 import xyz.kd5ujc.scarab.storage.UtxoStore
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraRuleDefect
 
@@ -345,15 +345,17 @@ object Mempool:
         None
 
   /** The refusal of a validation that took `took` in the era of the pool's ledger, `ledger`, if the
-    * era has an error for it, as `mkMempoolApplyTxError` makes one: only Conway's
+    * era has an error for it under `build`, as `mkMempoolApplyTxError` makes one: Conway's
     * `ConwayMempoolFailure` (ouroboros-consensus 82ecba32 `shelley` `Shelley/Eras.hs` 169-220,
     * 808e4005 179-230: none from Shelley to Babbage, nor in Dijkstra; Byron's is
-    * `nothingMkMempoolApplyTxError`, `byron` `Byron/Ledger/Mempool.hs` 143). Its text names the
-    * submitted transaction, so there is none either for a transaction of an era whose transactions
-    * the pool does not read (Byron, and Dijkstra under the release builds), whose id it cannot
-    * show.
+    * `nothingMkMempoolApplyTxError`, `byron` `Byron/Ledger/Mempool.hs` 143), and in cardano-node
+    * 12.0.0 Dijkstra's `MempoolFailure` too (ea09ca5b `Shelley/Eras.hs:322-323`). Its text names
+    * the submitted transaction, so there is none either for a transaction of an era whose
+    * transactions the pool does not read (Byron, and Dijkstra under the release builds), whose id
+    * it cannot show.
     */
   private[mempool] def tooSlow(
+      build: ReferenceBuild,
       ledger: Era,
       measured: MempoolState.Measured,
       took: FiniteDuration
@@ -361,9 +363,12 @@ object Mempool:
     measured.named.flatMap((submitted, id) =>
       ledger match
         case Era.Conway => Some(Rejection.TooSlow(id, submitted, took))
-        case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
-            Era.Dijkstra =>
-          None
+        case Era.Dijkstra =>
+          build match
+            case ReferenceBuild.Release12_0 => Some(Rejection.TooSlow(id, submitted, took))
+            case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+              None
+        case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage => None
     )
 
   /** How many submissions wait for their turn: `remote` behind the peer's transaction that holds
@@ -551,7 +556,8 @@ object Mempool:
           .flatMap {
             case Timed.Cut(took) =>
               val refusal = source match
-                case Source.Local  => Mempool.tooSlow(era, measured, took)
+                case Source.Local =>
+                  Mempool.tooSlow(env.globals.referenceBuild, era, measured, took)
                 case Source.Remote => None
               answer(
                 current,
@@ -568,7 +574,7 @@ object Mempool:
               val late =
                 timeouts.exists(t => DiffTime.of(took).toPicoseconds > t.soft.toPicoseconds)
               Option
-                .when(late)(Mempool.tooSlow(era, measured, took))
+                .when(late)(Mempool.tooSlow(env.globals.referenceBuild, era, measured, took))
                 .flatten
                 .fold(finished(current, measured, tried, took))(answer(current, measured.id, _))
           }

@@ -21,7 +21,8 @@ import Peers.*
 
 /** The Leios mini-protocols a connection has, by the version its handshake agreed on
   * (`versionHasLeios` and `leiosProtocols`, `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714`
-  * of ouroboros-consensus ee9649b0): the Leios build has them from version 16, on both sides.
+  * of ouroboros-consensus ee9649b0 and `:1669-1690` of ea09ca5b): the Leios build and 12.0 have
+  * them from version 16, on both sides.
   */
 class LeiosVersionSuite extends FailsOnUncaught:
   private given LeiosNotify.AnnouncementReader = _ => Right(())
@@ -34,10 +35,11 @@ class LeiosVersionSuite extends FailsOnUncaught:
       versions.filter(v => bundle.leiosAt(v) == LeiosProtocols.NotifyAndFetch)
     assertEquals(at(HotBundle.Release), Vector.empty)
     assertEquals(at(HotBundle.Leios), Vector(16, 17))
+    assertEquals(at(HotBundle.Node12), Vector(16, 17))
     assertEquals(LeiosProtocols.Absent.numbers, Set.empty[Int])
     assertEquals(LeiosProtocols.NotifyAndFetch.numbers, both)
     // the multiplexer has the channels before the version is known
-    assertEquals(HotBundle.values.toVector.map(_.protocols), Vector(Set.empty[Int], both))
+    assertEquals(HotBundle.values.toVector.map(_.protocols), Vector(Set.empty[Int], both, both))
   }
 
   private val handlers: ServerHandlers[IO, Bytes] = ServerHandlers(
@@ -103,8 +105,11 @@ class LeiosVersionSuite extends FailsOnUncaught:
   /** Whether the acceptor serves a LeiosNotify client that quits at once, and does not end the
     * connection instead.
     */
-  private def quits(max: NtnVersion): IO[Either[NetworkError, (Int, Boolean)]] =
-    started(HotBundle.Leios, max)((mux, _) =>
+  private def quits(
+      bundle: HotBundle,
+      max: NtnVersion
+  ): IO[Either[NetworkError, (Int, Boolean)]] =
+    started(bundle, max)((mux, _) =>
       mux
         .channel(Protocols.LeiosNotify, Mux.Role.Initiator)
         .flatMap(channel => IO.race(typed(LeiosNotifyClient[IO](channel).quit), mux.closed))
@@ -112,9 +117,17 @@ class LeiosVersionSuite extends FailsOnUncaught:
     )
 
   test("the Leios build serves LeiosNotify from version 16 and ends the connection at version 15") {
-    (quits(NtnVersion.V15), quits(NtnVersion.V16), quits(NtnVersion.V17)).tupled.map(seen =>
-      assertEquals(seen, (Right((15, false)), Right((16, true)), Right((17, true))))
-    )
+    Vector(NtnVersion.V15, NtnVersion.V16, NtnVersion.V17)
+      .traverse(quits(HotBundle.Leios, _))
+      .map(seen =>
+        assertEquals(seen, Vector(Right((15, false)), Right((16, true)), Right((17, true))))
+      )
+  }
+
+  test("the 12.0 build serves LeiosNotify at version 16 and ends the connection at version 15") {
+    Vector(NtnVersion.V15, NtnVersion.V16)
+      .traverse(quits(HotBundle.Node12, _))
+      .map(seen => assertEquals(seen, Vector(Right((15, false)), Right((16, true)))))
   }
 
   test("an SDU of a Leios mini-protocol ends a connection that does not have them") {

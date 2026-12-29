@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "scope": "cardano-config resolution (parseConfigurationFiles, resolveConfiguration and their warnings) as cardano-node 12.0.0's config resolve runs it",
+  "referenceGitRevision": "d9ee5c7aae585c611c1f16111da100955451b998",
+  "cardanoConfig": {
+    "version": "5.0.0.0",
+    "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8"
+  },
+  "image": {
+    "name": "cardano-reference-12.0.0:local",
+    "id": "sha256:07709adadfd1276b9f146950b51465266b4310cd72634a0da53762900fb6842b",
+    "version": "cardano-node 12.0.0 - linux-x86_64 - ghc-9.6\ngit rev d9ee5c7aae585c611c1f16111da100955451b998\nsoftware tag 0x000c0010 - 786448"
+  },
+  "command": "cardano-node config resolve --config <file> <args>",
+  "cases": 331,
+  "casesSha256": "b2f765920356fdff18fe0a2405da290f074af1dae42b0f96871bbfd8a80e837e"
+}

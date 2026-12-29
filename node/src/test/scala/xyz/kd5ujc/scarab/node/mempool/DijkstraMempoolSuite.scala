@@ -68,7 +68,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.ledger.era.Mismatch
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Versions}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.network.LocalTxSubmissionServer
+import xyz.kd5ujc.scarab.network.{DiffTime, LocalTxSubmissionServer}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraSnapshots, ForgedLeiosEb, SnapshotFor}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -330,6 +330,47 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       remote.held match
         case Held.InDijkstra(h) => assertEquals(h.read.isValid, IsPhase2Valid.Phase2Valid)
         case other              => fail(s"not a Dijkstra transaction: $other")
+    }
+  }
+
+  // `mkEraMkMempoolApplyTxError` of Dijkstra (ouroboros-consensus ea09ca5b `Shelley/Eras.hs:322-323`),
+  // which a local client's cut-off validation is refused with (`Mempool/Update.hs:283-292`)
+  test("cut off at the hard limit: under 12.0 a client is refused, else its connection ends") {
+    states.flatMap { s =>
+      val tip = tipOf(39)
+      def cutOff(build: ReferenceBuild, source: Source) =
+        val env = envOf(s(40), tip)
+        // a hard limit of zero cuts off before the validation starts
+        for
+          pool <- Mempool.create[IO](
+            Right(ledgerOf(s(40), tip)),
+            tip.slot,
+            env.copy(globals = env.globals.copy(referenceBuild = build)),
+            None,
+            MempoolEvents.none[IO],
+            tipHash = Some(tip.hash),
+            timeouts = Some(MempoolTimeouts.default.copy(hard = DiffTime.Zero))
+          )
+          answer <- pool.submit(dijkstra(submitted), source)
+          held <- pool.snapshot
+        yield
+          assertEquals(held.entries, Vector.empty)
+          answer match
+            case Left(refused @ Refused(Rejection.TooSlow(id, era, _), _)) =>
+              assertEquals((id, era), (inBlock.id, Era.Dijkstra))
+              LocalSubmission.response(refused) match
+                case LocalTxSubmissionServer.Response.Rejected(_) => "refused"
+                case other                                        => fail(other.toString)
+            case Left(refused @ Refused(Rejection.TimedOut(_), _)) =>
+              LocalSubmission.response(refused) match
+                case LocalTxSubmissionServer.Response.Aborted(_) => "ended"
+                case other                                       => fail(other.toString)
+            case other => fail(s"$build, $source: $other")
+      for
+        local <- cutOff(ReferenceBuild.Release12_0, Source.Local)
+        remote <- cutOff(ReferenceBuild.Release12_0, Source.Remote)
+        leios <- cutOff(ReferenceBuild.Leios, Source.Local)
+      yield assertEquals((local, remote, leios), ("refused", "ended", "ended"))
     }
   }
 

@@ -94,8 +94,8 @@
   },
   "def node.NodeSetup.readConfigFile": {
    "class": "Gap",
-   "digest": "d6602d13898ab8ad",
-   "note": "under 11.2 the dialect by the Configuration key, an envelope resolved; the flat path is not cross-checked",
+   "digest": "2eb1682f5cb92be0",
+   "note": "under 11.2 and 12.0 the dialect by the Configuration key, an envelope resolved in the build's format; the flat path is not cross-checked",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907219551",
    "structure": "differs",
    "upstream": [
@@ -118,6 +118,16 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "206291115de9cc2c6661827e60748468062f421b",
      "symbol": "classifyConfigurationFile"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs",
+     "lines": [
+      115,
+      136
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "buildNodeConfiguration"
     }
    ]
   },

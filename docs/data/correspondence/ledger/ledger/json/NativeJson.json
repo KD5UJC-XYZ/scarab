@@ -18,6 +18,12 @@
     "def ledger.json.NativeJson.faultAt"
    ],
    "reason": "where the parse stopped, for a refusal that may not quote the input (#1830); aeson's failures carry no offset"
+  },
+  {
+   "definitions": [
+    "enum ledger.json.NativeJson.RepeatedKey"
+   ],
+   "reason": "which value of a repeated key a file is read by: aeson's parser keeps the first, yaml's the last"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/json/NativeJson.scala"

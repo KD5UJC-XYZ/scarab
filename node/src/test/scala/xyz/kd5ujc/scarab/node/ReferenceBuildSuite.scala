@@ -173,7 +173,7 @@ class ReferenceBuildSuite extends FunSuite:
     assertEquals(ReferenceBuild.Leios.egress, ReferenceBuild.Egress.W49)
     assertEquals(ReferenceBuild.Release11_1.egress, ReferenceBuild.Egress.Ordinary)
     assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Ordinary)
-    assertEquals(ReferenceBuild.Release12_0.egress, ReferenceBuild.Egress.Ordinary)
+    assertEquals(ReferenceBuild.Release12_0.egress, ReferenceBuild.Egress.Batched)
   }
 
   test("the 12.0 configuration takes any value of the Leios keys its node does not read") {

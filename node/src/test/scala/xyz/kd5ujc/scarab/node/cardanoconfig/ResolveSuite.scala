@@ -9,15 +9,40 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonValue, NativeJson, Scientific}
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.node.RpcSettings
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.node.forge.PreparationLeadSlots.OneSlotBefore
+import xyz.kd5ujc.scarab.protocol.Era
 
-/** Every case of `fixtures/reference/cardano-config-resolve`: a configuration file and a command
-  * line run through `cardano-node config resolve` of the 11.2.4 release binary. Its documents are
-  * those of `fixtures/reference/cardano-config-migrate` (cardano-config's examples and
-  * cardano-node's configurations, by name), the repository's files, and `all-sections` with one
-  * property changed.
+/** [[ResolveCases]] of the 11.2.4 release binary, which links cardano-config 2.2.3.0, over
+  * `fixtures/reference/cardano-config-resolve`.
   */
-class ResolveSuite extends FunSuite:
+class ResolveSuite
+    extends ResolveCases(ConfigFormat.V2, "", refusedSections = 400, resolved = 100, adapted = 20)
+
+/** [[ResolveCases]] of the 12.0.0 release binary, which links cardano-config 5.0.0.0, over
+  * `fixtures/reference/cardano-config-resolve-12.0`.
+  */
+class Resolve12Suite
+    extends ResolveCases(
+      ConfigFormat.V5,
+      "-12.0",
+      refusedSections = 100,
+      resolved = 60,
+      adapted = 10
+    )
+
+/** Every case of `fixtures/reference/cardano-config-resolve` (`suffix` naming the release's): a
+  * configuration file and a command line run through `cardano-node config resolve` of the release
+  * binary whose reader writes `format`. Its documents are those of the release's
+  * `cardano-config-migrate` (cardano-config's examples and cardano-node's configurations, by name),
+  * the repository's files, and `all-sections` with one property changed.
+  */
+abstract class ResolveCases(
+    format: ConfigFormat,
+    suffix: String,
+    refusedSections: Int,
+    resolved: Int,
+    adapted: Int
+) extends FunSuite:
   private def parse(bytes: Array[Byte]): JsonValue =
     NativeJson.decodeStrict(Bytes.fromArray(bytes)).fold(e => fail(e.message), identity)
 
@@ -40,11 +65,13 @@ class ResolveSuite extends FunSuite:
     case other                  => fail(s"not a list of lines: $other")
 
   private val cases = jsonl(
-    Path.of("fixtures", "reference", "cardano-config-resolve", "cases.jsonl")
+    Path.of("fixtures", "reference", s"cardano-config-resolve$suffix", "cases.jsonl")
   )
 
   private val documents: Map[String, JsonValue] =
-    jsonl(Path.of("fixtures", "reference", "cardano-config-migrate", "cases.jsonl")).flatMap { c =>
+    jsonl(
+      Path.of("fixtures", "reference", s"cardano-config-migrate$suffix", "cases.jsonl")
+    ).flatMap { c =>
       field(c, "input").map(text(required(c, "name")) -> _)
     }.toMap
 
@@ -129,7 +156,7 @@ class ResolveSuite extends FunSuite:
 
   /** The reader's result: the user's configuration and its warnings, or the reader's refusal. */
   private def readFile(c: JsonValue): Either[Refusal, (JsonObject, Vector[ConfigWarning])] =
-    ConfigFile.read(Some(s"/w/${text(required(c, "config"))}"), document(c)) match
+    ConfigFile.read(format, Some(s"/w/${text(required(c, "config"))}"), document(c)) match
       case Left(error) => Left(Refusal.Reader(error))
       case Right((envelope, warnings)) =>
         envelope.configuration match
@@ -141,7 +168,7 @@ class ResolveSuite extends FunSuite:
   private def readSections(c: JsonValue): Either[Refusal, Sections.FromFile] =
     readFile(c).flatMap((configuration, _) =>
       for
-        sections <- Sections.read(configuration).left.map(Refusal.InSection(_))
+        sections <- Sections.read(format, configuration).left.map(Refusal.InSection(_))
         _ <- Sections.tracing
           .decode(JsonValue.Object(configuration))
           .left
@@ -196,7 +223,7 @@ class ResolveSuite extends FunSuite:
     val t = n.syncTargets
     FromFile(
       Storage[Partial](some(r.storage.databasePath), some(r.storage.ledgerDb)),
-      Consensus[Partial](some(r.consensus.mode)),
+      Consensus[Partial](some(r.consensus.mode), r.consensus.preparedForging),
       r.protocol.copy[Partial](startAsNonProducingNode = some(r.protocol.startAsNonProducingNode)),
       Network[Partial](
         some(n.diffusionMode),
@@ -225,7 +252,7 @@ class ResolveSuite extends FunSuite:
         n.peerSharing,
         some(n.responderCoreAffinityPolicy),
         some(n.experimentalProtocolsEnabled),
-        some(n.txSubmissionLogicVersion),
+        some(n.txSubmissionLogic),
         some(n.txSubmissionInitDelay)
       ),
       LocalConnections[Partial](
@@ -240,8 +267,12 @@ class ResolveSuite extends FunSuite:
         some(r.mempool.timeoutCapacity)
       ),
       r.testing
-        .copy[Partial](experimentalHardForksEnabled = some(r.testing.experimentalHardForksEnabled))
+        .copy[Partial](experimentalHardForksEnabled = some(r.testing.experimentalHardForksEnabled)),
+      r.added.map(a => Added[Partial](Peras[Partial](some(a.peras.enabled)), a.leios))
     )
+
+  private def added(sections: Sections.FromFile): Sections.Added[Sections.Partial] =
+    sections.added.getOrElse(fail("no Peras or Leios section"))
 
   /** How a section of ours differs from the release's resolved one, read back with the section's
     * own codec, if it does.
@@ -258,12 +289,14 @@ class ResolveSuite extends FunSuite:
       Option.when(mine != theirs)(s"${section.name}:\n    ours $mine\n    release $theirs")
     section match
       case Section.Storage          => against(ours.storage, Sections.storage)
-      case Section.Consensus        => against(ours.consensus, Sections.consensus)
-      case Section.Protocol         => against(ours.protocol, Sections.protocol)
-      case Section.Network          => against(ours.network, Sections.network)
+      case Section.Consensus        => against(ours.consensus, Sections.consensus(format))
+      case Section.Protocol         => against(ours.protocol, Sections.protocol(format))
+      case Section.Network          => against(ours.network, Sections.network(format))
       case Section.LocalConnections => against(ours.localConnections, Sections.localConnections)
       case Section.Mempool          => against(ours.mempool, Sections.mempool)
-      case Section.Testing          => against(ours.testing, Sections.testing)
+      case Section.Testing          => against(ours.testing, Sections.testing(format))
+      case Section.Peras            => against(added(ours).peras, Sections.peras)
+      case Section.Leios            => against(added(ours).leios, Sections.leios)
 
   // A refusal after the sections are read: of resolution; about a file the configuration names (a
   // genesis file, which the error names in place of the main configuration file, or a genesis file's
@@ -308,7 +341,7 @@ class ResolveSuite extends FunSuite:
     }
     val differing = verdicts.collect { case Left(d) => d }
     assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(25).mkString("\n")}")
-    assert(verdicts.count(_ == Right(true)) >= 400, verdicts.count(_ == Right(true)))
+    assert(verdicts.count(_ == Right(true)) >= refusedSections, verdicts.count(_ == Right(true)))
   }
 
   test(
@@ -326,13 +359,15 @@ class ResolveSuite extends FunSuite:
         .filter(_ => readSections(c).isRight)
         .flatMap { (configuration, readerWarnings) =>
           val ours = Resolve.resolve(
+            format,
             commandLine(lines(required(c, "args"))),
             JsonValue.Object(configuration)
           )
           (released, ours) match
             case (Some(theirs), Right((resolved, warnings))) =>
-              val kept = field(c, "kept").map(text).flatMap(k => Section.values.find(_.name == k))
-              val sections = kept.fold(Section.values.toList)(List(_))
+              val kept =
+                field(c, "kept").map(text).flatMap(k => Section.of(format).find(_.name == k))
+              val sections = kept.fold(Section.of(format))(List(_))
               val differing = sections.flatMap(sectionDiffers(_, weakened(resolved), theirs))
               val warned = (readerWarnings ++ warnings).map(w => s"Warning: ${w.message}").toList
               Some(
@@ -362,8 +397,13 @@ class ResolveSuite extends FunSuite:
     }
     val differing = verdicts.collect { case Left(d) => d }
     assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(15).mkString("\n")}")
-    assert(verdicts.size >= 100, verdicts.size)
+    assert(verdicts.size >= resolved, verdicts.size)
   }
+
+  /** The section the format names the Dijkstra genesis in. */
+  private val dijkstraSection: String = format match
+    case ConfigFormat.V2 => "Testing"
+    case ConfigFormat.V5 => "Protocol"
 
   /** A scalar of the release's resolved configuration, as the adapter test compares it. */
   private def scalar(value: JsonValue): String = value match
@@ -401,7 +441,11 @@ class ResolveSuite extends FunSuite:
             .filter(_ => readSections(c).isRight)
             .flatMap((configuration, _) =>
               Resolve
-                .resolve(commandLine(lines(required(c, "args"))), JsonValue.Object(configuration))
+                .resolve(
+                  format,
+                  commandLine(lines(required(c, "args"))),
+                  JsonValue.Object(configuration)
+                )
                 .toOption
             )
             .map { (resolved, _) =>
@@ -409,7 +453,7 @@ class ResolveSuite extends FunSuite:
                 .get(JsonKey.fromString("Storage"))
                 .flatMap(field(_, "DatabasePath"))
                 .exists { case JsonValue.Object(_) => true; case _ => false }
-              (Adapter.nodeConfig(resolved, ReferenceBuild.Release11_2), split) match
+              (Adapter.nodeConfig(resolved, format.build), split) match
                 case (Left(Adapter.AdapterError.SplitDatabase(_, _)), true) => Right(false)
                 case (Right(config), false) =>
                   val settings = config.settings
@@ -435,14 +479,20 @@ class ResolveSuite extends FunSuite:
                           .orElse(Some("RequiresNoMagic"))
                       ),
                       (
-                        "Testing.DijkstraGenesisFile",
+                        s"$dijkstraSection.DijkstraGenesisFile",
                         config.files.dijkstra,
-                        at(theirs, "Testing", "DijkstraGenesisFile")
+                        at(theirs, dijkstraSection, "DijkstraGenesisFile")
                       ),
                       (
-                        "Testing.DijkstraGenesisHash",
+                        s"$dijkstraSection.DijkstraGenesisHash",
                         config.hashes.dijkstra.map(_.hex),
-                        at(theirs, "Testing", "DijkstraGenesisHash")
+                        at(theirs, dijkstraSection, "DijkstraGenesisHash")
+                      ),
+                      (
+                        "Consensus.PreparedForging",
+                        Some((settings.leios.preparedForging == OneSlotBefore).toString),
+                        // format 2 has no such setting, and the node's default is on
+                        at(theirs, "Consensus", "PreparedForging").orElse(Some("true"))
                       ),
                       (
                         "Testing.ExperimentalHardForksEnabled",
@@ -485,17 +535,19 @@ class ResolveSuite extends FunSuite:
     val differing = verdicts.collect { case Left(d) => d }
     assert(differing.isEmpty, s"${differing.size} differ:\n${differing.take(15).mkString("\n")}")
     // both ways: the examples' own split database, and the configurations the node takes
-    assert(verdicts.count(_ == Right(true)) >= 20, verdicts)
-    assert(verdicts.count(_ == Right(false)) >= 20, verdicts)
+    assert(verdicts.count(_ == Right(true)) >= adapted, verdicts.count(_ == Right(true)))
+    assert(verdicts.count(_ == Right(false)) >= adapted, verdicts.count(_ == Right(false)))
   }
 
   test("role defaults: each is the Configuration object of cardano-config's defaults file") {
     List(Role.BlockProducer -> "config.blockproducer.json", Role.Relay -> "config.relay.json")
       .foreach { (role, file) =>
         val shipped = parse(
-          Files.readAllBytes(Path.of("fixtures", "reference", "cardano-config-defaults", file))
+          Files.readAllBytes(
+            Path.of("fixtures", "reference", s"cardano-config-defaults$suffix", file)
+          )
         )
-        assertEquals(RoleDefaults.of(role), required(shipped, "Configuration"), file)
+        assertEquals(RoleDefaults.of(format, role), required(shipped, "Configuration"), file)
       }
   }
 

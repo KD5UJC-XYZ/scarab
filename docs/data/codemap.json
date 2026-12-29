@@ -1610,15 +1610,17 @@
     {
       "module": "node",
       "path": "node/cardanoconfig",
-      "responsibility": "cardano-config's reading of a configuration document under the 11.2 build: migrate to the envelope, its version, split and warnings",
+      "responsibility": "cardano-config's reading of a configuration document under the 11.2 and 12.0 builds, in the format of each: migrate to the envelope, its version, split and warnings",
       "entryPoints": [
+        "ConfigFormat",
         "Migrate",
         "ConfigFile",
         "ConfigWarning",
         "Section"
       ],
       "suites": [
-        "MigrateSuite"
+        "MigrateSuite",
+        "Migrate12Suite"
       ],
       "docs": []
     },

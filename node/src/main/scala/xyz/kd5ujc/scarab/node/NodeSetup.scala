@@ -325,9 +325,10 @@ object NodeSetup:
   /** The configuration file alone, before any genesis file is read, as the build's node reads it
     * (`buildNodeConfiguration`, 11.2.4
     * `cardano-node/src/Cardano/Node/Configuration/CardanoConfigResolve.hs` 113-147 at 206291115):
-    * under 11.2 a document with a top-level `Configuration` key is a cardano-config envelope,
-    * resolved against `cli` ([[cardanoconfig.Envelope]]); any other, and every file under 11.1 and
-    * the Leios build, is read flat, where the Leios build refuses an envelope
+    * under 11.2 and 12.0 a document with a top-level `Configuration` key is a cardano-config
+    * envelope, resolved against `cli` ([[cardanoconfig.Envelope]]) in the build's format
+    * ([[cardanoconfig.ConfigFormat]]); any other, and every file under 11.1 and the Leios build, is
+    * read flat, where the Leios build refuses an envelope
     * ([[ConfigProblem.CardanoConfigEnvelope]]).
     */
   def readConfigFile(build: ReferenceBuild)(
@@ -340,15 +341,13 @@ object NodeSetup:
       .catchNonFatal(Files.readAllBytes(config))
       .leftMap(e => ConfigError(ConfigProblem.FileRead(config.toString, e)))
       .flatMap(bytes =>
-        build match
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => flat(bytes)
-          // 12.0 reads envelopes too, through cardano-config 5.0.0.0 in format 5, which this reader
-          // does not know: still to come (#1979)
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
-            NativeJson.decodeStrict(Bytes.fromArray(bytes)) match
+        cardanoconfig.ConfigFormat.of(build) match
+          case None => flat(bytes)
+          case Some(format) =>
+            NativeJson.decodeStrict(Bytes.fromArray(bytes), format.repeatedKey) match
               case Right(document) if cardanoconfig.Envelope.classify(document) =>
                 cardanoconfig.Envelope
-                  .resolve(build, config.toString, document, cli)
+                  .resolve(format, config.toString, document, cli)
                   .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
                   .map(ConfigRead.Enveloped(_))
               case _ => flat(bytes)
@@ -416,8 +415,10 @@ object NodeSetup:
         .globals(files, genesis)
         .map(_.copy(dijkstra = dijkstra, referenceBuild = build))
       // Dijkstra's trigger is carried as the reference carries it (`TestDijkstraHardForkAtEpoch`,
-      // read with `ExperimentalHardForksEnabled`), and never fires below a maximum major protocol
-      // version of 12 (`HardForkConfig.trigger`). The Leios build's maximum is the node's protocol
+      // read where the build reads Dijkstra's keys, `NodeConfig.readsDijkstra`), and never fires
+      // below a maximum major protocol version of 12 (`HardForkConfig.trigger`). 12.0's is 12
+      // whatever the setting says (`Cardano/Node/Protocol/Cardano.hs:186`, cardano-node d9ee5c7a).
+      // The Leios build's maximum is the node's protocol
       // version (`maxMajorProtVer = MaxMajorProtVer $ pvMajor cardanoProtocolVersion`,
       // `Cardano/Node.hs:548-549`, ouroboros-consensus 2416493b): 12 with
       // `ExperimentalHardForksEnabled`, so its chain enters Dijkstra (owner decision on #54,

@@ -8,8 +8,9 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 /** Strict byte-to-Value boundary of aeson 2.2.5.0: `bsToTokens` (`Decoding/ByteString.hs:32-126`)
   * read into a Value as `toResultValue` does (`Decoding/Conversion.hs:48-94`), then
   * `eitherDecodeStrict` 's check for trailing input (`Decoding.hs:48-53`). Every object value is
-  * parsed before duplicate collapse; the first original key wins. This is independent of genesis
-  * field decoding.
+  * parsed before duplicate collapse; the first original key wins, unless the caller reads a file
+  * the reference reads otherwise ([[NativeJson.RepeatedKey]]). This is independent of genesis field
+  * decoding.
   */
 object NativeJson:
   /** What a refused byte or end of input was expected to be, as the reference's messages name it.
@@ -88,6 +89,12 @@ object NativeJson:
     def message: String = this match
       case Syntax(error)   => error.message
       case TrailingGarbage => "Trailing garbage"
+
+  /** Which value an object keeps of a key it repeats: aeson's own parser the first, yaml's, which
+    * reads JSON files too, the last (yaml 0.11.11.2, `Data/Yaml/Internal.hs:291-332`).
+    */
+  enum RepeatedKey:
+    case First, Last
 
   /** A value and the offset of the first byte after it, the leftover that `toResultValue` hands to
     * its continuation.
@@ -186,7 +193,11 @@ object NativeJson:
       .map(Fault(_, at))
       .map((text, end) => JsonKey.fromText(text) -> end)
 
-  private def advance(input: Bytes, original: State): Either[Fault, Step] =
+  private def advance(
+      input: Bytes,
+      original: State,
+      repeated: RepeatedKey
+  ): Either[Fault, Step] =
     val s = original.copy(at = space(input, original.at))
     def is(c: Int): Boolean = byte(input, s.at).contains(c)
     s.mode match
@@ -219,9 +230,12 @@ object NativeJson:
             // the bytes shown start at the comma, the fault is after it
             Left(Fault(unexpected(input, s.at, Expected.KeyLiteral), next))
         else if is(125) then
-          // The pairs are reversed and `fromList` keeps a key's last pair, so the first original
-          // wins (`Decoding/Conversion.hs:81-94`, aeson 2.2.5.0).
-          finish(s.at + 1, JsonValue.Object(JsonObject.fromList(fields)), s.frames)
+          // The pairs are reversed and `fromList` keeps a key's last pair, so as they are the first
+          // original wins (`Decoding/Conversion.hs:81-94`, aeson 2.2.5.0).
+          val ordered = repeated match
+            case RepeatedKey.First => fields
+            case RepeatedKey.Last  => fields.reverse
+          finish(s.at + 1, JsonValue.Object(JsonObject.fromList(ordered)), s.frames)
         else refuse(input, s.at, Expected.ObjectSeparator)
       case Mode.Colon(fields, k) =>
         if is(58) then
@@ -231,15 +245,18 @@ object NativeJson:
         else refuse(input, s.at, Expected.Colon)
 
   /** One value from the start of `input`, and where it ends; what follows is not examined. */
-  def parse(input: Bytes): Either[Error, Parsed] = located(input).left.map(_.error)
+  def parse(
+      input: Bytes,
+      repeated: RepeatedKey = RepeatedKey.First
+  ): Either[Error, Parsed] = located(input, repeated).left.map(_.error)
 
   /** Where the fault [[parse]] refuses `input` for is: the offset of the value, key or separator it
     * is in, or of the end of the input. A refusal that may not quote the input names this instead.
     */
-  def faultAt(input: Bytes): Option[Int] = located(input).left.toOption.map(_.at)
+  def faultAt(input: Bytes): Option[Int] = located(input, RepeatedKey.First).left.toOption.map(_.at)
 
-  private def located(input: Bytes): Either[Fault, Parsed] =
-    @tailrec def loop(s: State): Either[Fault, Parsed] = advance(input, s) match
+  private def located(input: Bytes, repeated: RepeatedKey): Either[Fault, Parsed] =
+    @tailrec def loop(s: State): Either[Fault, Parsed] = advance(input, s, repeated) match
       case Left(fault)                => Left(fault)
       case Right(Step.Done(parsed))   => Right(parsed)
       case Right(Step.Continue(next)) => loop(next)
@@ -255,8 +272,11 @@ object NativeJson:
     * the check follows at once. A decoder of a typed value runs between `parse` and `onlySpace`, as
     * the reference's does.
     */
-  def decodeStrict(input: Bytes): Either[DecodeError, JsonValue] =
-    parse(input) match
+  def decodeStrict(
+      input: Bytes,
+      repeated: RepeatedKey = RepeatedKey.First
+  ): Either[DecodeError, JsonValue] =
+    parse(input, repeated) match
       case Left(error) => Left(DecodeError.Syntax(error))
       case Right(Parsed(value, end)) =>
         Either.cond(onlySpace(input, end), value, DecodeError.TrailingGarbage)

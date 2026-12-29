@@ -10,10 +10,44 @@
   "object network.NodeToClientServer.MuxFactory": null,
   "trait network.NodeToClientServer.MuxFactory": null
  },
+ "entries": {
+  "enum network.NodeToClientServer.LocalWriter": {
+   "class": "Mirror",
+   "digest": "228214865ce7bb0c",
+   "evidence": [
+    "ListenerFailuresSuite"
+   ],
+   "note": "12.0's writer; the earlier builds keep the writer of one SDU",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Snocket.hs",
+     "lines": [
+      450,
+      456
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "makeLocalBearer"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Bearer.hs",
+     "lines": [
+      77,
+      86
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "makeSocketBearer"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
-    "def network.NodeToClientServer.MuxFactory.counted"
+    "def network.NodeToClientServer.MuxFactory.counted",
+    "def network.NodeToClientServer.MuxFactory.of"
    ],
    "reason": "the node's node-to-client mux factory with its counters, wiring"
   }

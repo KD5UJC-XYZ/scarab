@@ -256,8 +256,8 @@ object LedgerConfig:
   /** The Peras round length in the shape's parameters of `era` (`eraPerasRoundLength`), where
     * `form` writes one: cardano-node 11.2.4 gives Dijkstra 90 slots, whatever the genesis
     * (`shelleyEraParams`, `Shelley/Ledger/Ledger.hs:164-176`, ouroboros-consensus 88ae3dbc;
-    * [[StateEraHistory.perasRoundLength]]), and rc-2026w51 the same (`Shelley/Eras.hs:327`,
-    * `Peras/Params.hs:244-245`, ee9649b0).
+    * [[StateEraHistory.perasRoundLength]]), and rc-2026w51 and 12.0.0 the same
+    * (`Shelley/Eras.hs:327` at ee9649b0 and `:325` at ea09ca5b, `Peras/Params.hs:244-245` in both).
     */
   private def perasRoundLength(form: Form, era: Era): Option[BigInt] = form match
     case Form.Node11_1 => None

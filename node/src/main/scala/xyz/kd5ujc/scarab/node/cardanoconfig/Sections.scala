@@ -6,16 +6,18 @@ import com.comcast.ip4s.{IpAddress, ipv4}
 import xyz.kd5ujc.scarab.codec.{Bytes, HaskellShow}
 import xyz.kd5ujc.scarab.ledger.json.{JsonObject, JsonValue, Scientific}
 import xyz.kd5ujc.scarab.ledger.state.Word64
-import xyz.kd5ujc.scarab.node.ReadIp
+import xyz.kd5ujc.scarab.network.DiffTime
+import xyz.kd5ujc.scarab.node.{LeiosAnnouncementAgeLimits, ReadIp}
 import xyz.kd5ujc.scarab.node.cardanoconfig.Codec.*
 import xyz.kd5ujc.scarab.node.cardanoconfig.ObjectCodec.{optional, optionalWithDefault, required}
 
-/** The sections of a cardano-config 2.2.3.0 configuration and their codecs, ported from the modules
-  * under `src/Cardano/Configuration/File` and `Common.hs` at 6ab54503. A section's type takes the
-  * reference's `f`: `Option` for a section as a file writes it, `Id` once resolution has given
-  * every such field a value; a field that may stay unset in both is an `Option` in both. Durations
-  * are the `Scientific` of seconds the file writes (`diffTimeCodec`); `realToFrac` to a `DiffTime`
-  * is the reader of them.
+/** The sections of a cardano-config configuration and their codecs, ported from the modules under
+  * `src/Cardano/Configuration/File` and `Common.hs` at 6ab54503 (2.2.3.0) and, for what its format
+  * changes, at a0a47d43 (5.0.0.0). A codec that differs between the two takes the [[ConfigFormat]].
+  * A section's type takes the reference's `f`: `Option` for a section as a file writes it, `Id`
+  * once resolution has given every such field a value; a field that may stay unset in both is an
+  * `Option` in both. Durations are the `Scientific` of seconds the file writes (`diffTimeCodec`);
+  * `realToFrac` to a `DiffTime` is the reader of them.
   */
 object Sections:
   type Partial[A] = Option[A]
@@ -255,29 +257,33 @@ object Sections:
   private enum ModeName:
     case Praos, Genesis
 
-  final case class Consensus[F[_]](mode: F[ConsensusMode])
+  /** `preparedForging` is format 5's; format 2 has no such setting and leaves it unset. */
+  final case class Consensus[F[_]](mode: F[ConsensusMode], preparedForging: Option[Boolean])
 
-  /** `HasCodec (ConsensusConfiguration StrictMaybe)` and its `toConfig`. */
-  val consensus: Codec[Consensus[Partial]] =
+  /** The mode and its options, with `toConfig` (`toMode` at a0a47d43). */
+  private val consensusMode: ObjectCodec[Option[ConsensusMode]] =
+    (
+      optional(
+        "ConsensusMode",
+        stringConst(ModeName.Praos -> "PraosMode", ModeName.Genesis -> "GenesisMode")
+      ),
+      optional("LowLevelGenesisOptions", genesisConfigFlags)
+    ).tupled.emap {
+      case (Some(ModeName.Genesis), flags) =>
+        Right(Some(ConsensusMode.Genesis(flags.getOrElse(DefaultGenesisConfigFlags))))
+      case (_, Some(_))                 => Left(ConfigRule.GenesisOptionsWithoutGenesisMode)
+      case (None, None)                 => Right(None)
+      case (Some(ModeName.Praos), None) => Right(Some(ConsensusMode.Praos))
+    }
+
+  /** `HasCodec (ConsensusConfiguration StrictMaybe)` (`File/Consensus.hs`). */
+  def consensus(format: ConfigFormat): Codec[Consensus[Partial]] =
+    val preparedForging: ObjectCodec[Option[Boolean]] = format match
+      case ConfigFormat.V2 => ObjectCodec.Pure(None)
+      case ConfigFormat.V5 => optional("PreparedForging", Bool)
     Object(
       "ConsensusConfiguration",
-      (
-        optional(
-          "ConsensusMode",
-          stringConst(ModeName.Praos -> "PraosMode", ModeName.Genesis -> "GenesisMode")
-        ),
-        optional("LowLevelGenesisOptions", genesisConfigFlags)
-      ).tupled.emap {
-        case (Some(ModeName.Genesis), flags) =>
-          Right(
-            Consensus[Partial](
-              Some(ConsensusMode.Genesis(flags.getOrElse(DefaultGenesisConfigFlags)))
-            )
-          )
-        case (_, Some(_))                 => Left(ConfigRule.GenesisOptionsWithoutGenesisMode)
-        case (None, None)                 => Right(Consensus[Partial](None))
-        case (Some(ModeName.Praos), None) => Right(Consensus[Partial](Some(ConsensusMode.Praos)))
-      }
+      (consensusMode, preparedForging).mapN(Consensus[Partial](_, _))
     )
 
   // File/Protocol.hs ------------------------------------------------------------------------------
@@ -319,16 +325,23 @@ object Sections:
   private def shownEnum[A](first: A, rest: A*): Codec[A] =
     stringConst(first -> first.toString, rest.map(v => v -> v.toString)*)
 
+  /** `dijkstra` is format 5's, which requires it; format 2 names the file under `Testing`
+    * ([[Testing.experimentalGenesis]]) and leaves it unset here.
+    */
   final case class Protocol[F[_]](
       byron: ByronGenesis,
       shelley: Hashed,
       alonzo: Hashed,
       conway: Hashed,
+      dijkstra: Option[Hashed],
       startAsNonProducingNode: F[Boolean],
       checkpoints: Option[MaybeHashed]
   )
 
-  val protocol: Codec[Protocol[Partial]] =
+  def protocol(format: ConfigFormat): Codec[Protocol[Partial]] =
+    val dijkstra: ObjectCodec[Option[Hashed]] = format match
+      case ConfigFormat.V2 => ObjectCodec.Pure(None)
+      case ConfigFormat.V5 => hashedGenesis(GenesisKeys.Dijkstra).map(Some(_))
     Object(
       "ProtocolConfiguration",
       (
@@ -343,6 +356,7 @@ object Sections:
         hashedGenesis(GenesisKeys.Shelley),
         hashedGenesis(GenesisKeys.Alonzo),
         hashedGenesis(GenesisKeys.Conway),
+        dijkstra,
         optional("StartAsNonProducingNode", Bool),
         (optional("CheckpointsFile", filePath), optional("CheckpointsFileHash", hash)).mapN(
           (f, h) => f.map(MaybeHashed(_, h))
@@ -358,8 +372,23 @@ object Sections:
   enum ResponderCoreAffinityPolicy:
     case NoResponderCoreAffinity, ResponderCoreAffinity
 
-  enum TxSubmissionLogicVersion:
-    case TxSubmissionLogicV1, TxSubmissionLogicV2
+  /** `NodeTxSubmissionConfig`: the transaction submission window, and how many ids to ask for at a
+    * time.
+    */
+  final case class TxSubmissionWindow(maxUnacknowledged: Int, maxToRequest: Int)
+
+  object TxSubmissionWindow:
+    /** `defaultNodeTxSubmissionConfig` (ouroboros-network e1d9cb90
+      * `cardano-diffusion/lib/Cardano/Network/Diffusion/Configuration.hs`).
+      */
+    val Default: TxSubmissionWindow = TxSubmissionWindow(10, 10)
+
+  /** `TxSubmissionLogic` (`File/Network.hs:108-111` at a0a47d43). Format 2 names the version alone
+    * (`TxSubmissionLogicVersion`), so its V2 states no window.
+    */
+  enum TxSubmissionLogic:
+    case V1
+    case V2(window: Option[TxSubmissionWindow])
 
   final case class AcceptedConnectionsLimit[F[_]](
       hard: F[Long],
@@ -382,7 +411,7 @@ object Sections:
       peerSharing: Option[Boolean],
       responderCoreAffinityPolicy: F[ResponderCoreAffinityPolicy],
       experimentalProtocolsEnabled: F[Boolean],
-      txSubmissionLogicVersion: F[TxSubmissionLogicVersion],
+      txSubmissionLogic: F[TxSubmissionLogic],
       txSubmissionInitDelay: F[Scientific]
   )
 
@@ -419,7 +448,44 @@ object Sections:
       )
     ).map(_.getOrElse(AcceptedConnectionsLimit[Partial](None, None, None)))
 
-  val network: Codec[Network[Partial]] =
+  /** `txIdCountCodec` (a0a47d43 `File/Network.hs`): at least 1, and a `Word16`. */
+  private val txIdCount: Codec[Int] =
+    Integer(Bounds(Some(BigInt(1)), Some(BigInt(65535)))).map(_.toInt)
+
+  /** Format 2's `TxSubmissionLogicVersion` (`shownBoundedEnumCodec`), or format 5's
+    * `HasCodec TxSubmissionLogic`: `"V1"`, or an object of `V2` and its settings.
+    */
+  private def txSubmissionLogic(format: ConfigFormat): ObjectCodec[Option[TxSubmissionLogic]] =
+    format match
+      case ConfigFormat.V2 =>
+        optional(
+          "TxSubmissionLogicVersion",
+          stringConst(
+            TxSubmissionLogic.V1 -> "TxSubmissionLogicV1",
+            TxSubmissionLogic.V2(None) -> "TxSubmissionLogicV2"
+          )
+        )
+      case ConfigFormat.V5 =>
+        val default = TxSubmissionWindow.Default
+        val window = Object(
+          "NodeTxSubmissionConfig",
+          (
+            optionalWithDefault("MaxUnacknowledgedTxIds", txIdCount, default.maxUnacknowledged),
+            optionalWithDefault("MaxTxIdsToRequest", txIdCount, default.maxToRequest)
+          ).mapN(TxSubmissionWindow(_, _))
+        )
+        optional(
+          "TxSubmissionLogic",
+          matchChoice[TxSubmissionLogic](
+            literalValue(TxSubmissionLogic.V1, "V1"),
+            Object(
+              "TxSubmissionLogicV2",
+              required("V2", window).map(w => TxSubmissionLogic.V2(Some(w)))
+            )
+          )
+        )
+
+  def network(format: ConfigFormat): Codec[Network[Partial]] =
     Object(
       "NetworkConfiguration",
       (
@@ -449,13 +515,7 @@ object Sections:
           )
         ),
         optional("ExperimentalProtocolsEnabled", Bool),
-        optional(
-          "TxSubmissionLogicVersion",
-          shownEnum(
-            TxSubmissionLogicVersion.TxSubmissionLogicV1,
-            TxSubmissionLogicVersion.TxSubmissionLogicV2
-          )
-        ),
+        txSubmissionLogic(format),
         optional("TxSubmissionInitDelay", seconds)
       ).mapN(Network[Partial].apply)
     )
@@ -499,6 +559,9 @@ object Sections:
   /** An era's `Test<Era>HardForkAtEpoch` and `Test<Era>HardForkAtVersion`. */
   final case class HardForkAt(epoch: Option[Word64], version: Option[Word64])
 
+  /** `experimentalGenesis` is format 2's; format 5 names the file under `Protocol`
+    * ([[Protocol.dijkstra]]) and leaves it unset here.
+    */
   final case class Testing[F[_]](
       experimentalHardForksEnabled: F[Boolean],
       shelley: HardForkAt,
@@ -518,7 +581,10 @@ object Sections:
     )
       .mapN(HardForkAt(_, _))
 
-  val testing: Codec[Testing[Partial]] =
+  def testing(format: ConfigFormat): Codec[Testing[Partial]] =
+    val experimentalGenesis: ObjectCodec[Option[Hashed]] = format match
+      case ConfigFormat.V2 => optionalHashedGenesis(GenesisKeys.Dijkstra)
+      case ConfigFormat.V5 => ObjectCodec.Pure(None)
     Object(
       "TestingConfiguration",
       (
@@ -530,9 +596,44 @@ object Sections:
         hardForkAt("Babbage"),
         hardForkAt("Conway"),
         hardForkAt("Dijkstra"),
-        optionalHashedGenesis(GenesisKeys.Dijkstra)
+        experimentalGenesis
       ).mapN(Testing[Partial].apply)
     )
+
+  // File/Peras.hs and File/Leios.hs (a0a47d43) -----------------------------------------------------
+
+  final case class Peras[F[_]](enabled: F[Boolean])
+
+  val peras: Codec[Peras[Partial]] =
+    Object("PerasConfiguration", optional("PerasEnabled", Bool).map(Peras[Partial](_)))
+
+  /** `LeiosConfiguration`: each option left out is the consensus default's, so the section as a
+    * file writes it is also the resolved one.
+    */
+  final case class Leios(announcementAgeLimits: Option[LeiosAnnouncementAgeLimits])
+
+  /** `nonNegativeDiffTimeCodec` (`Basic.hs:61-66` at a0a47d43), and the `realToFrac` to the
+    * `DiffTime` the limits are compared as.
+    */
+  private val nonNegativeSeconds: Codec[DiffTime] =
+    NonNegativeNumber.emap(s => Adapter.diffTime(s).leftMap(ConfigRule.AgeOutOfRange(_)))
+
+  val leios: Codec[Leios] =
+    Object(
+      "LeiosConfiguration",
+      optional(
+        "AnnouncementAgeLimits",
+        Object(
+          "AnnouncementAgeLimits",
+          (required("Send", nonNegativeSeconds), required("Receive", nonNegativeSeconds)).tupled
+        ).emap((send, receive) =>
+          LeiosAnnouncementAgeLimits.of(send, receive).leftMap(ConfigRule.AnnouncementAges(_))
+        )
+      ).map(Leios(_))
+    )
+
+  /** The sections format 5 adds. */
+  final case class Added[F[_]](peras: Peras[F], leios: Leios)
 
   // File/Tracing.hs ------------------------------------------------------------------------------
 
@@ -558,7 +659,9 @@ object Sections:
       )
     )
 
-  /** The sections as a file writes them, read in `parseConfigurationBody`'s order. */
+  /** The sections as a file writes them, read in `parseConfigurationBody` 's order; `added` is none
+    * in format 2, which has no such section.
+    */
   final case class FromFile(
       storage: Storage[Partial],
       consensus: Consensus[Partial],
@@ -566,7 +669,8 @@ object Sections:
       network: Network[Partial],
       localConnections: LocalConnections[Partial],
       mempool: Mempool[Partial],
-      testing: Testing[Partial]
+      testing: Testing[Partial],
+      added: Option[Added[Partial]]
   )
 
   /** A section that did not parse: its name and the failure, as `runCodec` reports it
@@ -609,14 +713,24 @@ object Sections:
       .decode(configuration.get(section.key).getOrElse(JsonValue.Object(JsonObject.empty)))
       .leftMap(SectionFailure(section, _))
 
-  /** `parseConfigurationBody`'s `parseSection`s (`File.hs:308-315` at 6ab54503), in its order. */
-  def read(configuration: JsonObject): Either[SectionFailure, FromFile] =
+  /** `parseConfigurationBody` 's `parseSection` s (`File.hs:308-315` at 6ab54503, `:314-323` at
+    * a0a47d43), in its order.
+    */
+  def read(
+      format: ConfigFormat,
+      configuration: JsonObject
+  ): Either[SectionFailure, FromFile] =
     for
       s <- parse(configuration, Section.Storage, storage)
-      c <- parse(configuration, Section.Consensus, consensus)
-      p <- parse(configuration, Section.Protocol, protocol)
-      n <- parse(configuration, Section.Network, network)
+      c <- parse(configuration, Section.Consensus, consensus(format))
+      p <- parse(configuration, Section.Protocol, protocol(format))
+      n <- parse(configuration, Section.Network, network(format))
       l <- parse(configuration, Section.LocalConnections, localConnections)
       m <- parse(configuration, Section.Mempool, mempool)
-      t <- parse(configuration, Section.Testing, testing)
-    yield FromFile(s, c, p, n, l, m, t)
+      t <- parse(configuration, Section.Testing, testing(format))
+      added <- format match
+        case ConfigFormat.V2 => Right(None)
+        case ConfigFormat.V5 =>
+          (parse(configuration, Section.Peras, peras), parse(configuration, Section.Leios, leios))
+            .mapN((peras, leios) => Some(Added[Partial](peras, leios)))
+    yield FromFile(s, c, p, n, l, m, t, added)

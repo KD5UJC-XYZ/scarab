@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.ForkTrigger
 import xyz.kd5ujc.scarab.node.FileText.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.annotation.unused
@@ -13,7 +14,7 @@ import io.circe.parser
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable}
+import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion, NtnVersion, NtnVersionTable}
 import xyz.kd5ujc.scarab.network.selection.{
   AfterSlot,
   AssociationMode,
@@ -70,6 +71,22 @@ class ConfigSuite extends FunSuite:
       NtnVersion.V17
     )
     assertEquals(ConfigSettings().maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V15)
+  }
+
+  test("the 12.0 build offers 16 and client version 24 without experimental protocols") {
+    // `latestReleasedNodeVersion` (ouroboros-consensus ea09ca5b
+    // `ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs:365`)
+    val build = ReferenceBuild.Release12_0
+    val released = ConfigSettings()
+    val experimental = ConfigSettings(experimentalProtocolsEnabled = true)
+    assertEquals(released.maxNtnVersion(NtnVersionTable.Node12), NtnVersion.V16)
+    assertEquals(experimental.maxNtnVersion(NtnVersionTable.Node12), NtnVersion.V17)
+    Vector(released, experimental).foreach(settings =>
+      assertEquals(
+        settings.ntcVersionOffer(build).versions,
+        Vector(NtcVersion.V23, NtcVersion.V24)
+      )
+    )
   }
 
   test("the public configurations parse as the reference parses them") {
@@ -1889,4 +1906,109 @@ class ConfigSuite extends FunSuite:
       .get
     val (plain, _, _) = Main.configured(directoryMode).fold(e => fail(e.message), identity)
     assertEquals((plain.localSocket, plain.db, plain.mempoolBytes), (None, None, None))
+  }
+
+  /** The devnet's configuration without `ExperimentalHardForksEnabled`, with `changed`. */
+  private def devnetConfig(changed: (String, Option[Json])*): String =
+    val path = Path.of("fixtures", "dijkstra-devnet-w49", "genesis", "config.json")
+    val top = parser
+      .parse(Files.readString(path))
+      .toOption
+      .flatMap(_.asObject)
+      .getOrElse(fail("not an object"))
+      .remove("ExperimentalHardForksEnabled")
+    Json
+      .fromJsonObject(changed.foldLeft(top) { case (o, (key, value)) =>
+        value.fold(o.remove(key))(o.add(key, _))
+      })
+      .noSpaces
+
+  test("Dijkstra's keys are read without the setting under the 12.0 build only") {
+    val off = Some(Json.False)
+    for
+      build <- ReferenceBuild.values
+      setting <- Vector(None, off)
+    do
+      val config = NodeConfig
+        .parse(build)(devnetConfig("ExperimentalHardForksEnabled" -> setting), strict = true)
+        .fold(e => fail(e.message), identity)
+      val read = (
+        config.files.dijkstra,
+        config.hashes.dijkstra.map(_.hex),
+        config.settings.dijkstraHardForkEpoch
+      )
+      val expected = build match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          (None, None, None)
+        case ReferenceBuild.Release12_0 =>
+          (
+            Some("dijkstra-genesis.json"),
+            Some("3b0949d6d6a76e5b487e1fe982a04db5ca8816102e36a87094e65f3055ca8904"),
+            Some(BigInt(1))
+          )
+      assertEquals(read, expected, build.name)
+  }
+
+  test("the 12.0 build requires the Dijkstra genesis file, not its hash, and a directory's name") {
+    val build = ReferenceBuild.Release12_0
+    val unnamed = devnetConfig("DijkstraGenesisFile" -> None, "DijkstraGenesisHash" -> None)
+    assertEquals(
+      NodeConfig.parse(build)(unnamed, strict = true).left.map(_.problem),
+      Left(ConfigProblem.MissingField("configuration", "DijkstraGenesisFile"))
+    )
+    assertEquals(
+      NodeConfig.parse(build)(unnamed).map(_.files.dijkstra),
+      Right(Some("dijkstra-genesis.json")),
+      "a genesis directory's standard name"
+    )
+    // the other builds name none, even where the setting has them read the genesis
+    val enabled = devnetConfig(
+      "DijkstraGenesisFile" -> None,
+      "DijkstraGenesisHash" -> None,
+      "ExperimentalHardForksEnabled" -> Some(Json.True)
+    )
+    ReferenceBuild.values.filterNot(_ == build).foreach { other =>
+      assertEquals(NodeConfig.parse(other)(enabled).map(_.files.dijkstra), Right(None), other.name)
+      assertEquals(
+        NodeConfig.parse(other)(enabled, strict = true).left.map(_.problem),
+        Left(ConfigProblem.MissingField("configuration", "DijkstraGenesisFile")),
+        other.name
+      )
+    }
+    val unhashed = devnetConfig("DijkstraGenesisHash" -> None)
+    assertEquals(
+      NodeConfig
+        .parse(build)(unhashed, strict = true)
+        .map(c => (c.files.dijkstra, c.hashes.dijkstra)),
+      Right((Some("dijkstra-genesis.json"), None))
+    )
+  }
+
+  test("without the setting only the 12.0 build reaches Dijkstra: at the epoch, or by version 12") {
+    val genesis = Path.of("fixtures", "dijkstra-devnet-w49", "genesis")
+    def forks(build: ReferenceBuild, text: String) =
+      NodeSetup
+        .fromFiles(build)(name =>
+          if name == "config.json" then Some(text.getBytes("UTF-8"))
+          else
+            Option.when(Files.exists(genesis.resolve(name)))(
+              Files.readAllBytes(genesis.resolve(name))
+            )
+        )
+        .fold(e => fail(e.message), _.praos.forks)
+    val atEpoch = devnetConfig()
+    val byVersion = devnetConfig("TestDijkstraHardForkAtEpoch" -> None)
+    ReferenceBuild.values.foreach { build =>
+      val read = Vector(atEpoch, byVersion).map(forks(build, _))
+      val expected = build match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          Vector((11, None), (11, None))
+        case ReferenceBuild.Release12_0 =>
+          Vector((12, Some(ForkTrigger.AtEpoch(BigInt(1)))), (12, Some(ForkTrigger.AtVersion(12))))
+      assertEquals(
+        read.map(f => (f.maxMajorProtVer, f.trigger(Era.Dijkstra))),
+        expected,
+        build.name
+      )
+    }
   }

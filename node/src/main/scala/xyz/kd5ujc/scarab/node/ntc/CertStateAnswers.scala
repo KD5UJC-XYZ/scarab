@@ -355,8 +355,8 @@ object CertStateAnswers:
     * registered pool's parameters read back from its state ([[registered]]) with no voting key
     * (`sppBlsKey = SNothing`, `:363`: the state keeps no proof of possession to give back, ledger
     * #6226), as Dijkstra's answers write them. Its metadata is read as Dijkstra's decoder of the
-    * Leios build reads it, its URL text definite or chunked ([[mirror.PoolMetadata.read]] at
-    * version 12).
+    * pool's own layout reads it ([[mirror.PoolMetadata.read]] at version 12): its URL text definite
+    * or chunked in the Leios build, and definite in 12.0.
     */
   private[ntc] def withKey(
       network: Int,
@@ -365,7 +365,9 @@ object CertStateAnswers:
   ): Either[Unanswered, mirror.StakePoolParams] =
     val key = mirror.PoolParamsBlsKey.certified(p.blsKey.stateLayout)
     p.metadata
-      .traverse(mirror.PoolMetadata.read(_, DecoderVersion.of(Era.Dijkstra), StateLayout.Leios))
+      .traverse(
+        mirror.PoolMetadata.read(_, DecoderVersion.of(Era.Dijkstra), p.blsKey.stateLayout)
+      )
       .leftMap(Unanswered.UnreadablePoolMetadata(_))
       .flatMap(metadata =>
         Convert

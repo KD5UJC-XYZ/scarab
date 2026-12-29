@@ -5,12 +5,13 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, HaskellShow, WordedError}
 import xyz.kd5ujc.scarab.ledger.json.{JsonObject, JsonValue, NativeJson}
 import xyz.kd5ujc.scarab.node.NodeConfig
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A cardano-config envelope configuration, read as cardano-node 11.2.4 reads one
   * (`buildFromCardanoConfig`, `Cardano/Node/Configuration/CardanoConfigResolve.hs` at 206291115):
   * cardano-config 2.2.3.0's reader (`parseConfigurationFiles`), its resolution against the command
   * line (`resolveConfiguration`) and the node's adapter (`cardanoConfigToNodeConfiguration`).
+  * cardano-node 12.0.0 (d9ee5c7a) reads one the same way through cardano-config 5.0.0.0, whose
+  * [[ConfigFormat]] differs.
   */
 object Envelope:
 
@@ -69,14 +70,18 @@ object Envelope:
       warnings: Vector[ConfigWarning]
   )
 
-  private def readDocument(file: String, document: JsonValue): Either[EnvelopeError, Read] =
+  private def readDocument(
+      format: ConfigFormat,
+      file: String,
+      document: JsonValue
+  ): Either[EnvelopeError, Read] =
     for
-      read <- ConfigFile.read(Some(file), document).leftMap(EnvelopeError.Reader(_))
+      read <- ConfigFile.read(format, Some(file), document).leftMap(EnvelopeError.Reader(_))
       (envelope, readerWarnings) = read
       configuration = envelope.configuration match
         case JsonValue.Object(o) => o
         case _                   => JsonObject.empty
-      _ <- Sections.read(configuration).leftMap(EnvelopeError.InSection(_))
+      _ <- Sections.read(format, configuration).leftMap(EnvelopeError.InSection(_))
       tracing <- Sections.tracing
         .decode(JsonValue.Object(configuration))
         .leftMap(f => EnvelopeError.InTracing(TracingFailure(f)))
@@ -88,38 +93,39 @@ object Envelope:
     * first in the reference.
     */
   def tracingSource(
+      format: ConfigFormat,
       file: String,
       document: JsonValue
   ): Either[EnvelopeError, Option[Sections.TracingSource]] =
-    readDocument(file, document).map(_.tracing)
+    readDocument(format, file, document).map(_.tracing)
 
   /** The envelope `document` of the file named `file`, resolved against `cli` and adapted to the
-    * node's configuration under `build`. The genesis files it names are read after, as the node
-    * reads those of a flat configuration.
+    * node's configuration under the build that reads `format`. The genesis files it names are read
+    * after, as the node reads those of a flat configuration.
     */
   def resolve(
-      build: ReferenceBuild,
+      format: ConfigFormat,
       file: String,
       document: JsonValue,
       cli: Resolve.CommandLine
   ): Either[EnvelopeError, Resolved] =
     for
-      read <- readDocument(file, document)
+      read <- readDocument(format, file, document)
       resolved <- Resolve
-        .resolve(cli, JsonValue.Object(read.configuration))
+        .resolve(format, cli, JsonValue.Object(read.configuration))
         .leftMap(EnvelopeError.Resolution(_))
       (sections, resolutionWarnings) = resolved
-      config <- Adapter.nodeConfig(sections, build).leftMap(EnvelopeError.Adapter(_))
+      config <- Adapter.nodeConfig(sections, format.build).leftMap(EnvelopeError.Adapter(_))
     yield Resolved(config, read.tracing, read.warnings ++ resolutionWarnings)
 
   /** [[resolve]] of the file's bytes. */
   def read(
-      build: ReferenceBuild,
+      format: ConfigFormat,
       file: String,
       bytes: Bytes,
       cli: Resolve.CommandLine
   ): Either[EnvelopeError, Resolved] =
     NativeJson
-      .decodeStrict(bytes)
+      .decodeStrict(bytes, format.repeatedKey)
       .leftMap(EnvelopeError.Syntax(file, _))
-      .flatMap(resolve(build, file, _, cli))
+      .flatMap(resolve(format, file, _, cli))

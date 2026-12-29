@@ -1,0 +1,98 @@
+{
+ "entries": {
+  "def node.TxSubmissionLogic#checked": {
+   "class": "Gap",
+   "digest": "4e4b567fe74ec71d",
+   "note": "the bounds a configuration can break, in the order of the reference; its other fields are constants that satisfy theirs. Checked once the configuration and genesis are read, not as the node kernel starts; the second logic itself is not implemented",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      474,
+      484
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "mkNodeTxDecisionPolicy"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V2/Policy.hs",
+     "lines": [
+      335,
+      381
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "saneTxDecisionPolicy"
+    }
+   ]
+  },
+  "enum node.TxConfigurationError": {
+   "class": "Gap",
+   "digest": "e1784c4a63c12e88",
+   "note": "the constructors a configuration can cause; the second logic itself is not implemented",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V2/Policy.hs",
+     "lines": [
+      251,
+      265
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "TxConfigurationError"
+    }
+   ]
+  },
+  "enum node.TxSubmissionLogic": {
+   "class": "Mirror",
+   "digest": "1d0475a0e0d19b84",
+   "note": "the logic with the window of its second version",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      1127,
+      1131
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "ncTxSubmissionLogic"
+    }
+   ]
+  },
+  "val node.TxSubmissionLogic.DefaultWindow": {
+   "class": "Mirror",
+   "digest": "b86997693631082e",
+   "note": "both counts are 10",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V2/Policy.hs",
+     "lines": [
+      242,
+      246
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "e1d9cb90f7fbc6bdf9043dc4e9bcb6d1d00d496d",
+     "symbol": "defaultTxSubmissionConfigV2"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.TxConfigurationError#message",
+    "object node.TxSubmissionLogic"
+   ],
+   "reason": "the error's Show, and the limits the check compares with"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/TxSubmissionLogic.scala"
+}

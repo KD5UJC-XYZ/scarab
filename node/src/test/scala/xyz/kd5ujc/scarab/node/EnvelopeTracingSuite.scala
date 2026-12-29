@@ -51,7 +51,12 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
         .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(envelope(None).getBytes("UTF-8")))
         .left
         .map(_.message)
-        .flatMap(cardanoconfig.Envelope.tracingSource("config.json", _).left.map(_.message)),
+        .flatMap(
+          cardanoconfig.Envelope
+            .tracingSource(cardanoconfig.ConfigFormat.V2, "config.json", _)
+            .left
+            .map(_.message)
+        ),
       Right(None)
     )
   }
@@ -81,6 +86,34 @@ class EnvelopeTracingSuite extends munit.CatsEffectSuite:
   directory.test("an envelope without HermodTracing takes the fallback") { dir =>
     thresholds(ReferenceBuild.Release11_2, dir, envelope(None))
       .map(assertEquals(_, Right(TraceOptions.fallback)))
+  }
+
+  directory.test("12.0 takes the options of its envelope of format 5, inline and in a named file") {
+    dir =>
+      val dijkstra = """"DijkstraGenesisFile": "mainnet-dijkstra-genesis.json",
+        |"DijkstraGenesisHash": "f1d98b8cc0e1f7bbd628c5cb5f7accf8f3c6496027d4d71e5d85374cbdd15ee3",
+        |""".stripMargin
+      val silencing = """{"Options": {"Forge": {"severity": "Silence"}}}"""
+      written(dir, "tracing.json", silencing)
+      def traced(hermod: String) = document(5, Some(s""""HermodTracing": $hermod"""))
+        .replace(""""Protocol": {""", s""""Protocol": {$dijkstra""")
+      val build = ReferenceBuild.Release12_0
+      for
+        inline <- thresholds(build, dir, traced(silencing))
+        inFile <- thresholds(build, dir, traced(""""tracing.json""""))
+        // of a repeated key the last counts, as in the reading of the configuration
+        repeated <- thresholds(
+          build,
+          dir,
+          traced(s"""{"Options": {}}, "HermodTracing": $silencing""")
+        )
+        // the reader refuses a document of format 5 under 11.2, so nothing is traced from it
+        older <- thresholds(ReferenceBuild.Release11_2, dir, traced(silencing))
+      yield
+        silenced(inline)
+        silenced(inFile)
+        silenced(repeated)
+        assertEquals(older, Right(TraceOptions.fallback))
   }
 
   directory.test("inline options are taken over the root's fallback, not the node's defaults") {

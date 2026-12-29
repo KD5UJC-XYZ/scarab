@@ -8,9 +8,10 @@ import xyz.kd5ujc.scarab.codec.{HaskellShow, WordedError}
 import xyz.kd5ujc.scarab.ledger.json.{JsonKey, JsonObject, JsonText, JsonValue, Scientific}
 import xyz.kd5ujc.scarab.uplc.Schemes
 
-/** cardano-config 2.2.3.0 `Cardano.Configuration.File.Migrate` (`src/Cardano/Configuration/File/
-  * Migrate.hs`, 6ab54503), as cardano-node 11.2.4 links it: a configuration document reshaped into
-  * the envelope `{ $schema, Version, MinNodeVersion, Configuration }`, every component under its
+/** `Cardano.Configuration.File.Migrate` (`src/Cardano/Configuration/File/Migrate.hs`) of
+  * cardano-config 2.2.3.0 (6ab54503), as cardano-node 11.2.4 links it, and of 5.0.0.0 (a0a47d43),
+  * as 12.0.0 does, by the [[ConfigFormat]] each writes: a configuration document reshaped into the
+  * envelope `{ $schema, Version, MinNodeVersion, Configuration }`, every component under its
   * section, renamed keys at their current names and removed ones dropped. It keeps the values as
   * written: no default, no genesis file.
   *
@@ -19,15 +20,6 @@ import xyz.kd5ujc.scarab.uplc.Schemes
   * without a limit, so the walks over them are [[Schemes.hylo]].
   */
 object Migrate:
-  /** `currentFormatVersion` (`Schema.hs:372-373` at 6ab54503). */
-  val CurrentFormatVersion: Long = 2
-
-  /** `schemaId "config.schema.json"` at the current version's tag (`Schema.hs:412-422` at
-    * 6ab54503).
-    */
-  val SchemaId: String =
-    "https://raw.githubusercontent.com/IntersectMBO/cardano-config/v2/schemas/config.schema.json"
-
   /** `MigrationError` (`100-105`): sections holding something other than an object, under the name
     * the document gave them, with what they held.
     */
@@ -46,10 +38,15 @@ object Migrate:
           ". A section holds its configuration object directly, so copy each of those files' " +
           "contents in under its section key and migrate again."
 
-  /** `migrate` (`93-97`): the renames everywhere, then the reshape, and the warnings of both. */
-  def migrate(value: JsonValue): Either[MigrationError, (JsonValue, Vector[ConfigWarning])] =
-    val (renamed, renameWarnings) = renameLegacy(value)
-    reshape(renamed).map((reshaped, warnings) => (reshaped, renameWarnings ++ warnings))
+  /** `migrate` (`93-97`; `105-109` at a0a47d43): the renames everywhere, then the reshape, and the
+    * warnings of both. A line of `Migrate.hs` with no pin beside it is at 6ab54503.
+    */
+  def migrate(
+      format: ConfigFormat,
+      value: JsonValue
+  ): Either[MigrationError, (JsonValue, Vector[ConfigWarning])] =
+    val (renamed, renameWarnings) = renameLegacy(format, value)
+    reshape(format, renamed).map((reshaped, warnings) => (reshaped, renameWarnings ++ warnings))
 
   private def key(name: String): JsonKey = JsonKey.fromString(name)
   private def text(value: String): JsonValue = JsonValue.String(JsonText.pack(value))
@@ -59,8 +56,8 @@ object Migrate:
     case JsonValue.Object(_) => true
     case _                   => false
 
-  /** `renamedFields` (`126-146`), `(old, current)`, rewritten at every depth. */
-  private val renamedFields: List[(JsonKey, JsonKey)] = List(
+  /** `renamedFields` (`126-146`), `(old, current)`, rewritten at every depth in either format. */
+  private val sharedRenamedFields: List[(JsonKey, JsonKey)] = List(
     "EnableRpc" -> "EnableGrpc",
     "RpcSocketPath" -> "GrpcSocketPath",
     "RpcListenAddress" -> "GrpcListenAddress",
@@ -77,6 +74,125 @@ object Migrate:
     "TargetNumberOfActiveBigLedgerPeers" -> "DeadlineTargetNumberOfActiveBigLedgerPeers",
     "MempoolCapacityBytesOverride" -> "CapacityBytesOverride"
   ).map((old, current) => key(old) -> key(current))
+
+  private val txSubmissionLogicVersionKey = key("TxSubmissionLogicVersion")
+  private val txSubmissionLogicKey = key("TxSubmissionLogic")
+
+  /** The two names cardano-config 5.0.0.0 adds after them (`158-163` at a0a47d43). */
+  private val renamedFieldsOf5: List[(JsonKey, JsonKey)] = List(
+    key("LeiosAnnouncementAgeLimits") -> key("AnnouncementAgeLimits"),
+    txSubmissionLogicVersionKey -> txSubmissionLogicKey
+  )
+
+  private def renamedFields(format: ConfigFormat): List[(JsonKey, JsonKey)] = format match
+    case ConfigFormat.V2 => sharedRenamedFields
+    case ConfigFormat.V5 => sharedRenamedFields ++ renamedFieldsOf5
+
+  private val v1Logic = text("V1")
+  private val v2Key = key("V2")
+
+  /** `txSubmissionLogicValue` (`252-256` at a0a47d43): the value of a `TxSubmissionLogicVersion` in
+    * the form of the `TxSubmissionLogic` it becomes; any other is kept for the reader to refuse.
+    */
+  private def txSubmissionLogicValue(value: JsonValue): JsonValue =
+    if value == text("TxSubmissionLogicV1") then v1Logic
+    else if value == text("TxSubmissionLogicV2") then
+      objectOf(JsonObject.singleton(v2Key, objectOf(JsonObject.empty)))
+    else value
+
+  /** `txSubmissionSettingKeys` (`170-174` at a0a47d43): the node's flat settings of the V2 logic,
+    * `(flat name, name inside the V2 object)`.
+    */
+  private val txSubmissionSettingKeys: List[(JsonKey, JsonKey)] =
+    List(
+      "TxSubmissionMaxUnacknowledgedTxIds" -> "MaxUnacknowledgedTxIds",
+      "TxSubmissionMaxTxIdsToRequest" -> "MaxTxIdsToRequest"
+    ).map((old, current) => key(old) -> key(current))
+
+  private val networkKey = Section.Network.key
+  private val testingKey = Section.Testing.key
+
+  /** `foldTxSubmissionSettings` (`186-211` at a0a47d43): the flat settings, which the reshape has
+    * grouped under `Network`, moved into the V2 object of its `TxSubmissionLogic`, whose own win
+    * with a warning; dropped where the logic is V1 or unset; left where it is anything else, for
+    * the reader to refuse.
+    */
+  private def foldTxSubmissionSettings(
+      configuration: JsonObject
+  ): (JsonObject, Vector[ConfigWarning]) =
+    configuration.get(networkKey) match
+      case Some(JsonValue.Object(network)) =>
+        val settings = txSubmissionSettingKeys.flatMap((old, current) =>
+          network.get(old).map(value => (old, current, value))
+        )
+        val rest = txSubmissionSettingKeys.foldLeft(network)((o, names) => o.removed(names._1))
+        def withNetwork(o: JsonObject) = configuration.updated(networkKey, objectOf(o))
+        if settings.isEmpty then (configuration, Vector.empty)
+        else
+          rest.get(txSubmissionLogicKey) match
+            case None                            => (withNetwork(rest), Vector.empty)
+            case Some(logic) if logic == v1Logic => (withNetwork(rest), Vector.empty)
+            case Some(JsonValue.Object(logic)) =>
+              logic.get(v2Key) match
+                case Some(JsonValue.Object(v2)) =>
+                  val folded = settings.foldLeft(v2) { case (acc, (_, current, value)) =>
+                    if v2.contains(current) then acc else acc.updated(current, value)
+                  }
+                  (
+                    withNetwork(
+                      rest.updated(
+                        txSubmissionLogicKey,
+                        objectOf(logic.updated(v2Key, objectOf(folded)))
+                      )
+                    ),
+                    settings.collect {
+                      case (old, current, _) if v2.contains(current) =>
+                        ConfigWarning.RenamedKeyCollision(old, current)
+                    }.toVector
+                  )
+                case _ => (configuration, Vector.empty)
+            case Some(_) => (configuration, Vector.empty)
+      case _ => (configuration, Vector.empty)
+
+  /** `dijkstraGenesisKeys` (`217-218` at a0a47d43). */
+  private val dijkstraGenesisKeys: List[JsonKey] =
+    List(GenesisKeys.Dijkstra.file, GenesisKeys.Dijkstra.hash).map(key)
+
+  /** `moveDijkstraGenesis` (`224-246` at a0a47d43): the Dijkstra genesis's file and hash moved from
+    * `Testing` to `Protocol`, together: where `Protocol` states either, both of `Testing` 's are
+    * dropped, each with a warning. A `Testing` this empties is removed.
+    */
+  private def moveDijkstraGenesis(configuration: JsonObject): (JsonObject, Vector[ConfigWarning]) =
+    configuration.get(testingKey) match
+      case Some(JsonValue.Object(testing)) =>
+        val moved = testing.filter((name, _) => dijkstraGenesisKeys.contains(name))
+        val rest = testing.filter((name, _) => !dijkstraGenesisKeys.contains(name))
+        if moved.isEmpty then (configuration, Vector.empty)
+        else
+          val protocol = configuration.get(protocolKey) match
+            case Some(JsonValue.Object(p)) => p
+            case _                         => JsonObject.empty
+          val stated = dijkstraGenesisKeys.exists(protocol.contains)
+          val withTesting =
+            if rest.isEmpty then configuration.removed(testingKey)
+            else configuration.updated(testingKey, objectOf(rest))
+          val united =
+            if stated then protocol
+            else moved.toVector.foldLeft(protocol) { case (acc, (name, v)) => acc.updated(name, v) }
+          def under(section: Section, name: JsonKey) =
+            key(s"${section.name}.${name.text.asString}")
+          (
+            withTesting.updated(protocolKey, objectOf(united)),
+            if stated then
+              moved.keys.map(name =>
+                ConfigWarning.RenamedKeyCollision(
+                  under(Section.Testing, name),
+                  under(Section.Protocol, name)
+                )
+              )
+            else Vector.empty
+          )
+      case _ => (configuration, Vector.empty)
 
   /** `mempoolCapacityOverrideKeys` (`151-152`): under either, `"NoOverride"` is dropped. */
   private val mempoolCapacityOverrideKeys: List[JsonKey] =
@@ -176,6 +292,10 @@ object Migrate:
     Section.Testing
   )
 
+  /** [[sectionRenames]] with the key each had. */
+  private val renamedSections: List[(JsonKey, Section)] =
+    sectionRenames.flatMap(section => section.previousKey.map(_ -> section))
+
   /** `rename` (`333-334`). */
   private def rename(table: List[(JsonKey, JsonKey)])(name: JsonKey): JsonKey =
     table.collectFirst { case (old, current) if old == name => current }.getOrElse(name)
@@ -212,7 +332,11 @@ object Migrate:
     * `AcceptedConnectionsLimit` or `LedgerDB`, reshaped. A collision is one warning, in the order
     * of [[renamedFields]], before those of the fields, in key order.
     */
-  private def renameLegacy(value: JsonValue): (JsonValue, Vector[ConfigWarning]) =
+  private def renameLegacy(
+      format: ConfigFormat,
+      value: JsonValue
+  ): (JsonValue, Vector[ConfigWarning]) =
+    val renames = renamedFields(format)
     def isNoOverride(name: JsonKey, v: JsonValue) =
       mempoolCapacityOverrideKeys.contains(name) && v == noOverride
     def isRemoved(name: JsonKey, v: JsonValue) =
@@ -221,7 +345,7 @@ object Migrate:
       case JsonValue.Object(fields) =>
         val kept = fields.filter((name, v) => !isNoOverride(name, v))
         val collisions =
-          renamedFields.filter((old, current) => kept.contains(old) && kept.contains(current))
+          renames.filter((old, current) => kept.contains(old) && kept.contains(current))
         val collidingOld = collisions.map(_._1)
         Layer.Fields(
           kept.toVector.filter((name, v) => !isRemoved(name, v) && !collidingOld.contains(name)),
@@ -233,22 +357,32 @@ object Migrate:
       layer match
         case Layer.Fields(fields, collisions) =>
           val rekeyed = fields.map { case (name, (v, warnings)) =>
-            val (scopedValue, scopedWarnings) = scoped(name, v)
-            ((rename(renamedFields)(name), scopedValue), warnings ++ scopedWarnings)
+            val (scopedValue, scopedWarnings) = scoped(format, name, v)
+            ((rename(renames)(name), scopedValue), warnings ++ scopedWarnings)
           }
           (objectOf(JsonObject.fromList(rekeyed.map(_._1))), collisions ++ rekeyed.flatMap(_._2))
         case Layer.Items(items) => (JsonValue.Array(items.map(_._1)), items.flatMap(_._2))
         case Layer.Leaf(leaf)   => (leaf, Vector.empty)
     Schemes.hylo[Layer, JsonValue, (JsonValue, Vector[ConfigWarning])](value)(unfold, fold)
 
-  /** The reshape of one renamed field (`scoped`, `239-243`). */
-  private def scoped(name: JsonKey, value: JsonValue): (JsonValue, Vector[ConfigWarning]) =
+  /** The reshape of one renamed field (`scoped`, `239-243`; `349-354` at a0a47d43), under the name
+    * the document gave it.
+    */
+  private def scoped(
+      format: ConfigFormat,
+      name: JsonKey,
+      value: JsonValue
+  ): (JsonValue, Vector[ConfigWarning]) =
     if name == acceptedConnectionsLimitKey then
       (renameTopKeys(acceptedConnectionsLimitFields, value), Vector.empty)
     else if name == ledgerDbKey then
       val (renamed, warnings) = renameSnapshotOptions(nestSnapshotOptions(value))
       (nestBackend(renamed), warnings)
-    else (value, Vector.empty)
+    else
+      format match
+        case ConfigFormat.V5 if name == txSubmissionLogicVersionKey =>
+          (txSubmissionLogicValue(value), Vector.empty)
+        case ConfigFormat.V2 | ConfigFormat.V5 => (value, Vector.empty)
 
   /** `renameTopKeys` (`251-254`): `KeyMap.fromList` of the renamed pairs, the last of two that meet
     * under one name winning.
@@ -328,26 +462,26 @@ object Migrate:
     Schemes.hylo[Layer, Merging, JsonValue](Merging.Both(earlier, later))(unfold, fold)
 
   /** `isNewer` (`398-399`): a version past the current one, as a machine `Int`. */
-  private def isNewer(value: JsonValue): Boolean = value match
+  private def isNewer(format: ConfigFormat, value: JsonValue): Boolean = value match
     case JsonValue.Number(n) =>
       n.toBoundedInteger(BigInt(Long.MinValue), BigInt(Long.MaxValue))
-        .exists(_ > CurrentFormatVersion)
+        .exists(_ > format.version)
     case _ => false
 
-  private val currentVersion: JsonValue =
-    JsonValue.Number(Scientific(BigInt(CurrentFormatVersion), 0))
-
-  /** `reshape` (`378-478`). */
+  /** `reshape` (`378-478`; `489-617` at a0a47d43). */
   private def reshape(
+      format: ConfigFormat,
       value: JsonValue
   ): Either[MigrationError, (JsonValue, Vector[ConfigWarning])] =
     value match
       case JsonValue.Object(top) =>
         val declared = top.get(VersionKey)
-        val version = declared.filter(isNewer).getOrElse(currentVersion)
+        val version = declared
+          .filter(isNewer(format, _))
+          .getOrElse(JsonValue.Number(Scientific(BigInt(format.version), 0)))
         val schema =
-          if declared.contains(version) then top.get(SchemaKey).getOrElse(text(SchemaId))
-          else text(SchemaId)
+          if declared.contains(version) then top.get(SchemaKey).getOrElse(text(format.schemaId))
+          else text(format.schemaId)
         val envelopeBody = top.get(ConfigurationKey) match
           case Some(JsonValue.Object(body)) => body
           case _                            => JsonObject.empty
@@ -357,25 +491,25 @@ object Migrate:
           acc.updated(name, acc.get(name).fold(v)(mergeValues(_, v)))
         }
         val sectionCollisions =
-          sectionRenames.filter(s => body.contains(s.previousKey) && body.contains(s.key))
+          renamedSections.filter((previous, s) => body.contains(previous) && body.contains(s.key))
         val warnings =
           siblings.keys.filter(envelopeBody.contains).map(ConfigWarning.EnvelopeKeyCollision(_)) ++
-            sectionCollisions.map(s => ConfigWarning.RenamedKeyCollision(s.previousKey, s.key))
+            sectionCollisions.map((previous, s) =>
+              ConfigWarning.RenamedKeyCollision(previous, s.key)
+            )
         val renamedBody = JsonObject.fromList(
           body.toVector
-            .filter((name, _) => !sectionCollisions.exists(_.previousKey == name))
-            .map((name, v) => Section.previouslyNamed(name).fold(name)(_.key) -> v)
+            .filter((name, _) => !sectionCollisions.exists(_._1 == name))
+            .map((name, v) => Section.previouslyNamed(format, name).fold(name)(_.key) -> v)
         )
         val notInline = body.toVector.filter((name, v) =>
-          (Section.named(name) orElse Section.previouslyNamed(name)).isDefined && !isObject(v)
+          (Section.named(format, name) orElse Section.previouslyNamed(format, name)).isDefined &&
+            !isObject(v)
         )
         NonEmptyList.fromList(notInline.toList) match
           case Some(sections) => Left(MigrationError.SectionsNotInline(sections))
-          case None           =>
-            // `KeyMap.foldrWithKey place KeyMap.empty`: the last key is placed first.
-            val configuration = renamedBody.toVector.reverse.foldLeft(JsonObject.empty) {
-              case (acc, (name, v)) => place(acc, name, v)
-            }
+          case None =>
+            val (configuration, placingWarnings) = place(format, renamedBody)
             val envelope = JsonObject.fromList(
               List(
                 SchemaKey -> schema,
@@ -384,17 +518,58 @@ object Migrate:
               ) ++
                 top.get(MinNodeVersionKey).map(MinNodeVersionKey -> _).toList
             )
-            Right((objectOf(envelope), warnings))
+            Right((objectOf(envelope), warnings ++ placingWarnings))
       case other => Right((other, Vector.empty))
 
-  /** `place` (`465-476`): one key of the body under the section that owns it. */
-  private def place(acc: JsonObject, name: JsonKey, value: JsonValue): JsonObject =
-    def nestUnderAs(section: JsonKey, target: JsonKey) =
-      acc.insertWith(mergeValues)(section, objectOf(JsonObject.singleton(target, value)))
-    if tracingObsoleteKeys.contains(name) then acc
-    else if tracingLegacyKeys.contains(name) then nestUnderAs(HermodTracingKey, name)
-    else if name == applicationNameKey then nestUnderAs(HermodTracingKey, traceOptionNodeNameKey)
+  /** The section a flat key of the body nests under and the key it takes there (`nestingOf`,
+    * `598-605` at a0a47d43; the guards of `place`, `465-476` at 6ab54503), or none for a key that
+    * stays where it is.
+    */
+  private def nestingOf(format: ConfigFormat, name: JsonKey): Option[(JsonKey, JsonKey)] =
+    if tracingLegacyKeys.contains(name) then Some(HermodTracingKey -> name)
+    else if name == applicationNameKey then Some(HermodTracingKey -> traceOptionNodeNameKey)
     else
-      Section.owning(name) match
-        case Some(section) => nestUnderAs(section.key, name)
-        case None          => acc.insertWith(mergeValues)(name, value)
+      val setting = format match
+        case ConfigFormat.V2 => false
+        case ConfigFormat.V5 => txSubmissionSettingKeys.exists(_._1 == name)
+      if setting then Some(networkKey -> name)
+      else Section.owning(format, name).map(_.key -> name)
+
+  /** The body's keys, each under the section that owns it (`place`, `465-476`; `587-594` at
+    * a0a47d43). Format 2 merges a flat key into a section that states it too, the one placed last
+    * winning. Format 5 drops the flat one with a warning, then moves the settings of the
+    * transaction submission logic and the Dijkstra genesis to where it reads them.
+    */
+  private def place(
+      format: ConfigFormat,
+      body: JsonObject
+  ): (JsonObject, Vector[ConfigWarning]) =
+    val shadowed = format match
+      case ConfigFormat.V2 => Vector.empty
+      case ConfigFormat.V5 =>
+        body.keys
+          .filterNot(tracingObsoleteKeys.contains)
+          .flatMap(name =>
+            nestingOf(format, name)
+              .filter((section, target) =>
+                body.get(section) match
+                  case Some(JsonValue.Object(o)) => o.contains(target)
+                  case _                         => false
+              )
+              .map((section, target) => name -> ConfigWarning.SectionKeyCollision(section, target))
+          )
+    // `KeyMap.foldrWithKey place KeyMap.empty`: the last key is placed first.
+    val placed = body.toVector.reverse.foldLeft(JsonObject.empty) { case (acc, (name, value)) =>
+      if tracingObsoleteKeys.contains(name) || shadowed.exists(_._1 == name) then acc
+      else
+        val (at, v) = nestingOf(format, name).fold(name -> value)((section, target) =>
+          section -> objectOf(JsonObject.singleton(target, value))
+        )
+        acc.insertWith(mergeValues)(at, v)
+    }
+    format match
+      case ConfigFormat.V2 => (placed, Vector.empty)
+      case ConfigFormat.V5 =>
+        val (folded, txSubmissionWarnings) = foldTxSubmissionSettings(placed)
+        val (moved, dijkstraWarnings) = moveDijkstraGenesis(folded)
+        (moved, shadowed.map(_._2) ++ txSubmissionWarnings ++ dijkstraWarnings)
