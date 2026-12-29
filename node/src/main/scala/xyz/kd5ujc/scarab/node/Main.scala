@@ -250,6 +250,7 @@ object Main extends IOApp:
       magic: Long,
       logged: NodeEvent => IO[Unit],
       counters: Option[MuxCounters[IO]] = None,
+      writer: NodeToClientServer.LocalWriter,
       offer: NtcVersionOffer = NtcVersionOffer.Release
   )(backends: (Fatal => IO[Unit]) => LocalBackends)(using
       Raise[IO, DiffusionFailure]
@@ -273,9 +274,7 @@ object Main extends IOApp:
               serving.stateQuery,
               chainSync = serving.chainSync,
               txMonitor = serving.txMonitor,
-              openMux = counters.fold(NodeToClientServer.MuxFactory.nodeToClient[IO])(
-                NodeToClientServer.MuxFactory.counted[IO]
-              ),
+              openMux = NodeToClientServer.MuxFactory.of[IO](writer, counters),
               offer = offer
             )
           )
@@ -3832,6 +3831,7 @@ object Main extends IOApp:
           setup.config.settings.ntcVersionOffer(options.referenceBuild)
         ) { ends =>
           // the Leios build sends a certifying block with its endorser block's transactions
+          W49NodeEgress.localWriter(options.referenceBuild.egress),
           // (consensus#2566, [[ntc.CertifiedEbTxs]]); a release build sends blocks as stored
           val blocks = leiosStore.fold(server.blockSource(ends)) { leios =>
             server
