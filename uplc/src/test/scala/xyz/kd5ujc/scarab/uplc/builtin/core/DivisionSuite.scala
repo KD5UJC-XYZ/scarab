@@ -86,8 +86,7 @@ final class DivisionSuite extends munit.FunSuite:
     signs(x, y).foreach { (a, b) =>
       val what = s"$clue: ${describe(a)} by ${describe(b)} on limbs"
       Division.plan(a, b) match
-        // the negative of a power of two has a bit less than its magnitude, so than a divisor
-        case None => assert(a.bitLength < b.bitLength, s"$what: no plan")
+        case None => assert(a.abs.bitLength < b.abs.bitLength, s"$what: no plan")
         case Some(plan) =>
           val divided = plan.divided
           checked(divided.quotient, divided.remainder, a, b, what)
@@ -200,8 +199,60 @@ final class DivisionSuite extends munit.FunSuite:
       val x = operand(bits(divisor + more), shape, from)
       val y = operand(bits(divisor), Shape.Random, from)
       val clue = s"seed 1, $divisor words into a quotient of $more"
-      signs(x, y).foreach((a, b) => assertEquals(onLimbs(a, b), expected, s"$clue: on limbs"))
+      // the fewest bits of a divisor of one word are too few for limbs
+      val enough = expected && y.bitLength > 32
+      signs(x, y).foreach((a, b) => assertEquals(onLimbs(a, b), enough, s"$clue: on limbs"))
       agrees(x, y, clue)
+  }
+
+  test("a divisor of one digit of BigInteger's, 32 bits, is left to it, and one of 33 is not") {
+    val from = new SplittableRandom(15)
+    val x = random(64 * (Division.SmallestByOneWord + 1), from).setBit(0)
+    for
+      (bits, expected) <- Vector((1, false), (31, false), (32, false), (33, true), (64, true))
+      shared <- Vector(0, 5, 64)
+    do
+      val (a, b) = (x.shiftLeft(shared), random(bits, from).setBit(0).shiftLeft(shared))
+      assertEquals(onLimbs(a, b), expected, s"seed 15, $bits bits over a power of $shared")
+      agrees(a, b, s"seed 15, $bits bits")
+  }
+
+  /** `2^(64 k)` and its neighbours: of `k` words below it, and of `k + 1` from it on. */
+  private def around(k: Int): Vector[(BigInteger, Int)] =
+    val power = BigInteger.ONE.shiftLeft(64 * k)
+    Vector(
+      power.subtract(BigInteger.ONE) -> k,
+      power -> (k + 1),
+      power.add(BigInteger.ONE) -> (k + 1)
+    )
+
+  test("the method is by magnitudes: powers of the base and their neighbours, of either sign") {
+    val one = Division.SmallestByOneWord
+    val longest = Division.LongestDivisor
+    val sizes = Vector((1, one), (2, 1536), (32, 96), (longest, 96), (longest, 512))
+    for
+      (divisor, quotient) <- sizes
+      (y, yWords) <- around(divisor) ++ around(divisor - 1)
+      (x, xWords) <- around(divisor + quotient) ++ around(divisor + quotient - 1)
+      if y.signum > 0
+    do
+      val shared = math.min(x.getLowestSetBit, y.getLowestSetBit)
+      val yReduced = (y.bitLength - shared + 63) / 64
+      val more = (x.bitLength - shared + 63) / 64 - yReduced
+      if shared == 0 then assertEquals((yReduced, yReduced + more), (yWords, xWords))
+      val expected =
+        if yReduced == 1 then y.bitLength - shared > 32 && more >= one
+        else more >= 96 && yReduced <= longest && more * yReduced >= 3072
+      val clue = s"about $divisor words into a quotient of $quotient"
+      signs(x, y).foreach((a, b) =>
+        assertEquals(onLimbs(a, b), expected, s"$clue, signs ${a.signum} and ${b.signum}")
+      )
+      agrees(x, y, clue)
+  }
+
+  test("the longest dividend that is divided on limbs") {
+    val most = 1 << 30
+    assertEquals(Vector(most - 1, most, most + 1).map(Division.fits), Vector(true, true, false))
   }
 
   test("exact divisions and their neighbours, on both sides of the bounds, by the dispatch") {
@@ -258,7 +309,8 @@ final class DivisionSuite extends munit.FunSuite:
   test("normalisation: every shift of a divisor of one, two and three words") {
     val from = new SplittableRandom(5)
     for words <- 1 to 3; bits <- 64 * words - 63 to 64 * words do
-      val y = random(bits, from)
+      // odd, so that no power of two is taken out of both
+      val y = random(bits, from).setBit(0)
       val x = random(64 * 6 + from.nextInt(64), from)
       val expected = 64 * words - bits
       assertEquals(Division.plan(x, y).map(_.shift), Some(expected), s"the shift of $bits bits")
@@ -404,13 +456,52 @@ final class DivisionSuite extends munit.FunSuite:
         assert(steps.dropRight(3).lastOption.exists(_.addsBack), s"$clue: not at the first digit")
         limbs(first, y, s"$clue, then three digits more")
       }
-    // two digits in a row: what the first leaves is again short of its estimate
+  }
+
+  test("the divisor is added back at two digits in a row, and at every digit") {
     val y = of(Half, BigInteger.ZERO, Ones)
-    val twice = Vector
-      .fill(200)(random(64, from))
-      .map(q => of(q, Ones).multiply(y).subtract(BigInteger.ONE))
-      .filter(x => Model.steps(x, y).count(_.addsBack) >= 1)
-    twice.foreach(limbs(_, y, "seed 7, below a multiple"))
+    val twice = of(Half.add(BigInteger.ONE), Ones).multiply(y).subtract(BigInteger.ONE)
+    assertEquals(Model.steps(twice, y).takeRight(2).map(_.addsBack), Vector(true, true))
+    limbs(twice, y, "just below a multiple")
+    // every digit two short of the base, over what leaves the same again
+    val two = Base.subtract(BigInteger.TWO)
+    val rest = y.multiply(two).divide(Ones)
+    val each = of(Vector.fill(40)(two)*).multiply(y).add(rest)
+    assertEquals(Model.steps(each, y).takeRight(40).map(_.addsBack), Vector.fill(40)(true))
+    limbs(each, y, "forty digits two short of the base")
+  }
+
+  // --- what takes less than the operands' sizes say ------------------------------------------------
+
+  test("a quotient with digits of zero: all but the first, runs of them, and the last") {
+    val from = new SplittableRandom(13)
+    for words <- Vector(1, 2, 3, 32); zeros <- Vector(1, 2, 7, 96) do
+      val y = random(64 * words, from).setBit(0)
+      val multiple = y.shiftLeft(64 * zeros)
+      Vector(
+        multiple,
+        multiple.add(y),
+        multiple.add(y).subtract(BigInteger.ONE),
+        multiple.shiftLeft(64 * zeros).add(multiple).add(random(64 * words - 1, from))
+      ).foreach(limbs(_, y, s"seed 13, $zeros digits of zero"))
+  }
+
+  test("a power of two in both operands is taken out of the sizes, and put back in the remainder") {
+    val from = new SplittableRandom(14)
+    for
+      words <- Vector(1, 2, 3, 32)
+      shared <- Vector(1, 63, 64, 65, 95, 96, 97, 640)
+      apart <- Vector(-1, 0, 1)
+    do
+      val y = random(64 * words, from).setBit(0)
+      val x = random(64 * (words + 9), from).setBit(0)
+      val clue = s"seed 14, a power of $shared bits"
+      val (a, b) = (x.shiftLeft(shared), y.shiftLeft(math.max(0, shared + apart)))
+      assertEquals(
+        Division.plan(x.shiftLeft(shared), y.shiftLeft(shared)).map(_.width),
+        Some(words)
+      )
+      limbs(a, b, clue)
   }
 
   test("the top limbs of the rest equal to the divisor's: the digit is all ones") {

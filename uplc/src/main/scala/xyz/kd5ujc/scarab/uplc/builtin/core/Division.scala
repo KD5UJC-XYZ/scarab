@@ -7,15 +7,16 @@ import java.nio.ByteBuffer
 /** The four divisions of integers: `div`, `mod`, `quot` and `rem` on `Integer`, which
   * `divideInteger`, `modInteger`, `quotientInteger` and `remainderInteger` denote
   * (`toBuiltinMeaning`, `PlutusCore/Default/Builtins.hs:1144-1203`, plutus 1.70.0.0 `507cab8c`) and
-  * which GHC computes with GMP's `mpn_tdiv_qr`.
+  * which GHC computes with GMP: `mpn_tdiv_qr`, and `mpn_divrem_1` or `mpn_mod_1` by a divisor of
+  * one word (`ghc-bignum`, `GHC/Num/Backend/GMP.hs:258-339`, GHC 9.10.3).
   *
   * There are two ways to divide. `BigInteger` 's, as before, is the one of every size but those at
-  * which schoolbook division on 64-bit limbs measured clearly faster, a quarter of the
-  * multiplications of `BigInteger` 's on 32-bit ones (#1403, an Optimisation, `docs/performance.md`
-  * section 79). [[method]] is the one place where the way is chosen, by the operands' sizes alone,
-  * so the choice changes the time of a division and nothing else (`DivisionSuite`, the fuzz target
-  * `integer-division`). Both give the quotient rounded towards zero and the remainder that goes
-  * with it, and [[divide]] and [[modulus]] round either the same.
+  * which schoolbook division on 64-bit limbs measured clearly faster for random digits, a quarter
+  * of the multiplications of `BigInteger` 's on 32-bit ones (#1403, an Optimisation,
+  * `docs/performance.md` section 79). [[method]] is the one place where the way is chosen, by the
+  * operands' sizes alone, so the choice changes the time of a division and nothing else
+  * (`DivisionSuite`, the fuzz target `integer-division`). Both give the quotient rounded towards
+  * zero and the remainder that goes with it, and [[divide]] and [[modulus]] round either the same.
   *
   * The schoolbook division is Knuth's algorithm D (The Art of Computer Programming 2, 4.3.1) in
   * GMP's form (`mpn_sbpi1_div_qr`): the divisor is shifted until its top bit is set
@@ -57,6 +58,11 @@ object Division:
   /** The fewest words of a quotient by a divisor of one, whose own algorithm costs less. */
   private[scarab] val SmallestByOneWord: Int = 1024
 
+  /** The fewest bits of a divisor of one word. `BigInteger` divides by one of 32 bits or fewer, one
+    * of its own digits, faster than by any other.
+    */
+  private[scarab] val SmallestOneWord: Int = 33
+
   /** The most bits of a dividend, so that no shift or length here overflows: far more than any
     * budget pays for.
     */
@@ -85,22 +91,36 @@ object Division:
   /** Whether a dividend is too short for any division on limbs, as nearly all are: the test that
     * spares them everything else.
     */
-  private def short(x: BigInt): Boolean = x.bitLength <= 64 * SmallestQuotient
+  private def short(x: BigInt): Boolean = bits(x) <= 64 * SmallestQuotient
 
   /** The division on limbs, unless it is `BigInteger` 's. */
   private def onLimbs(x: BigInt, y: BigInt): Option[Divided] =
-    method(x.bigInteger, y.bigInteger) match
+    method(x, y) match
       case Method.Library     => None
       case Method.Limbs(plan) => Some(plan.divided)
 
-  private def words(n: BigInteger): Int = (n.bitLength + 63) >>> 6
+  /** The bits of the magnitude of `n`. `bitLength` is one less for the negative of a power of two,
+    * whose lowest bit set is the magnitude's only one.
+    */
+  private def bits(n: BigInt): Int =
+    val length = n.bitLength
+    if n.signum < 0 && n.lowestSetBit == length then length + 1 else length
 
-  /** The method of `x` by `y`, by their sizes alone. */
-  private[scarab] def method(x: BigInteger, y: BigInteger): Method =
-    val divisor = words(y)
-    val quotient = words(x) - divisor
+  private def words(bits: Int): Int = (bits + 63) >>> 6
+
+  /** The power of two that both operands hold, for a dividend and a divisor other than zero. */
+  private def common(x: BigInt, y: BigInt): Int = math.min(x.lowestSetBit, y.lowestSetBit)
+
+  /** The method of `x` by `y`, by the sizes of their magnitudes once the power of two they have in
+    * common is taken out, as both ways to divide take it out (`BigInteger` from 96 bits on).
+    */
+  private[scarab] def method(x: BigInt, y: BigInt): Method =
+    val shared = common(x, y)
+    val left = bits(y) - shared
+    val divisor = words(left)
+    val quotient = words(bits(x) - shared) - divisor
     val long =
-      if divisor == 1 then quotient >= SmallestByOneWord
+      if divisor == 1 then left >= SmallestOneWord && quotient >= SmallestByOneWord
       else
         quotient >= SmallestQuotient && divisor <= LongestDivisor &&
         quotient.toLong * divisor >= SmallestProduct
@@ -108,28 +128,32 @@ object Division:
     else Method.Library
 
   /** The division of `x` by `y` on limbs, unless `y` is zero or longer than `x`, or `x` is longer
-    * than [[LargestBits]]. `bitLength` is one less than the magnitude's for the negative of a power
-    * of two, so the magnitude of `x` may be the shorter by one bit.
+    * than [[LargestBits]].
     */
-  private[scarab] def plan(x: BigInteger, y: BigInteger): Option[Plan] =
-    Option.when(
-      y.signum != 0 && x.bitLength >= y.bitLength && x.bitLength <= LargestBits
-    )(new Plan(x, y))
+  private[scarab] def plan(x: BigInt, y: BigInt): Option[Plan] =
+    Option.when(y.signum != 0 && bits(x) >= bits(y) && fits(bits(x)))(
+      new Plan(x.bigInteger, y.bigInteger, bits(y), common(x, y))
+    )
 
-  /** The division of `x` by a `y` that is not zero, nor longer than `x` by more than that bit, so
-    * that the dividend once shifted has as many limbs as the divisor at least.
+  /** Whether a dividend of `bits` bits is within [[LargestBits]]. */
+  private[scarab] def fits(bits: Int): Boolean = bits <= LargestBits
+
+  /** The division of `x` by a `y` of `length` bits that is not zero, nor longer than `x`, so that
+    * the dividend once shifted has as many limbs as the divisor at least.
     *
     * Both magnitudes are shifted left by [[shift]], which leaves the quotient as it is and shifts
-    * the remainder: the divisor then fills [[width]] limbs and has its top bit set. Limbs are held
-    * as `BigInteger` holds its ints, the most significant first.
+    * the remainder: the divisor then fills [[width]] limbs and has its top bit set. The power of
+    * two the operands have in common, `2^shared`, takes no limbs: where it is what the shift is
+    * below zero by, both are shifted right, over zeros. Limbs are held as `BigInteger` holds its
+    * ints, the most significant first.
     */
-  final class Plan private[Division] (x: BigInteger, y: BigInteger):
+  final class Plan private[Division] (x: BigInteger, y: BigInteger, length: Int, shared: Int):
     private val magnitude = y.abs
 
     /** The divisor's limbs once shifted. */
-    private[scarab] val width: Int = (magnitude.bitLength + 63) >>> 6
+    private[scarab] val width: Int = words(length - shared)
 
-    private[scarab] val shift: Int = 64 * width - magnitude.bitLength
+    private[scarab] val shift: Int = 64 * width - length
 
     private[scarab] def divided: Divided = if width == 1 then byLimb else byLimbs
 
@@ -157,19 +181,23 @@ object Division:
       var at = 0
       while at < digits.length do
         val next = digits(at)
-        val product = inverse * rest
-        val fraction = product + next
-        val estimate = Math.unsignedMultiplyHigh(inverse, rest) + rest +
-          carry(product, next, fraction) + 1
-        val under = next - estimate * d
-        val tooLarge = borrow(fraction, under, fraction - under)
-        val left = under + (d & -tooLarge)
-        if java.lang.Long.compareUnsigned(left, d) >= 0 then
-          digits(at) = estimate - tooLarge + 1
-          rest = left - d
+        if rest == 0 && java.lang.Long.compareUnsigned(next, d) < 0 then
+          digits(at) = 0
+          rest = next
         else
-          digits(at) = estimate - tooLarge
-          rest = left
+          val product = inverse * rest
+          val fraction = product + next
+          val estimate = Math.unsignedMultiplyHigh(inverse, rest) + rest +
+            carry(product, next, fraction) + 1
+          val under = next - estimate * d
+          val tooLarge = borrow(fraction, under, fraction - under)
+          val left = under + (d & -tooLarge)
+          if java.lang.Long.compareUnsigned(left, d) >= 0 then
+            digits(at) = estimate - tooLarge + 1
+            rest = left - d
+          else
+            digits(at) = estimate - tooLarge
+            rest = left
         at += 1
       val last = rest
       result(digits, integer(Array(last), 0))
@@ -196,12 +224,15 @@ object Division:
       var at = 0
       while at < digits.length do
         val top = rest(at)
-        val estimate = digit(top, rest(at + 1), rest(at + 2), high, low, inverse)
-        val borrow = subtractProduct(rest, at + 1, divisor, estimate)
-        if java.lang.Long.compareUnsigned(top, borrow) < 0 then
-          addBack(rest, at + 1, divisor)
-          digits(at) = estimate - 1
-        else digits(at) = estimate
+        // under the divisor by the top limb alone, the digit is zero: it takes nothing away, and is
+        // what the array holds
+        if top != 0 || java.lang.Long.compareUnsigned(rest(at + 1), high) >= 0 then
+          val estimate = digit(top, rest(at + 1), rest(at + 2), high, low, inverse)
+          val borrow = subtractProduct(rest, at + 1, divisor, estimate)
+          if java.lang.Long.compareUnsigned(top, borrow) < 0 then
+            addBack(rest, at + 1, divisor)
+            digits(at) = estimate - 1
+          else digits(at) = estimate
         at += 1
       result(digits, integer(rest, digits.length))
 

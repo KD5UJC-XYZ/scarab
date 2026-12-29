@@ -402,10 +402,12 @@ tests) holds the deterministic cases, the largest sizes among them; the target a
 evaluator (`Division`, in `uplc`'s `builtin/core`) with `BigInteger`. Its bytes are operands in the shapes and signs of
 the multiplication's target. One route takes the four divisions of the operands through the dispatch, one the division
 on 64-bit limbs alone at any size, and one the four divisions of an exact multiple of the divisor or a neighbour of it.
-The seeds lie on both sides of each bound of `Division`, and `GuardSuite` checks that they reach both ways to divide.
+The seeds are of sizes around the bounds of `Division`, and `GuardSuite` checks that they reach both ways to divide,
+not which side of a bound each lies on: `DivisionSuite` does that.
 The share of a run's cases is the multiplication's. The allocation bound is 8,000 bytes an input byte: a case takes up
 to eight divisions by `BigInteger`, each of which allocates up to about 600 for a byte of long operands. An input is
-read up to 32,772 bytes, past every bound of `Division`. `fuzz <cases> <first seed> <seeds>
+read up to 32,772 bytes, past every bound of `Division` but the 2^30 bits of the longest dividend, which `DivisionSuite`
+tests as a number. `fuzz <cases> <first seed> <seeds>
 integer-division` selects it.
 
 The target was shown to fail: with the correction of a digit by a divisor of one word left out, `fuzz 20000 1 1
