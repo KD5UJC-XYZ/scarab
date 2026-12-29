@@ -429,6 +429,12 @@ system call makes the look and the step one. In the instant between them a key p
 leaves the key in `kes.skey.next`. The path given with `--kes-skey` may lead through links, but must lead to a file: a
 link whose target is missing is a missing key file.
 
+**Let no other program change `kes.skey` or `kes.skey.next` while the node runs**: no backup restore, sync tool or
+script of your own. If one does at the very moment the node saves or loads the key, the node can lose the key file, so
+that a restart needs a new KES key and certificate, and in very rare cases a start or a SIGHUP can load an older copy of
+the key. This is an accepted limit ([ADR
+0015](../adr/0015-kes-key-written-back-and-checked-reload.md#two-rules-for-both-files)).
+
 Nor put a copy of the same key over the live file while the node runs: in the instant between the node's force of the
 file and its readback it is taken for the file already on disk, and the stage is erased although the copy may not be on
 disk yet ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).

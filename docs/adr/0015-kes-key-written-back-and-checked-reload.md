@@ -314,6 +314,8 @@ cannot be erased.
 ### Two rules for both files
 
 These are not part of the owner's decision; they are how a write-back and a recovery keep it, and replace a list of cases.
+They hold while no other program changes either file, or a link on their paths, during the operation; what can happen
+otherwise is the accepted limit below.
 
 - **What is erased.** The bytes at one of the two names are erased only once a whole copy of the same key at the same or
   a later period has been forced to disk at the other name and read back from there; or they are the node's own stage,
@@ -330,7 +332,7 @@ These are not part of the owner's decision; they are how a write-back and a reco
   changed, and the attempts fail until the key in memory has evolved as far, or a reload takes the later key.
 - **What a recovery gives back.** The key the certificate names, at no earlier period than the one it had put in order:
   if an earlier one is in the key file at the final read, put there from outside meanwhile, the start or the reload is
-  refused (`KeyFileReplaced`) and the file is kept.
+  refused (`KeyFileReplaced`) and the file is kept. The accepted limit below is the exception.
 - **What a recovery forces.** The key file and its directory, also where it finds nothing to put in order: a rename may
   have been made whose force failed. If that force fails, the start or the reload still takes the key, and the failure is
   not reported. Nothing is erased after it, and what a loss of power could bring back after the node's own rename, the
@@ -361,6 +363,26 @@ What follows from them, and is meant:
 - A key file that is itself a symbolic link to the stage's name, made so after the node resolved the path, is one file
   under two names, and that name is read as no stage. A write-back of the key it holds succeeds, and the next one that
   needs a stage fails, until the file is moved to the key file's name.
+
+**Accepted: another program at the key files in the middle of an operation.** Owner decision on
+[#1401](https://github.com/KD5UJC-XYZ/scarab/issues/1401), asked 2026-12-29T18:58:31Z and answered 2026-12-29T20:32:02Z in
+the chat session doing the work. If another program changes the key file, its stage or a link to either at the very
+moment the node writes back or recovers the key, the node can lose the key file: no whole key may be left at either
+name. In very rare cases a start or a SIGHUP can then load an older copy of the key, one at an earlier period. The node looks at
+the files before each step and refuses what it sees, so this needs a change between a look and the step after it;
+closing it needs another way to store the key. Known sequences:
+
+- the key file is replaced by another key right before the stage beside it is erased, or the stage is removed or
+  replaced right before the key file is overwritten, and no whole copy of the node's key is left;
+- the stage is made a second name of the key file after the two were told apart, and overwriting one overwrites both;
+- both files are changed during a recovery, so that the later key is gone before it is read, and the earlier period
+  found is taken;
+- a file is put at the stage's name between the removal of a second name of the key file there and the end of the
+  write-back, which reports success beside it.
+
+A running node signs on with the key in memory, which only moves forward. After a restart that finds no whole key the
+operator installs a new KES key and certificate. An operator avoids the limit by never changing these files while the
+node runs, but by the switch of a link described next.
 
 **A limit of the files.** No call makes the last look at a file and the step after it one. Where there is no atomic
 exchange, a key published over the live file between the two is lost. With the exchange it is moved back, but a crash in

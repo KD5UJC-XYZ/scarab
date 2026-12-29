@@ -41,5 +41,7 @@
   name `kes.skey.next` is removed too.
 - A start or a SIGHUP refuses a key at an earlier period than the one it had just put in order, if one is put in the key
   file from outside meanwhile (`KeyFileReplaced`). Before, it took that key.
+- A documented limit: if another program changes the KES key files at the very moment the node saves or loads the key,
+  the key file can be lost, or in very rare cases an older copy of it loaded (`docs/running/forging.md`).
 - The operational certificate is read before the KES key, as the reference reads them; with both missing, the
   certificate is the one named.

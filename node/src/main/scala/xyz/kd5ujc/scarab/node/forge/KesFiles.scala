@@ -1003,8 +1003,9 @@ object KesFiles:
     * files is the operator's to keep is not the node's to say. A key file that is not there is not
     * made from a stage (#918). The key is read once the files are in order, and is the one the
     * certificate names, at no earlier period than the files were found to hold it at, or is not the
-    * answer: a key put at either name meanwhile never takes the node back a period. Otherwise the
-    * two files are put in order as [[inOrder]] says.
+    * answer: an earlier key seen at the final read is refused. Another program that changes both
+    * files between the looks can still have an earlier period taken (ADR 0015's accepted limit).
+    * Otherwise the two files are put in order as [[inOrder]] says.
     *
     * The key file and its directory are forced before the key is read, also where nothing had to be
     * put in order: a rename may have been made whose force failed, or never came. Where that force
