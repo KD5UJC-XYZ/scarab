@@ -498,10 +498,27 @@ private[scarab] object KeyText:
   private[secret] def nativeIn[A](arena: Arena, size: Long)(use: MemorySegment => A): A =
     Using.resource(new Wiped(arena.allocate(math.max(1L, size))))(w => use(w.segment))
 
+  /** The bytes of the file of `channel`, a new channel, handed to `use` in native memory that is
+    * zeroed and freed when `use` returns or throws.
+    */
+  def lent[A](channel: FileChannel)(use: ByteBuffer => A): A =
+    val size = channel.size()
+    native(size) { segment =>
+      val into = segment.asByteBuffer().limit(Math.toIntExact(size))
+      val _ = filledFrom(channel, into)
+      use(into.flip())
+    }
+
   private def readInto(s: Scratch, path: Path): s.Buffer =
     Using.resource(FileChannel.open(path, StandardOpenOption.READ))(channel =>
       filled(s, channel, None, channel.size() + 1)
     )
+
+  /** `into` filled from `channel`: true at the end of the input, false when it is full. */
+  @tailrec private def filledFrom(channel: FileChannel, into: ByteBuffer): Boolean =
+    if !into.hasRemaining then false
+    else if channel.read(into) < 0 then true
+    else filledFrom(channel, into)
 
   /** The rest of `channel`, read forward to its end, as `Files.readAllBytes` reads it (a pipe,
     * whose size is 0, and a file that grows meanwhile included), into native memory of `capacity`
@@ -518,12 +535,7 @@ private[scarab] object KeyText:
       val have = before.fold(0)(_._2)
       before.foreach((b, n) => MemorySegment.copy(b, 0L, segment, 0L, n.toLong))
       val into = segment.asByteBuffer().position(have)
-      // true at the end of the input, false when the memory is full
-      @tailrec def fill(): Boolean =
-        if !into.hasRemaining then false
-        else if channel.read(into) < 0 then true
-        else fill()
-      if fill() then
+      if filledFrom(channel, into) then
         val bytes = s.buffer(into.position())
         MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, 0L, s.array(bytes), 0, into.position())
         bytes
