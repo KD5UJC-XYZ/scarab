@@ -431,7 +431,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   private enum Entry:
     case Removed, Forced
 
-  private final class Entries(failing: Boolean = false) extends Swapping:
+  private class Entries(failing: Boolean = false) extends Swapping:
     var made: Vector[Entry] = Vector.empty
     private def forcing(): Unit =
       made :+= Entry.Forced
@@ -457,9 +457,11 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           Persisted.Written(WriteProtocol.Exchanged)
         )
         assertEquals(afterRemoval(written), Vector(Entry.Removed, Entry.Forced))
-        // a second name of the key file is removed, and that is forced too
-        Files.createLink(f.next, f.kes)
-        val linked = new Entries()
+        // a second name of the key file, made after its force, is removed, and that is forced too
+        val linked = new Entries():
+          override def forceDirectoryAfterRename(channel: FileChannel): Unit =
+            super.forceDirectoryAfterRename(channel)
+            val _ = Files.createLink(f.next, f.kes)
         assertEquals(KesFiles.persistWith(f.kes, evolved, linked), Persisted.Unchanged)
         assertEquals(afterRemoval(linked), Vector(Entry.Removed, Entry.Forced))
         assert(!Files.exists(f.next))
