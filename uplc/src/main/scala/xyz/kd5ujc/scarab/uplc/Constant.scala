@@ -235,8 +235,11 @@ object Constant:
     * and an `Of[A]` the one type of the universe that `A` stands for. So the elements `Of[A]` of a
     * list have the type of its `Uni[A]`, and [[Typed.list]] and [[Typed.array]] do not compare them
     * with it, as [[List.of]] and [[Array.of]] do for elements of any origin.
+    *
+    * It is the evaluator's own: `fromProduct` of any case class that holds an `Of[A]`, `Some` among
+    * them, takes a constant of any type for one, so no code outside may name the type.
     */
-  object Typed:
+  private[uplc] object Typed:
     /** The index of a list of `A`, and of an array of `A`. They have no values. */
     sealed trait ListOf[A]
     sealed trait ArrayOf[A]

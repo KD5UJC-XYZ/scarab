@@ -40,7 +40,7 @@ object ConstantDecoder:
     * values' own types as the fold builds the plan from the leaves up. The index says that every
     * element of a list is of the list's element type, so their types are not compared.
     */
-  enum Plan[A](val uni: Uni[A]):
+  private enum Plan[A](val uni: Uni[A]):
     /** A type made only of units (`Pure`): its one value, of no bits. */
     case Shared[A](value: Of[A]) extends Plan[A](value.known)
 
@@ -104,7 +104,7 @@ object ConstantDecoder:
     case DefaultUni.Value                => Leaves.value
 
   /** `compile` (`Universe.hs:169-186`, plutus 1.70.0.0): pairs of shared values are shared. */
-  def plan(uni: DefaultUni): Plan[?] =
+  private def plan(uni: DefaultUni): Plan[?] =
     Schemes.hylo[Layer, DefaultUni, Plan[?]](uni)(
       layer,
       {
@@ -116,8 +116,11 @@ object ConstantDecoder:
       }
     )
 
+  // the form of the lists is chosen at the first one read: a type may be thousands of lists deep
+  // around an empty one
   private def listOf[A](element: Plan[A]): Plan[ListOf[A]] =
-    Plan.Items(element, Uni.list(element.uni), Constant.Typed.list(element.uni))
+    lazy val list = Constant.Typed.list(element.uni)
+    Plan.Items(element, Uni.list(element.uni), list(_))
 
   private def arrayOf[A](element: Plan[A]): Plan[ArrayOf[A]] =
     Plan.Items(element, Uni.array(element.uni), xs => Right(Constant.Typed.array(element.uni, xs)))
