@@ -52,7 +52,7 @@
     {
      "file": "cardano-node/src/Cardano/Node/Types.hs",
      "lines": [
-      157,
+      158,
       166
      ],
      "repository": "IntersectMBO/cardano-node",

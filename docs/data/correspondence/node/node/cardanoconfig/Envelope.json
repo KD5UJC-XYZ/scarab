@@ -156,7 +156,7 @@
   },
   "def node.cardanoconfig.Envelope.read": {
    "class": "Mirror",
-   "digest": "e7ebd871ff320180",
+   "digest": "032c38f025c00432",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"

@@ -126,6 +126,6 @@ object Envelope:
       cli: Resolve.CommandLine
   ): Either[EnvelopeError, Resolved] =
     NativeJson
-      .decodeStrict(bytes)
+      .decodeStrict(bytes, format.repeatedKey)
       .leftMap(EnvelopeError.Syntax(file, _))
       .flatMap(resolve(format, file, _, cli))
