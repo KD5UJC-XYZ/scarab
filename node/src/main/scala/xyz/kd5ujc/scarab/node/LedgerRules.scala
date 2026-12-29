@@ -184,10 +184,11 @@ object NodeRules:
     * for its era where it is read: 12.0 reads it by its own decoders, the builds before it by the
     * era its tag names ([[Block.buildOfTag]]). cardano-node 12.0.0 decodes a fetched block by its
     * tag's era alone, a Dijkstra block's values without a bound on their size (`Mary/Value.hs:
-    * 397-409`, cardano-ledger 48bf9494), and then refuses it as of another era than its header's
-    * (`blockMatchesHeader`, `HardFork/Combinator/Block.hs:62-69`, ouroboros-consensus ea09ca5b;
-    * `BlockFetchProtocolFailureInvalidBody`, `BlockFetch/Client.hs:260-262`, ouroboros-network
-    * e1d9cb90).
+    * 397-409`, cardano-ledger 48bf9494), and then refuses it as not its header's: for its point,
+    * where that is another (`BlockFetchProtocolFailureWrongBlock`, `BlockFetch/Client.hs:253-254`,
+    * ouroboros-network e1d9cb90), else for its era (`BlockFetchProtocolFailureInvalidBody`,
+    * `:260-262`, by `blockMatchesHeader`, `HardFork/Combinator/Block.hs:62-69`, ouroboros-consensus
+    * ea09ca5b).
     */
   def byronStep(
       state: ByronState,

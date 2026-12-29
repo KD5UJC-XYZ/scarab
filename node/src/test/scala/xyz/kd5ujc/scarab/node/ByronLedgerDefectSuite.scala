@@ -124,9 +124,11 @@ class ByronLedgerDefectSuite extends FunSuite:
 
   test("under a Byron header 12.0 alone refuses a value past the old bound for the block's era") {
     // an output of 1,489 names under one policy, which 12.0 reads (`Mary/Value.hs:397-409`,
-    // cardano-ledger 48bf9494), so that the era refuses the block, as in cardano-node 12.0.0
-    // (`HardFork/Combinator/Block.hs:62-69`, ouroboros-consensus ea09ca5b); 11.1, 11.2 and Leios
-    // refuse it where they decode the value, as they did before the readers named their build
+    // cardano-ledger 48bf9494), so that this rule refuses the block for its era. cardano-node 12.0.0
+    // decodes it too and refuses it as not its header's, this one for its point
+    // (`BlockFetchProtocolFailureWrongBlock`, `BlockFetch/Client.hs:253-254`, ouroboros-network
+    // e1d9cb90). 11.1, 11.2 and Leios refuse it where they decode the value, as they did before the
+    // readers named their build
     val names = (0 until 1489).map(i => f"42$i%04x01").mkString
     val value = s"8200a1581c${"11" * 28}b905d1$names"
     val tx = s"84a30081825820${"01" * 32}00018182581d61${"22" * 28}${value}0200a0f6f5"
