@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   ChainError,
+  EnvelopeError,
   HeaderError,
   HeaderStructureProblem,
   PraosError,
@@ -24,9 +25,12 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import xyz.kd5ujc.scarab.ledger.PraosHeader
 import xyz.kd5ujc.scarab.ledger.era.rules.ConwayBbodyPredFailure
+import xyz.kd5ujc.scarab.ledger.rules.Globals
 import xyz.kd5ujc.scarab.ledger.state.{
   Conway,
+  ConwayNewEpochState,
   EpochNo,
+  FuturePParams,
   Network,
   ShelleyBasedEra,
   VocabError,
@@ -36,7 +40,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, EraLedgerState, MirrorS
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.node.forge.{ForgedChain, ForgedChainSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.node.read.ErasStates
+import xyz.kd5ujc.scarab.node.read.{EraRead, ErasStates, InEra}
 import xyz.kd5ujc.scarab.protocol.Era
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -569,6 +573,56 @@ class HeaderRulesSuite extends ScalaCheckSuite:
           ) =>
         ()
       case other => fail(other.toString)
+  }
+
+  /** `state` in Conway with the parameters its governance state predicts for the next epoch. */
+  private def predicting(state: MirrorState, future: FuturePParams): MirrorState =
+    state.ext.ledgerState.state match
+      case i: EraLedgerState.InShelleyEra[e] =>
+        i.era match
+          case ShelleyBasedEra.SConway =>
+            val nes =
+              ConwayNewEpochState.gov.modify(_.copy(futurePParams = future))(i.state.nes)
+            val next = EraLedgerState.InShelleyEra(i.era, i.state.copy(nes = nes))
+            state.copy(ext = state.ext.copy(ledgerState = state.ext.ledgerState.withState(next)))
+          case other => fail(s"not in Conway: $other")
+      case other => fail(s"not in Conway: $other")
+
+  private def ledgerOf[A](state: MirrorState)(f: EraRead[?] => A): A =
+    state.ledger(None) match
+      case Right(Some(InEra.Of(_, ledger))) => f(ledger)
+      case other                            => fail(s"no Shelley-based ledger: $other")
+
+  test("a header of the next epoch is held to a parameter update only once it is definite") {
+    // TICKF: `Conway/Rules/Tickf.hs:42-70`, `Shelley/Rules/Tick.hs:140-155`, cardano-ledger f649f975
+    val geometry = ForgedChain.geometry
+    val first = crossing.headers.indexWhere(h => geometry.epochOf(h.slot) == 6)
+    assert(first > 0)
+    val state = crossing.states(first - 1)
+    val tip = Some(ref(crossing.headers(first - 1)))
+    val current = ledgerOf(state)(_.params)
+    // a limit no block body meets
+    val tight = current.copy(maxBlockBodySize = 0)
+    val potential = predicting(state, FuturePParams.PotentialPParamsUpdate(Some(tight)))
+    val definite = predicting(state, FuturePParams.DefinitePParamsUpdate(tight))
+    def validated(anchor: MirrorState) =
+      rules.validate(anchor, tip, rules.at(anchor), crossing.headers(first))
+    assert(clue(validated(potential)).isInstanceOf[Outcome.Valid[?]])
+    validated(definite) match
+      case Outcome.Invalid(HeaderError.Envelope(_: EnvelopeError.BlockSizeTooLarge)) => ()
+      case other => fail(other.toString)
+    // by the slot asked for: a potential update is adopted from the slot of no return of the
+    // entered epoch, and no update where the forecast does not enter the next epoch
+    val globals = Globals(ForgedChain.globals, geometry)
+    val settled = globals.slotOfNoReturn(6)
+    def limits(anchor: MirrorState) =
+      Vector(geometry.firstSlot(6) - 1, geometry.firstSlot(6), settled - 1, settled)
+        .appended(geometry.firstSlot(7))
+        .map(slot => ledgerOf(anchor)(_.forecastParams(globals, slot).maxBlockBodySize))
+    val kept = current.maxBlockBodySize
+    val adopted = BigInt(0)
+    assertEquals(limits(potential), Vector(kept, kept, kept, adopted, kept))
+    assertEquals(limits(definite), Vector(kept, adopted, adopted, adopted, kept))
   }
 
   test(

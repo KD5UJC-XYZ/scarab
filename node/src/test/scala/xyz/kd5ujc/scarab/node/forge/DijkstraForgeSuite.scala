@@ -187,7 +187,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val view = Forger.leaderView(
       ledger,
       injected.protocol,
-      epoch,
+      tip.slot + 1,
       Globals(setup.globals, geometry),
       setup.praos.forks,
       Era.Dijkstra
@@ -271,10 +271,10 @@ class DijkstraForgeSuite extends munit.FunSuite:
       Forger.tickedTo(g, transition, from, to).fold(e => fail(e.message), identity)
     val base = Forger
       .crossed(
-        (Some(tip.hash), next),
+        Some(tip),
         parent,
         testnet.protocol,
-        next,
+        slot,
         g,
         setup.praos.forks,
         Era.Dijkstra
@@ -317,7 +317,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
           Forger.leaderView(
             _,
             injected.protocol,
-            e,
+            geometry.firstSlot(e),
             Globals(setup.globals, geometry),
             setup.praos.forks,
             Era.Dijkstra
@@ -359,7 +359,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
       .leaderView(
         Forger.TipLedger.InDijkstra(nes),
         testnet.protocol,
-        nes.epoch.toBigInt,
+        geometry.firstSlot(nes.epoch.toBigInt),
         Globals(setup.globals, geometry),
         setup.praos.forks,
         Era.Dijkstra

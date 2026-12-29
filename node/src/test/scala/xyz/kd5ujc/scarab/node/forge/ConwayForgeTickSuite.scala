@@ -131,12 +131,11 @@ class ConwayForgeTickSuite extends munit.FunSuite:
       afterVoting: Long
   ): Forger.Ticked =
     val geometry = w49Setup.geometry
-    val epoch = geometry.epochOf(slot)
     val crossed = Forger.crossed(
-      (None, epoch),
+      None,
       Forger.TipLedger.InConway(parent, afterVoting),
       w49Setup.mirrorStart.protocol,
-      epoch,
+      slot,
       Globals(w49Setup.globals, geometry),
       forks,
       xyz.kd5ujc.scarab.protocol.Era.Conway
@@ -276,13 +275,12 @@ class ConwayForgeTickSuite extends munit.FunSuite:
       parent: NewEpochState[Conway],
       slot: BigInt
   ): (NewEpochState[Conway], Forger.Ticked) =
-    val epoch = net.geometry.epochOf(slot)
     val crossed =
       Forger.crossed(
-        (None, epoch),
+        None,
         Forger.TipLedger.InConway(parent, 0L),
         peerSetup.mirrorStart.protocol,
-        epoch,
+        slot,
         net.globals,
         net.forks,
         xyz.kd5ujc.scarab.protocol.Era.Conway

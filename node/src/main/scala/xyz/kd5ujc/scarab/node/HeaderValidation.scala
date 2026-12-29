@@ -163,7 +163,6 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
   ): HeaderRules.Prepared[ProtocolState] =
     val geometry = cfg.geometry
     val ledgerEpoch = ledger.epoch.toBigInt
-    val ledgerParams = ledger.params
     val epoch = geometry.epochOf(h.slot)
     val tipSlot = tip.fold(BigInt(0))(_.slot)
     if epoch < ledgerEpoch then
@@ -186,9 +185,7 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       // the mark distribution and the next parameters; for a later epoch the current ones stay
       // (`curEpochNo /= succ (nesEL nes)`), and the genesis delegations are adopted at the slot.
       val nextEpoch = epoch == ledgerEpoch + 1
-      val params =
-        if nextEpoch then ledger.paramsNextEpoch(glob)
-        else ledgerParams
+      val params = ledger.forecastParams(Globals(glob, geometry), h.slot)
       val pools = ledger.leaderPools(nextEpoch = nextEpoch)
       val anchorEra = EraNes.eraOf(ledger.era)
       // the translated ledger of a Byron anchor is already the one era its forecast may enter
@@ -448,9 +445,7 @@ private[node] final class Praos2Headers private ():
             within =>
               if !within then refused(Invalidity.OutsideHorizon)
               else
-                val params =
-                  if epoch == ledger.epoch.toBigInt + 1 then ledger.paramsNextEpoch(globals.ledger)
-                  else ledger.params
+                val params = ledger.forecastParams(globals, slot)
                 refused(
                   Invalidity.EnvelopeInvalid(
                     EnvelopeError.WrongEra(Era.Dijkstra, viewEra, epoch, params.protocolMajor)
@@ -686,9 +681,7 @@ private[node] final class Praos2Headers private ():
           Prepared.Unknown(ForecastReason.Horizon(h.slot, tip.fold(BigInt(-1))(_.slot)))
         else
           // the ledger's major version as the other eras' envelope reports it, at the header's epoch
-          val params =
-            if epoch == ledger.epoch.toBigInt + 1 then ledger.paramsNextEpoch(globals.ledger)
-            else ledger.params
+          val params = ledger.forecastParams(globals, h.slot)
           genericEnvelope.fold(
             Prepared.Invalid(_),
             _ =>

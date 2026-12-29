@@ -232,6 +232,14 @@
     "def node.forge.Forger.Claims#foundLed"
    ],
    "reason": "The slot runForge holds while it prepares its block (NodeKernel/Forge.hs:165-173, ouroboros-consensus ee9649b0), kept as a claim because the slot driver takes its slots from the clock's publications."
+  },
+  {
+   "definitions": [
+    "class node.forge.Forger.ViewKey",
+    "def node.forge.Forger.ViewKey.of",
+    "object node.forge.Forger.ViewKey"
+   ],
+   "reason": "What names a leader view the forger keeps: the tip, the slot's epoch and which side of the epoch's slot of no return the slot is on. The reference derives the ledger view for each slot and caches none"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"

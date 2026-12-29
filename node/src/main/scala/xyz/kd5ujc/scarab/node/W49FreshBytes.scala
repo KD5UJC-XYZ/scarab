@@ -101,11 +101,7 @@ private[node] object W49FreshBytes:
                 )
               case Praos2Headers.Forecast.WithoutLeios(_, end) =>
                 rules.inRange(globals, tip, slot, end, None).toOption.filter(identity).map { _ =>
-                  val params =
-                    if geometry.epochOf(slot) == ledger.epoch.toBigInt + 1 then
-                      ledger.paramsNextEpoch(globals.ledger)
-                    else ledger.params
-                  params.maxBlockBodySize
+                  ledger.forecastParams(globals, slot).maxBlockBodySize
                 }
             }
         }

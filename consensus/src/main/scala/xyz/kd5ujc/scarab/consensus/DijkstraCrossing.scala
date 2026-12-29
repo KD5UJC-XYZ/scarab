@@ -190,21 +190,15 @@ object DijkstraCrossing:
   ): (PoolDistr, ProtocolParams) =
     if tip == WithOrigin.At(slot) then (PoolDistr.of(basis.snapshots.set), basis.current)
     else
-      val (crossed, solid) = ticked(globals, slot, basis)
-      if crossed then (PoolDistr.of(basis.snapshots.mark), solid)
-      else (PoolDistr.of(basis.snapshots.set), basis.current)
+      ticked(globals, slot, basis).fold((PoolDistr.of(basis.snapshots.set), basis.current))(
+        (PoolDistr.of(basis.snapshots.mark), _)
+      )
 
-  /** Whether TICKF to `slot` crosses into the epoch after the state's, and the parameters it puts
-    * in force there: the future parameters made certain from the slot of no return, the next
-    * epoch's taking effect.
+  /** The parameters TICKF to `slot` puts in force where it crosses into the epoch after the state's
+    * ([[EraLedger.nextEpochParamsAt]]).
     */
-  private def ticked(globals: Globals, slot: SlotNo, basis: Basis): (Boolean, ProtocolParams) =
-    val now = slot.toBigInt
-    val epoch = globals.epochOf(now)
-    val pointOfNoReturn = globals.slotOfNoReturn(epoch)
-    val future = basis.future
-    val solid = if now < pointOfNoReturn then future else EraLedger.solidify(future)
-    (epoch == basis.epoch.toBigInt + 1, solid.definite.getOrElse(basis.current))
+  private def ticked(globals: Globals, slot: SlotNo, basis: Basis): Option[ProtocolParams] =
+    EraLedger.nextEpochParamsAt(globals, basis.epoch, basis.current, basis.future, slot.toBigInt)
 
   /** TICKF of Dijkstra, Conway's (`EraRule "TICKF" DijkstraEra = Conway.TICKF`,
     * `Dijkstra/Era.hs:224`; `Conway/Rules/Tickf.hs:59-85`; cardano-ledger 9df9f98c), as far as the
@@ -223,16 +217,16 @@ object DijkstraCrossing:
       slot: SlotNo,
       basis: Basis
   ): Either[CrossingForecastFailure, (PoolDistr, ProtocolParams, Praos2.CommitteeSeats)] =
-    val (crossed, next) = ticked(globals, slot, basis)
-    if !crossed then
+    ticked(globals, slot, basis).fold(
       seated(basis.snapshots).map((PoolDistr.of(basis.snapshots.set), basis.current, _))
-    else
+    )(next =>
       (basis.snapshots.layout match
         case l: SnapShots.CommitteeLayout =>
           Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l))
         case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
           Left(CrossingForecastFailure.CommitteeOfNode11_1)
       ).map((PoolDistr.of(basis.snapshots.mark), next, _))
+    )
 
   /** `forecastToPolyPraosLedgerView` of Praos2 (`Protocol/Praos2.hs:136-159`, ouroboros-consensus
     * 2416493b) over `mkDijkstraForecast` (`Dijkstra/Forecast.hs:124-152`, cardano-ledger 9df9f98c),

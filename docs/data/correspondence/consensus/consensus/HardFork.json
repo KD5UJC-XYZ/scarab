@@ -32,6 +32,24 @@
      "symbol": "envelopeCheck"
     }
    ]
+  },
+  "def consensus.HardForkConfig#forecastEra": {
+   "class": "Mirror",
+   "digest": "55b42352d441d5f4",
+   "note": "the era of the view only: the forecast of the era and its range are the callers'",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      499,
+      522
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "oneForecast"
+    }
+   ]
   }
  },
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/HardFork.scala"
