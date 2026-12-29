@@ -72,6 +72,27 @@ sizeTxF in bytes (**run**: built against the Dingo relay), with every key alread
 - **Rotation without owner witnesses** (computed). A rotation by re-registration that names k owners but carries only the two cold-key witnesses and the payer's would be 232 + 30k B plus three witnesses, plus the new credential's field (not built). With ML-DSA-44 that is 11,473 + 30k B. An SLH-DSA cold key rotating to another SLH-DSA key with an FN-DSA-512 payer comes to 17,614 + 30k B, over the limit. Under today's re-registration rule the owners sign as well, which gives the `rot` rows.
 - **Not in these sizes.** Mainnet registrations usually carry pool metadata and often more relays (computed from the CBOR field sizes, not built). Metadata, a URL of up to 128 B and a 32-byte hash, adds 35 to 164 B; a further IPv4 relay with a port adds 11 B, and a DNS name more.
 
+## Mainnet pools by number of owners
+
+Read from the public Koios API (`pool_list` with status registered, then `pool_info`) in epoch 676, on 2026-12-29: 2,872 registered pools (`mainnet-owners.tsv`, made by `mainnet_owners.py`). Owners are the stake key hashes in a pool's registration.
+
+| Owners | Pools | Pools with at least that many | Their share of active stake |
+|---|---:|---:|---:|
+| 1 | 2,463 | 2,872 | 100% |
+| 2 | 328 | 409 | 22.1% |
+| 3 | 42 | 81 | 7.6% |
+| 4 | 27 | 39 | 6.1% |
+| 5 or more | 12 | 12 | 1.8% |
+
+The largest has 15 owners. Set against "Owners that fit 16,384 B" above (**computed**: a count joined to a measured size, not a run on mainnet), and taking the cold key, the fee payer and every owner under one algorithm in the measured shape:
+
+- ML-DSA-44 (two owners fit): the 81 pools with three or more owners would not fit;
+- ML-DSA-65 (one fits): the 409 with two or more;
+- FN-DSA-512 (eight fit): one pool;
+- SLH-DSA-SHA2-128s (none fits): all.
+
+A pool that mixes algorithms, such as FN-DSA-512 owners under another cold key, fits more. A real registration is also larger than the measured shape by its metadata URL and hash and any further relays, which these counts leave out.
+
 ## Reward account change
 
 Setup on A (run; `steps.tsv`). Each step was accepted by the node it was sent to and included on all five.
@@ -210,4 +231,5 @@ The pledge is checked against the stake that the owners delegate to the pool in 
 - `measurements/blocks.tsv`: every block of A and D on the relay's chain, with slot, epoch, block number, hash, issuing pool and transaction ids.
 - `rewards.tsv`: per network, boundary and pool: blocks, go stake, pot, the go snapshot's reward account, owners and pledge, the computed reward and where it went.
 - `boundaries.tsv`: per network and boundary: blocks, fees, deltaR1, deltaT1, the treasury's change and residual, and the reserves' change and residual.
+- `mainnet-owners.tsv`: mainnet's registered pools by number of owners, epoch 676; `mainnet_owners.py` fetches the data from Koios and prints the table. The fetched snapshot is not published.
 - `recompute.py`: computes `rewards.tsv` and `boundaries.tsv` from the three files above.
