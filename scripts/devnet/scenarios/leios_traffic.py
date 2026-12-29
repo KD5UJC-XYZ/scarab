@@ -697,13 +697,14 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
     """What a restart on the whole database (`--snapshot-restart`) showed. `events` is the follower's log after it,
     `reference` the chain every reference node holds, `restart` what `_reopen_follower` recorded (`logged`, the chain
     the first run selected; `stored`, the certified endorser blocks whose closure the stopped follower's store held,
-    each with the number of its transactions), `store` the final check of the store (`leios_follow.store_check`) and `dijkstra_slot` the first slot of Dijkstra.
+    each with the number of its transactions and the digest of their bytes in order), `store`
+    the final check of the store (`leios_follow.store_check`) and `dijkstra_slot` the first slot of Dijkstra.
     The start must have restored a snapshot of a Dijkstra state, resumed its chain without dropping or cutting a
     block, every block of it above the immutable tip it opened at, and followed a block of the reference chain after
-    that. It must have kept its endorser-block store: every closure of `stored` is in the store at the end, with as
-    many transactions, and the follower acquired none of them again, which is what a lost one looks like once a peer
-    offered it. With `forging`, a block the follower forged after the restart must be on the reference chain; none forged is incomplete
-    (CNF-2)."""
+    that. It must have kept its endorser-block store: every closure of `stored` is in the store at the end, with the
+    same transactions in the same order, and the follower acquired none of them again, which is what a lost one looks
+    like once a peer offered it. With `forging`, a block the follower forged after the restart must be on the
+    reference chain; none forged is incomplete (CNF-2)."""
     problems, incomplete, logged, stored = [], [], restart["logged"], restart["stored"]
     first = lambda kind: next((e for e in events if e.get("event") == kind), None)  # noqa: E731
     restored, resumed, cut = first("snapshotRestored"), first("volatileResumed"), first("immutableIncomplete")
@@ -730,17 +731,22 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
         problems.append("the follower was stopped with no certified endorser block in its store")
     again = {(e.get("slot"), e.get("ebHash")) for e in events
              if e.get("event") in ("leiosBlockAcquired", "leiosBlockTxsAcquired")}
-    for (slot, eb), transactions in stored.items():
+    for (slot, eb), (transactions, digest) in stored.items():
         if (slot, eb) in again:
             problems.append(f"the follower acquired endorser block {eb[:16]} of slot {slot} again after its restart, "
                             "which its store held as it stopped")
-        now = (store.get((slot, eb)) or {}).get("closureTxs")
+        final = store.get((slot, eb)) or {}
+        now = final.get("closureTxs")
         if now is None:
             problems.append(f"the closure of endorser block {eb[:16]} of slot {slot}, which the follower's store held "
                             "as it stopped, is not in it after the restart")
         elif now != transactions:
             problems.append(f"the closure of endorser block {eb[:16]} of slot {slot} in the follower's store had "
                             f"{transactions} transactions as it stopped, {now} after the restart")
+        elif final.get("closureDigest") != digest:
+            problems.append(f"the closure of endorser block {eb[:16]} of slot {slot} in the follower's store has "
+                            "other transactions, or the same in another order, after the restart than as it stopped "
+                            f"({digest}, {final.get('closureDigest')})")
     held = {b["hash"] for b in reference}
     after = [e["block"]["hash"] for e in events if e.get("event") == "extended"]
     if not any(h in held for h in after):
@@ -752,7 +758,7 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
         problems.append(f"none of the {len(forged)} blocks forged after the restart is on the reference chain")
     return {"verdict": "failed" if problems else "incomplete" if incomplete else "passed", "problems": problems,
             "incomplete": incomplete, "anchor": anchor, "immutableAt": opened, "resumed": resumed,
-            "storedBefore": [[*point, transactions] for point, transactions in stored.items()], "extendedAfter": len(after),
+            "storedBefore": [[*point, *closure] for point, closure in stored.items()], "extendedAfter": len(after),
             "forgedAfter": len(forged), "forgedAfterOnChain": sum(1 for h in forged if h in held)}
 
 
@@ -1075,6 +1081,14 @@ class Waits:
         except OutOfTime as end:
             self.late = self.late or str(end.code)
 
+    def ended(self, started):
+        """The run's time in seconds, taken once: when the last check of the running nodes has ended. Later than the
+        deadline is `late`. What follows, the nodes' stop and the reading of what they left, does not count."""
+        now = time.monotonic()
+        if now > self.deadline:
+            self.late = self.late or f"the last check ended after the {self.timeout} s of the run"
+        return round(now - started)
+
 
 def refusal(verdict, follow, reference, late):
     """Why a judged run is no pass, or None: what the chain's judge and then the follower's found wrong, and else what
@@ -1386,6 +1400,7 @@ def _drive(args, root, started):
                 t = tip(args.name, n)
                 return t if t is not None and t.get("block", 0) >= past else None
             waits.settle(f"node {n}'s block {past}", beyond)
+    seconds = waits.ended(started)
     stop_nodes(args.name)
     chains = {n: immutable_chain(args.name, n) for n in ports}
     with tempfile.TemporaryDirectory(dir=root) as scratch:
@@ -1480,7 +1495,7 @@ def _drive(args, root, started):
                 judged["incomplete"] = judged["incomplete"] + voted["problems"]
                 judged["verdict"] = "incomplete"
     summary = {"referenceOnly": follow is None, "image": getattr(args, "node_image", None) or LEIOS_IMAGE,
-               "nodeRevision": revision, "seconds": round(time.monotonic() - started),
+               "nodeRevision": revision, "seconds": seconds,
                "verdict": verdict, "outOfTime": waits.late, "referenceCertifying": reference, "follower": follow, "traces": kinds,
                "notVotedReasons": reasons,
                "loadSubmitted": submitted, "loadRejected": rejected,
@@ -1540,7 +1555,9 @@ def _reopen_follower(args, root, follower, severities, log, voter, forges, trans
     events = read_log(SINGLE_FOLLOWER.log(root))[0]
     logged, points = leios_follow.selected_chain(events), held(events)
     store, problems = leios_follow.store_check(args, root, points)
-    lacking = [point for point in points if (store.get(point) or {}).get("closureTxs") is None]
+    closures = {point: tuple((store.get(point) or {}).get(k) for k in ("closureTxs", "closureDigest"))
+                for point in points}
+    lacking = [point for point, closure in closures.items() if None in closure]
     log({"followerSnapshotRestart": {"tip": logged[-1] if logged else None, "stopped": status,
                                      "certifiedEndorserBlocks": len(points), "lacking": lacking}})
     if problems or lacking or not points:
@@ -1548,7 +1565,7 @@ def _reopen_follower(args, root, follower, severities, log, voter, forges, trans
                                 f"{points}: lacking {lacking}, {problems}")
     return (leios_follow.start(args, voter, forges=forges),
             {"from": len(events), "logged": logged,
-             "stored": {point: store[point]["closureTxs"] for point in points}}, None)
+             "stored": closures}, None)
 
 
 def _restart_follower(args, root, follower, severities, log, translating):

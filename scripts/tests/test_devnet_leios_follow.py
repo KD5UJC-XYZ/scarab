@@ -602,12 +602,13 @@ class RefusedSubmissionTest(unittest.TestCase):
 
 class StoreLinesTest(unittest.TestCase):
     def test_rows_and_errors(self):
-        found, errors = lf.store_lines('{"slot":7,"hash":"ab","body":true,"closureTxs":3}\n'
+        found, errors = lf.store_lines('{"slot":7,"hash":"ab","body":true,"closureTxs":3,"closureDigest":"d"}\n'
                                        '{"slot":9,"hash":"ab","body":false,"closureTxs":null}\n'
                                        '{"slot":9,"hash":"cd","body":false,"closureTxs":null}\n'
                                        '{"error":"closed"}\nnoise\n')
-        absent = {"body": False, "closureTxs": None}
-        self.assertEqual(found, {(7, "ab"): {"body": True, "closureTxs": 3}, (9, "ab"): absent, (9, "cd"): absent})
+        absent = {"body": False, "closureTxs": None, "closureDigest": None}
+        self.assertEqual(found, {(7, "ab"): {"body": True, "closureTxs": 3, "closureDigest": "d"},
+                                 (9, "ab"): absent, (9, "cd"): absent})
         self.assertEqual(errors, ['{"error":"closed"}', "noise"])
 
 

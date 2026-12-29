@@ -627,11 +627,13 @@ class SnapshotRestartTest(unittest.TestCase):
 
     STORED = (20, "e2")
 
-    def verdict(self, events, forging=True, stored=(STORED,), closure=3):
+    def verdict(self, events, forging=True, stored=(STORED,), closure=3, digest="d3"):
         """`events` after a first run whose chain is blocks 1 to 4 and whose store held `stored`."""
         return lt.snapshot_restart_verdict(events, [self.at(n) for n in range(1, 8)],
-                                           {"logged": [self.at(n) for n in range(1, 5)], "stored": {point: 3 for point in stored}},
-                                           {self.STORED: {"body": closure is not None, "closureTxs": closure}}, 20,
+                                           {"logged": [self.at(n) for n in range(1, 5)],
+                                            "stored": {point: (3, "d3") for point in stored}},
+                                           {self.STORED: {"body": closure is not None, "closureTxs": closure,
+                                                           "closureDigest": None if closure is None else digest}}, 20,
                                            forging)
 
     def events(self, anchor=2, resumed=2, dropped=0, extended=(5, 6), forged=("h6",), opened=2):
@@ -670,6 +672,13 @@ class SnapshotRestartTest(unittest.TestCase):
                 verdict = self.verdict(self.events(), closure=closure)
                 self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
                 self.assertIn(f"3 transactions as it stopped, {closure} after", verdict["problems"][0])
+
+    def test_a_closure_with_as_many_transactions_but_other_bytes_after_the_restart_fails(self):
+        for digest in ("d3-swapped", None):
+            with self.subTest(digest):
+                verdict = self.verdict(self.events(), digest=digest)
+                self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
+                self.assertIn("other transactions, or the same in another order", verdict["problems"][0])
 
     def test_a_store_that_lost_its_endorser_blocks_over_the_restart_fails(self):
         fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
@@ -720,13 +729,17 @@ class SnapshotRestartTest(unittest.TestCase):
         extended = [{"event": "extended", "block": self.at(n)} for n in range(1, 5)]
         fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
         self.assertEqual(self.reopen(extended, {}), (("running", None, None), ["problem", "final_log"]))
-        (follower, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): {"closureTxs": 3}})
-        self.assertEqual((follower, restart["stored"], failure), ("started", {(20, "e2"): 3}, None))
+        (follower, restart, failure), calls = self.reopen(
+            [*extended, fetched], {(20, "e2"): {"closureTxs": 3, "closureDigest": "d3"}})
+        self.assertEqual((follower, restart["stored"], failure), ("started", {(20, "e2"): (3, "d3")}, None))
         self.assertEqual(calls[-3:], ["stop", "store_check", "start"])
-        (_, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): {"closureTxs": None}})
-        self.assertIsNone(restart)
-        self.assertIn("does not hold the endorser blocks it logged", failure)
-        self.assertNotIn("start", calls)
+        # the last: a check that gave no digest, which would match another one that gave none
+        for held in ({"closureTxs": None}, {"closureTxs": 3}):
+            with self.subTest(held):
+                (_, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): held})
+                self.assertIsNone(restart)
+                self.assertIn("does not hold the endorser blocks it logged", failure)
+                self.assertNotIn("start", calls)
 
     def test_a_forger_is_stopped_once_its_chain_has_kept_its_leios_blocks(self):
         extended = lambda n, h=None: {"event": "extended", "block": {**self.at(n), "hash": h or f"h{n}"}}  # noqa: E731
@@ -790,6 +803,21 @@ class TimeTest(unittest.TestCase):
             self.assertIn("block 2 did not happen within 60 s", waits.late)
             with self.assertRaises(lt.OutOfTime):
                 lt.Waits("n", 60, deadline=60).wait_for("block 2", lambda t: t["block"] >= 2)
+
+    def test_a_run_whose_last_check_ended_after_the_deadline_is_late(self):
+        for ended, seconds, late in ((59.6, 60, None), (60, 60, None), (60.4, 60, "after the 60 s")):
+            with self.subTest(ended), mock.patch.object(lt.time, "monotonic", return_value=ended):
+                waits = lt.Waits("n", 60, deadline=60)
+                self.assertEqual(waits.ended(started=0), seconds)
+                if late is None:
+                    self.assertIsNone(waits.late)
+                else:
+                    self.assertIn(late, waits.late)
+        with mock.patch.object(lt.time, "monotonic", return_value=70):
+            waits = lt.Waits("n", 60, deadline=60)
+            waits.late = "block 9 did not happen"
+            waits.ended(started=0)
+            self.assertEqual(waits.late, "block 9 did not happen")
 
     def test_a_run_out_of_time_is_no_pass_whatever_its_judge_found(self):
         follower = {"verdict": {"verdict": "passed", "problems": [], "incomplete": []}}

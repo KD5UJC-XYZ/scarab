@@ -27,7 +27,8 @@ class SoakTranscriptTests(unittest.TestCase):
         process.wait.return_value = stopped if ended is None else ended
         return process
 
-    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, exits=None, stopped=None):
+    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, exits=None, stopped=None,
+                 stages=({"stage": "gfund", "ok": True, "try": 1},)):
         with tempfile.TemporaryDirectory(prefix="scarab-soak-transcript-") as temporary:
             root = pathlib.Path(temporary)
             transcript = root / "follower.jsonl"
@@ -36,11 +37,12 @@ class SoakTranscriptTests(unittest.TestCase):
             streams = []
 
             def launch(command, stdout=None, **_kwargs):
+                kind = next((k for k in ("load", "govload") if k in command), None)
                 if hasattr(stdout, "write"):
                     streams.append(stdout)
-                    stdout.write(json.dumps({"submitted": 1}) + "\n")
+                    for line in stages if kind == "govload" else ({"submitted": 1},):
+                        stdout.write(json.dumps(line) + "\n")
                     stdout.flush()
-                kind = next((k for k in ("load", "govload") if k in command), None)
                 return self.process((exits or {}).get(kind), (stopped or {}).get(kind, -signal.SIGTERM))
 
             output = io.StringIO()
@@ -112,6 +114,16 @@ class SoakTranscriptTests(unittest.TestCase):
     def test_the_load_processes_the_run_stops_are_no_failure(self):
         code, summary, _ = self.run_gate([])
         self.assertEqual((code, summary["loadExit"], summary["governanceLoadExit"]), (0, None, None))
+
+    def test_a_governance_load_without_a_successful_stage_fails_the_gate(self):
+        failed = {"govloadFailed": "RuntimeError('no protocol parameters')"}
+        for stages in ((), (failed, failed), ({"stage": "gfund", "ok": False, "try": 1},)):
+            with self.subTest(stages):
+                code, summary, output = self.run_gate([], stages=stages)
+                self.assertEqual((code, summary["governanceStagesDone"]), (1, []))
+                self.assertIn("the governance load completed no stage", output)
+        code, summary, _ = self.run_gate([], stages=(failed, {"stage": "gfund", "ok": True, "try": 2}))
+        self.assertEqual((code, summary["governanceStagesDone"]), (0, ["gfund"]))
 
     def test_an_oracle_run_of_another_build_is_refused_before_its_cluster_starts(self):
         with patch.object(soak, "up", side_effect=AssertionError("the cluster started")), \

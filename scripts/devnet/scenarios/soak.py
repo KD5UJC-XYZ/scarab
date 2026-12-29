@@ -20,9 +20,8 @@ EXTENDED_STAGES = ["xfund", "xrewards", "xscriptreg", "xpc1", "xscriptvote", "xs
                    "xstuck"]
 
 
-def extended_summary(root):
-    """What the extended governance scenarios did, from govload.log: stages completed, transactions the
-    reference refused as expected (and any it did not), and what its ratification enacted per epoch."""
+def governance_events(root):
+    """The JSON lines of govload.log."""
     events = []
     for line in (root / "govload.log").read_text().splitlines():
         if line.startswith("{"):
@@ -30,6 +29,13 @@ def extended_summary(root):
                 events.append(json.loads(line))
             except json.JSONDecodeError:
                 pass
+    return events
+
+
+def extended_summary(root):
+    """What the extended governance scenarios did, from govload.log: stages completed, transactions the
+    reference refused as expected (and any it did not), and what its ratification enacted per epoch."""
+    events = governance_events(root)
     done = [e["stage"] for e in events if e.get("extended") and e.get("ok")]
     negatives = [e for e in events if "refusedAsExpected" in e]
     return {
@@ -133,6 +139,8 @@ def soak(args):
         "unparsedFollowerOutput": other[:10],
         "loadExit": load_exit,
         "governanceLoadExit": governance_exit,
+        # `EraLoad.stage`: a stage that failed, or a pass that raised, is logged and does not end the process
+        "governanceStagesDone": [e["stage"] for e in governance_events(root) if "stage" in e and e.get("ok")],
         "load": (root / "load.log").read_text().strip().splitlines()[-1:],
         "governanceLoad": (root / "govload.log").read_text().strip().splitlines()[-1:],
     }
@@ -168,6 +176,8 @@ def soak(args):
                                   ("govload", governance_exit, summary["governanceLoad"])):
         if status is not None:
             failures.append(f"the {process} process ended with {status} before the run did: {last}")
+    if not summary["governanceStagesDone"]:
+        failures.append(f"the governance load completed no stage: {summary['governanceLoad']}")
     if not follower_alive:
         failures.append("follower exited before the end")
     if extended is not None:

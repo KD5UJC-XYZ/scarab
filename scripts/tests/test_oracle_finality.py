@@ -407,8 +407,14 @@ class AnalyserTest(unittest.TestCase):
                     self.assertRaisesRegex(SystemExit, "cannot judge a run of --reference-build"):
                 devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
 
-    def refused_run(self, builds, node):
-        """`run` over a follower's log that names `builds`, beside a pool 1 whose node is `node`; its failure."""
+    @staticmethod
+    def start(*builds, reached=True):
+        """The log of one start of the follower that names `builds`; `reached`: it got to its `started` line."""
+        return [{"event": "plutusVm", "vm": "scarab"}, *({"event": "referenceBuild", "build": b} for b in builds),
+                *([started()] if reached else [])]
+
+    def refused_run(self, log, node):
+        """`run` over a follower whose log is `log`, beside a pool 1 whose node is `node`; its failure."""
         from types import SimpleNamespace
         from unittest.mock import patch
         from oracle import devnet
@@ -416,8 +422,7 @@ class AnalyserTest(unittest.TestCase):
             root = pathlib.Path(t)
             (root / "dump").mkdir()
             (root / "dump" / f"{10:012d}-{h(1)}.json").write_text("{}")
-            (root / "follower.jsonl").write_text("".join(
-                json.dumps(e) + "\n" for b in builds for e in ({"event": "referenceBuild", "build": b}, started())))
+            (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in log))
             with patch.object(devnet, "follower_chain", return_value=None), \
                     patch.object(devnet, "security_param", return_value=K), \
                     patch.object(devnet, "copy_db", side_effect=AssertionError("the analyser was used")), \
@@ -428,14 +433,20 @@ class AnalyserTest(unittest.TestCase):
 
     def test_a_follower_that_mirrored_another_build_is_not_compared(self):
         # a mixed cluster, whose pool 1 runs the container's own node
-        for builds in (["12.0"], ["11.2"], ["11.1", "12.0"], []):
-            with self.subTest(builds=builds):
-                self.assertIn("the follower's log names", self.refused_run(builds, "own"))
-        with self.assertRaisesRegex(AssertionError, "the analyser was used"):
-            self.refused_run(["11.1", "11.1"], "own")
+        own, start = self.start("11.1"), self.start
+        for name, log in {
+                "12.0": start("12.0"), "11.2": start("11.2"), "no session": [], "no build": start(),
+                "a second start of 12.0": [*own, *start("12.0")], "a first one": [*start("12.0"), *own],
+                "a second start that names none": [*own, *start()], "a first one that names none": [*start(), *own],
+                "the build of a start that failed": [*start("11.1", reached=False), *start()]}.items():
+            with self.subTest(name):
+                self.assertIn("the follower's log names", self.refused_run(log, "own"))
+        for log in (own, [*own, *own], [*start("12.0", reached=False), *own]):
+            with self.assertRaisesRegex(AssertionError, "the analyser was used"):
+                self.refused_run(log, "own")
 
     def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
-        self.assertIn("pool 1 runs another image's node", self.refused_run(["11.1"], "other"))
+        self.assertIn("pool 1 runs another image's node", self.refused_run(self.start("11.1"), "other"))
 
 
 class StopFollowerTest(unittest.TestCase):

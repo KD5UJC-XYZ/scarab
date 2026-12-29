@@ -42,9 +42,21 @@ def own_analyser(name, container=None):
 
 
 def mirrored_builds(root, site=SINGLE_FOLLOWER):
-    """The builds the follower mirrored, by its own log: a `referenceBuild` line for each start (`NodeEvent.scala`,
-    `ReferenceBuildChosen`). The run's flags are not at hand for a cluster that was left up."""
-    return {e.get("build") for e in read_log(site.log(root))[0] if e.get("event") == "referenceBuild"}
+    """The builds each session of the follower mirrored, by its own log: one set for each `started` line, of the
+    `referenceBuild` lines the same start wrote before it. A start writes `plutusVm`, `referenceBuild` and `started`
+    in that order (`Main.scala`), so the lines of a start that got no further than its build are no later one's.
+    The run's flags are not at hand for a cluster that was left up."""
+    sessions, builds = [], set()
+    for e in read_log(site.log(root))[0]:
+        kind = e.get("event")
+        if kind == "plutusVm":
+            builds = set()
+        elif kind == "referenceBuild":
+            builds.add(e.get("build"))
+        elif kind == "started":
+            sessions.append(builds)
+            builds = set()
+    return sessions
 
 
 def in_ref(name, script, timeout=300, container=None):
@@ -263,9 +275,10 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
         return {"digests": len(dumps)}, ["oracle: pool 1 runs another image's node, and the reference container's "
                                          "db-analyser is 11.1.3's: it judges no run of another release"]
     builds = mirrored_builds(root)
-    if builds != {ANALYSER_BUILD}:
-        return {"digests": len(dumps)}, [f"oracle: the follower's log names {sorted(map(str, builds)) or 'no build'} as "
-                                         f"what it mirrored, and the reference container's db-analyser judges "
+    if not builds or any(session != {ANALYSER_BUILD} for session in builds):
+        named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
+        return {"digests": len(dumps)}, [f"oracle: the follower's log names {named} as what each of its sessions "
+                                         f"mirrored, and the reference container's db-analyser judges "
                                          f"{ANALYSER_BUILD} alone"]
     k = security_param(root)
     newest = max(d.slot for d in dumps)

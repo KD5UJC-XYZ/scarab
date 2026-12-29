@@ -174,7 +174,8 @@ def tip_block(events):
 
 
 def store_lines(text):
-    """{(slot, hash): {"body", "closureTxs"}} of `LeiosStoreCheckMain`'s JSON lines, and its error lines."""
+    """{(slot, hash): {"body", "closureTxs", "closureDigest"}} of `LeiosStoreCheckMain`'s JSON lines, and its error
+    lines."""
     found, errors = {}, []
     for line in text.splitlines():
         try:
@@ -184,7 +185,7 @@ def store_lines(text):
                 errors.append(line)
             continue
         if isinstance(row, dict) and "slot" in row and "hash" in row:
-            found[(row["slot"], row["hash"])] = {"body": row.get("body"), "closureTxs": row.get("closureTxs")}
+            found[(row["slot"], row["hash"])] = {k: row.get(k) for k in ("body", "closureTxs", "closureDigest")}
         else:
             errors.append(line)
     return found, errors
