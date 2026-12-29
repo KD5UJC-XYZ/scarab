@@ -12,16 +12,24 @@
   Before, it was removed without its erasure, and nothing said so. A start ends with exit code 1.
 - A running node no longer stops when it cannot write its evolved KES key back or erase the old one. It logs
   `kesPersistFailed`, counts `scarab_kes_persist_failures_total` and signs on with the key in memory; it tries again
-  300 slots later, and at once in a new KES period or after a SIGHUP that takes the same file and key. A SIGHUP whose recovery of the key file fails on
+  300 slots later, and at once in a new KES period or after a SIGHUP that takes the same file and key, until the key
+  file holds the key, on disk, with no stage of it left. A SIGHUP whose recovery of the key file fails on
   a file operation is logged and counted the same way and refused, with the credentials in force kept; before, it
   stopped the node. The line's new field `retry` says whether the node tries again (`node`) or another SIGHUP is needed
   (`sighup`), and so does the `PoolKesPersistFailed` alert.
-- A write-back no longer erases a whole key of another KES key at `kes.skey.next`, nor a key put over `kes.skey` while it
-  was replacing the file: it fails and keeps them. Without the atomic exchange an instant remains in which such a key is
+- A whole key of another KES key at `kes.skey.next` is no longer erased, by a write-back, a start or a SIGHUP; it is in the
+  way of the next write-back, which fails until it is moved away. A write-back no longer erases a key put over `kes.skey`
+  while it was replacing the file either: it fails and keeps it. Without the atomic exchange an instant remains in which such a key is
   lost, so publish a new pair in a directory of its own (`docs/running/forging.md`).
 - The key is written back to the very file it was read from, at a start too; a link that moved between two lookups could
   direct it to another file.
-- A write-back retried by the rename logs `kesWrittenByRename`.
+- `kesWrittenByRename` is logged for a write-back that was retried, and for one that failed after the rename.
+- Once a write-back without the atomic exchange has begun to erase the key file, the new key at `kes.skey.next` stays
+  until it is in place, whatever is found meanwhile.
+- A write-back never replaces a key file or a stage that holds the key at a later period than the key in memory: it fails, and
+  `retry` is `sighup`. Before, it reported the key as saved.
+- A `--kes-skey` path that ends in a link to a missing file is a missing key file. Before, the link itself could be written
+  back to.
 - A key file or a stage whose lookup fails is not taken for absent: a start or a SIGHUP is refused, and a write-back
   fails, with both files as they were. (A credential file whose lookup fails at a SIGHUP's first check still
   disables forging, as in the reference.) A stage that is the key file under a second name loses that name, and

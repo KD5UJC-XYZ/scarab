@@ -112,11 +112,14 @@ has to change both before they run out. The node does four things for that; a dr
   reproduce physical power loss. If persistence fails the node reports `kesPersistFailed`, counts
   `scarab_kes_persist_failures_total` and signs on with the key in memory
   ([ADR 0015](../adr/0015-kes-key-written-back-and-checked-reload.md#amendment-2026-12-28-a-failed-write-back-does-not-stop-the-node)).
-  With `retry` `node` in that line it tries again 300 slots later, and at once in a new KES period or after a SIGHUP
-  that takes the same file and key; each attempt that fails is logged and counted. With `retry` `sighup` the failure was
-  in reading credentials the node did not take, or came while forging is disabled: the node does not try again, so send
-  another SIGHUP once the cause is corrected. Correct the cause (permissions, space, the mount): no restart is needed.
-  Until a write-back succeeds the disk may still hold an earlier key. A write that never returns, as on a hung network mount, holds the key's lock, and
+  With `retry` `node` in that line it makes the whole write-back again at the first confirmed slot 300 slots later, and
+  at once in a new KES period or after a SIGHUP that takes the same file and key; each attempt that fails is logged and
+  counted. With `retry` `sighup` the node cannot put it right by itself, so send another SIGHUP once the cause is
+  corrected: the failure was in reading credentials the node did not take, or came while forging is disabled, and it does
+  not try again; or a file holds the key at a later period than the key in memory, and each attempt until the SIGHUP
+  fails again. Whatever `retry` says, credentials a SIGHUP offered and `kesReloadRefused` turned down are taken only by
+  another SIGHUP: the node tries the file work again, not the reload. Correct the cause (permissions, space, the mount):
+  no restart is needed. Until a write-back succeeds the disk may still hold an earlier key. A write that never returns, as on a hung network mount, holds the key's lock, and
   the node forges nothing until it returns. A
   file system that keeps old blocks (copy-on-write, journalling) may keep the overwritten key; overwriting is
   not physical secure erasure. Use an encrypted filesystem and restrict key-directory access;
@@ -370,9 +373,11 @@ The devnet scenario `kes-rotate` (below) runs all of this unattended: a short KE
 A start and a SIGHUP read the operational certificate first and then `kes.skey`, and put right what an interrupted
 write-back left beside it, a stage at `kes.skey.next`. When the key file holds a key the certificate does not name,
 the start or the SIGHUP is refused and neither file is touched: install the key and the certificate that belong
-together. Otherwise a stage of the same key at the same period or a later one replaces the key file, and any other
-stage beside a key file that can be read is erased and removed. When the key file cannot be read as a key, its stage
-replaces it only if both hold:
+together. Otherwise, beside a key file that can be read, a stage of the same key at a later period replaces it, one of
+the same key at the same period or an earlier one is erased and removed, and so is one that is no whole key. A whole
+key of another KES key is never erased: it stays at `kes.skey.next`, the start or the SIGHUP goes on, and the next
+write-back fails until you move it away. When the key file cannot be read as a key, its stage replaces it only if both
+hold:
 
 - the stage's verification key is the one the operational certificate names;
 - the key file holds a zero byte, which no envelope does: Scarab was erasing it, and erases a key file only once the
@@ -394,21 +399,27 @@ run. At a SIGHUP it refuses the reload and keeps the credentials it has, and aft
 the key in memory and tries again; both log `kesPersistFailed` with the file's name. (A credential file that is not there at that check, or whose lookup fails then,
 disables forging, as in the reference.)
 
-A write-back never erases or replaces a key that is not the one in use at an earlier period. It fails
-(`kesPersistFailed`, operation `Rename`) and keeps both files in these cases:
+A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no stage of that key beside it. It
+erases a key only once the same key, at the same period or later, is on disk under the other name. Otherwise it fails
+(`kesPersistFailed`) and keeps both files, among others in these cases:
 
-- `kes.skey.next` holds a whole key of another KES key. If that belongs to a new pair whose certificate is in place,
-  send SIGHUP: the recovery judges both files by that certificate. If it belongs to nothing, a SIGHUP with the
-  certificate of the key in use erases it.
-- A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back, and erases only its
-  own stage. If it cannot move it back, the message says that the key is in `kes.skey.next`: move it out before a
-  SIGHUP or a start with the old certificate, which erase a stage of another key.
+- `kes.skey.next` holds a whole key of another KES key. If that belongs to a new pair whose certificate is in place and
+  `kes.skey` is damaged, send SIGHUP: the recovery judges both files by that certificate. Otherwise move it away.
+- A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back; `kes.skey.next` may
+  then hold the node's own evolved key. If the message says that it could not be moved back, look at both files before
+  you remove either (`cardano-cli` derives the verification key): the new key can be at either name.
+- One of the files holds the key in use at a later period than the key in memory (`retry` `sighup`): it was put there
+  from outside. Send SIGHUP to take it.
+- Both files are damaged. The node cannot tell that neither is worth keeping: remove `kes.skey.next`, and the next
+  attempt writes the key in memory. Do so before a restart: that key is then nowhere else.
 
 **Publish a new pair in a directory of its own and switch a link to it, as the rotation driver does, never over the
-live `kes.skey`.** The node looks at the file right before each step, but no system call makes the look and the step
-one. In the instant between them a key put over the live file can be lost: without the atomic exchange
+live `kes.skey`.** A `cp` over the live file can be read half written: a start or a SIGHUP then refuses it, and a
+write-back takes it for a damaged key file and replaces it. The node looks at the file right before each step, but no
+system call makes the look and the step one. In the instant between them a key put over the live file can be lost: without the atomic exchange
 (`kesWrittenByRename`) it can be erased or renamed over, and with it a crash before the node has moved the key back
-leaves the key in `kes.skey.next`.
+leaves the key in `kes.skey.next`. The path given with `--kes-skey` may lead through links, but must lead to a file: a
+link whose target is missing is a missing key file.
 
 If `kes.skey.next` is a second name of `kes.skey` itself (a hard or a symbolic link), the node removes that name and
 erases nothing.
@@ -418,7 +429,7 @@ Three limits remain:
 - Damage from outside that puts zeros in the key file while the predecessor lies at the stage's name, between the
   exchange and the predecessor's erasure, cannot be told from the node's own erasure: the predecessor is installed.
 - A write-back beside a damaged key file first installs an earlier stage of the same key, then the key in memory. A
-  crash between the two leaves the earlier period in the key file.
+  crash between the two leaves that earlier period, the newest that was whole on disk, in the key file.
 - A running node repairs a key file that was damaged from outside. If it crashes once the stage is whole and before
   the key file is replaced, the next start is refused although the stage holds the latest key, because nothing on disk
   shows that it is not a predecessor. Install a new KES key and certificate and remove `kes.skey.next`, as above.

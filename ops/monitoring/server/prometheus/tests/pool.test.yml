@@ -116,11 +116,13 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, container: n, host: h, role: pool}
             exp_annotations:
-              summary: "n: an evolved KES key could not be written back"
+              summary: "n: an operation on the KES key file failed"
               description: >-
-                The credentials in force sign on with the key in memory; an earlier key may remain on disk. Check the key directory
-                (permissions, space, mount); no restart is needed. If the kesPersistFailed line says retry "node", the node
-                tries again every 300 slots; if "sighup", it does not, and this alert clears unrepaired: send another SIGHUP.
+                At a write-back or a SIGHUP. Credentials in force sign on with the key in memory; an earlier key may remain on
+                disk. Check the key directory (permissions, space, mount) and the file the kesPersistFailed line names; no
+                restart is needed. If the line says retry "node", the node tries the file work again at a confirmed slot, every
+                300 slots; if "sighup", send another SIGHUP, as this alert can clear unrepaired. After kesReloadRefused the
+                offered credentials need another SIGHUP in either case.
       - eval_time: 20m
         alertname: PoolForgedBlockNotAdopted
         exp_alerts: []

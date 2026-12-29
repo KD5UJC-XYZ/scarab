@@ -237,8 +237,9 @@ erasure failed was also removed without being erased, and nothing said so.
   therefore read before the KES key, as the reference reads them.
 - **A key file that can be read** is checked against the operational certificate before either file is touched. If
   the certificate names another key, the start or the reload is refused, as it was before, and both files stay: the
-  recovery used to install or erase the stage first. Otherwise it is treated as before: a stage of the same key at the
-  same period or a later one replaces it, and any other stage is erased and removed.
+  recovery used to install or erase the stage first. Otherwise a stage of the same key at a later period replaces it,
+  and one of the same key at the same period or an earlier one, or one that is no key, is erased and removed. A whole
+  stage of another key, which a recovery used to erase too, stays ([two rules](#two-rules-for-both-files) below).
 - **An erasure that fails is a typed failure** (`ForgeError.KesFileFailure`). It refuses a start, ~~and stops a running
   node at a reload or a write-back~~ ([Amended the same day](#amendment-2026-12-28-a-failed-write-back-does-not-stop-the-node)). The file that could not be erased keeps its name, so that the next attempt can
   erase it.
@@ -266,7 +267,7 @@ Three rules are not part of that decision but follow from how decision 1 treats 
   installed.
 - At a write-back beside a damaged key file, a stage of the key in memory at an earlier period is installed first,
   because it may be the only whole key on disk, and the key in memory then replaces it. A crash between the two
-  leaves the earlier period in the key file.
+  leaves that period, the newest that was whole on disk, in the key file.
 - A running node repairs a key file damaged from outside by writing the key in memory to the stage and putting that in
   the key file's place. A crash after the stage is whole and before the key file is exchanged, or erased, leaves a
   usable stage beside damage that is not the node's erasure, and a start refuses it: the stage cannot be told from a
@@ -275,10 +276,10 @@ Three rules are not part of that decision but follow from how decision 1 treats 
 
 Everything else in this record is unchanged. What an operator does in each case is in
 [forging.md](../running/forging.md#when-the-kes-key-file-and-its-stage-disagree). The cases are covered by
-`KesRotationSuite`: every crash point of both protocols, an erasure cut short, a key file damaged after the exchange,
-a stage and a key file of a key the certificate does not name, two damaged files, a file that cannot be read, and a
-stage that cannot be erased. The third limit has no test of its own: what a start sees is a damaged key file beside a
-whole stage, which is refused as after the exchange.
+`KesFilesSpaceSuite`, which enumerates them: what each of the two files can hold at the start, both protocols, the
+write-back and the recovery, and at every step a failure, a crash, and a file that goes, is replaced by another key or
+cannot be read; then the write-back again, a reload and a restart. `KesRotationSuite` has a sample of them with an
+erasure cut short, and what the running node does.
 
 ## Amendment (2026-12-28): a failed write-back does not stop the node
 
@@ -295,24 +296,46 @@ cannot be erased.
   moved forward: no earlier key signs. Until a write-back succeeds the disk may still hold the earlier key, which a reader
   of the disk could use for the periods since; that is the cost of the decision.
 - **It tries again**: at once for the key of a new period and after a reload that takes the same file and key, and for
-  the same key 300 slots after the attempt that failed. What failed stays pending until it is done, also when the key
-  file already holds the key's period and only the directory force or the erasure is left. Each attempt is logged and counted, so that a lasting failure keeps the alert firing (its window
-  is 15 minutes) without a line per slot. A write-back that finds what an earlier one left puts it right, also with
-  the key in memory further on than both files, and forces the directory before it erases a stage.
+  the same key 300 slots after the attempt that failed. Each attempt is the whole write-back again, whichever step
+  failed, until one succeeds or finds the key file to hold another key; a key file that is not there is no failure, and is
+  looked for again at the same interval. Each failure is logged and counted, so that a lasting one keeps the alert
+  firing (its window is 15 minutes) without a line per slot.
 - **A reload whose recovery fails on a file operation** (the KES key file or its stage cannot be looked up, read,
   written or erased) is logged and counted the same way and refused (`kesReloadRefused`, `Unreadable`): the
   credentials in force stay. The node tries it again by itself only if the file and the key are those in use; for
-  credentials it did not take, or while forging is disabled, another SIGHUP is needed, and the line says which (`retry`).
-- **A write-back erases only what it judged**: the key in use at an earlier period, damaged content, or its own stage.
-  A stage of another key is kept and is a failure: beside a damaged key file it may be the only key of a new pair, which
-  a reload with that pair's certificate recovers. The key file is judged again right before it is replaced, and what
-  an exchange displaced is judged before it is erased; a key put there from outside meanwhile is moved back by a
-  second exchange, and if that fails both files are kept.
+  credentials it did not take, or while forging is disabled, another SIGHUP is needed, and the line says which
+  (`retry`). To take credentials whose reload was refused always needs another SIGHUP.
 
-**A limit of the files.** No call makes the last look at the key file and the step after it one. Where there is no atomic
+### Two rules for both files
+
+These are not part of the owner's decision; they are how a write-back and a recovery keep it, and replace a list of cases.
+
+- **What is erased.** The bytes at one of the two names are erased only once a whole copy of the same key at the same or
+  a later period has been forced to disk at the other name and read back from there; or they are the node's own stage,
+  or a stage that is no whole key, while the key file, judged whole, has not been touched. So once the erasure of the
+  key file has begun the stage stays, whatever is found next, and the attempt fails. A whole key of another KES key is
+  never erased, by a recovery either: beside a damaged key file it may be the only key of a new pair, which a reload with that pair's certificate
+  recovers.
+- **What success means.** The key file holds the key in memory at its period, its directory is forced, and no stage of
+  that key is left; this is read from the files at the end. Anything else is a failure. Where either file holds the
+  key at a later period than the key in memory, nothing is changed, and `retry` is `sighup`: only a reload takes the
+  later key.
+
+What follows from them, and is meant:
+
+- A whole stage of another key beside a good key file refuses no start or reload, but it is in the way of the next
+  write-back, which fails until an operator moves it away.
+- Beside a damaged key file a stage that is damaged too is not erased, so a running node does not repair the pair: the
+  write-back fails until the operator removes the stage.
+- A key put over the live file is noticed before the next step or moved back by a second exchange, and the write-back
+  fails. After such an exchange, also when it had to be made because the displaced file could not be read, the node's
+  own stage stays beside the key file.
+
+**A limit of the files.** No call makes the last look at a file and the step after it one. Where there is no atomic
 exchange, a key published over the live file between the two is lost. With the exchange it is moved back, but a crash in
-between leaves it at the stage's name, where a start with the old certificate erases it. So a new key pair is published
-in a directory of its own and a link switched to it, as `scripts/pool/rotate_kes.py` does, never over the live file.
+between leaves it at the stage's name. So a new key pair is published in a directory of its own and a link switched to
+it, as `scripts/pool/rotate_kes.py` does, never over the live file. The path of the key file must lead to a file: a
+link whose target is missing is a missing key file.
 
 Unchanged: a file that cannot be read is never erased or replaced, and never reported as saved; a start refuses the
 files it refused before, and one that cannot erase the old key; a key file moved away is not made again

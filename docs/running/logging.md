@@ -449,7 +449,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `kesEvolved` | `Forge.KesEvolved` | Info | `kesPeriod`, `relativeKesPeriod` |
 | `kesReloaded` | `Forge.KesReloaded` | Notice | `opCertCounter`, `kesStart`, `kesEvolutions`, `kesPeriod`, `remainingKesPeriods` |
 | `kesReloadRefused` | `Forge.KesReloadRefused` | Error | `kind`, `message` |
-| `kesPersistFailed` | `Forge.KesPersistFailed` | Error | `kesPeriod`, `retry` (`node`: the node tries again; `sighup`: another SIGHUP is needed), `kind`, `message` |
+| `kesPersistFailed` | `Forge.KesPersistFailed` | Error | `kesPeriod`, `retry` (`node`: the node tries the file work again; `sighup`: another SIGHUP is needed), `kind`, `message` |
 | `kesFileAbsent` | `Forge.KesFileAbsent` | Warning | `kesPeriod`, `file` |
 | `kesWrittenByRename` | `Forge.KesWrittenByRename` | Warning | `reason`, `errno` |
 | `kesKeyAhead` | `Forge.KesKeyAhead` | Warning | `keyPeriod`, `kesPeriod`, `message`: at start-up, the KES key read from its file is at a later period than the current one by the wall clock, so it cannot sign before then; restore the unevolved key, or issue a new KES key and operational certificate |
