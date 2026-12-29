@@ -14,7 +14,13 @@ import xyz.kd5ujc.scarab.ledger.{NodeError, PeerError}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Mux as WireMux, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  ConnectionState,
+  Mux as WireMux,
+  NtNHeader,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.{DataFlow, Provenance}
 
 /** The outbound side over a duplex connection the peer opened (ouroboros-network `c45735a5`,
@@ -460,7 +466,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
           LeiosAdmissionSuite.AtOrigin,
           SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         written <- Ref.of[IO, Chunk[Byte]](Chunk.empty)
         served <- Ref.of[IO, Int](0)
@@ -492,7 +498,10 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 Provenance.Outbound
               )
               handle <- IO.fromEither(established.leftMap(e => new AssertionError(e.toString)))
-              activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+              activated <- handle.activate(
+                ChainSyncTimeouts.PeerTrust.Untrustable,
+                PeerPopulation.Ordinary
+              )
               _ = assertEquals(activated, Right(()))
               _ <- w.intersected.get
               // the ChainSync client ends once the peer has answered its outstanding request; the
@@ -609,7 +618,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 Provenance.Outbound
               )
               handle <- IO.fromEither(established.leftMap(e => new AssertionError(e.toString)))
-              _ <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+              _ <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable, PeerPopulation.Ordinary)
               _ <- Settled.observed(settle, "the hot session ended")(w.reports.get)(_.exists {
                 case Event.Observed(_, Observation.HotEnded(_, _), _, _) => true
                 case _                                                   => false

@@ -21,25 +21,6 @@
     }
    ]
   },
-  "class node.leiosfetch.FetchPeerTable": {
-   "class": "Gap",
-   "digest": "c20db85730944a81",
-   "note": "the registered peers and the next registration number, with what is held of a peer that is unregistered while a mini-protocol of it still runs, which the reference's threads keep by their references to its variables, and the count of those users in place of the collector; numbers are a Long, whose exhaustion is a typed fault (#1809)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
-     "lines": [
-      173,
-      178
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "lfkPeers"
-    }
-   ]
-  },
   "def node.leiosfetch.FetchPeer#offered": {
    "class": "Mirror",
    "digest": "750a3e6311014264",
@@ -78,27 +59,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
      "symbol": "pruneLeiosFetchToImmTip"
-    }
-   ]
-  },
-  "def node.leiosfetch.FetchPeerTable#register": {
-   "class": "Mirror",
-   "digest": "feb2d3a2e8b8dbfc",
-   "evidence": [
-    "FetchPeersSuite"
-   ],
-   "note": "the registration under the peer's key or a new one, whose number is taken in the same step",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
-     "lines": [
-      320,
-      352
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "withLeiosFetchPeer"
     }
    ]
   },
@@ -188,7 +148,7 @@
   },
   "def node.leiosfetch.FetchPeers#registered": {
    "class": "Mirror",
-   "digest": "c19a6077d0118be1",
+   "digest": "413e37edfb78e48c",
    "evidence": [
     "FetchPeersSuite"
    ],
@@ -212,15 +172,11 @@
   {
    "definitions": [
     "def node.leiosfetch.FetchPeer.fresh",
-    "def node.leiosfetch.FetchPeerTable#closureTimes",
-    "def node.leiosfetch.FetchPeerTable#get",
-    "def node.leiosfetch.FetchPeerTable#offers",
-    "def node.leiosfetch.FetchPeerTable#prunedTo",
-    "def node.leiosfetch.FetchPeerTable#replaced",
-    "def node.leiosfetch.FetchPeerTable#unregister",
-    "def node.leiosfetch.FetchPeerTable.empty",
+    "def node.leiosfetch.closureTimes",
+    "def node.leiosfetch.offers",
+    "def node.leiosfetch.prunedTo",
     "object node.leiosfetch.FetchPeer",
-    "object node.leiosfetch.FetchPeerTable"
+    "type node.leiosfetch.FetchPeerTable"
    ],
    "reason": "reads and writes of the table that stands for the peers' map and variables"
   },

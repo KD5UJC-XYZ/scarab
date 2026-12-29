@@ -1,0 +1,73 @@
+{
+ "entries": {
+  "class node.leiosbudget.BudgetClient": {
+   "class": "Gap",
+   "digest": "32acb334aaa23e42",
+   "note": "the client over the pipelined peer of both policies, whose observer of an answer's progress and bound on one read, which 12.0.0 does not have, are given nothing to do and the largest bound there is",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      81,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "leiosFetchClient"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetClient#next": {
+   "class": "Mirror",
+   "digest": "e00546f791a57cf5",
+   "evidence": [
+    "BudgetConnectionSuite"
+   ],
+   "note": "a job whose bitmaps cannot be written ends the client",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      256,
+      292
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "nextLeiosFetchJob"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetClient#run": {
+   "class": "Mirror",
+   "digest": "5c69f5cad185a338",
+   "evidence": [
+    "BudgetConnectionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      81,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "leiosFetchClient"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.leiosbudget.BudgetClient"
+   ],
+   "reason": "the companion object of a type"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosbudget/BudgetClient.scala"
+}

@@ -159,11 +159,54 @@ node against a simulated peer, are not ported.
 
 Gaps:
 
-- Every peer is registered as an ordinary one, also a big-ledger one: the connection does not know which it is. The
+- Every peer is registered as an ordinary one, also a big-ledger one, though the governor says which it is. The
   two have the same credit in rc-2026w51's configuration, which Scarab runs with, so nothing differs on the wire
   (#1809). Peers that are equal otherwise are taken in the order they connected, not by their addresses (#1688).
 - What the client asks for and receives, and what the decision observes, is not traced as the reference traces it (#1573).
 - The writer's queue is not traced: neither a full queue, nor a write abandoned, nor a job done (#1690).
+
+## Fetching under the 12.0 build
+
+cardano-node 12.0.0 fetches by an earlier policy than rc-2026w51 (ouroboros-consensus `ea09ca5b`
+`MiniProtocol/LeiosFetch/{Decision,Kernel}.hs` and `Client/Replies.hs`), and the `12.0` build mirrors it (#1979). The
+choice is one match over the reference builds, `LeiosFetchPolicy.of`; what the two policies share, the jobs, the
+offers, the reply checks, the pipelined client, the relay and the transaction cache, is one code. The build itself is
+refused at start until its other stages land, so this fetch runs only in the suites so far.
+
+- One state of what is outstanding, which the decision, the focusers and every peer's replies take in turn. A decision
+  follows each change that can matter, at most one in 20 ms (`Kernel.hs:529-613`).
+- Each peer in turn is asked for what it offers and the node lacks, within a budget of bytes in flight. An answer gives
+  its bytes back as it is read, and its jobs are done once its write has landed. Requests have no deadline of their own,
+  and no peer is ranked or penalised by its round trips.
+- The queues of announcements and of the node's own endorser blocks have no bound, so the forge never waits. What is
+  queued as the node ends is dropped.
+- An answer's write is waited for before the peer's next answer is taken. What is acquired is told as the write lands,
+  also where the store dropped it for a point already promoted past.
+  The write of transactions answers once it has committed, with no receipt read back
+  (`LeiosWrite.TxsLanded`; `Storage/LeiosDB/Impl/SQLite.hs:276-279` at `ea09ca5b`).
+- A store that fails under an answer stops the node, and ends the connection as the node's own failure: the governor
+  records nothing against the peer (`BudgetOutboundSuite`).
+- A big-ledger peer has a larger budget, 60,000,000 bytes in flight where an ordinary peer has 5,000,000. The governor
+  says which a peer is as it activates the connection, from the population it chose the peer from, as the reference's
+  does (ouroboros-network `e1d9cb90` `PeerSelection/Governor/ActivePeers.hs:180,406,563`).
+- A voting node offers the transactions a peer's answer landed for pre-validation, as under the Leios build: the
+  recorded Improvement of #79, which 12.0.0 does not have and the 12.0 build keeps.
+- The LeiosFetch server is the Leios build's, with its bound of 500,000 bytes of transactions a request: an approved
+  Deviation under the `12.0` build too (#1968,
+  [decision](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8167003600)). 12.0.0's server
+  answers any request whole, and its client asks for at most as much (ouroboros-consensus `ea09ca5b`
+  `MiniProtocol/LeiosFetch/Decision.hs:744-758,775-780`), so no unmodified client is refused.
+
+`BudgetDecisionSuite` and `BudgetBookkeepingSuite` have the cases of the reference's `Decision.hs` tests at `ea09ca5b`,
+`BudgetRepliesSuite` those of its `Replies.hs`; `BudgetKernelSuite`,
+`BudgetConnectionSuite` and `BudgetOutboundSuite` are Scarab's own. Its
+`Node.hs` tests are not ported.
+
+Gaps:
+
+- The transaction cache is evicted before the store promotes, as rc-2026w51 does and 12.0.0 does not, where only the
+  pruning at the immutable tip evicts. At most it changes whether one transaction is copied or fetched (#1979).
+- No suite compares a run of this fetch with a 12.0.0 node yet (#1979, stage 5).
 
 ## Copying to the immutable store
 

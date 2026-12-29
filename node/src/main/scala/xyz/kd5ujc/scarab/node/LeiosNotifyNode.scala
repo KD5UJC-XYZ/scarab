@@ -38,7 +38,6 @@ import xyz.kd5ujc.scarab.ledger.{
   VerificationDefect
 }
 import xyz.kd5ujc.scarab.network.{LeiosNotification, LeiosNotifyPipelined, NetworkError}
-import xyz.kd5ujc.scarab.node.leiosfetch.FetchShared
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -147,7 +146,7 @@ object LeiosNotifyArrival:
   */
 private[node] final class LeiosNotifyHandling[F[_]](
     connection: Long,
-    shared: FetchShared[F, LeiosPeer],
+    shared: LeiosFetching[F, LeiosPeer],
     peer: LeiosPeerLifetimeId[LeiosPeer],
     central: LeiosChainSync.Central[F],
     votes: LeiosVotes[F],

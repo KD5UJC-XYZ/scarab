@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.network.{
   Protocols
 }
 import xyz.kd5ujc.scarab.network.Peers.{linked, typed}
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
 import xyz.kd5ujc.scarab.protocol.{EbPoint, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -119,7 +120,12 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
                 Some(point.slot),
                 LeiosFetchRig.bounded(EbBounds(bodySize, bound, Word64.fromUnsigned(-1L)))
               ),
-              typed(node.initiator(connection, unmeasured).client.use(_.run(client))).background
+              typed(
+                node
+                  .initiator(connection, PeerPopulation.Ordinary, unmeasured)
+                  .client
+                  .use(_.run(client))
+              ).background
             ).tupled.surround(
               LeiosFetchRig.tracked(
                 node,

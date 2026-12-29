@@ -43,6 +43,7 @@ import xyz.kd5ujc.scarab.network.{
   NodeToNodeServer,
   Progress
 }
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.node.leiosfetch.{
   Admission,
@@ -182,7 +183,7 @@ object LeiosFetchRig:
       offers: Vector[(EbPoint, PeerOffer)]
   )(use: IO[A])(using Raise[IO, NetworkError]): IO[A] =
     node
-      .registered(connection)
+      .registered(connection, PeerPopulation.Ordinary)
       .use(peer => offers.traverse_(node.shared.peers.recordOffer(peer, _, _)) *> use)
 
   /** A connection whose KeepAlive has measured nothing. */

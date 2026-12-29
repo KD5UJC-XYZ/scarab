@@ -400,7 +400,10 @@ class OutboundLinkIdentitySuite extends FailsOnUncaught:
             .flatMap(_.liftTo[IO](new AssertionError("missing new handle")))
           previous <- old.read
           // These commands were captured before the address was reused. None may target fresh.
-          oldActivation <- old.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+          oldActivation <- old.activate(
+            ChainSyncTimeouts.PeerTrust.Untrustable,
+            PeerPopulation.Ordinary
+          )
           oldDeactivation <- old.deactivate
           oldClose <- old.close
           currentState <- fresh.read

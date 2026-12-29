@@ -5,7 +5,7 @@ import cats.data.NonEmptyVector
 import cats.effect.{Async, Deferred, Ref, Resource}
 import cats.effect.std.Queue
 import cats.effect.syntax.all.*
-import cats.mtl.{Handle, Raise}
+import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.Stream
@@ -15,7 +15,6 @@ import xyz.kd5ujc.scarab.consensus.{HeaderRules, Praos2}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
   EbBounds,
-  IsBigLedgerPeer,
   LeiosAcquisition,
   LeiosClaim,
   LeiosNotifyPeerState,
@@ -24,10 +23,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchEvent,
   LeiosVotingHorizon,
-  MonotonicTime,
-  RttObservation,
   RuntimeError,
-  TimeSpan,
   WorkCapacities
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
@@ -43,11 +39,12 @@ import xyz.kd5ujc.scarab.network.{
   LeiosNotifyServer,
   NetworkError
 }
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.forge.OnForgedLeiosEb
+import xyz.kd5ujc.scarab.node.leiosbudget.BudgetShared
 import xyz.kd5ujc.scarab.node.leiosfetch.{
   Admission,
   FetchClient,
-  FetchFacts,
   FetchKernel,
   FetchShared,
   KernelFault,
@@ -58,14 +55,14 @@ import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosNotify, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
-/** The Leios build's endorser-block fetch of a node: what its peers, its forge and its voter share
-  * ([[leiosfetch.FetchShared]]), and its store, which the LeiosFetch server answers from. The peers
-  * are told apart by their connection ([[LeiosPeer]]), as the reference tells them by
-  * `ConnectionId`, and each registration of one is keyed on its own ([[LeiosPeerLifetimeId]]).
-  * Every peer is taken for one that is not a big-ledger peer: the hot connection is not told (#54).
+/** The endorser-block fetch of a node that runs Leios: what its peers, its forge and its voter
+  * share, by the policy it fetches by, `S` ([[LeiosFetching]]), and its store, which the LeiosFetch
+  * server answers from. The peers are told apart by their connection ([[LeiosPeer]]), as the
+  * reference tells them by `ConnectionId`, and each registration of one is keyed on its own
+  * ([[LeiosPeerLifetimeId]]).
   */
-final class LeiosFetchNode[F[_]] private (
-    val shared: FetchShared[F, LeiosPeer],
+final class LeiosNode[F[_], +S <: LeiosFetching[F, LeiosPeer]] private[node] (
+    val shared: S,
     store: LeiosStore[F],
     private[node] val central: LeiosChainSync.Central[F],
     private[node] val notifyClients: LeiosNotifyClients[F],
@@ -96,56 +93,30 @@ final class LeiosFetchNode[F[_]] private (
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1115-1147`
     * at ouroboros-consensus ee9649b0).
     */
-  def chainSyncOf[A](connection: LeiosPeer)(use: LeiosChainSync[F] => F[A])(using
+  def chainSyncOf[A](connection: LeiosPeer, population: PeerPopulation)(
+      use: LeiosChainSync[F] => F[A]
+  )(using
       Raise[F, NetworkError]
-  ): F[A] = registered(connection).use(peer => use(chainSync(peer)))
+  ): F[A] = registered(connection, population).use(peer => use(chainSync(peer)))
 
   /** `connection` registered as a peer of the fetch by one of its mini-protocols
-    * ([[leiosfetch.FetchPeers.registered]]).
+    * ([[LeiosPeerOffers.registered]]), of the class the fetch takes one of `population` for.
     */
-  private[node] def registered(connection: LeiosPeer)(using
+  private[node] def registered(connection: LeiosPeer, population: PeerPopulation)(using
       raise: Raise[F, NetworkError]
   ): Resource[F, LeiosPeerLifetimeId[LeiosPeer]] =
     given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
-    shared.peers.registered(connection, IsBigLedgerPeer.NotBigLedgerPeer)
+    shared.peers.registered(connection, shared.classOf(population))
 
-  /** The LeiosFetch client of `connection` 's hot activation (`aLeiosFetchClient`,
-    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1508-1548`
-    * at ouroboros-consensus ee9649b0; [[leiosfetch.FetchClient]]), inside the peer's registration.
-    * The deadlines of its requests follow the round trips `keepAlive` reads of the connection: what
-    * it reads as the client is opened is there before the first request is.
-    */
-  def initiator(connection: LeiosPeer, keepAlive: KeepAliveRtt.Reader[F]): LeiosFetchInitiator[F] =
-    new LeiosFetchInitiator[F]:
-      def client(using
-          raise: Raise[F, NetworkError]
-      ): Resource[F, LeiosInitiator.Client[F]] =
-        given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
-        for
-          peer <- registered(connection)
-          measured <- shared.facts.connection
-          _ <- following(measured, keepAlive)
-          opened <- shared.facts.client(peer, IsBigLedgerPeer.NotBigLedgerPeer, measured)
-        yield LeiosInitiator.Client(shared.client.run(opened, _), shared.facts.stop(opened))
-
-  /** The connection's round trips as `keepAlive` reads them, held with the facts (`originalRtt`,
-    * `NodeToNode.hs:1525-1531` at ouroboros-consensus ee9649b0, where each admission reads the
-    * cell).
-    */
-  private def following(
-      connection: FetchFacts.Connection,
+  /** The LeiosFetch client of `connection` 's hot activation ([[LeiosFetching.session]]). */
+  def initiator(
+      connection: LeiosPeer,
+      population: PeerPopulation,
       keepAlive: KeepAliveRtt.Reader[F]
-  ): Resource[F, Unit] =
-    def observed(sample: Option[KeepAliveRtt]): F[Unit] =
-      shared.facts.observeRoundTrip(
-        connection,
-        sample.map(rtt =>
-          RttObservation(TimeSpan.of(rtt.duration), MonotonicTime.of(rtt.completedAt))
-        )
-      )
-    keepAlive.follow.flatMap((now, later) =>
-      Resource.eval(observed(now)) *> later.evalMap(observed).compile.drain.background.void
-    )
+  ): LeiosFetchInitiator[F] =
+    new LeiosFetchInitiator[F]:
+      def client(using Raise[F, NetworkError]): Resource[F, LeiosInitiator.Client[F]] =
+        shared.session(connection, population, keepAlive)
 
   /** The LeiosNotify client of `connection` 's hot activation (`aLeiosNotifyClient`,
     * `NodeToNode.hs:1463-1488` at ouroboros-consensus ee9649b0): the pipelined client
@@ -155,12 +126,13 @@ final class LeiosFetchNode[F[_]] private (
     */
   def notifyInitiator(
       connection: LeiosPeer,
+      population: PeerPopulation,
       context: LeiosNotifyContext[F]
   ): LeiosNotifyInitiator[F] =
     new LeiosNotifyInitiator[F]:
       def client(using Raise[F, NetworkError]): Resource[F, LeiosInitiator.Client[F]] =
         for
-          peer <- registered(connection)
+          peer <- registered(connection, population)
           stop <- Resource.eval(Deferred[F, Unit])
         yield
           given LeiosNotify.AnnouncementReader = context.reader
@@ -218,17 +190,18 @@ final class LeiosFetchNode[F[_]] private (
     * pruned already is not accepted.
     *
     * The forge then goes on: neither the store nor the fetch logic delays it adding its ranking
-    * block, and cancelling it does not interrupt the worker. But the queue holds four endorser
-    * blocks, each until its write is settled, and while it is full, or the announcements' is, this
-    * waits, with nothing accepted, and the ranking block with it, as the reference's forge does
-    * (`Kernel.hs:603-609` there). Only that wait can be cancelled. The announcement is accepted
-    * before the worker takes the endorser block in, so that it is in the log when the worker's
-    * acquisitions make the node offer the endorser block.
+    * block, and cancelling it does not interrupt the worker. But the Leios build's queue holds four
+    * endorser blocks, each until its write is settled, and while it is full, or the announcements'
+    * is, this waits, with nothing accepted, and the ranking block with it, as the reference's forge
+    * does (`Kernel.hs:603-609` there). Only that wait can be cancelled. That of cardano-node 12.0.0
+    * has no bound, and is not waited for ([[leiosbudget.BudgetShared.admitForged]]). The
+    * announcement is accepted before the worker takes the endorser block in, so that it is in the
+    * log when the worker's acquisitions make the node offer the endorser block.
     *
-    * As the node ends of itself, what is queued is written before the store closes, and one forged
-    * after that is neither announced nor written, its ranking block handed on all the same. A node
-    * that is cancelled or fails drops what is queued. Not mirrored (#54): no traces of the forged
-    * endorser block.
+    * As a node of the Leios build ends of itself, what is queued is written before the store
+    * closes, and one forged after that is neither announced nor written, its ranking block handed
+    * on all the same. A node that is cancelled or fails drops what is queued, and one of 12.0.0
+    * does however it ends. Not mirrored (#54): no traces of the forged endorser block.
     */
   val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb(eb =>
     val anc = eb.announcing
@@ -264,18 +237,15 @@ final class LeiosFetchNode[F[_]] private (
   def deadlinePruner(votes: LeiosVotes[F]): F[Nothing] =
     LeiosNotifyRelay.deadlinePruner(relayed, votes.pruneVotes, notifyClients.prunedVotes)
 
-  /** The fetch's threads for the life of the resource: its workers
-    * ([[leiosfetch.FetchKernel.withWorkers]]) and, inside them, the decision, the focuser of the
-    * verified `claims`, the offers of what is acquired ([[LeiosNotifyRelay.offerRelay]], which the
-    * reference links to its node too, `NodeKernel.hs:654-655` at ouroboros-consensus ee9649b0), and
-    * the pruning as `immutableTips`, the slot of the ledger's immutable tip, moves, a slot past
-    * every `Word64` pruning nothing. The peers' clients run inside it and the store outlives it:
-    * its release waits for what is queued and the accepted writes to be settled, unless what it
-    * runs in was cancelled or failed.
+  /** The fetch's threads for the life of the resource ([[LeiosFetching.threads]]), with the offers
+    * of what is acquired ([[LeiosNotifyRelay.offerRelay]], which the reference links to its node
+    * too, `NodeKernel.hs:654-655` at ouroboros-consensus ee9649b0), and the pruning as
+    * `immutableTips`, the slot of the ledger's immutable tip, moves, a slot past every `Word64`
+    * pruning nothing. The peers' clients run inside it and the store outlives it.
     *
-    * Any that fails ends the fetch and tells `fatal`, which stops the node, as the reference's
-    * threads are linked to it. So an announcement accepted, an endorser block forged or a claim
-    * verified is acted on for as long as the node runs.
+    * Any that fails tells `fatal`, which stops the node, as the reference's threads are linked to
+    * it. So an announcement accepted, an endorser block forged or a claim verified is acted on for
+    * as long as the node runs.
     */
   def kernel[E](
       currentSlot: F[Option[Word64]],
@@ -284,40 +254,13 @@ final class LeiosFetchNode[F[_]] private (
       claims: F[NonEmptyVector[(LeiosClaim, AnnouncementFields)]],
       fatal: KernelFault => F[Unit]
   ): Resource[F, Unit] =
-    def linked(thread: Raise[F, KernelFault] ?=> F[Unit]): F[Unit] =
-      Handle
-        .allow[KernelFault](thread)
-        .rescue(fatal)
-        .handleErrorWith(cause => fatal(KernelFault.Defect(cause)))
-    val working = Resource
-      .makeCase(
-        Deferred[F, Unit]
-          .flatMap(ending => linked(shared.kernel.withWorkers(ending.get)).start.tupleLeft(ending))
-      ) { case ((ending, workers), exit) =>
-        (exit match
-            case Resource.ExitCase.Succeeded => ending.complete(()) *> workers.join.void
-            case Resource.ExitCase.Errored(_) | Resource.ExitCase.Canceled => workers.cancel
-            // also where the workers were stopped before they began
-        ).guarantee(shared.facts.close *> shared.facts.clearLocalForges)
-      }
-      .void
-    working *> Vector(
-      linked(fault ?=>
-        shared.kernel
-          .decideForever(currentSlot, forecasts)(using
-            fault.contramap(refused => KernelFault.Defect(KernelFault.DecisionRefused(refused)))
-          )
-          .void
-      ),
-      linked(shared.kernel.focusForever(claims).void),
-      linked(LeiosNotifyRelay.offerRelay(acquired, relayed).void),
-      linked(
-        immutableTips
-          .evalMap(slot => Word64.from(slot).fold(_ => F.unit, prunedToImmTip))
-          .compile
-          .drain
-      )
-    ).traverse_(_.background.void)
+    shared.threads(currentSlot, forecasts, claims, fatal) *> Vector(
+      LeiosNotifyRelay.offerRelay(acquired, relayed).void,
+      immutableTips
+        .evalMap(slot => Word64.from(slot).fold(_ => F.unit, prunedToImmTip))
+        .compile
+        .drain
+    ).traverse_(thread => LeiosFetching.linked(fatal)(thread).background.void)
 
   /** What the fetch and LeiosNotify hold pruned to the immutable tip's slot
     * (`leiosImmutableTipPruner`,
@@ -328,7 +271,7 @@ final class LeiosFetchNode[F[_]] private (
     notifyClients.prunedToImmTip(immutableTip) *>
       central.update(_.prunedToImmTip(immutableTip)) *>
       shared.announcements.update(_.pruned(immutableTip)) *>
-      shared.kernel.prunedToImmTip(immutableTip)
+      shared.prunedToImmTip(immutableTip)
 
 /** What the node's LeiosNotify clients need beside the fetch: the vote state peers' votes go to,
   * the view of the node they read ([[LeiosNotifyView]]), the clock and the skew the in-future check
@@ -343,6 +286,121 @@ final case class LeiosNotifyContext[F[_]](
     reader: LeiosNotify.AnnouncementReader,
     skew: FiniteDuration = HeaderEligibility.DefaultSkew
 )
+
+/** What a node gives its fetch, whichever its policy.
+  *
+  * @param store
+  *   where what is fetched and forged is written, through its one writer ([[LeiosStore.submit]])
+  * @param immutableTip
+  *   the slot the fetch starts at: the store's complete closures at or after it are held
+  * @param sinceStart
+  *   the time since the system start
+  * @param onset
+  *   a slot's place on the wall clock since the system start
+  * @param slotOnset
+  *   the same in picoseconds since the Unix epoch, which the age of an announcement is read from,
+  *   judged by `limits`
+  * @param acquisitions
+  *   the node's broadcast, on which what is acquired is emitted
+  * @param mempool
+  *   the index of the node's mempool, which a body's transactions are taken from where it has them
+  * @param txCache
+  *   the node's transaction cache, which the replies' handlers keep
+  * @param events
+  *   where what the LeiosFetch clients do is told; it must neither wait nor fail
+  * @param prevalidate
+  *   where a voting node offers a peer's transactions for pre-validation (`LeiosPrevalidation`)
+  */
+final case class LeiosNodeContext[F[_], P](
+    store: LeiosStore[F],
+    prng: StdGen,
+    immutableTip: Word64,
+    sinceStart: F[FiniteDuration],
+    onset: BigInt => F[Option[FiniteDuration]],
+    slotOnset: BigInt => F[BigInt],
+    acquisitions: LeiosAcquisitions[F],
+    mempool: F[LeiosTxIndex],
+    txCache: LeiosTxCache[F],
+    limits: LeiosAnnouncementAgeLimits,
+    events: FetchEvent[LeiosPeerLifetimeId[P]] => F[Unit],
+    prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None
+)
+
+object LeiosNode:
+  /** A node's fetch, whichever its policy. */
+  type Any[F[_]] = LeiosNode[F, LeiosFetching[F, LeiosPeer]]
+
+  /** The node's fetch by `policy`. */
+  def of[F[_]: Async](policy: LeiosFetchPolicy, context: LeiosNodeContext[F, LeiosPeer])(using
+      Raise[F, LeiosStoreError]
+  ): F[Any[F]] = policy match
+    case LeiosFetchPolicy.Ranked     => ranked(context, WorkCapacities.default).widen[Any[F]]
+    case LeiosFetchPolicy.PeerBudget => budgeted(context).widen[Any[F]]
+
+  /** The fetch of the Leios build, from the store's complete closures at or after the immutable tip
+    * ([[leiosfetch.FetchKernel.initialized]]).
+    */
+  def ranked[F[_]: Async](context: LeiosNodeContext[F, LeiosPeer], capacities: WorkCapacities)(using
+      Raise[F, LeiosStoreError]
+  ): F[LeiosFetchNode[F]] =
+    assembled(context)(central =>
+      FetchKernel
+        .initialized[F, LeiosPeerLifetimeId[LeiosPeer]](
+          context.store,
+          context.prng,
+          context.immutableTip
+        )
+        .flatMap(
+          FetchShared.create[F, LeiosPeer](
+            _,
+            context.store,
+            context.txCache,
+            LocalReuse.of(LocalReuse.mempool(context.mempool)),
+            context.acquisitions,
+            context.sinceStart,
+            central.update(identity),
+            context.events,
+            context.prevalidate,
+            capacities
+          )
+        )
+    )
+
+  /** The fetch of cardano-node 12.0.0, from the store's complete closures at or after the immutable
+    * tip ([[leiosbudget.BudgetShared]]).
+    */
+  def budgeted[F[_]: Async](context: LeiosNodeContext[F, LeiosPeer])(using
+      Raise[F, LeiosStoreError]
+  ): F[LeiosNode[F, BudgetShared[F, LeiosPeer]]] =
+    assembled(context)(central =>
+      BudgetShared.create[F, LeiosPeer](context, central.update(identity))
+    )
+
+  /** The node of the fetch `shared` makes, given the node's announcements. What it acquires is read
+    * for the relay of its offers only once `shared` is made, so that a scan of the store that fails
+    * leaves no subscription; nothing can be acquired before the node is returned.
+    */
+  private def assembled[F[_]: Async, S <: LeiosFetching[F, LeiosPeer]](
+      context: LeiosNodeContext[F, LeiosPeer]
+  )(shared: LeiosChainSync.Central[F] => F[S]): F[LeiosNode[F, S]] =
+    for
+      central <- LeiosCentral.create[F]
+      notifyClients <- LeiosNotifyClients.create[F]
+      fetch <- shared(central)
+      acquired <- context.acquisitions.subscribed
+    yield new LeiosNode(
+      fetch,
+      context.store,
+      central,
+      notifyClients,
+      context.onset,
+      context.slotOnset,
+      acquired,
+      context.limits
+    )
+
+/** The fetch of a node of the Leios build. */
+type LeiosFetchNode[F[_]] = LeiosNode[F, FetchShared[F, LeiosPeer]]
 
 object LeiosFetchNode:
   /** Why the closure's bound of an offer that brought none cannot be forecast from the immutable
@@ -405,17 +463,7 @@ object LeiosFetchNode:
       yield LeiosVotingHorizon(current, window)
     FetchKernel.Forecasts(slot => forecast(rules, immutable, reached(slot)), horizon)
 
-  /** The node's fetch over `store`, from its complete closures at or after `immutableTip`
-    * ([[leiosfetch.FetchKernel.initialized]]). Its writes go to the store's one writer
-    * ([[LeiosStore.submit]]). What it acquires is emitted on `acquisitions`, the node's broadcast,
-    * which the relay of its offers reads from here on, before anything can be acquired. `onset`
-    * places a slot on the wall clock since the system start, as `sinceStart` tells the time, and
-    * `slotOnset` in picoseconds since the Unix epoch, which the age of an announcement is read
-    * from, judged by `limits`. A body's transactions are taken from the node's mempool where it
-    * holds them, by its index `mempool`, and the replies' handlers keep the node's transaction
-    * cache `txCache` ([[LeiosTxCache]]). What the LeiosFetch clients do is told to `events`, which
-    * must neither wait nor fail.
-    */
+  /** The fetch of a node of the Leios build ([[LeiosNode.ranked]]). */
   def create[F[_]: Async](
       store: LeiosStore[F],
       prng: StdGen,
@@ -431,35 +479,20 @@ object LeiosFetchNode:
       prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None,
       capacities: WorkCapacities = WorkCapacities.default
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
-    (
-      FetchKernel.initialized[F, LeiosPeerLifetimeId[LeiosPeer]](store, prng, immutableTip),
-      LeiosCentral.create[F],
-      LeiosNotifyClients.create[F],
-      acquisitions.subscribed
-    ).flatMapN((outstanding, central, notifyClients, acquired) =>
-      FetchShared
-        .create[F, LeiosPeer](
-          outstanding,
-          store,
-          txCache,
-          LocalReuse.of(LocalReuse.mempool(mempool)),
-          acquisitions,
-          sinceStart,
-          central.update(identity),
-          events,
-          prevalidate,
-          capacities
-        )
-        .map(
-          new LeiosFetchNode(
-            _,
-            store,
-            central,
-            notifyClients,
-            onset,
-            slotOnset,
-            acquired,
-            limits
-          )
-        )
+    LeiosNode.ranked(
+      LeiosNodeContext(
+        store,
+        prng,
+        immutableTip,
+        sinceStart,
+        onset,
+        slotOnset,
+        acquisitions,
+        mempool,
+        txCache,
+        limits,
+        events,
+        prevalidate
+      ),
+      capacities
     )

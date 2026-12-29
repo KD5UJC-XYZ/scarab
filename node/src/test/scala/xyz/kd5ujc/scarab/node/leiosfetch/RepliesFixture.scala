@@ -162,8 +162,9 @@ object RepliesFixture:
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => held.pass *> land
-            case LeiosWrite.Txs(_, _)          => land
+            case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) =>
+              held.pass *> land
+            case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) => land
     )
 
   def holdingTxs(store: LeiosStore[IO], held: Hold): LeiosStore[IO] =
@@ -171,8 +172,8 @@ object RepliesFixture:
       [R] =>
         (write: LeiosWrite[R], land: IO[R]) =>
           write match
-            case LeiosWrite.EbBody(_, _, _, _) => land
-            case LeiosWrite.Txs(_, _)          => held.pass *> land
+            case LeiosWrite.EbBody(_, _, _, _) | LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+            case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) => held.pass *> land
     )
 
   def stored(dir: Path): Resource[IO, RocksLeiosStore[IO]] =

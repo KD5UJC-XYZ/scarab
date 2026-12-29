@@ -2293,7 +2293,7 @@ object Main extends IOApp:
   private final case class Supply(
       blockPool: BlockPool[IO],
       genesisRuntime: Option[GenesisRuntime[IO]],
-      leiosFetch: Option[LeiosFetchNode[IO]],
+      leiosFetch: Option[LeiosNode.Any[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       leiosElections: Option[LeiosVoteElections[IO]],
       voting: Resource[IO, Unit],
@@ -3125,30 +3125,34 @@ object Main extends IOApp:
           cats.effect.std.Queue
             .bounded[IO, LeiosPrevalidation.Arrived](LeiosPrevalidation.QueueDepth)
         )
-      leiosFetch <- run.leios.traverse { store =>
-        (
-          cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
-          chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
-        ).flatMapN { (seed, tip) =>
-          // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
-          // body's transactions are looked up in the mempool's index of them by the hash an endorser
-          // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
-          // ouroboros-consensus d6856cd1)
-          LeiosFetchNode.create[IO](
-            store,
-            xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
-            xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
-            sinceStart,
-            onset,
-            slotOnset,
-            blockPool.leios.acquisitions,
-            chain.mempool.leiosTxIndex,
-            run.txCache,
-            setup.config.settings.leios.announcementAges,
-            event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
-            prevalidation.map(LeiosPrevalidation.offer[IO])
-          )(using summon, LeiosStorage.lifted[IO])
-        }
+      leiosFetch <- (run.leios, LeiosFetchPolicy.of(run.options.referenceBuild)).tupled.traverse {
+        (store, policy) =>
+          (
+            cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
+            chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
+          ).flatMapN { (seed, tip) =>
+            // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
+            // body's transactions are looked up in the mempool's index of them by the hash an endorser
+            // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
+            // ouroboros-consensus d6856cd1)
+            LeiosNode.of[IO](
+              policy,
+              LeiosNodeContext(
+                store,
+                xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
+                xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
+                sinceStart,
+                onset,
+                slotOnset,
+                blockPool.leios.acquisitions,
+                chain.mempool.leiosTxIndex,
+                run.txCache,
+                setup.config.settings.leios.announcementAges,
+                event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
+                prevalidation.map(LeiosPrevalidation.offer[IO])
+              )
+            )(using summon, LeiosStorage.lifted[IO])
+          }
       }
       // the vote state of the Leios build, of the committee of the selection's tip for the node's
       // own votes, read for each vote, taking those only for the newest blocks of the selection
@@ -3731,7 +3735,7 @@ object Main extends IOApp:
       headerRules: NodeHeaderRules[MirrorState],
       globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals,
       leiosStore: Option[LeiosStore[IO]],
-      leiosFetch: Option[LeiosFetchNode[IO]],
+      leiosFetch: Option[LeiosNode.Any[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       caughtUp: IO[Boolean],
       started: StartFloor

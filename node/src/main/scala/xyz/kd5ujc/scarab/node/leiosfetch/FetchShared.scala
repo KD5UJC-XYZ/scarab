@@ -2,32 +2,45 @@
 package xyz.kd5ujc.scarab.node.leiosfetch
 
 import cats.Order
-import cats.effect.kernel.{Async, Clock}
+import cats.data.NonEmptyVector
+import cats.effect.kernel.{Async, Deferred, Resource}
+import cats.effect.syntax.all.*
+import cats.mtl.Raise
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
-  AcceptedAnnouncement,
+  AnnouncementFields,
   AnnouncingHeader,
-  LeiosAnnounceState
+  IsBigLedgerPeer,
+  LeiosAnnounceState,
+  LeiosClaim
 }
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   FetchConfig,
   FetchEvent,
   FetchOutstanding,
+  MonotonicTime,
+  RttObservation,
+  RuntimeError,
+  TimeSpan,
   WorkCapacities
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.ledger.rules.contramap
+import xyz.kd5ujc.scarab.network.{KeepAliveRtt, LeiosInitiator, NetworkError}
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.{
   LeiosAcquisitions,
   LeiosAnnouncementToFocus,
-  LeiosNotifyHandling,
+  LeiosFetching,
   LeiosPeerLifetimeId,
   LeiosTxCache
 }
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosStore
 
 import FetchShared.{Facts, Id}
@@ -46,9 +59,6 @@ import FetchShared.{Facts, Id}
   *   the admission, the workers, the decision and the pruning
   * @param client
   *   the LeiosFetch client of a connection
-  * @param announcements
-  *   the announcements the node accepted, with when, which the voter reads (`AnnounceState`,
-  *   ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:71-201`)
   */
 final class FetchShared[F[_], P] private (
     private[node] val facts: Facts[F, P],
@@ -62,8 +72,9 @@ final class FetchShared[F[_], P] private (
       ForgedLeiosEb,
       KernelFault
     ],
-    val announcements: SignallingRef[F, LeiosAnnounceState]
-)(using F: Async[F]):
+    announced: SignallingRef[F, LeiosAnnounceState]
+)(using F: Async[F])
+    extends LeiosFetching[F, P](announced):
   /** [[FetchKernel.admitAnnouncement]] of the announcement `anc`, whose slot begins at `onset`. */
   def admitAnnouncement(
       anc: AnnouncingHeader,
@@ -87,24 +98,83 @@ final class FetchShared[F[_], P] private (
       .fromBytes(anc.headerHash)
       .fold(F.pure(Admission.Refused[F](Admission.Unadmitted.Failed): Admission[F]))(admit)
 
-  /** The announcement `anc`, new to the node, accepted as validated at `validatedAt`, in
-    * picoseconds since the Unix epoch (`onValidAnnouncement`'s write, ouroboros-consensus a65b396b
-    * `Ouroboros/Consensus/Leios/AnnounceState.hs:122-126`, whose `announcementAge` is the distance
-    * from its election slot's onset to its validation).
+  /** Every peer is taken for an ordinary one (#1809): the two have the same credit in
+    * [[xyz.kd5ujc.scarab.consensus.leios.fetch.FetchConfig]].
     */
-  def accepted(anc: AnnouncingHeader, validatedAt: BigInt): F[Unit] =
-    RbHash
-      .fromBytes(anc.headerHash)
-      .traverse_(rbHash =>
-        announcements.update(
-          _.accept(AcceptedAnnouncement(anc.fields.election, rbHash, validatedAt))
+  def classOf(population: PeerPopulation): IsBigLedgerPeer = IsBigLedgerPeer.NotBigLedgerPeer
+
+  /** The LeiosFetch client of `peer` 's hot activation (`aLeiosFetchClient`,
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:1508-1548`
+    * at ee9649b0; [[FetchClient]]), inside the peer's registration. The deadlines of its requests
+    * follow the round trips `keepAlive` reads of the connection: what it reads as the client is
+    * opened is there before the first request is.
+    */
+  def session(peer: P, population: PeerPopulation, keepAlive: KeepAliveRtt.Reader[F])(using
+      raise: Raise[F, NetworkError]
+  ): Resource[F, LeiosInitiator.Client[F]] =
+    given Raise[F, RuntimeError] = raise.contramap(FetchClient.ended)
+    for
+      id <- peers.registered(peer, classOf(population))
+      measured <- facts.connection
+      _ <- following(measured, keepAlive)
+      opened <- facts.client(id, classOf(population), measured)
+    yield LeiosInitiator.Client(client.run(opened, _), facts.stop(opened))
+
+  /** The connection's round trips as `keepAlive` reads them, held with the facts (`originalRtt`,
+    * `NodeToNode.hs:1525-1531` at ee9649b0, where each admission reads the cell).
+    */
+  private def following(
+      connection: FetchFacts.Connection,
+      keepAlive: KeepAliveRtt.Reader[F]
+  ): Resource[F, Unit] =
+    def observed(sample: Option[KeepAliveRtt]): F[Unit] =
+      facts.observeRoundTrip(
+        connection,
+        sample.map(rtt =>
+          RttObservation(TimeSpan.of(rtt.duration), MonotonicTime.of(rtt.completedAt))
         )
       )
+    keepAlive.follow.flatMap((now, later) =>
+      Resource.eval(observed(now)) *> later.evalMap(observed).compile.drain.background.void
+    )
 
-  /** The time a validation of an announcement is stamped with, before the central state is asked:
-    * the wall clock in picoseconds since the Unix epoch.
+  /** The workers ([[FetchKernel.withWorkers]]) and, inside them, the decision and the focuser of
+    * the verified `claims`. The release waits for what is queued and the accepted writes to be
+    * settled, unless what it runs in was cancelled or failed.
     */
-  def validatedNow: F[BigInt] = Clock[F].realTimeInstant.map(LeiosNotifyHandling.picos)
+  def threads[E](
+      currentSlot: F[Option[Word64]],
+      forecasts: F[FetchKernel.Forecasts[E]],
+      claims: F[NonEmptyVector[(LeiosClaim, AnnouncementFields)]],
+      fatal: KernelFault => F[Unit]
+  ): Resource[F, Unit] =
+    def linked(thread: Raise[F, KernelFault] ?=> F[Unit]): F[Unit] =
+      LeiosFetching.linked(fatal)(thread)
+    val working = Resource
+      .makeCase(
+        Deferred[F, Unit]
+          .flatMap(ending => linked(kernel.withWorkers(ending.get)).start.tupleLeft(ending))
+      ) { case ((ending, workers), exit) =>
+        (exit match
+            case Resource.ExitCase.Succeeded => ending.complete(()) *> workers.join.void
+            case Resource.ExitCase.Errored(_) | Resource.ExitCase.Canceled => workers.cancel
+            // also where the workers were stopped before they began
+        ).guarantee(facts.close *> facts.clearLocalForges)
+      }
+      .void
+    working *> Vector(
+      linked(fault ?=>
+        kernel
+          .decideForever(currentSlot, forecasts)(using
+            fault.contramap(refused => KernelFault.Defect(KernelFault.DecisionRefused(refused)))
+          )
+          .void
+      ),
+      linked(kernel.focusForever(claims).void)
+    ).traverse_(_.background.void)
+
+  /** [[FetchKernel.prunedToImmTip]]. */
+  def prunedToImmTip(immutableTip: Word64): F[Unit] = kernel.prunedToImmTip(immutableTip)
 
 object FetchShared:
   type Id[P] = LeiosPeerLifetimeId[P]

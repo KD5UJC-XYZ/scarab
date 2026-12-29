@@ -305,7 +305,9 @@ final class RocksLeiosStore[F[_]] private (
       Raise[F, LeiosStoreError]
   ): F[LeiosPromise[F, R]] = submitThen(write, poll)(F.unit)
 
-  /** [[submit]], running `committed` once the write has and before its receipt is read. */
+  /** [[submit]], running `committed` once the write has and before its receipt is read, if it has
+    * one.
+    */
   private[storage] def submitThen[R](write: LeiosWrite[R], poll: Poll[F])(committed: F[Unit])(using
       Raise[F, LeiosStoreError]
   ): F[LeiosPromise[F, R]] =
@@ -331,20 +333,38 @@ final class RocksLeiosStore[F[_]] private (
       Raise[F, LeiosStoreError]
   ): F[R] = write match
     case LeiosWrite.EbBody(point, eb, fills, txs) =>
-      receipted(point, committed)(promoted =>
-        if isPromoted(point, promoted) then Right(()) else insertedBody(key, eb, fills, txs)
-      )((within, _) => confirmedBody(within, key))
+      receipted(point, committed)(insertedUnlessPromoted(point, key, eb, fills, txs))((within, _) =>
+        confirmedBody(within, key)
+      )
+    case LeiosWrite.EbBodyOffsets(point, eb, fills, txs) =>
+      writing(insertedUnlessPromoted(point, key, eb, fills, txs)).flatTap(_ => committed)
     case LeiosWrite.Txs(point, txs) =>
       receipted(point, committed)(promoted =>
         if isPromoted(point, promoted) then Right(None) else insertedTxs(point, key, txs)
       )((within, stored) => confirmedTxs(within, point, key, stored, txs))
+    case LeiosWrite.TxsLanded(point, txs) =>
+      writing(promoted =>
+        if isPromoted(point, promoted) then Right(()) else insertedTxs(point, key, txs).void
+      ).flatTap(_ => committed)
 
+  /** [[insertedBody]], or nothing written at a point promotion has passed. */
+  private def insertedUnlessPromoted(
+      point: EbPoint,
+      key: PointKey,
+      eb: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  )(promoted: Word64)(using ReadOptions): Either[LeiosStoreError, SortedSet[Int]] =
+    if isPromoted(point, promoted) then Right(SortedSet.empty)
+    else insertedBody(key, eb, fills, txs)
+
+  /** The offsets the volatile partition holds at the point once the body is written. */
   private def insertedBody(
       key: PointKey,
       eb: LeiosEb,
       fills: Vector[LocalFill],
       txs: SortedMap[Int, Bytes]
-  )(using ReadOptions): Either[LeiosStoreError, Unit] =
+  )(using ReadOptions): Either[LeiosStoreError, SortedSet[Int]] =
     val held = has(Family.VolEbs, key)
     (if held then offsets(Partition.Volatile, key) else Right(SortedSet.empty[Int])).map {
       written =>
@@ -359,6 +379,7 @@ final class RocksLeiosStore[F[_]] private (
           Option.unless(held)(Op.Put(Family.VolEbs, key, eb.encoded.toArray)).toVector ++
             puts(Partition.Volatile, key, fresh)
         )
+        written ++ fresh.keySet
     }
 
   /** The point's body, if it is there and so the transactions were written. */

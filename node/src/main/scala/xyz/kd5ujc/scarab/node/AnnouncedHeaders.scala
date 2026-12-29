@@ -6,8 +6,8 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader}
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify, ReferenceBuild}
 
-/** The header of a LeiosNotify announcement read by its era as the build the Leios testnet runs
-  * reads it (#757): `Header blk` with the node-to-node decoder of the era
+/** The header of a LeiosNotify announcement read by its era as the node of `referenceBuild` reads
+  * it (#757): `Header blk` with the node-to-node decoder of the era
   * (`HardFork/Combinator/Serialisation/SerialiseNodeToNode.hs:125-130`, ouroboros-consensus
   * `2416493b`). Index 7 is Dijkstra's Leios header ([[LeiosHeader.decode]]), an earlier index that
   * era's header ([[Header.fromNtN]]: Byron's with its epoch length `byronEpochSlots`, a
@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify, ReferenceBuild}
   */
 final class AnnouncedHeaders(
     byronEpochSlots: BigInt,
-    referenceBuild: ReferenceBuild = ReferenceBuild.Leios
+    referenceBuild: ReferenceBuild
 ) extends LeiosNotify.AnnouncementReader:
   def read(header: HfcHeader): Either[DomainError, Unit] = header match
     case HfcHeader.Supported(h) => Header.fromNtN(h, byronEpochSlots, referenceBuild).void

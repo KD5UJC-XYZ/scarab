@@ -1279,6 +1279,24 @@
     },
     {
       "module": "consensus",
+      "path": "consensus/leios/peerbudget",
+      "responsibility": "The pure parts of the LeiosFetch client of cardano-node 12.0.0: its limits, the state of what is outstanding with the bytes each peer has in flight, and the decision that asks each peer in turn for what it offers within its budget",
+      "entryPoints": [
+        "FetchLimits",
+        "BudgetOutstanding",
+        "BudgetDecision",
+        "OfferPrune"
+      ],
+      "suites": [
+        "BudgetDecisionSuite",
+        "BudgetBookkeepingSuite"
+      ],
+      "docs": [
+        "docs/leios.md"
+      ]
+    },
+    {
+      "module": "consensus",
       "path": "consensus/state",
       "responsibility": "Extended ledger state, chain-dependent state, era history, telescope, state mirror",
       "entryPoints": [
@@ -1603,6 +1621,27 @@
         "MigrateSuite"
       ],
       "docs": []
+    },
+    {
+      "module": "node",
+      "path": "node/leiosbudget",
+      "responsibility": "The Leios fetch of cardano-node 12.0.0: one lock over what is outstanding, the peers with their offers and requests, the decision loop and the focusers, the handling of replies, and the client of a connection; LeiosFetchPolicy.of chooses by the build between it and node/leiosfetch",
+      "entryPoints": [
+        "BudgetShared",
+        "BudgetKernel",
+        "BudgetPeers",
+        "BudgetClient",
+        "BudgetReplies",
+        "RequestsToSend"
+      ],
+      "suites": [
+        "BudgetRepliesSuite",
+        "BudgetKernelSuite",
+        "BudgetConnectionSuite"
+      ],
+      "docs": [
+        "docs/leios.md"
+      ]
     },
     {
       "module": "node",

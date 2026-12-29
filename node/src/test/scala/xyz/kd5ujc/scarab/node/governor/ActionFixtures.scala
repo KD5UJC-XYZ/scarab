@@ -17,7 +17,7 @@ private[governor] object ActionFixtures:
         BigInt(0),
         false,
         IO.pure(PeerStateActions.Monitoring(PeerStateActions.Status.Warm, None)),
-        trust => actions.activate(peer, trust),
+        actions.activate(peer, _, _),
         actions.deactivate(peer),
         actions.close(peer),
         IO.unit,

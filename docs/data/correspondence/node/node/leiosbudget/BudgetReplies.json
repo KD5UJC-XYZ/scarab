@@ -1,0 +1,134 @@
+{
+ "entries": {
+  "class node.leiosbudget.BudgetReplies": {
+   "class": "Gap",
+   "digest": "b63bdf2192c776e7",
+   "evidence": [
+    "BudgetRepliesSuite"
+   ],
+   "note": "the context's fields as parameters; the mempool's version is optional; a store failure ends the client and is told to the node, where the reference throws it in the client's thread; a voting node's landed transactions are offered for pre-validation, the recorded Improvement of #79, which the 12.0 build keeps",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      143,
+      168
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "LeiosFetchClientContext"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetReplies#block": {
+   "class": "Mirror",
+   "digest": "90b595eb3b098df2",
+   "evidence": [
+    "BudgetRepliesSuite"
+   ],
+   "note": "the peer's fault is typed and raised where the reference throws it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      309,
+      392
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "processLeiosBlock"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      417,
+      478
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "settleBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      502,
+      550
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "writeBodyWithLocalTxs"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetReplies#forged": {
+   "class": "Mirror",
+   "digest": "90ab10ac2871768e",
+   "evidence": [
+    "BudgetRepliesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      571,
+      617
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "acquireForgedEb"
+    }
+   ]
+  },
+  "def node.leiosbudget.BudgetReplies#transactions": {
+   "class": "Improvement",
+   "digest": "d8f743a228c7cb9b",
+   "evidence": [
+    "BudgetRepliesSuite"
+   ],
+   "note": "the reference's steps in its order; after the write, the pre-validation offer, the recorded Improvement of #79, which the 12.0 build keeps",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/79",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      620,
+      704
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "processLeiosBlockTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      711,
+      747
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "settleTxs"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.leiosbudget.BudgetReplies"
+   ],
+   "reason": "the companion object of a type"
+  },
+  {
+   "definitions": [
+    "enum node.leiosbudget.BudgetReplies.Handled"
+   ],
+   "reason": "whether the handler ended or the store failed under it, which in the reference is thrown in the client's own thread as it waits for the write"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosbudget/BudgetReplies.scala"
+}

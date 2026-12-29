@@ -25,7 +25,7 @@
   },
   "def node.leiosfetch.Replies#block": {
    "class": "Gap",
-   "digest": "81ac6469fbaae017",
+   "digest": "b3463c6efeed38bb",
    "evidence": [
     "RepliesOwnershipSuite",
     "RepliesSuite",
@@ -141,7 +141,7 @@
   },
   "def node.leiosfetch.Replies.validated": {
    "class": "Mirror",
-   "digest": "bd86141a771de321",
+   "digest": "cd4db1c14896f691",
    "evidence": [
     "RepliesSuite"
    ],
@@ -161,6 +161,13 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.leiosfetch.Replies.bytesOf",
+    "def node.leiosfetch.Replies.txsFault"
+   ],
+   "reason": "read by the replies of both policies: a reply check's fault as the protocol's, and the closure's size"
+  },
   {
    "definitions": [
     "def node.leiosfetch.Replies.references",

@@ -6,7 +6,7 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.ChainError
-import xyz.kd5ujc.scarab.protocol.{LeiosField, LeiosNotify, LeiosWireError}
+import xyz.kd5ujc.scarab.protocol.{LeiosField, LeiosNotify, LeiosWireError, ReferenceBuild}
 
 /** `MsgLeiosBlockAnnouncement` read as the build the Leios testnet runs reads it (#757): the header
   * is `Header blk`, read with the node-to-node decoder of its era (`dispatchDecoder`,
@@ -15,7 +15,8 @@ import xyz.kd5ujc.scarab.protocol.{LeiosField, LeiosNotify, LeiosWireError}
   * have, fails the message. The node's reader is [[AnnouncedHeaders]].
   */
 class AnnouncedHeadersSuite extends FunSuite:
-  private given LeiosNotify.AnnouncementReader = AnnouncedHeaders(BigInt(21600))
+  private given LeiosNotify.AnnouncementReader =
+    AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
