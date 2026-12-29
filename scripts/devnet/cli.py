@@ -286,6 +286,14 @@ def main():
                          "not hold (#1566); the judge then also requires the start to have parked it (volatileResumed "
                          "dropped), forgotten the certifying blocks it did not select (forgotLeiosCertBlocks) and "
                          "fetched the closures of those blocks again, and the follower to reach the cluster's chain")
+    lt.add_argument("--snapshot-restart", action="store_true",
+                    help="with --follow, also with --follow-vote or --follow-forge: during the load, stop the follower "
+                         "and start it again on its database, its endorser-block store included; a forging one is "
+                         "stopped once its chain has kept an announcing and a certifying block it forged, and the load "
+                         "runs until it forges again; the judge then requires a snapshot of a Dijkstra state restored, the chain resumed whole, and "
+                         "blocks followed, and forged, after the restart")
+    lt.add_argument("--egress-poll-interval", type=float, metavar="SECONDS",
+                    help="EgressPollInterval of every node's configuration (absent by default, which is 0)")
     lt.add_argument("--keep", action="store_true",
                     help="keep the reference container and its nodes' databases (in its tmpfs) after the run, for a "
                          "later step such as a snapshot export or import against them; the run still stops every "

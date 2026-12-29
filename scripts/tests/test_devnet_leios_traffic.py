@@ -510,6 +510,75 @@ class ForgingTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+class SnapshotRestartTest(unittest.TestCase):
+    """`--snapshot-restart`: what the follower's log after its restart shows."""
+
+    @staticmethod
+    def at(no):
+        return {"slot": 10 * no, "blockNo": no, "hash": f"h{no}"}
+
+    def verdict(self, events, forging=True):
+        return lt.snapshot_restart_verdict(events, [self.at(n) for n in range(1, 8)],
+                                           [self.at(n) for n in range(1, 5)], 20, forging)
+
+    def events(self, anchor=2, dropped=0, extended=(5, 6), forged=("h6",)):
+        return [{"event": "snapshotRestored", "anchor": None if anchor is None else self.at(anchor)},
+                {"event": "volatileResumed", "resumed": 2, "dropped": dropped},
+                *({"event": "extended", "block": self.at(n)} for n in extended),
+                *({"event": "forged", "hash": h, "slot": 60} for h in forged)]
+
+    def test_a_dijkstra_snapshot_and_blocks_followed_and_forged_after_it_pass(self):
+        verdict = self.verdict(self.events())
+        self.assertEqual((verdict["verdict"], verdict["problems"], verdict["forgedAfterOnChain"]), ("passed", [], 1))
+        self.assertEqual(self.verdict(self.events(forged=()), forging=False)["verdict"], "passed")
+
+    def test_none_forged_after_the_restart_is_incomplete(self):
+        verdict = self.verdict(self.events(forged=()))
+        self.assertEqual((verdict["verdict"], len(verdict["incomplete"])), ("incomplete", 1))
+
+    def test_each_fault_of_the_restart_fails(self):
+        foreign = self.events()
+        foreign[0] = {"event": "snapshotRestored", "anchor": {**self.at(3), "hash": "other"}}
+        for name, events in {
+                "from genesis": self.events(anchor=None), "of Conway": self.events(anchor=1),
+                "of another chain": foreign, "no start": self.events()[2:], "dropped": self.events(dropped=1),
+                "cut": [*self.events(), {"event": "immutableIncomplete", "block": self.at(2)}],
+                "nothing followed": self.events(extended=()), "forged off the chain": self.events(forged=("x",)),
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(self.verdict(events)["verdict"], "failed")
+
+    def test_a_forger_is_stopped_once_its_chain_has_kept_its_leios_blocks(self):
+        extended = lambda n, h=None: {"event": "extended", "block": {**self.at(n), "hash": h or f"h{n}"}}  # noqa: E731
+        forged = [{"event": "leiosBlockCertified", "atSlot": 20}, {"event": "leiosBlockForged", "slot": 20},
+                  {"event": "forged", "hash": "h2", "slot": 20}]
+        ours = [extended(1), *forged, extended(2)]
+        self.assertFalse(lt.kept_leios_blocks(ours))
+        self.assertTrue(lt.kept_leios_blocks([*ours, extended(3)]))
+        lost = [*ours, {"event": "rolledBack", "from": self.at(2), "to": self.at(1), "depth": 1}, extended(2, "other")]
+        self.assertFalse(lt.kept_leios_blocks([*lost, extended(3)]))
+        for missing in forged[:2]:
+            with self.subTest(missing["event"]):
+                self.assertFalse(lt.kept_leios_blocks([e for e in [*ours, extended(3)] if e is not missing]))
+
+    def test_only_a_block_forged_after_the_restart_ends_the_wait(self):
+        events = [{"event": "forged"}, {"event": "extended"}]
+        self.assertFalse(lt.forged_since(events, {"from": 1}))
+        self.assertTrue(lt.forged_since([*events, {"event": "forged"}], {"from": 1}))
+
+    def test_it_needs_a_follower_and_not_the_other_restart(self):
+        refused = "--snapshot-restart needs --follow, without --follow-restart"
+        for options in ({"follow": False}, {"follow": True, "follow_restart": True}):
+            args = mock.Mock(**{"follow_vote": None, "follow_forge": None, "follow_restart": False,
+                                "snapshot_restart": True, **options})
+            with self.assertRaisesRegex(SystemExit, refused):
+                lt.require_start(args)
+
+    def test_the_poll_interval_is_in_the_configuration_only_when_asked_for(self):
+        self.assertEqual(lt.egress_poll_interval(mock.Mock(egress_poll_interval=None)), {})
+        self.assertEqual(lt.egress_poll_interval(mock.Mock(egress_poll_interval=0.05)), {"EgressPollInterval": 0.05})
+
+
 class CliTest(unittest.TestCase):
     def test_the_command_is_a_run_with_its_own_default_name(self):
         self.assertIn("leios-traffic", cli.RUNS)

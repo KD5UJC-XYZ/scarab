@@ -67,6 +67,12 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   The certifying blocks `--certificates` asks for are counted in the reference nodes' own logs
   (`reference_certifying`), so the follower's on the chain never stand in for them; fewer is incomplete.
 
+- **A restart on the whole database.** With `--snapshot-restart` the follower, a forging one once its chain has kept
+  an announcing and a certifying block it forged (`kept_leios_blocks`), is stopped and started again on its database
+  and its endorser-block store. The judge
+  (`snapshot_restart_verdict`) requires a snapshot of a Dijkstra state restored, the chain resumed whole, blocks
+  followed after that and, of a forging follower, a block it forged after the restart on every reference node's chain.
+
 The judge (`judge`) reads each node's ImmutableDB after the nodes stop, and requires on the chain every node holds:
 an RB that announces an EB, and a certifying RB whose parent is the announcing RB; every node applied that block
 (it is in its immutable chain), and every node's LeiosDB holds the certified EB's closure. The votes come from the
@@ -139,6 +145,12 @@ def dijkstra_spec(image_dijkstra, image_slot_length, slot_length):
     the ratio of the cluster's slot length to the testnet's, so that every period is the same number of slots."""
     scale = slot_length / image_slot_length
     return {**image_dijkstra, **{k: round(image_dijkstra[k] * scale) for k in LEIOS_PERIODS}}
+
+
+def egress_poll_interval(args):
+    """The configuration's `EgressPollInterval` (seconds) with `--egress-poll-interval`, for every node of the run."""
+    seconds = getattr(args, "egress_poll_interval", None)
+    return {} if seconds is None else {"EgressPollInterval": seconds}
 
 
 def certification_gap(spec, slot_length):
@@ -643,6 +655,49 @@ def restart_verdict(events, store, restart, reference):
             "forgot": forgot, "immutableAt": opened, "cut": (cut or {}).get("block")}
 
 
+def forged_since(events, restart):
+    """Whether the follower forged a ranking block after its `restart` (`from`: how long its log was then)."""
+    return any(e.get("event") == "forged" for e in events[restart["from"]:])
+
+
+def snapshot_restart_verdict(events, reference, logged, dijkstra_slot, forging):
+    """What a restart on the whole database (`--snapshot-restart`) showed. `events` is the follower's log after it,
+    `reference` the chain every reference node holds, `logged` the chain the first run selected and `dijkstra_slot`
+    the first slot of Dijkstra. The start must have restored a snapshot of a Dijkstra state, resumed its chain without
+    dropping or cutting a block, as it kept its endorser-block store, and followed a block of the reference chain
+    after that. With `forging`, a block the follower forged after the restart must be on the reference chain; none
+    forged is incomplete (CNF-2)."""
+    problems, incomplete = [], []
+    first = lambda kind: next((e for e in events if e.get("event") == kind), None)  # noqa: E731
+    restored, resumed, cut = first("snapshotRestored"), first("volatileResumed"), first("immutableIncomplete")
+    anchor = (restored or {}).get("anchor")
+    if anchor is None:
+        problems.append(f"the restart restored no snapshot of the chain ({restored})")
+    elif anchor["slot"] < dijkstra_slot:
+        problems.append(f"the restart restored a snapshot at slot {anchor['slot']}, before Dijkstra's first slot "
+                        f"{dijkstra_slot}")
+    elif anchor["hash"] not in {b["hash"] for b in logged}:
+        problems.append(f"the restart restored a snapshot at {anchor}, which the first run's chain does not hold")
+    if resumed is None:
+        problems.append("the restart logged no volatileResumed")
+    elif resumed.get("dropped", 0):
+        problems.append(f"the restart dropped {resumed['dropped']} blocks of its chain")
+    if cut is not None:
+        problems.append(f"the restart cut its immutable chain at {cut.get('block')}")
+    held = {b["hash"] for b in reference}
+    after = [e["block"]["hash"] for e in events if e.get("event") == "extended"]
+    if not any(h in held for h in after):
+        problems.append(f"none of the {len(after)} blocks selected after the restart is on the reference chain")
+    forged = [e["hash"] for e in events if e.get("event") == "forged" and "hash" in e]
+    if forging and not forged:
+        incomplete.append("the follower forged no block after its restart")
+    elif forging and not any(h in held for h in forged):
+        problems.append(f"none of the {len(forged)} blocks forged after the restart is on the reference chain")
+    return {"verdict": "failed" if problems else "incomplete" if incomplete else "passed", "problems": problems,
+            "incomplete": incomplete, "anchor": anchor, "resumed": resumed, "extendedAfter": len(after),
+            "forgedAfter": len(forged), "forgedAfterOnChain": sum(1 for h in forged if h in held)}
+
+
 # rc-2026w49's kinds, and rc-2026w50's of the same events (`leios_traces`): an endorser block forged, a certifying
 # block forged (the field only such a `TraceForgedBlock` has) and a vote cast
 KIND_COUNT_COMMAND = ("grep -ho '\"kind\":\"Leios\\(BlockForged\\|BlockCertified\\|Voted\\)\"\\|"
@@ -711,6 +766,16 @@ def scarab_counts(events):
         if e.get("event") in SCARAB_FORGE_EVENTS:
             counts[e["event"]] = counts.get(e["event"], 0) + 1
     return counts
+
+
+def kept_leios_blocks(events):
+    """Whether the chain the follower's log selected holds, below another block, both an announcing and a certifying
+    block the follower forged. `forging_verdict` requires one of each on the reference nodes' chain, and a block just
+    forged may still lose its height to another pool's."""
+    kept = {b["hash"] for b in leios_follow.selected_chain(events)[:-1]}
+    slots = {e["slot"] for e in events if e.get("event") == "forged" and e.get("hash") in kept}
+    return (any(e.get("event") == "leiosBlockForged" and e.get("slot") in slots for e in events) and
+            any(e.get("event") == "leiosBlockCertified" and e.get("atSlot") in slots for e in events))
 
 
 def reference_certifying(kinds, certificates):
@@ -890,6 +955,9 @@ def require_start(args):
                                                    or getattr(args, "follow_vote", None) is not None
                                                    or getattr(args, "follow_forge", None) is not None):
         raise SystemExit("--follow-restart needs --follow, without --follow-vote or --follow-forge")
+    if getattr(args, "snapshot_restart", False) and (not getattr(args, "follow", False)
+                                                     or getattr(args, "follow_restart", False)):
+        raise SystemExit("--snapshot-restart needs --follow, without --follow-restart")
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py down` first")
@@ -955,6 +1023,7 @@ def _drive(args, root, started):
     put_file(args.name, f"{ENV}-spec/dijkstra.json", json.dumps(spec, indent=2))
     make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json",
                  config_extra={"LeiosMinOfferLead": args.min_offer_lead,
+                               **egress_poll_interval(args),
                                **announcement_age_limits(spec)})
     for n in range(1, args.pools + 1):
         in_ref(args.name, bls_keygen_command(n))
@@ -990,7 +1059,16 @@ def _drive(args, root, started):
         severities = forging_severities(severities)
     follower, follower_failure = None, None
     restarting = following and getattr(args, "follow_restart", False)
+    reopening = following and getattr(args, "snapshot_restart", False)
     restart = None
+
+    def restart_pending():
+        """Whether a restart asked for is still to come, or the forger has not forged since it."""
+        if not (restarting or reopening):
+            return False
+        return restart is None or (reopening and forging is not None and
+                                   not forged_since(read_log(SINGLE_FOLLOWER.log(root))[0], restart))
+
     net = f"--testnet-magic {MAGIC} --socket-path {socket()}"
 
     def wait_for(what, done, poll=1.0):
@@ -1083,8 +1161,9 @@ def _drive(args, root, started):
         log({"txMonitor": leios_follow.monitor_verdict(monitored)})
     # what the load did since the last look at the logs: passes, waves, the mempool sizes it saw
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
-    # with --follow-restart the load's end does not end the wait for the follower's restart
-    while time.monotonic() < deadline and (left or (restarting and restart is None and not follower_failure)):
+    forged_enough = forging is None
+    # with --follow-restart or --snapshot-restart the load's end does not end the wait for the follower's restart
+    while time.monotonic() < deadline and (left or (restart_pending() and not follower_failure)):
         size = _json(args.name, f"{CLI} query tx-mempool info {net}")["sizeInBytes"]
         window.update(passes=window["passes"] + 1, mempoolMax=max(window["mempoolMax"], size),
                       mempoolMin=size if window["mempoolMin"] is None else min(window["mempoolMin"], size))
@@ -1103,6 +1182,12 @@ def _drive(args, root, started):
             if follower_failure:
                 log({"followerFailed": follower_failure})
                 break
+        if reopening and restart is None and follower_failure is None:
+            follower, restart, follower_failure = _reopen_follower(args, root, follower, severities, log, voter,
+                                                                   forging is not None)
+            if follower_failure:
+                log({"followerFailed": follower_failure})
+                break
         if time.monotonic() - last_check > args.check_seconds:
             counts = kind_counts(in_ref(args.name, KIND_COUNT_COMMAND, check=False).stdout, translating)
             log({"submitted": submitted, "left": len(left), **window, "traces": counts})
@@ -1114,12 +1199,13 @@ def _drive(args, root, started):
                     log({"followerFailed": follower_failure})
                     break
             if forging is not None:
-                # the follower's own certifying blocks: the run goes on until it forged one
-                counts["scarab"] = scarab_counts(leios_follow.final_log(root)[0])
+                # the follower's own Leios blocks: the run goes on until its chain has kept them
+                forge_log = leios_follow.final_log(root)[0]
+                forged_enough = kept_leios_blocks(forge_log)
+                counts["scarab"] = scarab_counts(forge_log)
                 log({"scarab": counts["scarab"]})
-            if counts.get("LeiosBlockCertified", 0) >= args.certificates and (
-                    forging is None or counts["scarab"].get("leiosBlockCertified", 0) >= 1) and (
-                    not restarting or restart is not None):
+            if counts.get("LeiosBlockCertified", 0) >= args.certificates and forged_enough and (
+                    not restart_pending()):
                 break
         time.sleep(0.5)
     deep = max(t["block"] for t in (tip(args.name, n) for n in ports) if t) + args.security_param + 2
@@ -1170,7 +1256,7 @@ def _drive(args, root, started):
                                              exit_code=follow["exit"],
                                              unrecognised=unrecognised, monitor=monitored,
                                              removed_upto=(immutable_tip(events[restart["from"]:])
-                                                           if restart is not None else None))
+                                                           if restarting and restart is not None else None))
         judged["problems"] = ([follow["failure"]] if follow["failure"] else []) + store_problems + judged["problems"]
         own_certified, own_counts = leios_follow.forged_by_follower(events)
         refusals = leios_follow.refused_verdict(refused, events, common, certified | own_certified,
@@ -1191,6 +1277,16 @@ def _drive(args, root, started):
             follow["restart"] = {"tip": (restart or {}).get("logged", [{}])[-1],
                                  "targets": (restart or {}).get("targets"), **restarted}
             judged["problems"] = judged["problems"] + restarted["problems"]
+        if reopening:
+            reopened = (snapshot_restart_verdict(events[restart["from"]:], common, restart["logged"],
+                                                 args.dijkstra_epoch * args.epoch_length, forging is not None)
+                        if restart is not None
+                        else {"verdict": "failed", "problems": ["the follower was not restarted"], "incomplete": []})
+            follow["snapshotRestart"] = reopened
+            judged["problems"] = judged["problems"] + reopened["problems"]
+            judged["incomplete"] = judged["incomplete"] + reopened["incomplete"]
+            if reopened["incomplete"] and judged["verdict"] == "passed":
+                judged["verdict"] = "incomplete"
         if judged["problems"]:
             judged["verdict"] = "failed"
         follow = {**follow, "verdict": judged, "storeChecked": len(points)}
@@ -1255,6 +1351,35 @@ def _reference_block(name, timeout):
         return None
 
 
+def _stop_for_restart(args, follower):
+    """Stop the follower to start it again: (its exit status, why it did not stop cleanly or None)."""
+    status = leios_follow.stop(args, follower)
+    listed = subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{SINGLE_FOLLOWER.container(args.name)}$"],
+                            capture_output=True, text=True)
+    gone = listed.returncode == 0 and not listed.stdout.strip()
+    if status not in (0, 143) or not gone:
+        return status, f"the follower did not stop cleanly for its restart (exit {status}, container gone: {gone})"
+    return status, None
+
+
+def _reopen_follower(args, root, follower, severities, log, voter, forges):
+    """`--snapshot-restart`: the follower is stopped and started again on its whole database, with the pool's keys it
+    had (`voter`, `forges`). A forging one is stopped once its chain has kept Leios blocks of its own
+    (`kept_leios_blocks`), so that its later blocks follow them. Returns (follower, restart, failure), as `_restart_follower` does."""
+    failure = leios_follow.problem(root, follower, severities)
+    if failure:
+        return follower, None, failure
+    if forges and not kept_leios_blocks(leios_follow.final_log(root)[0]):
+        return follower, None, None
+    status, unclean = _stop_for_restart(args, follower)
+    if unclean:
+        return follower, None, unclean
+    events = read_log(SINGLE_FOLLOWER.log(root))[0]
+    logged = leios_follow.selected_chain(events)
+    log({"followerSnapshotRestart": {"tip": logged[-1] if logged else None, "stopped": status}})
+    return leios_follow.start(args, voter, forges=forges), {"from": len(events), "logged": logged}, None
+
+
 def _restart_follower(args, root, follower, severities, log, translating):
     """`--follow-restart`: once a certifying block a reference node forged is on the follower's chain within `k`
     blocks of its tip (`restart_target`), the follower is stopped, and only once it has stopped its endorser-block
@@ -1270,13 +1395,9 @@ def _restart_follower(args, root, follower, severities, log, translating):
     if not restart_target(leios_follow.selected_chain(read_log(SINGLE_FOLLOWER.log(root))[0]), certified,
                           args.security_param):
         return follower, None, None
-    status = leios_follow.stop(args, follower)
-    listed = subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{SINGLE_FOLLOWER.container(args.name)}$"],
-                            capture_output=True, text=True)
-    gone = listed.returncode == 0 and not listed.stdout.strip()
-    if status not in (0, 143) or not gone:
-        return follower, None, f"the follower did not stop cleanly for its restart (exit {status}, container gone: " \
-                               f"{gone})"
+    status, unclean = _stop_for_restart(args, follower)
+    if unclean:
+        return follower, None, unclean
     events = read_log(SINGLE_FOLLOWER.log(root))[0]
     logged = leios_follow.selected_chain(events)
     # the traces again, so a certifying block forged while the follower stopped is a target too
