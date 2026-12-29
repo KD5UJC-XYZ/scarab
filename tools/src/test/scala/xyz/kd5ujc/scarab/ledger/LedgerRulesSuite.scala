@@ -249,13 +249,7 @@ class LedgerRulesSuite extends FunSuite:
       LedgerRulesNames.of(spent, NoContext.copy(hasInputs = false)),
       Vector(ReportName.InputSetEmptyUTxO)
     )
-    val noModel = utxo(
-      ConwayUtxoPredFailure.UtxosFailure(
-        ConwayUtxosPredFailure.CollectErrors(
-          NonEmptyList.one(CollectError.NoCostModel[Conway](PlutusLanguage.V3))
-        )
-      )
-    )
+    val noModel = collected(CollectError.NoCostModel[Conway](PlutusLanguage.V3))
     assertEquals(
       LedgerRulesNames.of(noModel, NoContext),
       Vector(ReportName.MissingCostModel)
@@ -290,12 +284,17 @@ class LedgerRulesSuite extends FunSuite:
   test(
     "the result is the first failure the schema names, and LEDGER's acceptance after a refusal only the mempool makes is a pass"
   ) {
-    val unnamed = utxow(ConwayUtxowPredFailure.InvalidMetadata())
+    val unnamed = collected(CollectError.NoWitness[Conway](Hash28))
     val value = utxo(ConwayUtxoPredFailure.InputSetEmptyUTxO())
     def refused(fs: LedgerRulesNames.Failure*) =
       result(LedgerRulesVerdict.Refused(fs.toVector, Vector.empty, NoContext))
     assertEquals(refused(unnamed, fee, value), Some("FeeTooSmallUTxO"))
     assertEquals(refused(unnamed), None)
+    assertEquals(
+      refused(utxow(ConwayUtxowPredFailure.InvalidMetadata())),
+      Some("InvalidMetadata"),
+      "a name the fixtures expect and the site's schema leaves out"
+    )
     val unelected = mempool(MempoolProblem.UnelectedCommittee(Vector.empty))
     assert(LedgerRulesNames.mempoolOnly(unelected))
     assertEquals(
@@ -303,6 +302,13 @@ class LedgerRulesSuite extends FunSuite:
       Some("pass")
     )
   }
+
+  private def collected(error: CollectError[Conway]) =
+    utxo(
+      ConwayUtxoPredFailure.UtxosFailure(
+        ConwayUtxosPredFailure.CollectErrors(NonEmptyList.one(error))
+      )
+    )
 
   private val fee =
     utxo(ConwayUtxoPredFailure.FeeTooSmallUTxO(Mismatch[RelGTEQ, Coin](Coin(1), Coin(2))))
@@ -367,6 +373,10 @@ class LedgerRulesSuite extends FunSuite:
     )
     assertEquals(
       expectation(Json.obj("predicate" -> "PoolMetadataHashTooBig".asJson)).map(_.refusal),
+      Right(Some(ReportName.PoolMetadataHashTooBig))
+    )
+    assertEquals(
+      expectation(Json.obj("predicate" -> "NoSuchPredicate".asJson)).map(_.refusal),
       Right(None)
     )
     assert(expectation(Json.obj()) match {
@@ -601,9 +611,9 @@ class LedgerRulesSuite extends FunSuite:
     )
   }
 
-  test("the report names are the schema's 80, each once") {
-    assertEquals(ReportName.values.length, 80)
-    assertEquals(ReportName.values.map(_.toString).distinct.length, 80)
+  test("the report names are the schema's 80 and the 4 its fixtures add, each once") {
+    assertEquals(ReportName.values.length, 84)
+    assertEquals(ReportName.values.map(_.toString).distinct.length, 84)
   }
 
   test("a fixture file's id is its first five digits") {

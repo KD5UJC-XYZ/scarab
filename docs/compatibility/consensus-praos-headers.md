@@ -46,3 +46,23 @@ cover both rejection of earlier-leaf signatures at large periods and final-leaf 
 `ProviderDefectSuite` compares the original predicate verdicts; it does not establish a complete
 header, modified-genesis startup or network verdict. With a configured lifetime at most 64,
 relative periods above 63 cannot reach KES after window validation.
+
+## VRF verification
+
+`StrictDraft03` gives the verdict of the reference's `crypto_vrf_ietfdraft03_verify`, and its output, on the 4,653
+fixed-size rows of the [corpus](../../fixtures/vrf/README.md) (#1402). Among them are 133 accepted and 157 refused
+proofs whose public key, Gamma or both have a component of small order, or are of small order: the case where a
+verifier that subtracts [c]Y differs from the reference, which adds [-c mod L]Y. The same rows were run through the
+verifier inside the released executable of each supported build, with no difference:
+
+| `--reference-build` | Executable run | Source pin in the node's flake |
+|---|---|---|
+| `11.1` | cardano-node 11.1.3 | IntersectMBO/libsodium `dbb48cce` |
+| `11.2` | cardano-node 11.2.4 | IntersectMBO/libsodium `dbb48cce` |
+| `leios` | cardano-node of rc-2026w51 (`644be620`) | IntersectMBO/libsodium `dbb48cce`; that the image was built through that flake is not established |
+
+None links the VRF code bundled in cardano-crypto-praos ([how that was read](../running/fuzzing.md#differential-targets-against-the-references-libsodium-1418)).
+
+Not established: agreement on inputs outside the corpus and the differential fuzz runs; and the Haskell code around
+the C function was read, not run (`Cardano.Crypto.VRF.Praos.verify`, cardano-base `060819b5`). An alpha above 1 MiB is
+a kept difference that no header reaches ([decisions](../decisions.md#reference-fidelity), #1418).

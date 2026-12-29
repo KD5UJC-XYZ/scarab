@@ -46,12 +46,12 @@ object DatasetCheck:
     */
   val byteExact: Set[String] = Set(
     "header",
-    "transaction_body",
-    "transaction_witness_set",
-    "native_script",
-    "plutus_data",
+    "transaction-body",
+    "transaction-witness-set",
+    "native-script",
+    "plutus-data",
     "redeemers",
-    "auxiliary_data"
+    "auxiliary-data"
   )
 
   /** The outcome of the sample `input` of `rule` (none when Scarab maps no rule of that name), of

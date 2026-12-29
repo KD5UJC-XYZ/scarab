@@ -55,7 +55,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyRole,
   Network,
   PoolMetadata,
-  PoolParamsBlsKey,
   ProtVer,
   ShelleyBasedEra,
   StakePoolParams
@@ -695,9 +694,7 @@ object DijkstraFailureCbor:
     * [[PoolRelays.encode]] writes canonical `StrictSeq StakePoolRelay` CBOR.
     */
   private def registration(p: StakePoolParams): Either[PoolParametersCause, Bytes] =
-    val bls = p.blsKey match
-      case PoolParamsBlsKey.Leios(key)                           => key
-      case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Node11_2 => None
+    val bls = p.blsKey.named
     for
       relays <- PoolRelays
         .decodeState(p.relays)

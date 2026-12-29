@@ -7,7 +7,7 @@ cites the site's file and line at that commit. What the site's scoring reads fro
 ledger-rules fixtures' expected results, the uplc-conformance expectations and the uplc-turbo corpus) is read from
 a checkout of the site at that commit (`Site.read`). A report the site could not read counts as no report, as on
 the site. One rule is left out: the site also fails a uplc-turbo benchmark whose budget disagrees with the other
-nodes' reports (62800627 scenarios/uplc-turbo/build.py:209-288 and 410-423), which the reports repository does
+nodes' reports (03e2ce3a scenarios/uplc-turbo/build.py:209-288 and 410-423), which the reports repository does
 not hold.
 """
 from __future__ import annotations
@@ -29,22 +29,22 @@ from conformance.scenarios import LABELS, PRODUCTION, PROTOCOL_ERAS, SCENARIOS, 
 SITE_REPOSITORY = "pragma-org/node-diversity-conformance"
 # The commit whose scoring this module mirrors. A change of the site's pin in pins.json needs its scoring read
 # again at the new commit before this moves with it.
-SITE_COMMIT = "628006278309c02a1c3e49dce00e43595d925c2e"
+SITE_COMMIT = "03e2ce3a189f702796518987c33a61c91f1c03f5"
 SITE = "https://pragma-org.github.io/node-diversity-conformance/"
-# 62800627 scripts/build_common.py:32 and 416-418: the era a node is scored by when it reports several.
+# 03e2ce3a scripts/build_common.py:33 and 439-441: the era a node is scored by when it reports several.
 DEFAULT_ERA = "conway"
-# 62800627 scripts/build_common.py:37-42.
+# 03e2ce3a scripts/build_common.py:38-43.
 CBOR_V1_CLASSES = {
     "valid": ("generated_decoded_reencoded",),
     "invalid": ("generated_must_be_rejected", "zap_must_be_rejected"),
 }
 CBOR_REPORT_FIELDS = ("generated_at", "protocol_version", "dataset_commit", "implementation_commit", "results")
-# 62800627 scenarios/uplc-turbo/build.py:15-17: a dimension passes within twice its budget, or within an absolute
+# 03e2ce3a scenarios/uplc-turbo/build.py:15-17: a dimension passes within twice its budget, or within an absolute
 # tolerance of it.
 DEVIATION_LIMIT = 1.0
 CPU_TOLERANCE_US = 200
 MEMORY_TOLERANCE_BYTES = 320 * 1024
-# 62800627 scenarios/uplc-conformance/build.py:15 and 28.
+# 03e2ce3a scenarios/uplc-conformance/build.py:15 and 28.
 EVALUATION_TOKENS = re.compile(r'"(?:\\.|[^"\\])*"|[()[\],{}]|[^\s()[\],{}]+', re.DOTALL)
 BUDGET_TEXT = re.compile(r"cpu:\s*(-?\d+).*?mem:\s*(-?\d+)", re.DOTALL)
 
@@ -54,7 +54,7 @@ class ScoreError(ValueError):
 
 
 class Unreadable(ValueError):
-    """A report the site could not read, which it counts as no report (62800627 scripts/build_common.py:409-414)."""
+    """A report the site could not read, which it counts as no report (03e2ce3a scripts/build_common.py:432-437)."""
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ class Score:
 
     @property
     def ratio(self) -> float:
-        # 62800627 scripts/build.py:46.
+        # 03e2ce3a scripts/build.py:46.
         return self.met / self.total if self.total else 0.0
 
 
@@ -77,7 +77,7 @@ def _json(path: Path) -> Any:
 
 
 def expected_result(expected: Any) -> Any:
-    """The result a ledger-rules fixture expects (62800627 scenarios/ledger-rules/build.py:46-56)."""
+    """The result a ledger-rules fixture expects (03e2ce3a scenarios/ledger-rules/build.py:46-56)."""
     if expected == "Pass":
         return "pass"
     if isinstance(expected, dict):
@@ -87,6 +87,32 @@ def expected_result(expected: Any) -> Any:
         if predicate:
             return predicate
     return "failed"
+
+
+def report_schema(site: Path, scenario: str) -> Any:
+    """The scenario's report schema at the site checkout, widened for ledger-rules by `unlisted_results`."""
+    schema = _json(site / SCENARIOS[scenario].schema)
+    for result in unlisted_results(site, scenario):
+        schema["properties"]["scenarios"]["items"]["properties"]["result"]["oneOf"].append({"const": result})
+    return schema
+
+
+def unlisted_results(site: Path, scenario: str) -> tuple[str, ...]:
+    """The results that the site's ledger-rules fixtures expect and its report schema leaves out: the schema lists the results by hand, and at 03e2ce3a it lacks four predicates that the fixtures
+    of the same commit expect (00384, 00390, 00394 and 00395), which other nodes report and the site counts as met,
+    since its build validates no report against the schema."""
+    if scenario != "ledger-rules":
+        return ()
+    schema = _json(site / SCENARIOS[scenario].schema)
+    try:
+        listed = schema["properties"]["scenarios"]["items"]["properties"]["result"]["oneOf"]
+        known = {option["const"] for option in listed}
+    except (KeyError, TypeError):
+        return ()
+    fixtures = site / "scenarios" / "ledger-rules" / "fixtures" / "scenarios"
+    documents = [document for path in fixtures.glob("*.json") if isinstance(document := _json(path), dict)]
+    expected = {expected_result(document.get("expected", "Pass")) for document in documents}
+    return tuple(sorted(expected - known - {"failed"}))
 
 
 @dataclass(frozen=True)
@@ -100,7 +126,7 @@ class Site:
     @staticmethod
     def read(site: Path) -> Site:
         """From a checkout of the site's `scenarios/`."""
-        # 62800627 scripts/build_common.py:443-451: the scenarios in the order of their directories' names.
+        # 03e2ce3a scripts/build_common.py:466-474: the scenarios in the order of their directories' names.
         metadata = {}
         for path in sorted((site / "scenarios").glob("*/scenario.json")):
             scenario = _json(path)
@@ -122,7 +148,7 @@ class Site:
 
     @staticmethod
     def _ledger(site: Path) -> dict[str, Any]:
-        """Each fixture id and the result it expects (62800627 scenarios/ledger-rules/build.py:24-43 and 97); a
+        """Each fixture id and the result it expects (03e2ce3a scenarios/ledger-rules/build.py:24-43 and 97); a
         later file of the same id replaces an earlier one."""
         definitions = {}
         for path in sorted((site / "scenarios" / "ledger-rules" / "fixtures" / "scenarios").glob("*.json")):
@@ -138,7 +164,7 @@ class Site:
 
     @staticmethod
     def _uplc(path: Path) -> tuple[dict, ...]:
-        """The expected vectors (62800627 scenarios/uplc-conformance/build.py:32-34)."""
+        """The expected vectors (03e2ce3a scenarios/uplc-conformance/build.py:32-34)."""
         document = _json(path)
         expectations = document.get("scenarios") if isinstance(document, dict) else None
         if not isinstance(expectations, list) or not all(isinstance(item, dict) and "id" in item
@@ -148,7 +174,7 @@ class Site:
 
     @staticmethod
     def _turbo(path: Path) -> tuple[str, ...]:
-        """The corpus's benchmarks, from the schema's enumeration (62800627 scenarios/uplc-turbo/build.py:49-56)."""
+        """The corpus's benchmarks, from the schema's enumeration (03e2ce3a scenarios/uplc-turbo/build.py:49-56)."""
         schema = _json(path)
         try:
             benchmarks = schema["$defs"]["benchmark"]["properties"]["bench"].get("enum")
@@ -161,7 +187,7 @@ class Site:
 
 
 def _era_of_protocol(protocol_version: Any) -> str:
-    """62800627 scripts/build_common.py:274-279."""
+    """03e2ce3a scripts/build_common.py:289-294."""
     try:
         major = int(str(protocol_version).split(".")[0])
     except ValueError as error:
@@ -173,7 +199,7 @@ def _era_of_protocol(protocol_version: Any) -> str:
 
 
 def _cbor_kind(category: str) -> str:
-    """62800627 scripts/build_common.py:256-262."""
+    """03e2ce3a scripts/build_common.py:262-268."""
     if category in ("valid", "manual-valid"):
         return "valid"
     if category == "manual-invalid" or re.fullmatch(r"invalid-zap-[0-9]+", category):
@@ -183,7 +209,7 @@ def _cbor_kind(category: str) -> str:
 
 def _cbor_v2(report: dict) -> tuple[str, Score]:
     """A version 2 report's era, and its score: every sample counts, and one whose outcome is `true` is met
-    (62800627 scripts/build_common.py:282-322; scenarios/cbor-decoding/build.py:110-114, its `rules` being empty
+    (03e2ce3a scripts/build_common.py:297-337; scenarios/cbor-decoding/build.py:110-114, its `rules` being empty
     exactly when its results are)."""
     missing = [field for field in CBOR_REPORT_FIELDS if field not in report]
     if missing:
@@ -202,15 +228,15 @@ def _cbor_v2(report: dict) -> tuple[str, Score]:
             met += 1
         elif not isinstance(outcome, str):
             raise Unreadable(f"outcome of {sample!r} must be true or an error message")
-    # The site names the corpus by `dataset_commit[:7]` (build_common.py:315), which only text or a list can take.
+    # The site names the corpus by `dataset_commit[:7]` (build_common.py:330), which only text or a list can take.
     if not isinstance(report["dataset_commit"], (str, list)):
         raise Unreadable(f"dataset_commit {report['dataset_commit']!r} cannot be cut")
     return era, Score(met, len(results))
 
 
 def _v1_counts(outcome: Any) -> dict[str, Any]:
-    """A version 1 outcome's classes merged into the kinds of a version 2 report (62800627
-    scripts/build_common.py:265-271)."""
+    """A version 1 outcome's classes merged into the kinds of a version 2 report (03e2ce3a
+    scripts/build_common.py:280-286)."""
     if not isinstance(outcome, dict):
         raise Unreadable(f"version 1 counts {outcome!r} are not an object")
     try:
@@ -221,7 +247,7 @@ def _v1_counts(outcome: Any) -> dict[str, Any]:
 
 
 def _cbor_v1(report: dict) -> tuple[Any, Score]:
-    """A version 1 report's era, conway when it names none, and its score (62800627 scripts/build_common.py:330-345;
+    """A version 1 report's era, conway when it names none, and its score (03e2ce3a scripts/build_common.py:345-369;
     scenarios/cbor-decoding/build.py:104-115). Scarab writes only version 2 reports."""
     if report.get("scenario") != "cbor-decoding":
         raise Unreadable(f"report belongs to {report.get('scenario')!r}, expected 'cbor-decoding'")
@@ -243,7 +269,7 @@ def _cbor_v1(report: dict) -> tuple[Any, Score]:
 
 def cbor(report: dict, era: str | None) -> Score:
     """A CBOR report read as the site reads it, version 2, version 1 or the legacy form without a version, and
-    refused unless it is of `era` (62800627 scripts/build_common.py:325-346 and 380-381)."""
+    refused unless it is of `era` (03e2ce3a scripts/build_common.py:340-369 and 403-404)."""
     if report.get("version") == "2":
         read, score = _cbor_v2(report)
     elif "version" not in report:
@@ -270,7 +296,7 @@ def _items(report: dict, key: str) -> list[dict]:
 
 def ledger(report: dict, definitions: dict[str, Any]) -> Score:
     """A fixture is met when the result reported under the first five characters of its id is the one it
-    expects; of several, the last counts (62800627 scenarios/ledger-rules/build.py:59-60 and 93-107)."""
+    expects; of several, the last counts (03e2ce3a scenarios/ledger-rules/build.py:59-60 and 93-107)."""
     results = {str(item.get("id", ""))[:5]: item.get("result") for item in _items(report, "scenarios")
                if str(item.get("id", ""))[:5] in definitions}
     return Score(sum(results.get(identifier) == expected for identifier, expected in definitions.items()),
@@ -278,7 +304,7 @@ def ledger(report: dict, definitions: dict[str, Any]) -> Score:
 
 
 def normalize_evaluation(value: Any) -> Any:
-    """A result without the pretty-printer's whitespace (62800627 scenarios/uplc-conformance/build.py:10-20)."""
+    """A result without the pretty-printer's whitespace (03e2ce3a scenarios/uplc-conformance/build.py:10-20)."""
     if not isinstance(value, str):
         return value
     normalized = " ".join(EVALUATION_TOKENS.findall(value))
@@ -289,7 +315,7 @@ def normalize_evaluation(value: Any) -> Any:
 
 
 def budget_value(value: Any) -> Any:
-    """62800627 scenarios/uplc-conformance/build.py:23-29."""
+    """03e2ce3a scenarios/uplc-conformance/build.py:23-29."""
     if isinstance(value, dict):
         return value
     if not isinstance(value, str):
@@ -299,9 +325,13 @@ def budget_value(value: Any) -> Any:
 
 
 def uplc(report: dict, expectations: tuple[dict, ...]) -> Score:
+    return Score(sum(uplc_met(report, expectations)), len(expectations))
+
+
+def uplc_met(report: dict, expectations: tuple[dict, ...]) -> tuple[bool, ...]:
     """Each expectation takes an unused reported vector of its id, one of its Plutus and protocol versions if
-    there is one, else the first; it is met when the versions agree, the results agree and, where it expects a
-    budget, the budgets agree (62800627 scenarios/uplc-conformance/build.py:37-76)."""
+    there is one, else the first; whether each is met, in their order: it is when the versions agree, the results agree and, where it expects a
+    budget, the budgets agree (03e2ce3a scenarios/uplc-conformance/build.py:37-76)."""
     items = _items(report, "scenarios")
     if any(isinstance(item.get("id"), (list, dict)) for item in items):
         raise ScoreError("a reported vector's id is a list or an object, on which the site's build fails")
@@ -309,7 +339,7 @@ def uplc(report: dict, expectations: tuple[dict, ...]) -> Score:
     for item in items:
         reported[item.get("id")].append(item)
     used = set()
-    met = 0
+    met = []
     for expected in expectations:
         candidates = [(index, item) for index, item in enumerate(reported.get(expected["id"], []))
                       if (expected["id"], index) not in used]
@@ -326,18 +356,18 @@ def uplc(report: dict, expectations: tuple[dict, ...]) -> Score:
             expected.get("evaluation"))
         budget = expected.get("budget") is None or (
             versions and budget_value(item.get("budget")) == expected.get("budget"))
-        met += int(evaluation and budget)
-    return Score(met, len(expectations))
+        met.append(evaluation and budget)
+    return tuple(met)
 
 
 def _number(value: Any) -> bool:
-    """62800627 scenarios/uplc-turbo/build.py:22-23."""
+    """03e2ce3a scenarios/uplc-turbo/build.py:22-23."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _within(measured: Any, budget: Any, tolerance: float) -> bool | None:
     """Whether a measurement is within twice its budget or within `tolerance` of it; None when either is
-    absent (62800627 scenarios/uplc-turbo/build.py:84-121)."""
+    absent (03e2ce3a scenarios/uplc-turbo/build.py:84-121)."""
     if measured is None or budget is None:
         return None
     return (measured - budget) / budget <= DEVIATION_LIMIT or abs(measured - budget) <= tolerance
@@ -345,7 +375,7 @@ def _within(measured: Any, budget: Any, tolerance: float) -> bool | None:
 
 def _cpu(item: dict) -> tuple[float | None, float | None]:
     """A benchmark's CPU time and CPU budget, both in µs, each None when absent; the report gives the budget in
-    picoseconds (62800627 scenarios/uplc-turbo/build.py:59-61 and 80-83)."""
+    picoseconds (03e2ce3a scenarios/uplc-turbo/build.py:59-61 and 80-83)."""
     cpu_us = item.get("cpu_us") if _number(item.get("cpu_us")) else None
     cpu_budget = item["budget_cpu"] / 1_000_000 if _number(item.get("budget_cpu")) and item["budget_cpu"] > 0 \
         else None
@@ -380,7 +410,7 @@ def turbo_benchmarks(schema: Path) -> tuple[str, ...]:
 
 def benchmark_met(item: dict | None) -> bool:
     """A benchmark is met when every dimension that can be compared passes and one can; a benchmark not reported
-    fails (62800627 scenarios/uplc-turbo/build.py:59-61, 80-83 and 139-147)."""
+    fails (03e2ce3a scenarios/uplc-turbo/build.py:59-61, 80-83 and 139-147)."""
     if item is None:
         return False
     checks = [check for check in (cpu_within(item), memory_within(item)) if check is not None]
@@ -454,7 +484,7 @@ class Turbo:
 
 
 def turbo_breakdown(report: dict, benchmarks: tuple[str, ...]) -> Turbo:
-    """Each benchmark of the corpus, from the last reported item of its name (62800627
+    """Each benchmark of the corpus, from the last reported item of its name (03e2ce3a
     scenarios/uplc-turbo/build.py:26-34 and 410-423, without the other nodes' budgets)."""
     corpus = set(benchmarks)
     items = report.get("benchmarks", [])
@@ -474,8 +504,8 @@ def turbo(report: dict, benchmarks: tuple[str, ...]) -> Score:
 
 
 def parse(data: bytes) -> dict:
-    """A report file's bytes as the site reads them: gzipped JSON holding an object, or `Unreadable` (62800627
-    scripts/build_common.py:179-180)."""
+    """A report file's bytes as the site reads them: gzipped JSON holding an object, or `Unreadable` (03e2ce3a
+    scripts/build_common.py:180-181)."""
     try:
         report = json.loads(gzip.decompress(data))
     except (OSError, EOFError, zlib.error, ValueError) as error:
@@ -495,7 +525,7 @@ def read(path: Path, scenario: str, era: str | None, site: Site) -> Score:
 
 
 def score_report(report: dict, scenario: str, era: str | None, site: Site) -> Score:
-    """The score of a parsed report of `scenario` and `era`, or `Unreadable` (62800627 scripts/build_common.py:325-346).
+    """The score of a parsed report of `scenario` and `era`, or `Unreadable` (03e2ce3a scripts/build_common.py:340-369).
     """
     if scenario == "cbor-decoding":
         return cbor(report, era)
@@ -542,10 +572,10 @@ def _row(latest: Path, scenario: str, era: str | None, site: Site, evaluator: st
 
 def results(latest: Path, site: Site) -> Results:
     """Every scenario of the site, in its order, with each era Scarab reports; the overall score adds each
-    scenario's ratio over their number, in that order (62800627 scripts/build.py:38-47). A scenario is scored by
-    its Conway report when that can be read, else by the first other era that can (62800627
-    scripts/build_common.py:416-418), in the order of the node's report URLs in its `nodes/<id>/metadata.json`;
-    the site has no entry for Scarab at that commit, and this takes Scarab's own order (`SCENARIOS`)."""
+    scenario's ratio over their number, in that order (03e2ce3a scripts/build.py:38-47). A scenario is scored by
+    its Conway report when that can be read, else by the first other era that can (03e2ce3a
+    scripts/build_common.py:439-441), in the order of the node's report URLs in its `nodes/<id>/metadata.json`;
+    Scarab's names Conway, then Dijkstra (03e2ce3a nodes/scarab/metadata.json:8-11), the order of `SCENARIOS`."""
     rows = []
     ratios = []
     for scenario in site.scenarios:
@@ -563,7 +593,7 @@ def results(latest: Path, site: Site) -> Results:
 
 def percent(ratio: float) -> str:
     """A ratio as the site shows it: cut, never rounded, to two decimals, and 100 only when it is whole
-    (62800627 shared/js/percent.js:4-8), with what JavaScript's `toFixed` gives for a value that is not finite or
+    (03e2ce3a shared/js/percent.js:4-8), with what JavaScript's `toFixed` gives for a value that is not finite or
     is at least 10^21 in magnitude."""
     if ratio == 1:
         return "100%"

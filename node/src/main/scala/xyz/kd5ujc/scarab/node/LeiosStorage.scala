@@ -37,7 +37,7 @@ private[node] object LeiosStorage:
   def follows(build: ReferenceBuild, db: Option[Path]): Either[ConfigError, Plan] =
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(Plan.NoStore)
-      case ReferenceBuild.Leios =>
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         db.map(Plan.OnDisk(_)).toRight(ConfigError(ConfigProblem.LeiosStoreRequired(build)))
 
   /** The store `plan` names ([[follows]]), opened for the resource's life, or none. `locks` is the

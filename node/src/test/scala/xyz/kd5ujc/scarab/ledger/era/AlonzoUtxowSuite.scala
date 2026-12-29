@@ -7,6 +7,7 @@ import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TxEnv, TxOut as FlatTxOut}
@@ -59,7 +60,7 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   import AlonzoRecorded.*
 
   private val t = EraTx.alonzo
-  private val builds = ReferenceBuild.values.toVector
+  private val builds = FlatRecording.Builds
   private val policies = Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic)
 
   // ---- the era rule, one level down, in one judgment

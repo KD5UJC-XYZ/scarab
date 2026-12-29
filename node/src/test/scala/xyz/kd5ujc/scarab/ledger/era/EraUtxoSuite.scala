@@ -6,6 +6,7 @@ import cats.data.NonEmptyChain
 import cats.syntax.all.*
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
+import xyz.kd5ujc.scarab.ledger.FlatRecording
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   Horizon,
@@ -226,7 +227,7 @@ class EraUtxoSuite extends munit.FunSuite:
   ): Vector[(String, Vector[Outcome[F]])] =
     everyCase.map(c =>
       s"era-utxo/$prefix/${c.name}" -> (for
-        build <- ReferenceBuild.values.toVector
+        build <- FlatRecording.Builds
         validation <- TxEnv.Validation.values.toVector
       yield run(c, build, validation))
     )
@@ -582,7 +583,7 @@ class EraUtxoSuite extends munit.FunSuite:
     val recording = FlatRecordings.judgments("era-utxo-ledger/")
     val judged = everyCase.map { c =>
       val wholes = for
-        build <- ReferenceBuild.values.toVector
+        build <- FlatRecording.Builds
         validation <- TxEnv.Validation.values.toVector
       yield wholeLedger(c, build, validation, scarab)
       val cells = wholes.map {

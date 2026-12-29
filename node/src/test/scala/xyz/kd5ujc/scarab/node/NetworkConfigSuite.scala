@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.network.selection.{
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.log.{EventKind, Line, Log}
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
 
 /** What a running build's start makes of a topology shape (#1554). */
 private enum StartShape:
@@ -40,6 +40,9 @@ private enum StartShape:
   * warning of a producer with peer sharing on, then the peer snapshot.
   */
 class NetworkConfigSuite extends FailsOnUncaught:
+  /** The builds a command runs under ([[ReferenceBuildNotYet]] refuses the others). */
+  private val admitted =
+    ReferenceBuild.values.toVector.filter(ReferenceBuildNotYet.admitted(_).isRight)
   private val temporary = fs2.io.file.Files.forAsync[IO].tempDirectory.map(_.toNioPath)
   private val preview = Path.of("fixtures", "preview", "genesis")
   private val forge = List("--forge", "--vrf-skey", "v", "--kes-skey", "k", "--opcert", "o")
@@ -177,13 +180,13 @@ class NetworkConfigSuite extends FailsOnUncaught:
         case _                                                          => false
       IO.blocking(configured(root, "PraosMode", None))
         .flatMap(config =>
-          ReferenceBuild.values.toVector.traverse(build =>
+          admitted.traverse(build =>
             shapes.traverse((name, text, expected) =>
               outcome(config, build, text).map(result => (name, expected, result))
             )
           )
         )
-        .map(_.zip(ReferenceBuild.values).foreach { (results, build) =>
+        .map(_.zip(admitted).foreach { (results, build) =>
           results.foreach { (name, expected, result) =>
             val clue = s"${build.name}: $name"
             expected match
@@ -252,13 +255,13 @@ class NetworkConfigSuite extends FailsOnUncaught:
           }
       IO.blocking(configured(root, "PraosMode", None))
         .flatMap(config =>
-          ReferenceBuild.values.toVector.traverse(build =>
+          admitted.traverse(build =>
             shapes.traverse((name, text, expected) =>
               outcome(config, build, text).map(r => (name, text, expected, r))
             )
           )
         )
-        .map(_.zip(ReferenceBuild.values).foreach { (results, build) =>
+        .map(_.zip(admitted).foreach { (results, build) =>
           results.foreach { (name, text, expected, result) =>
             val clue = s"${build.name}: $name"
             val read = parseTopology(text).fold(e => fail(s"$clue: ${e.message}"), identity)

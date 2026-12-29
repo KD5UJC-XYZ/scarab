@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.conformance
 
+import cats.Order
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -46,6 +47,7 @@ import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCbor, RefusalPresentationError}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{ConwayCodecs, HaskellStateCodecs, UtxoCodecs, Wire}
+import scala.collection.immutable.SortedSet
 
 /** The rules of the Conway corpus, each mapped to the decoder Scarab reads that structure with in a
   * Conway block, at the dataset's decoder version ([[DecoderVersion.high]], 11), and to the
@@ -415,7 +417,7 @@ object ConwayRules:
     "header" -> DatasetRule("Header.fromRaw", Reach.Direct, Writing.Kept("Header.Shelley.raw"))(b =>
       Header.fromRaw(era, b, version).leftMap(Refusal.Chain(_))
     )(h => Right(h.raw)),
-    "header_body" -> DatasetRule(
+    "header-body" -> DatasetRule(
       "Header.fromRaw",
       Reach.Embedded("[body, kes signature]"),
       signable
@@ -438,24 +440,24 @@ object ConwayRules:
         )
       )
     ),
-    "transaction_body" -> DatasetRule(
+    "transaction-body" -> DatasetRule(
       "ConwayTxBody.decode",
       Reach.Direct,
       Writing.Kept("ConwayTxBody.raw")
     )(b => eraLedger(ConwayTxBody.decodeAt(b, StateLayout.Node11_1, version)))(t => Right(t.raw)),
-    "transaction_witness_set" -> DatasetRule(
+    "transaction-witness-set" -> DatasetRule(
       "ConwayTxWits.decode",
       Reach.Direct,
       Writing.Kept("ConwayTxWits.raw")
     )(b => eraLedger(ConwayTxWits.decodeAt(b, version)))(t => Right(t.raw)),
-    "transaction_input" -> DatasetRule(
+    "transaction-input" -> DatasetRule(
       "TxIn.decode",
       Reach.Direct,
       Writing.Encoder("UtxoCodecs.txIn")
     )(b => tree(At.item)(b).flatMap(n => ledger(TxIn.decode(n))))(written(UtxoCodecs.txIn)),
-    "transaction_output" -> output(forms, "TxOut.decode"),
-    "babbage_transaction_output" -> output(forms, "TxOut.decode"),
-    "alonzo_transaction_output" -> output(
+    "transaction-output" -> output(forms, "TxOut.decode"),
+    "babbage-transaction-output" -> output(forms, "TxOut.decode"),
+    "alonzo-transaction-output" -> output(
       TxOut.Forms.PairOrDatumHash,
       "TxOut.decode (PairOrDatumHash)"
     ),
@@ -464,7 +466,7 @@ object ConwayRules:
     )(
       written(UtxoCodecs.value)
     ),
-    "%multiasset<positive_coin>" -> DatasetRule(
+    "multiasset-positive-coin" -> DatasetRule(
       "Value.decode",
       Reach.Embedded("[0, multiasset]"),
       multiassetCodec
@@ -476,14 +478,14 @@ object ConwayRules:
     "mint" -> DatasetRule("ConwayTxBody.decode", Reach.Embedded("a body's key 9"), multiassetCodec)(
       body("09")
     )(t => writeMultiasset(t.mint)),
-    "nonzero_int64" -> DatasetRule(
+    "nonzero-int64" -> DatasetRule(
       "ConwayTxBody.decode",
       Reach.Embedded("a mint quantity of a body"),
       multiassetCodec
     )(b => body("09")(hex("a1581c" + zeros(28) + "a140") ++ b))(t =>
       writeMultiasset(t.mint).flatMap(Step.at(_, List(FirstValue, FirstValue)))
     ),
-    "asset_name" -> DatasetRule("Value.decode", Reach.Embedded("an output value"), valueCodec)(b =>
+    "asset-name" -> DatasetRule("Value.decode", Reach.Embedded("an output value"), valueCodec)(b =>
       tree(At.outputValue)(hex("8200a1581c" + zeros(28) + "a1") ++ b ++ hex("01")).flatMap(value)
     )(v => written(UtxoCodecs.value)(v).flatMap(Step.at(_, List(Index(1), FirstValue, FirstKey)))),
     "withdrawals" -> DatasetRule(
@@ -502,7 +504,7 @@ object ConwayRules:
         )
       ).flatMap(Step.at(_, List(Index(1))))
     ),
-    "network_id" -> DatasetRule(
+    "network-id" -> DatasetRule(
       "ConwayTxBody.decode",
       Reach.Embedded("a body's key 15"),
       Writing.Leaf("Codec.uintBig")
@@ -514,7 +516,7 @@ object ConwayRules:
         })
       )
     )(written(unsigned)),
-    "positive_coin" -> DatasetRule(
+    "positive-coin" -> DatasetRule(
       "ConwayTxBody.decode",
       Reach.Embedded("a body's donation"),
       Writing.Leaf("Codec.uintBig")
@@ -522,7 +524,7 @@ object ConwayRules:
       body("16")
     )(t => written(unsigned)(t.treasuryDonation.value)),
     "script" -> scriptRule,
-    "native_script" -> DatasetRule(
+    "native-script" -> DatasetRule(
       "Script.native (Timelock)",
       Reach.Direct,
       Writing.Kept("the bytes Script.hash is taken over")
@@ -531,17 +533,17 @@ object ConwayRules:
         ledger(Script.native(n, NativeScript.Form.Timelock)).tupleLeft(n.original)
       )
     )((original, script) => hashedOver(script)(original)),
-    "plutus_v1_script" -> plutusScript(DecodeField.PlutusV1),
-    "plutus_v2_script" -> plutusScript(DecodeField.PlutusV2),
-    "plutus_v3_script" -> plutusScript(DecodeField.PlutusV3),
-    "datum_option" -> datumOption,
+    "plutus-v1-script" -> plutusScript(DecodeField.PlutusV1),
+    "plutus-v2-script" -> plutusScript(DecodeField.PlutusV2),
+    "plutus-v3-script" -> plutusScript(DecodeField.PlutusV3),
+    "datum-option" -> datumOption,
     "data" -> DatasetRule("TxOut.decode", Reach.Embedded("an output's inline datum"), txOutCodec)(
       output("028201")
     )(o => written(UtxoCodecs.txOut)(o).flatMap(Step.at(_, List(Key(2), Index(1))))),
-    "plutus_data" -> dataRule(None),
-    "%constr<plutus_data>" -> dataRule(None),
-    "big_int" -> dataRule(Some(Shape.Integer)),
-    "bounded_bytes" -> dataRule(Some(Shape.ByteString)),
+    "plutus-data" -> dataRule(None),
+    "constr-plutus-data" -> dataRule(None),
+    "big-int" -> dataRule(Some(Shape.Integer)),
+    "bounded-bytes" -> dataRule(Some(Shape.ByteString)),
     "certificate" -> DatasetRule(
       "ConwayTxCert.decode",
       Reach.Direct,
@@ -551,9 +553,10 @@ object ConwayRules:
         eraLedger(ConwayTxCert.decodeAt(n, StateLayout.Node11_1, version))
       )
     )(writeCertificate),
-    "certificates" -> DatasetRule.unwritten(
+    "certificates" -> DatasetRule(
       "CborRead.oset of ConwayTxCert, non-empty",
-      Reach.Direct
+      Reach.Direct,
+      Writing.Encoder("ConwayFailureCbor.certificate in Wire.setOf, in the body's order")
     )(b =>
       tree(At.certificates)(b).flatMap(n =>
         ledger(
@@ -566,7 +569,7 @@ object ConwayRules:
           eraLedger(ps.traverse(ConwayTxCert.build(_, version, StateLayout.Node11_1)))
         )
       )
-    ),
+    )(writeCertificates),
     "redeemer" -> DatasetRule(
       "ConwayTxWits.decode",
       Reach.Embedded("{5: [redeemer]}"),
@@ -610,28 +613,28 @@ object ConwayRules:
     )(
       witnesses("a10081825820" + zeros(32))
     )(w => w.vkeys.headOption.toRight(Unwritten.NotKept).flatMap(v => leafBytes(v.signature))),
-    "bootstrap_witness" -> DatasetRule(
+    "bootstrap-witness" -> DatasetRule(
       "ConwayTxWits.decode",
       Reach.Embedded("{2: [bootstrap_witness]}"),
       Writing.Encoder("ConwayCodecs.bootstrapWitness")
     )(b => witnesses("a10281")(b).flatMap(w => present(w.bootstrap.headOption)))(
       written(ConwayCodecs.bootstrapWitness)
     ),
-    "auxiliary_data" -> auxiliaryRule(None),
+    "auxiliary-data" -> auxiliaryRule(None),
     "metadata" -> auxiliaryRule(Some(Shape.Map)),
-    "auxiliary_data_map" -> auxiliaryRule(Some(Shape.Tag259)),
-    "auxiliary_data_array" -> auxiliaryRule(Some(Shape.Array)),
-    "auxiliary_scripts" -> DatasetRule(
+    "auxiliary-data-map" -> auxiliaryRule(Some(Shape.Tag259)),
+    "auxiliary-data-array" -> auxiliaryRule(Some(Shape.Array)),
+    "auxiliary-scripts" -> DatasetRule(
       "ConwayTx.fromEnvelope",
       Reach.Embedded("[{}, scripts], a transaction's auxiliary data"),
       Writing.Kept("ConwayTx.auxData")
     )(b => auxiliary(None)(hex("82a0") ++ b))(Step.at(_, List(Index(1)))),
     "metadatum" -> metadatumRule,
     "credential" -> credential(DecodeField.CertificateCredential),
-    "stake_credential" -> credential(DecodeField.CertificateCredential),
-    "drep_credential" -> credential(DecodeField.CertificateCredential),
-    "committee_cold_credential" -> credential(DecodeField.CommitteeMember),
-    "committee_hot_credential" -> credential(DecodeField.CommitteeMember),
+    "stake-credential" -> credential(DecodeField.CertificateCredential),
+    "drep-credential" -> credential(DecodeField.CertificateCredential),
+    "committee-cold-credential" -> credential(DecodeField.CommitteeMember),
+    "committee-hot-credential" -> credential(DecodeField.CommitteeMember),
     "drep" -> DatasetRule(
       "DRep.decode",
       Reach.Direct,
@@ -647,12 +650,12 @@ object ConwayRules:
       Reach.Embedded("a voting procedure"),
       Writing.Encoder("HaskellStateCodecs.vote")
     )(b => procedure(hex("82") ++ b ++ hex("f6")).map(_.vote))(written(HaskellStateCodecs.vote)),
-    "voting_procedure" -> DatasetRule(
+    "voting-procedure" -> DatasetRule(
       "VotingProcedures.decode",
       Reach.Embedded("{voter: {id: procedure}}"),
       Writing.Encoder("ConwayCodecs.votingProcedure")
     )(procedure)(written(ConwayCodecs.votingProcedure)),
-    "voting_procedures" -> DatasetRule(
+    "voting-procedures" -> DatasetRule(
       "VotingProcedures.decode, requireBodyDecodable, non-empty",
       Reach.Direct,
       Writing.Encoder("ConwayCodecs.votingProcedures")
@@ -665,28 +668,28 @@ object ConwayRules:
           .flatMap(all => ledger(CborRead.nonEmpty(all, DecodeField.VotingProcedures, true)))
       )
     )(written(ConwayCodecs.votingProcedures)),
-    "gov_action" -> DatasetRule(
+    "gov-action" -> DatasetRule(
       "Proposal.decode",
       Reach.Embedded("a proposal procedure"),
       govActionCodec
     )(
       proposalAround
     )(p => govAction(p.action)),
-    "gov_action_id" -> DatasetRule(
+    "gov-action-id" -> DatasetRule(
       "GovActionId.decode",
       Reach.Direct,
       Writing.Encoder("HaskellStateCodecs.govActionId")
     )(b => tree(At.actionId)(b).flatMap(n => ledger(GovActionId.decode(n))))(
       written(HaskellStateCodecs.govActionId)
     ),
-    "proposal_procedure" -> DatasetRule(
+    "proposal-procedure" -> DatasetRule(
       "Proposal.decode",
       Reach.Direct,
       Writing.Encoder("HaskellStateCodecs.proposal")
     )(b => tree(At.proposal)(b).flatMap(n => ledger(Proposal.decode(n, version))))(
       written(HaskellStateCodecs.proposal)
     ),
-    "proposal_procedures" -> DatasetRule(
+    "proposal-procedures" -> DatasetRule(
       "CborRead.oset of Proposal.decode, non-empty",
       Reach.Direct,
       Writing.Encoder("ConwayCodecs.proposalProcedures")
@@ -710,8 +713,8 @@ object ConwayRules:
         written(HaskellStateCodecs.constitution)(Constitution(anchor, script))
       case _ => Left(Unwritten.NotKept)
     },
-    "protocol_version" -> protocolVersion,
-    "major_protocol_version" -> majorProtocolVersion,
+    "protocol-version" -> protocolVersion,
+    "major-protocol-version" -> majorProtocolVersion,
     "epoch" -> DatasetRule(
       "Proposal.decode",
       Reach.Embedded("an UpdateCommittee action's member term"),
@@ -744,7 +747,7 @@ object ConwayRules:
         ledger(Anchor.decode(n, version))
       )
     )(a => written(HaskellStateCodecs.anchor)(a).flatMap(Step.at(_, List(Index(0))))),
-    "reward_account" -> DatasetRule(
+    "reward-account" -> DatasetRule(
       "RewardAccount.decode",
       Reach.Direct,
       Writing.Encoder("HaskellStateCodecs.rewardAccount")
@@ -765,7 +768,7 @@ object ConwayRules:
     "relay" -> DatasetRule("PoolRelays.fromBody", Reach.Embedded("[relay]"), relaysCodec)(b =>
       relays("81")(b).flatMap(rs => present(rs.headOption.as(rs)))
     )(rs => Step.at(PoolRelays.encode(rs), List(Index(0)))),
-    "dns_name" -> DatasetRule(
+    "dns-name" -> DatasetRule(
       "PoolRelays.fromBody",
       Reach.Embedded("a multi-host relay"),
       relaysCodec
@@ -790,7 +793,7 @@ object ConwayRules:
         present(rs.headOption.collect { case PoolRelay.SingleHostAddr(_, _, Some(_)) => rs })
       )
     )(rs => Step.at(PoolRelays.encode(rs), List(Index(0), Index(3)))),
-    "pool_metadata" -> DatasetRule(
+    "pool-metadata" -> DatasetRule(
       "ConwayTxCert.decode",
       Reach.Embedded("a pool registration"),
       Writing.Kept("PoolMetadata.bytes")
@@ -805,21 +808,21 @@ object ConwayRules:
         case _ => present(None)
       }
     )(Right(_)),
-    "protocol_param_update" -> DatasetRule("ConwayParamUpdate.decode", Reach.Direct, paramValue)(
+    "protocol-param-update" -> DatasetRule("ConwayParamUpdate.decode", Reach.Direct, paramValue)(
       b => tree(At.parameterUpdate)(b).flatMap(n => ledger(ConwayParamUpdate.decode(n)))
     )(written(HaskellStateCodecs.conwayParamUpdate)),
-    "drep_voting_thresholds" -> paramRule("181a", 26),
-    "pool_voting_thresholds" -> paramRule("1819", 25),
-    "ex_units" -> paramRule("14", 20),
-    "ex_unit_prices" -> paramRule("13", 19),
-    "cost_models" -> DatasetRule(
+    "drep-voting-thresholds" -> paramRule("181a", 26),
+    "pool-voting-thresholds" -> paramRule("1819", 25),
+    "ex-units" -> paramRule("14", 20),
+    "ex-unit-prices" -> paramRule("13", 19),
+    "cost-models" -> DatasetRule(
       "CostModelDecode.decode (Open)",
       Reach.Direct,
       Writing.Encoder("ConwayCodecs.costModels")
     )(b =>
       tree(At.item)(b).flatMap(n => ledger(CostModelDecode.decode(n, CostModelDecode.Format.Open)))
     )(written(ConwayCodecs.costModels)),
-    "unit_interval" -> DatasetRule(
+    "unit-interval" -> DatasetRule(
       "CborRead.rational (Unit)",
       Reach.Direct,
       Writing.Encoder("Wire.unitInterval")
@@ -830,7 +833,7 @@ object ConwayRules:
     )(
       written(Wire.unitInterval)
     ),
-    "nonnegative_interval" -> DatasetRule(
+    "nonnegative-interval" -> DatasetRule(
       "CborRead.rational (NonNegative)",
       Reach.Direct,
       Writing.Encoder("Wire.nonNegativeInterval")
@@ -839,23 +842,23 @@ object ConwayRules:
         ledger(CborRead.rational(n, DecodeField.PriceMem, CborRead.Bound.NonNegative))
       )
     )(written(Wire.nonNegativeInterval)),
-    "operational_cert" -> headerLeaf(8, Nil),
-    "kes_vkey" -> opCertLeaf(0),
-    "kes_period" -> opCertLeaf(2),
-    "vrf_vkey" -> headerLeaf(4, Nil),
-    "block_number" -> headerLeaf(0, Nil),
+    "operational-cert" -> headerLeaf(8, Nil),
+    "kes-vkey" -> opCertLeaf(0),
+    "kes-period" -> opCertLeaf(2),
+    "vrf-vkey" -> headerLeaf(4, Nil),
+    "block-number" -> headerLeaf(0, Nil),
     "slot" -> headerLeaf(1, Nil),
-    "transaction_id" -> leafHash("transaction id", 32, DecodeField.InputId),
+    "transaction-id" -> leafHash("transaction id", 32, DecodeField.InputId),
     "hash32" -> leafHash("hash32", 32, DecodeField.AnchorHash),
-    "auxiliary_data_hash" -> leafHash("auxiliary data hash", 32, DecodeField.AuxiliaryDataHash),
-    "script_data_hash" -> leafHash("script data hash", 32, DecodeField.ScriptDataHash),
-    "vrf_keyhash" -> leafHash("pool vrf", 32, DecodeField.PoolVrf),
-    "script_hash" -> leafHash("script hash", 28, DecodeField.PolicyHash),
-    "guardrails_script_hash" -> leafHash("policy hash", 28, DecodeField.PolicyHash),
+    "auxiliary-data-hash" -> leafHash("auxiliary data hash", 32, DecodeField.AuxiliaryDataHash),
+    "script-data-hash" -> leafHash("script data hash", 32, DecodeField.ScriptDataHash),
+    "vrf-keyhash" -> leafHash("pool vrf", 32, DecodeField.PoolVrf),
+    "script-hash" -> leafHash("script hash", 28, DecodeField.PolicyHash),
+    "guardrails-script-hash" -> leafHash("policy hash", 28, DecodeField.PolicyHash),
     "hash28" -> leafHash("hash28", 28, DecodeField.PolicyHash),
-    "addr_keyhash" -> leafHash("signer", 28, DecodeField.Signer),
-    "pool_keyhash" -> leafHash("pool operator", 28, DecodeField.PoolOperator),
-    "policy_id" -> leafHash("policy", 28, DecodeField.Mint),
+    "addr-keyhash" -> leafHash("signer", 28, DecodeField.Signer),
+    "pool-keyhash" -> leafHash("pool operator", 28, DecodeField.PoolOperator),
+    "policy-id" -> leafHash("policy", 28, DecodeField.Mint),
     "language" -> language
   )
 
@@ -867,6 +870,26 @@ object ConwayRules:
         case e: ConwayFailureCbor.NoReferenceEncoding => e.message
       }
       .leftMap(msg => Unwritten.Refused(ConstraintViolation("ConwayTxCert", msg, c.toString)))
+
+  /** The certificates of a body as the reference writes them, `EncCBOR (OSet a)`
+    * (`libs/cardano-data/src/Data/OSet/Strict.hs:112-113`, cardano-ledger f649f975): tag 258, then
+    * the certificates in their order with the framing of `encodeStrictSeq`, which from version 9
+    * are a set's own (`encodeSet`, `Encoder.hs:479-491`). The node keeps a body's bytes and has no
+    * encoder of this set as one: it is put together here from two production encoders, a set's
+    * ([[Wire.setOf]]), over each certificate's place, and a certificate's ([[writeCertificate]]).
+    */
+  private def writeCertificates(cs: Vector[ConwayTxCert]): Either[Unwritten, Bytes] =
+    cs.traverse(writeCertificate)
+      .map(items =>
+        SortedSet.from(items.zipWithIndex)(using Order.by[(Bytes, Int), Int](_._2).toOrdering)
+      )
+      .flatMap(
+        written(
+          Wire.setOf(Wire.writeOnly[(Bytes, Int)]("TxCert")((item, out) => out.raw(item._1)))(using
+            Order.by(_._2)
+          )
+        )
+      )
 
   private def plutusScript(site: DecodeField) =
     DatasetRule(

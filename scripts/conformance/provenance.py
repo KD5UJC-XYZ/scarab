@@ -8,6 +8,9 @@ counts the container's `--cpus` quota) and that quota as the container's cgroup 
 sets no limit or cannot be read). `failure`, present only then, says why the probe gave no CPU count.
 `environment.limits` are the container's `--cpus` and `--memory`. `evaluator` names the Plutus evaluator the tool ran
 (`scenarios.EVALUATORS`); a record without it, written before it was recorded, is of the production evaluator.
+`validation.schema_errors` counts the errors against the site's schema as it is at `site_commit`. A `valid` report has
+some only with `accepted_results`, the results that the site's fixtures expect and that schema leaves out
+(`score.unlisted_results`): with those allowed it has none.
 """
 from __future__ import annotations
 
@@ -73,7 +76,7 @@ SCHEMA: dict[str, Any] = {
             "type": "object", "required": ["schema", "valid", "checks"],
             "properties": {"schema": {"type": "string"}, "valid": {"type": "boolean"}, "checks": STRINGS,
                            "site_commit": {"type": "string", "pattern": COMMIT},
-                           "schema_errors": {"type": "integer", "minimum": 0},
+                           "schema_errors": {"type": "integer", "minimum": 0}, "accepted_results": STRINGS,
                            "entries": {"type": ["integer", "null"], "minimum": 0}},
         },
         "report": {"type": "string"},

@@ -53,7 +53,9 @@ object Judgment:
       case xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1 |
           xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_2 =>
         Inverted
-      case xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios => Emitted
+      case xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios |
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release12_0 =>
+        Emitted
 
   /** The failures of a judgment in the order of the reference's list ([[FailureOrder]]).
     *

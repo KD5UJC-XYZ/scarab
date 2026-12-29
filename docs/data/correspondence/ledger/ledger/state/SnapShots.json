@@ -188,7 +188,7 @@
   },
   "def ledger.state.PoolParamsBlsKey.certified": {
    "class": "Mirror",
-   "digest": "9842931ce3a3b874",
+   "digest": "b3d5b6c94745e90f",
    "note": "a registration before Dijkstra reads no key: a body is read at its era's lowest version, 9 for Conway, and the key from version 12 only",
    "structure": "same",
    "upstream": [
@@ -217,6 +217,20 @@
     "object ledger.state.PoolParamsBlsKey"
    ],
    "reason": "companion objects that only hold an era's instances, constructors or the Scala `Ordering` of a type whose order the reference derives"
+  },
+  {
+   "definitions": [
+    "def ledger.state.PoolBlsKey#held",
+    "def ledger.state.PoolParamsBlsKey#named",
+    "def ledger.state.SnapShots.CommitteeLayout#having",
+    "def ledger.state.SnapShots.CommitteeLayout#markCommitteeSize",
+    "def ledger.state.SnapShots.CommitteeLayout#markEpoch",
+    "def ledger.state.SnapShots.CommitteeLayout#markMaxKeyAge",
+    "def ledger.state.SnapShots.CommitteeLayout#seating",
+    "def ledger.state.SnapShots.CommitteeLayout#setCommittee",
+    "trait ledger.state.SnapShots.CommitteeLayout"
+   ],
+   "reason": "one reading of the fields the Leios and the 12.0 layouts both have, the voting keys and the committee's, over Scarab's case per layout, and their writing back into the same case (#1979): the reference is one build with one record, so it has no counterpart"
   },
   {
    "definitions": [

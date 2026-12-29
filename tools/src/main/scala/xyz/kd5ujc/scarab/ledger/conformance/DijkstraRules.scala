@@ -322,21 +322,21 @@ object DijkstraRules:
       Reach.Direct,
       Writing.Kept("Header.Shelley.raw")
     )(b => Header.fromRaw(era, b, version).leftMap(Refusal.Chain(_)))(h => Right(h.raw)),
-    "header_body" -> DatasetRule(
+    "header-body" -> DatasetRule(
       "Header.fromRaw (LeiosHeader)",
       Reach.Embedded("[body, kes signature]"),
       Writing.Kept("the header body's original bytes (LeiosHeader.signable)")
     )(b => Header.fromRaw(era, headerAround(b), version).leftMap(Refusal.Chain(_)))(h =>
       Right(h.signable)
     ),
-    "operational_cert" -> headerLeaf(8, Nil),
-    "kes_vkey" -> headerLeaf(8, List(Index(0)), opCert(0, _)),
-    "kes_period" -> headerLeaf(8, List(Index(2)), opCert(2, _)),
-    "vrf_vkey" -> headerLeaf(4, Nil),
-    "block_number" -> headerLeaf(0, Nil),
+    "operational-cert" -> headerLeaf(8, Nil),
+    "kes-vkey" -> headerLeaf(8, List(Index(0)), opCert(0, _)),
+    "kes-period" -> headerLeaf(8, List(Index(2)), opCert(2, _)),
+    "vrf-vkey" -> headerLeaf(4, Nil),
+    "block-number" -> headerLeaf(0, Nil),
     "slot" -> headerLeaf(1, Nil),
-    "eb_announcement" -> headerLeaf(11, Nil),
-    "block_body" -> DatasetRule.unwritten(
+    "eb-announcement" -> headerLeaf(11, Nil),
+    "block-body" -> DatasetRule.unwritten(
       "Block.decodeShelley (LeiosBlock)",
       Reach.Embedded("[8, [Leios header, block body]]")
     )(b =>
@@ -364,17 +364,17 @@ object DijkstraRules:
           )
       )
     )(Right(_)),
-    "transaction_body" -> DatasetRule(
+    "transaction-body" -> DatasetRule(
       "DijkstraTxBody.readTop",
       Reach.Direct,
       Writing.Kept("DijkstraTxBody.raw")
     )(topBody)(t => Right(t.raw)),
-    "sub_transaction_body" -> DatasetRule(
+    "sub-transaction-body" -> DatasetRule(
       "DijkstraTxBody.readSub",
       Reach.Direct,
       Writing.Kept("DijkstraTxBody.raw")
     )(subBody)(t => Right(t.raw)),
-    "transaction_witness_set" -> DatasetRule(
+    "transaction-witness-set" -> DatasetRule(
       "DijkstraTxWits.decode",
       Reach.Direct,
       Writing.Kept("DijkstraTxWits.raw")
@@ -393,7 +393,7 @@ object DijkstraRules:
         w.vkeys.headOption.map(v => (v.vkey, v.signature)).toRight(Refusal.Form(Shape.Present))
       )
     )(written(ConwayCodecs.vkeyWitness)),
-    "bootstrap_witness" -> DatasetRule(
+    "bootstrap-witness" -> DatasetRule(
       "DijkstraTxWits.decode",
       Reach.Embedded("{2: [bootstrap_witness]}"),
       Writing.Encoder("ConwayCodecs.bootstrapWitness")
@@ -416,15 +416,15 @@ object DijkstraRules:
     )(b => eraRead(DijkstraTxWits.decode)(hex("a10081825820" + zeros(32)) ++ b))(w =>
       w.vkeys.headOption.toRight(Unwritten.NotKept).flatMap(v => leafBytes(v.signature))
     ),
-    "auxiliary_data" -> DatasetRule(
+    "auxiliary-data" -> DatasetRule(
       "DijkstraTxAuxData.decode",
       Reach.Direct,
       Writing.Kept("DijkstraTxAuxData.raw")
     )(eraRead(DijkstraTxAuxData.decode))(a => Right(a.raw)),
     "metadata" -> auxiliaryRule(Shape.Map),
-    "auxiliary_data_map" -> auxiliaryRule(Shape.Tag259),
-    "auxiliary_data_array" -> auxiliaryRule(Shape.Array),
-    "auxiliary_scripts" -> DatasetRule(
+    "auxiliary-data-map" -> auxiliaryRule(Shape.Tag259),
+    "auxiliary-data-array" -> auxiliaryRule(Shape.Array),
+    "auxiliary-scripts" -> DatasetRule(
       "DijkstraTxAuxData.decode and NativeScript.decode (Timelock)",
       Reach.Embedded("[{}, scripts]"),
       Writing.Kept("DijkstraTxAuxData.raw")
@@ -453,7 +453,7 @@ object DijkstraRules:
     )(
       written(ConwayCodecs.metadatum)
     ),
-    "native_script" -> DatasetRule(
+    "native-script" -> DatasetRule(
       "DijkstraScript.native",
       Reach.Direct,
       Writing.Kept("the bytes DijkstraScript.hash is taken over")
@@ -472,14 +472,14 @@ object DijkstraRules:
     )(
       read(DijkstraScript.script)
     )(written(DijkstraCodecs.script)),
-    "plutus_v1_script" -> plutusScript(DecodeField.PlutusV1),
-    "plutus_v2_script" -> plutusScript(DecodeField.PlutusV2),
-    "plutus_v3_script" -> plutusScript(DecodeField.PlutusV3),
-    "plutus_data" -> dataRule(None),
-    "%constr<plutus_data>" -> dataRule(None),
-    "big_int" -> dataRule(Some(Shape.Integer)),
-    "bounded_bytes" -> dataRule(Some(Shape.ByteString)),
-    "datum_option" -> DatasetRule(
+    "plutus-v1-script" -> plutusScript(DecodeField.PlutusV1),
+    "plutus-v2-script" -> plutusScript(DecodeField.PlutusV2),
+    "plutus-v3-script" -> plutusScript(DecodeField.PlutusV3),
+    "plutus-data" -> dataRule(None),
+    "constr-plutus-data" -> dataRule(None),
+    "big-int" -> dataRule(Some(Shape.Integer)),
+    "bounded-bytes" -> dataRule(Some(Shape.ByteString)),
+    "datum-option" -> DatasetRule(
       "DijkstraDatum.decode",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.datum")
@@ -494,28 +494,28 @@ object DijkstraRules:
       )(
         output("a300581d61" + zeros(28) + "0100028201", "")
       )(o => written(DijkstraCodecs.txOut)(o).flatMap(Step.at(_, List(Key(2), Index(1))))),
-    "transaction_input" -> DatasetRule(
+    "transaction-input" -> DatasetRule(
       "DijkstraTxIn.decode",
       Reach.Direct,
       Writing.Encoder("UtxoCodecs.txIn")
     )(
       read(DijkstraTxIn.decode)
     )(i => written(UtxoCodecs.txIn)(TxIn(i.id, BigInt(i.index)))),
-    "transaction_output" -> DatasetRule(
+    "transaction-output" -> DatasetRule(
       "DijkstraTxOut.decode",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.txOut")
     )(read(DijkstraTxOut.decode(_)))(
       written(DijkstraCodecs.txOut)
     ),
-    "babbage_transaction_output" -> DatasetRule(
+    "babbage-transaction-output" -> DatasetRule(
       "DijkstraTxOut.decode",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.txOut")
     )(
       read(DijkstraTxOut.decode(_))
     )(written(DijkstraCodecs.txOut)),
-    "alonzo_transaction_output" -> DatasetRule(
+    "alonzo-transaction-output" -> DatasetRule(
       "DijkstraTxOut.decode (an array only)",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.txOut")
@@ -525,7 +525,7 @@ object DijkstraRules:
     "value" -> DatasetRule("DijkstraValue.decode", Reach.Direct, valueCodec)(
       read(DijkstraValue.decode(_))
     )(v => written(UtxoCodecs.value)(Value(v.coin, v.assets))),
-    "%multiasset<positive_coin>" -> DatasetRule(
+    "multiasset-positive-coin" -> DatasetRule(
       "DijkstraValue.decode",
       Reach.Embedded("[0, multiasset]"),
       multiassetCodec
@@ -537,7 +537,7 @@ object DijkstraRules:
     )(
       body("09")
     )(t => writeMultiasset(bodies.mint[TxLevel.Top](t)(using BothLevels.Top))),
-    "nonzero_int64" -> DatasetRule(
+    "nonzero-int64" -> DatasetRule(
       "DijkstraTxBody.readTop",
       Reach.Embedded("a mint quantity of a body"),
       multiassetCodec
@@ -545,7 +545,7 @@ object DijkstraRules:
       writeMultiasset(bodies.mint[TxLevel.Top](t)(using BothLevels.Top))
         .flatMap(Step.at(_, List(FirstValue, FirstValue)))
     ),
-    "asset_name" -> DatasetRule(
+    "asset-name" -> DatasetRule(
       "DijkstraTxBody.readTop",
       Reach.Embedded("an asset name of a body's mint"),
       valueCodec
@@ -569,25 +569,25 @@ object DijkstraRules:
       written(HaskellStateCodecs.govAction)(GovAction.TreasuryWithdrawals(w, None))
         .flatMap(Step.at(_, List(Index(1))))
     ),
-    "network_id" -> DatasetRule(
+    "network-id" -> DatasetRule(
       "DijkstraTxBody.readTop",
       Reach.Embedded("a body's key 15"),
       Writing.Leaf("Codec.uintBig")
     )(b => body("0f")(b).flatMap(t => field(t, 15)(DijkstraBodyReaders.networkId)))(n =>
       written(unsigned)(BigInt(n))
     ),
-    "positive_coin" -> DatasetRule(
+    "positive-coin" -> DatasetRule(
       "DijkstraTxBody.readTop",
       Reach.Embedded("a body's donation"),
       Writing.Leaf("Codec.uintBig")
     )(
       body("16")
     )(t => written(unsigned)(bodies.treasuryDonation[TxLevel.Top](t)(using BothLevels.Top).value)),
-    "account_balance_intervals" -> DatasetRule
+    "account-balance-intervals" -> DatasetRule
       .unwritten("DijkstraTxBody.readTop", Reach.Embedded("a body's key 26"))(
         body("181a")
       ),
-    "account_balance_interval" -> DatasetRule(
+    "account-balance-interval" -> DatasetRule(
       "DijkstraBodyReaders.balanceInterval",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.balanceInterval")
@@ -607,7 +607,7 @@ object DijkstraRules:
     )(
       read(DijkstraRelay.decode)
     )(written(DijkstraCodecs.relay)),
-    "dns_name" -> DatasetRule
+    "dns-name" -> DatasetRule
       .apply(
         "DijkstraRelay.decode",
         Reach.Embedded("a multi-host relay"),
@@ -635,7 +635,7 @@ object DijkstraRules:
           case _                                               => Left(Refusal.Form(Shape.Present))
         }
       )(r => written(DijkstraCodecs.relay)(r).flatMap(Step.at(_, List(Index(3))))),
-    "pool_metadata" -> DatasetRule(
+    "pool-metadata" -> DatasetRule(
       "DijkstraCert.decode",
       Reach.Embedded("a Dijkstra pool registration"),
       Writing.Encoder("DijkstraCodecs.certificate")
@@ -650,10 +650,10 @@ object DijkstraRules:
       }
     )(c => written(DijkstraCodecs.certificate)(c).flatMap(Step.at(_, List(Index(9))))),
     "credential" -> credential(DecodeField.CertificateCredential),
-    "stake_credential" -> credential(DecodeField.CertificateCredential),
-    "drep_credential" -> credential(DecodeField.CertificateCredential),
-    "committee_cold_credential" -> credential(DecodeField.CommitteeMember),
-    "committee_hot_credential" -> credential(DecodeField.CommitteeMember),
+    "stake-credential" -> credential(DecodeField.CertificateCredential),
+    "drep-credential" -> credential(DecodeField.CertificateCredential),
+    "committee-cold-credential" -> credential(DecodeField.CommitteeMember),
+    "committee-hot-credential" -> credential(DecodeField.CommitteeMember),
     "drep" -> DatasetRule(
       "DijkstraCert.decode",
       Reach.Embedded("a vote delegation certificate"),
@@ -664,7 +664,7 @@ object DijkstraRules:
         case _ => Left(Refusal.Form(Shape.Present))
       }
     )(written(HaskellStateCodecs.nodeDRep)),
-    "reward_account" -> DatasetRule(
+    "reward-account" -> DatasetRule(
       "RewardAccount.decode (V12.bytes)",
       Reach.Direct,
       Writing.Encoder("HaskellStateCodecs.rewardAccount")
@@ -685,8 +685,8 @@ object DijkstraRules:
     )(
       read(DijkstraVoting.voter)
     )(v => written(ConwayCodecs.voter)(conwayVoter(v))),
-    "voting_procedures" -> votingProcedures,
-    "voting_procedure" -> DatasetRule(
+    "voting-procedures" -> votingProcedures,
+    "voting-procedure" -> DatasetRule(
       "DijkstraVoting.procedures",
       Reach.Embedded("{voter: {id: procedure}}"),
       votingCodec
@@ -701,7 +701,7 @@ object DijkstraRules:
           hex("a18204581c" + zeros(28) + "a1825820" + zeros(32) + "0082") ++ b ++ hex("f6")
         )
       )(all => writeVoting(all).flatMap(Step.at(_, List(FirstValue, FirstValue, Index(0))))),
-    "gov_action_id" -> DatasetRule(
+    "gov-action-id" -> DatasetRule(
       "DijkstraGovActionId.decode",
       Reach.Direct,
       Writing.Encoder("HaskellStateCodecs.govActionId")
@@ -722,15 +722,15 @@ object DijkstraRules:
     )(b => read(DijkstraAnchor.decode)(hex("82") ++ b ++ hex("5820" + zeros(32))))(a =>
       written(HaskellStateCodecs.anchor)(Anchor(a.url, a.hash)).flatMap(Step.at(_, List(Index(0))))
     ),
-    "proposal_procedure" -> DatasetRule(
+    "proposal-procedure" -> DatasetRule(
       "DijkstraProposal.decode",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.proposal")
     )(
       read(DijkstraProposal.decode)
     )(written(DijkstraCodecs.proposal)),
-    "proposal_procedures" -> proposalProcedures,
-    "gov_action" -> DatasetRule
+    "proposal-procedures" -> proposalProcedures,
+    "gov-action" -> DatasetRule
       .apply(
         "DijkstraProposal.decode",
         Reach.Embedded("a proposal procedure"),
@@ -750,7 +750,7 @@ object DijkstraRules:
           hex("8400581de0" + zeros(28) + "8305f6") ++ b ++ hex("8260" + "5820" + zeros(32))
         )
       )(p => written(DijkstraCodecs.proposal)(p).flatMap(Step.at(_, List(Index(2), Index(2))))),
-    "protocol_version" -> DatasetRule
+    "protocol-version" -> DatasetRule
       .apply(
         "DijkstraProposal.decode",
         Reach.Embedded("a HardFork action"),
@@ -758,7 +758,7 @@ object DijkstraRules:
       )(
         proposal("8301f6")
       )(p => written(DijkstraCodecs.proposal)(p).flatMap(Step.at(_, List(Index(2), Index(2))))),
-    "major_protocol_version" -> DatasetRule.apply(
+    "major-protocol-version" -> DatasetRule.apply(
       "DijkstraProposal.decode",
       Reach.Embedded("a HardFork action's major version"),
       Writing.Encoder("DijkstraCodecs.proposal")
@@ -767,43 +767,43 @@ object DijkstraRules:
     ),
     "epoch" -> word64(DecodeField.RetirementEpoch),
     "coin" -> word64(DecodeField.ProposalDeposit),
-    "protocol_param_update" -> DatasetRule(
+    "protocol-param-update" -> DatasetRule(
       "DijkstraParamUpdate.decode",
       Reach.Direct,
       Writing.Encoder("DijkstraCodecs.paramUpdate")
     )(
       read(DijkstraParamUpdate.decode)
     )(written(DijkstraCodecs.paramUpdate)),
-    "drep_voting_thresholds" -> paramRule("181a", 26),
-    "pool_voting_thresholds" -> paramRule("1819", 25),
-    "ex_units" -> paramRule("14", 20),
-    "ex_unit_prices" -> paramRule("13", 19),
-    "cost_models" -> paramRule("12", 18),
-    "unit_interval" -> DatasetRule(
+    "drep-voting-thresholds" -> paramRule("181a", 26),
+    "pool-voting-thresholds" -> paramRule("1819", 25),
+    "ex-units" -> paramRule("14", 20),
+    "ex-unit-prices" -> paramRule("13", 19),
+    "cost-models" -> paramRule("12", 18),
+    "unit-interval" -> DatasetRule(
       "V12.ratio (Unit)",
       Reach.Direct,
       Writing.Encoder("Wire.unitInterval")
     )(
       read(V12.ratio(_, DecodeField.Quorum, V12.Interval.Unit))
     )(written(Wire.unitInterval)),
-    "nonnegative_interval" -> DatasetRule(
+    "nonnegative-interval" -> DatasetRule(
       "V12.ratio (NonNegative)",
       Reach.Direct,
       Writing.Encoder("Wire.nonNegativeInterval")
     )(read(V12.ratio(_, DecodeField.PriceMem, V12.Interval.NonNegative)))(
       written(Wire.nonNegativeInterval)
     ),
-    "transaction_id" -> leafHash(32, DecodeField.InputId),
+    "transaction-id" -> leafHash(32, DecodeField.InputId),
     "hash32" -> leafHash(32, DecodeField.AnchorHash),
-    "auxiliary_data_hash" -> leafHash(32, DecodeField.AuxiliaryDataHash),
-    "script_data_hash" -> leafHash(32, DecodeField.ScriptDataHash),
-    "vrf_keyhash" -> leafHash(32, DecodeField.PoolVrf),
-    "script_hash" -> leafHash(28, DecodeField.PolicyHash),
-    "guardrails_script_hash" -> leafHash(28, DecodeField.PolicyHash),
+    "auxiliary-data-hash" -> leafHash(32, DecodeField.AuxiliaryDataHash),
+    "script-data-hash" -> leafHash(32, DecodeField.ScriptDataHash),
+    "vrf-keyhash" -> leafHash(32, DecodeField.PoolVrf),
+    "script-hash" -> leafHash(28, DecodeField.PolicyHash),
+    "guardrails-script-hash" -> leafHash(28, DecodeField.PolicyHash),
     "hash28" -> leafHash(28, DecodeField.PolicyHash),
-    "addr_keyhash" -> leafHash(28, DecodeField.Signer),
-    "pool_keyhash" -> leafHash(28, DecodeField.PoolOperator),
-    "policy_id" -> leafHash(28, DecodeField.Mint),
+    "addr-keyhash" -> leafHash(28, DecodeField.Signer),
+    "pool-keyhash" -> leafHash(28, DecodeField.PoolOperator),
+    "policy-id" -> leafHash(28, DecodeField.Mint),
     "language" -> ConwayRules.language
   )
 

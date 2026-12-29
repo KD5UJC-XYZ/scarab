@@ -6,7 +6,7 @@ import cats.mtl.{Handle, Raise}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.{IngressLimits, Mux, NodeToNode}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild, ReferenceBuildNotYet}
 import xyz.kd5ujc.scarab.ledger.{ByronSpan, ChainError, ChainSyncInternalProblem, Header, NodeError}
 import xyz.kd5ujc.scarab.node.{Peer, SyncEvent}
 
@@ -67,8 +67,13 @@ object CaptureMain extends IOApp:
         .flatMap(_.toLongOption)
         .fold(ByronSpan.Absent.epochSlots)(BigInt(_))
       referenceBuild <- flags.get("reference-build") match
-        case None    => Some(None)
-        case Some(v) => ReferenceBuild.parse(v).toOption.map(Some(_))
+        case None => Some(None)
+        case Some(v) =>
+          ReferenceBuild
+            .parse(v)
+            .toOption
+            .flatMap(ReferenceBuildNotYet.admitted(_).toOption)
+            .map(Some(_))
     yield Options(peer, magic, blocks, out, from, fromBlockNo, epochSlots, referenceBuild)
 
   def run(args: List[String]): IO[ExitCode] =

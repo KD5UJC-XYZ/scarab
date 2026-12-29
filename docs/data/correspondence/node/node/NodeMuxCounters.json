@@ -50,7 +50,7 @@
   },
   "def node.NodeMuxCounters.forBuild": {
    "class": "Gap",
-   "digest": "b00dc244a6d03ab7",
+   "digest": "8dd6e0c8dab656ff",
    "note": "the remote set, and the local one with a local socket, under the 11.2 build only (REF-9: the other builds keep none); no differential comparison yet",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002",
    "structure": "differs",

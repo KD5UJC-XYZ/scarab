@@ -23,5 +23,12 @@
   "licenses/BC-LICENSE": "89e61e44dcdd5bf128446fcdb8b2adf41d597d5c5a3de25e91c0b682af710ed8",
   "licenses/CCL-LICENSE": "cd38746f981d4a4dd91ca1514819d727a5d18cbde08347c1e9867cb5aa24d1a7",
   "licenses/sodium-LICENSE": "dea1855c9809f3faf22aa4a1fba20ec8af5a5587f23115012e5b98279cedc4af",
+  "oracle/build-and-run.sh": "3342ec12e428f71fc8b7d4d37e72ae6de2943726fe48cdb53f28ffc5ae74f4ad",
+  "oracle/run-shipped.sh": "e83ef4459220ebdbb4c0e7ee481eb41e6294c530eae0d9825a46c562843edfb8",
+  "oracle/shipped_verify.c": "d4343b6f1998a3fe5078c1bed167ac292b7dcc4e971a6462f53b9bbefd0288fb",
+  "oracle/torsion_cases.c": "8692f8705ae1d6a8e691c8f0958bc254a63eb39953f330d0452bc1d2cba0a91a",
+  "shipped-verifier.json": "847cfb4b609c39add1d62ae78543a9f32aecfa45c28cc82a3e3120e665b88988",
+  "torsion-results.tsv": "8e1c606d5a2c92b1039432cc50f91e0760283769cb39a6a4b413c221abd9d53c",
+  "torsion.tsv": "e24578f7deaed944d89858f628f4955348d90cc21ae146b3700eb17984e3441a",
   "vectors.tsv": "8042ffe0df97f36fbed638e480eea7f549ae2911c00a0f21e392ab2b43d69e15"
 }

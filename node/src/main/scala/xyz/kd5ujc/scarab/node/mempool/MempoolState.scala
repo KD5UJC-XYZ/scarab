@@ -662,10 +662,11 @@ final case class MempoolState private (
               .map { (next, held) =>
                 val recorded =
                   env.globals.referenceBuild match
-                    case ReferenceBuild.Leios if env.leiosPreparation == LeiosPreparation.W49 =>
+                    case ReferenceBuild.Leios | ReferenceBuild.Release12_0
+                        if env.leiosPreparation == LeiosPreparation.W49 =>
                       held.admittedBetween(measured.ledger.utxo, next.utxo)
-                    case ReferenceBuild.Leios | ReferenceBuild.Release11_1 |
-                        ReferenceBuild.Release11_2 =>
+                    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 |
+                        ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
                       held
                 MempoolState.Admitted(next, recorded, refScriptBytes)
               }
@@ -917,7 +918,7 @@ object MempoolState:
         )
       case Some(Era.Dijkstra) =>
         build match
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             decoding(
               DijkstraRead
                 .submitted(submission.raw)

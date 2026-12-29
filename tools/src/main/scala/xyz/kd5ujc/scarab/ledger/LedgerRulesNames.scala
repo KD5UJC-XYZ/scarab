@@ -24,8 +24,10 @@ import xyz.kd5ujc.scarab.ledger.state.{Conway, Credential as StateCredential, St
 
 /** The predicate names a ledger-rules report may give as a result: the `result` values of the
   * scenario's report schema (`scenarios/ledger-rules/schema.json` of node-diversity-conformance at
-  * 9dc68a75) other than `pass`. They are Amaru's names, which mostly are the reference's
-  * constructors without their rule suffix.
+  * 03e2ce3a) other than `pass`, and the four that the scenario's fixtures expect and the schema
+  * leaves out (`InvalidMetadata`, `PoolMetadataHashTooBig`, `ReferenceInputsNotDisjointFromInputs`
+  * and `TreasuryWithdrawalsNetworkIdMismatch`). They are Amaru's names, which mostly are the
+  * reference's constructors without their rule suffix.
   */
 enum ReportName derives CanEqual:
   case BabbageNonDisjointRefInputs, BabbageOutputTooSmallUTxO, BadInputsUTxO,
@@ -53,7 +55,8 @@ enum ReportName derives CanEqual:
     NotAllowedSupplementalDatums, PPViewHashesDontMatch, ProposalDepositIncorrect,
     ProposalProceduresFieldNotSupported, ScriptWitnessNotValidatingUTXOW,
     TreasuryDonationFieldNotSupported, UnspendableUTxONoDatumHash,
-    VotingProceduresFieldNotSupported
+    VotingProceduresFieldNotSupported, InvalidMetadata, PoolMetadataHashTooBig,
+    ReferenceInputsNotDisjointFromInputs, TreasuryWithdrawalsNetworkIdMismatch
 
 object ReportName:
   /** The name a fixture's `expected.predicate` gives, if the report schema has it. */
@@ -138,7 +141,7 @@ object LedgerRulesNames:
     case ConwayUtxowPredFailure.MissingTxBodyMetadataHash(_) => Vector(MissingTxBodyMetadataHash)
     case ConwayUtxowPredFailure.MissingTxMetadata(_)         => Vector(MissingTxMetadata)
     case ConwayUtxowPredFailure.ConflictingMetadataHash(_)   => Vector(ConflictingMetadataHash)
-    case ConwayUtxowPredFailure.InvalidMetadata()            => Vector.empty
+    case ConwayUtxowPredFailure.InvalidMetadata()            => Vector(InvalidMetadata)
     case ConwayUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(_) =>
       Vector(ExtraneousScriptWitnessesUTXOW)
     case ConwayUtxowPredFailure.MissingRedeemers(_)         => Vector(MissingRedeemers)
@@ -206,7 +209,8 @@ object LedgerRulesNames:
       Vector(ProposalProceduresFieldNotSupported)
     case ConwayContextError.TreasuryDonationFieldNotSupported(_) =>
       Vector(TreasuryDonationFieldNotSupported)
-    case ConwayContextError.ReferenceInputsNotDisjointFromInputs(_) => Vector.empty
+    case ConwayContextError.ReferenceInputsNotDisjointFromInputs(_) =>
+      Vector(ReferenceInputsNotDisjointFromInputs)
 
   private def babbage(e: BabbageContextError[Conway]): Vector[ReportName] = e match
     case BabbageContextError.AlonzoContextError(a)             => alonzo(a)
@@ -274,7 +278,7 @@ object LedgerRulesNames:
       Vector(StakePoolRetirementWrongEpochPOOL)
     case ShelleyPoolPredFailure.StakePoolCostTooLowPOOL(_)        => Vector(StakePoolCostTooLowPOOL)
     case ShelleyPoolPredFailure.WrongNetworkPOOL(_, _)            => Vector(WrongNetworkPOOL)
-    case ShelleyPoolPredFailure.PoolMedataHashTooBig(_, _)        => Vector.empty
+    case ShelleyPoolPredFailure.PoolMedataHashTooBig(_, _)        => Vector(PoolMetadataHashTooBig)
     case ShelleyPoolPredFailure.VRFKeyHashAlreadyRegistered(_, _) => Vector.empty
 
   /** Conway GOVCERT; the harness names an incorrect refund as an incorrect deposit. */
@@ -295,7 +299,8 @@ object LedgerRulesNames:
     case ConwayGovPredFailure.MalformedProposal(_)    => Vector(MalformedProposal)
     case ConwayGovPredFailure.ProposalProcedureNetworkIdMismatch(_, _) =>
       Vector(ProposalProcedureNetworkIdMismatch)
-    case ConwayGovPredFailure.TreasuryWithdrawalsNetworkIdMismatch(_, _) => Vector.empty
+    case ConwayGovPredFailure.TreasuryWithdrawalsNetworkIdMismatch(_, _) =>
+      Vector(TreasuryWithdrawalsNetworkIdMismatch)
     case ConwayGovPredFailure.ProposalDepositIncorrect(_)   => Vector(ProposalDepositIncorrect)
     case ConwayGovPredFailure.DisallowedVoters(_)           => Vector(DisallowedVoters)
     case ConwayGovPredFailure.ConflictingCommitteeUpdate(_) => Vector(ConflictingCommitteeUpdate)

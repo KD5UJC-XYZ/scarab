@@ -68,7 +68,7 @@ object EraHistory:
     */
   def perasRoundLength(layout: StateLayout, era: Era): Option[BigInt] = layout match
     case StateLayout.Node11_1 => None
-    case StateLayout.Leios | StateLayout.Node11_2 =>
+    case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 =>
       era match
         case Era.Dijkstra => Some(DijkstraPerasRoundLength)
         case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
@@ -85,6 +85,7 @@ object EraHistory:
     case StateLayout.Node11_1 => Bound.Layout.Node11_1(None)
     case StateLayout.Leios    => Bound.Layout.Leios(PerasRoundNo(Word64.zero))
     case StateLayout.Node11_2 => Bound.Layout.Node11_2(PerasRoundNo(Word64.zero))
+    case StateLayout.Node12   => Bound.Layout.Node12(PerasRoundNo(Word64.zero))
 
   /** The Peras round of `mkUpperBound` for an era with no Peras rounds, from the round of its lower
     * bound: the 11.1 line's is none, `addPerasRounds <$> NoPerasEnabled <*> _` (82ecba32
@@ -95,6 +96,7 @@ object EraHistory:
     case Bound.Layout.Node11_1(_)     => Bound.Layout.Node11_1(None)
     case l @ Bound.Layout.Leios(_)    => l
     case l @ Bound.Layout.Node11_2(_) => l
+    case l @ Bound.Layout.Node12(_)   => l
 
   /** The Peras round of `mkUpperBound` (2416493b `Summary.hs:126-157`, 82ecba32 `:117-141`): the
     * bound that ends `epochs` epochs of `epochSize` slots of `era` after a lower bound of layout
@@ -117,6 +119,7 @@ object EraHistory:
         case Bound.Layout.Node11_1(round) => Bound.Layout.Node11_1(round.map(add))
         case Bound.Layout.Leios(next)     => Bound.Layout.Leios(add(next))
         case Bound.Layout.Node11_2(next)  => Bound.Layout.Node11_2(add(next))
+        case Bound.Layout.Node12(next)    => Bound.Layout.Node12(add(next))
     }
 
   private val Word64Modulus = BigInt(2).pow(64)

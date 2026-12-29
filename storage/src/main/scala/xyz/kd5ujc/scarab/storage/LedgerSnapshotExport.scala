@@ -169,7 +169,7 @@ object LedgerSnapshotExport:
         }) { (_, out) => guard(target.toString)(out.close()) }
         .use { (raw, out) =>
           SnapshotTableStream
-            .writeOutputs[F, E](count, store.entries)(bytes =>
+            .writeOutputs[F, E](count, store.entries, config.layout.layout)(bytes =>
               guard(target.toString)(
                 out.write(bytes.unsafeArray, bytes.unsafeOffset, bytes.size)
               ) *>

@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuildNotYet, StateLayout}
 
 /** The eras whose transactions the engine judges, a witness each. */
 type EngineEra[E <: EraTag] = SubmittedEra[E]
@@ -146,6 +146,11 @@ enum SessionError extends WordedError:
   /** An epoch of no slots, in the geometry or in the history's era of the slot. */
   case EmptyEpochs
 
+  /** The build is one whose rules Scarab does not follow yet, so no verdict under it would be the
+    * reference's.
+    */
+  case BuildNotYet(cause: ReferenceBuildNotYet)
+
   /** The state and the era history are not both in the layout of the build the rules follow. */
   case OtherLayout(build: StateLayout, state: StateLayout, history: StateLayout)
 
@@ -182,7 +187,8 @@ enum SessionError extends WordedError:
       s"the first slot of the next epoch, $firstSlot, does not fit in 64 bits"
     case OtherTick(slot, ticked) =>
       s"the state was last ticked to slot ${ticked.toBigInt}, not to slot ${slot.toBigInt}"
-    case EmptyEpochs => "an epoch has no slots"
+    case EmptyEpochs        => "an epoch has no slots"
+    case BuildNotYet(cause) => cause.message
     case OtherLayout(build, state, history) =>
       s"the rules follow $build, the state is $state's and the era history $history's"
     case PartialOutputs(held, counted) =>
@@ -214,11 +220,12 @@ final class Session private[engine] (private[engine] val point: Point[? <: EraTa
 object Session:
   /** A session at `slot` of the state `state`.
     *
-    * Refused are a Byron slot and one in another epoch than the state's, an era history that
-    * contradicts itself, that does not cover the slot or that disagrees with the geometry on the
-    * epoch or its end, an epoch geometry or a history the reference computes otherwise than Scarab,
-    * and a state whose outputs are partly in a backing store ([[SessionError]]). Three things
-    * cannot be told from the arguments and are the caller's to hold:
+    * Refused are a build whose rules are not followed yet, a Byron slot and one in another epoch
+    * than the state's, an era history that contradicts itself, that does not cover the slot or that
+    * disagrees with the geometry on the epoch or its end, an epoch geometry or a history the
+    * reference computes otherwise than Scarab, and a state whose outputs are partly in a backing
+    * store ([[SessionError]]). Three things cannot be told from the arguments and are the caller's
+    * to hold:
     *
     *   - `state` is whole: every unspent output, account, pool and representative is in it. One
     *     left out reads as one that does not exist, and its transactions are refused. Only outputs
@@ -236,6 +243,9 @@ object Session:
   ): Either[SessionError, Session] =
     val geometry = context.globals.geometry
     for
+      _ <- ReferenceBuildNotYet
+        .admitted(context.globals.ledger.referenceBuild)
+        .leftMap(SessionError.BuildNotYet(_))
       _ <- layouts(state, context)
       _ <- window(era, geometry)
       _ <- epoch(geometry, state.epoch, slot)
@@ -340,6 +350,9 @@ object Session:
   private def ticked(layout: NewEpochState.Layout, slot: SlotNo): Either[SessionError, Unit] =
     layout match
       case NewEpochState.Layout.Leios(last) =>
+        Either.cond(last === slot, (), SessionError.OtherTick(slot, last))
+      // as the Leios layout, once `at` admits the build
+      case NewEpochState.Layout.Node12(last) =>
         Either.cond(last === slot, (), SessionError.OtherTick(slot, last))
       case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) => Right(())
 

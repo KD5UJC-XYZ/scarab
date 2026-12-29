@@ -153,7 +153,7 @@ object DijkstraPoolParams:
     given ByteStrings = V12.byteStrings(build)
     val (slot, expected) = build match
       case ReferenceBuild.Release11_1 => (None, 9)
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         (xs.lift(2).filter(x => V12.isList(x) || x.value == xyz.kd5ujc.scarab.codec.Value.Null), 10)
     val extra = if slot.isDefined then 1 else 0
     def at(i: Int): Result[Node] =

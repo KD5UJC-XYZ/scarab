@@ -34,12 +34,12 @@
   {
    "module": "ledgerEngine",
    "suite": "xyz.kd5ujc.scarab.ledger.engine.LedgerEngineCorpusSuite",
-   "test": "the 368 fixtures of the ledger-rules corpus",
+   "test": "the 408 fixtures of the ledger-rules corpus",
    "environment": [
     "SCARAB_LEDGER_RULES_DOCUMENTS",
     "SCARAB_LEDGER_RULES_SCENARIOS"
    ],
-   "data": "Amaru's 368 ledger-rules fixtures (crates/amaru-ledger/tests/data/transaction at 40ba9950) as node-diversity-conformance publishes them, which are not in the repository",
+   "data": "Amaru's 408 ledger-rules fixtures (crates/amaru-ledger/tests/data/transaction at 163af01f) as node-diversity-conformance publishes them, which are not in the repository",
    "issue": 294
   },
   {

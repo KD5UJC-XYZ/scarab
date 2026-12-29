@@ -64,7 +64,7 @@ object Snap:
                     layout = SnapShots.Layout.Node11_2(epoch)
                   )
                 )
-              case layout: SnapShots.Layout.Leios =>
+              case layout: SnapShots.CommitteeLayout =>
                 LeiosCommitteeSelection
                   .rotate(
                     s,

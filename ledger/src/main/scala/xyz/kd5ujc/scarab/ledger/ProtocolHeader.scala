@@ -195,7 +195,7 @@ object ProtocolHeader:
     case b: Header.Byron => Right(PBft(PBftHeader.fromByron(b)))
     case s: Header.Shelley if s.era == Era.Dijkstra =>
       build match
-        case ReferenceBuild.Leios =>
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           LeiosHeader
             .decode(s.raw)
             .map(Praos2(_))

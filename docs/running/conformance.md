@@ -7,7 +7,7 @@ pragma-org's [node-diversity-conformance](https://pragma-org.github.io/node-dive
 the reports that independent Cardano nodes publish for four scenarios: `ledger-rules`, `uplc-conformance`,
 `uplc-turbo` and `cbor-decoding` (one report per era, `conway` and `dijkstra`). The site runs nothing itself: it
 downloads each node's newest report when it is built. Scarab writes its reports with the `tools` entry points
-named in [the code map](../codemap.md). The CBOR detector and `uplc-turbo` run nightly; publication stays on demand.
+named in [the code map](../codemap.md). Every scenario runs nightly; publication stays on demand.
 
 The Plutus scenarios can run with each Plutus evaluator Scarab has (`EVALUATORS` in `scripts/conformance/scenarios.py`;
 today one, its own `uplc`, named `scarab`). `run.py --evaluator NAME` selects one; the default is the production
@@ -37,7 +37,10 @@ python3 -I -B scripts/conformance/run.py ledger-rules uplc-conformance cbor-deco
 3. It runs the tool in a container of the image with no network, the checkout, the dependency cache and the inputs
    read-only.
 4. It checks the report: standard JSON (no `NaN` or infinities), valid against the scenario's `schema.json` at the
-   pinned site commit, and, with `implementation_commit` in the schema, naming the checkout's commit. It also
+   pinned site commit, and, with `implementation_commit` in the schema, naming the checkout's commit. A
+   `ledger-rules` result that the site's fixtures expect and its schema does not list is accepted: the provenance
+   then counts the errors against the schema as it is in `schema_errors`, and names these results in
+   `accepted_results`. It also
    checks that the report covers the corpus, matching results as the site does: in `ledger-rules` each fixture
    once; in `uplc-conformance` each vector once by id, language and protocol version, none without a verdict; in
    `cbor-decoding` exactly the samples of the era. `uplc-turbo` has no such check, since its tool leaves out a
@@ -61,6 +64,10 @@ Check the actual native instance too: a corpus can use a test-only `DecCBOR` ins
 `DecCBOR (Annotator ...)`, with different admission rules. A narrower standalone type also needs its own checks:
 the Dijkstra corpus's `auxiliary_scripts` is a sequence of `Timelock`, whereas full Dijkstra auxiliary data can
 carry the guard constructor of `DijkstraNativeScript`.
+The Dijkstra corpus also holds valid samples with chunked (indefinite-length) byte strings and text. Its verdicts
+are of cardano-ledger `6176e413`, which reads them from decoder version 12; the Leios build Scarab reads Dijkstra as
+follows rc-2026w51 (`8261c3ff`), which refuses them at every version (cardano-ledger#6326, `ByteStrings.forBuild`).
+Those samples stay reported as mismatches until the dataset moves past that change. The site does not score the era.
 A valid sample also needs a re-encoding: missing encoders and missing harness embeddings are conformance gaps,
 not evidence that the production decoder refused the sample. The `language` rule uses the bounded `Language`
 reader, not the open `Word8` key of a Conway cost-model map. Shared Dijkstra encoders consume decoded fields;
@@ -73,15 +80,35 @@ that body's complete original encoding.
 Byte-exact rules consume the original bytes retained by their production decoder. These wire re-encodings do
 not change persisted-state codecs or the reference profile selected by the node.
 
+## When the published score goes stale
+
+The site scores the report last published against its corpus of the day, and counts a fixture the report has no
+result for as failed. The score therefore falls when the corpus grows, though nothing in Scarab changed. The nightly
+run checks for it with `scripts/conformance/drift.py`, and its `drift` job is red, with the reasons in the summary of
+the reports job, while any of these holds:
+
+- a corpus, the site's scoring, its list of scenarios or its registration of Scarab changed upstream after the
+  commit pinned in `scripts/conformance/pins.json`: move the pin ([Moving to a newer corpus](#moving-to-a-newer-corpus));
+- a published report is of another corpus than the pinned one: publish;
+- a sample, fixture or vector the published report meets is missed by the night's run: fix it, or publish the lower
+  result;
+- one the published report misses is met by the night's run: publish;
+- one of these could not be checked, or the run has no report of a scenario or era.
+
+A change of Amaru's fixtures that the site has not copied is noted without a failure: the site then marks the
+`ledger-rules` report outdated, and scores it by its own copy as before.
+
+The baseline is the published report, not the night before, so a regression does not pass unseen after one night.
+`uplc-turbo` is not compared, since the nightly run measures it on any CPU.
+
 ## Nightly CBOR detector
 
-The existing workflow runs `cbor-decoding` nightly, with both complete pinned era corpora and all normalisation
-vectors, and `uplc-turbo` in a job of its own (below). It does not publish reports automatically or add a required
-PR check. The job's summary gives the
-conformance verdict; a successful report-generation job alone is not a conformance pass. Reports, provenance,
-outcome summaries and diagnostic logs have bounded workflow-artifact retention. The workflow reads the most recent
-successful nightly run's artifact for comparison. A first run, expired/missing artifact or incompatible corpus
-gives an unknown comparison; local comparisons can use two retained run directories with `summarize.py --previous`.
+The workflow runs `cbor-decoding` nightly, with both complete pinned era corpora and all normalisation
+vectors, beside `ledger-rules` and `uplc-conformance`, and `uplc-turbo` in a job of its own (below). It does not
+publish reports automatically or add a required PR check. The job's summary gives the conformance verdict; a successful report-generation job alone is not a conformance pass. Reports, provenance,
+outcome summaries and diagnostic logs have bounded workflow-artifact retention. The workflow reads the artifact of
+the most recent nightly run whose reports job succeeded, for comparison. A first run, expired/missing artifact or
+incompatible corpus gives an unknown comparison; local comparisons can use two retained run directories with `summarize.py --previous`.
 
 The detector's historical positive control is [#550](https://github.com/KD5UJC-XYZ/scarab/issues/550), fixed by
 [#628](https://github.com/KD5UJC-XYZ/scarab/pull/628): an anchor URL above 128 UTF-8 bytes was accepted. The pinned
@@ -124,7 +151,7 @@ python3 -I -B scripts/conformance/run.py uplc-turbo --out <dir>
 ```
 
 The restricting budget is 10 billion CPU units and 14 million memory units through protocol 10,
-then 16.5 million memory units from protocol 11, per the [clarified scenario](https://github.com/pragma-org/node-diversity-conformance/blob/628006278309c02a1c3e49dce00e43595d925c2e/scenarios/uplc-turbo/README.md).
+then 16.5 million memory units from protocol 11, per the [clarified scenario](https://github.com/pragma-org/node-diversity-conformance/blob/03e2ce3a189f702796518987c33a61c91f1c03f5/scenarios/uplc-turbo/README.md).
 These are Plutus execution units. The runner measures JVM allocation separately in bytes.
 
 Timings still vary from run to run on the reference CPU, and with them the score the site gives a program near its
@@ -166,7 +193,7 @@ Reports are published to the public repository `KD5UJC-XYZ/scarab-conformance`, 
   reports by the same rules, when there are any; and the provenance and evaluator of each report.
 
 Pragma reads Scarab’s five fixed report URLs from its
-[Scarab registration](https://github.com/pragma-org/node-diversity-conformance/blob/628006278309c02a1c3e49dce00e43595d925c2e/nodes/scarab/metadata.json).
+[Scarab registration](https://github.com/pragma-org/node-diversity-conformance/blob/03e2ce3a189f702796518987c33a61c91f1c03f5/nodes/scarab/metadata.json).
 Publishing a report updates the corresponding file under `latest/`.
 
 ## Publishing on demand
@@ -214,13 +241,13 @@ uncommitted changes, a timing report of another CPU than the reference, a report
 dated report that is already published, unless `--replace` (a second run on the same day replaces the first).
 
 On GitHub, the **Conformance reports** workflow (`.github/workflows/conformance.yml`, run by hand, and nightly for
-the CBOR detector and `uplc-turbo`) runs the runner for the scenarios ticked (`ledger-rules`, `uplc-conformance`,
+every scenario) runs the runner for the scenarios ticked (`ledger-rules`, `uplc-conformance`,
 `uplc-turbo` and `cbor-decoding`) and keeps the files as workflow artifacts. `uplc-turbo` runs in a job of its own,
 on a runner of its own, whose CPU is the one that matters, and keeps an artifact of its own
 (`conformance-turbo-<run>`); the other scenarios' job and artifact (`conformance-reports-<run>`) hold nothing of it.
 The turbo job may fail without failing the run (`continue-on-error`): the failure is red on that job and in its
-summary, and the run stays the CBOR baseline of the next nightly run, which takes the newest successful scheduled
-run's report. Dispatched runs share one concurrency group and run one at a time: while one runs, the next dispatch
+summary, so that a red nightly run is a stale score ([above](#when-the-published-score-goes-stale)) or a failed
+reports job. Dispatched runs share one concurrency group and run one at a time: while one runs, the next dispatch
 waits, and a later one replaces it (GitHub cancels the waiting run), so dispatch another only once the one before it
 has started; the nightly run has a group of its own.
 When `publish` is ticked and the run is on `main`, a job of its own runs
@@ -252,4 +279,8 @@ steps 2 to 4.
 
 The site marks a report outdated when its `dataset_commit` is older than the latest change of the corpus it
 compares. To follow a newer corpus, change the pins in `scripts/conformance/pins.json` in a commit of their own
-(the site commit and the ledger-rules dataset commit move together), run the scenarios and publish.
+(the site commit and the ledger-rules dataset commit move together), run the scenarios and publish. With the site's
+commit, read its scoring again (`git diff <old> <new> -- scripts 'scenarios/*/build.py'` in a clone of the site) and
+move `SITE_COMMIT` and the citations of `scripts/conformance/score.py`, and the site's entry in
+`docs/data/reference-pins.json`. With the CBOR dataset's, compare the rules `coverage.json` lists: their names are the
+keys of `ConwayRules` and `DijkstraRules`, and a rule without a key fails every sample.

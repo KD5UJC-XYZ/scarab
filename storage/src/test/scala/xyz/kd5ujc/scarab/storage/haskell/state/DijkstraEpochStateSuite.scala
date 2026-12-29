@@ -4,7 +4,13 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
-import xyz.kd5ujc.scarab.ledger.{ConwayParam, DecodeField, GovAction, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{
+  ConwayParam,
+  DecodeField,
+  GovAction,
+  LedgerDecodeError,
+  PoolRelayError
+}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError, Writer}
 import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
@@ -72,9 +78,7 @@ class DijkstraEpochStateSuite extends FunSuite:
     assertEquals(codec.write(state), Right(at(testnet, 1, 0, 7, 1, 1).original))
     val pools = LedgerState.pState[Dijkstra].get(state.es.ls).stakePools
     assertEquals(pools.size, 140)
-    assert(pools.values.forall(_.blsKey match
-      case PoolBlsKey.Leios(key)                     => key.isDefined
-      case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => false))
+    assert(pools.values.forall(_.blsKey.held.isDefined))
   }
 
   test("the 11.1 line's Dijkstra state is still refused both ways") {
@@ -314,8 +318,10 @@ class DijkstraEpochStateSuite extends FunSuite:
       LeiosStateCodecs.credential[Staking].write(c),
       Right(bytes(w => { w.arrayHead(2); w.uint(BigInt(0)); w.bytes(hash28) }))
     )
-    // a pool's relay whose DNS name is an indefinite text string: written definite, as the
-    // reference writes a `DnsName` (`BaseTypes.hs:686-697`, cardano-ledger 9df9f98c)
+    // a pool's relay whose DNS name is an indefinite text string is refused: the Leios build's
+    // `decodeString` takes definite text only, at every version (cardano-ledger-binary 8261c3ff
+    // `Decoding/Decoder.hs:1555-1557`; `PoolRelays.fromState`, #1967); a definite one is read and
+    // written as it came
     def withRelay(name: Writer => Unit): Bytes = bytes { w =>
       val xs = items(
         Cbor
@@ -331,9 +337,11 @@ class DijkstraEpochStateSuite extends FunSuite:
     val relay = withRelay(w => {
       w.raw(Bytes.wrap(Array(0x7f.toByte))); w.text("relay."); w.text("example"); w.break()
     })
-    val pool = readBytes(LeiosStateCodecs.poolParams(using v12), relay)
     assertEquals(
-      LeiosStateCodecs.poolParams(using v12).write(pool),
-      Right(withRelay(_.text("relay.example")))
+      failure(LeiosStateCodecs.poolParams(using v12), relay).kind,
+      Kind.Domain(LedgerDecodeError.PoolRelay(PoolRelayError.IndefiniteDnsName(0)))
     )
+    val definite = withRelay(_.text("relay.example"))
+    val pool = readBytes(LeiosStateCodecs.poolParams(using v12), definite)
+    assertEquals(LeiosStateCodecs.poolParams(using v12).write(pool), Right(definite))
   }

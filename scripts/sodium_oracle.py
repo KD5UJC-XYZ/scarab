@@ -6,7 +6,7 @@
     sodium_oracle.py /abs/path/libsodium-dbb48cce.tar.gz --out DIR
 
 The reference's Ed25519 and VRF answers come from the Cardano fork of libsodium, IntersectMBO/libsodium at
-`COMMIT`, which iohk-nix builds as `libsodium-vrf` for both cardano-node 11.1.3 and 11.2.1
+`COMMIT`, which iohk-nix builds as `libsodium-vrf` for cardano-node 11.1.3, 11.2.1 and 11.2.4
 (docs/running/fuzzing.md, "Differential targets against libsodium", has the evidence). This script builds that
 commit from GitHub's source archive of it, pinned by size and SHA-256, with the configure flags and `CFLAGS` that
 `fixtures/witness/archive/pinned-source-oracle/provenance.json` records (no `ED25519_COMPAT`), and checks in the

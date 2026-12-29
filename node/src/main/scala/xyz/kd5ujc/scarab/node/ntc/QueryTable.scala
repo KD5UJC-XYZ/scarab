@@ -29,11 +29,19 @@ enum QueryTable:
     */
   case Node11_2
 
+  /** ouroboros-consensus ea09ca5b, cardano-node 12.0.0's: its query module is the Leios build's,
+    * byte for byte (`Shelley/Ledger/Query.hs`), so it reads what [[Leios]] reads. Three replies
+    * differ (`GetLeiosCommittee`, `GetPoolDistr2` and `GetStakeDistribution2`), which are still
+    * written as the Leios build writes them (#1979).
+    */
+  case Node12
+
   /** The reference build whose query table this is. */
   def build: ReferenceBuild = this match
     case Node11_1 => ReferenceBuild.Release11_1
     case Node11_2 => ReferenceBuild.Release11_2
     case Leios    => ReferenceBuild.Leios
+    case Node12   => ReferenceBuild.Release12_0
 
 object QueryTable:
   /** The table of a session of the build whose layout is `layout`, at `version`. The 11.1 build
@@ -52,6 +60,12 @@ object QueryTable:
     case StateLayout.Leios =>
       version match
         case NtcVersion.V23 | NtcVersion.V24 => Leios
+        case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
+            NtcVersion.V21 | NtcVersion.V22 =>
+          Node11_1
+    case StateLayout.Node12 =>
+      version match
+        case NtcVersion.V23 | NtcVersion.V24 => Node12
         case NtcVersion.V16 | NtcVersion.V17 | NtcVersion.V18 | NtcVersion.V19 | NtcVersion.V20 |
             NtcVersion.V21 | NtcVersion.V22 =>
           Node11_1

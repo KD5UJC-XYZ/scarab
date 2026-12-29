@@ -45,7 +45,7 @@ final class EarlierSnapshots[F[_]: Sync](
       slot: BigInt,
       clock: PosixClock
   )(using Raise[F, StorageError]): F[EarlierSnapshots.Selection] = build match
-    case ReferenceBuild.Leios =>
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       within(ledger, tip, slot, clock, SnapshotFor.UnpreparedTimeLimit)
         .flatMap(_.fold(forSlot(ledger, slot, clock))(Sync[F].pure))
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => forSlot(ledger, slot, clock)

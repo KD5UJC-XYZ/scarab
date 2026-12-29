@@ -156,8 +156,9 @@ enum ExponentBounds derives CanEqual:
 
 object ExponentBounds:
   def of(build: ReferenceBuild): ExponentBounds = build match
-    case ReferenceBuild.Release11_1                        => Above1024
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Within1024
+    case ReferenceBuild.Release11_1 => Above1024
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+      Within1024
 
 /** Mirrors of the aeson `FromJSON` instances the genesis numbers are read with. A number is read
   * from its text by the aeson grammar ([[NativeJson]]), so its `Scientific` (coefficient and

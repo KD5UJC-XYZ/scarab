@@ -39,7 +39,7 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 /** The engine against the ledger-rules report's own judgment ([[LedgerRulesRun]]) and against the
   * mempool's rule ([[ConwayMempoolRun]]), on the fixtures of the report. Both sides are callers of
   * the same rules: this holds the surface to them, and says nothing of the reference. The corpus
-  * (Amaru's `crates/amaru-ledger/tests/data/transaction` at 40ba9950, as node-diversity-conformance
+  * (Amaru's `crates/amaru-ledger/tests/data/transaction` at 163af01f, as node-diversity-conformance
   * publishes it) is not tracked: its test runs where [[Scenarios]] and [[Documents]] name it. Three
   * fixtures of it always run.
   */
@@ -246,7 +246,7 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
     }
   }
 
-  test("the 368 fixtures of the ledger-rules corpus") {
+  test("the 408 fixtures of the ledger-rules corpus") {
     val named = (sys.env.get(Scenarios), sys.env.get(Documents)).tupled
     assume(named.isDefined, s"$Scenarios and $Documents name the corpus")
     val (scenarios, documents) = named.getOrElse(fail("the corpus"))
@@ -260,14 +260,14 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
     )
     LedgerRulesMain.corpus[IO](config).map { read =>
       val corpus = EngineKit.ok(read)
-      assertEquals(corpus.fixtures.size, 368)
+      assertEquals(corpus.fixtures.size, 408)
       val compared =
         corpus.fixtures.map((_, file, text) => compare(file, text, corpus.documents.get))
       assertEquals(
         compared.groupMapReduce(identity)(_ => 1)(_ + _),
         Map(
-          Compared.Accepted -> 123,
-          Compared.Refused -> 230,
+          Compared.Accepted -> 140,
+          Compared.Refused -> 253,
           Compared.InputsSpent -> 2,
           Compared.Malformed -> 5,
           Compared.MempoolAlone -> 3,

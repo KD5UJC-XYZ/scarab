@@ -156,8 +156,9 @@ object DijkstraCorpus extends Assertions:
       build: ReferenceBuild
   ): Node => Either[EraTxError, DijkstraTx[TxLevel.Top]] =
     build match
-      case ReferenceBuild.Release11_1                        => DijkstraTx.inRelease11_1Block
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => DijkstraTx.inBlock
+      case ReferenceBuild.Release11_1 => DijkstraTx.inRelease11_1Block
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        DijkstraTx.inBlock
 
   /** The bytes of a transaction's outputs as its bodies hold them: the top level's outputs and
     * collateral return, then each sub-transaction's outputs, in order.

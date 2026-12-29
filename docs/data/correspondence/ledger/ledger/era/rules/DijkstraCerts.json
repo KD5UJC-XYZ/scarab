@@ -66,7 +66,7 @@
   },
   "def ledger.era.rules.DijkstraPOOL.invalid": {
    "class": "Mirror",
-   "digest": "5006bb2b151f9963",
+   "digest": "f6e7a4c1b988fdfc",
    "evidence": [
     "DijkstraCertsSuite"
    ],
@@ -87,7 +87,7 @@
   },
   "def ledger.era.rules.DijkstraPOOL.poolTransition": {
    "class": "Mirror",
-   "digest": "75208da949214761",
+   "digest": "612b99f782a505a2",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraCertsSuite"

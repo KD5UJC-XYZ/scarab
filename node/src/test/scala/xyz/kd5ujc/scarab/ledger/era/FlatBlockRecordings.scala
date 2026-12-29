@@ -51,13 +51,15 @@ object FlatBlockRecordings:
         p.copy(
           stakePools = p.stakePools.transform((_, s) =>
             s.blsKey match
-              case PoolBlsKey.Node11_2                       => s.copy(blsKey = PoolBlsKey.Node11_1)
-              case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) => s
+              case PoolBlsKey.Node11_2 => s.copy(blsKey = PoolBlsKey.Node11_1)
+              case PoolBlsKey.Node11_1 | PoolBlsKey.Leios(_) | PoolBlsKey.Node12(_) => s
           ),
           future = p.future.transform((_, f) =>
             f.blsKey match
               case PoolParamsBlsKey.Node11_2 => f.copy(blsKey = PoolParamsBlsKey.Node11_1)
-              case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Leios(_) => f
+              case PoolParamsBlsKey.Node11_1 | PoolParamsBlsKey.Leios(_) |
+                  PoolParamsBlsKey.Node12(_) =>
+                f
           )
         )
       )(ls)

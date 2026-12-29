@@ -98,8 +98,8 @@ object TraceOptions:
     * 79-80), each read from the release binary's unit ids.
     */
   private def outerLegacy(build: ReferenceBuild): Boolean = build match
-    case ReferenceBuild.Release11_1                        => false
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => true
+    case ReferenceBuild.Release11_1                                                     => false
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => true
 
   /** What a configuration's options are taken over. cardano-node merges a flat file's over its own
     * defaults (`readConfigurationWithDefault` with `defaultCardanoConfig`, 11.2.4

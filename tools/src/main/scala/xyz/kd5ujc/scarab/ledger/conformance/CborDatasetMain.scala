@@ -183,13 +183,24 @@ object CborDatasetMain extends IOApp:
   /** What an era's `coverage.json` says the corpus holds: its samples and its rules. */
   final case class Inventory(samples: Int, rules: Set[String])
 
+  /** The directory of a rule in the corpus, by the rule's CDDL name (`ruleDirectoryName`,
+    * `app/Generation/SampleType.hs:105-107`, cardano-cbor-dataset a5ce5c28): every run of
+    * characters other than ASCII letters, digits, `-` and `.` is one `-`, and none starts or ends
+    * it. So `%constr<plutus_data>` is `constr-plutus-data`.
+    */
+  def ruleDirectory(name: String): String =
+    name.split("[^A-Za-z0-9.-]+").filter(_.nonEmpty).mkString("-")
+
+  /** The inventory of a `coverage.json`, which names each rule by its CDDL name, with the rules as
+    * their directories are named.
+    */
   def inventoryOf(json: String): Either[io.circe.Error, Inventory] =
     io.circe.parser.parse(json).flatMap { doc =>
       val c = doc.hcursor
       (
         c.get[Int]("samples"),
         c.downField("rules").as[Vector[Json]].flatMap(_.traverse(_.hcursor.get[String]("name")))
-      ).mapN((samples, rules) => Inventory(samples, rules.toSet))
+      ).mapN((samples, rules) => Inventory(samples, rules.map(ruleDirectory).toSet))
     }
 
   /** The corpus found against its inventory: not empty, its count of samples, and its rules

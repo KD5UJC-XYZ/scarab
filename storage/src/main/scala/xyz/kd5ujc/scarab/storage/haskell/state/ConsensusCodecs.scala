@@ -55,7 +55,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     // ouroboros-consensus 88ae3dbc keeps every version 11.1 writes (Ledger.hs:839, PBFT/State.hs:304,
     // TPraos.hs:283, Praos.hs:310)
     case StateLayout.Node11_1 | StateLayout.Node11_2 => versionedIn(stateLayout)(version, inner)
-    case StateLayout.Leios                           => inner
+    case StateLayout.Leios | StateLayout.Node12      => inner
 
   /** The fields of the Shelley ledger state in this codec's layout: `[tip, new-epoch state,
     * transition, latest Peras certificate round]` in the 11.1 layout (`encodeStrictMaybe`, 82ecba32
@@ -74,15 +74,17 @@ trait ConsensusCodecs extends EpochStateCodecs:
             inner.decode(n).map(ShelleyLedgerState.Layout.Node11_1(_))
           def encode(a: ShelleyLedgerState.Layout, out: Writer): Unit = a match
             case ShelleyLedgerState.Layout.Node11_1(r) => inner.encode(r, out)
-            case ShelleyLedgerState.Layout.Leios | ShelleyLedgerState.Layout.Node11_2 =>
+            case ShelleyLedgerState.Layout.Leios | ShelleyLedgerState.Layout.Node11_2 |
+                ShelleyLedgerState.Layout.Node12 =>
               () // refused by `check`
           override def check(a: ShelleyLedgerState.Layout): Option[ConstraintViolation] =
             ofThisLayout("ShelleyLedgerState", a)
         Record.of[ShelleyLedgerState[E]]((tip, newEpochState[E], shelleyTransition, round))
-      case StateLayout.Leios | StateLayout.Node11_2 =>
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 =>
         // 88ae3dbc `Shelley/Ledger/Ledger.hs:829-870`: three fields (`enforceSize 3`), as Leios
         val part = stateLayout match
           case StateLayout.Node11_2                     => ShelleyLedgerState.Layout.Node11_2
+          case StateLayout.Node12                       => ShelleyLedgerState.Layout.Node12
           case StateLayout.Leios | StateLayout.Node11_1 => ShelleyLedgerState.Layout.Leios
         new Codec[ShelleyLedgerState[E]]:
           def decode(n: Node): Decoded[ShelleyLedgerState[E]] =
@@ -143,7 +145,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     // Dijkstra's state is the Leios build's in its layout; the 11.1 line's is not read
     case Era.Dijkstra =>
       stateLayout match
-        case StateLayout.Leios => readIn(ShelleyBasedEra.SDijkstra, n)
+        case StateLayout.Leios | StateLayout.Node12 => readIn(ShelleyBasedEra.SDijkstra, n)
         case StateLayout.Node11_1 | StateLayout.Node11_2 =>
           Left(DecodeError.at(n, DecodeError.Kind.Domain(DijkstraNotYet.LedgerState)))
 
@@ -161,7 +163,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     case LedgerFileEra.ByronItem(_) => None
     case LedgerFileEra.Mirrored(EraLedgerState.InShelleyEra(ShelleyBasedEra.SDijkstra, state)) =>
       stateLayout match
-        case StateLayout.Leios => checkIn(ShelleyBasedEra.SDijkstra, state)
+        case StateLayout.Leios | StateLayout.Node12 => checkIn(ShelleyBasedEra.SDijkstra, state)
         case StateLayout.Node11_1 | StateLayout.Node11_2 =>
           Some(
             ConstraintViolation(
@@ -209,6 +211,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     * whose counts are not those of its window is not writable.
     */
   given pbftState: Codec[PBftState] =
+    given ProtVer = shelleyProtocolVersion
     val keyed = plainMapOf(keyHash[Genesis], signerSlots)
     versionedIn11_1(
       1,
@@ -273,10 +276,18 @@ trait ConsensusCodecs extends EpochStateCodecs:
   private val praosLastSlot: Codec[WithOrigin[SlotNo]] = stateLayout match
     case StateLayout.Node11_1 | StateLayout.Node11_2 =>
       arrayIn(stateLayout, withOriginTagged(slotNo))
-    case StateLayout.Leios => withOriginMaybe(slotNo, stateLayout)
+    case StateLayout.Leios | StateLayout.Node12 => withOriginMaybe(slotNo, stateLayout)
 
-  /** The operational certificate counters of a Praos state, in the plain (definite-length) form. */
+  /** The operational certificate counters of a Praos state, in the plain (definite-length) form.
+    * The plain decoder has no version and refuses a repeated key (`decodeMapSkel`,
+    * `Binary/FromCBOR.hs:499-538`, cardano-base 060819b5; read by `fromCBOR`, `PolyPraos.hs:417`,
+    * ouroboros-consensus ea09ca5b), so the 12.0 layout does; in the other layouts the last entry
+    * wins.
+    */
   private val praosCounters: Codec[SortedMap[KeyHash[BlockIssuer], Word64]] =
+    given ProtVer = stateLayout match
+      case StateLayout.Node12 => Versions.eraLow(ShelleyBasedEra.SConway)
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => shelleyProtocolVersion
     plainMapOf(keyHash[BlockIssuer], word64)
 
   /** The eight fields of a Praos state, as a record. */
@@ -419,7 +430,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
       def decode(n: Node): Decoded[Praos2.State] = unversioned.decode(n)
       def encode(a: Praos2.State, out: Writer): Unit = unversioned.encode(a, out)
       override def check(a: Praos2.State): Option[ConstraintViolation] = stateLayout match
-        case StateLayout.Leios => unversioned.check(a)
+        case StateLayout.Leios | StateLayout.Node12 => unversioned.check(a)
         case StateLayout.Node11_1 | StateLayout.Node11_2 =>
           Some(
             ConstraintViolation(
@@ -440,7 +451,8 @@ trait ConsensusCodecs extends EpochStateCodecs:
     case Era.Babbage | Era.Conway => praosState.decode(n).map(ChainDepState.Praos(_))
     case Era.Dijkstra =>
       stateLayout match
-        case StateLayout.Leios => praos2State.decode(n).map(ChainDepState.Praos2(_))
+        case StateLayout.Leios | StateLayout.Node12 =>
+          praos2State.decode(n).map(ChainDepState.Praos2(_))
         case StateLayout.Node11_1 | StateLayout.Node11_2 =>
           praosState.decode(n).map(ChainDepState.Praos(_))
 

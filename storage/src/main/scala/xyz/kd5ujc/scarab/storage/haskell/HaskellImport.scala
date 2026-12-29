@@ -114,7 +114,7 @@ object HaskellImport:
     * storing a block applies no rule. A release build's network has no Dijkstra block.
     */
   def storesDijkstra(build: ReferenceBuild): Boolean = build match
-    case ReferenceBuild.Leios                                    => true
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => true
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
 
   final case class Progress(appended: Long, skipped: Long, chunks: Int, slot: Long)

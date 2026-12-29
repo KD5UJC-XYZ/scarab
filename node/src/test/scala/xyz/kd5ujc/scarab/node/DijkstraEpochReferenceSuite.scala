@@ -39,7 +39,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyHash,
   NewEpochState,
   PState,
-  PoolBlsKey,
   PoolMetadata,
   PoolParamsBlsKey,
   ShelleyBasedEra,
@@ -148,10 +147,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
         )
         // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247), in the
         // state's layout
-        val blsKey = s.blsKey match
-          case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
-          case PoolBlsKey.Node11_2 => PoolParamsBlsKey.Node11_2
-          case PoolBlsKey.Leios(_) => PoolParamsBlsKey.Leios(None)
+        val blsKey = PoolParamsBlsKey.certified(s.blsKey.stateLayout)
         val metadata = right(s.metadata.traverse(PoolMetadata.held))
         p.copy(future =
           p.future.updated(id, right(Convert.stakePoolParams(params, blsKey, metadata)))
@@ -173,9 +169,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
     pools.future.keySet.filter(id =>
       pools.stakePools
         .get(id)
-        .exists(_.blsKey match
-          case PoolBlsKey.Leios(key)                     => key.isDefined
-          case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => false)
+        .exists(_.blsKey.held.isDefined)
     )
 
   /** One of the oracle's changes to the state: of the parameters, or of the pool state. */

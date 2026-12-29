@@ -45,7 +45,7 @@
  "entries": {
   "def node.ntc.CertStateAnswers.withKey": {
    "class": "Mirror",
-   "digest": "464ffe222165742a",
+   "digest": "51b2da3efef27eca",
    "evidence": [
     "DijkstraPoolAnswersSuite"
    ],
@@ -79,11 +79,12 @@
     "def node.ntc.CertStateAnswers.evaluateStakePoolParams",
     "def node.ntc.CertStateAnswers.evaluateStakePools",
     "def node.ntc.CertStateAnswers.evaluateStakeSnapshots",
+    "def node.ntc.CertStateAnswers.votingPoolParams",
     "type node.ntc.CertStateAnswers.DelegationsAndRewards",
     "type node.ntc.CertStateAnswers.PoolStateAnswer",
     "type node.ntc.CertStateAnswers.StakeSnapshotsAnswer"
    ],
-   "reason": "Typed evaluate/encode split for era-indexed BlockQuery certification-state results (#85 Stage 6b)"
+   "reason": "Typed evaluate/encode split for era-indexed BlockQuery certification-state results (#85 Stage 6b), and the choice of the codec by the layout of the state (#1979)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/CertStateAnswers.scala"

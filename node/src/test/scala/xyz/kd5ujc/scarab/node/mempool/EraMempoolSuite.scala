@@ -1084,7 +1084,8 @@ class EraMempoolSuite
               LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
             )
           )
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Right(body)
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          Right(body)
       assertEquals(reader.read(withV4, Era.Dijkstra), expected, build.name)
     }
   }
@@ -1184,6 +1185,9 @@ class EraMempoolSuite
     )
     ReferenceBuild.values.foreach { build =>
       val codec = TxSubmission2.eraCodec(RelayedTransactions.of(build))
+      val annotated = build match
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => true
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => false
       val first = "83a200800180" + duplicate + "f6"
       def guarded(map: String) = "83a3008001801818" + map + "a0f6"
       val single = "83a40080018002001781"
@@ -1204,21 +1208,21 @@ class EraMempoolSuite
         (top + subField + guardField + "a0f6", empty),
         (
           top + guardField + subField + "a0f6",
-          if build == ReferenceBuild.Leios then datum else empty
+          if annotated then datum else empty
         ),
         (
           pair + first + guarded("a0") + "a0f6",
-          if build == ReferenceBuild.Leios then datum else empty
+          if annotated then datum else empty
         ),
         (single + guarded("a0") + "a0f6", empty),
         (
           single + guarded("a0") + "a0f600",
-          if build == ReferenceBuild.Leios then trailing else empty
+          if annotated then trailing else empty
         ),
         (single + guarded("a2" + credential * 2) + "a0f6", repeatedGuard),
         (
           single + guarded("a2" + credential * 2) + "a0f600",
-          if build == ReferenceBuild.Leios then trailing else repeatedGuard
+          if annotated then trailing else repeatedGuard
         )
       )
       (cases ++ guards).foreach { (raw, cause) =>

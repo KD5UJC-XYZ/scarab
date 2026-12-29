@@ -331,7 +331,7 @@ class PreConwayLedgerInjectionSuite extends munit.FunSuite:
         .map(_.injectFailure(AccountAlreadyRegistered[Alonzo](credential)))
       build match
         case ReferenceBuild.Release11_1 => assertEquals(injected, None, build.name)
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           assertEquals(injected, Some(expected), build.name)
     }
     // and LEDGERS has no instance for it at any build (`Alonzo/Rules/Ledgers.hs`), not even with each
@@ -437,7 +437,7 @@ class PreConwayLedgerInjectionSuite extends munit.FunSuite:
         .map(_.injectFailure(AccountAlreadyRegistered[Babbage](credential)))
       build match
         case ReferenceBuild.Release11_1 => assertEquals(injected, None, build.name)
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           assertEquals(injected, Some(expected), build.name)
     }
     // and LEDGERS has no instance for it at any build (`Babbage/Rules/Ledgers.hs`), not even with each

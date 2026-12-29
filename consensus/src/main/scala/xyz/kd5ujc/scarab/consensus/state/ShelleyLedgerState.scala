@@ -97,10 +97,14 @@ object ShelleyLedgerState:
       */
     case Node11_2
 
+    /** The 12.0 layout: the Leios layout's three fields (ouroboros-consensus ea09ca5b). */
+    case Node12
+
     def stateLayout: StateLayout = this match
       case Node11_1(_) => StateLayout.Node11_1
       case Leios       => StateLayout.Leios
       case Node11_2    => StateLayout.Node11_2
+      case Node12      => StateLayout.Node12
 
     /** The field after a block is applied, whatever the block: the 11.1 layout has no certificate
       * round, Peras not being on; the Leios layout has no such field.
@@ -109,6 +113,7 @@ object ShelleyLedgerState:
       case Node11_1(_) => Node11_1(None)
       case Leios       => Leios
       case Node11_2    => Node11_2
+      case Node12      => Node12
 
   object Layout:
     /** The field as a chain's first Shelley-based state holds it: no certificate round, or none. */
@@ -116,6 +121,7 @@ object ShelleyLedgerState:
       case StateLayout.Node11_1 => Node11_1(None)
       case StateLayout.Leios    => Leios
       case StateLayout.Node11_2 => Node11_2
+      case StateLayout.Node12   => Node12
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Eq[ShelleyLedgerState[E]] = Eq.instance((a, b) =>
     StateEq.withOrigin(a.tip, b.tip) && a.nes === b.nes && a.transition === b.transition &&
