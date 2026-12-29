@@ -132,7 +132,9 @@ object KeyGuard:
     * file a crash left half-replaced), under the lock (`lock` on). The lock comes first: a second
     * instance on the same key files is refused before it reads any of them, so it never takes for a
     * crash's leftover the replacement the running instance is writing, and never finishes or erases
-    * it. The read is [[loaded]], so whatever it throws fails the start as a typed error.
+    * it. The read is [[loaded]], so whatever it throws fails the start as a typed error. The keys
+    * read are erased when the resource ends, whether or not the forger took them: a start that
+    * fails or is cancelled before it does leaves none.
     */
   def credentials[F[_]: Async](
       vrf: Path,
@@ -144,7 +146,8 @@ object KeyGuard:
       Raise[F, ForgeError],
       DatabaseOwnership.Locks[F]
   ): Resource[F, PoolCredentials] =
-    held(kes, lock) *> Resource.eval(loaded(KeyFiles.load(vrf, kes, opCert, bls)))
+    held(kes, lock) *>
+      Resource.make(loaded(KeyFiles.load(vrf, kes, opCert, bls)))(HotKeys.erased(_))
 
   /** The credentials `load` reads, on a blocking thread: its refusal raised as it is, and an
     * exception it throws, which no reader of a key file throws on the file's content, as

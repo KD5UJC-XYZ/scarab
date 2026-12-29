@@ -2392,6 +2392,42 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
+  test("the credentials a start read are erased when it ends, also before the forger took them") {
+    val p = pool(kesStart = 50, seed = 79)
+    withDir { f =>
+      f.installPool(p)
+      val bls = f.dir.resolve("bls.skey")
+      Files.writeString(bls, blsText(1))
+      def ended(run: IO[Unit]): IO[PoolCredentials] =
+        Ref.of[IO, Option[PoolCredentials]](None).flatMap { read =>
+          Handle
+            .allow[ForgeError](
+              KeyGuard
+                .credentials[IO](f.vrf, f.kes, f.cert, lock = true, Some(bls))
+                .use(pool => read.set(Some(pool)) *> run)
+                .start
+                .flatMap(_.join)
+                .void
+            )
+            .rescue(e => IO.raiseError(new AssertionError(e.message))) *>
+            read.get.map(_.getOrElse(fail("no credentials were read")))
+        }
+      val failed = IO.raiseError[Unit](new IOException("the stale socket stays"))
+      Vector(failed, IO.canceled, IO.unit).traverse_(run =>
+        ended(run).map { pool =>
+          assertEquals(
+            pool.vrf.output(Bytes.empty),
+            Left(Draft03Prover.Failure.MissingSigningKey),
+            "the VRF key"
+          )
+          assert(pool.kes.isForgotten, "the KES key")
+          assertEquals(pool.voting.size, 1)
+          assert(pool.voting.forall(_.secret.isForgotten), "the voting key")
+        }
+      )
+    }
+  }
+
   test(
     "a second start while the first instance stages its evolved key is refused before it reads a file"
   ) {
