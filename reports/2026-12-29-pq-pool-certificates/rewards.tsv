@@ -1,5 +1,6 @@
-# Per network, boundary and pool (computed by recompute.py from the published reads and chain; went_to: run).
-# reward_account, owners and pledge are those current in boundary_into_epoch - 4, the go snapshot's.
+# Per network, boundary and pool (computed by recompute.py from the published reads and chain; went_to: inferred
+# from the measured balance changes). reward_account, owners and pledge are those current in
+# boundary_into_epoch - 4, the go snapshot's.
 network	boundary_into_epoch	blocks_of_epoch	pool	pool_blocks	all_blocks	go_stake	go_total	reward_pot	reward_account	owners	pledge	f_computed	went_to
 A	2	0	pool1	18	62	300000000000	900000000000	241223184	st1	-	0	25517928	st1
 A	2	0	pool2	21	62	300000000000	900000000000	241223184	st2	-	0	29770916	st2

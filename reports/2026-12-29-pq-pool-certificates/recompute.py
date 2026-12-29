@@ -90,8 +90,9 @@ def compute():
 
 HEADERS = {
     "rewards.tsv": (
-        "# Per network, boundary and pool (computed by recompute.py from the published reads and chain; went_to: run).\n"
-        "# reward_account, owners and pledge are those current in boundary_into_epoch - 4, the go snapshot's.\n",
+        "# Per network, boundary and pool (computed by recompute.py from the published reads and chain; went_to: inferred\n"
+        "# from the measured balance changes). reward_account, owners and pledge are those current in\n"
+        "# boundary_into_epoch - 4, the go snapshot's.\n",
         ["network", "boundary_into_epoch", "blocks_of_epoch", "pool", "pool_blocks", "all_blocks", "go_stake", "go_total",
          "reward_pot", "reward_account", "owners", "pledge", "f_computed", "went_to"]),
     "boundaries.tsv": (
