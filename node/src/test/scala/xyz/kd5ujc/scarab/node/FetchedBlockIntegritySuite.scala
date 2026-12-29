@@ -34,10 +34,10 @@ import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEnv, MempoolState}
 import xyz.kd5ujc.scarab.node.relay.ChainServer
 import xyz.kd5ujc.scarab.node.tools.CaptureMain
-import xyz.kd5ujc.scarab.network.{IngressLimits, Mux, Protocols}
+import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, Protocols}
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
-import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, NtnVersion, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.consensus.{
   AcquiredLeiosEbs,
   Anchor,
@@ -738,6 +738,21 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       .getOrElse(fail("failed to parse capture flags with --reference-build 11.2"))
     assertEquals(chainSync(release11_2.peerSettings), (464640L, IngressLimits.Accounting.Framed))
     assertEquals(chainSync(unconfigured.peerSettings), (462000L, IngressLimits.Accounting.Payload))
+
+    // and with its handshake: its version table and the newest version it has released
+    def handshake(build: Option[ReferenceBuild]) =
+      val network = configured.copy(referenceBuild = build).peerSettings.network
+      (network.bundle, network.maxVersion)
+    assertEquals(handshake(None), (HotBundle.Release, NtnVersion.V15))
+    assertEquals(
+      ReferenceBuild.values.toList.map(build => build -> handshake(Some(build))),
+      List(
+        ReferenceBuild.Release11_1 -> (HotBundle.Release, NtnVersion.V15),
+        ReferenceBuild.Release11_2 -> (HotBundle.Release, NtnVersion.V15),
+        ReferenceBuild.Leios -> (HotBundle.Leios, NtnVersion.V15),
+        ReferenceBuild.Release12_0 -> (HotBundle.Node12, NtnVersion.V16)
+      )
+    )
   }
 
   test(
