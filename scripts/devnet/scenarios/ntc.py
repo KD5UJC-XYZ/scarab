@@ -815,7 +815,7 @@ def ntc(args):
         genesis = json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)
         versions = compare_versions(args.name, f"{ENV}/socket/node1/sock",
                                    str(root / "scala-sock" / "node.socket"), root, genesis["securityParam"],
-                                   retired=drops_retired(args.reference_build))
+                                   reference_build=args.reference_build)
         print(json.dumps({"queryVersions": versions}), flush=True)
         if versions["matched"] != versions["compared"] or not all(versions["boundary"].values()):
             failures.append("node-to-client answers at the negotiated versions differ")
