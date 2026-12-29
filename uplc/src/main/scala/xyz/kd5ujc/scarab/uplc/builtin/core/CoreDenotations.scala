@@ -115,16 +115,6 @@ object CoreDenotations:
       if y.signum == 0 then Left(failed(EvaluationFailure.DivisionByZero)) else integer(f(x, y))
     )
 
-  /** Haskell's `div`, rounding towards negative infinity. */
-  private def floorDivision(x: BigInt, y: BigInt): BigInt =
-    val (q, r) = x /% y
-    if r.signum != 0 && r.signum != y.signum then q - 1 else q
-
-  /** Haskell's `mod`, of the sign of `y`. */
-  private[core] def floorModulus(x: BigInt, y: BigInt): BigInt =
-    val r = x % y
-    if r.signum != 0 && r.signum != y.signum then r + y else r
-
   /** `BS.take n (BS.drop start xs)`, both clamped to the byte string (`Builtins.hs:1309-1323`,
     * plutus 1.70.0.0).
     */
@@ -149,10 +139,10 @@ object CoreDenotations:
       AddInteger -> constant2[BigInt, BigInt]((x, y) => integer(x + y)),
       SubtractInteger -> constant2[BigInt, BigInt]((x, y) => integer(x - y)),
       MultiplyInteger -> constant2[BigInt, BigInt]((x, y) => integer(Multiplication(x, y))),
-      DivideInteger -> division(floorDivision),
-      QuotientInteger -> division(_ / _),
-      RemainderInteger -> division(_ % _),
-      ModInteger -> division(floorModulus),
+      DivideInteger -> division(Division.divide),
+      QuotientInteger -> division(Division.quotient),
+      RemainderInteger -> division(Division.remainder),
+      ModInteger -> division(Division.modulus),
       EqualsInteger -> constant2[BigInt, BigInt]((x, y) => bool(x == y)),
       LessThanInteger -> constant2[BigInt, BigInt]((x, y) => bool(x < y)),
       LessThanEqualsInteger -> constant2[BigInt, BigInt]((x, y) => bool(x <= y))

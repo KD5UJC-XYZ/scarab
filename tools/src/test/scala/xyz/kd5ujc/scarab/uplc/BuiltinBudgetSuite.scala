@@ -26,6 +26,16 @@ class BuiltinBudgetSuite extends CatsEffectSuite:
     }
   }
 
+  test("every integer operand has exactly the words its shape names") {
+    // the same operands serve several builtins, in both languages
+    val sized = BuiltinBudgetShapes.all.flatMap(_.sized).distinctBy(_._2)
+    assert(sized.size > 100, sized.size)
+    val wrong = sized.collect {
+      case (operand, program) if !BuiltinBudget.succeeds(PlutusLanguage.V3, program) => operand
+    }
+    assertEquals(wrong, Vector.empty[String])
+  }
+
   private case object Broken extends RuntimeException("a program that fails")
 
   test("a program that fails while its heap is sampled fails the measurement") {

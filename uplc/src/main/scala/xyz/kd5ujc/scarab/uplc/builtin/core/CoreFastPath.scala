@@ -483,7 +483,7 @@ private[core] object CoreFastPath:
               mv.asConstant(second) match
                 case y @ Constant.Integer(b) if b.signum != 0 && bounds.admit(x, y) =>
                   charged(function, arguments, budget, spender)(
-                    constant(Constant.Integer(CoreDenotations.floorModulus(a, b)), _)
+                    constant(Constant.Integer(Division.modulus(a, b)), _)
                   )
                 case _ => Fast.Declined
             case _ => Fast.Declined
