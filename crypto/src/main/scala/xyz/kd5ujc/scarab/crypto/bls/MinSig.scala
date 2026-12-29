@@ -73,11 +73,15 @@ object SecretKey:
     */
   private val wiped: Releasable[BlstSecretKey] = _.from_bendian(zero)
 
-  /** Key generation exactly as cardano-base: `blst_keygen(ikm = seed, info = "")`. */
+  /** Key generation exactly as cardano-base: `blst_keygen(ikm = seed, info = "")`. The copy of the
+    * seed made for it is zeroed.
+    */
   def generate(seed: Seed): Either[BlsError, SecretKey] =
     MinSig
       .guard(Using.resource(new BlstSecretKey()) { sk =>
-        sk.keygen(seed.bytes.toArray)
+        val ikm = seed.bytes.toArray
+        try sk.keygen(ikm)
+        finally Arrays.fill(ikm, 0.toByte)
         sk.to_bendian()
       }(using wiped))
       .flatMap(owned)
