@@ -263,11 +263,11 @@ object K1OfflineMain extends IOApp:
       observations <- IO.delay(new ReplayObservations)
       started <- IO.monotonic
       given DatabaseOwnership.Locks[IO] <- DatabaseOwnership.Locks.make[IO]
-      _ <- DatabaseOwnership.resource[IO](resolvedDbFs).use { _ =>
+      _ <- DatabaseOwnership.resourceResolved[IO](resolvedDbFs).use { owned =>
         val admitted = checkDbFresh *>
           PlutusVmDatabase.admit[IO](resolvedDb, c.plutusVm) *>
           AdmittedDatabase.admit[IO](
-            resolvedDbFs,
+            owned,
             AdmittedDatabase.Request(
               Some(loaded.identity),
               loaded.geometry.byron.epochSlots,

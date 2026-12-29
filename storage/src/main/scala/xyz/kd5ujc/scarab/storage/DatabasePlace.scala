@@ -5,7 +5,8 @@ import cats.effect.Sync
 import cats.mtl.Raise
 import cats.syntax.all.*
 import fs2.io.file.Path
-import java.nio.file.{Files, LinkOption, NoSuchFileException}
+import java.io.IOException
+import java.nio.file.{Files, LinkOption, NoSuchFileException, Path as JPath}
 import java.nio.file.attribute.BasicFileAttributes
 import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.StorageError
@@ -40,6 +41,33 @@ object DatabasePlace:
     */
   private[storage] def anyHolds[F[_]: Sync](db: Path)(using Raise[F, StorageError]): F[Boolean] =
     paths(db).traverse(holds[F]).map(_.contains(true))
+
+  /** The live UTxO store of `db`, which a node's start clears, if there is one. No link is
+    * followed: a linked `utxo` or `utxo/live` is refused, and so is one that is no directory.
+    */
+  private[scarab] def liveUtxo(db: Path): Either[StorageError, Option[JPath]] =
+    val utxo = Utxo.in(db).toNioPath
+    val live = utxo.resolve("live")
+    def refused(path: JPath, problem: String) =
+      Left(StorageError.Io(path.toString, new IOException(s"$problem: $path")))
+    def directory(path: JPath, linked: String): Either[StorageError, Boolean] =
+      Either
+        .catchOnly[IOException](
+          Files.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+        )
+        .fold(
+          {
+            case _: NoSuchFileException => Right(false)
+            case error                  => Left(StorageError.Io(path.toString, error))
+          },
+          attributes =>
+            if attributes.isSymbolicLink then refused(path, linked)
+            else if !attributes.isDirectory then refused(path, "not a directory")
+            else Right(true)
+        )
+    directory(utxo, "refusing to traverse symbolic link")
+      .flatMap(if _ then directory(live, "refusing to clear symbolic link") else Right(false))
+      .map(Option.when(_)(live))
 
   /** Whether `place`, or what it links to, is a directory with an entry, or something other than a
     * directory. A link to nothing is an error: the disk it names may not be mounted.

@@ -208,6 +208,29 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
     }
   }
 
+  // the node's UTxO store refuses the link, and it opens after the binding is recorded
+  test("12.0 records nothing in a directory whose utxo store is a link") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        genesis <- withDijkstra(dir)
+        first <- Main.run(follow(db.toString, "11.1"))
+        _ <- fs2.io.file.Files[IO].deleteRecursively(db / "utxo")
+        _ <- IO.blocking {
+          Files.createDirectory((dir / "disk").toNioPath)
+          Files.createSymbolicLink((db / "utxo").toNioPath, (dir / "disk").toNioPath)
+        }
+        before <- tree(db.toNioPath)
+        code <- Main.run(
+          follow(db.toString, "12.0", genesis.toString) :+ "--adopt-legacy-network-identity"
+        )
+        after <- tree(db.toNioPath)
+      yield
+        assertEquals((first, code), (ExitCode.Success, ExitCode(1)))
+        assertEquals(after, before)
+    }
+  }
+
   // the log's file is there before the database is judged
   test("12.0 starts with its log in a directory that holds only an unbound identity, and again") {
     StorageTestKit.tempDir.use { dir =>

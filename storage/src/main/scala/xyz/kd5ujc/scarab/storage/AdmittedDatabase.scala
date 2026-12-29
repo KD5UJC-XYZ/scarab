@@ -108,22 +108,16 @@ object AdmittedDatabase:
   def check[F[_]: Async](asked: Path, request: Request)(using
       Raise[F, StorageError]
   ): F[Checked] =
-    DatabaseOwnership.resolve[F](asked).flatMap(checkResolved[F](asked, _, request))
+    DatabaseOwnership.resolve[F](asked).flatMap(checkResolved[F](_, request))
 
-  private def checkResolved[F[_]: Async](asked: Path, dir: Path, request: Request)(using
+  private def checkResolved[F[_]: Async](dir: Path, request: Request)(using
       Raise[F, StorageError]
   ): F[Checked] =
     import request.{byronEpochSlots, chunkSlots, confirmLegacy, identity, referenceBuild}
     val F = Async[F]
-    // The walk does not enter a linked root, so the builds before 12.0 take a database reached
-    // through a link, and without an identity, for a new one: what they accept is left as it is.
     def populated: F[Boolean] =
       AtomicFile.guard[F, Boolean](dir.toString) {
-        val root = (referenceBuild match
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-            asked
-          case ReferenceBuild.Release12_0 => dir
-        ).toNioPath
+        val root = dir.toNioPath
         if !Files.exists(root) then false
         else Using.resource(Files.walk(root))(_.skip(1).findAny().isPresent)
       }
@@ -170,6 +164,13 @@ object AdmittedDatabase:
             F.unit
           case ReferenceBuild.Release12_0 =>
             FileImmutableStore.versionsReadOnly[F](immutable, chunkSlots)
+    // the node refuses a linked UTxO store as it clears it, which is after 12.0 records its genesis
+    def utxoToClear(recording: Boolean): F[Unit] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
+      case ReferenceBuild.Release12_0 =>
+        F.whenA(recording)(
+          F.blocking(DatabasePlace.liveUtxo(dir)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
+        )
     for
       hasData <- populated
       admission <- identity.fold(F.pure(NetworkIdentityFile.Admission.Unchanged))(
@@ -184,9 +185,9 @@ object AdmittedDatabase:
       _ <- SnapshotBuild.admit[F](DatabasePlace.Snapshots.in(dir), referenceBuild)
       adopts <- identity.fold(F.pure(false))(adoption)
       _ <- SnapshotMigration.preflight[F](DatabasePlace.Snapshots.in(dir))
-      _ <- immutableFormats(
-        recording = adopts || admission != NetworkIdentityFile.Admission.Unchanged
-      )
+      recording = adopts || admission != NetworkIdentityFile.Admission.Unchanged
+      _ <- immutableFormats(recording)
+      _ <- utxoToClear(recording)
     yield new Checked(dir, request, admission)
 
   /** [[check]], then [[Checked.record]], for a caller that has nothing to refuse in between. */

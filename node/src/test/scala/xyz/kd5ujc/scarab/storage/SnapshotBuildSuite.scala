@@ -643,6 +643,39 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       }
       .timeout(20.seconds)
 
+  // the restore follows the link, and would delete it as a snapshot that does not decode
+  test("a link to a snapshot of another build, kept on another disk, refuses the start") {
+    tempDir.use { root =>
+      val (dir, disk) = (root / "db", root / "disk")
+      val entry = (dir / "snapshots" / name).toNioPath
+      for
+        _ <- seed(dir, underBuild(ReferenceBuild.Release12_0))
+        _ <- IO.blocking {
+          JFiles.move(entry, disk.toNioPath)
+          JFiles.createSymbolicLink(entry, disk.toNioPath)
+        }
+        before <- tree(dir)
+        results <- ReferenceBuild.values.toVector.traverse(build =>
+          preflight(dir, build).map(build -> _.void)
+        )
+        (opened, _) <- open(dir, ReferenceBuild.Release11_2)
+        after <- tree(dir)
+        linked <- IO.blocking(JFiles.isSymbolicLink(entry))
+      yield
+        results.foreach((build, result) =>
+          assertEquals(
+            result,
+            if build == ReferenceBuild.Release12_0 then Right(())
+            else changed(dir, build, name -> known(ReferenceBuild.Release12_0)),
+            build.toString
+          )
+        )
+        assert(opened.isLeft, opened.toString)
+        assertEquals(after, before)
+        assert(linked)
+    }
+  }
+
   test("a dangling link at a temporary snapshot's name is not opened: the start goes on") {
     notJudged(entry =>
       IO.blocking(JFiles.createSymbolicLink(entry, entry.resolveSibling("absent"))).void

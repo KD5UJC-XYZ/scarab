@@ -250,7 +250,7 @@ object HaskellImport:
           )
         )
 
-    val admitted =
+    def admitted(owned: Path) =
       for
         began <- Clock[F].monotonic
         magic <- readMagic
@@ -260,7 +260,7 @@ object HaskellImport:
         // a target written under another build is refused before anything is written (#1969); its
         // chunks are of the store's own size, not of the source's `config.chunkSlots`
         db <- AdmittedDatabase.admit[F](
-          config.db,
+          owned,
           AdmittedDatabase.Request(
             Some(config.identity),
             config.byronEpochSlots,
@@ -270,8 +270,9 @@ object HaskellImport:
       yield (began, db)
 
     val source = for
-      _ <- DatabaseOwnership.resource[F](config.db)
-      start <- Resource.eval(admitted)
+      // the path the lease is bound to: `config.db` may name another directory by now
+      owned <- DatabaseOwnership.resourceResolved[F](config.db)
+      start <- Resource.eval(admitted(owned))
       (began, db) = start
       leios <- importLeios(db)
       // a target store this build cannot open is refused before the source is read, also when

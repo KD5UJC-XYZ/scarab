@@ -65,15 +65,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import cats.syntax.all.*
 import java.io.IOException
-import java.nio.file.{
-  FileVisitResult,
-  Files,
-  InvalidPathException,
-  LinkOption,
-  NoSuchFileException,
-  Path,
-  SimpleFileVisitor
-}
+import java.nio.file.{FileVisitResult, Files, InvalidPathException, Path, SimpleFileVisitor}
 import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
@@ -1260,20 +1252,6 @@ object Main extends IOApp:
   private[node] def clearLiveUtxo[F[_]: Sync](
       dbDir: Path
   )(using Raise[F, StorageError]): F[Unit] =
-    val utxoDir = dbDir.resolve("utxo")
-    val liveDir = utxoDir.resolve("live")
-    def readAttrs(p: Path): Either[StorageError, Option[BasicFileAttributes]] =
-      Either
-        .catchOnly[IOException](
-          Files.readAttributes(p, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
-        )
-        .fold(
-          {
-            case _: NoSuchFileException => Right(None)
-            case err                    => Left(StorageError.Io(p.toString, err))
-          },
-          attrs => Right(Some(attrs))
-        )
     def deleteTree(root: Path): Either[StorageError, Unit] =
       Either
         .catchOnly[IOException] {
@@ -1297,46 +1275,10 @@ object Main extends IOApp:
           )
         }
         .leftMap(StorageError.Io(root.toString, _))
+    val db = fs2.io.file.Path.fromNioPath(dbDir)
+    val liveDir = dbDir.resolve("utxo").resolve("live")
     Sync[F]
-      .blocking {
-        readAttrs(utxoDir).flatMap {
-          case None => Right(())
-          case Some(attrs) if attrs.isSymbolicLink =>
-            Left(
-              StorageError.Io(
-                utxoDir.toString,
-                new IOException(s"refusing to traverse symbolic link: $utxoDir")
-              )
-            )
-          case Some(attrs) if !attrs.isDirectory =>
-            Left(
-              StorageError.Io(
-                utxoDir.toString,
-                new IOException(s"not a directory: $utxoDir")
-              )
-            )
-          case Some(_) =>
-            readAttrs(liveDir).flatMap {
-              case None => Right(())
-              case Some(attrs) if attrs.isSymbolicLink =>
-                Left(
-                  StorageError.Io(
-                    liveDir.toString,
-                    new IOException(s"refusing to clear symbolic link: $liveDir")
-                  )
-                )
-              case Some(attrs) if !attrs.isDirectory =>
-                Left(
-                  StorageError.Io(
-                    liveDir.toString,
-                    new IOException(s"not a directory: $liveDir")
-                  )
-                )
-              case Some(_) =>
-                deleteTree(liveDir)
-            }
-        }
-      }
+      .blocking(DatabasePlace.liveUtxo(db).flatMap(_.traverse_(deleteTree)))
       .attempt
       .flatMap {
         case Right(Right(())) => Sync[F].unit

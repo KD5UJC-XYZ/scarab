@@ -1577,8 +1577,8 @@ object ScalusDbImport:
 
     val acquired = for
       (resolvedSrc, resolvedDst, chunks) <- Resource.eval(resolveAndCheckPreconditions)
-      _ <- DatabaseOwnership.resource[F](resolvedDst)(using F, dbLocks, targetRaise)
-      start <- Resource.eval(admitted(resolvedDst))
+      owned <- DatabaseOwnership.resourceResolved[F](resolvedDst)(using F, dbLocks, targetRaise)
+      start <- Resource.eval(admitted(owned))
       (began, db) = start
     yield (resolvedSrc, db.dir, began, chunks)
 

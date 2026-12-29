@@ -126,8 +126,8 @@ build, whichever snapshot it would restore from. The ways on:
 
 A temporary file the writer left (`<name>.tmp`) is judged as the snapshot it was to become, so a complete one of
 another build refuses the start too; a half-written one fails its checksum and the start deletes it, as before.
-Only regular files are judged: a link, a directory or any other entry of such a name is left to the start as
-before.
+A regular file is judged, and a link to one as the file: a link to nothing, a directory or any other entry of such
+a name is left to the start as before.
 A snapshot whose checksum fails, or a V10 file whose header does not frame its build name, is not judged by its
 build. A file of an unknown or retired format version stops the start at the format check, as before. One that
 passes it but does not decode reaches the restore's fallback, which deletes it and tries the next older one.

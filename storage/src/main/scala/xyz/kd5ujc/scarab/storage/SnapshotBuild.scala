@@ -8,7 +8,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.hashing.{HashAlgorithm, Hashing}
 import fs2.io.file.{Files, Path}
-import java.nio.file.{Files as JFiles, LinkOption}
+import java.nio.file.{Files as JFiles, LinkOption, NoSuchFileException, Path as JPath}
 import java.nio.file.attribute.BasicFileAttributes
 import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.{
@@ -117,9 +117,10 @@ object SnapshotBuild:
       )
 
   /** The snapshot files of `dir` and the temporary ones, newest first; none when it does not exist.
-    * Only regular files, links not followed: any other entry of such a name is never opened here,
-    * and is left to the format check and the open's clean-up as before. A type that cannot be read
-    * is [[StorageError.Io]], so no file leaves the check unread.
+    * Only regular files, and links to one, which the restore reads as the file: any other entry of
+    * such a name, a link to nothing among them, is never opened here, and is left to the format
+    * check and the open's clean-up as before. A type that cannot be read is [[StorageError.Io]], so
+    * no file leaves the check unread.
     */
   private def names[F[_]: Sync](dir: Path)(using Raise[F, StorageError]): F[List[String]] =
     AtomicFile.guard[F, List[String]](dir.toString)(
@@ -131,9 +132,7 @@ object SnapshotBuild:
             .filter { path =>
               val name = path.getFileName.toString
               (FileLedgerSnapshots.isSnapshot(name) || temporary(name)) &&
-              JFiles
-                .readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
-                .isRegularFile
+              isFile(path)
             }
             .map(_.getFileName.toString)
             .toList
@@ -141,6 +140,18 @@ object SnapshotBuild:
             .reverse
         }
     )
+
+  /** Whether `path` is a regular file or a link that leads to one. */
+  private def isFile(path: JPath): Boolean =
+    val entry =
+      JFiles.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+    if entry.isSymbolicLink then
+      Either
+        .catchOnly[NoSuchFileException](
+          JFiles.readAttributes(path, classOf[BasicFileAttributes])
+        )
+        .exists(_.isRegularFile)
+    else entry.isRegularFile
 
   /** The first [[HeaderBytes]] of the content of `file`, the bytes before its checksum: all of the
     * content when it is shorter.

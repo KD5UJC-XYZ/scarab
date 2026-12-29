@@ -478,7 +478,8 @@ and logs `networkRecorded` with `adoptedDijkstraGenesis: true`; `verify` and the
 accept that case without writing. The `12.0` build, which records its Dijkstra genesis in every database it makes, adopts
 it into a V6 file or a recorded `none` as it is admitted, before any store opens, and only in a database whose stores are all empty (`DatabasePlace` lists them; a linked one is looked into where it is), or with
 `--adopt-legacy-network-identity`; otherwise `AdmittedDatabase.check` refuses the start or the import before anything is written
-(`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). A recorded binding is compared like every other field: one that
+(`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). Before it records the genesis, `12.0` also refuses
+a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later. A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron
 genesis), is a `NetworkMismatch`.
 

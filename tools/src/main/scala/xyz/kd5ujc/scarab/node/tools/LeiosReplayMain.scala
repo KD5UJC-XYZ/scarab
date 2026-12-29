@@ -571,11 +571,11 @@ object LeiosReplayMain extends IOApp:
         .format[IO](SnapshotCheck.Structure, layout)
         .admitting(StateAdmission.restored(layout.build))
     val stores = for
-      _ <- DatabaseOwnership.resource[IO](dir)
+      owned <- DatabaseOwnership.resourceResolved[IO](dir)
       // a database written under another build is refused before any store of it is opened (#1969)
       db <- Resource.eval(
         AdmittedDatabase.admit[IO](
-          dir,
+          owned,
           AdmittedDatabase
             .Request(Some(setup.identity), setup.geometry.byron.epochSlots, Build)
         )

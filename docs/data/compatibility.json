@@ -1761,7 +1761,7 @@
       "id": "persistence-snapshot-v10",
       "component": "Persistence: ledger snapshot format (V10) and the reference build",
       "status": "implemented",
-      "summary": "Native snapshot format V10 records the `--reference-build` whose layout the state bytes are in; V9 files migrate as 11.1 with every other byte kept; import and export keep the reference's bytes and convert nothing; 11.1's and the Leios build's layouts are read and written, and `follow` runs the Leios build on its Dijkstra rules; `11.2`, up to Conway (#1002), and `12.0` (#1979) run in their own layouts; a stored script's kind may be PlutusV4, a chain-dependent state Praos2's; a Shelley state keeps its AVVM stash",
+      "summary": "Native snapshot format V10 records the `--reference-build` whose layout the state bytes are in; V9 files migrate as 11.1 with every other byte kept; import and export keep the recorded bytes; a duplicate proposal id keeps the first; 11.1's and the Leios build's layouts are read and written, and `follow` runs the Leios build on its Dijkstra rules; `11.2`, up to Conway (#1002), and `12.0` (#1979) run in their own layouts; a stored script's kind may be PlutusV4, a chain-dependent state Praos2's; a Shelley state keeps its AVVM stash",
       "evidence": {
         "suites": [
           "SnapshotV10MigrationSuite",

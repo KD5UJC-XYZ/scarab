@@ -3,7 +3,8 @@ package xyz.kd5ujc.scarab.storage.haskell
 
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import cats.effect.{IO, Resource}
+import cats.effect.testkit.TestControl
+import cats.effect.{Deferred, IO, Resource}
 import cats.mtl.Raise
 import fs2.io.file.Path
 import java.nio.file.{Files as JFiles, Path as JPath, StandardCopyOption}
@@ -809,6 +810,75 @@ class HaskellImportSuite extends FailsOnUncaught:
           )
         )
         assertEquals(kept, recorded)
+    }
+  }
+
+  /** Two directories and a link to the first of them, which the import is given. */
+  private def linkedTo(dir: Path): IO[(JPath, JPath, JPath)] = IO.blocking {
+    val root = dir.toNioPath
+    val (owned, other) = (root.resolve("owned"), root.resolve("other"))
+    JFiles.createDirectory(owned)
+    JFiles.createDirectory(other)
+    (owned, other, JFiles.createSymbolicLink(root.resolve("current"), owned))
+  }
+
+  // The import is held where it takes the lease, its path resolved: a tick runs it until nothing
+  // else can go on. The link then names another directory.
+  test("the import writes to the database it owns, whatever the link it was given names later") {
+    tempDir.use { dir =>
+      for
+        (owned, other, link) <- linkedTo(dir)
+        go <- Deferred[IO, Unit]
+        held <- Deferred[IO, Unit]
+        control <- TestControl.execute(
+          for
+            holding <- dbLocks
+              .serialized(active => held.complete(()) *> go.get.as((active, ())))
+              .start
+            _ <- held.get
+            result <- attempt(
+              importing(config(previewRoot, link, previewSetup, previewChunk), _ => IO.unit)
+            )
+            _ <- holding.joinWithNever
+          yield result
+        )
+        _ <- control.tick
+        waiting <- control.results
+        _ <- IO.blocking {
+          JFiles.delete(link)
+          JFiles.createSymbolicLink(link, other)
+        }
+        _ <- go.complete(())
+        _ <- control.tickAll
+        results <- control.results
+        written <- IO.blocking(
+          (JFiles.exists(owned.resolve("immutable")), JFiles.exists(other.resolve("immutable")))
+        )
+      yield
+        assertEquals(waiting, None)
+        assert(results.exists(_.fold(false, _ => false, _.isRight)), results.toString)
+        assertEquals(written, (true, false))
+    }
+  }
+
+  test("blocks without an identity are refused behind a link, as they are without one") {
+    tempDir.use { dir =>
+      for
+        (owned, _, link) <- linkedTo(dir)
+        first <- attempt(
+          importing(config(previewRoot, owned, previewSetup, previewChunk), _ => IO.unit)
+        )
+        _ <- IO.blocking(JFiles.delete(owned.resolve(NetworkIdentityFile.FileName)))
+        results <- List(owned, link).traverse(db =>
+          attempt(importing(config(previewRoot, db, previewSetup, previewChunk), _ => IO.unit))
+        )
+      yield
+        assert(first.isRight, first.toString)
+        results.foreach {
+          case Left(HaskellImportError.Target(_: StorageError.MissingIdentityNeedsConfirmation)) =>
+            ()
+          case other => fail(s"not refused as a database without an identity: $other")
+        }
     }
   }
 

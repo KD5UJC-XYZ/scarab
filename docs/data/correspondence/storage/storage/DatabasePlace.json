@@ -4,6 +4,7 @@
    "definitions": [
     "def storage.DatabasePlace#in",
     "def storage.DatabasePlace.anyHolds",
+    "def storage.DatabasePlace.liveUtxo",
     "def storage.DatabasePlace.paths",
     "enum storage.DatabasePlace",
     "object storage.DatabasePlace"

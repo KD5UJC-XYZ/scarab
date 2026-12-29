@@ -154,6 +154,34 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     }
   }
 
+  // the error of `Main.clearLiveUtxo`, which has the same judge
+  test("12.0 refuses a linked UTxO store before it binds the database, and not once it is bound") {
+    List("utxo", "utxo/live").traverse_ { name =>
+      tempDir.use { dir =>
+        for
+          db <- unboundWith(dir) { db =>
+            JFiles.createDirectory((dir / "disk").toNioPath)
+            if name != "utxo" then JFiles.createDirectory((db / "utxo").toNioPath)
+            linked(db / name, dir / "disk")
+          }
+          alone <- judged(db, ReferenceBuild.Release12_0, confirm = true)
+          others <- ReferenceBuild.values.toList
+            .filterNot(_ == ReferenceBuild.Release12_0)
+            .traverse(judged(db, _))
+          _ <- seeded(db, setup.identity.render)
+          bound <- judged(db, ReferenceBuild.Release12_0)
+        yield
+          alone match
+            case Left(StorageError.Io(path, cause)) =>
+              assertEquals(path, (db / name).toString)
+              assert(cause.getMessage.contains("symbolic link"), cause.getMessage)
+            case other => fail(s"admitted, or refused otherwise: $other")
+          assertEquals(others, others.as(admitted))
+          assertEquals(bound, admitted)
+      }
+    }
+  }
+
   test("a file of the operator's own, and an empty store, are no data of another build's") {
     tempDir.use { dir =>
       unboundWith(dir) { db =>
