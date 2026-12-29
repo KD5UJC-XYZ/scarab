@@ -51,12 +51,10 @@ object EraDefaultReaders:
 
   extension (header: Header.type)
     def fromEnvelope(envelope: Bytes, byronEpochSlots: BigInt): Either[ChainError, Header] =
-      NtNHeader.codec
-        .decode(envelope)
-        .fold(
-          _ => header.fromEnvelope(envelope, byronEpochSlots, ReferenceBuild.Release11_1),
-          h => header.fromNtN(h, byronEpochSlots, buildOf(h.era))
-        )
+      // the envelope is decoded here for its era alone: the header is the production reader's
+      val build =
+        NtNHeader.codec.decode(envelope).fold(_ => ReferenceBuild.Release11_1, h => buildOf(h.era))
+      header.fromEnvelope(envelope, byronEpochSlots, build)
     def fromNtN(h: NtNHeader, byronEpochSlots: BigInt): Either[ChainError, Header] =
       header.fromNtN(h, byronEpochSlots, buildOf(h.era))
     def fromRaw(era: Era, raw: Bytes): Either[ChainError, Header.Shelley] =
