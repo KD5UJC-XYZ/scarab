@@ -497,7 +497,11 @@ object Handshake:
     * `ouroboros-network/framework/lib/Ouroboros/Network/Protocol/Handshake/Codec.hs:217-241`) and
     * reports its own versions only.
     */
-  final case class Proposed(message: Message, offered: Vector[BigInt])
+  final case class Proposed(message: Message, offered: Vector[BigInt]):
+    /** The versions of the message, those the receiver knows. */
+    def known: Vector[Int] = message match
+      case Message.Propose(versions)                                        => versions.map(_._1)
+      case Message.Accept(_, _) | Message.Refuse(_) | Message.QueryReply(_) => Vector.empty
 
   /** The decoder of the peer's first message ([[incremental]] in [[State.Propose]]). */
   def proposed(suite: Suite): IncrementalDecoder[Proposed] = profile(suite).proposed

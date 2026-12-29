@@ -17,8 +17,10 @@ enum NetworkError extends DomainError:
   case TxSubmission(violation: TxSubmissionPolicy.Violation)
   case HandshakeRefused(reason: NetworkError.HandshakeFailure)
 
-  /** The peer refused every version this node `offered`, and `supported` these. The refusal of a
-    * peer's own offer is [[NetworkError.HandshakeFailure.NoCommonVersion]].
+  /** No version is common. Of a peer that refused them, the versions this node `offered` and those
+    * the peer `supported`; of a peer refused by a build before 12.0, the known versions the peer
+    * `offered` and this node's. The 12.0 build refuses a peer with
+    * [[NetworkError.HandshakeFailure.NoCommonVersion]].
     */
   case VersionMismatch(offered: Vector[Int], supported: Vector[Int])
   case IngressLimit(protocol: Int, bytes: Long)
@@ -188,7 +190,7 @@ object NetworkError:
     case Remote(reason: Handshake.Reason)
 
     /** The peer proposed no version this node has: the versions it offered, those this node does
-      * not know included, and this node's.
+      * not know included, and this node's. The report of the 12.0 build.
       */
     case NoCommonVersion(offered: Vector[BigInt], supported: Vector[Int])
     case QueryAnswered

@@ -148,12 +148,31 @@ class HandshakeSuite extends FailsOnUncaught:
       }
     }
 
-  test("without a common version each side reports what the peer offered or supports"):
+  test("without a common version the earlier builds report the versions they know, as they did"):
+    import Handshake.Suite.*
+    Vector(
+      (NodeToNode, Vector(14, 15), NodeToNode, Vector(16), Vector(14, 15)),
+      (NodeToNode, Vector(14, 15), LeiosNodeToNode, Vector(16), Vector(14, 15)),
+      // 16 and 22 are versions they know and do not offer here; what they do not know is left out
+      (NodeToClient, Vector(16, 22), NodeToClient, Vector(23), Vector(16, 22)),
+      (NodeToClient, Vector(16, 22), LeiosNodeToClient, Vector(23), Vector(16, 22)),
+      (Node12NodeToClient, Vector(24), NodeToClient, Vector(23), Vector.empty)
+    ).traverse_ { (theirs, offers, ours, supported, known) =>
+      bothEnds(theirs, offers, ours, supported).map(ends =>
+        assertEquals(
+          ends.map(_._2),
+          Right(Left(NetworkError.VersionMismatch(known, supported))),
+          s"$ours"
+        )
+      )
+    }
+
+  test("without a common version a side of 12.0 reports all the peer offered"):
     import Handshake.Suite.*
     // a version the server's build does not know at all, and versions it knows and does not offer
     Vector(
       (NodeToClient, Vector(16, 22), Node12NodeToClient, Vector(23, 24)),
-      (NodeToNode, Vector(14, 15), NodeToNode, Vector(16))
+      (NodeToNode, Vector(14, 15), Node12NodeToNode, Vector(16))
     ).traverse_ { (theirs, offers, ours, supported) =>
       bothEnds(theirs, offers, ours, supported).map { ends =>
         val refused = NetworkError.HandshakeRefused(
