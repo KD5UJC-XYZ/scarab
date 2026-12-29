@@ -90,7 +90,7 @@ class KesFilesSpaceSuite extends FunSuite:
     /** The operation fails, a write of it after half its bytes. */
     case Fails
     case KeyFileGoes, KeyFileReplaced, KeyFileLater, KeyFileUnread
-    case StageGoes, StageReplaced, StageUnread
+    case StageGoes, StageReplaced, StageEarlier, StageUnread
 
   private enum Doing:
     case WriteBack, Recovery
@@ -196,6 +196,7 @@ class KesFilesSpaceSuite extends FunSuite:
       case Fault.KeyFileLater    => outside(dir.put(file, Own(3)))
       case Fault.StageGoes       => outside(dir.put(next, Absent))
       case Fault.StageReplaced   => outside(dir.put(next, Other(42)))
+      case Fault.StageEarlier    => outside(dir.put(next, Own(1)))
       case Fault.KeyFileUnread   => unread = Some(file)
       case Fault.StageUnread     => unread = Some(next)
 
@@ -283,7 +284,8 @@ class KesFilesSpaceSuite extends FunSuite:
           held
         }
       check()
-      if got.isRight then
+      // it does not look for a stage put there after its own is gone: the write-back does
+      if got.isRight && !fault.exists(_._2 == Fault.StageEarlier) then
         (dir.state._1.own, dir.state._2.own) match
           case (Some(_), left) => assertEquals(left, None, s"$clue: a stage of the key is left")
           case _               => ()

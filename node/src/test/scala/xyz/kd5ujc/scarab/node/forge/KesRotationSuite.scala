@@ -1546,7 +1546,8 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     val reason = NoExchange.Refused(22)
     def retries(events: Vector[ForgeEvent]) =
       events.collect { case ForgeEvent.KesPersistFailed(_, _, retry) => retry }
-    // what each attempt gives, and how many are made in 1500 slots
+    // what each attempt gives, and how many are made in 1500 slots; a file that is away neither fails
+    // nor ends what was left to do
     Vector[(Vector[Persisted], Int, Vector[KesRetry])](
       (Vector(Persisted.Unchanged), 1, Vector.empty),
       (Vector(Persisted.Written(WriteProtocol.Exchanged)), 1, Vector.empty),
@@ -1559,7 +1560,6 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         2,
         Vector(KesRetry.ByNode)
       ),
-      // a file that is away neither fails nor ends what was left to do
       (Vector(absent, absent, Persisted.Unchanged), 3, Vector.empty),
       (Vector(Persisted.Failed(failure), absent, Persisted.Unchanged), 3, Vector(KesRetry.ByNode))
     ).traverse_ { (gives, attempts, said) =>
@@ -1570,7 +1570,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         src = new HotKeySource[IO]:
           def read = HotKeySource.reading(IO.pure(Left(ForgeError.KesUpdateInterrupted)))
           def persist(key: Sum6KesSigning.SigningKey) =
-            slot.get.flatMap(s => at.modify(made => (made :+ s, gives(made.size))))
+            slot.get.flatMap(s =>
+              at.modify(made => (made :+ s, gives.lift(made.size).getOrElse(Persisted.Unchanged)))
+            )
         keys <- HotKeys.create[IO](
           pool(kesStart = 50, seed = 98).creds,
           Some(src),
