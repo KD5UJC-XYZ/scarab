@@ -5,10 +5,13 @@ judge and the trace counts. No Docker.
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import contextlib
+import io
 import itertools
 import json
 import pathlib
 import re
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -189,7 +192,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_an_announcement_certified_by_its_child_on_every_node_passes(self):
         blocks = chain((None, None), (self.EB, None), (None, b"\x0f"), (None, None))
-        verdict = lt.judge({1: blocks, 2: blocks[:3]}, {1: {self.EB.hex()}, 2: {self.EB.hex()}},
+        verdict = lt.judge({1: blocks, 2: blocks[:3]}, {1: {(10, self.EB.hex())}, 2: {(10, self.EB.hex())}},
                            {1: {"LeiosVoted": 2}, 2: {"LeiosVoted": 2}})
         self.assertTrue(verdict["pass"], verdict["problems"])
         self.assertEqual((verdict["commonBlocks"], verdict["announcingBlocks"], verdict["certifyingBlocks"]), (3, 1, 1))
@@ -198,7 +201,7 @@ class JudgeTest(unittest.TestCase):
 
     def test_fewer_certificates_than_asked_for_fail(self):
         blocks = chain((None, None), (self.EB, None), (None, b"\x0f"), (None, None))
-        verdict = lt.judge({1: blocks, 2: blocks}, {1: {self.EB.hex()}, 2: {self.EB.hex()}},
+        verdict = lt.judge({1: blocks, 2: blocks}, {1: {(10, self.EB.hex())}, 2: {(10, self.EB.hex())}},
                            {1: {"LeiosVoted": 2}, 2: {"LeiosVoted": 2}}, certificates=3)
         self.assertFalse(verdict["pass"])
         self.assertTrue(any("fewer than the 3 asked for" in p for p in verdict["problems"]), verdict["problems"])
@@ -216,9 +219,28 @@ class JudgeTest(unittest.TestCase):
 
     def test_a_missing_closure_or_no_votes_fails(self):
         blocks = chain((self.EB, None), (None, b"\x0f"))
-        verdict = lt.judge({1: blocks, 2: blocks}, {1: {self.EB.hex()}, 2: set()}, {1: {}, 2: {}})
+        verdict = lt.judge({1: blocks, 2: blocks}, {1: {(0, self.EB.hex())}, 2: set()}, {1: {}, 2: {}})
         self.assertFalse(verdict["pass"])
         self.assertEqual(len(verdict["problems"]), 2, verdict["problems"])
+
+    def test_a_closure_held_for_another_announcement_of_the_same_endorser_block_fails(self):
+        blocks = chain((self.EB, None), (self.EB, None), (None, b"\x0f"))
+        voted = {1: {"LeiosVoted": 2}}
+        self.assertTrue(lt.judge({1: blocks}, {1: {(10, self.EB.hex())}}, voted)["pass"])
+        verdict = lt.judge({1: blocks}, {1: {(0, self.EB.hex())}}, voted)
+        self.assertEqual(verdict["problems"], [f"the closure of certified EB {self.EB.hex()[:16]} of slot 10 is not in "
+                                               "the LeiosDB of nodes [1]"])
+
+    def test_the_store_is_read_by_slot_and_hash_and_a_closure_is_held_when_every_marker_is_set(self):
+        with tempfile.TemporaryDirectory() as d:
+            partition = pathlib.Path(d) / "leios.vol.db"
+            with contextlib.closing(sqlite3.connect(partition)) as connection:
+                connection.execute("CREATE TABLE ebs (ebSlot INTEGER NOT NULL, ebHashBytes BLOB NOT NULL, "
+                                   "txWritten BLOB NOT NULL, PRIMARY KEY (ebSlot, ebHashBytes))")
+                connection.executemany("INSERT INTO ebs VALUES (?, ?, ?)",
+                                       [(10, self.EB, b"\x01\x01"), (20, self.EB, b"\x01\x00")])
+                connection.commit()
+            self.assertEqual(lt.closures_in(partition), {(10, self.EB.hex())})
 
     def test_no_announcement_fails(self):
         verdict = lt.judge({1: chain((None, None))})
@@ -364,7 +386,7 @@ class ForgingTest(unittest.TestCase):
         return {1: {(20, "e2"): self.outcome(**outcome)}, 2: {(20, "e2"): self.outcome(**outcome)}}
 
     def test_the_followers_blocks_on_every_chain_with_the_closure_everywhere_pass(self):
-        verdict = lt.forging_verdict(self.chains(), {1: {"e2"}, 2: {"e2"}}, self.events, self.outcomes())
+        verdict = lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: {(20, "e2")}}, self.events, self.outcomes())
         self.assertEqual(verdict["verdict"], "passed", verdict)
         self.assertEqual((verdict["dijkstraOnChain"], verdict["endorserBlocksCertified"],
                           verdict["endorserBlocksEverywhere"], verdict["certifyingOnChain"]), (2, 1, 1, 1))
@@ -372,9 +394,14 @@ class ForgingTest(unittest.TestCase):
                                             "leiosVoted": 1})
 
     def test_a_certified_closure_one_node_lacks_fails(self):
-        verdict = lt.forging_verdict(self.chains(), {1: {"e2"}, 2: set()}, self.events, self.outcomes())
+        verdict = lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: set()}, self.events, self.outcomes())
         self.assertEqual(verdict["verdict"], "failed")
         self.assertIn("not in the LeiosDB of reference nodes [2]", verdict["problems"][0])
+
+    def test_a_closure_held_at_another_slot_is_not_the_followers(self):
+        verdict = lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: {(40, "e2")}}, self.events, self.outcomes())
+        self.assertEqual(verdict["problems"], ["the closure of the follower's certified endorser block e2 of slot 20 "
+                                               "is not in the LeiosDB of reference nodes [2]"])
 
     def uncertified(self):
         """The chains with the certifying block a plain block: the follower's endorser block is not certified, and
@@ -406,7 +433,7 @@ class ForgingTest(unittest.TestCase):
         self.assertIn("though a reference node found 1 certifiable", verdict["problems"][0])
 
     def test_every_reference_node_acquires_and_votes_or_gives_a_reason_of_its_own(self):
-        closures = {1: {"e2"}, 2: {"e2"}}
+        closures = {1: {(20, "e2")}, 2: {(20, "e2")}}
         for reason in ("TipDoesNotAnnounce", "Superseded", "NotOnCommittee", "TooLate"):
             verdict = lt.forging_verdict(self.chains(), closures, self.events,
                                          self.outcomes(voted=False, not_voted=[reason]))
@@ -432,12 +459,12 @@ class ForgingTest(unittest.TestCase):
     def test_a_vote_does_not_mask_a_reason_that_indicts_the_endorser_block(self):
         for reason in ("EbInvalid", "Equivocated", "BodyUnavailable", "TxsUnavailable"):
             mixed = self.outcomes(not_voted=[reason])
-            verdict = lt.forging_verdict(self.chains(), {1: {"e2"}, 2: {"e2"}}, self.events, mixed)
+            verdict = lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: {(20, "e2")}}, self.events, mixed)
             self.assertEqual(verdict["verdict"], "failed", reason)
 
     def test_a_node_with_no_bls_key_needs_only_to_acquire(self):
         quiet = {1: {(20, "e2"): self.outcome(voted=False)}, 2: self.outcomes()[2]}
-        closures = {1: {"e2"}, 2: {"e2"}}
+        closures = {1: {(20, "e2")}, 2: {(20, "e2")}}
         self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, quiet, voters=[2])["verdict"],
                          "passed")
         self.assertEqual(lt.forging_verdict(self.chains(), closures, self.events, quiet)["verdict"], "failed")
@@ -450,7 +477,7 @@ class ForgingTest(unittest.TestCase):
         chain = [self.block(1, era="conway"), self.block(2, announces="e2"), self.block(3, certifies=True, prev="h2"),
                  self.block(4, announces="e4", prev="h3")]
         events = self.events + [{"event": "forged", "hash": "h4", "slot": 40}]
-        verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {"e2"}, 2: {"e2"}}, events, self.outcomes())
+        verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {(20, "e2")}, 2: {(20, "e2")}}, events, self.outcomes())
         self.assertEqual(verdict["verdict"], "failed")
         self.assertIn("announces endorser block e4, which no endorser block it traced forging is",
                       verdict["problems"][0])
@@ -461,7 +488,7 @@ class ForgingTest(unittest.TestCase):
         chain = [self.block(1, era="conway"), self.block(2, announces="e2"), self.block(3, prev="h2"),
                  self.block(4, announces="e2", prev="h3"), self.block(5, certifies=True, prev="h4")]
         later = {(40, "e2"): self.outcome(block="h4")}
-        verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {"e2"}, 2: {"e2"}},
+        verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {(20, "e2")}, 2: {(20, "e2")}},
                                      [e for e in self.events if e["event"] != "leiosBlockCertified"],
                                      {1: dict(later), 2: dict(later)})
         self.assertEqual(verdict["verdict"], "failed", verdict)
@@ -470,10 +497,10 @@ class ForgingTest(unittest.TestCase):
 
     def test_no_certifying_block_forged_is_incomplete_and_one_off_the_chain_fails(self):
         uncertified = [e for e in self.events if e["event"] != "leiosBlockCertified"]
-        self.assertEqual(lt.forging_verdict(self.chains(), {1: {"e2"}, 2: {"e2"}}, uncertified,
+        self.assertEqual(lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: {(20, "e2")}}, uncertified,
                                             self.outcomes())["verdict"], "incomplete")
         lost = [e for e in self.events if e.get("hash") != "h3"]
-        self.assertEqual(lt.forging_verdict(self.chains(), {1: {"e2"}, 2: {"e2"}}, lost, self.outcomes())["verdict"],
+        self.assertEqual(lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: {(20, "e2")}}, lost, self.outcomes())["verdict"],
                          "failed")
 
     def test_the_reference_nodes_must_forge_the_certifying_blocks_asked_for(self):
@@ -487,8 +514,8 @@ class ForgingTest(unittest.TestCase):
     def test_only_the_followers_certifying_block_on_the_chain_is_incomplete_not_a_pass(self):
         # the chain's one certifying block is the follower's: the chain judge passes it, the reference count does not
         chains = self.chains()
-        self.assertTrue(lt.judge(chains, {1: {"e2"}, 2: {"e2"}}, certificates=1)["pass"])
-        self.assertTrue(lt.forging_verdict(chains, {1: {"e2"}, 2: {"e2"}}, self.events,
+        self.assertTrue(lt.judge(chains, {1: {(20, "e2")}, 2: {(20, "e2")}}, certificates=1)["pass"])
+        self.assertTrue(lt.forging_verdict(chains, {1: {(20, "e2")}, 2: {(20, "e2")}}, self.events,
                                            self.outcomes())["verdict"] == "passed")
         self.assertEqual(lt.reference_certifying({1: {"LeiosVoted": 2}, 2: {"LeiosVoted": 2}}, 1)["verdict"],
                          "incomplete")
@@ -527,10 +554,11 @@ class ForgingLoadTest(unittest.TestCase):
                 {"event": "forged", "slot": 40, "hash": "h4"}, self.extended(4), self.extended(5)]
 
     def test_a_kept_certifying_block_and_a_certified_endorser_block_of_its_own_show_it(self):
-        self.assertTrue(lt.forging_shown(self.events(), {30: "e2"}))
+        self.assertTrue(lt.forging_shown(self.events(), {"h3": "e2"}))
 
     def test_an_endorser_block_the_next_block_does_not_certify_does_not(self):
-        for name, certified in {"none": {}, "another one": {30: "e9"}, "a later block": {50: "e2"}}.items():
+        for name, certified in {"none": {}, "another one": {"h3": "e9"}, "a later block": {"h5": "e2"},
+                                "a block of the slot that lost its height": {"other3": "e2"}}.items():
             with self.subTest(name):
                 self.assertFalse(lt.forging_shown(self.events(), certified))
 
@@ -543,7 +571,17 @@ class ForgingLoadTest(unittest.TestCase):
     def test_a_block_that_lost_its_height_does_not_count(self):
         back = {"event": "rolledBack", "from": {"slot": 50, "hash": "h5"}, "to": {"slot": 30, "hash": "h3"}}
         events = [*self.events(), back, self.extended(4, "other"), self.extended(5)]
-        self.assertFalse(lt.forging_shown(events, {30: "e2"}))
+        self.assertFalse(lt.forging_shown(events, {"h3": "e2"}))
+
+    def test_the_reference_nodes_certifying_blocks_are_read_by_their_own_hashes(self):
+        def forged(block, **certified):
+            return json.dumps({"ns": "Forge.Loop.ForgedBlock", "data": {"kind": "TraceForgedBlock", "slot": 30,
+                                                                        "block": block, "blockPrev": "h2", **certified}})
+        lines = [forged("h3"), forged("other3", certifiedEndorserBlock="e2"), "not json"]
+        self.assertEqual(lt.certifying_forges(lines, True), {"other3": "e2"})
+        # rc-2026w49's trace of one names no block
+        self.assertEqual(lt.certifying_forges(
+            [json.dumps({"data": {"kind": "LeiosBlockCertified", "atSlot": 30, "ebHash": "e2"}})], False), {})
 
     def test_the_load_ends_once_it_is_shown_and_no_restart_is_pending(self):
         self.assertEqual(lt.load_end(True, False, True, lambda: False), "shown")
@@ -570,7 +608,7 @@ class ForgingLoadTest(unittest.TestCase):
         self.assertTrue(lt.forged_enough(mock.Mock(forge_seconds=None), self.events(), dict))
         self.assertFalse(lt.forged_enough(mock.Mock(forge_seconds=600), self.events(), dict))
         self.assertTrue(lt.forged_enough(mock.Mock(forge_seconds=600), self.events(),
-                                         lambda: {30: "e2"}))
+                                         lambda: {"h3": "e2"}))
 
 
 class SnapshotRestartTest(unittest.TestCase):
@@ -580,13 +618,19 @@ class SnapshotRestartTest(unittest.TestCase):
     def at(no):
         return {"slot": 10 * no, "blockNo": no, "hash": f"h{no}"}
 
-    def verdict(self, events, forging=True):
-        return lt.snapshot_restart_verdict(events, [self.at(n) for n in range(1, 8)],
-                                           [self.at(n) for n in range(1, 5)], 20, forging)
+    STORED = (20, "e2")
 
-    def events(self, anchor=2, dropped=0, extended=(5, 6), forged=("h6",)):
-        return [{"event": "snapshotRestored", "anchor": None if anchor is None else self.at(anchor)},
-                {"event": "volatileResumed", "resumed": 2, "dropped": dropped},
+    def verdict(self, events, forging=True, stored=(STORED,), closure=3):
+        """`events` after a first run whose chain is blocks 1 to 4 and whose store held `stored`."""
+        return lt.snapshot_restart_verdict(events, [self.at(n) for n in range(1, 8)],
+                                           {"logged": [self.at(n) for n in range(1, 5)], "stored": list(stored)},
+                                           {self.STORED: {"body": closure is not None, "closureTxs": closure}}, 20,
+                                           forging)
+
+    def events(self, anchor=2, resumed=2, dropped=0, extended=(5, 6), forged=("h6",), opened=2):
+        return [{"event": "immutableOpened", "tip": self.at(opened)},
+                {"event": "snapshotRestored", "anchor": None if anchor is None else self.at(anchor)},
+                {"event": "volatileResumed", "resumed": resumed, "dropped": dropped},
                 *({"event": "extended", "block": self.at(n)} for n in extended),
                 *({"event": "forged", "hash": h, "slot": 60} for h in forged)]
 
@@ -601,15 +645,74 @@ class SnapshotRestartTest(unittest.TestCase):
 
     def test_each_fault_of_the_restart_fails(self):
         foreign = self.events()
-        foreign[0] = {"event": "snapshotRestored", "anchor": {**self.at(3), "hash": "other"}}
+        foreign[1] = {"event": "snapshotRestored", "anchor": {**self.at(3), "hash": "other"}}
         for name, events in {
                 "from genesis": self.events(anchor=None), "of Conway": self.events(anchor=1),
-                "of another chain": foreign, "no start": self.events()[2:], "dropped": self.events(dropped=1),
+                "of another chain": foreign, "no start": self.events()[3:],
+                "dropped": self.events(resumed=1, dropped=1), "lost blocks 3 and 4": self.events(resumed=0),
+                "no immutable tip": self.events()[1:],
                 "cut": [*self.events(), {"event": "immutableIncomplete", "block": self.at(2)}],
                 "nothing followed": self.events(extended=()), "forged off the chain": self.events(forged=("x",)),
         }.items():
             with self.subTest(name):
                 self.assertEqual(self.verdict(events)["verdict"], "failed")
+
+    def test_a_store_that_lost_its_endorser_blocks_over_the_restart_fails(self):
+        fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
+        for name, verdict in {
+                "gone at the end": self.verdict(self.events(), closure=None),
+                "fetched again": self.verdict([*self.events(), fetched]),
+                "its body fetched again": self.verdict([*self.events(), {**fetched, "event": "leiosBlockAcquired"}]),
+                "none held": self.verdict(self.events(), stored=())}.items():
+            with self.subTest(name):
+                self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
+        # the same body announced at another slot, or another one, is new to the store
+        for other in ({**fetched, "slot": 50}, {**fetched, "ebHash": "e5"}):
+            self.assertEqual(self.verdict([*self.events(), other])["verdict"], "passed")
+
+    def test_the_stop_waits_for_a_certified_endorser_block_the_follower_holds(self):
+        extended = [{"event": "extended", "block": self.at(n)} for n in range(1, 5)]
+        fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
+        self.assertEqual(lt.certified_and_held([*extended, fetched], {"h3": "e2"}), [(20, "e2")])
+        for name, (events, certifying) in {
+                "not fetched": (extended, {"h3": "e2"}), "not certified": ([*extended, fetched], {}),
+                "fetched for another slot": ([*extended, {**fetched, "slot": 10}], {"h3": "e2"}),
+                "certified by a block that lost its height": ([*extended, fetched], {"other3": "e2"}),
+                "certified by the tip": ([*extended[:3], fetched], {"h3": "e2"})}.items():
+            with self.subTest(name):
+                self.assertEqual(lt.certified_and_held(events, certifying), [])
+
+    def reopen(self, events, store):
+        """`_reopen_follower` over a follower whose log is `events` and whose stopped store holds `store`; the calls."""
+        calls = []
+        patched = {"problem": None, "final_log": (events, []), "store_check": (store, [])}
+        with contextlib.ExitStack() as stack:
+            for name, value in patched.items():
+                stack.enter_context(mock.patch.object(
+                    lt.leios_follow, name, side_effect=lambda *a, n=name, v=value, **k: calls.append(n) or v))
+            stack.enter_context(mock.patch.object(lt.leios_follow, "start",
+                                                  side_effect=lambda *a, **k: calls.append("start") or "started"))
+            stack.enter_context(mock.patch.object(lt, "_stop_for_restart",
+                                                  side_effect=lambda *a: calls.append("stop") or (0, None)))
+            stack.enter_context(mock.patch.object(lt, "read_log", return_value=(events, [])))
+            stack.enter_context(mock.patch.object(lt, "in_ref", return_value=mock.Mock(stdout=json.dumps(
+                {"ns": "Forge.Loop.ForgedBlock", "data": {"kind": "TraceForgedBlock", "slot": 30, "block": "h3",
+                                                          "certifiedEndorserBlock": "e2"}}))))
+            result = lt._reopen_follower(mock.Mock(), pathlib.Path("run"), "running", {}, lambda m: None, None, False,
+                                         True)
+        return result, calls
+
+    def test_the_stopped_store_is_asked_before_the_follower_starts_again(self):
+        extended = [{"event": "extended", "block": self.at(n)} for n in range(1, 5)]
+        fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
+        self.assertEqual(self.reopen(extended, {}), (("running", None, None), ["problem", "final_log"]))
+        (follower, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): {"closureTxs": 3}})
+        self.assertEqual((follower, restart["stored"], failure), ("started", [(20, "e2")], None))
+        self.assertEqual(calls[-3:], ["stop", "store_check", "start"])
+        (_, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): {"closureTxs": None}})
+        self.assertIsNone(restart)
+        self.assertIn("does not hold the endorser blocks it logged", failure)
+        self.assertNotIn("start", calls)
 
     def test_a_forger_is_stopped_once_its_chain_has_kept_its_leios_blocks(self):
         extended = lambda n, h=None: {"event": "extended", "block": {**self.at(n), "hash": h or f"h{n}"}}  # noqa: E731
@@ -640,6 +743,48 @@ class SnapshotRestartTest(unittest.TestCase):
     def test_the_poll_interval_is_in_the_configuration_only_when_asked_for(self):
         self.assertEqual(lt.egress_poll_interval(mock.Mock(egress_poll_interval=None)), {})
         self.assertEqual(lt.egress_poll_interval(mock.Mock(egress_poll_interval=0.05)), {"EgressPollInterval": 0.05})
+
+
+class TimeTest(unittest.TestCase):
+    """A run whose time ends writes its verdict, and never passes."""
+
+    PASSED = {"pass": True, "problems": []}
+    REFERENCE = {"verdict": "passed", "problems": []}
+
+    def test_a_wait_after_the_load_that_runs_out_of_time_leaves_the_run_to_its_judge(self):
+        with mock.patch.object(lt, "tip", return_value={"epoch": 1, "block": 3}):
+            waits = lt.Waits("n", 60, deadline=float("-inf"))
+            waits.settle("block 2", lambda t: t["block"] >= 2)
+            self.assertIsNone(waits.late)
+            waits.settle("block 9", lambda t: t["block"] >= 9)
+            waits.settle("block 10", lambda t: t["block"] >= 10)
+            self.assertIn("block 9 did not happen within 60 s", waits.late)
+            with self.assertRaises(lt.OutOfTime):
+                waits.wait_for("block 9", lambda t: t["block"] >= 9)
+
+    def test_a_run_out_of_time_is_no_pass_whatever_its_judge_found(self):
+        follower = {"verdict": {"verdict": "passed", "problems": [], "incomplete": []}}
+        for follow in (None, follower):
+            self.assertIsNone(lt.refusal(self.PASSED, follow, self.REFERENCE, None))
+            self.assertEqual(lt.refusal(self.PASSED, follow, self.REFERENCE, "late"), "INCOMPLETE: leios-traffic: late")
+        failed = {"verdict": {"verdict": "failed", "problems": ["p"], "incomplete": []}}
+        self.assertEqual(lt.refusal(self.PASSED, failed, self.REFERENCE, "late"), "leios-traffic --follow failed: ['p']")
+
+    def test_a_run_whose_time_ends_before_its_load_writes_that_it_did_not_pass(self):
+        with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
+            root = pathlib.Path(d)
+            args = mock.Mock(node_image=None, keep=True)
+            for name, value in {"require_start": None, "verify_reference_image": None, "start_reference": None,
+                                "claim_run_dir": "launch", "data_root": root / "run"}.items():
+                stack.enter_context(mock.patch.object(lt, name, return_value=value))
+            (root / "run").mkdir()
+            stack.enter_context(mock.patch.object(pathlib.Path, "exists", return_value=False))
+            stack.enter_context(mock.patch.object(lt, "_drive", side_effect=lt.OutOfTime("Dijkstra did not happen")))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            with self.assertRaisesRegex(SystemExit, "INCOMPLETE: leios-traffic: Dijkstra did not happen"):
+                lt.leios_traffic(args)
+            summary = json.loads((root / "run" / "leios.json").read_text())
+        self.assertEqual((summary["verdict"]["pass"], summary["outOfTime"]), (False, "Dijkstra did not happen"))
 
 
 class CliTest(unittest.TestCase):

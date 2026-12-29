@@ -292,10 +292,12 @@ def main():
                          "fetched the closures of those blocks again, and the follower to reach the cluster's chain")
     lt.add_argument("--snapshot-restart", action="store_true",
                     help="with --follow, also with --follow-vote or --follow-forge: during the load, stop the follower "
-                         "and start it again on its database, its endorser-block store included; a forging one is "
-                         "stopped once its chain has kept an announcing and a certifying block it forged, and the load "
-                         "runs until it forges again; the judge then requires a snapshot of a Dijkstra state restored, the chain resumed whole, and "
-                         "blocks followed, and forged, after the restart")
+                         "and start it again on its database, its endorser-block store included, once it holds the closure "
+                         "of an endorser block its chain certifies; a forging one is stopped once its chain has also "
+                         "kept an announcing and a certifying block it forged, and the load runs until it forges again; "
+                         "the judge then requires a snapshot of a Dijkstra state restored, the chain resumed whole, "
+                         "the endorser blocks kept and not fetched again, and blocks followed, and forged, after the "
+                         "restart")
     lt.add_argument("--egress-poll-interval", type=float, metavar="SECONDS",
                     help="EgressPollInterval of every node's configuration (absent by default, which is 0)")
     lt.add_argument("--keep", action="store_true",
