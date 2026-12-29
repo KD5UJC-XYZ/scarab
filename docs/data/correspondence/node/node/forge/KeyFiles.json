@@ -65,6 +65,12 @@
   },
   {
    "definitions": [
+    "def node.forge.KeyFiles.loadBlsSigningKeysWith"
+   ],
+   "reason": "The read of the voting keys with the derivation of their verification keys as a parameter, a seam of the suites."
+  },
+  {
+   "definitions": [
     "def node.forge.KeyFiles.blsSigningKeys"
    ],
    "reason": "blsSigningKeysWith with the keys made by SecretKey.fromBytes; the maker is a parameter there for the suites"

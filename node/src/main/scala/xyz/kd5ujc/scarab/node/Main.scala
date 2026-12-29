@@ -3856,6 +3856,8 @@ object Main extends IOApp:
             files.vrfSkey,
             files.kesSkey,
             files.opCert,
+            // where the start read the key from, whatever a link has become since
+            pool.kesFile.getOrElse(files.kesSkey),
             files.blsSkey
           )
           forger <- {

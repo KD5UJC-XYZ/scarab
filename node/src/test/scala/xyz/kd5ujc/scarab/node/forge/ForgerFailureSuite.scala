@@ -623,7 +623,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
           assertEquals(periods.distinct, Vector(1), "signed with the key in memory")
           assert(!events.exists(_.isInstanceOf[ForgeEvent.Failed]))
           assertEquals(
-            events.collect { case ForgeEvent.KesPersistFailed(_, cause) => cause },
+            events.collect { case ForgeEvent.KesPersistFailed(_, cause, _) => cause },
             Vector(error)
           )
       }
@@ -701,7 +701,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         assertEquals(Vector(step, later, again, after), Vector.fill(4)(Right(())))
         assertEquals((once, count), (1, 2))
         assertEquals(
-          events.collect { case ForgeEvent.KesPersistFailed(_, cause) => cause },
+          events.collect { case ForgeEvent.KesPersistFailed(_, cause, _) => cause },
           Vector(error, error)
         )
         assertEquals(events.count(_.isInstanceOf[ForgeEvent.KesReloaded]), 2)
@@ -758,7 +758,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
         assert(read.exists(_.isDefined))
         assertEquals(count, 1)
         assertEquals(
-          emitted.collect { case ForgeEvent.KesPersistFailed(_, cause) => cause },
+          emitted.collect { case ForgeEvent.KesPersistFailed(_, cause, _) => cause },
           Vector(error)
         )
     }

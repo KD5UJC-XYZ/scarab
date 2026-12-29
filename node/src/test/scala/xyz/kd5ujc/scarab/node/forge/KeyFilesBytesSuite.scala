@@ -629,6 +629,36 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     assertEquals(made.map(_.isForgotten).toVector, Vector(true))
   }
 
+  test("voting keys whose verification key's derivation throws a linkage error are erased") {
+    temp { file =>
+      Files.writeString(
+        file,
+        "[" + blsKeys
+          .take(2)
+          .map(k => blsEnvelope("", head(32) + k.toBytes.hex))
+          .mkString(", ") + "]"
+      )
+      val secrets = scala.collection.mutable.ArrayBuffer.empty[BlsSecret]
+      var derived = Option.empty[xyz.kd5ujc.scarab.consensus.leios.VotingKey]
+      // munit's `intercept` passes a linkage error on
+      val ended = scala.util.control.Exception.allCatch.either(
+        KeyFiles.loadBlsSigningKeysWith(
+          file,
+          key =>
+            secrets += key
+            if secrets.size == 2 then throw new UnsatisfiedLinkError("injected")
+            else
+              val made = xyz.kd5ujc.scarab.consensus.leios.VotingKey.of(key)
+              derived = made.toOption
+              made
+        )
+      )
+      assert(ended.left.exists(_.isInstanceOf[UnsatisfiedLinkError]), s"$ended")
+      assert(derived.isDefined)
+      assertEquals(secrets.map(_.isForgotten).toVector, Vector(true, true))
+    }
+  }
+
   test("the KES and voting keys read for credentials that are not taken are erased") {
     val dir = Files.createTempDirectory("kes-erased")
     try

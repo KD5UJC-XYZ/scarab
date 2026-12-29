@@ -50,6 +50,12 @@
   },
   {
    "definitions": [
+    "class node.forge.KeyOnFile"
+   ],
+   "reason": "Which file the KES key is written back to and which key it is (ADR 0015); the reference writes no key back."
+  },
+  {
+   "definitions": [
     "def node.forge.KesFiles.Successor#admits",
     "def node.forge.KesFiles.Successor#refuses",
     "enum node.forge.KesFiles.Successor"

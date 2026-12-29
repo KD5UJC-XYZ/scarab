@@ -110,7 +110,7 @@ class KesConfirmedWriteBackSuite
       assertEquals(other, Vector(9), "a key of another period is not kept waiting")
       assertEquals(written, Vector(9), "written once, and no more")
       assertEquals(
-        events.collect { case ForgeEvent.KesPersistFailed(period, why) => period -> why },
+        events.collect { case ForgeEvent.KesPersistFailed(period, why, _) => period -> why },
         Vector(53, 53, 59).map(BigInt(_) -> failure),
         "each attempt is said"
       )

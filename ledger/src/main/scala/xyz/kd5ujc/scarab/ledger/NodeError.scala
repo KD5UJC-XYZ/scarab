@@ -1042,6 +1042,21 @@ enum KesFileFailureCause:
   case StagedKeyMismatch(mismatch: KesStageMismatch)
   case StageStillPresentAfterRecovery
 
+  /** At a write-back, the stage's name holds a whole key of another KES key: it is not the
+    * write-back's to erase, and neither file was changed.
+    */
+  case OtherKeyStaged
+
+  /** The key file was replaced from outside while a key was put in its place: it holds what was put
+    * there, and nothing of it was erased.
+    */
+  case KeyFileReplaced
+
+  /** [[KeyFileReplaced]], and what was put there was moved to the stage's name and could not be
+    * moved back: both files are kept.
+    */
+  case ReplacedKeyDisplaced
+
   /** `renameat2` with `RENAME_EXCHANGE` failed with this errno (#918). */
   case Exchange(errno: Int)
 
@@ -1052,6 +1067,14 @@ enum KesFileFailureCause:
     case StagedKeyMismatch(value)       => value.message
     case StageStillPresentAfterRecovery => "staged key remains after successful recovery"
     case Exchange(errno)                => s"renameat2 RENAME_EXCHANGE failed with errno $errno"
+    case OtherKeyStaged =>
+      "the .next file beside it holds another KES key, which a write-back does not erase; both " +
+        "files are kept"
+    case KeyFileReplaced =>
+      "the key file was replaced while a key was being written to it; what was put there is kept"
+    case ReplacedKeyDisplaced =>
+      "the key file was replaced while a key was being written to it; what was put there is in " +
+        "the .next file beside it, and both files are kept"
 
 enum KesStageMismatch:
   case Period(expected: Int, actual: Int)

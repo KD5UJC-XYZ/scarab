@@ -191,7 +191,7 @@
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.BlockForgingUpdate","data":{"enabled":"DisabledBlockForging"},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.BlockForgingUpdate","data":{"enabled":"NotEffective"},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesReloadRefused","data":{"kind":"Counter","message":"opcert counter 3 below current 5"},"sev":"Error","thread":"1","host":"golden"}
-{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesPersistFailed","data":{"kesPeriod":33,"kind":"KeyFile","message":"key file kes.skey: Io(java.io.IOException: disk full)"},"sev":"Error","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesPersistFailed","data":{"kesPeriod":33,"retry":"node","kind":"KeyFile","message":"key file kes.skey: Io(java.io.IOException: disk full)"},"sev":"Error","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KeyFileGroupAccess","data":{"file":"vrf.skey","mode":"640"},"sev":"Warning","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesFileAbsent","data":{"kesPeriod":34,"file":"/keys/kes.skey"},"sev":"Warning","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Forge.KesWrittenByRename","data":{"reason":"Refused","errno":22},"sev":"Warning","thread":"1","host":"golden"}

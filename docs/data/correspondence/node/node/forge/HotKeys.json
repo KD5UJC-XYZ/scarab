@@ -102,11 +102,20 @@
   },
   {
    "definitions": [
-    "class node.forge.HotKeys.FailedWrite",
+    "def node.forge.HotKeySource.filesWith"
+   ],
+   "reason": "The key files of a source with their read and their write-back as parameters, seams of the suites."
+  },
+  {
+   "definitions": [
     "class node.forge.HotKeys.OnDisk",
-    "def node.forge.HotKeys.FailedWrite#retriedBy",
+    "def node.forge.HotKeys.OnDisk#adopted",
     "def node.forge.HotKeys.OnDisk#awaits",
     "def node.forge.HotKeys.OnDisk#failed",
+    "def node.forge.HotKeys.OnDisk#unrecovered",
+    "def node.forge.HotKeys.OnDisk#written",
+    "def node.forge.HotKeys.Pending#awaits",
+    "enum node.forge.HotKeys.Pending",
     "val node.forge.HotKeys.Confirmed#slot",
     "val node.forge.HotKeys.SlotsToRetry"
    ],

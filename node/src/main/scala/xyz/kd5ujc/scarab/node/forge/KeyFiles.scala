@@ -32,12 +32,14 @@ import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 
 /** The part of a pool's credentials that rotation replaces as a unit: the KES signing key, the
   * operational certificate that names its verification key, and the cold verification key that
-  * signed the certificate.
+  * signed the certificate. `kesFile` is the file the KES key was read from, its path resolved
+  * ([[KesFiles.resolved]]), to which it is written back; none for a key made in memory.
   */
 final case class HotCredentials(
     kes: Sum6KesSigning.SigningKey,
     opCert: Header.OpCert,
-    coldVkey: Bytes
+    coldVkey: Bytes,
+    kesFile: Option[Path] = None
 )
 
 /** The credentials of a block-producing pool: the VRF signing key, the KES signing key (at period 0
@@ -45,19 +47,20 @@ final case class HotCredentials(
   * [[KesFiles]]), the operational certificate and the cold verification key that issued it, and the
   * Leios voting keys of `--shelley-bls-key` (`praosCanBeLeaderSignKeyBLS`, cardano-node b004fe0c
   * `Cardano/Node/Protocol/Shelley.hs:303-322`), none without the flag. The KES key is mutable:
-  * forging evolves it.
+  * forging evolves it. `kesFile` is [[HotCredentials.kesFile]].
   */
 final case class PoolCredentials(
     vrf: Draft03Prover.SigningKey,
     kes: Sum6KesSigning.SigningKey,
     opCert: Header.OpCert,
     coldVkey: Bytes,
-    voting: Vector[VotingKey] = Vector.empty
+    voting: Vector[VotingKey] = Vector.empty,
+    kesFile: Option[Path] = None
 ):
-  def hot: HotCredentials = HotCredentials(kes, opCert, coldVkey)
+  def hot: HotCredentials = HotCredentials(kes, opCert, coldVkey, kesFile)
 
   def withHot(h: HotCredentials): PoolCredentials =
-    copy(kes = h.kes, opCert = h.opCert, coldVkey = h.coldVkey)
+    copy(kes = h.kes, opCert = h.opCert, coldVkey = h.coldVkey, kesFile = h.kesFile)
 
   /** The pool id: Blake2b-224 of the cold verification key. */
   lazy val poolId: Bytes = Blake2b.hash224.hash(coldVkey)
@@ -311,16 +314,26 @@ object KeyFiles:
     * is.
     */
   def loadBlsSigningKeys(file: Path): Either[ForgeError, Vector[VotingKey]] =
+    loadBlsSigningKeysWith(file, VotingKey.of)
+
+  /** [[loadBlsSigningKeys]] with the verification key of each derived by `derive`, a seam for the
+    * suites.
+    */
+  private[forge] def loadBlsSigningKeysWith(
+      file: Path,
+      derive: SecretKey => Either[BlsError, VotingKey]
+  ): Either[ForgeError, Vector[VotingKey]] =
     val name = file.toString
     blsSigningKeysRead(name, KeyText.file(file))
       .leftMap(unreadable(name))
       .flatten
       .flatMap(secrets =>
-        // a key whose verification key cannot be derived leaves none of them behind
-        secrets.traverse(VotingKey.of).leftMap { e =>
-          secrets.foreach(_.forget())
-          ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e))
-        }
+        // a key whose verification key cannot be derived leaves none of them behind, also where
+        // the native library throws what is no value of its binding's (a `LinkageError`)
+        erasing(
+          () => secrets.foreach(_.forget()),
+          secrets.traverse(derive).leftMap(e => ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e)))
+        )(_ => true)
       )
 
   /** The KES key as `cardano-cli node key-gen-KES` writes it (the 608-byte period-0 key), or as
@@ -469,7 +482,14 @@ object KeyFiles:
             keys,
             for
               hot <- readHot(kesFile, opCertFile)
-              credentials = PoolCredentials(vrf, hot.kes, hot.opCert, hot.coldVkey, keys)
+              credentials = PoolCredentials(
+                vrf,
+                hot.kes,
+                hot.opCert,
+                hot.coldVkey,
+                keys,
+                hot.kesFile
+              )
               // credentials that do not belong together are not taken: their KES key is erased too
               _ <- erasedUnless(hot.kes, PoolCredentials.check(credentials))(_ => true)
             yield credentials

@@ -103,7 +103,7 @@ trait ForgeFixture:
   def afresh(files: HotKeySource.Read[IO]): HotKeySource.Read[IO] = files match
     case HotKeySource.Read.Found(hot, vrf, adopt, voting) =>
       HotKeySource.Read.Found(hot.copy(kes = hot.kes.copy), reread(vrf), adopt, voting)
-    case HotKeySource.Read.Absent(_) | HotKeySource.Read.Unrecovered(_) => files
+    case HotKeySource.Read.Absent(_) | HotKeySource.Read.Unrecovered(_, _) => files
 
   def pool(kesStart: Int, seed: Int = 1): Pool =
     val cold = TestLedger.key()

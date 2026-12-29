@@ -83,6 +83,18 @@ enum BlockForgingState:
     */
   case NotEffective
 
+/** Who tries a failed file operation on a KES key file again. */
+enum KesRetry:
+  /** The node, at a later slot: the file and its key are those in use ([[HotKeys.Pending]]). */
+  case ByNode
+
+  /** The next SIGHUP: the credentials were not taken, or forging is disabled. */
+  case AtReload
+
+  def text: String = this match
+    case ByNode   => "node"
+    case AtReload => "sighup"
+
 /** What the forger reports, for the JSON log and for tests. */
 enum ForgeEvent:
   /** Forging was switched on or off: at start-up, and at every reload that finds the credentials
@@ -173,10 +185,10 @@ enum ForgeEvent:
   case KesReloadRefused(reason: ReloadRefusal)
 
   /** The evolved key could not be written back, or its predecessor not erased, or the recovery of
-    * the key file at a reload failed on a file operation. The node signs on with the key in memory
-    * and tries again ([[HotKeys.FailedWrite]]): one per attempt.
+    * the key file at a reload failed on a file operation. The credentials in force sign on with the
+    * key in memory; `retry` says who tries again. One per attempt.
     */
-  case KesPersistFailed(kesPeriod: BigInt, error: ForgeError)
+  case KesPersistFailed(kesPeriod: BigInt, error: ForgeError, retry: KesRetry)
 
   /** The evolved key was not written back because its file is not there (moved away, #918); no file
     * is made at `file`, and the key in memory signs on.
