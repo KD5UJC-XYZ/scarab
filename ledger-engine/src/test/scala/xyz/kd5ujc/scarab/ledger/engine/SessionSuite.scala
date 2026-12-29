@@ -17,7 +17,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UtxoTables,
   Word64
 }
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, ReferenceBuildNotYet, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** What [[Session.at]] refuses: a state, a slot and a context that are not one point. */
 class SessionSuite extends FunSuite:
@@ -332,7 +332,7 @@ class SessionSuite extends FunSuite:
     assertEquals(at(1000, empty), Left(SessionError.EmptyEpochs))
   }
 
-  test("a build whose rules are not followed yet, in its own layout") {
+  test("the 12.0 build, in its own layout") {
     val globals = context.globals
       .copy(ledger = context.globals.ledger.copy(referenceBuild = ReferenceBuild.Release12_0))
     assertEquals(
@@ -344,7 +344,7 @@ class SessionSuite extends FunSuite:
           LedgerContext.of(globals, history.copy(layout = StateLayout.Node12))
         )
         .map(_.era),
-      Left(SessionError.BuildNotYet(ReferenceBuildNotYet.Rules(ReferenceBuild.Release12_0)))
+      Right(Era.Conway)
     )
   }
 

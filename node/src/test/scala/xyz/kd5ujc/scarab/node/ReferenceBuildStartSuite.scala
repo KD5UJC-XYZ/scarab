@@ -2,21 +2,24 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.ExitCode
-import java.nio.file.Files
+import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.storage.StorageTestKit
 
-/** `follow --reference-build` end to end (#826): `11.2` runs as `11.1` does (#1002), a Leios build
-  * without a database directory is refused at start, and an unknown build with the usage. `11.2` 's
-  * layout is read and written (#1002), so `export-ledger-snapshot` takes it as it takes `11.1`.
+/** `follow --reference-build` end to end (#826): `11.2` runs as `11.1` does (#1002), `12.0` runs on
+  * a configuration that names a Dijkstra genesis (#1979), a Leios build or `12.0` without a
+  * database directory is refused at start, and an unknown build with the usage. `11.2` 's layout is
+  * read and written (#1002), so `export-ledger-snapshot` takes it as it takes `11.1`.
   */
 class ReferenceBuildStartSuite extends CatsEffectSuite:
-  private def follow(db: String, build: String): List[String] =
+  private val eras = "fixtures/eras/genesis"
+
+  private def follow(db: String, build: String, genesis: String = eras): List[String] =
     List(
       "follow",
       "--genesis-dir",
-      "fixtures/eras/genesis",
+      genesis,
       "--db",
       db,
       "--peer",
@@ -41,14 +44,41 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
     }
   }
 
-  test("follow refuses 12.0 at start, before any store opens: its rules are not followed yet") {
+  /** The files of [[eras]] and a Dijkstra genesis, in a directory of `dir`. */
+  private def withDijkstra(dir: fs2.io.file.Path): cats.effect.IO[Path] =
+    cats.effect.IO.blocking(
+      DijkstraGenesisBeside.copy(
+        Path.of(eras),
+        "configuration.yaml",
+        Files.createDirectory((dir / "genesis").toNioPath)
+      )
+    )
+
+  test("follow runs under 12.0, its endorser-block store in the database it opens") {
     StorageTestKit.tempDir.use { dir =>
       val db = dir / "db"
       for
-        code <- Main.run(follow(db.toString, "12.0"))
-        opened <- cats.effect.IO.blocking(Files.exists(db.toNioPath))
+        genesis <- withDijkstra(dir)
+        code <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        opened <- cats.effect.IO.blocking(Files.isDirectory((db / "leios").toNioPath))
       yield
-        assertNotEquals(code, ExitCode.Success)
+        assertEquals(code, ExitCode.Success)
+        assert(opened, "no endorser-block store in the database directory")
+    }
+  }
+
+  test("12.0 without a Dijkstra genesis, or without --db or DatabasePath, is refused at start") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        none <- Main.run(follow(db.toString, "12.0"))
+        opened <- cats.effect.IO.blocking(Files.exists(db.toNioPath))
+        genesis <- withDijkstra(dir)
+        noStore <- Main.run(
+          follow(db.toString, "12.0", genesis.toString).filterNot(Set("--db", db.toString))
+        )
+      yield
+        assertEquals((none, noStore), (ExitCode(1), ExitCode(1)))
         assert(!opened, "a database directory was made")
     }
   }

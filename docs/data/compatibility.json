@@ -930,7 +930,7 @@
       "id": "ledger-alonzo-babbage",
       "component": "Ledger: Alonzo and Babbage",
       "status": "implemented",
-      "summary": "Collateral, inline datums and reference inputs/scripts; era-specific collateral-count checks; the node applies Alonzo and Babbage blocks with their era rules, every failure of a refused block accumulated; Alonzo's collateral count under the `12.0` build, not started yet (#1979)",
+      "summary": "Collateral, inline datums and reference inputs/scripts; era-specific collateral-count checks; the node applies Alonzo and Babbage blocks with their era rules, every failure of a refused block accumulated; Alonzo's collateral count under the `12.0` build (#1979)",
       "evidence": {
         "suites": [
           "CollateralWitnessSuite",
@@ -974,7 +974,7 @@
       "id": "ledger-conway",
       "component": "Ledger: Conway",
       "status": "implemented",
-      "summary": "Conway ledger rules including scripts, all certificates, treasury donation and the protocol-11 pool rule, with the VRF key hashes HARDFORK counts as the selected reference build does; the node applies Conway blocks with the era rules, every failure of a refused block accumulated; the block's limits in LEDGERS under the `12.0` build, not started yet (#1979)",
+      "summary": "Conway ledger rules including scripts, all certificates, treasury donation and the protocol-11 pool rule, with the VRF key hashes HARDFORK counts as the selected reference build does; the node applies Conway blocks with the era rules, every failure of a refused block accumulated; the block's limits in LEDGERS under the `12.0` build (#1979)",
       "evidence": {
         "suites": [
           "DevnetRefusedTxSuite",
@@ -1761,7 +1761,7 @@
       "id": "persistence-snapshot-v10",
       "component": "Persistence: ledger snapshot format (V10) and the reference build",
       "status": "implemented",
-      "summary": "Native snapshot format V10 records the `--reference-build` whose layout the state bytes are in; V9 files migrate as 11.1 with every other byte kept; import and export keep the reference's bytes and convert nothing; 11.1's and the Leios build's layouts are read and written, and `follow` runs the Leios build on its Dijkstra rules; `follow` runs `11.2` up to Conway in its own layout (#1002); `12.0` has its layout, not run (#1979); a stored script's kind may be PlutusV4, a chain-dependent state Praos2's; a Shelley state keeps its AVVM stash",
+      "summary": "Native snapshot format V10 records the `--reference-build` whose layout the state bytes are in; V9 files migrate as 11.1 with every other byte kept; import and export keep the reference's bytes and convert nothing; 11.1's and the Leios build's layouts are read and written, and `follow` runs the Leios build on its Dijkstra rules; `11.2`, up to Conway (#1002), and `12.0` (#1979) run in their own layouts; a stored script's kind may be PlutusV4, a chain-dependent state Praos2's; a Shelley state keeps its AVVM stash",
       "evidence": {
         "suites": [
           "SnapshotV10MigrationSuite",
@@ -2098,7 +2098,7 @@
       "id": "dijkstra",
       "component": "Dijkstra (next era)",
       "status": "partial",
-      "summary": "Named; refused by the release builds (OD-4); decoding, genesis, the Conway translation and the crossing pieces as the Leios testnet build, including stored-output upgrades; transactions on the era types, pool registrations with their voting key; the header gate's Praos2 rules under the Leios build; Dijkstra blocks applied by the node under the Leios build, the certified closure before the tick. On construction, an endorser block keeps the first position and declared size of a repeated transaction reference; `12.0`'s own rules, not run yet (#1979)",
+      "summary": "Named; refused by `11.1` and `11.2` (OD-4); decoding, genesis, the Conway translation and the crossing pieces as the Leios testnet build, including stored-output upgrades; transactions on the era types, pool registrations with their voting key; the header gate's Praos2 rules under the Leios build; Dijkstra blocks applied by the node under the Leios build, the certified closure before the tick. On construction, an endorser block keeps the first position and declared size of a repeated transaction reference; `12.0` runs with its own rules (#1979)",
       "evidence": {
         "suites": [
           "DijkstraNotYetSuite",

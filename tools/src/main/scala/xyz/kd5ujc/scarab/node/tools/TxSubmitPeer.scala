@@ -30,7 +30,6 @@ import xyz.kd5ujc.scarab.protocol.{
   NtnVersion,
   ProtocolError,
   ReferenceBuild,
-  ReferenceBuildNotYet,
   TxSubmission2,
   TxSubmissionPolicy
 }
@@ -201,7 +200,7 @@ object TxSubmitPeer extends IOApp:
         Host.fromString(host),
         port.toIntOption.flatMap(Port.fromInt),
         magic.toLongOption,
-        ReferenceBuild.parse(build).toOption.flatMap(ReferenceBuildNotYet.admitted(_).toOption),
+        ReferenceBuild.parse(build).toOption,
         eras.get(era),
         seconds.toIntOption.filter(_ > 0)
       ).tupled match

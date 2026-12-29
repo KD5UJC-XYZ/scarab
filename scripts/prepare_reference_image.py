@@ -7,8 +7,8 @@
     prepare_reference_image.py --release 11.2.1 /abs/path/cardano-node-11.2.1-linux-amd64.tar.gz
 
 --release picks one of the pinned releases (RELEASES): 11.1.3 by default, the release of the default
-reference build, 11.2.1, 11.2.4, the pinned release of the `11.2` build, or 12.0.0, the release the planned `12.0`
-build is to mirror. The image is `cardano-reference-<release>:local` unless --tag says otherwise.
+reference build, 11.2.1, 11.2.4, the pinned release of the `11.2` build, or 12.0.0, the release the `12.0`
+build mirrors. The image is `cardano-reference-<release>:local` unless --tag says otherwise.
 Without --download nothing is fetched: the archive must already exist locally. With --download the
 exact release URL is fetched (HTTPS only, to DIR/<file>.part), the size and SHA-256 are verified
 before the file is renamed into place or used, and an already present verified file is reused.

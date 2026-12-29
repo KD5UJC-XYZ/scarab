@@ -1005,5 +1005,5 @@ pending update before Conway, whose cost models the other layouts keep as the by
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
 (`fixtures/haskell-state-12.0`), `state` and `tables` read and written byte for byte; `PackedMultiAssetSuite`, the laws of the
 packed form and upstream's golden value; and `fixtures/snapshot-v10-bodies/node12-conway.cbor`, a V10 body recorded as
-`12.0`. The build's rules are not implemented: every command that takes `--reference-build` refuses `12.0` at start
-(`ReferenceBuildNotYet`), and the ledger engine makes no session under it (`SessionError.BuildNotYet`).
+`12.0`. The refusal of the build at start, which stood while only its layout was read and written, was removed with
+its rules.
