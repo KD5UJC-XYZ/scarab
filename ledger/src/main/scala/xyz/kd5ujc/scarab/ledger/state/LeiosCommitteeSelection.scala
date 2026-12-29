@@ -114,10 +114,11 @@ object LeiosCommitteeSelection:
     * `leiosCandidates` of the snapshot's pools (9df9f98c `State/SnapShots.hs:630-636`): the `size`
     * pools with the most stake, largest first, pools of equal stake by ascending id, each seat
     * weighted by the pool's stored stake ratio. A size of zero is the empty committee, the pools
-    * not inspected. A seated pool's key is offered while `epoch < registeredIn + maxKeyAge` (both
-    * `Word64`, the sum wrapping); a pool with no key or an aged-out key is seated keyless. No proof
-    * of possession is checked here: the key's was checked when it was registered (`LeiosCommittee`
-    * straight, `:101`, where 16f321e871 had `mkLeiosCommittee`).
+    * not evaluated (`State/Leios.hs:92-95`, cardano-ledger 48bf9494). A seated pool's key is
+    * offered while `epoch < registeredIn + maxKeyAge` (both `Word64`, the sum wrapping); a pool
+    * with no key or an aged-out key is seated keyless. No proof of possession is checked here: the
+    * key's was checked when it was registered (`LeiosCommittee` straight, `:101`, where 16f321e871
+    * had `mkLeiosCommittee`).
     *
     * @param epoch
     *   the epoch the committee governs, against which a key's age is judged
@@ -126,7 +127,7 @@ object LeiosCommitteeSelection:
       epoch: EpochNo,
       maxKeyAge: EpochInterval,
       size: LeiosCommitteeSize,
-      pools: SortedMap[KeyHash[StakePool], StakePoolSnapShot]
+      pools: => SortedMap[KeyHash[StakePool], StakePoolSnapShot]
   ): Either[LeiosCommitteeError, LeiosCommittee] =
     if size.toInt == 0 then Right(LeiosCommittee.empty)
     else

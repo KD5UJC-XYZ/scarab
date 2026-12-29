@@ -91,3 +91,13 @@ class LeiosCommitteeCandidatesSuite extends FunSuite:
     val lone = SnapShot.empty.copy(pools = Sorted.map(List(pool(1, 0, 0)(PoolBlsKey.Node12(_)))))
     assertEquals(seated(lone, node12(2)), Vector.empty)
   }
+
+  test("a committee of no seats does not look at its candidates") {
+    // `selectLeiosCommittee _ _ 0 _` (`State/Leios.hs:92-95`, cardano-ledger 48bf9494)
+    val none = right(LeiosCommitteeSize.fromBigInt(0))
+    assertEquals(
+      LeiosCommitteeSelection
+        .select(markEpoch, EpochInterval.one, none, fail("the candidates were evaluated")),
+      Right(LeiosCommittee.empty)
+    )
+  }
