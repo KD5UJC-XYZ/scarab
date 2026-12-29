@@ -36,7 +36,7 @@
   },
   "def ledger.rules.Hfc.tickWithParent": {
    "class": "Mirror",
-   "digest": "a276051fe234e995",
+   "digest": "52e2fbcdf477f636",
    "note": "Extend the tip state through the selected eras, then pass the final era’s unticked and once-ticked states to the caller.",
    "structure": "same",
    "upstream": [
