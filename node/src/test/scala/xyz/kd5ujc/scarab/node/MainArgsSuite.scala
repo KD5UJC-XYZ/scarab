@@ -242,6 +242,21 @@ class MainArgsSuite extends munit.FunSuite:
     })
   }
 
+  test("--jit-workaround defaults to required and refuses other values (#2013)") {
+    def policy(flags: String*) = Main.parse(base ++ flags.toList).map(_.jitWorkaround)
+    assertEquals(policy(), Right(JitWorkaround.Policy.Required))
+    assertEquals(policy("--jit-workaround", "required"), Right(JitWorkaround.Policy.Required))
+    assertEquals(policy("--jit-workaround", "optional"), Right(JitWorkaround.Policy.Optional))
+    assert(policy("--jit-workaround", "off") match {
+      case Left(
+            xyz.kd5ujc.scarab.ledger
+              .ConfigError(ConfigProblem.WithUsage(ConfigProblem.FlagValue("jit-workaround", _), _))
+          ) =>
+        true
+      case _ => false
+    })
+  }
+
   test("--producer-id defaults to Scarab's identifier and refuses other values (#1348)") {
     import xyz.kd5ujc.scarab.node.forge.ProducerSignal
     assertEquals(Main.parse(base).map(_.producerSignal), Right(ProducerSignal.Identified))

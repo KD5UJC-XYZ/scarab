@@ -731,6 +731,9 @@ object Main extends IOApp:
     * @param keyLock
     *   `--key-lock on|off`: with `--forge`, hold an exclusive lock for the KES key file, taken
     *   before the credentials are read (see [[forge.KeyGuard]]).
+    * @param jitWorkaround
+    *   `--jit-workaround required|optional`: whether a JVM known to run without the JIT workaround
+    *   of #1521 is refused, the default, or only warned of ([[JitWorkaround]]).
     * @param producerSignal
     *   `--producer-id scarab|opt-out`: with `--forge`, what the minor protocol version of the
     *   forged headers says of the software (CIP-0203,
@@ -807,6 +810,7 @@ object Main extends IOApp:
         xyz.kd5ujc.scarab.network.ChainSyncPipelineDecision.Window.Default,
       stallDump: Option[Path] = None,
       keyLock: Boolean = true,
+      jitWorkaround: JitWorkaround.Policy = JitWorkaround.Policy.Required,
       producerSignal: ProducerSignal = ProducerSignal.Default,
       referenceBuild: ReferenceBuild = ReferenceBuild.Default,
       startAsNonProducingNode: Boolean = false,
@@ -1962,7 +1966,8 @@ object Main extends IOApp:
     ): IO[ExitCode] = for
       _ <- JitWorkaround
         .running[IO]
-        .flatMap(JitWorkaround.assess(_).traverse_(Log[IO].emit[NodeEvent](_)))
+        .flatMap(jvm => admitted(JitWorkaround.assess(jvm, requested.jitWorkaround)))
+        .flatMap(_.traverse_(Log[IO].emit[NodeEvent](_)))
       layout <- referenceLayout(
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
@@ -4438,7 +4443,7 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--plutus-vm scarab|scalus] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--plutus-vm scarab|scalus] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--jit-workaround required|optional] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
 
   private val RunUsage =
@@ -4492,6 +4497,7 @@ object Main extends IOApp:
     "opcert",
     "shelley-bls-key",
     "key-lock",
+    "jit-workaround",
     "producer-id",
     "reference-build",
     "assertions-file",
@@ -4755,6 +4761,11 @@ object Main extends IOApp:
         .fold(Right(true))(v =>
           Map("on" -> true, "off" -> false).get(v).toRight(invalid("key-lock"))
         )
+      jitWorkaround <- flags
+        .get("jit-workaround")
+        .fold(Right(JitWorkaround.Policy.Required))(v =>
+          JitWorkaround.Policy.byName.get(v).toRight(invalid("jit-workaround"))
+        )
       producerSignal <- flags
         .get("producer-id")
         .fold(Right(ProducerSignal.Default))(v =>
@@ -4886,6 +4897,7 @@ object Main extends IOApp:
       chainSyncWindow = chainSyncWindow,
       adoptLegacyNetworkIdentity = flags.contains("adopt-legacy-network-identity"),
       keyLock = keyLock,
+      jitWorkaround = jitWorkaround,
       producerSignal = producerSignal,
       referenceBuild = referenceBuild,
       startAsNonProducingNode =

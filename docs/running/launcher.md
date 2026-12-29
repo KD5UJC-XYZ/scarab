@@ -202,14 +202,21 @@ fails when one of these loses the options and when a new place in the repository
 classified. It leaves alone, each with its reason: the `java -version` probes, which run no Scarab code; the
 secret-timing measurement ([secret-timing.md](secret-timing.md)), whose JVM (`-XX:+UseSerialGC -Xbatch`) is part of
 its recorded method; the miscompilation's own regression test, which must run on the JIT's defaults to test
-anything; and the test of the node's warning, which starts nodes that lack the options.
+anything; and the test of the node's refusal and warning, which starts nodes that lack the options.
 
 A JVM started any other way gets none of this: `java -cp ... xyz.kd5ujc.scarab.node.Main`, `java -jar` of the fat JAR
 (its manifest cannot carry JVM options), and `docker run --entrypoint java <image>`, which replaces the launcher. Put
-the two options on its command line, as the commands of these guides do. A node of `run` or `follow` whose JVM (of JDK
-23 or later) lacks them logs the warning `jitWorkaroundMissing` at start; it asks the JVM, not the
-command line. An argument after the two options wins, so `-XX:+ReduceAllocationMerges` on the launcher's command line
-turns the workaround off again; do not.
+the two options on its command line, as the commands of these guides do. A node of `run` or `follow` asks its JVM (of
+JDK 23 or later), not the command line, at start:
+
+- **Refused**, exit status 1 before it opens a database: a JVM that says the reduction is on, or whose diagnostic
+  options are locked, as with a plain `java`. The message names the two options.
+- **Started with the warning `jitWorkaroundMissing`**: a JVM that does not say, since it is no HotSpot or has no
+  `jdk.management` module.
+
+An argument after the two options wins, so with `-XX:+ReduceAllocationMerges` on the launcher's command line the node
+does not start. `--jit-workaround optional` starts a refused node all the same, with the warning; its ledger rules can
+then read a wrong value, so use it for tests of a JVM only, never on a node that forges.
 
 To check a running node: a JVM the launcher started has no attach mechanism ([above](#what-it-sets)) and the release
 image has no `jcmd`, so read its command line, which must hold both options with no later `-XX:+ReduceAllocationMerges`:
@@ -228,7 +235,8 @@ jcmd <pid> VM.flags -all | grep ReduceAllocationMerges
 
 which prints `bool ReduceAllocationMerges` with `= false`, `{C2 diagnostic}` and `{command line}` (the columns
 padded). A JVM without the workaround prints `= true`, or nothing at all: without `-XX:+UnlockDiagnosticVMOptions`
-the JVM does not list its locked diagnostic options.
+the JVM does not list its locked diagnostic options. Only a node started with `--jit-workaround optional`, or from
+before this refusal, shows either.
 
 ### When the options go
 

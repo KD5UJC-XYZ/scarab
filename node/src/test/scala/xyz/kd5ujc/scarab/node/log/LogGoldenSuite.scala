@@ -340,6 +340,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         )
         _ <- List(
           xyz.kd5ujc.scarab.node.JitWorkaround.Merges.NotReported,
+          xyz.kd5ujc.scarab.node.JitWorkaround.Merges.Locked,
           xyz.kd5ujc.scarab.node.JitWorkaround.Merges.On
         ).traverse_(merges =>
           node(
