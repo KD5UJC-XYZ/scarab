@@ -427,6 +427,81 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
+  /** The removals of a stage and the forces of the directory, in their order. */
+  private enum Entry:
+    case Removed, Forced
+
+  private final class Entries(failing: Boolean = false) extends Swapping:
+    var made: Vector[Entry] = Vector.empty
+    private def forcing(): Unit =
+      made :+= Entry.Forced
+      if failing then throw new IOException("injected directory sync failure")
+    override def remove(next: Path): Unit =
+      super.remove(next)
+      made :+= Entry.Removed
+    override def forceDirectoryBeforeErase(channel: FileChannel): Unit = forcing()
+    override def forceDirectoryAfterRename(channel: FileChannel): Unit = forcing()
+    override def forceDirectoryAfterErase(channel: FileChannel): Unit = forcing()
+
+  test("the directory is forced after the stage's name is removed, before the key is on disk") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 56, 0, 0))
+        val evolved = f.onDisk
+        evolved.evolveTo(1)
+        def afterRemoval(entries: Entries) =
+          entries.made.dropWhile(_ != Entry.Removed).take(2)
+        val written = new Entries()
+        assertEquals(
+          KesFiles.persistWith(f.kes, evolved, written),
+          Persisted.Written(WriteProtocol.Exchanged)
+        )
+        assertEquals(afterRemoval(written), Vector(Entry.Removed, Entry.Forced))
+        // a second name of the key file is removed, and that is forced too
+        Files.createLink(f.next, f.kes)
+        val linked = new Entries()
+        assertEquals(KesFiles.persistWith(f.kes, evolved, linked), Persisted.Unchanged)
+        assertEquals(afterRemoval(linked), Vector(Entry.Removed, Entry.Forced))
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("a later key put over the key file once it was forced is forced too, before the erasure") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 58, 0, 0))
+        val later = f.onDisk
+        later.evolveTo(3)
+        assertEquals(KesFiles.stage(f.kes, f.onDisk), Right(()))
+        var forces = 0
+        var beforeErasure = 0
+        val ops = new Swapping:
+          override def forceDirectoryAfterRename(channel: FileChannel): Unit =
+            forces += 1
+            if forces == 1 then publish(f, later)
+          override def forcePredecessorFile(channel: FileChannel): Unit = beforeErasure = forces
+        assertEquals(recoveredWith(f, ops).map(_.period), Right(3))
+        assertEquals(beforeErasure, 2)
+        assert(!Files.exists(f.next))
+      }
+    }
+  }
+
+  test("a recovery that finds nothing to put in order forces the directory, and takes the key") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 57, 0, 0))
+        // a force that fails refuses nothing: nothing is erased after it
+        Vector(false, true).foreach { failing =>
+          val entries = new Entries(failing)
+          assertEquals(recoveredWith(f, entries).map(_.period), Right(0))
+          assertEquals(entries.made, Vector(Entry.Forced))
+        }
+      }
+    }
+  }
+
   test("the exchange leaves the new key in the file and no copy of the predecessor") {
     withDir { f =>
       IO {
@@ -769,8 +844,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           val kept = bothOf(f)
           assert(rightOrFail(KeyFiles.kesSigningKey(f.next)).sameMaterial(incoming))
           if !again then
-            // the key moved aside is not the node's to erase, and is in the way of a later key only
-            assertEquals(KesFiles.persist(f.kes, evolved), Persisted.Unchanged)
+            // the key moved aside is not the node's to erase, and each write-back says that it is
+            // there, also while the key file holds the key in memory
+            renaming(KesFiles.persist(f.kes, evolved), KesFileFailureCause.OtherKeyStaged)
             evolved.evolveTo(3)
             renaming(KesFiles.persist(f.kes, evolved), KesFileFailureCause.OtherKeyStaged)
           assertEquals(bothOf(f), kept)
@@ -1390,7 +1466,10 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       override def checkpoint(now: KesFileBoundary): Unit =
         if now == at then throw new IOException(s"failure at $at")
     val cases: Vector[(KesFileBoundary, KesFiles.FileOps, KesFiles.FileOps)] =
-      (shared :+ KesFileBoundary.AtomicExchangeCompleted).map(b =>
+      (shared ++ Vector(
+        KesFileBoundary.AtomicExchangeCompleted,
+        KesFileBoundary.DirectoryForcedAfterErase
+      )).map(b =>
         (b, swapping(b), new Swapping {})
       ) ++ (shared :+ KesFileBoundary.AtomicRenameCompleted).map(b =>
         (b, renaming(b), new Renaming {})
@@ -1554,7 +1633,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       (Vector(Persisted.Superseded), 1, Vector.empty),
       (Vector(Persisted.Failed(failure), Persisted.Unchanged), 2, Vector(KesRetry.ByNode)),
       (Vector(Persisted.Failed(failure), Persisted.Superseded), 2, Vector(KesRetry.ByNode)),
-      (Vector(Persisted.Failed(later), Persisted.Unchanged), 2, Vector(KesRetry.AtReload)),
+      (Vector(Persisted.Failed(later), Persisted.Unchanged), 2, Vector(KesRetry.ByNode)),
       (
         Vector(Persisted.FailedAfterRename(failure, reason), Persisted.Unchanged),
         2,
@@ -1591,6 +1670,50 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           events.count(_.isInstanceOf[ForgeEvent.KesWrittenByRename]),
           gives.count(_.isInstanceOf[Persisted.FailedAfterRename])
         )
+    }
+  }
+
+  test("a key file at a later period is written back as soon as the key in memory gets there") {
+    val p = pool(kesStart = 50, seed = 97)
+    withDir { f =>
+      f.installPool(p)
+      val ahead = f.onDisk
+      ahead.evolveTo(3)
+      for
+        seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
+        made <- Ref.of[IO, Vector[Persisted]](Vector.empty)
+        src = new HotKeySource[IO]:
+          def read = HotKeySource.reading(IO.pure(Left(ForgeError.KesUpdateInterrupted)))
+          def persist(key: Sum6KesSigning.SigningKey) =
+            IO(KesFiles.persist(f.kes, key)).flatTap(got => made.update(_ :+ got))
+        keys <- HotKeys.create[IO](p.creds, Some(src), config, e => seen.update(_ :+ e))
+        _ <- IO(KesFiles.persistWith(f.kes, ahead, new Swapping {})).map(got =>
+          assertEquals(got, Persisted.Written(WriteProtocol.Exchanged))
+        )
+        _ <- Forger.scoped(toPeriod(keys, 52) *> keys.confirm(confirmed(5299)))
+        said <- seen.get
+        behind <- made.get
+        // the next period, long before the same key would be tried again
+        _ <- Forger.scoped(toPeriod(keys, 53) *> keys.confirm(confirmed(5300)))
+        // and nothing is left to do
+        _ <- Forger.scoped(keys.confirm(confirmed(5300 + HotKeys.SlotsToRetry)))
+        events <- seen.get
+        all <- made.get
+      yield
+        assertEquals(behind.size, 1)
+        assertEquals(
+          said.collect { case ForgeEvent.KesPersistFailed(_, error, retry) => (error, retry) },
+          Vector(
+            ForgeError.KesFileFailure(
+              f.kes.toString,
+              KesFileOperation.Rename,
+              KesFileFailureCause.LaterKeyOnFile
+            ) -> KesRetry.ByNode
+          )
+        )
+        assertEquals(all.drop(1), Vector(Persisted.Unchanged))
+        assertEquals(events.count(_.isInstanceOf[ForgeEvent.KesPersistFailed]), 1)
+        assertEquals(f.onDisk.period, 3)
     }
   }
 

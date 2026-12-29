@@ -44,10 +44,14 @@
   },
   {
    "definitions": [
+    "def node.forge.KesFiles.FileOps#forceDirectoryAfterErase",
     "def node.forge.KesFiles.FileOps#forceKeyFile",
-    "def node.forge.KesFiles.FileOps#lookUp"
+    "def node.forge.KesFiles.FileOps#lookUp",
+    "def node.forge.KesFiles.FileOps#readDamaged",
+    "def node.forge.KesFiles.FileOps#remove",
+    "def node.forge.KesFiles.FileOps#sameFile"
    ],
-   "reason": "The force of a KES key file to disk, and the lookup of it or its stage: seams for the suites beside the other file operations of the write-back."
+   "reason": "The force of a KES key file to disk and of the directory after an erasure, the lookups and the reads of the key file or its stage, and the removal of the stage: seams for the suites beside the other file operations of the write-back."
   },
   {
    "definitions": [

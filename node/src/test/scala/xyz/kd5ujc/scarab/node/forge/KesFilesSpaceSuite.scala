@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import cats.syntax.all.*
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -10,26 +11,33 @@ import munit.FunSuite
 import scala.collection.mutable
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
+import xyz.kd5ujc.scarab.crypto.secret.Scratch
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
 
 /** The whole space of a KES key file and its stage (ADR 0015, the amendments of 2026-12-28): every
   * start state of the two names, both protocols, the write-back and the recovery, and at every
-  * operation and checkpoint a failure, a crash, a key file or a stage that goes, is replaced by
+  * operation of the [[KesFiles.FileOps]] seam ([[Point]]: each lookup, read, write, force, rename
+  * and removal) and checkpoint a failure, a crash, a key file or a stage that goes, is replaced by
   * another key or cannot be read; then the write-back again, a SIGHUP and a restart. What must hold
-  * is checked before each operation, which is what a crash there leaves, and at the end.
+  * is checked before each operation, which is what a crash there leaves, and at the end; and each
+  * path must have reached the points it is made of ([[expected]]). The opening, sizing and closing
+  * of a file are no points.
   *
   * The key in memory is `Own(2)`. The files are real, the forces to disk are counted, not made.
   *
-  * What is left out of the rules, each a limit the ADR states:
+  * What the rules permit, or leave out, each stated in the ADR:
+  *   - the one exception to what may be erased: a damaged stage, whoever left it, beside a key file
+  *     that holds the key wanted whole, forced and read back ([[Run.erasable]]);
   *   - zeros put in the key file from outside look like the node's own erasure, so a start takes
   *     the stage beside them, whichever period it is at ([[recoverable]]);
   *   - other damage beside a whole stage refuses a start, though the stage may be the later key
   *     ([[recoverable]]), and beside a damaged stage it is not repaired by a write-back
   *     ([[writable]]);
   *   - a file moved back by the second exchange puts an earlier period in the key file again, with
-  *     the later key whole at the stage's name ([[Run.check]]);
-  *   - what is put at a name between the last look at it and the step after it is lost: no file is
-  *     replaced there (the `window` of [[Run.step]]).
+  *     the later key whole at the stage's name;
+  *   - what is put at a name after the last look at it is not seen: a run is held to what it saw
+  *     there ([[Run.view]]), and no file is put where the next operation takes the place of what is
+  *     there (the `window` of [[Run.step]]).
   */
 class KesFilesSpaceSuite extends FunSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
@@ -114,132 +122,243 @@ class KesFilesSpaceSuite extends FunSuite:
       put(file, state._1)
       put(next, state._2)
 
+  /** The operations a fault is put before. */
+  private enum Point:
+    case LookUp, SameFile, Parse, ReadStage, ReadDamaged
+    case Envelope, Write, ForceStage, ForcePredecessor, ForceKey
+    case DirectoryBeforeErase, DirectoryAfterRename, DirectoryAfterErase
+    case Exchange, Rename, Remove, Checkpoint
+
   /** One write-back or recovery with at most one fault, at the `n`th point. */
   private final class Run(dir: Dir, renames: Boolean, fault: Option[(Int, Fault)], clue: => String)
       extends KesFiles.FileOps:
     import dir.{file, next}
     private var point = 0
     private var unread = Option.empty[Path]
-    private var dirty = false
-    private var forced = false
-    private var stageForced = false
-    private var moved = false
+
+    /** The names changed from outside and not looked at since: what was there, and what was put. */
+    private var unseen = Map.empty[Path, (Held, Held)]
+
+    /** The files whose content was forced to disk since it was last changed. */
+    private var forced = Set.empty[Path]
+
+    /** The files read back at their names since they came there. */
+    private var readBack = Set.empty[Path]
+
+    /** A name was made, moved or removed, and the directory was not forced since. */
+    private var dirty = true
+    private var scrubForced = false
     private var renamed = false
-    private var last = dir.state
+
+    /** The key the run is for: the one in memory, or the certificate's. */
+    private var wanted: Held = Own(Memory)
+
+    /** The stage is one this run wrote. */
     private var ownStage = false
+
+    /** A key file with a whole key of the node's was taken away from outside: a stage this run
+      * wrote is not needed then.
+      */
+    private var taken = false
+
+    /** A failure was put into the force of the key file or its directory. */
+    private var unforced = false
+
+    /** The key file was changed from outside after it was last forced. */
+    private var changedSince = false
+    private var last = view
 
     /** The states a crash can leave: as they are before each operation. */
     val crashes: mutable.LinkedHashSet[(Held, Held)] = mutable.LinkedHashSet.empty
+    val reached: mutable.Set[Point] = mutable.Set.empty
 
-    /** The newest whole key of the node's own that no one outside took away: some name holds it, or
-      * a later one, at every moment.
+    /** The newest whole key of the node's own there has been, also a stage this run wrote, since
+      * someone outside last took one away: some name holds it, or a later one, at every moment.
       */
-    private var newest = own(last)
-    private var others = Vector(last._1, last._2).flatMap(_.other).toSet
+    private var newest = needed(last)
+    private var others = othersIn(last)
 
     def crossed: Boolean = fault.forall(_._1 < point)
-    private def own(s: (Held, Held)): Int = Vector(s._1, s._2).flatMap(_.own).maxOption.getOrElse(0)
+
+    /** What the two names hold, as far as the run could see. */
+    private def view: (Held, Held) =
+      def seen(at: Path) = unseen.get(at).fold(heldAt(at))(_._1)
+      (seen(file), seen(next))
+    private def needed(s: (Held, Held)): Int =
+      (s._1.own.toVector ++ s._2.own.filterNot(_ => ownStage && taken)).maxOption.getOrElse(0)
+    private def othersIn(s: (Held, Held)): Set[Int] = Vector(s._1, s._2).flatMap(_.other).toSet
 
     /** A broken rule found inside an operation, which the code under test takes for a failure. */
     private var broken = Option.empty[AssertionError]
 
-    def check(): Unit =
+    private def holding(rules: => Unit): Unit =
       broken.foreach(e => throw e)
-      try sound()
+      try rules
       catch
         case e: AssertionError =>
           broken = Some(e)
           throw e
 
+    def check(): Unit = holding(sound())
+
+    /** Whether what `was` at one name may be erased beside what `held` at the other, `at`: a whole
+      * copy of the key, or a later one, on disk and read back there. Nothing says which key damage
+      * was: a whole copy of the key wanted beside it is enough, which is the exception.
+      */
+    private def erasable(was: Held, at: Path, held: Held): Boolean =
+      val whole = was.own.fold(held.own.isDefined || held == wanted)(p => held.own.exists(_ >= p))
+      whole && forced(at) && readBack(at) && !dirty
+
     private def sound(): Unit =
-      val now = dir.state
+      // a name the run changed holds what the run put there, whatever was put there before it
+      unseen = unseen.filter((at, put) => heldAt(at) == put._2)
+      val now = view
       if now != last then
-        assert(own(now) >= newest, s"$clue: $newest is lost: $last, then $now")
-        assert(
-          others.subsetOf(Vector(now._1, now._2).flatMap(_.other).toSet),
-          s"$clue: another key is erased: $last, then $now"
-        )
-        (last._1.own, now._1.own) match
-          // the later key is whole at the stage's name, moved back there by the second exchange
-          case (Some(was), Some(is)) if is < was => assert(now._2.own.exists(_ >= was), clue)
-          case _                                 => ()
-        // a whole key of the node's own is erased only beside one on disk, or, the node's own new
-        // stage, beside a key file taken away
-        if !moved && last._1.own.isDefined && Set(Scrubbed, Damaged).contains(now._1) then
-          assert(stageForced, s"$clue: the stage is not on disk: $last, then $now")
-        if !moved && last._2.own.isDefined && Set(Scrubbed, Damaged).contains(now._2) then
+        def erased(was: Held, is: Held) =
+          (was.own.isDefined || was == Damaged) && is.own.isEmpty && is.other.isEmpty && is != was
+        if (last._1 == Absent) != (now._1 == Absent) || (last._2 == Absent) != (now._2 == Absent)
+        then dirty = true
+        if erased(last._1, now._1) then
           assert(
-            (forced && !dirty) || (ownStage && now._1.own.isEmpty),
+            erasable(last._1, next, last._2),
+            s"$clue: the stage is not on disk: $last, then $now"
+          )
+        if erased(last._2, now._2) then
+          assert(
+            erasable(last._2, file, last._1) || (ownStage && taken),
             s"$clue: the key file is not on disk: $last, then $now"
           )
+        if last._1 != now._1 then
+          forced -= file
+          readBack -= file
+        if last._2 != now._2 then
+          forced -= next
+          readBack -= next
+        assert(needed(now) >= newest, s"$clue: $newest is lost: $last, then $now")
+        assert(
+          others.subsetOf(othersIn(now)),
+          s"$clue: another key is erased: $last, then $now"
+        )
         last = now
-        moved = false
-      crashes += now
+      newest = math.max(newest, needed(now))
+      crashes += dir.state
 
-    private def outside(change: => Unit): Unit =
-      check()
-      val before = last
-      change
-      last = dir.state
-      // the key file taken away with a whole key in it: the node's new stage beside it may go
-      val stage =
-        if ownStage && last._1 != before._1 && before._1.own.isDefined then Absent else last._2
-      newest = own((last._1, stage))
-      others = Vector(last._1, last._2).flatMap(_.other).toSet
+    /** What the run has seen from now on is what is at `at`. */
+    private def look(at: Path): Unit =
+      unseen.get(at).foreach { _ =>
+        unseen -= at
+        val now = view
+        if at == file then
+          changedSince = true
+          if last._1.own.isDefined && now._1.own.isEmpty then taken = true
+        forced -= at
+        readBack -= at
+        last = now
+        newest = needed(now)
+        others = othersIn(now)
+      }
+
+    private def outside(at: Path, held: Held): Unit =
+      val before = heldAt(at)
+      dir.put(at, held)
+      if before != held then unseen += at -> (before, held)
 
     private def act(what: Fault, halfway: => Unit): Unit = what match
       case Fault.Fails =>
         halfway
         throw new IOException(s"injected at $point")
-      case Fault.KeyFileGoes     => outside(dir.put(file, Absent))
-      case Fault.KeyFileReplaced => outside(dir.put(file, Other(41)))
-      case Fault.KeyFileLater    => outside(dir.put(file, Own(3)))
-      case Fault.StageGoes       => outside(dir.put(next, Absent))
-      case Fault.StageReplaced   => outside(dir.put(next, Other(42)))
-      case Fault.StageEarlier    => outside(dir.put(next, Own(1)))
+      case Fault.KeyFileGoes     => outside(file, Absent)
+      case Fault.KeyFileReplaced => outside(file, Other(41))
+      case Fault.KeyFileLater    => outside(file, Own(3))
+      case Fault.StageGoes       => outside(next, Absent)
+      case Fault.StageReplaced   => outside(next, Other(42))
+      case Fault.StageEarlier    => outside(next, Own(1))
       case Fault.KeyFileUnread   => unread = Some(file)
       case Fault.StageUnread     => unread = Some(next)
 
     /** @param window
-      *   No look lies between this point and the step after it.
+      *   The operation takes the place of what is at a name without a look at it.
       */
-    private def step(window: Boolean = false, halfway: => Unit = ()): Unit =
+    private def step(at: Point, window: Boolean = false, halfway: => Unit = ()): Unit =
       check()
+      val _ = reached.add(at)
       val here = point
       point += 1
       fault match
         case Some((`here`, what)) if !(window && what != Fault.Fails) => act(what, halfway)
         case _                                                        => ()
 
+    override def lookUp(path: Path): Unit =
+      step(Point.LookUp)
+      if !Files.exists(path) then look(path)
+      super.lookUp(path)
+    override def sameFile(a: Path, b: Path): Boolean =
+      step(Point.SameFile)
+      super.sameFile(a, b)
+    override def readStage(s: Scratch, path: Path): s.Buffer =
+      step(Point.ReadStage)
+      look(path)
+      super.readStage(s, path)
+    override def readDamaged(s: Scratch, path: Path): s.Buffer =
+      step(Point.ReadDamaged)
+      super.readDamaged(s, path)
     override def write(channel: FileChannel, bytes: ByteBuffer, position: Long): Int =
       def half: Unit =
         val part = bytes.duplicate()
         part.limit(part.position() + part.remaining() / 2)
         val _ = channel.write(part, position)
-      step(window = true, half)
+      step(Point.Write, window = true, half)
+      scrubForced = false
       super.write(channel, bytes, position)
-    override def force(channel: FileChannel, metadata: Boolean): Unit = step(window = true)
+    override def forceStageFile(channel: FileChannel): Unit =
+      step(Point.ForceStage)
+      forced += next
+      readBack -= next
+    override def forcePredecessorFile(channel: FileChannel): Unit =
+      step(Point.ForcePredecessor)
+      scrubForced = true
+
+    /** A failure put into it is one of the key file's own force. */
+    private def keyForce(at: Point): Unit =
+      try step(at)
+      catch
+        case e: IOException =>
+          unforced = true
+          throw e
+    override def forceKeyFile(channel: FileChannel): Unit =
+      keyForce(Point.ForceKey)
+      forced += file
+      readBack -= file
+      changedSince = false
     override def forceDirectoryAfterRename(channel: FileChannel): Unit =
-      step()
+      keyForce(Point.DirectoryAfterRename)
       dirty = false
-      forced = true
     override def forceDirectoryBeforeErase(channel: FileChannel): Unit =
-      step()
-      stageForced = true
+      step(Point.DirectoryBeforeErase)
+      dirty = false
+    override def forceDirectoryAfterErase(channel: FileChannel): Unit =
+      step(Point.DirectoryAfterErase)
+      dirty = false
     override def envelope[A](key: Sum6KesSigning.SigningKey)(use: ByteBuffer => A): A =
-      step(window = true)
+      step(Point.Envelope, window = true)
       ownStage = true
-      stageForced = false
       super.envelope(key)(use)
     override def rename(from: Path, to: Path): Unit =
-      step(window = true)
+      step(Point.Rename, window = true)
+      holding {
+        assertEquals(last._1, Scrubbed, s"$clue: renamed over a file that is not erased")
+        assert(scrubForced, s"$clue: renamed over a file whose erasure is not on disk")
+      }
       super.rename(from, to)
       renamed = true
       dirty = true
+      forced = if forced(next) then Set(file) else Set.empty
+      readBack = Set.empty
+      last = view
     override def exchange(from: Path, to: Path): KesFiles.Exchange =
       val failed =
         try
-          step()
+          step(Point.Exchange)
           false
         catch case _: IOException => true
       if failed then KesFiles.Exchange.Failed(5)
@@ -251,30 +370,58 @@ class KesFilesSpaceSuite extends FunSuite:
         Files.move(from, to)
         Files.move(aside, from)
         dirty = true
-        moved = true
+        forced = forced.map(at => if at == file then next else file)
+        readBack = Set.empty
+        // nothing is lost by it; what was put there unseen is at the other name now
+        if unseen.nonEmpty then
+          unseen = Map.empty
+          newest = needed(view)
+          others = othersIn(view)
+        last = view
         KesFiles.Exchange.Swapped
-    override def checkpoint(at: KesFileBoundary): Unit = step()
+    override def remove(path: Path): Unit =
+      step(Point.Remove, window = true)
+      holding {
+        val held = heldAt(path)
+        assert(held == Scrubbed || held == Absent, s"$clue: $held is removed before its erasure")
+        assert(scrubForced, s"$clue: removed before its erasure is on disk")
+      }
+      super.remove(path)
+      dirty = true
+    override def checkpoint(at: KesFileBoundary): Unit = at match
+      case KesFileBoundary.DirectoryForcedAfterRename => keyForce(Point.Checkpoint)
+      case _                                          => step(Point.Checkpoint)
 
     private val parsed: KesFiles.Parsed = path =>
-      if unread.contains(path) || heldAt(path) == Unreadable then
-        Left(ForgeError.KeyFile(path.toString, ForgeKeyProblem.Io(new IOException("unread"))))
-      else keys.get(heldAt(path)).fold(KeyFiles.kesSigningKey(path))(k => Right(k.copy))
+      Either
+        .catchOnly[IOException](step(Point.Parse))
+        .leftMap(e => ForgeError.KeyFile(path.toString, ForgeKeyProblem.Io(e)))
+        .flatMap { _ =>
+          look(path)
+          val held = heldAt(path)
+          if unread.contains(path) || held == Unreadable then
+            Left(ForgeError.KeyFile(path.toString, ForgeKeyProblem.Io(new IOException("unread"))))
+          else
+            readBack += path
+            keys.get(held).fold(KeyFiles.kesSigningKey(path))(k => Right(k.copy))
+        }
 
     def writeBack(period: Int): Persisted =
       val got = KesFiles.persistWith(file, keys(Own(period)), this, parsed)
       check()
       got match
         case Persisted.Written(_) | Persisted.Unchanged =>
-          assertEquals(dir.state._1, Own(period), clue)
-          assert(dir.state._2 == Absent || dir.state._2.other.isDefined, s"$clue: ${dir.state}")
-          assert(forced && !dirty, s"$clue: the directory is not forced")
-        case Persisted.Superseded              => assert(dir.state._1.other.isDefined, clue)
-        case Persisted.Absent(_)               => assertEquals(dir.state._1, Absent, clue)
+          assertEquals(last, (Own(period), Absent), clue)
+          assert(forced(file) && readBack(file), s"$clue: the key file is not on disk")
+          assert(!dirty, s"$clue: the directory is not forced")
+        case Persisted.Superseded              => assert(last._1.other.isDefined, clue)
+        case Persisted.Absent(_)               => assertEquals(last._1, Absent, clue)
         case Persisted.Failed(_)               => assert(!renamed, s"$clue: a rename goes unsaid")
         case Persisted.FailedAfterRename(_, _) => assert(renamed, clue)
       got
 
     def recovery(certified: Held): Either[ForgeError, Held] =
+      wanted = certified
       val got = KesFiles
         .recoverWith(file, this, keys(certified).verificationKey, parsed)
         .map { found =>
@@ -284,11 +431,14 @@ class KesFilesSpaceSuite extends FunSuite:
           held
         }
       check()
-      // it does not look for a stage put there after its own is gone: the write-back does
-      if got.isRight && !fault.exists(_._2 == Fault.StageEarlier) then
-        (dir.state._1.own, dir.state._2.own) match
-          case (Some(_), left) => assertEquals(left, None, s"$clue: a stage of the key is left")
-          case _               => ()
+      got.foreach { held =>
+        assert(held.own.forall(_ == newest), s"$clue: $held, not $newest")
+        if held.own.isDefined then assertEquals(last._2.own, None, s"$clue: a stage of it is left")
+        assert(
+          (forced(file) && !dirty) || unforced || changedSince,
+          s"$clue: the key file taken is not forced"
+        )
+      }
       got
 
   private def succeeded(got: Persisted): Boolean = got match
@@ -309,11 +459,47 @@ class KesFilesSpaceSuite extends FunSuite:
 
   /** Whether the write-back of the key in memory must succeed from `state`. */
   private def writable(state: (Held, Held)): Boolean = state match
-    case (Own(2), Other(_))                        => true
     case (Own(1 | 2), Own(1 | 2))                  => true
     case (Own(1 | 2), Scrubbed | Damaged | Absent) => true
     case (Scrubbed | Damaged, Own(1 | 2) | Absent) => true
     case _                                         => false
+
+  /** The points a run without a fault reaches from `state`: those of the path it must take. */
+  private def expected(state: (Held, Held), doing: Doing, renames: Boolean): Set[Point] =
+    import Point.*
+    val looked = Set(LookUp, Parse)
+    val judged = looked + SameFile
+    val keyOnDisk = Set(ForceKey, DirectoryAfterRename, Checkpoint)
+    val erased = Set(Write, ForcePredecessor, Remove, DirectoryAfterErase, Checkpoint)
+    val staged = Set(Envelope, Write, ForceStage, ReadStage, Checkpoint)
+    val placed = Set(ForceStage, DirectoryBeforeErase, Exchange, Checkpoint) ++ keyOnDisk ++
+      (if renames then Set(Write, ForcePredecessor, Rename) else erased)
+    def ordered(main: Held, stage: Held): Set[Point] = (main, stage, doing) match
+      // a stage in the way, or in doubt, of which nothing is touched
+      case (_, Unreadable, _)                                     => judged
+      case (Scrubbed | Damaged, Other(_) | Scrubbed | Damaged, _) => judged
+      case (Own(_), Own(3), Doing.WriteBack)                      => judged
+      case (Scrubbed | Damaged, Own(3), Doing.WriteBack)          => judged
+      case (Damaged, Own(_), Doing.Recovery)                      => judged + ReadDamaged
+      case (Own(2), Other(_), Doing.WriteBack)                    => judged ++ keyOnDisk
+      case (_, Other(_), Doing.WriteBack)                         => judged
+      case (_, Other(_), Doing.Recovery)                          => judged ++ keyOnDisk
+      // the write-back of a key the files do not hold
+      case (Own(1), Absent | Scrubbed | Damaged | Own(1), Doing.WriteBack) =>
+        judged ++ staged ++ placed ++ (if stage == Absent then Set.empty else keyOnDisk ++ erased)
+      case (Scrubbed | Damaged, Absent | Own(1), Doing.WriteBack) => judged ++ staged ++ placed
+      // a stage put in the key file's place, or erased, or none
+      case (Own(p), Own(q), _) if q > p        => judged ++ placed
+      case (Scrubbed, Own(_), Doing.Recovery)  => judged ++ placed + ReadDamaged ++ keyOnDisk
+      case (Scrubbed | Damaged, Own(_), _)     => judged ++ placed
+      case (Scrubbed | Damaged, Absent, _)     => judged
+      case (_, Absent, _)                      => judged ++ keyOnDisk
+      case (_, Own(_) | Scrubbed | Damaged, _) => judged ++ keyOnDisk ++ erased
+    (state._1, doing) match
+      case (Absent, _)                => Set(LookUp)
+      case (Unreadable | Other(_), _) => looked
+      case (Own(3), Doing.WriteBack)  => looked
+      case (main, _)                  => ordered(main, state._2)
 
   private def afterwards(dir: Dir, renames: Boolean, state: (Held, Held), clue: => String): Unit =
     def run(what: String) =
@@ -328,7 +514,7 @@ class KesFilesSpaceSuite extends FunSuite:
       val after = dir.state
       val got = new Run(dir, renames, None, s"$clue; from $state, after it")
         .writeBack(math.max(period, Memory))
-      assertEquals(succeeded(got), after._2 == Absent || period >= Memory, s"$clue; $state: $got")
+      assertEquals(succeeded(got), after._2 == Absent, s"$clue; $state: $got")
     }
     // the certificate of the other pair
     Vector(state._1, state._2).filter(_.other.isDefined).foreach { pair =>
@@ -342,7 +528,7 @@ class KesFilesSpaceSuite extends FunSuite:
       val seen = mutable.HashSet.empty[(Held, Held)]
       val broken = mutable.ArrayBuffer.empty[String]
       def note(e: AssertionError): Unit =
-        val _ = broken.append(e.getMessage.linesIterator.take(1).mkString)
+        val _ = broken.append(e.getMessage.linesIterator.filter(_.nonEmpty).take(14).mkString(" "))
       var runs = 0
       try
         for
@@ -361,6 +547,8 @@ class KesFilesSpaceSuite extends FunSuite:
               doing match
                 case Doing.WriteBack => val _ = run.writeBack(Memory)
                 case Doing.Recovery  => val _ = run.recovery(Own(Memory))
+              if point.isEmpty then
+                assertEquals(run.reached.toSet, expected((file, stage), doing, renames), clue)
             catch case e: AssertionError => note(e)
             (run.crashes.toVector :+ dir.state)
               .filter(seen.add)
@@ -379,7 +567,7 @@ class KesFilesSpaceSuite extends FunSuite:
             .flatMap(_.headOption)
             .mkString(s"${broken.size} in $runs runs:\n", "\n", "")
         )
-        assert(runs > 4500, s"$runs runs")
+        assert(runs > 14000, s"$runs runs")
       finally
         Vector("made", "aside", "kes.skey", "kes.skey.next")
           .foreach(n => Files.deleteIfExists(dir.root.resolve(n)))

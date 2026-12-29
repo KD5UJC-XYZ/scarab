@@ -65,8 +65,8 @@ final case class KeyOnFile(file: Option[Path], verificationKey: Bytes)
 
 /** What became of an evolved key handed to a [[HotKeySource]] to write back. */
 enum Persisted:
-  /** The key file holds the key at its period, its directory is forced, and no stage of the key is
-    * left; put there now, or found there ([[Unchanged]]).
+  /** The key file holds the key at its period, its directory is forced, and nothing is left at the
+    * stage's name; put there now, or found there ([[Unchanged]]).
     */
   case Written(by: WriteProtocol)
   case Unchanged
@@ -91,6 +91,7 @@ private[forge] enum KesFileBoundary:
   case AtomicRenameCompleted
   case AtomicExchangeCompleted
   case DirectoryForcedAfterRename
+  case DirectoryForcedAfterErase
 
 /** The KES key file of a pool and how an evolved key replaces its predecessor on it (H2a, #116).
   * The cardano-cli envelope and serialized key bytes are unchanged.
@@ -99,8 +100,9 @@ private[forge] enum KesFileBoundary:
   * directory entry is forced. On Linux it then takes the key file's place in one atomic exchange
   * (`renameat2` with `RENAME_EXCHANGE`), which fails when the key file is not there, so a key file
   * an operator moved away is never made again (#918, ADR 0015 amendment of 2026-11-13); the
-  * predecessor, now at the stage's name, is overwritten, forced and removed. Where there is no such
-  * exchange, the predecessor is overwritten and forced before an atomic rename.
+  * predecessor, now at the stage's name, is overwritten, forced and removed, and the directory is
+  * forced after it. Where there is no such exchange, the predecessor is overwritten and forced
+  * before an atomic rename.
   *
   * Two rules hold for the write-back ([[persist]]) and the recovery at a start and a reload
   * ([[recover]]) alike (ADR 0015, the amendments of 2026-12-28):
@@ -108,10 +110,13 @@ private[forge] enum KesFileBoundary:
   *   - '''What is erased.''' The bytes at one of the two names, only once a whole copy of the same
   *     key at the same or a later period is forced to disk at the other and read back from there;
   *     or the node's own stage while the key file, judged whole, has not been touched. Once the
-  *     erasure of the key file has begun, the stage stays, whatever is found next.
-  *   - '''What success is.''' The key file holds the key at its period, its directory is forced,
-  *     and no stage of the key is left. Anything else is a failure, and the whole write-back is
-  *     made again later.
+  *     erasure of the key file has begun, the stage stays, whatever is found next. One exception: a
+  *     damaged stage, whoever left it, is erased beside a key file that holds the key wanted whole,
+  *     forced to disk and read back, though nothing says which key the stage held.
+  *   - '''What success is.''' For a write-back, the key file holds the key at its period, its
+  *     directory is forced after the last change to it, and nothing is left at the stage's name.
+  *     Anything else is a failure, and the whole write-back is made again later. For a recovery, a
+  *     stage of another key may stay, and the force of a key file that needed no repair may fail.
   */
 object KesFiles:
   private val ZeroChunkSize = 8192
@@ -126,6 +131,7 @@ object KesFiles:
     def forceKeyFile(channel: FileChannel): Unit = force(channel, true)
     def forceDirectoryBeforeErase(channel: FileChannel): Unit = force(channel, true)
     def forceDirectoryAfterRename(channel: FileChannel): Unit = force(channel, true)
+    def forceDirectoryAfterErase(channel: FileChannel): Unit = force(channel, true)
 
     /** Look `file` up, through links: `NoSuchFileException` when it is not there, and any other
       * exception when that cannot be told ([[there]]).
@@ -133,8 +139,14 @@ object KesFiles:
     def lookUp(file: Path): Unit =
       val _ = Files.readAttributes(file, classOf[BasicFileAttributes])
 
+    /** Whether the two names lead to one file: `NoSuchFileException` when either is not there. */
+    def sameFile(next: Path, file: Path): Boolean = Files.isSameFile(next, file)
+
     /** The bytes of the stage, read into a buffer of `s` (see [[KeyText.file]]). */
     def readStage(s: Scratch, file: Path): s.Buffer = KeyText.file(file)(s)
+
+    /** The bytes of a key file whose content is refused, as [[readStage]] reads the stage's. */
+    def readDamaged(s: Scratch, file: Path): s.Buffer = KeyText.file(file)(s)
 
     /** The envelope of `key`, in native memory zeroed when `use` ends ([[KeyFiles.kesEnvelope]]).
       */
@@ -143,6 +155,8 @@ object KesFiles:
     def rename(next: Path, file: Path): Unit =
       Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     def exchange(next: Path, file: Path): Exchange = AtomicExchange(next, file)
+    def remove(next: Path): Unit =
+      val _ = Files.deleteIfExists(next)
     def checkpoint(boundary: KesFileBoundary): Unit = ()
 
   private object Nio extends FileOps
@@ -354,13 +368,12 @@ object KesFiles:
     val next = nextOf(file)
     // one of the two is not there: they are not one file, and the reader of each says the rest
     io(next)(
-      Either.catchOnly[NoSuchFileException](Files.isSameFile(next, file)).getOrElse(false)
+      Either.catchOnly[NoSuchFileException](ops.sameFile(next, file)).getOrElse(false)
     ).flatMap(
       if _ then
-        at(next, KesFileOperation.Cleanup)(
-          if !Files.isSymbolicLink(file) then
-            val _ = Files.deleteIfExists(next)
-        ).as(None)
+        at(next, KesFileOperation.Cleanup)(Files.isSymbolicLink(file))
+          .flatMap(if _ then Right(()) else removed(next, ops))
+          .as(None)
       else looked(next, ops, parsed)
     )
 
@@ -614,8 +627,10 @@ object KesFiles:
       )
 
   /** The stage, judged to hold `judged`, erased and removed, once the key file is on disk and holds
-    * `held` or the same key further on. An erasure that fails is the failure, and the file is left
-    * where it is, for a later attempt: its name removed, nothing could find the key's bytes again.
+    * `held` or the same key further on. That is enough for a stage that was damaged before too: the
+    * exception of [[KesFiles]], since no key can be told from what it holds. An erasure that fails
+    * is the failure, and the file is left where it is, for a later attempt: its name removed,
+    * nothing could find the key's bytes again.
     */
   private def eraseStage(
       file: Path,
@@ -625,15 +640,33 @@ object KesFiles:
       parsed: Parsed
   ): Either[ForgeError, Unit] =
     keyDurable(file, ops).flatMap(_ => looked(file, ops, parsed)).flatMap {
-      case Some(main @ Content.Key(_)) if main.is(Content.Key(held)) =>
+      case Some(Content.Key(main)) if main == held =>
         lookedAtStage(file, ops, parsed).flatMap {
           case Some(found) if judged.is(found) => erased(nextOf(file), ops, parsed)
           case Some(found)                     => Left(notStaged(file, held, Some(found)))
           case None                            => Right(())
         }
+      // put there after the force: it is on disk only once it is forced itself
+      case Some(Content.Key(main))
+          if main.verificationKey == held.verificationKey && main.period > held.period =>
+        eraseStage(file, main, judged, ops, parsed)
       case Some(_) => Left(replacing(file, KesFileFailureCause.KeyFileReplaced))
       case None    => Left(missing(file))
     }
+
+  /** The name `next` removed, and its directory forced after it: until then a loss of power can
+    * bring the name back.
+    */
+  private def removed(next: Path, ops: FileOps): Either[ForgeError, Unit] =
+    at(next, KesFileOperation.Cleanup)(ops.remove(next)).flatMap(_ =>
+      syncDirectory(
+        next,
+        KesFileOperation.Cleanup,
+        KesFileBoundary.DirectoryForcedAfterErase,
+        ops.forceDirectoryAfterErase,
+        ops
+      )
+    )
 
   /** `next` erased, and removed unless it is a key again: one put at its name meanwhile. */
   private def erased(next: Path, ops: FileOps, parsed: Parsed): Either[ForgeError, Unit] =
@@ -646,7 +679,7 @@ object KesFiles:
             KesFileFailureCause.OtherKeyStaged
           )
         )
-      case _ => at(next, KesFileOperation.Cleanup)(Files.deleteIfExists(next)).void
+      case _ => removed(next, ops)
     }
 
   /** Why the stage of `file`, found to hold `found`, is not the one of `own`. */
@@ -805,12 +838,13 @@ object KesFiles:
       * other damage says nothing of the stage: after an exchange it is the predecessor that lies
       * there.
       */
-    def replaces(file: Path): Either[ForgeError, Boolean] = this match
-      case Certified(_) => erasing(file)
+    def replaces(file: Path, ops: FileOps): Either[ForgeError, Boolean] = this match
+      case Certified(_) => erasing(file, ops)
       case InMemory(_)  => Right(true)
 
     /** Beside `main`, a whole stage of another KES key, which is never erased: it is in the way of
-      * a write-back that needs the stage's name, and of nothing else.
+      * a write-back that needs the stage's name. One that does not goes on, so that the key file is
+      * forced, and fails at its end ([[written]]); a start or a reload goes on.
       */
     def besideOther(file: Path, main: Content): Either[ForgeError, Unit] = (this, main) match
       case (InMemory(own), _) if main != Content.Key(own) =>
@@ -820,9 +854,9 @@ object KesFiles:
 
   /** The key file, judged to hold `main` (the key wanted, or damage), put in order with its stage:
     * what it holds then, the newest whole key of the two, with no stage of that key left; and how
-    * the stage took its place, if it did. A damaged key file with nothing to replace it stays, and
-    * so do two damaged files, with the key file's refusal: nothing shows that either is not worth
-    * keeping.
+    * the stage took its place, if it did. A damaged stage beside a whole key file is erased. A
+    * damaged key file with nothing to replace it stays, and so do two damaged files, with the key
+    * file's refusal: nothing shows that either is not worth keeping.
     */
   private def inOrder(
       file: Path,
@@ -847,7 +881,10 @@ object KesFiles:
             use(staged)
           case (Content.Key(held), _) => erase(held, stage)
           case (Content.Damaged(refusal), Content.Key(staged)) =>
-            wanted.replaces(file).orStop.flatMap(if _ then use(staged) else Left(refusal).orStop)
+            wanted
+              .replaces(file, ops)
+              .orStop
+              .flatMap(if _ then use(staged) else Left(refusal).orStop)
           case (Content.Damaged(refusal), Content.Damaged(_)) => Left(refusal).orStop
     }
 
@@ -909,10 +946,12 @@ object KesFiles:
           case (Some(main), _) if main.isOther(own) =>
             Right(Persisted.Superseded)
           case (Some(main), _) if main != Content.Key(own) => overtaken(file, Some(main))
-          case (_, Some(Content.Key(left))) if left.verificationKey == own.verificationKey =>
+          case (_, Some(stage)) if stage.isOther(own) =>
+            Left(replacing(file, KesFileFailureCause.OtherKeyStaged)).orStop
+          case (_, Some(Content.Key(_))) =>
             Left(replacing(file, KesFileFailureCause.StageStillPresent)).orStop
           case (_, Some(Content.Damaged(refusal))) => Left(refusal).orStop
-          case _ => Right(by.fold(Persisted.Unchanged)(Persisted.Written(_)))
+          case (_, None) => Right(by.fold(Persisted.Unchanged)(Persisted.Written(_)))
         }
         .leftMap(_.after(by))
     looked(file, ops, parsed).orStop.flatMap {
@@ -937,10 +976,10 @@ object KesFiles:
     * zero byte. The erasure writes zeros over the whole file, so whichever part of it reached the
     * disk left some, and no envelope holds one.
     */
-  private def erasing(file: Path): Either[ForgeError, Boolean] =
+  private def erasing(file: Path, ops: FileOps): Either[ForgeError, Boolean] =
     io(file)(
       Scratch.within { s =>
-        val bytes = KeyText.file(file)(s)
+        val bytes = ops.readDamaged(s, file)
         s.array(bytes).contains(0.toByte)
       }
     )
@@ -957,6 +996,11 @@ object KesFiles:
     * made from a stage (#918). The key is read once the files are in order, and is the one the
     * certificate names or is not the answer; otherwise the two files are put in order as
     * [[inOrder]] says.
+    *
+    * The key file and its directory are forced before the key is read, also where nothing had to be
+    * put in order: a rename may have been made whose force failed, or never came. Where that force
+    * fails the key is still taken. Nothing is erased after it, and what a loss of power could bring
+    * back, the stage beside the erased predecessor, a start recovers.
     */
   private[forge] def recoverWith(
       file: Path,
@@ -985,7 +1029,9 @@ object KesFiles:
             }
           )
           .flatMap {
-            case (Content.Key(_), _)           => read
+            case (Content.Key(_), _) =>
+              val _ = keyDurable(file, ops)
+              read
             case (Content.Damaged(refusal), _) => Left(refusal)
           }
     }

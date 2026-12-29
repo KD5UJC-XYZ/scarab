@@ -1045,12 +1045,13 @@ enum KesFileFailureCause:
   case StageStillPresent
 
   /** At a write-back, the key file or its stage holds the key in memory at a later period: the
-    * files are ahead of the node, neither was changed, and only a reload takes the later key.
+    * files are ahead of the node, and neither was changed. It lasts until the key in memory has
+    * evolved as far, or a reload takes the later key.
     */
   case LaterKeyOnFile
 
   /** At a write-back, the stage's name holds a whole key of another KES key: it is not the
-    * write-back's to erase, and neither file was changed.
+    * write-back's to erase, and it is kept. The key file may hold the key in memory already.
     */
   case OtherKeyStaged
 

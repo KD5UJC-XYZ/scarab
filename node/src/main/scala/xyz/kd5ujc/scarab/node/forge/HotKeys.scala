@@ -24,7 +24,6 @@ import xyz.kd5ujc.scarab.ledger.{
   EpochGeometry,
   ForgeError,
   ForgeKeyProblem,
-  KesFileFailureCause,
   Header,
   OCertError,
   OCertRules,
@@ -453,7 +452,7 @@ final class HotKeys[F[_]: Async] private (
     val filed = onDisk.update(_.written(confirmed.relative))
     val again = onDisk.update(_.unwritten(confirmed))
     def failed(e: ForgeError) =
-      again *> events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e, HotKeys.retry(e)))
+      again *> events.emit(ForgeEvent.KesPersistFailed(kesPeriod, e, KesRetry.ByNode))
     // the rename, where there is no atomic exchange, said once (#918)
     def byRename(reason: NoExchange) =
       renamed.getAndSet(true).flatMap(events.emit(ForgeEvent.KesWrittenByRename(reason)).unlessA(_))
@@ -962,11 +961,6 @@ object HotKeys:
     * key's lock with file operations at each slot.
     */
   private[forge] val SlotsToRetry: BigInt = 300
-
-  /** Whether the node can put right itself, by a later write-back, the failure `error` of one. */
-  private[forge] def retry(error: ForgeError): KesRetry = error match
-    case ForgeError.KesFileFailure(_, _, KesFileFailureCause.LaterKeyOnFile) => KesRetry.AtReload
-    case _                                                                   => KesRetry.ByNode
 
   /** The last attempt on a key and its file did not succeed. The next is the whole write-back
     * again, whichever of its operations failed and whether or not the key has moved on since
