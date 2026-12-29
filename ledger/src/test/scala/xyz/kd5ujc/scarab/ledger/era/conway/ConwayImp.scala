@@ -550,13 +550,19 @@ object ConwayImp extends Assertions:
   lazy val slot: BigInt = EraBlockHeader.conway.slotNoBlockHeader(decoded(plain)).toBigInt
 
   /** The node's era run of the block `raw` (`ConwayBlockRun.program`) on `state` with `params`, as
-    * a body program of an evaluator and the node's phase-2 observer.
+    * a body program of an evaluator and the node's phase-2 observer, under the reference build
+    * `build`.
     */
-  def program(raw: Bytes, state: LedgerState[Conway], params: PParams[Conway])(
+  def program(
+      raw: Bytes,
+      state: LedgerState[Conway],
+      params: PParams[Conway],
+      build: ReferenceBuild = globals.ledger.referenceBuild
+  )(
       evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[Id],
       observing: Option[ConwayBlockRun.Observing]
   ): ConwayBlockRun.Body =
-    programAhead(raw, state, params)(
+    programAhead(raw, state, params, build)(
       evaluator,
       observing,
       xyz.kd5ujc.scarab.ledger.era.ContextsAhead.none[Conway]
@@ -565,7 +571,12 @@ object ConwayImp extends Assertions:
   /** [[program]] whose LEDGERS takes the contexts made `ahead` where they are its own (#1499), its
     * scripts decoded by `decoder`, its signatures checked by `verdicts`.
     */
-  def programAhead(raw: Bytes, state: LedgerState[Conway], params: PParams[Conway])(
+  def programAhead(
+      raw: Bytes,
+      state: LedgerState[Conway],
+      params: PParams[Conway],
+      build: ReferenceBuild = globals.ledger.referenceBuild
+  )(
       evaluator: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[Id],
       observing: Option[ConwayBlockRun.Observing],
       ahead: xyz.kd5ujc.scarab.ledger.era.ContextsAhead[Conway],
@@ -573,7 +584,7 @@ object ConwayImp extends Assertions:
       verdicts: flat.Verdicts = flat.Verdicts.Direct
   ): ConwayBlockRun.Body =
     ConwayBlockRun.program(
-      globals,
+      globals.copy(ledger = globals.ledger.copy(referenceBuild = build)),
       BbodyEnv[Conway](params, ChainAccountState(Coin(0), Coin(0))),
       decoded(raw),
       globals.systemStart,

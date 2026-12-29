@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era
 import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, TxIn}
+import xyz.kd5ujc.scarab.ledger.{Block as FlatBlock, Header, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.allegra.{
   AllegraTx,
   AllegraTxAuxData,
@@ -300,7 +300,7 @@ object ShelleyEraBlock:
       block: (TPraosBlockHeader, ShelleyBlockBody[E]) => Block[TPraosBlockHeader, E]
   )(using EraBlockBody[E]): Either[AlonzoBlockError, Read[E]] =
     FlatBlock
-      .decodeSegments(raw)
+      .decodeSegments(raw, Header.buildFor(layout))
       .leftMap(AlonzoBlockError.Decode(_))
       .flatMap(_.leftMap(AlonzoBlockError.OtherEra(_)))
       .flatMap(ofSegmentsAs(_, layout, era, body, block))

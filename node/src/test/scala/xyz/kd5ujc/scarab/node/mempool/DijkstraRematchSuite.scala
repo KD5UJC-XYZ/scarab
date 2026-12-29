@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.mempool
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCrossingCases
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** The hard-fork mempool's re-decode of a Conway transaction into Dijkstra
   * ([[EraInjection.Redecode]], `rematchValidatedTxs` and `matchTx`, `InjectTxs.hs:75, 164, 177,
@@ -23,7 +23,7 @@ class DijkstraRematchSuite extends munit.FunSuite:
   test("the hard-fork mempool's re-decode as the reference, case by case") {
     all.foreach { c =>
       val expected = field(c.reference, "rematch")
-      EraInjection.intoDijkstra(held(c)) match
+      EraInjection.intoDijkstra(held(c), ReferenceBuild.Leios) match
         case Right(InEra.InDijkstra(read)) =>
           assert(bool(expected, "accepted"), s"${c.name}: carried, the reference refuses it")
           same(c.name, expected, read.tx, read.isValid == IsPhase2Valid.Phase2Valid, read.raw)
@@ -43,7 +43,10 @@ class DijkstraRematchSuite extends munit.FunSuite:
   test("a transaction marked invalid is refused, since Dijkstra's mempool form cannot say it") {
     val c = all.find(_.name == "flag/false").getOrElse(fail("no flag/false case"))
     val conway = held(c)
-    assertEquals(EraInjection.intoDijkstra(conway).map(_.era), Left(Era.Conway))
+    assertEquals(
+      EraInjection.intoDijkstra(conway, ReferenceBuild.Leios).map(_.era),
+      Left(Era.Conway)
+    )
     assertEquals(
       DijkstraRead.submitted(conway.raw).map(_.id),
       Left(EraTxError.Decode(LedgerDecodeError.InvalidFlagSubmitted))

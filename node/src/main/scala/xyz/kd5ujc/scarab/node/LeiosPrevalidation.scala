@@ -195,7 +195,7 @@ object LeiosPrevalidation:
       decoded = arrived.txs
         .filter((_, h, _) => retained && index.lookupTx(h) != already)
         .flatMap((off, h, raw) =>
-          DijkstraClosure.deserializeTxForLeios(raw).toOption.map((off, h, _))
+          DijkstraClosure.deserializeTxForLeios(raw, b.env.build).toOption.map((off, h, _))
         )
       read <- Handle
         .allow[StorageError](

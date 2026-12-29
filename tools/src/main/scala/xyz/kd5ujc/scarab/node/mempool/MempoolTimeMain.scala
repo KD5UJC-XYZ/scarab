@@ -393,9 +393,9 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
         case Right(_) =>
           assertEquals(held.entries.map(_.raw), Vector(c.raw), s"${c.name}: held as another")
           Answer.Held
-        case Left(Rejection.TooSlow(_, _, _)) => Answer.TooSlow
-        case Left(Rejection.TimedOut(_))      => Answer.Cut
-        case Left(other)                      => fail(s"${c.name}: ${other.message.take(600)}")
+        case Left(Rejection.TooSlow(_, _, _, _)) => Answer.TooSlow
+        case Left(Rejection.TimedOut(_))         => Answer.Cut
+        case Left(other)                         => fail(s"${c.name}: ${other.message.take(600)}")
       Sample(
         seen.lastOption.getOrElse(fail(s"${c.name}: not validated")),
         (ended - began).toNanos,

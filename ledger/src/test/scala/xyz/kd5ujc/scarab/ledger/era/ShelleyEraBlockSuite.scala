@@ -210,6 +210,41 @@ class ShelleyEraBlockSuite extends FunSuite:
     }
   }
 
+  test("a block of another era is read by the decoder of the layout's build") {
+    // a Dijkstra block with an output of 1,489 names under one policy, which 12.0 reads
+    // (`Mary/Value.hs:397-409`, cardano-ledger 48bf9494); each layout before it refuses it by the
+    // Leios build's decoder, 11.1's and 11.2's too
+    val names = (0 until 1489).map(i => f"42$i%04x01").mkString
+    val value = s"8200a1581c${"11" * 28}b905d1$names"
+    val output = s"82581d61${"22" * 28}$value"
+    val tx = s"84a30081825820${"01" * 32}000181${output}0200a0f6f5"
+    val recorded = Files
+      .readString(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+      .linesIterator
+      .map(_.split("\t", -1))
+      .collectFirst { case p if p(0) == "announcing-with-txs" => hex(p(5)) }
+      .getOrElse(fail("no recorded block"))
+    val header = items(items(recorded)(1).original)(0).original
+    val block = hex("820882") ++ header ++ hex(s"8381${tx}f6f6")
+    readers.foreach { r =>
+      assertEquals(
+        r.read(block, StateLayout.Node12).map(_ => ()),
+        Left(AlonzoBlockError.OtherEra(Era.Dijkstra)),
+        r.era.toString
+      )
+      Vector(StateLayout.Node11_1, StateLayout.Node11_2, StateLayout.Leios).foreach { layout =>
+        r.read(block, layout).map(_ => ()) match
+          case Left(AlonzoBlockError.Decode(ChainError.Decode(_, cause))) =>
+            assertEquals(
+              cause,
+              LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, 1489, 1),
+              s"${r.era} at $layout"
+            )
+          case other => fail(s"${r.era} at $layout: $other")
+      }
+    }
+  }
+
   private type Reading =
     (Era, FlatBlock.Shelley, scala.collection.immutable.SortedSet[xyz.kd5ujc.scarab.ledger.TxIn])
 

@@ -6,6 +6,11 @@ import xyz.kd5ujc.scarab.ledger.era.{Mismatch, Relation}
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
 
+/** The context errors' tags of this package's tests, those of the Leios build, whose vectors they
+  * are.
+  */
+given leiosContextErrorTags: ContextErrorTags = ContextErrorTags.Leios
+
 /** Dijkstra's BBODY and LEDGERS failures as the reference writes them (their `EncCBOR` instances,
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs` and
   * `eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs`), for the suites that compare the

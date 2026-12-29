@@ -24,12 +24,12 @@
   },
   "def ledger.rules.DijkstraPoolReap.step": {
    "class": "Mirror",
-   "digest": "0e387f4314a30b00",
+   "digest": "4a82b7922d329714",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"
    ],
-   "note": "the reap of the pools as they are (PoolReap.reap), no future parameters adopted and every pool's kept for POOLUPDATE; the key hashes released by releasedKeys",
+   "note": "the reap of the pools as they are (PoolReap.reap), no future parameters adopted and every pool's kept for POOLUPDATE; the key hashes released by releasedKeys; by the build (RetiredPoolVotes): 12.0 removes the retired pools' votes from every proposal; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
    "structure": "same",
    "upstream": [
     {
@@ -41,12 +41,22 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "df9c580532e62a0a5dc819656586865c7c55819f",
      "symbol": "poolReapTransition"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
+     "lines": [
+      83,
+      200
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "poolReapTransition"
     }
    ]
   },
   "object ledger.rules.DijkstraPoolReap": {
    "class": "Mirror",
-   "digest": "cbc6a7303a7ea39d",
+   "digest": "ade6b5f99e7ab1d8",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"
@@ -67,7 +77,7 @@
   },
   "val ledger.rules.DijkstraPoolReap.sts": {
    "class": "Mirror",
-   "digest": "32685750ec902ed4",
+   "digest": "811320c7b32ee8ba",
    "evidence": [
     "DijkstraPoolReapSuite",
     "DijkstraEpochPoolUpdateSuite"
@@ -87,5 +97,15 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.rules.RetiredPoolVotes.of",
+    "enum ledger.rules.RetiredPoolVotes",
+    "object ledger.rules.RetiredPoolVotes"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolReap.scala"
 }

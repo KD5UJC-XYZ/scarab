@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Address,
   PoolRelayError,
   PoolRelays,
+  RewardAccount,
   TranslationError,
   TxIn,
   TxOutSource
@@ -59,8 +60,28 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyBasedEra,
   StakePoolParams
 }
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, Versions}
+
+/** The tags of Dijkstra's context errors that differ between the builds (`EncCBOR
+  * (DijkstraContextError era)`): 12.0 has a refusal of the starting account balance intervals at
+  * 22, and each constructor after it one tag later (`Dijkstra/TxInfo.hs:266-289`, cardano-ledger
+  * 89d02d31) than in the Leios build (`Dijkstra/TxInfo.hs:266-286`, cardano-ledger 8261c3ff).
+  */
+enum ContextErrorTags(
+    val startingIntervals: Option[Int],
+    val guardScripts: Int,
+    val requiredGuards: Int,
+    val scriptHashNotFound: Int
+) derives CanEqual:
+  case Leios extends ContextErrorTags(None, 22, 23, 24)
+  case Node12 extends ContextErrorTags(Some(22), 23, 24, 25)
+
+object ContextErrorTags:
+  /** The tags of the build `build`; Dijkstra is refused under 11.1 and 11.2. */
+  def of(build: ReferenceBuild): ContextErrorTags = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Leios
+    case ReferenceBuild.Release12_0                                                     => Node12
 
 /** Dijkstra's `ApplyTxError` written from the era's failures (`newtype ApplyTxError DijkstraEra =
   * DijkstraApplyTxError (NonEmpty (DijkstraMempoolPredFailure DijkstraEra))`, its `EncCBOR` the
@@ -92,6 +113,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, 
   * failure cannot be described ([[RefusalPresentationError]]).
   */
 object DijkstraFailureCbor:
+
   import FailureCbor.{
     govActionId,
     hashSet,
@@ -133,6 +155,11 @@ object DijkstraFailureCbor:
       */
     case ContextError(error: AlonzoContextError[Dijkstra])
 
+    /** 12.0's refusal of starting account balance intervals, under a build without it, whose rules
+      * never give it.
+      */
+    case StartingIntervals(intervals: Map[RewardAccount, AccountBalanceInterval])
+
     /** A pool registration whose relays or metadata do not read as the reference's
       * `StrictSeq StakePoolRelay` and `PoolMetadata`, which its `EncCBOR` writes from their values.
       */
@@ -140,6 +167,8 @@ object DijkstraFailureCbor:
 
     def message: String = this match
       case ContextError(error) => s"no reference encoding of the context error $error"
+      case StartingIntervals(intervals) =>
+        s"no reference encoding of the refusal of starting account balance intervals $intervals"
       case PoolParameters(params, cause) =>
         s"no reference encoding of the pool registration of ${params.id.bytes.hex}: ${cause.message}"
 
@@ -152,8 +181,10 @@ object DijkstraFailureCbor:
     * hard-fork combinator's `ApplyTxErr` of Dijkstra's index and the list of MEMPOOL's failures in
     * the order the rules gave them.
     */
-  def applyTxError(failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]): Result[Bytes] =
-    failures.traverse(mempool).map { encoded =>
+  def applyTxError(failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]])(using
+      ContextErrorTags
+  ): Result[Bytes] =
+    failures.traverse(f => mempool(f)).map { encoded =>
       build { w =>
         w.array(1).array(2).uint(Era.Dijkstra.index)
         list(w, encoded.toChain.toVector)(raw)
@@ -242,7 +273,9 @@ object DijkstraFailureCbor:
   /** `EncCBOR (DijkstraMempoolPredFailure era)` (`Dijkstra/Rules/Mempool.hs:112-122`,
     * cardano-ledger 8261c3ff): LEDGER's failure, 1; the mempool's text, 2; all inputs spent, 3.
     */
-  def mempool(f: DijkstraMempoolPredFailure[Dijkstra]): Result[Bytes] = f match
+  def mempool(
+      f: DijkstraMempoolPredFailure[Dijkstra]
+  )(using ContextErrorTags): Result[Bytes] = f match
     case DijkstraMempoolPredFailure.LedgerFailure(l) => ledger(l).map(wrap(1))
     case DijkstraMempoolPredFailure.MempoolFailure(problem) =>
       Right(sum(2, Fields.one(w => { w.text(problem.message); () })))
@@ -253,7 +286,7 @@ object DijkstraFailureCbor:
   /** `EncCBOR (DijkstraLedgerPredFailure era)` (`Dijkstra/Rules/Ledger.hs:249-261`, cardano-ledger
     * 8261c3ff): tags 1 to 6, the treasury's and the reference scripts' mismatches `To mm`.
     */
-  def ledger(f: DijkstraLedgerPredFailure[Dijkstra]): Result[Bytes] =
+  def ledger(f: DijkstraLedgerPredFailure[Dijkstra])(using ContextErrorTags): Result[Bytes] =
     import DijkstraLedgerPredFailure.*
     f match
       case DijkstraUtxowFailure(u)           => utxow(u).map(wrap(1))
@@ -320,7 +353,7 @@ object DijkstraFailureCbor:
     * 8261c3ff): tags 0 to 20; each hash set a set, the metadata hashes' and the view hashes'
     * mismatches `To mm`, the integrity hash's `To mm` before the bytes it is over.
     */
-  def utxow(f: DijkstraUtxowPredFailure[Dijkstra]): Result[Bytes] =
+  def utxow(f: DijkstraUtxowPredFailure[Dijkstra])(using ContextErrorTags): Result[Bytes] =
     import DijkstraUtxowPredFailure.*
     f match
       case UtxoFailure(u)                           => utxo(u).map(wrap(0))
@@ -427,7 +460,7 @@ object DijkstraFailureCbor:
     * 8261c3ff): tags 0 to 23, 8 unused, each mismatch `To mm`; a validity interval `[strict maybe,
     * strict maybe]` (`EncCBOR ValidityInterval`); a balance a `DeltaCoin` 's integer.
     */
-  def utxo(f: DijkstraUtxoPredFailure[Dijkstra]): Result[Bytes] =
+  def utxo(f: DijkstraUtxoPredFailure[Dijkstra])(using ContextErrorTags): Result[Bytes] =
     import DijkstraUtxoPredFailure.*
     f match
       case UtxosFailure(u)                    => utxos(u).map(wrap(0))
@@ -481,28 +514,35 @@ object DijkstraFailureCbor:
     * tag mismatch written by Conway's encoder, and its collection errors written at Dijkstra's
     * version 12 (`CollectError DijkstraEra`, `DijkstraContextError DijkstraEra`).
     */
-  def utxos(f: ConwayUtxosPredFailure[Dijkstra]): Result[Bytes] = f match
+  def utxos(
+      f: ConwayUtxosPredFailure[Dijkstra]
+  )(using ContextErrorTags): Result[Bytes] = f match
     case ConwayUtxosPredFailure.ValidationTagMismatch(valid, description) =>
       ConwayFailureCbor.utxos(ConwayUtxosPredFailure.ValidationTagMismatch(valid, description))
     case ConwayUtxosPredFailure.CollectErrors(errors) =>
-      errors.traverse(collect).map { encoded =>
+      errors.traverse(e => collect(e)).map { encoded =>
         sum(1, Fields.one(w => { list(w, encoded.toList)(raw); () }))
       }
 
   /** `EncCBOR (CollectError era)` (`Alonzo/Plutus/Context.hs:396-400`, cardano-ledger 8261c3ff):
     * tags 0 to 3.
     */
-  private def collect(e: CollectError[Dijkstra]): Result[Bytes] = e match
+  private def collect(
+      e: CollectError[Dijkstra]
+  )(using ContextErrorTags): Result[Bytes] = e match
     case CollectError.NoRedeemer(p)     => purpose(p).map(wrap(0))
     case CollectError.NoWitness(h)      => Right(sum(1, bytes(h)))
     case CollectError.NoCostModel(lang) => Right(sum(2, Fields.one(w => { w.uint(lang.id); () })))
     case CollectError.BadTranslation(c) => context(c).map(wrap(3))
 
   /** `EncCBOR (DijkstraContextError era)` (`Dijkstra/TxInfo.hs:266-286`, cardano-ledger 8261c3ff):
-    * tags 16 to 24. Unwinds nested `SubTxContextError` frames iteratively and writes all enclosing
-    * headers into one buffer in O(n) bytes so arbitrary nesting stays stack-safe.
+    * tags 16 to 24, and those of 12.0 (`Dijkstra/TxInfo.hs:266-289`, cardano-ledger 89d02d31), 16
+    * to 25 ([[ContextErrorTags]]). Unwinds nested `SubTxContextError` frames iteratively and writes
+    * all enclosing headers into one buffer in O(n) bytes so arbitrary nesting stays stack-safe.
     */
-  private def context(e: DijkstraContextError[Dijkstra]): Result[Bytes] =
+  private def context(
+      e: DijkstraContextError[Dijkstra]
+  )(using tags: ContextErrorTags): Result[Bytes] =
     def wrapSub(revTxIds: List[Bytes], base: Result[Bytes]): Result[Bytes] =
       if revTxIds.isEmpty then base
       else
@@ -531,22 +571,34 @@ object DijkstraFailureCbor:
           txIds,
           Right(sum(21, Fields.one(w => { map(w, abi)(rewardAccount, interval); () })))
         )
+      case DijkstraContextError.StartingAccountBalanceIntervalsNotSupported(sabi) =>
+        wrapSub(
+          txIds,
+          tags.startingIntervals
+            .toRight(NoReferenceEncoding.StartingIntervals(sabi))
+            .map(tag => sum(tag, Fields.one(w => { map(w, sabi)(rewardAccount, interval); () })))
+        )
       case DijkstraContextError.GuardScriptHashesNotSupported(hs) =>
         wrapSub(
           txIds,
           Right(
             sum(
-              22,
+              tags.guardScripts,
               Fields.one(w => { list(w, hs.toList)((k, h) => { k.bytes(h.bytes); () }); () })
             )
           )
         )
       case DijkstraContextError.RequiredTopLevelGuardsNotSupported(cs) =>
-        wrapSub(txIds, Right(sum(23, guards(cs))))
+        wrapSub(txIds, Right(sum(tags.requiredGuards, guards(cs))))
       case DijkstraContextError.ScriptHashNotFoundForPurpose(p) =>
         wrapSub(
           txIds,
-          Right(sum(24, Fields.one(w => { w.array(2).uint(p.tag).uint(p.ix.value); () })))
+          Right(
+            sum(
+              tags.scriptHashNotFound,
+              Fields.one(w => { w.array(2).uint(p.tag).uint(p.ix.value); () })
+            )
+          )
         )
     go(e, Nil)
 
@@ -754,6 +806,11 @@ object DijkstraFailureCbor:
       k.array(2); coin(k, c); interval(k, i)
     })
 
+  private def mismatches[R <: Relation](
+      ms: NonEmptyMap[AccountAddress, Mismatch[R, Coin]]
+  ): Fields =
+    Fields.one(accountMap(_, ms.toSortedMap.toMap)((k, m) => mismatch(m)(coin)(k)))
+
   /** `EncCBOR (EntitiesPredFailure era)` (`Dijkstra/Rules/Entities.hs:148-169`, cardano-ledger
     * 8261c3ff): tags 0 to 13; each network the node's, each account set a set, each map by its
     * account, a mismatch `To mm` and a balance with its interval a pair.
@@ -765,14 +822,9 @@ object DijkstraFailureCbor:
       case WithdrawalAddressesWithWrongNetwork(n, as) => Right(sum(1, wrongAccounts(n, as)))
       case WithdrawalAccountsMissing(ws)              => Right(sum(2, coins(ws)))
       case WithdrawalAccountsMissingFromOriginal(ws)  => Right(sum(3, coins(ws)))
-      case WithdrawalAmountsInexactInLegacyMode(ms) =>
-        Right(
-          sum(4, Fields.one(accountMap(_, ms.toSortedMap.toMap)((k, m) => mismatch(m)(coin)(k))))
-        )
-      case WithdrawalAmountsExceedingOriginalBalance(ms) =>
-        Right(
-          sum(5, Fields.one(accountMap(_, ms.toSortedMap.toMap)((k, m) => mismatch(m)(coin)(k))))
-        )
+      case WithdrawalAmountsInexactInLegacyMode(ms)   => Right(sum(4, mismatches(ms)))
+      case WithdrawalPositiveNonDrainingAmountsInLegacyMode(ms) => Right(sum(4, mismatches(ms)))
+      case WithdrawalAmountsExceedingOriginalBalance(ms)        => Right(sum(5, mismatches(ms)))
       case DirectDepositAddressesWithWrongNetwork(n, as) => Right(sum(6, wrongAccounts(n, as)))
       case DirectDepositAccountsMissing(ds)              => Right(sum(7, coins(ds)))
       case WrongNetworkInAccountBalanceIntervals(n, as)  => Right(sum(8, wrongAccounts(n, as)))

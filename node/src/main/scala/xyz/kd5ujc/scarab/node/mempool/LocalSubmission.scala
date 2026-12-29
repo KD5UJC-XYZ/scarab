@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, DijkstraMemp
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra}
 import xyz.kd5ujc.scarab.ledger.LedgerFailure
 import xyz.kd5ujc.scarab.node.ntc.{
+  ContextErrorTags,
   ConwayFailureCbor,
   DijkstraFailureCbor,
   FailureCbor,
@@ -160,17 +161,18 @@ object LocalSubmission:
       case unjudged: Rejection.ConwayUnjudged                  => Left(unjudged)
       case unjudged: Rejection.EarlierUnjudged                 => Left(unjudged)
       case Rejection.EarlierRefused(_, refusal)                => earlierRefusal(refusal)
-      case Rejection.DijkstraRefused(_, failures)              => dijkstraRefusal(failures)
+      case Rejection.DijkstraRefused(_, failures, build)       => dijkstraRefusal(failures, build)
       case Rejection.ConwayRefused(_, failures) => conwayRefusal(failures.toNonEmptyList)
       // Conway's `ConwayMempoolFailure` with the reference's text (`Mempool/Update.hs` 278-283),
       // and under a Dijkstra ledger its `MempoolFailure`, which only the 12.0 build refuses with
       // ([[Mempool.tooSlow]]; ouroboros-consensus ea09ca5b `Shelley/Eras.hs:322-323`)
-      case Rejection.TooSlow(id, submitted, took) =>
+      case Rejection.TooSlow(id, submitted, took, build) =>
         val problem = MempoolProblem.TooSlow(took, submitted, id)
         era match
           case Some(Era.Dijkstra) =>
             dijkstraRefusal(
-              NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem))
+              NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem)),
+              build
             )
           case Some(
                 Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
@@ -213,13 +215,17 @@ object LocalSubmission:
     LedgerFailureCbor.applyTxError(refusal.era, refusal.failures).leftMap[NoReply](identity)
 
   /** Dijkstra's refusal in the era's types, by its own encoder (`EncCBOR (ApplyTxError
-    * DijkstraEra)`, [[DijkstraFailureCbor]]): MEMPOOL's failures, its own among them. A failure the
-    * reference has no constructor for ([[DijkstraFailureCbor.NoReferenceEncoding]]) has no reply.
+    * DijkstraEra)`, [[DijkstraFailureCbor]]) with the tags of `build`: MEMPOOL's failures, its own
+    * among them. A failure the reference has no constructor for
+    * ([[DijkstraFailureCbor.NoReferenceEncoding]]) has no reply.
     */
   private def dijkstraRefusal(
-      failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]
+      failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]],
+      build: ReferenceBuild
   ): Either[NoReply, Bytes] =
-    DijkstraFailureCbor.applyTxError(failures).leftMap[NoReply](identity)
+    DijkstraFailureCbor
+      .applyTxError(failures)(using ContextErrorTags.of(build))
+      .leftMap[NoReply](identity)
 
   /** Conway's refusal in the era's types, by its own encoder (`EncCBOR (ApplyTxError ConwayEra)`,
     * `Conway.hs:50-53`, cardano-ledger f649f975). A failure the reference has no constructor for

@@ -1573,7 +1573,8 @@ object ScalusDbImport:
           resolvedDst,
           Some(config.identity),
           confirmLegacy = false,
-          byronEpochSlots = config.byronEpochSlots
+          byronEpochSlots = config.byronEpochSlots,
+          referenceBuild = Some(config.build)
         )(using F, targetRaise)
         _ <- NetworkIdentityFile.admit[F](resolvedDst, config.identity, admission)(using
           F,

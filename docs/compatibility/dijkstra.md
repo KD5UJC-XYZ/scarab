@@ -51,6 +51,36 @@ that the forger retains the full input transaction sequence and pairs each hash 
   - and the node's header rules accept them, each read from its ChainSync envelope, with the replayed Conway state as the anchor (`DijkstraHeaderRulesSuite`; a changed KES signature is refused as `InvalidKesSignatureOCERT`).
 - **The public Leios testnet:** from its ledger state at slot 2,168,639 (`fixtures/leios/state/testnet-2168639`), the node's header rules accept the eight headers that follow it (`fixtures/leios/testnet/headers-after-2168639.tsv`), the leader check on the stake of that state's 154 pools; a certificate flag set too soon after the announcement is refused as `LeiosCertTooYoung`, before the signatures (`DijkstraHeaderRulesSuite`); the node's canonical header gate validates the same eight headers from that state (`DijkstraHeaderGateSuite`). A local run on a copy of a reference node's database of that chain (2026-11-18, not published) accepted the 275 headers within the forecast range of its ledger snapshot at slot 2,570,380 and stopped at the range, and Praos2's tick and reupdate over the 6,500 headers from there to slot 2,721,550 gave the Praos2 state of the reference's snapshot at that slot, field for field.
 
+### The rules of the 12.0 build
+
+The `12.0` build follows cardano-ledger `89d02d31`, with its core, api, mary and allegra packages at `48bf9494`, where
+it differs from the Leios build at protocol version 12 (#1979). Every command still refuses `12.0` at start. Each line
+names the suite that holds both builds' behaviour:
+
+- the Leios committee is selected from the pools of the snapshot's pool distribution, those with a delegator, and not
+  from every pool (`State/SnapShots.hs:470, 634-645, 689-704`; `LeiosCommitteeCandidatesSuite`);
+- POOLREAP removes the votes of the pools it retires from the proposals (`Dijkstra/Rules/PoolReap.hs:174-178, 189`;
+  `DijkstraEpochPoolUpdateSuite`);
+- a withdrawal of zero is accepted beside a Plutus V1 to V3 script, a positive one must still drain its account
+  (`Dijkstra/Rules/Entities.hs:388-409`; `DijkstraCertsSuite`, `DijkstraLedgerSuite`);
+- starting balance intervals are refused in the contexts of Plutus V1 to V3 (`Dijkstra/TxInfo.hs:511-514`), which moves
+  the tags of the three failures after it by one (`:266-289`; `DijkstraPlutusContextSuite`, `DijkstraRejectionSuite`);
+- a multi-asset value has no bound on its size from decoder version 12 (`Mary/Value.hs:397-409`, `48bf9494`;
+  `MultiAssetDecodeSuite`, `Node12ForgedBlockSuite`);
+- a block body and an endorser block's references hold at most 65,535 transactions
+  (`Dijkstra/BlockBody/Internal.hs:216-230`, `Dijkstra/Block/Endorser.hs:75-79`; `LeiosBlockSuite`,
+  `DijkstraClosureSuite`).
+
+Conway's and Alonzo's rules differ too: see [Conway](ledger-conway.md) and [Alonzo and Babbage](ledger-alonzo-babbage.md).
+
+A test branch that joined these rules with the other stages ran beside cardano-node 12.0.0 on devnets that crossed from
+Conway into Dijkstra, forging and voting; blocks, votes and twelve node-to-client replies agreed
+([record](https://github.com/KD5UJC-XYZ/scarab/issues/1979#issuecomment-8086757294), 2026-12-25, one run each). Those
+runs were not aimed at the rules above one by one, which rest on the suites.
+
+Open under #1979: a block with more than 65,535 transactions and also a duplicate datum is refused for the duplicate,
+where 12.0.0 names the count.
+
 ### W49 testnet protocol-parameter fixtures
 
 At cardano-node `2d43d1c5`, the two protocol-parameter fixtures in

@@ -93,7 +93,7 @@
   },
   "def ledger.era.dijkstra.DijkstraStAnnTx.mkDijkstraStAnnTopTx": {
    "class": "Mirror",
-   "digest": "3d2245b6a4619bbf",
+   "digest": "15e8e60d041a5045",
    "evidence": [
     "DijkstraPlutusContextSuite"
    ],

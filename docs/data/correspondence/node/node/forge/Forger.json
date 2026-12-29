@@ -217,6 +217,12 @@
   },
   {
    "definitions": [
+    "def node.forge.Forger.readBack"
+   ],
+   "reason": "The block just forged, read by the decoder of the node's own build (Block.decode with the build), so that an output past the compact form's bound, which only 12.0 takes from decoder version 12 (cardano-ledger 48bf9494, Mary/Value.hs:397-409), stays forged; the reference holds the block it built and reads nothing back."
+  },
+  {
+   "definitions": [
     "def node.forge.Forger.until"
    ],
    "reason": "The signed time between two instants, which the reference takes with diffRelTime."

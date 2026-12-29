@@ -148,37 +148,54 @@ object DijkstraUTxO:
       utxo: UTxO[Dijkstra],
       body: TxBody[L, Dijkstra]
   )(using l: BothLevels[L]): MultiAssetValue =
-    def txBodyConsumedValue[M <: TxLevel](txBody: TxBody[M, Dijkstra])(using
-        BothLevels[M]
-    ): MultiAssetValue =
-      MaryUTxO.getConsumedMaryValue[Dijkstra, M](pp, lookupStakingDeposit, utxo, txBody)(using b)
     l match
-      case BothLevels.Top =>
-        subBodies(body).foldLeft(txBodyConsumedValue[TxLevel.Top](body))((total, sub) =>
-          ops.plus(
-            total,
-            instance.getConsumedValue[TxLevel.Sub](pp, lookupStakingDeposit, utxo, sub)(using
-              BothLevels.Sub
-            )
-          )
+      case BothLevels.Top => ops.sumAll(consumedValues(pp, lookupStakingDeposit, utxo, body))
+      case BothLevels.Sub =>
+        MaryUTxO.getConsumedMaryValue[Dijkstra, TxLevel.Sub](pp, lookupStakingDeposit, utxo, body)(
+          using b
         )
-      case BothLevels.Sub => txBodyConsumedValue[TxLevel.Sub](body)
+
+  /** What each body of the batch consumes, the top level's first and then each sub-transaction's in
+    * order, each worked out when it is asked for: the sum holds one of them at a time, as the
+    * reference's `foldMap'` does (`UTxO.hs:100-113`, cardano-ledger 89d02d31), and not the assets
+    * of the whole batch.
+    */
+  private[dijkstra] def consumedValues(
+      pp: PParams[Dijkstra],
+      lookupStakingDeposit: Credential[Staking] => Option[Coin],
+      utxo: UTxO[Dijkstra],
+      body: TxBody[TxLevel.Top, Dijkstra]
+  ): Iterator[MultiAssetValue] =
+    Iterator(body).map(
+      MaryUTxO.getConsumedMaryValue[Dijkstra, TxLevel.Top](pp, lookupStakingDeposit, utxo, _)(using
+        b
+      )
+    ) ++ subBodies(body).iterator.map(
+      instance.getConsumedValue[TxLevel.Sub](pp, lookupStakingDeposit, utxo, _)(using
+        BothLevels.Sub
+      )
+    )
 
   /** `localProducedValue` (`UTxO.hs:130-146`, cardano-ledger 9df9f98c): what one body of a batch
     * produces that is its own, the fee and the certificates' deposits aside: its outputs, its
-    * treasury donation, its proposals' deposits, the assets it burns and its direct deposits.
+    * treasury donation, its proposals' deposits, the assets it burns and its direct deposits. The
+    * sums here are [[Val.sumAll]], in sorted maps as the reference's: from 12.0 no bound of the
+    * decoder limits how many names of an output or a mint share a hash code
+    * ([[xyz.kd5ujc.scarab.ledger.Value.CompactBound]]).
     */
   def localProducedValue[L <: TxLevel](pp: PParams[Dijkstra], txBody: TxBody[L, Dijkstra])(using
       l: BothLevels[L]
   ): MultiAssetValue =
     given xyz.kd5ujc.scarab.ledger.era.EraTxOut[Dijkstra] = b.outputsOf
-    Vector(
-      UTxOs.sumAllValue(b.outputs[L](txBody)),
-      ops.inject(b.treasuryDonation[L](txBody)),
-      ops.inject(b.conwayProposalsDeposits[L](pp, txBody)),
-      MaryUTxO.burnedMultiAssets[Dijkstra, L](txBody)(using b),
-      ops.inject(Coin(b.directDeposits[L](txBody).valuesIterator.map(_.value).sum))
-    ).foldLeft(ops.zero)(ops.plus)
+    ops.sumAll(
+      Vector(
+        UTxOs.sumAllValue(b.outputs[L](txBody)),
+        ops.inject(b.treasuryDonation[L](txBody)),
+        ops.inject(b.conwayProposalsDeposits[L](pp, txBody)),
+        MaryUTxO.burnedMultiAssets[Dijkstra, L](txBody)(using b),
+        ops.inject(Coin(b.directDeposits[L](txBody).valuesIterator.map(_.value).sum))
+      )
+    )
 
   /** `dijkstraProducedValue` (`UTxO.hs:106-128`, cardano-ledger 9df9f98c): each body's own produced
     * value, the fee, and the deposits of the batch's certificates, the sub-transactions' first and
@@ -193,14 +210,14 @@ object DijkstraUTxO:
     val subs = subBodies(topTxBody)
     val batchTxCerts =
       subs.flatMap(b.certs[TxLevel.Sub](_)(using BothLevels.Sub)) ++ b.certs[TxLevel.Top](topTxBody)
-    Vector(
-      localProducedValue[TxLevel.Top](pp, topTxBody),
-      subs
-        .map(localProducedValue[TxLevel.Sub](pp, _)(using BothLevels.Sub))
-        .foldLeft(ops.zero)(ops.plus),
-      ops.inject(b.fee(topTxBody)),
-      ops.inject(b.certsOf.getTotalDepositsTxCerts(pp, isRegPoolId, batchTxCerts))
-    ).foldLeft(ops.zero)(ops.plus)
+    ops.sumAll(
+      Vector(
+        localProducedValue[TxLevel.Top](pp, topTxBody),
+        ops.sumAll(subs.iterator.map(localProducedValue[TxLevel.Sub](pp, _)(using BothLevels.Sub))),
+        ops.inject(b.fee(topTxBody)),
+        ops.inject(b.certsOf.getTotalDepositsTxCerts(pp, isRegPoolId, batchTxCerts))
+      )
+    )
 
   /** [[dijkstraConsumed]] of a top-level body with its sub-transactions taken out (`txBody &
     * subTransactionsTxBodyL .~ mempty`, as Dijkstra's UTXO and UTXOW read it in the legacy mode,
@@ -224,13 +241,15 @@ object DijkstraUTxO:
       isRegPoolId: KeyHash[StakePool] => Boolean,
       topTxBody: TxBody[TxLevel.Top, Dijkstra]
   ): MultiAssetValue =
-    Vector(
-      localProducedValue[TxLevel.Top](pp, topTxBody),
-      ops.inject(b.fee(topTxBody)),
-      ops.inject(
-        b.certsOf.getTotalDepositsTxCerts(pp, isRegPoolId, b.certs[TxLevel.Top](topTxBody))
+    ops.sumAll(
+      Vector(
+        localProducedValue[TxLevel.Top](pp, topTxBody),
+        ops.inject(b.fee(topTxBody)),
+        ops.inject(
+          b.certsOf.getTotalDepositsTxCerts(pp, isRegPoolId, b.certs[TxLevel.Top](topTxBody))
+        )
       )
-    ).foldLeft(ops.zero)(ops.plus)
+    )
 
   /** [[getDijkstraSupplementalDataHashes]] of a top-level body with its sub-transactions taken out,
     * as [[dijkstraConsumedWithoutSubTransactions]]: Babbage's of the top level alone.

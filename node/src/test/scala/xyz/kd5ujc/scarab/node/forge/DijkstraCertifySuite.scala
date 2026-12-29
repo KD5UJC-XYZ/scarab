@@ -1351,7 +1351,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               _ => IO.unit,
               geometry
             )
-            blocks <- WorkerTesting.pool(follower)
+            blocks <- WorkerTesting.pool(follower, build)
             mempool <- poolAt(after, tip)
             snapshots <- DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(envOf(after, slot)))
             events <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
@@ -1621,6 +1621,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               ),
               closure
             )
+          ,
+          ReferenceBuild.Leios
         )
       )
       MirrorRules.applyBlock(

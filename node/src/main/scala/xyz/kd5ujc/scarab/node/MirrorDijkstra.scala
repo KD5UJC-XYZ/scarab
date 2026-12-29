@@ -83,7 +83,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{EbPoint, Era, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, Era, LeiosTxHash, ReferenceBuild}
 
 /** A Dijkstra block applied on the era types in the Leios build, as `Forker.applyBlock` applies one
   * (ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:474-545`). Every path of the node
@@ -199,9 +199,13 @@ private[node] object MirrorDijkstra:
     * `lookup` (`lookupEbBody`, `lookupEbClosure`), decoded once
     * ([[DijkstraClosure.resolveEndorserBlock]]).
     */
-  def resolve[F[_]: cats.Functor](point: EbPoint, lookup: EbPoint => F[Stored]): F[Certified] =
+  def resolve[F[_]: cats.Functor](
+      point: EbPoint,
+      lookup: EbPoint => F[Stored],
+      build: ReferenceBuild
+  ): F[Certified] =
     lookup(point).map((references, stored) =>
-      Certified(point, DijkstraClosure.resolveEndorserBlock(point.hash, references, stored))
+      Certified(point, DijkstraClosure.resolveEndorserBlock(point.hash, references, stored, build))
     )
 
   object Read:
@@ -443,7 +447,9 @@ private[node] object MirrorDijkstra:
       case Some(point) =>
         val read = certified
           .filter(_.point == point)
-          .getOrElse(resolve[cats.Id](point, _ => (None, None)))
+          .getOrElse(
+            resolve[cats.Id](point, _ => (None, None), env.globals.ledger.referenceBuild)
+          )
         for
           parent <- halt(
             inDijkstra(stamped).toRight(
@@ -679,7 +685,7 @@ private[node] object MirrorDijkstra:
         DijkstraBlockHeader,
         Dijkstra
       ]](
-        read.block.getOrElse(DijkstraBlock.decode(raw)) match
+        read.block.getOrElse(DijkstraBlock.decode(raw, globals.referenceBuild)) match
           case Right(block)                           => Right(Right(block))
           case Left(DijkstraBlockError.Decode(cause)) => Right(Left(BlockFailure.Decode(cause)))
           case Left(DijkstraBlockError.Era(cause)) => Right(Left(BlockFailure.DijkstraEra(cause)))

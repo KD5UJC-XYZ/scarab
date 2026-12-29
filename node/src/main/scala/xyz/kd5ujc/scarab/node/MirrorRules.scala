@@ -383,7 +383,8 @@ final class MirrorRules[F[_]: Monad](
   private def dijkstraRead(state: MirrorState, header: Header, raw: Bytes)(using
       Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
   ): F[(MirrorDijkstra.Read, Set[xyz.kd5ujc.scarab.ledger.TxIn])] =
-    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock.decode(raw) match
+    xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
+      .decode(raw, globals.referenceBuild) match
       // the bytes' failure carried to the rules, which give its verdict; nothing is read
       case Left(error) =>
         (
@@ -432,7 +433,7 @@ final class MirrorRules[F[_]: Monad](
           MirrorStep
             .nesOf(state)
             .flatMap(MirrorDijkstra.announcedPoint(_, block.blockBody.leiosCert.isDefined))
-            .traverse(MirrorDijkstra.resolve[F](_, lookup))
+            .traverse(MirrorDijkstra.resolve[F](_, lookup, globals.referenceBuild))
         (applied, backstop).mapN((certified, rejected) =>
           (
             MirrorDijkstra.Read(Some(Right(block)), certified, rejected),

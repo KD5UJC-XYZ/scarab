@@ -65,7 +65,7 @@
   },
   "def ledger.era.rules.DijkstraEb.ebLedgersTransition": {
    "class": "Mirror",
-   "digest": "1fdd7274e80631fb",
+   "digest": "48cd20f8f00aa017",
    "evidence": [
     "DijkstraClosureSuite"
    ],

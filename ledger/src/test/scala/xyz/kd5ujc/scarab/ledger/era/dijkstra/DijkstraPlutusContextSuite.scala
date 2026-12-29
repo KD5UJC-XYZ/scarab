@@ -47,9 +47,10 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraPhase2
-import xyz.kd5ujc.scarab.ledger.state.{Credential, Dijkstra}
+import xyz.kd5ujc.scarab.ledger.state.{Coin, Credential, Dijkstra}
 import xyz.kd5ujc.scarab.ledger.Unsigned
 import xyz.kd5ujc.scarab.plutus.{BackendFailure, EvalFailure, ExUnits, PlutusLanguage}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 
 import DijkstraCorpus.*
@@ -715,6 +716,13 @@ class DijkstraPlutusContextSuite extends FunSuite:
             abi.toList.sortBy(_._1).map((a, i) => Shown.Tup(List(accountAddress(a), interval(i))))
           )
         )
+      case DijkstraContextError.StartingAccountBalanceIntervalsNotSupported(sabi) =>
+        con(
+          "StartingAccountBalanceIntervalsNotSupported",
+          fromList(
+            sabi.toList.sortBy(_._1).map((a, i) => Shown.Tup(List(accountAddress(a), interval(i))))
+          )
+        )
       case DijkstraContextError.RequiredTopLevelGuardsNotSupported(guards) =>
         con(
           "RequiredTopLevelGuardsNotSupported",
@@ -1111,8 +1119,118 @@ class DijkstraPlutusContextSuite extends FunSuite:
         outputs: xyz.kd5ujc.scarab.ledger.era.PlutusTxInfo[L] => scala.Int
     ) =
       t.toPlutusTxInfo(lti).unPlutusTxInfoResult.fold(e => fail(e.toString), outputs)
-    assertEquals(size(EraPlutusTxInfo.dijkstraPlutusV1)(_.txInfoOutputs.size), 65536)
-    assertEquals(size(EraPlutusTxInfo.dijkstraPlutusV2)(_.txInfoOutputs.size), 65536)
-    assertEquals(size(EraPlutusTxInfo.dijkstraPlutusV3)(_.txInfoOutputs.size), 65536)
+    assertEquals(
+      size(DijkstraTxInfo.context(ReferenceBuild.Leios).plutusV1)(_.txInfoOutputs.size),
+      65536
+    )
+    assertEquals(
+      size(DijkstraTxInfo.context(ReferenceBuild.Leios).plutusV2)(_.txInfoOutputs.size),
+      65536
+    )
+    assertEquals(
+      size(DijkstraTxInfo.context(ReferenceBuild.Leios).plutusV3)(_.txInfoOutputs.size),
+      65536
+    )
     assertEquals(size(EraPlutusTxInfo.dijkstraPlutusV4)(_.txInfoOutputs.size), 65536)
+  }
+
+  test("a V1 to V3 script with starting account balance intervals: refused by 12.0 alone") {
+    // `guardDijkstraFeaturesForPlutusV1toV3` (`TxInfo.hs:511-516`, cardano-ledger 89d02d31; none
+    // such at 9df9f98c), through the annotation LEDGERS makes: each transaction of the chain, key
+    // 27 of its body added
+    import xyz.kd5ujc.scarab.codec.{Cbor, Node}
+    import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraLedgers
+    val env = environment(chain)
+    val account = RewardAccount(0, FlatCredential.Key(Bytes(Vector.fill(28)(7.toByte))))
+    val intervals = Map(account -> AccountBalanceInterval.AccountBalanceExact(Coin(5)))
+    def withStarting(raw: Bytes): Bytes =
+      val tx = node(raw)
+      val changed = tx.value match
+        case CborValue.Arr(body +: rest) =>
+          val fields = body.value match
+            case CborValue.Map(fs) => fs
+            case other             => fail(s"not a body: $other")
+          val starting = node(hex("a1581de0" + "07" * 28 + "05"))
+          CborValue.Arr(
+            Node(
+              CborValue.Map(fields :+ (Node(CborValue.UInt(27), Bytes.empty) -> starting)),
+              Bytes.empty
+            ) +: rest
+          )
+        case other => fail(s"not a transaction: $other")
+      Cbor
+        .encode(changed, xyz.kd5ujc.scarab.ledger.dijkstra.V12.nestedLimits)
+        .fold(e => fail(e.toString), identity)
+    def collected(c: Json, build: ReferenceBuild): Collection =
+      val (_, utxo) = read(c)
+      val tx = DijkstraTx
+        .inBlock(node(withStarting(hex(str(c, "bytes")))))
+        .fold(e => fail(e.toString), identity)
+      assertEquals(
+        bodies.startingAccountBalanceIntervals(txs.body[TxLevel.Top](tx)).toMap,
+        intervals
+      )
+      DijkstraLedgers.mkStAnnTx(build, env.clock, env.pp)(utxo, Map.empty, tx) match
+        case top: DijkstraStAnnTx.TopTx => top.dsattPlutusScriptsWithContext.value
+    val refusal = CollectError.BadTranslation[Dijkstra](
+      DijkstraContextError.StartingAccountBalanceIntervalsNotSupported(intervals)
+    )
+    val legacy = chainContextCases.flatMap { c =>
+      val languages = collected(c, ReferenceBuild.Leios)
+        .fold(e => fail(s"${str(c, "name")}: $e"), identity)
+        .map(PlutusWithContext.evalRequest(_).language)
+      val refused = languages.filter(_ != PlutusLanguage.V4)
+      collected(c, ReferenceBuild.Release12_0) match
+        case Right(all) =>
+          assertEquals(refused, Nil, str(c, "name"))
+          assertEquals(all.size, languages.size)
+        case Left(errors) =>
+          // once a script fails, no context of another is made (`merge`)
+          assertEquals(errors.toList, List(refusal), str(c, "name"))
+          assert(refused.nonEmpty, str(c, "name"))
+      refused
+    }
+    assertEquals(legacy.toSet, Set(PlutusLanguage.V1, PlutusLanguage.V2, PlutusLanguage.V3))
+  }
+
+  test("12.0 refuses starting intervals after a body's own, and before its guards") {
+    // the order of `guardDijkstraFeaturesForPlutusV1toV3` (`TxInfo.hs:500-528`, cardano-ledger
+    // 89d02d31), over bodies with direct deposits (25), intervals (26), starting intervals (27),
+    // required top-level guards (24) and guards (14)
+    val account = "581de0" + "07" * 28
+    val fields = Map(
+      14 -> ("8182" + "01581c" + "08" * 28),
+      24 -> ("a182" + "00581c" + "09" * 28 + "f6"),
+      25 -> ("a1" + account + "01"),
+      26 -> ("a1" + account + "02"),
+      27 -> ("a1" + account + "03")
+    )
+    def refused(guard: LegacyContextGuard, keys: scala.Int*): Option[scala.Int] =
+      val extra = keys.map(k => (if k < 24 then f"$k%02x" else f"18$k%02x") + fields(k)).mkString
+      val bytes = f"${0xa0 + 3 + keys.size}%02x" + "0080" + "0180" + "0200" + extra
+      val tx = DijkstraTx
+        .inBlock(node(hex("84" + bytes + "a0f6f5")))
+        .fold(e => fail(e.toString), identity)
+      DijkstraTxInfo
+        .guardDijkstraFeaturesForPlutusV1toV3[Dijkstra](guard, txs.body[TxLevel.Top](tx))
+        .swap
+        .toOption
+        .map {
+          case DijkstraContextError.DirectDepositsNotSupported(_)                  => 25
+          case DijkstraContextError.AccountBalanceIntervalsNotSupported(_)         => 26
+          case DijkstraContextError.StartingAccountBalanceIntervalsNotSupported(_) => 27
+          case DijkstraContextError.RequiredTopLevelGuardsNotSupported(_)          => 24
+          case DijkstraContextError.GuardScriptHashesNotSupported(_)               => 14
+          case other => fail(s"another refusal: $other")
+        }
+    val node12 = LegacyContextGuard.of(ReferenceBuild.Release12_0)
+    val leios = LegacyContextGuard.of(ReferenceBuild.Leios)
+    assertEquals(refused(node12, 14, 24, 25, 26, 27), Some(25))
+    assertEquals(refused(node12, 14, 24, 26, 27), Some(26))
+    assertEquals(refused(node12, 14, 24, 27), Some(27))
+    assertEquals(refused(node12, 14, 24), Some(24))
+    assertEquals(refused(node12, 14), Some(14))
+    assertEquals(refused(node12), None)
+    assertEquals(refused(leios, 14, 24, 27), Some(24))
+    assertEquals(refused(leios, 27), None)
   }

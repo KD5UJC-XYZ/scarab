@@ -179,7 +179,10 @@ class LedgerInjectionSuite extends munit.FunSuite:
   }
 
   test("each injection into LEDGERS is LEDGER's, wrapped as LEDGERS embeds LEDGER") {
-    val belowLedgers: Vector[(String, ShelleyLedgersPredFailure[Conway])] = Vector(
+    type Failure = LedgersPredFailure[Conway]
+    def assertSame(obtained: Failure, expected: Failure, clue: String = "") =
+      assertEquals[Any, Any](obtained, expected, clue)
+    val belowLedgers: Vector[(String, LedgersPredFailure[Conway])] = Vector(
       "ConwayUtxowPredFailure" ->
         summon[InjectLedgersFailure[ConwayUtxowPredFailure[Conway], Conway]].injectFailure(conwayW),
       "BabbageUtxowPredFailure" ->
@@ -220,20 +223,28 @@ class LedgerInjectionSuite extends munit.FunSuite:
     )
     assertEquals(belowLedgers.map(_._1), belowLedger.map(_._1))
     belowLedgers.zip(belowLedger).foreach { case ((name, injected), (_, _, inLedger)) =>
-      assertEquals(injected, ledgers.wrapFailed(inLedger), name)
+      assertSame(
+        injected,
+        ledgers.wrapFailed(inLedger),
+        name
+      )
     }
-    assertEquals(
+    assertSame(
       summon[InjectLedgersFailure[ConwayLedgerPredFailure[Conway], Conway]].injectFailure(conwayL),
       ledgers.wrapFailed(conwayL)
     )
-    val wrapped = ledgers.wrapFailed(conwayL)
-    assertEquals(
+    val wrapped = ShelleyLedgersPredFailure.LedgerFailure[Conway](conwayL)
+    assertSame(
+      ledgers.wrapFailed(conwayL),
+      wrapped
+    )
+    assertSame(
       summon[InjectLedgersFailure[ShelleyLedgersPredFailure[Conway], Conway]]
         .injectFailure(wrapped),
       wrapped
     )
     ReferenceBuild.values.foreach { build =>
-      assertEquals(
+      assertSame(
         InjectLedgersFailure
           .conwayShelleyUtxo(ConwayUtxo.injectShelleyFailure(build))
           .injectFailure(shelleyU),
@@ -287,9 +298,18 @@ class LedgerInjectionSuite extends munit.FunSuite:
         .conwayAccountAlreadyRegistered(build)
         .map(_.injectFailure(AccountAlreadyRegistered[Conway](credential)))
       build match
-        case ReferenceBuild.Release11_1 => assertEquals(injected, None, build.name)
+        case ReferenceBuild.Release11_1 =>
+          assertEquals(
+            injected,
+            None,
+            build.name
+          )
         case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
-          assertEquals(injected, Some(expected), build.name)
+          assertEquals(
+            injected,
+            Some(expected),
+            build.name
+          )
     }
     // and LEDGERS has no instance for it at any build
     assert(

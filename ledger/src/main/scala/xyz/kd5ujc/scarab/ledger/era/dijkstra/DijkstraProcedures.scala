@@ -44,7 +44,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Version,
   VotingProcedures
 }
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.ledger.state.{
   BlsKey,
   ColdCommittee,
@@ -106,7 +106,8 @@ object DijkstraProcedures:
     */
   private def poolParams(
       p: DijkstraPoolParams,
-      item: Node
+      item: Node,
+      build: ReferenceBuild
   ): Either[EraTxError, StakePoolParams] =
     for
       xs <- CborRead.array(item, DecodeField.Certificate).leftMap(EraTxError.Decode(_))
@@ -125,7 +126,7 @@ object DijkstraProcedures:
         case Value.Null => Right(None)
         case _ =>
           PoolMetadata
-            .read(metadataItem.original, DecoderVersion.Dijkstra, StateLayout.Leios)
+            .read(metadataItem.original, DecoderVersion.Dijkstra, StateLayout.of(build))
             .bimap(EraTxError.Decode(_), Some(_))
       params <- vocab(
         (
@@ -138,7 +139,7 @@ object DijkstraProcedures:
           StakePoolParams(
             id,
             vrf,
-            PoolParamsBlsKey.Leios(p.blsKey.map(k => BlsKey(k.key, k.proofOfPossession))),
+            votingKey(p.blsKey.map(k => BlsKey(k.key, k.proofOfPossession)), build),
             Coin(p.pledge),
             Coin(p.cost),
             margin,
@@ -151,13 +152,25 @@ object DijkstraProcedures:
       )
     yield params
 
-  /** The certificate the flat decoder read, at the reference's types; `item` is the certificate as
-    * the body's bytes hold it, which a pool registration's parameters are read from
+  /** The voting key of a registration in the layout of the state it goes into: the 12.0 build's
+    * (`sppBlsKey`, cardano-ledger 48bf9494 `State/StakePool.hs:514`), or the Leios build's. The
+    * states of 11.1 and 11.2 have no place for the key, and refuse the parameters of the Leios
+    * layout (`LedgerFailure.PoolParamsLayout`).
+    */
+  private def votingKey(key: Option[BlsKey], build: ReferenceBuild): PoolParamsBlsKey =
+    build match
+      case ReferenceBuild.Release12_0 => PoolParamsBlsKey.Node12(key)
+      case ReferenceBuild.Leios | ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+        PoolParamsBlsKey.Leios(key)
+
+  /** The certificate the flat decoder of `build` read, at the reference's types; `item` is the
+    * certificate as the body's bytes hold it, which a pool registration's parameters are read from
     * ([[poolParams]]). The decoder bounded each field as the reference's type does.
     */
   private[dijkstra] def cert(
       c: DijkstraCert,
-      item: => Either[EraTxError, Node]
+      item: => Either[EraTxError, Node],
+      build: ReferenceBuild
   ): Either[EraTxError, DijkstraTxCert] =
     import DijkstraTxCert.*
     c match
@@ -178,7 +191,9 @@ object DijkstraProcedures:
           DijkstraTxCertDeleg(DijkstraDelegCert.DijkstraRegDelegCert(c, d, Coin(deposit)))
         )
       case DijkstraCert.RegisterPool(p) =>
-        item.flatMap(poolParams(p, _)).map(params => DijkstraTxCertPool(PoolCert.RegPool(params)))
+        item
+          .flatMap(poolParams(p, _, build))
+          .map(params => DijkstraTxCertPool(PoolCert.RegPool(params)))
       case DijkstraCert.RetirePool(pool, epoch) =>
         (poolKey(pool), vocab(EpochNo.fromBigInt(epoch)))
           .mapN((p, e) => DijkstraTxCertPool(PoolCert.RetirePool(p, e)))

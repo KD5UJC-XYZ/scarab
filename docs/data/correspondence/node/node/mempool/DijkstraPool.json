@@ -17,5 +17,13 @@
   "object node.mempool.DijkstraRead": null,
   "val node.mempool.DijkstraRead#raw": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.mempool.DijkstraPoolEnv#build"
+   ],
+   "reason": "the reference build the pool's rules read, given with its environment"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/DijkstraPool.scala"
 }

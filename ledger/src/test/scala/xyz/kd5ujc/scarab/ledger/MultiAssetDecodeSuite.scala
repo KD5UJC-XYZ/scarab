@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.ledger
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.DecodeSite.Qualifier
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.dijkstra.V12
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Multi-asset values of outputs and mint, read at the decoder version of the era.
   *
@@ -232,6 +234,95 @@ class MultiAssetDecodeSuite extends FunSuite:
         mint(assets(1 -> names(1489)), d).map(_ => ()),
         Left(LedgerDecodeError.MultiAssetTooBig(DecodeField.Mint, 1489, 1))
       )
+    }
+  }
+
+  test("from decoder version 12 the builds before 12.0 hold the bound and 12.0 does not") {
+    // `decodeMultiAssetInternal` (`Mary/Value.hs:397-409`, cardano-ledger 48bf9494), whose
+    // `ValueSpec` expects "Too many assets should fail" up to version 11
+    import dijkstra.MultiAsset
+    val NonEmpty = Value.Decoding.NonEmpty
+    val held = 1489
+    val expected = Map(key(1) -> (0 until held).map(i => bytes(f"$i%04x") -> BigInt(1)).toMap)
+    val hex = assets(1 -> names(held))
+    def flat(build: ReferenceBuild, decoding: Value.Decoding) =
+      Value
+        .decode(node(value(1, hex)), DecodeField.Value, decoding, ConwayParam.Records.Body, build)
+        .map(_.assets)
+    def mints(build: ReferenceBuild) =
+      Value.multiasset(node(hex), DecodeField.Mint, signed = true, NonEmpty, build)
+    def outputs(build: ReferenceBuild) =
+      MultiAsset.decode(node(hex), DecodeField.OutputValue, build)(MultiAsset.held)(using
+        V12.byteStrings(build)
+      )
+    def minted(build: ReferenceBuild) =
+      MultiAsset.decode(node(hex), DecodeField.Mint, build)(MultiAsset.minted)(using
+        V12.byteStrings(build)
+      )
+    def output(build: ReferenceBuild) =
+      era.dijkstra.DijkstraTxOut.decode(node("82" + enterprise + value(1, hex)), build)
+    def tooBig(site: DecodeSite) = Left(LedgerDecodeError.MultiAssetTooBig(site, held, 1))
+    val node12 = ReferenceBuild.Release12_0
+    assertEquals(flat(node12, NonEmpty), Right(expected))
+    assertEquals(mints(node12), Right(expected))
+    assertEquals(outputs(node12), Right(expected))
+    assertEquals(minted(node12), Right(expected))
+    // the output holds the value, and what the store is given reads back as it
+    val out = output(node12).fold(e => fail(e.toString), identity)
+    assertEquals(out.rep.value.assets, expected)
+    val stored = era.dijkstra.DijkstraTxOut.toStored(out)
+    assertEquals(
+      era.dijkstra.DijkstraTxOut.fromStored(stored).map(_.rep.value.assets),
+      Right(expected)
+    )
+    val leios = ReferenceBuild.Leios
+    assertEquals(flat(leios, NonEmpty), tooBig(DecodeField.Value))
+    assertEquals(mints(leios), tooBig(DecodeField.Mint))
+    assertEquals(outputs(leios), tooBig(DecodeField.OutputValue))
+    assertEquals(minted(leios), tooBig(DecodeField.Mint))
+    assertEquals(
+      output(leios).map(_ => ()),
+      Left(
+        EraTxError.Decode(LedgerDecodeError.MultiAssetTooBig(DecodeField.OutputValue, held, 1))
+      )
+    )
+    // below version 12 every build holds it
+    both.foreach(d => assertEquals(flat(node12, d), tooBig(DecodeField.Value)))
+  }
+
+  test("at decoder version 12 the bound of every build but 12.0 is 1488 names, or many policies") {
+    // the same bound as below version 12: 44 bytes a name and 28 a policy within 65,535
+    import dijkstra.MultiAsset
+    def decoded(build: ReferenceBuild, hex: String) =
+      Value
+        .decode(
+          node(value(1, hex)),
+          DecodeField.Value,
+          Value.Decoding.NonEmpty,
+          ConwayParam.Records.Body,
+          build
+        )
+        .map(v => (v.assets.values.map(_.size).sum, v.assets.size))
+    def own(build: ReferenceBuild, hex: String) =
+      MultiAsset
+        .decode(node(hex), DecodeField.Value, build)(MultiAsset.held)(using V12.byteStrings(build))
+        .map(assets => (assets.values.map(_.size).sum, assets.size))
+    def many(perPolicy: Int) = assets((1 to 255).map(p => p -> names(perPolicy))*)
+    val within = Vector(assets(1 -> names(1488)) -> (1488, 1), many(5) -> (1275, 255))
+    val past = Vector(assets(1 -> names(1489)) -> (1489, 1), many(6) -> (1530, 255))
+    ReferenceBuild.values.foreach { build =>
+      within.foreach { (hex, counts) =>
+        assertEquals(decoded(build, hex), Right(counts), build.name)
+        assertEquals(own(build, hex), Right(counts), build.name)
+      }
+      past.foreach { (hex, counts) =>
+        val expected = build match
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+            Left(LedgerDecodeError.MultiAssetTooBig(DecodeField.Value, counts._1, counts._2))
+          case ReferenceBuild.Release12_0 => Right(counts)
+        assertEquals(decoded(build, hex), expected, build.name)
+        assertEquals(own(build, hex), expected, build.name)
+      }
     }
   }
 

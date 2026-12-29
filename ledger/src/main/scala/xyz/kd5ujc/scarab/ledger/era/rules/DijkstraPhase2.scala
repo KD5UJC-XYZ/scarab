@@ -176,7 +176,7 @@ object DijkstraPhase2:
   def located(
       stAnnTx: StAnnTx[TxLevel.Top, Dijkstra],
       pp: PParams[Dijkstra]
-  ): Option[Vector[(ScriptLocation, PlutusWithContext)]] =
+  )(using EraPlutusContext[Dijkstra]): Option[Vector[(ScriptLocation, PlutusWithContext)]] =
     val protVer = EraPParams.dijkstra.ppProtocolVersionL.get(pp)
     def level[L <: TxLevel](
         tx: Tx[L, Dijkstra],
@@ -324,7 +324,7 @@ object DijkstraPhase2:
       pp: PParams[Dijkstra],
       cause: ScriptVerdictUnavailable,
       place: Int
-  ): Option[LedgerFailure.Unavailable] =
+  )(using EraPlutusContext[Dijkstra]): Option[LedgerFailure.Unavailable] =
     located(stAnnTx, pp).flatMap(_.lift(place)).collect {
       case (location, pwc) if pwc == cause.plutus =>
         LedgerFailure.Unavailable(txId(stAnnTx), location, cause.reason)

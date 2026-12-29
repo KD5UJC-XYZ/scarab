@@ -295,6 +295,37 @@
     }
    ]
   },
+  "def ledger.era.EraPlutusContext.dijkstra": {
+   "class": "Mirror",
+   "digest": "7d36ffc91c754d98",
+   "evidence": [
+    "DijkstraPlutusContextSuite"
+   ],
+   "note": "the instance, given in the class's companion; by the build, whose guard of the V1 to V3 contexts it takes (LegacyContextGuard)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      299,
+      331
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "EraPlutusContext DijkstraEra"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
+     "lines": [
+      300,
+      333
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "EraPlutusContext DijkstraEra"
+    }
+   ]
+  },
   "def ledger.era.EraPlutusTxInfo#lookupTxInfoResult": {
    "class": "Mirror",
    "digest": "a8fef918aef9341c",
@@ -1050,27 +1081,6 @@
     }
    ]
   },
-  "given ledger.era.EraPlutusContext.dijkstra": {
-   "class": "Mirror",
-   "digest": "02b5f6d5c8c1ceb3",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "the instance, given in the class's companion",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      299,
-      331
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusContext DijkstraEra"
-    }
-   ]
-  },
   "given ledger.era.EraPlutusTxInfo.alonzoPlutusV1": {
    "class": "Mirror",
    "digest": "dcb1b49155cef450",
@@ -1276,79 +1286,6 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "29a7d65663f476909981d2757da2b07f16d21040",
      "symbol": "ConwayEraPlutusTxInfo 'PlutusV3 ConwayEra"
-    }
-   ]
-  },
-  "given ledger.era.EraPlutusTxInfo.dijkstraPlutusV1": {
-   "class": "Mirror",
-   "digest": "1fd8c5f37848e031",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "the instance, given in the class's companion",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      333,
-      368
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusTxInfo 'PlutusV1 DijkstraEra"
-    }
-   ]
-  },
-  "given ledger.era.EraPlutusTxInfo.dijkstraPlutusV2": {
-   "class": "Mirror",
-   "digest": "f87f819f4ca0a92c",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "the instance, given in the class's companion",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      392,
-      431
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusTxInfo 'PlutusV2 DijkstraEra"
-    }
-   ]
-  },
-  "given ledger.era.EraPlutusTxInfo.dijkstraPlutusV3": {
-   "class": "Mirror",
-   "digest": "8306dbd67aa278be",
-   "evidence": [
-    "DijkstraPlutusContextSuite"
-   ],
-   "note": "the instance, given in the class's companion",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      433,
-      484
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraPlutusTxInfo 'PlutusV3 DijkstraEra"
-    },
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxInfo.hs",
-     "lines": [
-      568,
-      569
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "ConwayEraPlutusTxInfo 'PlutusV3 DijkstraEra"
     }
    ]
   },

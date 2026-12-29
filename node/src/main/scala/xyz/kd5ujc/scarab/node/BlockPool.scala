@@ -71,7 +71,8 @@ final class BlockPool[F[_]: Async] private (
     private[node] val invalidBlocks: InvalidBlocks[F],
     private[node] val noVerdictBlocks: NoVerdictBlocks[F],
     private[node] val admissions: BlockAdmissions[F],
-    private[node] val leios: LeiosAcquired[F]
+    private[node] val leios: LeiosAcquired[F],
+    private[node] val referenceBuild: ReferenceBuild
 ):
   import BlockPool.*
   private val F = Async[F]
@@ -1074,7 +1075,8 @@ object BlockPool:
                       invalid,
                       noVerdict,
                       admissions,
-                      leios
+                      leios,
+                      build
                     )
                   )
               )

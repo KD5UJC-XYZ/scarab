@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   DecodeField,
   LedgerDecodeError,
   GovActionId,
+  MempoolProblem,
   RewardAccount,
   Header,
   LeiosBlock,
@@ -72,6 +73,7 @@ import xyz.kd5ujc.scarab.network.{DiffTime, LocalTxSubmissionServer}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraSnapshots, ForgedLeiosEb, SnapshotFor}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
+import xyz.kd5ujc.scarab.node.ntc.{ContextErrorTags, DijkstraFailureCbor}
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.{MirrorDijkstra, MirrorRules, NodeSetup}
 import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusBackend}
@@ -280,12 +282,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val dijkstra = Submission(Era.Dijkstra.index, _: Bytes)
 
   private def refusedOf(r: Rejection) = r match
-    case Rejection.DijkstraRefused(_, failures) => failures.toChain.toVector
-    case other                                  => fail(s"not Dijkstra's refusal: $other")
+    case Rejection.DijkstraRefused(_, failures, _) => failures.toChain.toVector
+    case other                                     => fail(s"not Dijkstra's refusal: $other")
 
   private def refusals(r: Either[Rejection, (MempoolState, Entry)]) = r match
-    case Left(Rejection.DijkstraRefused(_, failures)) => failures.toChain.toVector
-    case other                                        => fail(s"not Dijkstra's refusal: $other")
+    case Left(Rejection.DijkstraRefused(_, failures, _)) => failures.toChain.toVector
+    case other                                           => fail(s"not Dijkstra's refusal: $other")
 
   test("the devnet's Dijkstra transaction is admitted on the state before its block, as recorded") {
     states.map { s =>
@@ -356,11 +358,25 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         yield
           assertEquals(held.entries, Vector.empty)
           answer match
-            case Left(refused @ Refused(Rejection.TooSlow(id, era, _), _)) =>
-              assertEquals((id, era), (inBlock.id, Era.Dijkstra))
+            case Left(refused @ Refused(Rejection.TooSlow(id, era, took, refusing), _)) =>
+              assertEquals((id, era, refusing), (inBlock.id, Era.Dijkstra, build))
+              // the reply as the ledger's encoder with 12.0's tags writes it, `[[7, [[2, text]]]]`
+              // (`MempoolFailure`, `Dijkstra/Rules/Mempool.hs`, cardano-ledger 89d02d31)
+              val problem = MempoolProblem.TooSlow(took, era, id)
+              val text = problem.message.getBytes("UTF-8")
+              val expected =
+                hex("81820781820278") ++ Bytes(Vector(text.length.toByte)) ++ Bytes.wrap(text)
+              assertEquals(
+                DijkstraFailureCbor.applyTxError(
+                  NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem))
+                )(using ContextErrorTags.of(build)),
+                Right(expected)
+              )
               LocalSubmission.response(refused) match
-                case LocalTxSubmissionServer.Response.Rejected(_) => "refused"
-                case other                                        => fail(other.toString)
+                case LocalTxSubmissionServer.Response.Rejected(sent) =>
+                  assertEquals(sent, expected)
+                  "refused"
+                case other => fail(other.toString)
             case Left(refused @ Refused(Rejection.TimedOut(_), _)) =>
               LocalSubmission.response(refused) match
                 case LocalTxSubmissionServer.Response.Aborted(_) => "ended"
@@ -419,9 +435,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val at = submitted.value.indexOfSlice(fee.value)
       assert(at > 0, "the fee field")
       val altered = submitted.take(at) ++ hex("021a0002990e") ++ submitted.drop(at + fee.size)
-      val failures = refusals(
+      val refused =
         pool(ledgerOf(s(40), tip), tip).add(dijkstra(altered), envOf(s(40), tip), Source.Local)
-      )
+      val failures = refusals(refused)
       def utxow(f: DijkstraMempoolPredFailure[Dijkstra]) = f match
         case DijkstraMempoolPredFailure.LedgerFailure(
               DijkstraLedgerPredFailure.DijkstraUtxowFailure(u)
@@ -447,6 +463,14 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         },
         s"$failures"
       )
+      // the balance as the log shows it: values of ada alone, with no assets whatever class of map
+      // the sums are in
+      val balance =
+        """ValueNotConservedUTxO\(Mismatch\(Value\((\d+),Map\(\)\),Value\((\d+),Map\(\)\)\)\)""".r
+      val shown = refused.left.toOption.map(_.message).getOrElse(fail("not refused"))
+      balance.findFirstMatchIn(shown).map(m => BigInt(m.group(2)) - BigInt(m.group(1))) match
+        case Some(over) => assertEquals(over, BigInt(1))
+        case None       => fail(shown)
     }
   }
 
@@ -523,7 +547,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         withParams(s(40), tip, ReferenceBuild.Leios)(
           _.copy(maxTxSize = maxTxSize, maxTxExUnits = maxTxExUnits)
         ) match
-          case Right(Right(l: DijkstraLedger)) => l.phase1(read)
+          case Right(Right(l: DijkstraLedger)) => l.phase1(read, ReferenceBuild.Leios)
           case other                           => fail(s"no Dijkstra ledger: $other")
       assertEquals(at(size, units), Right(TxMeasure(read.size + 4L, units.mem, units.steps, 0L)))
       val under = ExUnits(units.mem - 1, units.steps)
@@ -554,8 +578,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         withParams(s(40), tip, ReferenceBuild.Leios)(
           _.copy(maxRefScriptSizePerTx = limit)
         ) match
-          case Right(Right(l: DijkstraLedger)) => l.withUtxo(l.utxo ++ outputs).phase2(read)
-          case other                           => fail(s"no Dijkstra ledger: $other")
+          case Right(Right(l: DijkstraLedger)) =>
+            l.withUtxo(l.utxo ++ outputs).phase2(read, ReferenceBuild.Leios)
+          case other => fail(s"no Dijkstra ledger: $other")
       val (read, outputs, size) = testnet.iterator
         .map((r, o) => (r, o, at(BigInt(1) << 24, r, o).fold(e => fail(e.message), identity)))
         .find(_._3 > 0)
@@ -606,9 +631,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         }
         .find((_, _, batch, top) => batch > top)
         .getOrElse(fail("no batch whose sub-transactions read a reference script"))
-      assertEquals(ledgerAt(BigInt(batch), outputs).phase2(read), Right(batch))
       assertEquals(
-        ledgerAt(BigInt(batch - 1), outputs).phase2(read).left.map(refusedOf),
+        ledgerAt(BigInt(batch), outputs).phase2(read, ReferenceBuild.Leios),
+        Right(batch)
+      )
+      assertEquals(
+        ledgerAt(BigInt(batch - 1), outputs).phase2(read, ReferenceBuild.Leios).left.map(refusedOf),
         Left(
           Vector(
             DijkstraMempoolPredFailure.LedgerFailure[Dijkstra](
@@ -829,7 +857,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         held.sync(Right(ledgerOf(s(41), after)), after.slot, envOf(s(41), after))
       assertEquals(next.entries, Vector.empty)
       dropped match
-        case Vector((e, Rejection.DijkstraRefused(_, failures))) =>
+        case Vector((e, Rejection.DijkstraRefused(_, failures, _))) =>
           assertEquals(e.id, entry.id)
           assertEquals(
             failures,
@@ -1127,13 +1155,15 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .add(dijkstra(submitted), envOf(s(41), tip), Source.Local)
         .fold(identity, _ => fail("admitted"))
       val failures = refused match
-        case Rejection.DijkstraRefused(_, fs) => fs
-        case other                            => fail(s"not refused by Dijkstra's rules: $other")
+        case Rejection.DijkstraRefused(_, fs, _) => fs
+        case other                               => fail(s"not refused by Dijkstra's rules: $other")
       assertEquals(
         LocalSubmission.response(Refused(refused, Some(Era.Dijkstra))),
         LocalTxSubmissionServer.Response.Rejected(
-          xyz.kd5ujc.scarab.node.ntc.DijkstraFailureCbor
-            .applyTxError(failures)
+          DijkstraFailureCbor
+            .applyTxError(failures)(using
+              ContextErrorTags.of(ReferenceBuild.Leios)
+            )
             .fold(e => fail(s"no encoding: $e"), identity)
         )
       )

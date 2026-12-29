@@ -272,7 +272,14 @@ object LedgerSnapshotImport:
           )
         )
         _ <- SnapshotPoint
-          .check[F](ownedDb, config.identity, anchor, file.era, config.byronEpochSlots)
+          .check[F](
+            ownedDb,
+            config.identity,
+            anchor,
+            file.era,
+            config.byronEpochSlots,
+            config.layout.build
+          )
         metaFile <- files.readAll(source / "meta").compile.to(Array)
         meta <- lift(SnapshotMeta.parse(Bytes.wrap(metaFile)).leftMap(Error.Metadata(_)))
         _ <- lift(

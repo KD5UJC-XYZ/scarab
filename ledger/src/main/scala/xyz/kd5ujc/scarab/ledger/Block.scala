@@ -314,7 +314,10 @@ object Block:
           (header, parts) <- shelley(era, at(era), n, build)
           body <- segregated(parts, era, at(era))
         yield Shelley(era, header, body.transactions, body.size, body.hash, body.segments)
-      case Enveloped.Dijkstra => LeiosBlock.read(root).map(Dijkstra(_))
+      case Enveloped.Dijkstra =>
+        LeiosBlock
+          .read(root, explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra)))
+          .map(Dijkstra(_))
     }
 
   /** [[read]] up to the header, and the digest of the body after it, whose contents are not read.
@@ -737,25 +740,39 @@ object Block:
         .flatMap(_ => segregated(items, era, version))
         .map(body => Shelley(era, header, body.transactions, body.size, body.hash, body.segments))
 
-  /** A block of Shelley, Allegra or Mary read as [[decodeShelley]] reads it, up to its header: the
-    * whole block parsed as CBOR and the envelope, with the same refusals; then the block's list, of
-    * any length, and its header (the header refused where the list holds none, as a segment is,
-    * [[Segments]]), its body's segments not read and the list's length not checked. A block of a
-    * later era is read up to its header as the block decoder reads it, and given by its era (the
-    * `Left`), a Dijkstra block whole. The checks of [[segregated]] (the counts of bodies and
-    * witness sets, the auxiliary data's indices) and of the list's length are left to the reader of
-    * the segments.
+  /** A block of Shelley, Allegra or Mary read as [[decodeShelley]] reads it for `build`, up to its
+    * header: the whole block parsed as CBOR and the envelope, with the same refusals; then the
+    * block's list, of any length, and its header (the header refused where the list holds none, as
+    * a segment is, [[Segments]]), its body's segments not read and the list's length not checked. A
+    * block of a later era is read up to its header as the block decoder reads it, and given by its
+    * era (the `Left`), a Dijkstra block whole. The checks of [[segregated]] (the counts of bodies
+    * and witness sets, the auxiliary data's indices) and of the list's length are left to the
+    * reader of the segments.
+    *
+    * 12.0 reads a block of another era by its own decoders. The builds before it are not told apart
+    * here: such a block is read by its era's default build ([[Header.defaultBuildFor]]), a Dijkstra
+    * block by the Leios build's decoder, whichever of them `build` is.
     */
-  private[ledger] def decodeSegments(raw: Bytes): Either[ChainError, Either[Era, Segments]] =
-    decodeWith(raw, DetachedRecords.Shapes.block)(root =>
-      envelope(root, None, None).flatMap {
+  private[ledger] def decodeSegments(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[ChainError, Either[Era, Segments]] =
+    val (shape, explicitBuild) = build match
+      case ReferenceBuild.Release12_0 =>
+        (DetachedRecords.Shapes.blockAt(DecoderVersion.of, build), Some(build))
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        (DetachedRecords.Shapes.block, None)
+    def buildFor(era: Era): ReferenceBuild = explicitBuild.getOrElse(Header.defaultBuildFor(era))
+    decodeWith(raw, shape)(root =>
+      envelope(root, None, explicitBuild).flatMap {
         case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
           segmentsOf(era, n).map(Right(_))
         // a block of an era with invalid transactions, read up to its header as the block
         // decoder reads it
         case Enveloped.Shelley(era, n) =>
-          shelley(era, DecoderVersion.of(era), n, Header.defaultBuildFor(era)).map(_ => Left(era))
-        case Enveloped.Dijkstra => LeiosBlock.read(root).map(_ => Left(Era.Dijkstra))
+          shelley(era, DecoderVersion.of(era), n, buildFor(era)).map(_ => Left(era))
+        case Enveloped.Dijkstra =>
+          LeiosBlock.read(root, buildFor(Era.Dijkstra)).map(_ => Left(Era.Dijkstra))
         // no epoch slots are given, so the envelope refuses a Byron block before this
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
       }

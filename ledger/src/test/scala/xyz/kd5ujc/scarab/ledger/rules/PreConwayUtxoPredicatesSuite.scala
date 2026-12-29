@@ -143,6 +143,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
   private trait AlonzoFam[E <: EraTag] extends Fam[E]:
     def tooBig(outs: NonEmptyList[(Int, Int, EraTxOut[E])]): UtxoPredFailure[E]
     def tooManyCollateral(count: Long, max: Long): UtxoPredFailure[E]
+    def exUnitsTooBig(units: ExUnits, max: ExUnits): UtxoPredFailure[E]
 
     /** UTXOS's refusal of a transaction flagged invalid whose scripts, none, pass. */
     def passedUnexpectedly: L[E]
@@ -252,6 +253,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       AlonzoUtxoPredFailure.TooManyCollateralInputs(
         era.Mismatch(w16(count), w16(max))
       )
+    def exUnitsTooBig(units: ExUnits, max: ExUnits) =
+      AlonzoUtxoPredFailure.ExUnitsTooBigUTxO(era.Mismatch(units, max))
     def passedUnexpectedly = ledger(AlonzoUtxoPredFailure.UtxosFailure(mismatch[Alonzo]))
     def updated(
         pp: era.PParams[Alonzo],
@@ -287,6 +290,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
           era.Mismatch(w16(count), w16(max))
         )
       )
+    def exUnitsTooBig(units: ExUnits, max: ExUnits) =
+      in(AlonzoUtxoPredFailure.ExUnitsTooBigUTxO(era.Mismatch(units, max)))
     def passedUnexpectedly = ledger(in(AlonzoUtxoPredFailure.UtxosFailure(mismatch[Babbage])))
     def updated(
         pp: era.PParams[Babbage],
@@ -353,7 +358,8 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       transaction(Vector(TestLedger.out(address, funds - fee)), isValid = isValid)
 
     // Babbage's UTXO runs `validateTooManyCollateralInputs` (`Babbage/Rules/Utxo.hs:412`), Alonzo's
-    // does not (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975)
+    // does in 12.0 (`Alonzo/Rules/Utxo.hs:575`, cardano-ledger 89d02d31; `Alonzo/Imp/UtxoSpec.hs:
+    // 79-96`) and not before it (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975)
     test(s"$name: collateral count is checked from Babbage, without redeemers, either flag") {
       for valid <- Vector(true, false) do
         val tx = transaction(
@@ -365,8 +371,36 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
         val counted =
           if major >= 7 then Vector(f.ledger(f.tooManyCollateral(4, 3))) else Vector.empty
         assertEquals(judge[E](tx, pp)._1, flag(valid, counted))
+        assertEquals(judge[E](tx, pp, build = ReferenceBuild.Leios)._1, flag(valid, counted))
+        val node12 = ReferenceBuild.Release12_0
+        assertEquals(
+          judge[E](tx, pp, build = node12)._1,
+          flag(valid, Vector(f.ledger(f.tooManyCollateral(4, 3))))
+        )
         val three = tx.copy(body = tx.body.copy(collateral = collateral.take(3)))
         assertEquals(judge[E](three, pp)._1, flag(valid))
+        assertEquals(judge[E](three, pp, build = node12)._1, flag(valid))
+    }
+
+    test(s"$name: crafted: 12.0 counts the collateral after it checks the units") {
+      // a crafted case, not a reference recording: `validateExUnitsTooBigUTxO`, then
+      // `validateTooManyCollateralInputs` (`Alonzo/Rules/Utxo.hs:572-575`, cardano-ledger
+      // 89d02d31), on one transaction that fails both
+      val units = pp.maxTxExUnits.copy(mem = pp.maxTxExUnits.mem + 1)
+      val base = transaction(
+        Vector(TestLedger.out(alice.address(), funds - fee)),
+        collateral,
+        isValid = true
+      )
+      val tx = base.copy(witnesses =
+        base.witnesses.copy(redeemers = Vector(Redeemer(0, 0, Bytes(Vector(0x01.toByte)), units)))
+      )
+      val both = Vector(
+        f.ledger(f.exUnitsTooBig(units, pp.maxTxExUnits)),
+        f.ledger(f.tooManyCollateral(4, 3))
+      )
+      val judged = judge[E](tx, pp, build = ReferenceBuild.Release12_0)._1
+      assertEquals(judged.filter(both.contains), both, judged.mkString("\n"))
     }
 
     test(s"$name: bootstrap attribute payloads allow 64 bytes and refuse 65") {

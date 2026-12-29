@@ -1,0 +1,94 @@
+{
+ "entries": {
+  "def ledger.era.rules.ConwayLedgers.ledgersFold": {
+   "class": "Mirror",
+   "digest": "fc4f785a92513709",
+   "evidence": [
+    "DijkstraLedgerSuite",
+    "ConwayBbodyImpSuite"
+   ],
+   "note": "Conway's LEDGERS at the eras that run it, each transaction while the judgment is failure-free (whenFailureFreeDefault), its era's mkStAnnTx, reference scripts' size and LEDGER given; the block's limits threaded beside the cache instead of in LEDGER's state (LedgerStateWithLimits), each transaction's units and reference scripts added after its LEDGER, as LEDGER adds them, and checked against the parameters",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      193,
+      234
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "ledgersTransition"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      193,
+      234
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "ledgersTransition"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      247,
+      260
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "validateBodyRefScriptsSizeTooBig"
+    }
+   ]
+  },
+  "def ledger.era.rules.ConwayLedgers.ledgersTransition": {
+   "class": "Mirror",
+   "digest": "a14ebec765dbfeac",
+   "evidence": [
+    "ConwayBbodyImpSuite"
+   ],
+   "note": "the fold at Conway, in 12.0 alone (ConwayBlockLimits), a transaction's reference scripts by txNonDistinctRefScriptsSize against the UTxO set the ones before it left, at every version; the parameters of LEDGER and the contexts made ahead given by the caller; ConwayBbodyImpSuite judges the reference's own blocks as its LedgersSpec expects; 12.0's arm is held to cases written from its source, against no run of cardano-node 12.0.0 (#1979)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
+     "lines": [
+      193,
+      234
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "ledgersTransition"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway.hs",
+     "lines": [
+      49,
+      55
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "ApplyTx ConwayEra"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.ConwayBlockLimits.of",
+    "enum ledger.era.rules.ConwayBlockLimits",
+    "object ledger.era.rules.ConwayBlockLimits"
+   ],
+   "reason": "the choice among the reference builds' forms of one rule, which the reference makes by being another build: a closed enum its rule matches on, the form of each build, and the companion. The rule each is read by names both forms' sources (#1979)"
+  },
+  {
+   "definitions": [
+    "object ledger.era.rules.ConwayLedgers"
+   ],
+   "reason": "the object that stands for the reference's module Conway/Rules/Ledgers"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ConwayLedgers.scala"
+}

@@ -152,12 +152,11 @@
    ]
   },
   "def node.ntc.QueriedSeat.of": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "828c836cea3ddbd8",
-   "evidence": [
-    "Node12PoolAnswersSuite"
-   ],
-   "structure": "same",
+   "note": "keeps the pools of the seats in a tree bounded by the number of seats, where the reference sorts the prefix of a vector of all pools in place; the result is tested against a full sort, not yet against a committee a cardano-node 12.0.0 paired",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
    "upstream": [
     {
      "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",

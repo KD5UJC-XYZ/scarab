@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.ledger.era.Mismatch as EraMismatch
 import xyz.kd5ujc.scarab.ledger.era.Relation.{RelEQ, RelLTEQ}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlock, ConwayPParams, ConwayTx, ConwayTxOut}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraImpBatch as B
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoBbody,
   AlonzoBbodyPredFailure,
@@ -513,8 +514,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
   ): Vector[Refused] =
     val all = fs.toChain.toVector
     val ledgers = all.collect { case ConwayBbodyPredFailure.LedgersFailure(l) =>
-      (l: ShelleyLedgersPredFailure[Conway]) match
-        case ShelleyLedgersPredFailure.LedgerFailure(f) => f
+      ConwayTestKit.ledgerFailure(l)
     }
     // a block of more transactions has none here: the era's failures do not say which transaction
     // each is of

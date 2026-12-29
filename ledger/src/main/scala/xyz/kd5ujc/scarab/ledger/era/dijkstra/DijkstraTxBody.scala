@@ -417,7 +417,7 @@ object DijkstraTxBody:
       _ <- V12.nonEmpty(read, DecodeField.Certificates)
     yield read.zip(items))
       .leftMap(EraTxError.Decode(_))
-      .flatMap(_.traverse((c, item) => DijkstraProcedures.cert(c, Right(item))))
+      .flatMap(_.traverse((c, item) => DijkstraProcedures.cert(c, Right(item), build)))
 
   /** Key 23: `decodeSubTransactions` (`TxBody.hs:452-456`,
     * `decodeNonEmptySetLikeEnforceNoDuplicatesAnn`, cardano-ledger 9df9f98c): the tag 258 allowed,

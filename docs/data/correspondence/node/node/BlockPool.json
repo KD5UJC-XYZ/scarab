@@ -109,6 +109,12 @@
   },
   {
    "definitions": [
+    "val node.BlockPool#referenceBuild"
+   ],
+   "reason": "the build the pool's blocks are read as, by which a block of this node's forger is matched to its header (#1979)"
+  },
+  {
+   "definitions": [
     "object node.BlockPool.Matched",
     "val node.BlockPool.Delivered#matched",
     "val node.BlockPool.Matched.unrevealed"

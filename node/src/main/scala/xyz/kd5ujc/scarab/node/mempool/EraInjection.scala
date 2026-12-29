@@ -68,9 +68,9 @@ enum EraInjection:
     * refusal: the era mismatch, naming the era the combinator names ([[EraInjection]]), or no
     * verdict where the node's two readings of a transaction of the ledger's era disagree. Only
     * [[Redecode]] reaches Dijkstra, or leaves it: [[Translate]] is cardano-node 11.1.3's, whose
-    * node never enters it.
+    * node never enters it. A transaction decoded again in Dijkstra is read as `build` reads it.
     */
-  def into(t: InEra, ledger: PoolLedger): Either[Rejection, InEra] =
+  def into(t: InEra, ledger: PoolLedger, build: ReferenceBuild): Either[Rejection, InEra] =
     def mismatch(era: Era): Rejection = Rejection.WrongEra(era.index, ledger.era)
     if t.era == ledger.era then EraInjection.projected(ledger, t)
     else
@@ -85,7 +85,7 @@ enum EraInjection:
               EraInjection.translate(t, ledger, e.layout).leftMap(mismatch)
             case c: ConwayPoolLedger =>
               EraInjection.translate(t, ledger, c.layout).leftMap(mismatch)
-        case Redecode => EraInjection.redecode(t, ledger)
+        case Redecode => EraInjection.redecode(t, ledger, build)
 
   /** How a held transaction brought into a new era is validated there: under [[Translate]] it stays
     * validated and is applied again without the static checks (`InjectValidatedTx`,
@@ -214,8 +214,8 @@ object EraInjection:
   /** [[redecode]] into a Dijkstra ledger: Dijkstra's mempool decoder of the transaction serialised
     * in its era; the era the mismatch names is the transaction's.
     */
-  private[mempool] def intoDijkstra(t: InEra): Either[Era, InEra] =
-    DijkstraRead.submitted(t.raw).bimap(_ => t.era, InEra.InDijkstra(_))
+  private[mempool] def intoDijkstra(t: InEra, build: ReferenceBuild): Either[Era, InEra] =
+    DijkstraRead.submitted(t.raw, build).bimap(_ => t.era, InEra.InDijkstra(_))
 
   /** The transaction serialised in its era ([[InEra.raw]]) and decoded whole in the ledger's era,
     * with nothing left over (`deserialiseFromBytes fromCBOR`, `InjectTxs.hs:239-247` at
@@ -224,7 +224,11 @@ object EraInjection:
     * ([[ConwayPoolLedger.read]]), Dijkstra's by its mempool decoder (`decodeDijkstraTopTx`,
     * [[DijkstraRead.submitted]]). The era the mismatch names is the transaction's.
     */
-  private def redecode(t: InEra, ledger: PoolLedger): Either[Rejection, InEra] =
+  private def redecode(
+      t: InEra,
+      ledger: PoolLedger,
+      build: ReferenceBuild
+  ): Either[Rejection, InEra] =
     val from = t.era
     val mismatch: Rejection = Rejection.WrongEra(from.index, ledger.era)
     def parts(to: Era): Either[Rejection, Block.Transaction] =
@@ -234,7 +238,7 @@ object EraInjection:
         DetachedRecords.Shapes.transaction(to)
       )(_ => mismatch)(root => TxEnvelope.parts(root, to).leftMap(_ => mismatch))
     ledger match
-      case _: DijkstraLedger => intoDijkstra(t).leftMap(_ => mismatch)
+      case _: DijkstraLedger => intoDijkstra(t, build).leftMap(_ => mismatch)
       case e: EarlierPoolLedger[?] =>
         parts(e.era).flatMap(p =>
           EarlierRead.of(e.eraOf, p, e.layout).bimap(_ => mismatch, InEra.InEarlier(_))
