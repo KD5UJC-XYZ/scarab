@@ -125,7 +125,7 @@ object LeiosEb:
       build: ReferenceBuild = ReferenceBuild.Leios
   ): Either[Error, LeiosEb] =
     if bytes.size > LeiosFetch.MaxEbBytes then Left(Error.TooLarge(bytes.size))
-    else decodeReferences(bytes, build)
+    else kept(bytes, EbReferences.decode(bytes, build))
 
   /** Read W49's stored references as voting and block application decode a stored body
     * (`decodeEndorserBlock`, Shelley/Leios.hs:117-129 at ouroboros-consensus d6856cd1, reading the
@@ -142,9 +142,19 @@ object LeiosEb:
       bytes: Bytes,
       build: ReferenceBuild
   ): Either[Error, LeiosEb] =
-    EbReferences
-      .decode(bytes, ReferenceBuild.Leios)
-      .flatTap(refs => TransactionCount.of(build).guard(refs.txRefs.length))
+    kept(
+      bytes,
+      EbReferences
+        .decode(bytes, ReferenceBuild.Leios)
+        .flatTap(refs => TransactionCount.of(build).guard(refs.txRefs.length))
+    )
+
+  /** The body `bytes` of the references read from them. */
+  private def kept(
+      bytes: Bytes,
+      read: Either[LedgerDecodeError, EbReferences]
+  ): Either[Error, LeiosEb] =
+    read
       .bimap(
         Error.Undecodable(_),
         refs =>
