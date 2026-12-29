@@ -19,8 +19,9 @@
   (`sighup`), and so does the `PoolKesPersistFailed` alert.
 - Another key at `kes.skey.next`, a KES key or another file of the pool (a VRF key, a certificate, a file of voting
   keys), is no longer erased, by a write-back, a start or a SIGHUP; every write-back that meets it fails until it is
-  moved away, with that cause or another met first. Nor does a write-back replace such a file at `kes.skey`: it leaves
-  the file, as it leaves another KES key there. A write-back no longer erases a key put over `kes.skey`
+  moved away, with that cause or another met first. Nor does a write-back replace such a file at `kes.skey`. Another KES
+  key there ends the write-back without a failure, as before; a file of another type is a failure with that file's
+  error (`kesPersistFailed`), tried again every 300 slots. A write-back no longer erases a key put over `kes.skey`
   while it was replacing the file either: it fails and keeps it. Without the atomic exchange an instant remains in which such a key is
   lost, so publish a new pair in a directory of its own (`docs/running/forging.md`).
 - The key is written back to the very file it was read from, at a start too; a link that moved between two lookups could
@@ -42,7 +43,9 @@
   could be read as the key or erased. `--kes-skey` itself may still lead through links.
 - A stage or a key file that was there before is written over itself, the same bytes, before it is forced to disk and
   the other copy erased: after a force that failed, a later one can succeed without having written the bytes. The node
-  therefore needs write access to `kes.skey` to erase a stage beside it at a start, as it does to write a key back.
+  therefore needs write access to `kes.skey` to erase a stage beside it at a start, as it does to write a key back. A
+  documented limit: a loss of power during that write relies on the disk not damaging a sector it is writing over
+  (`docs/running/forging.md`).
 - A write-back that cannot read the key file or its stage changes neither, and fails; before,
   it could replace or erase the file it had not read, or report success beside it.
 - The recovery forces the directory before it erases the predecessor an exchange left, and the key file and its directory

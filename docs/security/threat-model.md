@@ -91,7 +91,9 @@ use ends; the binding's native code copies the scalar for each call and frees th
 clearing them. The VRF, KES and BLS key files are read, and the KES key file written, as bytes (`secret.KeyText`), through native memory zeroed before it is freed and a
 scratch, with no `String` of the key, except where an envelope is not flat, or its hex or CBOR is refused by the
 text reader: then the whole file is read as text as before, so that one such envelope in a file of several voting
-keys leaves every key of that file in a `String` that nothing erases. `scripts/check_crypto_guard.py` holds these
+keys leaves every key of that file in a `String` that nothing erases. A file of several voting keys put at `kes.skey` or
+`kes.skey.next` is read by the KES key's reader, for which an array is no flat envelope: each look at that name reads
+the whole file into such a `String`, however its envelopes are written. `scripts/check_crypto_guard.py` holds these
 packages to the secret path's rules. The node's hot keys own the keys once read, one generation of
 credentials at a time: an evaluation of the VRF key leases the generation in force for its duration,
 a reload installs the next at once, and a superseded, disabled or refused generation's keys are

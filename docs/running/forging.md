@@ -107,7 +107,8 @@ has to change both before they run out. The node does four things for that; a dr
   persistence failure too, at a start, a reload or a write-back, and the file it could not erase keeps its name, so
   that a later write-back or the next start tries again; see "When the KES key file and its stage disagree" below. Thus process-crash recovery
   has a complete replacement after predecessor erasure. Power-loss durability depends on the filesystem,
-  mount, device and storage controller honoring file and directory force and same-filesystem atomic rename;
+  mount, device and storage controller honoring file and directory force and same-filesystem atomic rename, and not
+  damaging a sector they are writing over;
   unsupported or failed directory force is surfaced as a typed persistence failure, but for the force a start or a
   SIGHUP makes of a key file it found in order: if that one fails, the key is taken and nothing is reported. A key file
   you put in place yourself is only as durable as your copy: run `sync` after it, before you start the node or send
@@ -413,7 +414,8 @@ read.
 A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with nothing at `kes.skey.next`. It
 erases a key only once the same key, at the same period or later, is on disk under the other name; a damaged
 `kes.skey.next` it erases once `kes.skey` is whole and on disk. What it finds at either name it first writes over itself,
-the same bytes, because a file can read back whole after a failed write to the disk; so the node needs write access to
+the same bytes, because a file can read back whole after a failed write to the disk (what a loss of power can do then is
+the last of the limits below); so the node needs write access to
 `kes.skey`, also at a start that finds a stage beside it. Otherwise it fails (`kesPersistFailed`) and keeps both
 files, among others in these cases:
 
@@ -422,6 +424,9 @@ files, among others in these cases:
   first. If it is a KES key that belongs to a new pair whose certificate is in place and `kes.skey` is damaged, send
   SIGHUP: the recovery takes it if `kes.skey` holds a zero byte, as the node's own erasure leaves. If the reload is
   refused, install the pair again. Otherwise move it away.
+- `kes.skey` holds a file of another type, such as a VRF key or a certificate. The node keeps it and signs on; a restart
+  would be refused. Move it away and put the pool's KES key file back, or install a new pair and send SIGHUP: with no
+  file there the node writes none (`kesFileAbsent`).
 - A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back; `kes.skey.next` may
   then hold the node's own evolved key. If the message says that it could not be moved back, look at both files before
   you remove either (`cardano-cli` derives the verification key): the new key can be at either name.
@@ -450,7 +455,7 @@ disk yet ([#2022](https://github.com/KD5UJC-XYZ/scarab/issues/2022)).
 
 If `kes.skey.next` is a hard link to `kes.skey`, the node removes that name and erases nothing.
 
-Three limits remain:
+Four limits remain:
 
 - Damage from outside that puts zeros in the key file while the predecessor lies at the stage's name, between the
   exchange and the predecessor's erasure, cannot be told from the node's own erasure: the predecessor is installed.
@@ -459,6 +464,11 @@ Three limits remain:
 - A running node repairs a key file that was damaged from outside. If it crashes once the stage is whole and before
   the key file is replaced, the next start is refused although the stage holds the latest key, because nothing on disk
   shows that it is not a predecessor. Install a new KES key and certificate and remove `kes.skey.next`, as above.
+- A stop of the node, a short write or a refused one while a file is written over itself leaves the same bytes. A loss
+  of power at that moment relies on the disk not damaging a sector it is writing over. If the disk does damage it, the
+  only whole key can be unreadable: the next start is refused, and you install a new KES key and certificate. Or, if an
+  older whole key lies at `kes.skey.next` and the damage put a zero byte in `kes.skey`, the next start takes that older
+  key ([ADR 0015](../adr/0015-kes-key-written-back-and-checked-reload.md#a-limit-of-the-disk)).
 
 ### Keys in memory
 
