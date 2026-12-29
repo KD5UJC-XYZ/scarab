@@ -35,6 +35,7 @@ import xyz.kd5ujc.scarab.ledger.{
   LeiosHeader,
   LedgerFailure,
   NetworkIdentity,
+  StoredNetworkIdentity,
   FirstImmutableProblem,
   NodeError,
   StorageError,
@@ -412,6 +413,16 @@ object ChainStorage:
   /** A volatile block rebuilt by [[resume]]. */
   final case class Resumed[S](ref: BlockRef, raw: Bytes, state: S, view: SelectView)
 
+  /** Whether an open as `expected` would write its Dijkstra genesis into the identity `stored`,
+    * which records none ([[NetworkIdentityFile.adoptDijkstra]], [[NetworkIdentityFile.migrate]]).
+    * An identity of before V6 is not: it has the operator's confirmation, or no admission.
+    */
+  private def adoptsBinding(stored: StoredNetworkIdentity, expected: NetworkIdentity): Boolean =
+    stored match
+      case StoredNetworkIdentity.Complete(found, _)   => found.adopts(expected)
+      case StoredNetworkIdentity.BeforeDijkstra(_, _) => expected.dijkstraGenesis.isDefined
+      case StoredNetworkIdentity.Legacy(_, _)         => false
+
   /** Read-only identity and format checks, reusable before the backing store is acquired. Database
     * ownership must already be held by callers that open an on-disk database.
     */
@@ -430,6 +441,31 @@ object ChainStorage:
         if !Files.exists(root) then false
         else Using.resource(Files.walk(root))(_.skip(1).findAny().isPresent)
       }
+    // a file beside the identity: what a build has written since it recorded the identity
+    def holdsData: F[Boolean] =
+      AtomicFile.guard[F, Boolean](dir.toString) {
+        val root = dir.toNioPath
+        val identityFile = (dir / NetworkIdentityFile.FileName).toNioPath
+        Files.exists(root) && Using.resource(Files.walk(root))(
+          _.anyMatch(file => Files.isRegularFile(file) && file != identityFile)
+        )
+      }
+    // 12.0 records its Dijkstra genesis before it opens a store, so data beside an identity
+    // without one is another build's, which the binding would lock out of its own database
+    def refuseAdoption(expected: NetworkIdentity): F[Unit] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
+      case ReferenceBuild.Release12_0 =>
+        F.whenA(!confirmLegacy)(
+          (NetworkIdentityFile.read[F](dir).map(_.exists(adoptsBinding(_, expected))), holdsData)
+            .mapN(_ && _)
+            .flatMap(
+              F.whenA(_)(
+                StorageError
+                  .DijkstraBindingNeedsConfirmation(dir.toString, referenceBuild)
+                  .raise[F, Unit]
+              )
+            )
+        )
     def validateFirstPredecessor(expected: NetworkIdentity): F[Unit] =
       FileImmutableStore.firstBlockReadOnly[F](dir / "immutable").flatMap {
         case None => F.unit
@@ -456,6 +492,7 @@ object ChainStorage:
       // a database written under another build is refused here, before any store is opened and
       // before the format check reads any file past its header (#1969)
       _ <- SnapshotBuild.admit[F](dir / "snapshots", referenceBuild)
+      _ <- identity.traverse_(refuseAdoption)
       _ <- SnapshotMigration.preflight[F](dir / "snapshots")
       _ <- F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
         FileImmutableStore.preflightReadOnly[F](dir / "immutable", chunkSlots)

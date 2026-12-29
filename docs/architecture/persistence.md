@@ -475,7 +475,10 @@ matching V6 file without writing it (OD-2 of #54, [decisions](../decisions.md)).
 recorded `none` adopts a configured Dijkstra genesis once: `ChainStorage.open` rewrites the identity with
 the configured binding, its provenance and other fields unchanged (`NetworkIdentityFile.adoptDijkstra`),
 and logs `networkRecorded` with `adoptedDijkstraGenesis: true`; `verify` and the read-only preflight
-accept that case without writing. A recorded binding is compared like every other field: one that
+accept that case without writing. The `12.0` build, which records its Dijkstra genesis in every database it makes, adopts
+it into a V6 file or a recorded `none` only in a database that holds nothing else, or with
+`--adopt-legacy-network-identity`; otherwise `ChainStorage.preflight` refuses the start before anything is written
+(`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron
 genesis), is a `NetworkMismatch`.
 

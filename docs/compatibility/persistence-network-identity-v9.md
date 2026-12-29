@@ -16,7 +16,8 @@ its other fields equal the configured identity, keeping its provenance; one of a
 when `ChainStorage.open` runs (`NetworkIdentityFile.adoptDijkstra`, logged as `networkRecorded` with
 `adoptedDijkstraGenesis`); a recorded binding is never replaced, so a different configured one, or none
 configured, is a `NetworkMismatch`. `verify` and the read-only preflight accept a V6 file and a pending
-adoption without writing. The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
+adoption without writing. Under the `12.0` build the preflight refuses both in a database that holds data, without
+the operator's confirmation (`DijkstraBindingNeedsConfirmation`, #1979). The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
 ([decisions](../decisions.md)); the layout is in [persistence](../architecture/persistence.md).
 
 ## Evidence
@@ -28,7 +29,8 @@ no-op; without a Dijkstra genesis it records `none`, which then adopts a configu
 a recorded binding against another or none is a mismatch with the file unchanged; `none` with none stays
 `none`; another network's identity and a migration without configuration are refused. `ChainStorageSuite`
 runs the migration and the adoption through `ChainStorage.open`, including the logged event and a second
-open that logs nothing. `FormatMigrationSuite` round-trips every registered identity version. The restart
+open that logs nothing. `DijkstraBindingAdmissionSuite` holds which builds adopt into a database
+that holds data. `FormatMigrationSuite` round-trips every registered identity version. The restart
 scenario (`devnet.py restart`) checks that the database's identity is V9.
 
 ## Explicitly unchecked or unconfirmed

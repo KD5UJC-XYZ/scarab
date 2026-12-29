@@ -4,6 +4,8 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.ExitCode
 import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.storage.StorageTestKit
 
@@ -80,6 +82,56 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
       yield
         assertEquals((none, noStore), (ExitCode(1), ExitCode(1)))
         assert(!opened, "a database directory was made")
+    }
+  }
+
+  /** Every file under `dir` and its bytes. */
+  private def tree(dir: Path): cats.effect.IO[Map[String, Vector[Byte]]] = cats.effect.IO.blocking {
+    Using.resource(Files.walk(dir))(
+      _.iterator.asScala
+        .filter(Files.isRegularFile(_))
+        .map(file => dir.relativize(file).toString -> Files.readAllBytes(file).toVector)
+        .toMap
+    )
+  }
+
+  // an 11.1 run stopped before its first snapshot leaves nothing that records its build: only the
+  // missing Dijkstra binding of its identity tells its database from one of 12.0
+  test("12.0 refuses an 11.1 database without a snapshot, which 11.1 then opens as it was") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      val confirm = "--adopt-legacy-network-identity"
+      for
+        genesis <- withDijkstra(dir)
+        first <- Main.run(follow(db.toString, "11.1"))
+        written <- tree(db.toNioPath)
+        refused <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        kept <- tree(db.toNioPath)
+        reopened <- Main.run(follow(db.toString, "11.1"))
+        confirmed <- Main.run(follow(db.toString, "12.0", genesis.toString) :+ confirm)
+      yield
+        assertEquals(first, ExitCode.Success)
+        assert(written.keySet.exists(_.startsWith("immutable")), written.keySet)
+        assert(!written.keySet.exists(_.startsWith("snapshots")), written.keySet)
+        assertEquals(refused, ExitCode(1))
+        assertEquals(kept, written)
+        assertEquals(reopened, ExitCode.Success)
+        assertEquals(confirmed, ExitCode.Success)
+    }
+  }
+
+  test("12.0 reopens its own database without a snapshot, and one made in an empty directory") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        genesis <- withDijkstra(dir)
+        _ <- cats.effect.IO.blocking(Files.createDirectory(db.toNioPath))
+        first <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        written <- tree(db.toNioPath)
+        again <- Main.run(follow(db.toString, "12.0", genesis.toString))
+      yield
+        assertEquals((first, again), (ExitCode.Success, ExitCode.Success))
+        assert(!written.keySet.exists(_.startsWith("snapshots")), written.keySet)
     }
   }
 
