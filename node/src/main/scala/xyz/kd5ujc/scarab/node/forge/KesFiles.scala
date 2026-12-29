@@ -549,8 +549,10 @@ object KesFiles:
     case Rewritten
 
   /** The file `path` forced to disk by `force`. It is [[Forcing.Rewritten]] through the one channel
-    * its bytes are read from and forced through: the same bytes at the same place, so that an
-    * interruption changes nothing.
+    * its bytes are read from and forced through: the same bytes at the same place. The end of the
+    * process, a short write or a refused one leaves them as they were. A loss of power before the
+    * force returns relies on the disk not to damage a sector it is writing over (ADR 0015), so a
+    * copy this call forced is not written again.
     */
   private def forced(path: Path, operation: KesFileOperation, forcing: Forcing, ops: FileOps)(
       force: FileChannel => Unit
@@ -940,11 +942,34 @@ object KesFiles:
       case (_, Content.Damaged(refusal))            => Left(refusal)
       case (_, Content.Key(_) | Content.Foreign(_)) => Right(())
 
+  /** What is known of the key file on the disk once it is in order with its stage. */
+  private enum OnDisk:
+    /** As it was found: what became of the force of its bytes is not known. */
+    case Uncertain
+
+    /** Written over itself, forced and read back by this call, for the erasure of the stage beside
+      * it. It may be the only whole copy since, so it is not written again.
+      */
+    case Ensured
+
+    /** The stage, forced by this call, put in its place. */
+    case Placed(by: WriteProtocol)
+
+    /** How this call put a stage in the key file's place, if it did. */
+    def placed: Option[WriteProtocol] = this match
+      case Placed(by)          => Some(by)
+      case Uncertain | Ensured => None
+
+    /** How the key file is forced from here on. */
+    def forcing: Forcing = this match
+      case Uncertain           => Forcing.Rewritten
+      case Ensured | Placed(_) => Forcing.AsItIs
+
   /** The key file, judged to hold `main` (the key wanted, or damage), put in order with its stage:
-    * what it holds then, the newest whole key of the two, with no stage of that key left; and how
-    * the stage took its place, if it did. A damaged stage beside a whole key file is erased. A
-    * damaged key file with nothing to replace it stays, and so do two damaged files, with the key
-    * file's refusal: nothing shows that either is not worth keeping.
+    * what it holds then, the newest whole key of the two, with no stage of that key left; and what
+    * is known of it on the disk. A damaged stage beside a whole key file is erased. A damaged key
+    * file with nothing to replace it stays, and so do two damaged files, with the key file's
+    * refusal: nothing shows that either is not worth keeping.
     */
   private def inOrder(
       file: Path,
@@ -952,16 +977,17 @@ object KesFiles:
       wanted: Wanted,
       ops: FileOps,
       parsed: Parsed
-  ): Either[Stop, (Content, Option[WriteProtocol])] =
+  ): Either[Stop, (Content, OnDisk)] =
     def erase(held: KeyStatus, stage: Content) =
-      eraseStage(file, held, Forcing.Rewritten, stage, ops, parsed).orStop.as(main -> None)
+      eraseStage(file, held, Forcing.Rewritten, stage, ops, parsed).orStop
+        .as(main -> OnDisk.Ensured)
     def use(staged: KeyStatus) =
       install(file, main, staged, Forcing.Rewritten, ops, parsed)
-        .map(by => Content.Key(staged) -> Some(by))
+        .map(by => Content.Key(staged) -> OnDisk.Placed(by))
     lookedAtStage(file, ops, parsed).orStop.flatMap {
-      case None => Right(main -> None)
+      case None => Right(main -> OnDisk.Uncertain)
       case Some(stage) if stage.isOther(wanted.verificationKey) =>
-        wanted.besideOther(file, main).orStop.as(main -> None)
+        wanted.besideOther(file, main).orStop.as(main -> OnDisk.Uncertain)
       case Some(Content.Key(staged)) if wanted.behind(staged) =>
         Left(replacing(file, KesFileFailureCause.LaterKeyOnFile)).orStop
       case Some(stage) =>
@@ -1057,12 +1083,11 @@ object KesFiles:
       case Some(Content.Key(main)) if main.period > own.period =>
         Left(replacing(file, KesFileFailureCause.LaterKeyOnFile)).orStop
       case Some(main) =>
-        inOrder(file, main, Wanted.InMemory(own), ops, parsed).flatMap { (now, by) =>
+        inOrder(file, main, Wanted.InMemory(own), ops, parsed).flatMap { (now, onDisk) =>
+          val by = onDisk.placed
           val put =
-            // a key found in place is as uncertain as a stage found: success says it is on disk
-            if now == Content.Key(own) then
-              val forcing = by.fold(Forcing.Rewritten)(_ => Forcing.AsItIs)
-              keyDurable(file, forcing, ops).orStop.as(by)
+            // success says that the key is on disk, also one found in place
+            if now == Content.Key(own) then keyDurable(file, onDisk.forcing, ops).orStop.as(by)
             else staged(now, by).map(Some(_))
           put
             .flatMap(concluded)

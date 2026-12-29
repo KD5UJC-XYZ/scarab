@@ -66,6 +66,9 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
   *     A stage made a second name of the key file after it was told apart from it is overwritten,
   *     and the key file with it; the removal of such a name at the end of a write-back is followed
   *     by no last look.
+  *   - a write cut short leaves a prefix of the new bytes and the rest of the old: a sector that a
+  *     loss of power leaves unreadable, or as zeros, while a file is written over itself is not
+  *     modelled (the ADR's limit of the disk).
   *   - the directory: a force of it that failed is only made again, and the next that succeeds is
   *     taken for it.
   */
@@ -218,6 +221,9 @@ class KesFilesSpaceSuite extends FunSuite:
 
     /** The channel last written through, and up to where from the start of its file. */
     private var wrote = Option.empty[(FileChannel, Long)]
+
+    /** The channel bytes were last written over themselves through. */
+    private var rewrote = Option.empty[FileChannel]
 
     /** The files read back at their names since they came there. */
     private var readBack = Set.empty[Path]
@@ -425,12 +431,21 @@ class KesFilesSpaceSuite extends FunSuite:
       super.reread(channel)(use)
     override def rewrite(channel: FileChannel, bytes: ByteBuffer, position: Long): Int =
       step(Point.Rewrite, halfway = half(channel, bytes, position))
+      rewrote = Some(channel)
       writing(channel, position)(super.rewrite(channel, bytes, position))
 
     /** The force `at` of the file at `path`: once it fails, the file is not known to be on disk
-      * until it is written again.
+      * until it is written again. A file on disk already is not written over itself: it may be the
+      * only whole copy, and the write is a risk to it that nothing asks for.
       */
     private def forcing(at: Point, path: Path, channel: FileChannel): Unit =
+      check()
+      holding(
+        assert(
+          !(durable(path) && rewrote.exists(_ eq channel)),
+          s"$clue: ${path.getFileName}, on disk already, is written over itself: $last"
+        )
+      )
       try step(at)
       catch
         case e: IOException =>
