@@ -144,8 +144,26 @@ final class CoreDenotationsSuite extends munit.ScalaCheckSuite:
       Gen.long.map(BigInt(_) * Long.MaxValue)
     )
 
+  // of up to `words` 64-bit words
+  private def long(words: Int): Gen[BigInt] =
+    for
+      bits <- Gen.choose(1, 64 * words)
+      seed <- Gen.long
+      negative <- Gen.oneOf(true, false)
+      magnitude = BigInt(bits, scala.util.Random(seed)).setBit(bits - 1)
+    yield if negative then -magnitude else magnitude
+
   property("div and mod, quot and rem are the two Euclidean pairs of Haskell") {
-    Prop.forAll(integers, integers.suchThat(_ != 0)) { (x, y) =>
+    euclidean(integers, integers.suchThat(_ != 0))
+  }
+
+  // both ways to divide (`Division`)
+  property("the same of long operands") {
+    euclidean(long(1500), Gen.oneOf(long(2), long(140)))
+  }
+
+  private def euclidean(dividends: Gen[BigInt], divisors: Gen[BigInt]): Prop =
+    Prop.forAll(dividends, divisors) { (x, y) =>
       val results = for
         d <- in(DivideInteger, int(x), int(y))
         m <- in(ModInteger, int(x), int(y))
@@ -163,7 +181,6 @@ final class CoreDenotationsSuite extends munit.ScalaCheckSuite:
           assert(r.signum == 0 || r.signum == x.signum, s"rem $x $y = $r has the sign of $x")
         case other => fail(s"$other")
     }
-  }
 
   // `nonZeroSecondArg` (`Builtins.hs:248-266`, plutus 1.70.0.0)
   test("a division by zero fails with the reference's log line, in every variant") {
