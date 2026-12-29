@@ -1,27 +1,63 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.syntax.all.*
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.WordedError
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.json.JsonKind
-import xyz.kd5ujc.scarab.network.DiffTime
+import xyz.kd5ujc.scarab.network.{ChainSyncRuntime, DiffTime, ProtocolDeadline}
+import xyz.kd5ujc.scarab.node.cardanoconfig.Sections.ResponderCoreAffinityPolicy
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What the node takes of the `12.0` build's network settings, from a flat file or a cardano-config
-  * envelope; every other build has the defaults.
+  * envelope; every other build has the defaults, which are what it did before.
   *
   * @param protocolIdleTimeout
   *   `ProtocolIdleTimeout` (cardano-node d9ee5c7a `Configuration/POM.hs:402`,
   *   `CardanoConfigAdapter.hs:162`), the reference's 5 s where none is stated.
+  * @param timeWaitTimeout
+  *   `TimeWaitTimeout` (`POM.hs:403`, `CardanoConfigAdapter.hs:163`): how long the connection
+  *   manager holds a closed connection, the reference's 60 s where none is stated.
+  * @param chainSyncIdle
+  *   `ChainSyncIdleTimeout` ([[Node12Settings.idleOf]]): how long a ChainSync client served may
+  *   take to ask for the next header.
+  * @param txSubmissionInitDelay
+  *   `TxSubmissionInitDelay` (`POM.hs:456-459`, `CardanoConfigAdapter.hs:166-167`): the wait before
+  *   a peer is first asked for transactions, 60 s where none is stated
+  *   (`defaultTxSubmissionInitDelay`, `TxSubmission/Inbound/V2/Types.hs:1236-1237`,
+  *   ouroboros-network e1d9cb90). The earlier builds' servers do not wait, though their references
+  *   do.
   */
 final case class Node12Settings(
     protocolIdleTimeout: Option[DiffTime] = None,
+    timeWaitTimeout: Option[DiffTime] = None,
+    chainSyncIdle: ProtocolDeadline = ChainSyncRuntime.DefaultIdle,
+    txSubmissionInitDelay: DiffTime = DiffTime.Zero,
     txSubmission: TxSubmissionLogic = TxSubmissionLogic.V1
-)
+):
+  /** How long a closed connection is held; a negative time is none (`threadDelay`, `Core.hs:668`,
+    * ouroboros-network e1d9cb90).
+    */
+  def timeWait: FiniteDuration = timeWaitTimeout.fold(60.seconds)(_.toTimeout)
 
 object Node12Settings:
-  /** `.:?` of the flat file's keys (cardano-node d9ee5c7a `Configuration/POM.hs:402,455-463`), the
-    * window's two counts each a `Word16`, read whatever the logic; the other builds read none.
+  /** `defaultTxSubmissionInitDelay` of cardano-node 12.0.0. */
+  val DefaultInitDelay: DiffTime = DiffTime.of(60.seconds)
+
+  /** The idle limit of a stated `ChainSyncIdleTimeout`: 0 is none (`customizeChainSyncTimeout`,
+    * cardano-node d9ee5c7a `cardano-node/src/Cardano/Node/Run.hs:547-551`), and so is a negative
+    * time, which the driver gives to `timeout` as it gives -1 where a state has no limit
+    * (`mkDriverWithLimits`, `Ouroboros/Network/Driver/Limits.hs:130-131`, ouroboros-network
+    * e1d9cb90).
+    */
+  def idleOf(stated: DiffTime): ProtocolDeadline =
+    if stated.toPicoseconds <= 0 then ProtocolDeadline.Unbounded
+    else ProtocolDeadline.After(stated.toTimeout)
+
+  /** `.:?` of the flat file's keys (cardano-node d9ee5c7a
+    * `Configuration/POM.hs:402-403,432,448-463`), the window's two counts each a `Word16`, read
+    * whatever the logic; the other builds read none.
     */
   private[node] def parse(
       k: ConfigFields[NodeConfig.TopLevelKey],
@@ -33,6 +69,10 @@ object Node12Settings:
       given ReferenceBuild = build
       for
         idle <- k.diffTime("ProtocolIdleTimeout")
+        timeWait <- k.diffTime("TimeWaitTimeout")
+        chainSyncIdle <- k.diffTime("ChainSyncIdleTimeout")
+        _ <- coreAffinity(k)
+        delay <- k.diffTime("TxSubmissionInitDelay")
         second <- secondLogic(k)
         window <- k.word(16)("TxSubmissionMaxUnacknowledgedTxIds")
         request <- k.word(16)("TxSubmissionMaxTxIdsToRequest")
@@ -41,15 +81,35 @@ object Node12Settings:
           stated.fold(TxSubmissionLogic.DefaultWindow)(_.toInt)
         Node12Settings(
           idle,
+          timeWait,
+          chainSyncIdle.fold(ChainSyncRuntime.DefaultIdle)(idleOf),
+          delay.getOrElse(DefaultInitDelay),
           if second then TxSubmissionLogic.V2(count(window), count(request))
           else TxSubmissionLogic.V1
         )
+
+  /** `ResponderCoreAffinityPolicy` and its older name `ForkPolicy` (cardano-node d9ee5c7a
+    * `Configuration/POM.hs:242,448-451`): read for the values the reference refuses. The node has
+    * no use for either, since its fibers belong to no core.
+    */
+  private[node] def coreAffinity(
+      k: ConfigFields[NodeConfig.TopLevelKey]
+  ): Either[ConfigError, Unit] =
+    def policy(key: NodeConfig.TopLevelKey): Either[ConfigError, Unit] =
+      k.optional[String](key)
+        .flatMap(
+          NodeConfig.oneOf(key, _, ResponderCoreAffinityPolicy.values.map(_.toString).toSet)
+        )
+        .void
+    policy("ResponderCoreAffinityPolicy") *> policy("ForkPolicy")
 
   /** `FromJSON TxSubmissionLogicVersion` (ouroboros-network e1d9cb90 `OrphanInstances.hs:112-116`):
     * whether the file asks for the second logic. A value it refuses is refused in its words, and
     * one that is no text in those of `withText`.
     */
-  private def secondLogic(k: ConfigFields[NodeConfig.TopLevelKey]): Either[ConfigError, Boolean] =
+  private[node] def secondLogic(
+      k: ConfigFields[NodeConfig.TopLevelKey]
+  ): Either[ConfigError, Boolean] =
     def refused(cause: LogicVersionError) =
       Left(ConfigFields.error(ConfigFieldError.LogicVersion(k.name, cause)))
     k.value("TxSubmissionLogicVersion")

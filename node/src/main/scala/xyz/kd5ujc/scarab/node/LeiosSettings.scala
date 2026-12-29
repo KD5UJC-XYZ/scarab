@@ -40,15 +40,18 @@ object LeiosSettings:
     )
 
   /** The keys of cardano-node 12.0.0's flat reader whose settings the node does not use: Peras is
-    * not implemented, and the transaction submission window is `TxSubmissionLogicV2` 's, which it
-    * does not run (#1979). It reads them, so that a value the reference refuses is refused.
+    * not implemented, the transaction submission window is `TxSubmissionLogicV2` 's, which it does
+    * not run (#1979), and its fibers belong to no core. It reads them, so that a value the
+    * reference refuses is refused.
     */
   private[node] val Unused12: List[NodeConfig.TopLevelKey] =
     List[NodeConfig.TopLevelKey](
       "PerasEnabled",
       "TxSubmissionLogicVersion",
       "TxSubmissionMaxUnacknowledgedTxIds",
-      "TxSubmissionMaxTxIdsToRequest"
+      "TxSubmissionMaxTxIdsToRequest",
+      "ResponderCoreAffinityPolicy",
+      "ForkPolicy"
     )
 
   /** Only the release parsers read the old backend selector. W49 opens its on-disk LeiosDB directly
@@ -61,8 +64,8 @@ object LeiosSettings:
     for
       _ <- build match
         case ReferenceBuild.Release12_0 =>
-          // `.:?` of a `Bool` (cardano-node d9ee5c7a `Configuration/POM.hs:375`); before
-          // `EgressPollInterval` (`:404`); [[Node12Settings]] reads the others of [[Unused12]]
+          // `.:?` of a `Bool` (cardano-node d9ee5c7a `Configuration/POM.hs:375`);
+          // [[Node12Settings]] reads the others of [[Unused12]]
           k.optional[Boolean]("PerasEnabled").void
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
           Right(())
@@ -132,7 +135,7 @@ object LeiosSettings:
     * `Receive`, both required, in seconds; none where the file does not set them, for which the
     * node takes the defaults (ouroboros-consensus ee9649b0 `Node.hs:1212, 1427-1431`).
     */
-  private def announcementAges(
+  private[node] def announcementAges(
       k: ConfigFields[NodeConfig.TopLevelKey],
       build: ReferenceBuild
   ): Either[ConfigError, Option[LeiosAnnouncementAgeLimits]] =

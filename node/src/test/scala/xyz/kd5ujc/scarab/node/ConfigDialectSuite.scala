@@ -9,7 +9,7 @@ import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigNumberField, ConfigProblem}
-import xyz.kd5ujc.scarab.network.DiffTime
+import xyz.kd5ujc.scarab.network.{ChainSyncRuntime, DiffTime, ProtocolDeadline}
 import xyz.kd5ujc.scarab.network.selection.ConsensusMode
 import xyz.kd5ujc.scarab.node.log.{EventKind, NodeEvent, Render, Traced}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -281,8 +281,23 @@ class ConfigDialectSuite extends FunSuite:
       Json.obj(
         "ProtocolIdleTimeout" -> Json.fromInt(17),
         "EgressPollInterval" -> Json.fromBigDecimal(0.1),
+        "TimeWaitTimeout" -> Json.fromInt(7),
+        "ChainSyncIdleTimeout" -> Json.fromInt(0),
+        "TxSubmissionInitDelay" -> Json.fromInt(9),
+        "ResponderCoreAffinityPolicy" -> Json.fromString("ResponderCoreAffinity"),
         "TxSubmissionLogic" -> logic(1490)
       )
+    )
+    assertEquals(stated.node12.timeWait, 7.seconds)
+    assertEquals(stated.node12.chainSyncIdle, ProtocolDeadline.Unbounded)
+    assertEquals(stated.node12.txSubmissionInitDelay, DiffTime.of(9.seconds))
+    // what the node has no use for is said
+    List("ResponderCoreAffinityPolicy", "TxSubmissionLogic").foreach(field =>
+      assert(stated.unsupported.exists(_.startsWith(s"$field:")), stated.unsupported)
+    )
+    assertEquals(
+      network(Json.obj("ChainSyncIdleTimeout" -> Json.fromInt(8))).node12.chainSyncIdle,
+      ProtocolDeadline.After(8.seconds)
     )
     assertEquals(stated.leios.egressPollInterval, 100.millis)
     assertEquals(
@@ -298,6 +313,10 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(absent.protocolIdleTimeout, 5.seconds)
     assertEquals(absent.leios.egressPollInterval, Duration.Zero)
     assertEquals(absent.node12.txSubmission, TxSubmissionLogic.V1)
+    assertEquals(absent.node12.timeWait, 60.seconds)
+    assertEquals(absent.node12.chainSyncIdle, ChainSyncRuntime.DefaultIdle)
+    assertEquals(absent.node12.txSubmissionInitDelay, DiffTime.of(60.seconds))
+    assertEquals(absent.leios.configured, Set.empty)
   }
 
   genesisDir.test(
@@ -596,6 +615,8 @@ class ConfigDialectSuite extends FunSuite:
         "TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2"),
         "TxSubmissionMaxUnacknowledgedTxIds" -> Json.fromInt(10),
         "TxSubmissionMaxTxIdsToRequest" -> Json.fromInt(65535),
+        "ResponderCoreAffinityPolicy" -> Json.fromString("ResponderCoreAffinity"),
+        "ForkPolicy" -> Json.fromString("NoResponderCoreAffinity"),
         "DijkstraGenesisFile" -> Json.fromString("dijkstra-genesis.json")
       )
     )

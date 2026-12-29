@@ -97,6 +97,7 @@ import xyz.kd5ujc.scarab.network.{
   ConnectionManager,
   NodeToClientServer,
   ChainSyncServer,
+  TxSubmissionServer,
   LocalStateQueryServer,
   LocalTxMonitorServer,
   LocalTxSubmissionServer,
@@ -249,8 +250,8 @@ object Main extends IOApp:
       path: String,
       magic: Long,
       logged: NodeEvent => IO[Unit],
-      counters: Option[MuxCounters[IO]] = None,
       writer: NodeToClientServer.LocalWriter,
+      counters: Option[MuxCounters[IO]] = None,
       offer: NtcVersionOffer = NtcVersionOffer.Release
   )(backends: (Fatal => IO[Unit]) => LocalBackends)(using
       Raise[IO, DiffusionFailure]
@@ -1751,7 +1752,7 @@ object Main extends IOApp:
       .map(file => PeerNetwork.roots(options.peers, topology).copy(snapshotFile = file))
 
   /** The connection manager's limits: those the command line and the configuration state, and the
-    * configured idle timeout.
+    * configured idle and time-wait timeouts.
     */
   private[node] def connectionLimits(
       options: Options,
@@ -1761,6 +1762,7 @@ object Main extends IOApp:
     ConnectionManager.Limits(
       accepted = options.accepted(settings),
       outbound = options.outboundLimit(settings),
+      timeWait = settings.node12.timeWait,
       outboundIdle = settings.protocolIdleTimeout,
       seed = seed
     )
@@ -1777,6 +1779,8 @@ object Main extends IOApp:
         role = Mux.Role.Responder,
         ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
       ),
+      chainSync = ChainSyncServer.Settings(idle = settings.node12.chainSyncIdle),
+      transactions = TxSubmissionServer.Settings(initDelay = settings.node12.txSubmissionInitDelay),
       offerPeerSharing = settings.peerSharingEnabled(options.forge.isDefined),
       maxVersion = settings.maxNtnVersion(bundle.versions),
       peerSharing = PeerSharingServer.Settings(PeerSharing.Limits.of(options.referenceBuild)),
@@ -3827,11 +3831,11 @@ object Main extends IOApp:
           path,
           genesis.networkMagic,
           logged,
+          W49NodeEgress.localWriter(options.referenceBuild.egress),
           instruments.muxCounters.flatMap(_.local),
           setup.config.settings.ntcVersionOffer(options.referenceBuild)
         ) { ends =>
           // the Leios build sends a certifying block with its endorser block's transactions
-          W49NodeEgress.localWriter(options.referenceBuild.egress),
           // (consensus#2566, [[ntc.CertifiedEbTxs]]); a release build sends blocks as stored
           val blocks = leiosStore.fold(server.blockSource(ends)) { leios =>
             server

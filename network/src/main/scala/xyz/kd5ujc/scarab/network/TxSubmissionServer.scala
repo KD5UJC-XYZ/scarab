@@ -40,8 +40,11 @@ object TxSubmissionServer:
 
   /** @param idsPerRequest
     *   Ids asked for per request.
+    * @param initDelay
+    *   The wait before the first request ([[TxSubmission2Runtime.ServerSettings]]); none by
+    *   default.
     */
-  final case class Settings(idsPerRequest: Int = 3)
+  final case class Settings(idsPerRequest: Int = 3, initDelay: DiffTime = DiffTime.Zero)
 
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
@@ -67,7 +70,8 @@ object TxSubmissionServer:
       TxSubmission2Runtime
         .ServerSettings(
           settings.idsPerRequest,
-          maxUnacked = settings.idsPerRequest
+          maxUnacked = settings.idsPerRequest,
+          initDelay = settings.initDelay
         ),
       message => RuntimeViolation.TxSubmissionUnexpected(TxSubmission2.fromEraEngine(message))
     )

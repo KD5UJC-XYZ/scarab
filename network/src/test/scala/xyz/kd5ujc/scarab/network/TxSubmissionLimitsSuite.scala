@@ -989,6 +989,37 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
 
+  test("the server asks for nothing until its initial delay after the peer's MsgInit has passed"):
+    val sink = new TxSubmissionServer.Sink[IO]:
+      def reader = TxSubmission2Fixtures.structural
+      def known(txId: Bytes) = IO.pure(false)
+      def submit(originals: Vector[TxSubmission2.EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
+        IO.pure(0)
+    def asked(delay: DiffTime) = TestControl.executeEmbed(typed {
+      linked(protocols = Set(4)).use { (client, server) =>
+        for
+          c <- client.channel(4)
+          s <- server.channel(4)
+          at <- Resource
+            .make(
+              typed(
+                TxSubmissionServer.run(s, sink, TxSubmissionServer.Settings(initDelay = delay))
+              ).start
+            )(_.cancel)
+            .surround(
+              // the wait is counted from the peer's message, not from the server's start
+              IO.sleep(5.seconds) *> send(c, State.Init, Role.Client, Message.Init) *>
+                receive(c, State.Idle, Role.Server) *> IO.monotonic
+            )
+        yield at
+      }
+    })
+    List(
+      DiffTime.of(60.seconds) -> 65.seconds,
+      DiffTime.Zero -> 5.seconds,
+      DiffTime.of(-(1.second)) -> 5.seconds
+    ).traverse_((delay, expected) => asked(delay).map(assertEquals(_, Right(expected))))
+
   for unexpected <- List(false, true) do
     test(s"uncaught local source ${if unexpected then "bug" else "IOException"} remains a defect"):
       val cause =

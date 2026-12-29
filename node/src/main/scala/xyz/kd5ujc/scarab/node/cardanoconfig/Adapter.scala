@@ -46,8 +46,9 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
   * is enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config
   * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits,
-  * `EgressPollInterval` and the settings of the `TxSubmission` logic, the last unused here; it
-  * leaves `PerasEnabled` at the node's default.
+  * `EgressPollInterval`, the timeouts and `TxSubmissionInitDelay`, which the node takes under the
+  * `12.0` build, and the settings of the second `TxSubmission` logic and the core affinity, which
+  * it does not use; it leaves `PerasEnabled` at the node's default.
   */
 object Adapter:
 
@@ -180,13 +181,34 @@ object Adapter:
       defaults.copy(
         preparedForging = PreparationLeadSlots.of(consensus.preparedForging),
         egressPollInterval = interval,
+        configured = unused(network, build),
         announcementAges =
           added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
       )
     )
 
-  /** `pncProtocolIdleTimeout` and the submission logic of `txSubmissionLogicParameters`
-    * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162,185-192`).
+  /** What the `Network` section asks for under the `12.0` build and the node does not do, by the
+    * envelope's names, for the log to say: an envelope resolves every field, so only a value other
+    * than the reference's default tells that it was asked for.
+    */
+  private def unused(network: Network[Id], build: ReferenceBuild): Set[String] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Set.empty
+    case ReferenceBuild.Release12_0 =>
+      val affinity = network.responderCoreAffinityPolicy match
+        case ResponderCoreAffinityPolicy.NoResponderCoreAffinity => None
+        case ResponderCoreAffinityPolicy.ResponderCoreAffinity =>
+          Some("ResponderCoreAffinityPolicy")
+      val logic = network.txSubmissionLogic match
+        case TxSubmissionLogic.V1    => None
+        case TxSubmissionLogic.V2(_) => Some("TxSubmissionLogic")
+      (affinity ++ logic).toSet
+
+  /** `pncProtocolIdleTimeout`, `pncTimeWaitTimeout`, `pncChainSyncIdleTimeout`,
+    * `pncTxSubmissionInitDelay` and the submission logic of `txSubmissionLogicParameters`
+    * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162-163,165-167,185-192`). What becomes of the
+    * other fields of the `Network` section: `EgressPollInterval` is the writers'
+    * ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no use here, since a fiber belongs to
+    * no core ([[unused]]), and all others are read under every build ([[nodeConfig]]).
     */
   private def node12Settings(
       network: Network[Id],
@@ -195,9 +217,17 @@ object Adapter:
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
       Right(Node12Settings())
     case ReferenceBuild.Release12_0 =>
-      diffTime(network.protocolIdleTimeout).map(idle =>
+      (
+        diffTime(network.protocolIdleTimeout),
+        diffTime(network.timeWaitTimeout),
+        diffTime(network.chainSyncIdleTimeout),
+        diffTime(network.txSubmissionInitDelay)
+      ).mapN((idle, timeWait, chainSyncIdle, delay) =>
         Node12Settings(
           Some(idle),
+          Some(timeWait),
+          Node12Settings.idleOf(chainSyncIdle),
+          delay,
           network.txSubmissionLogic match
             case TxSubmissionLogic.V1 => NodeTxSubmissionLogic.V1
             case TxSubmissionLogic.V2(stated) =>

@@ -102,10 +102,16 @@ private[network] object TxSubmission2Runtime:
     override def requested(wanted: Vector[TxSubmission2.EraTxId], id: TxSubmission2.EraTxId) =
       wanted.exists(_.id == id.id)
 
+  /** @param initDelay
+    *   How long the server waits between the peer's `MsgInit` and its first request
+    *   (`TxSubmissionInitDelay`, `TxSubmission/Inbound/V1.hs:209-211` and
+    *   `Protocol/TxSubmission2/Server.hs:101-106`, ouroboros-network e1d9cb90).
+    */
   final case class ServerSettings(
       idsPerRequest: Int = 3,
       maxTxToRequest: Int = 8,
-      maxUnacked: Int = TxSubmissionPolicy.MaxUnacknowledged
+      maxUnacked: Int = TxSubmissionPolicy.MaxUnacknowledged,
+      initDelay: DiffTime = DiffTime.Zero
   )
 
   def validateServerSettings(settings: ServerSettings): Either[ProtocolError, Unit] =
@@ -332,7 +338,8 @@ private[network] object TxSubmission2Runtime:
       error => illegal(error),
       _ =>
         receive(State.Init).flatMap {
-          case TxSubmission2Engine.Message.Init => loop(0)
-          case other                            => illegal(unexpected(other))
+          case TxSubmission2Engine.Message.Init =>
+            AcceptedConnectionsLimit.threadDelay(settings.initDelay) *> loop(0)
+          case other => illegal(unexpected(other))
         }
     )

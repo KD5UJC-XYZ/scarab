@@ -8,7 +8,7 @@ import munit.FunSuite
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
 import xyz.kd5ujc.scarab.ledger.json.JsonKind
-import xyz.kd5ujc.scarab.network.HotBundle
+import xyz.kd5ujc.scarab.network.{ChainSyncRuntime, DiffTime, HotBundle, ProtocolDeadline}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What the `12.0` build alone reads of the network's settings, and the keys cardano-node 12.0.0
@@ -128,6 +128,65 @@ class Node12SettingsSuite extends FunSuite:
         read(build)("ProtocolIdleTimeout" -> Json.False).map(_.ignoredKeys),
         Right(List("ProtocolIdleTimeout")),
         build.name
+      )
+    }
+  }
+
+  test("a flat file's TimeWaitTimeout holds a closed connection under 12.0 alone") {
+    def held(build: ReferenceBuild, seconds: Json): FiniteDuration =
+      val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
+      Main.connectionLimits(options, settings(build)("TimeWaitTimeout" -> seconds), 0L).timeWait
+    assertEquals(held(Release12_0, Json.fromInt(7)), 7.seconds)
+    List(0, -1).foreach(n => assertEquals(held(Release12_0, Json.fromInt(n)), Duration.Zero))
+    assertEquals(held(Release12_0, Json.Null), 60.seconds)
+    earlier.foreach(build => assertEquals(held(build, Json.fromInt(7)), 60.seconds, build.name))
+  }
+
+  private def responder(build: ReferenceBuild, keys: (String, Json)*) =
+    val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
+    Main.responderSettings(options, settings(build)(keys*), HotBundle.of(build))
+
+  test("a flat file's ChainSyncIdleTimeout limits the clients served under 12.0 alone, 0 none") {
+    def idle(build: ReferenceBuild, seconds: Json): ProtocolDeadline =
+      responder(build, "ChainSyncIdleTimeout" -> seconds).chainSync.idle
+    assertEquals(idle(Release12_0, Json.fromInt(7)), ProtocolDeadline.After(7.seconds))
+    List(0, -1).foreach(n =>
+      assertEquals(idle(Release12_0, Json.fromInt(n)), ProtocolDeadline.Unbounded)
+    )
+    assertEquals(idle(Release12_0, Json.Null), ChainSyncRuntime.DefaultIdle)
+    earlier.foreach(build =>
+      List(0, 7).foreach(n =>
+        assertEquals(idle(build, Json.fromInt(n)), ChainSyncRuntime.DefaultIdle, build.name)
+      )
+    )
+  }
+
+  test("12.0 waits TxSubmissionInitDelay before it asks a peer for transactions, 60 s if unset") {
+    def delay(build: ReferenceBuild, seconds: Json): DiffTime =
+      responder(build, "TxSubmissionInitDelay" -> seconds).transactions.initDelay
+    assertEquals(delay(Release12_0, Json.fromInt(7)), DiffTime.of(7.seconds))
+    assertEquals(delay(Release12_0, Json.fromInt(0)), DiffTime.Zero)
+    assertEquals(delay(Release12_0, Json.Null), DiffTime.of(60.seconds))
+    earlier.foreach(build => assertEquals(delay(build, Json.fromInt(7)), DiffTime.Zero, build.name))
+  }
+
+  test("12.0 reads the responders' core affinity under both names and says it is not used") {
+    List("ResponderCoreAffinityPolicy", "ForkPolicy").foreach { key =>
+      List("NoResponderCoreAffinity", "ResponderCoreAffinity").foreach(name =>
+        assert(
+          settings(Release12_0)(key -> Json.fromString(name)).unsupported.exists(_.startsWith(key)),
+          s"$key $name"
+        )
+      )
+      read(Release12_0)(key -> Json.fromString("Cores")).leftMap(_.problem) match
+        case Left(ConfigProblem.Selection(named, "Cores", _)) => assertEquals(named, key)
+        case other                                            => fail(s"unexpected $other")
+      earlier.foreach(build =>
+        assertEquals(
+          read(build)(key -> Json.fromString("Cores")).map(_.ignoredKeys),
+          Right(List(key)),
+          build.name
+        )
       )
     }
   }

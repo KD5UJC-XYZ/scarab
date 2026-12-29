@@ -391,6 +391,11 @@ object NodeConfig:
       "LeiosAnnouncementAgeLimits",
       "PerasEnabled",
       "ProtocolIdleTimeout",
+      "TimeWaitTimeout",
+      "ChainSyncIdleTimeout",
+      "ResponderCoreAffinityPolicy",
+      "ForkPolicy",
+      "TxSubmissionInitDelay",
       "TxSubmissionLogicVersion",
       "TxSubmissionMaxUnacknowledgedTxIds",
       "TxSubmissionMaxTxIdsToRequest",
@@ -423,7 +428,8 @@ object NodeConfig:
 
   /** The keys only the `12.0` build's parser reads. */
   private[node] val ReadBy12: Set[String] =
-    LeiosSettings.Unused12.toSet[String] + "ProtocolIdleTimeout"
+    LeiosSettings.Unused12.toSet[String] ++
+      Set("ProtocolIdleTimeout", "TimeWaitTimeout", "ChainSyncIdleTimeout", "TxSubmissionInitDelay")
 
   /** The keys of the gRPC listener that cardano-node 11.1.3 does not read ([[RpcSettings.parse]]).
     */
@@ -608,7 +614,7 @@ object NodeConfig:
         )
       )
 
-  private def oneOf(
+  private[node] def oneOf(
       name: String,
       value: Option[String],
       allowed: Set[String]
