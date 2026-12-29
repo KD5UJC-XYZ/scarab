@@ -292,15 +292,27 @@ cannot be erased.
 
 - **A running node signs on.** When it cannot write the evolved key back, or cannot erase the key it replaced, it logs
   `kesPersistFailed`, counts `scarab_kes_persist_failures_total` and signs with the key in memory. That key has only
-  moved forward: no earlier key signs. Until a write-back succeeds the disk still holds the earlier key, which a reader
+  moved forward: no earlier key signs. Until a write-back succeeds the disk may still hold the earlier key, which a reader
   of the disk could use for the periods since; that is the cost of the decision.
-- **It tries again**: at once for the key of a new period and after a reload, and for the same key 300 slots after the
-  attempt that failed. Each attempt is logged and counted, so that a lasting failure keeps the alert firing (its window
+- **It tries again**: at once for the key of a new period and after a reload that takes the same file and key, and for
+  the same key 300 slots after the attempt that failed. What failed stays pending until it is done, also when the key
+  file already holds the key's period and only the directory force or the erasure is left. Each attempt is logged and counted, so that a lasting failure keeps the alert firing (its window
   is 15 minutes) without a line per slot. A write-back that finds what an earlier one left puts it right, also with
   the key in memory further on than both files, and forces the directory before it erases a stage.
 - **A reload whose recovery fails on a file operation** (the KES key file or its stage cannot be looked up, read,
   written or erased) is logged and counted the same way and refused (`kesReloadRefused`, `Unreadable`): the
-  credentials in force stay.
+  credentials in force stay. The node tries it again by itself only if the file and the key are those in use; for
+  credentials it did not take, or while forging is disabled, another SIGHUP is needed, and the line says which (`retry`).
+- **A write-back erases only what it judged**: the key in use at an earlier period, damaged content, or its own stage.
+  A stage of another key is kept and is a failure: beside a damaged key file it may be the only key of a new pair, which
+  a reload with that pair's certificate recovers. The key file is judged again right before it is replaced, and what
+  an exchange displaced is judged before it is erased; a key put there from outside meanwhile is moved back by a
+  second exchange, and if that fails both files are kept.
+
+**A limit of the files.** No call makes the last look at the key file and the step after it one. Where there is no atomic
+exchange, a key published over the live file between the two is lost. With the exchange it is moved back, but a crash in
+between leaves it at the stage's name, where a start with the old certificate erases it. So a new key pair is published
+in a directory of its own and a link switched to it, as `scripts/pool/rotate_kes.py` does, never over the live file.
 
 Unchanged: a file that cannot be read is never erased or replaced, and never reported as saved; a start refuses the
 files it refused before, and one that cannot erase the old key; a key file moved away is not made again

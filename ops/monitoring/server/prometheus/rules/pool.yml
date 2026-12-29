@@ -64,8 +64,9 @@ groups:
         annotations:
           summary: "{{ $labels.container }}: an evolved KES key could not be written back"
           description: >-
-            The node signs on with the key in memory and tries again every 300 slots, but the disk still holds an earlier key
-            (kesPersistFailed): check the key directory (permissions, space, mount). No restart is needed.
+            The credentials in force sign on with the key in memory; an earlier key may remain on disk. Check the key directory
+            (permissions, space, mount); no restart is needed. If the kesPersistFailed line says retry "node", the node
+            tries again every 300 slots; if "sighup", it does not, and this alert clears unrepaired: send another SIGHUP.
   - name: pool-forging
     rules:
       - alert: PoolForgedBlockNotAdopted

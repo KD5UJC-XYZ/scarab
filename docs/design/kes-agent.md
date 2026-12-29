@@ -264,7 +264,7 @@ accident.
 | | Reference file path | Scarab file path (ADR 0015) | Agent path (this design) |
 |---|---|---|---|
 | What is on disk | the period-0 key, for ever | the current evolution; the predecessor is overwritten | no KES material |
-| Who evolves | the node, in memory only | the node, and each step is persisted before signing | the agent, with the node evolving between pushes |
+| Who evolves | the node, in memory only | the node, and each step is attempted on disk before signing | the agent, with the node evolving between pushes |
 | A reader of the file can sign | every period, past and future, because the seed derives the whole key | the current and future periods, not the past ones | nothing |
 | Rotation | operator SIGHUP with a new key and certificate | the same, plus `scripts/pool/rotate_kes.py` | agent `gen-staged-key` / `install-key`, pushed to the node |
 | Persistence failure | does not apply | typed, logged and counted; the key in memory signs on and the write is tried again | does not apply |
