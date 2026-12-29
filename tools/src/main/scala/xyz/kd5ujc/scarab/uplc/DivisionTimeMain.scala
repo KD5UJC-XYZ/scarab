@@ -64,19 +64,22 @@ object DivisionTimeMain extends IOApp:
 
   private def median(xs: Vector[Long]): Long = xs.sorted.apply(xs.size / 2)
 
+  /** The dividend and the divisor of a size: the pair that is timed, and whose method is printed.
+    */
+  private def operands(size: Size): (BigInteger, BigInteger) =
+    val random = new SplittableRandom(1403L + size.dividend * 10007L + size.divisor)
+    val x = words(size.dividend, random)
+    (x, words(size.divisor, random))
+
   private def onLimbs(size: Size): Boolean =
-    Division.method(
-      BigInteger.ONE.shiftLeft(64 * size.dividend - 1),
-      BigInteger.ONE.shiftLeft(64 * size.divisor - 1)
-    ) match
+    val (x, y) = operands(size)
+    Division.method(x, y) match
       case Division.Method.Limbs(_) => true
       case Division.Method.Library  => false
 
   /** The four calls of a size: quotient on limbs and by the library, and the remainder the same. */
   private def calls(size: Size): Vector[() => BigInt] =
-    val random = new SplittableRandom(1403L + size.dividend * 10007L + size.divisor)
-    val x = words(size.dividend, random)
-    val y = words(size.divisor, random)
+    val (x, y) = operands(size)
     def limbs(of: Division.Divided => BigInt): () => BigInt =
       () => Division.plan(x, y).fold(BigInt(0))(plan => of(plan.divided))
     Vector(
@@ -97,7 +100,9 @@ object DivisionTimeMain extends IOApp:
   private val One = BigInteger.ONE
   private val Two = BigInteger.TWO
 
-  /** What a dividend and a divisor of a size are made of. */
+  /** What a dividend and a divisor of a size are made of. A quotient whose first digit is one, as
+    * in those with digits of zero, has a word more than the dividend's less the divisor's.
+    */
   private enum Pattern:
     /** Random digits. */
     case Dense
@@ -197,7 +202,9 @@ object DivisionTimeMain extends IOApp:
     random.nextBytes(out)
     out
 
-  /** The corners of the bounds: the least quotient of a divisor, and the longest dividend. */
+  /** The corners of the bounds, as a divisor's words and the dividend's less those: the least of
+    * them on limbs, and the longest dividend.
+    */
   private val corners: Vector[(Int, Int)] = Vector(
     (1, 1024),
     (1, 4095),
@@ -266,7 +273,7 @@ object DivisionTimeMain extends IOApp:
     for
       _ <- cases.traverse_((d, q, _, x, y) => once(x, y, d, q)).replicateA_(10)
       _ <- IO.println(
-        "divisor quotient pattern | now, before, ratio of div, mod, quot, rem | bytes"
+        "divisor, dividend less divisor, pattern | now, before, ratio of div, mod, quot, rem | bytes"
       )
       runs <- cases.traverse((d, q, _, x, y) => once(x, y, d, q)).replicateA(rounds)
       _ <- cases.zipWithIndex.traverse_ { case ((d, q, p, x, y), i) =>

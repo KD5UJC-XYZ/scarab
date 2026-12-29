@@ -250,6 +250,26 @@ final class DivisionSuite extends munit.FunSuite:
       agrees(x, y, clue)
   }
 
+  test("the common power of two is taken out of both sizes, not of one") {
+    def odd(words: Int): BigInteger = BigInteger.ONE.shiftLeft(64 * words - 1).setBit(0)
+    val divisor = 32
+    val quotient = Division.SmallestQuotient
+    // each a word to one side of the bounds: taken from one size only, the word crosses them
+    val pairs = Vector(
+      (odd(divisor + quotient - 1), odd(divisor), false),
+      (odd(divisor + quotient), odd(divisor), true),
+      (odd(Division.LongestDivisor + quotient), odd(Division.LongestDivisor), true),
+      (odd(1 + Division.SmallestByOneWord), odd(1), true),
+      (odd(Division.SmallestByOneWord), odd(1), false)
+    )
+    for (x, y, expected) <- pairs; shared <- Vector(0, 64, 640) do
+      val clue = s"${x.bitLength} by ${y.bitLength} bits, over a power of $shared"
+      signs(x.shiftLeft(shared), y.shiftLeft(shared)).foreach((a, b) =>
+        assertEquals(onLimbs(a, b), expected, s"$clue, signs ${a.signum} and ${b.signum}")
+      )
+      agrees(x.shiftLeft(shared), y.shiftLeft(shared), clue)
+  }
+
   test("the longest dividend that is divided on limbs") {
     val most = 1 << 30
     assertEquals(Vector(most - 1, most, most + 1).map(Division.fits), Vector(true, true, false))

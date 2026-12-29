@@ -20,7 +20,7 @@ object BuiltinBudgetShapes:
   /** One builtin applied to the operands `arguments`, which are terms closed under `bindings` (a
     * name and the term it is bound to, in order). `calls` applications make one turn of the loop:
     * more of them leave less of the budget to the loop's own steps. `words` has the size its name
-    * gives each operand that is an integer of a size.
+    * gives each integer of a size, a term closed under `bindings` as an argument is.
     */
   final case class Shape(
       function: DefaultFun,
@@ -56,8 +56,7 @@ object BuiltinBudgetShapes:
       }
       s"(program 1.0.0 ${"(lam argument " * parameters}$whole${")" * parameters})"
 
-    /** For each operand of [[words]], a program that succeeds when the operand has exactly as many.
-      */
+    /** For each integer of [[words]], a program that succeeds when it has exactly as many. */
     def sized: Vector[(String, String)] = words.map { (operand, size) =>
       def test(relation: DefaultFun, bound: BigInt)(inner: String): String =
         s"(force [[[(force (builtin ifThenElse)) ${call(relation, operand, int(bound))}] " +
@@ -312,17 +311,18 @@ object BuiltinBudgetShapes:
     case Halves extends Quotient("digits of 32 bits")
     case Ones extends Quotient("ones")
 
-  /** Exact divisions, by a divisor of `divisor` words, whose quotient has about `quotient`: 256 or
-    * fewer, times a power of two.
+  /** Exact divisions by a divisor of `divisor` words, of a dividend with `more` words more: 256 or
+    * fewer, times a power of two. The quotient has as many, but one more where it is zeros between
+    * two digits of one, the first of them on top of the others.
     */
-  private def structured(f: DefaultFun, q: Quotient, divisor: Int, quotient: Int): Shape =
-    val base = quotient.min(256)
+  private def structured(f: DefaultFun, q: Quotient, divisor: Int, more: Int): Shape =
+    val base = more.min(256)
     val power = BigInt(1) << (64 * base)
     val unit = q match
       case Quotient.Zeros  => BigInt(1)
       case Quotient.Halves => (power - 1) / ((BigInt(1) << 64) - 1) * BigInt(0x9e3779b9L)
       case Quotient.Ones   => power - 1
-    val doublings = Iterator.iterate(base)(_ * 2).takeWhile(_ < quotient).size
+    val doublings = Iterator.iterate(base)(_ * 2).takeWhile(_ < more).size
     val powers = Vector("b0" -> int(power)) ++
       (1 to doublings).map(i => s"b$i" -> call(MultiplyInteger, s"b${i - 1}", s"b${i - 1}"))
     val repeated = Vector("q0" -> int(unit)) ++ (1 to doublings).map(i =>
@@ -332,23 +332,24 @@ object BuiltinBudgetShapes:
         call(MultiplyInteger, s"q${i - 1}", s"b${i - 1}")
       )
     )
-    val whole = q match
-      case Quotient.Zeros                  => call(AddInteger, s"b$doublings", int(1))
-      case Quotient.Halves | Quotient.Ones => s"q$doublings"
+    val (whole, length) = q match
+      case Quotient.Zeros                  => (call(AddInteger, s"b$doublings", int(1)), more + 1)
+      case Quotient.Halves | Quotient.Ones => (s"q$doublings", more)
     Shape(
       f,
-      s"by ${words(divisor)}, a quotient of ${words(quotient)}, ${q.name}",
+      s"by ${words(divisor)}, a quotient of ${words(length)}, ${q.name}",
       powers ++ repeated ++ integer("y", divisor, 11) :+
         ("x" -> call(MultiplyInteger, "y", whole)),
       Vector("x", "y"),
-      calls = perTurn(divisor + quotient)
+      calls = perTurn(divisor + more),
+      words = Vector("x" -> (divisor + more), "y" -> divisor, whole -> length)
     )
 
   private val structuredDivisions: Vector[Shape] =
     for
       language <- Vector(PlutusLanguage.V3, PlutusLanguage.V2)
       f <- Vector(DivideInteger, ModInteger)
-      (divisor, quotient) <- Vector(
+      (divisor, more) <- Vector(
         (1, 1024),
         (1, 2048),
         (2, 2048),
@@ -360,7 +361,7 @@ object BuiltinBudgetShapes:
         (128, 2048)
       )
       q <- Quotient.values.toVector
-    yield structured(f, q, divisor, quotient).copy(language = language)
+    yield structured(f, q, divisor, more).copy(language = language)
 
   private val exponentiation: Vector[Shape] =
     def shape(b: Int, e: Int, m: Int, even: Boolean, negative: Boolean): Shape =
