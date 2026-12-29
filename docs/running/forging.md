@@ -98,7 +98,7 @@ has to change both before they run out. The node does four things for that; a dr
   forces the file, decodes it again to check the key structure, verification key, period and serialized bytes,
   then forces its directory entry before it erases any predecessor byte. On Linux `.next` then takes the
   file's place in one atomic exchange (`renameat2` with `RENAME_EXCHANGE`), the directory is forced, and the
-  predecessor, now at `.next`, is overwritten fully, forced and removed; elsewhere it overwrites the predecessor
+  predecessor, now at `.next`, is overwritten fully, forced and removed, and the directory is forced again; elsewhere it overwrites the predecessor
   fully, forces that file, renames `.next` over the file atomically and forces the directory again, and logs
   `kesWrittenByRename` once. Neither writes to a key file that is not there (see "Dynamic block forging").
   Recovery applies
@@ -116,8 +116,7 @@ has to change both before they run out. The node does four things for that; a dr
   at once in a new KES period or after a SIGHUP that takes the same file and key; each attempt that fails is logged and
   counted. With `retry` `sighup` the node cannot put it right by itself, so send another SIGHUP once the cause is
   corrected: the failure was in reading credentials the node did not take, or came while forging is disabled, and it does
-  not try again; or a file holds the key at a later period than the key in memory, and each attempt until the SIGHUP
-  fails again. Whatever `retry` says, credentials a SIGHUP offered and `kesReloadRefused` turned down are taken only by
+  not try again. Whatever `retry` says, credentials a SIGHUP offered and `kesReloadRefused` turned down are taken only by
   another SIGHUP: the node tries the file work again, not the reload. Correct the cause (permissions, space, the mount):
   no restart is needed. Until a write-back succeeds the disk may still hold an earlier key. A write that never returns, as on a hung network mount, holds the key's lock, and
   the node forges nothing until it returns. A
@@ -399,17 +398,19 @@ run. At a SIGHUP it refuses the reload and keeps the credentials it has, and aft
 the key in memory and tries again; both log `kesPersistFailed` with the file's name. (A credential file that is not there at that check, or whose lookup fails then,
 disables forging, as in the reference.)
 
-A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no stage of that key beside it. It
-erases a key only once the same key, at the same period or later, is on disk under the other name. Otherwise it fails
-(`kesPersistFailed`) and keeps both files, among others in these cases:
+A write-back succeeds only if `kes.skey` then holds the key in memory, on disk, with no `kes.skey.next` beside it. It
+erases a key only once the same key, at the same period or later, is on disk under the other name; a damaged
+`kes.skey.next` it erases once `kes.skey` is whole and on disk. Otherwise it fails (`kesPersistFailed`) and keeps both
+files, among others in these cases:
 
-- `kes.skey.next` holds a whole key of another KES key. If that belongs to a new pair whose certificate is in place and
+- `kes.skey.next` holds a whole key of another KES key. Every attempt fails while it is there, also when `kes.skey`
+  holds the key in memory already. If that belongs to a new pair whose certificate is in place and
   `kes.skey` is damaged, send SIGHUP: the recovery judges both files by that certificate. Otherwise move it away.
 - A key was put at `kes.skey` while the node was writing it. The node leaves it, or moves it back; `kes.skey.next` may
   then hold the node's own evolved key. If the message says that it could not be moved back, look at both files before
   you remove either (`cardano-cli` derives the verification key): the new key can be at either name.
-- One of the files holds the key in use at a later period than the key in memory (`retry` `sighup`): it was put there
-  from outside. Send SIGHUP to take it.
+- One of the files holds the key in use at a later period than the key in memory: it was put there from outside. Nothing
+  is to be done: once the key in memory has evolved to that period, a write-back succeeds.
 - Both files are damaged. The node cannot tell that neither is worth keeping: remove `kes.skey.next`, and the next
   attempt writes the key in memory. Do so before a restart: that key is then nowhere else.
 

@@ -277,8 +277,9 @@ Three rules are not part of that decision but follow from how decision 1 treats 
 Everything else in this record is unchanged. What an operator does in each case is in
 [forging.md](../running/forging.md#when-the-kes-key-file-and-its-stage-disagree). The cases are covered by
 `KesFilesSpaceSuite`, which enumerates them: what each of the two files can hold at the start, both protocols, the
-write-back and the recovery, and at every step a failure, a crash, and a file that goes, is replaced by another key or
-cannot be read; then the write-back again, a reload and a restart. `KesRotationSuite` has a sample of them with an
+write-back and the recovery, and at every lookup, read, write, force, rename and removal a failure, a crash, and a file
+that goes, is replaced by another key or cannot be read; then the write-back again, a reload and a restart. It checks
+which of these steps each path reaches. The opening, sizing and closing of a file are not among them. `KesRotationSuite` has a sample of them with an
 erasure cut short, and what the running node does.
 
 ## Amendment (2026-12-28): a failed write-back does not stop the node
@@ -312,19 +313,26 @@ These are not part of the owner's decision; they are how a write-back and a reco
 
 - **What is erased.** The bytes at one of the two names are erased only once a whole copy of the same key at the same or
   a later period has been forced to disk at the other name and read back from there; or they are the node's own stage,
-  or a stage that is no whole key, while the key file, judged whole, has not been touched. So once the erasure of the
+  while the key file, judged whole, has not been touched. There is one exception: a damaged stage, whoever left it, is
+  erased beside a key file that holds the key wanted whole, forced to disk and read back, though nothing says which key
+  the stage held. So once the erasure of the
   key file has begun the stage stays, whatever is found next, and the attempt fails. A whole key of another KES key is
   never erased, by a recovery either: beside a damaged key file it may be the only key of a new pair, which a reload with that pair's certificate
   recovers.
-- **What success means.** The key file holds the key in memory at its period, its directory is forced, and no stage of
-  that key is left; this is read from the files at the end. Anything else is a failure. Where either file holds the
-  key at a later period than the key in memory, nothing is changed, and `retry` is `sighup`: only a reload takes the
-  later key.
+- **What success means.** For a write-back, the key file holds the key in memory at its period, its directory is forced
+  after the last name was moved or removed, and nothing is left at the stage's name; this is read from the files at the
+  end. Anything else is a failure. Where either file holds the key at a later period than the key in memory, nothing is
+  changed, and the attempts fail until the key in memory has evolved as far, or a reload takes the later key.
+- **What a recovery forces.** The key file and its directory, also where it finds nothing to put in order: a rename may
+  have been made whose force failed. If that force fails, the start or the reload still takes the key. Nothing is erased
+  after it, and what a loss of power could bring back, the stage beside the erased predecessor, a start recovers. A
+  failed force before or after an erasure is a failure, as before.
 
 What follows from them, and is meant:
 
-- A whole stage of another key beside a good key file refuses no start or reload, but it is in the way of the next
-  write-back, which fails until an operator moves it away.
+- A whole stage of another key beside a good key file refuses no start or reload, but every write-back that meets it
+  fails until an operator moves it away, also when the key file holds the key in memory already: the alert lasts as long
+  as the stage does.
 - Beside a damaged key file a stage that is damaged too is not erased, so a running node does not repair the pair: the
   write-back fails until the operator removes the stage.
 - A key put over the live file is noticed before the next step or moved back by a second exchange, and the write-back
