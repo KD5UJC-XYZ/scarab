@@ -1,0 +1,18 @@
+# R2 and R3 transactions (run). Built against the Dingo relay, sent to one node, then looked up on all five. slot is the
+# slot of the block holding it on the relay's chain. Keys: st1-st3 the genesis pools' ML-DSA-44 stake keys (each pool's
+# reward account and its only delegator, 300,000 ada each); b1 ML-DSA-44, ra2 ML-DSA-65, b2 FN-DSA-512, o2 ML-DSA-44.
+network	step	epoch	slot	sent_to	reply	included_on	txid	sizeTxF	fee_lovelace	what
+A	A-fund	0	125	Dingo pool1	accepted	5/5	8002611c0662d6d11883be9e83fa036e611a408fa3de3f7c75ac91ddfb99a2a8	3891	328585	faucet pays 10,000 ada to the fee payer sp
+A	A-reg-keys	0	150	Scarab producer	accepted	5/5	113ed26b4c031fd43031c1ea3beb2b9fb5782a1fc3730faaa98e2a81a2528efc	14571	798505	register stake keys b1 (ML-DSA-44), ra2 (ML-DSA-65), b2 (FN-DSA-512); no delegation
+A	A-pool2-ra2	0	159	Dingo pool1	accepted	5/5	b6c9e15d14278719099a9315d72ec74815bb43ab3b064cf760721263d435018a	5557	401889	re-register pool2: reward account st2 -> ra2, cost 340 ada, margin 1/100, owners none
+A	A-pool3-pledge	1	669	Scarab producer	accepted	5/5	499b07fbdc8b68e05f82104e2be5fddfd99606f8159a576905efb4ad5b7583e5	9338	568253	re-register pool3: owners [st3], pledge 1,000 ada, reward account st3
+A	A-o2-fund	2	1262	Dingo pool1	accepted	5/5	bde14255564034c3bc442f67498185c005bf34dd814e88171b962bc018ff0c69	7770	499261	1,500 ada to a base address of o2; register o2, delegate it to pool3
+A	A-pool1-b1	3	1861	Scarab producer	accepted	5/5	e865f29e478257524dafbf413df919c98eae2835bb8dd77cda805ae47835de68	5557	401889	re-register pool1: reward account st1 -> b1, cost 340 ada, margin 1/100, owners none
+A	A-pool3-o2	3	1874	Dingo pool1	accepted	5/5	bc032c3480f5eee09dedd0b0396c07b0d812b7578359e814ebc3b6820544763f	9338	568253	re-register pool3: owners [st3] -> [o2], pledge 1,000 ada
+A	A-pool2-b2	5	3068	Scarab producer	accepted	5/5	2e5d72bc207c85874b0d2a63f777af18cb4b31dea08bf10ca3da25b20e8c7ed0	5557	401889	re-register pool2: reward account ra2 -> b2
+A	A-ra2-dereg	5	3083	Dingo pool1	accepted	5/5	c24862d7b4276bcbbc4c64bfb734e9db133b850371187c4a677afd1fc40d8a9d	9206	562445	withdraw ra2's whole balance and deregister ra2, in one transaction
+D	D-fund	0	59	Dingo pool1	accepted	5/5	8002611c0662d6d11883be9e83fa036e611a408fa3de3f7c75ac91ddfb99a2a8	3891	328585	faucet pays 10,000 ada to the fee payer sp
+D	D-pool1-pledge	0	97	Scarab producer	accepted	5/5	2a49b7904bda0a4fdc370b4fd007643b32417cdd908d4b3d79651f405449d740	9338	568253	re-register pool1: owners [st1], pledge 1,000 ada, reward account st1, cost 340 ada, margin 1/100
+D	D-o2-reg	0	124	Dingo pool1	accepted	5/5	f8cd0b84a8054c0e88f973a3b954b86a232d0e1869d690006641bbdd271a0078	7703	496313	register o2, delegate it to pool1; o2 holds no funds
+D	D-pool1-o2	1	644	Scarab producer	accepted	5/5	f1d5534d379febda3da73daff09efb9d52c687eff2683bd4716930a98585f833	9338	568253	re-register pool1: owners [st1] -> [o2], pledge 1,000 ada
+D	D-o2-fund	4	2462	Dingo pool1	accepted	5/5	ef5c3880d10a26af2d2cc2b0de57b51558a5340f9e7dae134d0edc48d3820e33	3915	329641	1,500 ada to a base address of o2
