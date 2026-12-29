@@ -857,6 +857,36 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     }
   }
 
+  test("a recovery does not take an earlier key put in the stage's place before the rename") {
+    withDir { f =>
+      IO {
+        f.install(hotFor(TestLedger.key(), 61, 0, 0))
+        val (earlier, held, later) = (f.onDisk, f.onDisk, f.onDisk)
+        earlier.evolveTo(1)
+        held.evolveTo(2)
+        later.evolveTo(3)
+        publish(f, held)
+        assertEquals(KesFiles.stage(f.kes, later), Right(()))
+        val ops = new Renaming:
+          override def rename(next: Path, file: Path): Unit =
+            Files.writeString(next, LegacyKeyFiles.kesEnvelope(next.toString, earlier).toOption.get)
+            super.rename(next, file)
+        recoveredWith(f, ops) match
+          case Left(
+                ForgeError.KesFileFailure(
+                  _,
+                  KesFileOperation.Rename,
+                  KesFileFailureCause.KeyFileReplaced
+                )
+              ) =>
+            ()
+          case Left(other) => fail(s"expected the replaced key file's failure, found $other")
+          case Right(key)  => fail(s"the key at period ${key.period} is taken")
+        assert(f.onDisk.sameMaterial(earlier))
+      }
+    }
+  }
+
   test("a new stage stays where the earlier one put in place before it was another key's") {
     withDir { f =>
       IO {

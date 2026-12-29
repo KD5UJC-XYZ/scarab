@@ -118,9 +118,10 @@ private[forge] enum KesFileBoundary:
   *     in between, is taken for the one forced (#2022).
   *   - '''What success is.''' For a write-back, the key file holds the key at its period, its
   *     directory is forced after the last change to it, and no file is found at the stage's name. A
-  *     link there that leads nowhere counts as none, and fails the next stage's write (#2022).
-  *     Anything else is a failure, and the whole write-back is made again later. For a recovery, a
-  *     stage of another key may stay, and the force of a key file that needed no repair may fail.
+  *     link there that leads nowhere counts as none, and so does a file there that the key file is
+  *     itself a link to; either fails the next stage's write (#2022). Anything else is a failure,
+  *     and the whole write-back is made again later. For a recovery, a stage of another key may
+  *     stay, and the force of a key file that needed no repair may fail.
   */
 object KesFiles:
   private val ZeroChunkSize = 8192
@@ -362,7 +363,7 @@ object KesFiles:
     * a symbolic link made from outside) leads to no other key: an exchange would change nothing,
     * and an erasure of the stage would erase the key file. The second name is then removed and
     * nothing is erased. Where the key file is itself a link to the stage, that name holds the key
-    * and stays.
+    * and stays, and counts as no stage (#2022).
     */
   private def lookedAtStage(
       file: Path,
@@ -1001,8 +1002,9 @@ object KesFiles:
     * whose key the certificate does not name is refused before its stage is looked at: which of the
     * files is the operator's to keep is not the node's to say. A key file that is not there is not
     * made from a stage (#918). The key is read once the files are in order, and is the one the
-    * certificate names or is not the answer; otherwise the two files are put in order as
-    * [[inOrder]] says.
+    * certificate names, at no earlier period than the files were found to hold it at, or is not the
+    * answer: a key put at either name meanwhile never takes the node back a period. Otherwise the
+    * two files are put in order as [[inOrder]] says.
     *
     * The key file and its directory are forced before the key is read, also where nothing had to be
     * put in order: a rename may have been made whose force failed, or never came. Where that force
@@ -1019,9 +1021,18 @@ object KesFiles:
   ): Either[ForgeError, Sum6KesSigning.SigningKey] =
     def named(key: Bytes): Either[ForgeError, Unit] =
       Either.cond(key == certified, (), ForgeError.KesKeyNotCertified(certified, key))
-    def read: Either[ForgeError, Sum6KesSigning.SigningKey] =
+    def read(held: KeyStatus): Either[ForgeError, Sum6KesSigning.SigningKey] =
+      def notBefore(period: Int): Either[ForgeError, Unit] =
+        Either.cond(
+          period >= held.period,
+          (),
+          replacing(file, KesFileFailureCause.KeyFileReplaced)
+        )
       parsed(file).flatMap(key =>
-        KeyFiles.erasedUnless(key, named(key.verificationKey).as(key))(_ => true)
+        KeyFiles.erasedUnless(
+          key,
+          named(key.verificationKey).flatMap(_ => notBefore(key.period)).as(key)
+        )(_ => true)
       )
     looked(file, ops, parsed).flatMap {
       case None => Left(missing(file))
@@ -1038,9 +1049,9 @@ object KesFiles:
             }
           )
           .flatMap {
-            case (Content.Key(_), _) =>
+            case (Content.Key(held), _) =>
               val _ = keyDurable(file, ops)
-              read
+              read(held)
             case (Content.Damaged(refusal), _) => Left(refusal)
           }
     }

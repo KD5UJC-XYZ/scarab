@@ -1056,8 +1056,9 @@ enum KesFileFailureCause:
     */
   case OtherKeyStaged
 
-  /** The key file was replaced from outside while a key was put in its place: it holds what was put
-    * there, and nothing of it was erased.
+  /** The key file was replaced from outside while a key was put in its place, or a recovery then
+    * found an earlier period in it than the files had held: it holds what was put there, and
+    * nothing of it was erased.
     */
   case KeyFileReplaced
 

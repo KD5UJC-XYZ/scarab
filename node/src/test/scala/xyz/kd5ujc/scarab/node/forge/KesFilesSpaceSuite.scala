@@ -35,15 +35,32 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
   *     ([[recoverable]]), and beside a damaged stage it is not repaired by a write-back
   *     ([[writable]]);
   *   - a file moved back by the second exchange puts an earlier period in the key file again, with
-  *     the later key whole at the stage's name;
-  *   - what is put at a name after the last look at it is not seen: a run is held to what it saw
-  *     there ([[Run.view]]), and nothing is put at the name the next operation removes or renames
-  *     over (the `window` of [[Run.step]]);
-  *   - a file with the same key at the same period put over the key file between its force and its
-  *     readback is taken for the one forced (#2022): not enumerated, since the files are told apart
-  *     by what they hold;
-  *   - a link at the stage's name that leads nowhere counts as no stage (#2022): no start state has
-  *     one.
+  *     the later key whole at the stage's name.
+  *
+  * What a green run does not show. Each of these lets something pass that another program does to
+  * the files while an operation runs, or a state that is not enumerated:
+  *   - `unseen` ([[Run.view]]): a change after the last look at a name is not held against the run
+  *     until it looks there again, so the stage can go right before the key file is overwritten,
+  *     which then leaves no whole key; and the key file can be replaced right before the stage
+  *     beside it is erased.
+  *   - `taken`: once the run saw that a whole key of the node's own was taken from the key file, it
+  *     may erase the stage it wrote itself, so that key can be lost from both names if a stage was
+  *     erased before the key file was replaced by another key.
+  *   - `settled`: a rename or an exchange with a change still unseen makes what the files hold then
+  *     the measure of what may not be lost, so a stage replaced right before it was moved is not
+  *     missed. What a recovery gives back is held to `highest`, which does not fall.
+  *   - `window` ([[Run.step]]): nothing is put at the name the next operation removes or renames
+  *     over, so a file lost that way is not seen.
+  *   - `unforced`: a recovery may take a key file whose force to disk failed.
+  *   - `changedSince`: a recovery may take a key file put there after the force, not on disk
+  *     itself.
+  *   - alike: a file with the same key at the same period put over the key file is no change, since
+  *     the files are told apart by what they hold, so one put there between the force and the
+  *     readback is taken for the one forced (#2022).
+  *   - links: no start state and no fault has one. A stage made a second name of the key file after
+  *     it was told apart from it is overwritten, and the key file with it; the removal of such a
+  *     name at the end of a write-back is followed by no last look; a link that leads nowhere at
+  *     the stage's name, and a key file that is a link to that name, count as no stage (#2022).
   */
 class KesFilesSpaceSuite extends FunSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
@@ -187,6 +204,11 @@ class KesFilesSpaceSuite extends FunSuite:
     private var newest = needed(last)
     private var others = othersIn(last)
 
+    /** The latest period of the node's own key the run has read whole at either name. It does not
+      * fall, whoever took that key away: a recovery gives back no earlier one.
+      */
+    private var highest = 0
+
     def crossed: Boolean = fault.forall(_._1 < point)
 
     /** What the two names hold, as far as the run could see. */
@@ -316,12 +338,16 @@ class KesFilesSpaceSuite extends FunSuite:
     override def sameFile(a: Path, b: Path): Boolean =
       step(Point.SameFile)
       super.sameFile(a, b)
+    private def readable(path: Path): Unit =
+      if unread.contains(path) then throw new IOException("unread")
     override def readStage(s: Scratch, path: Path): s.Buffer =
       step(Point.ReadStage)
+      readable(path)
       look(path)
       super.readStage(s, path)
     override def readDamaged(s: Scratch, path: Path): s.Buffer =
       step(Point.ReadDamaged)
+      readable(path)
       super.readDamaged(s, path)
     override def write(channel: FileChannel, bytes: ByteBuffer, position: Long): Int =
       def half: Unit =
@@ -433,6 +459,7 @@ class KesFilesSpaceSuite extends FunSuite:
             Left(ForgeError.KeyFile(path.toString, ForgeKeyProblem.Io(new IOException("unread"))))
           else
             readBack += path
+            highest = math.max(highest, held.own.getOrElse(0))
             keys.get(held).fold(KeyFiles.kesSigningKey(path))(k => Right(k.copy))
         }
 
@@ -464,6 +491,7 @@ class KesFilesSpaceSuite extends FunSuite:
       check()
       got.foreach { held =>
         assert(held.own.forall(_ == newest), s"$clue: $held, not $newest")
+        assert(held.own.forall(_ >= highest), s"$clue: $held, after a key at $highest")
         assert(lookedAfter(file), s"$clue: the key is not read after the last force")
         if held.own.isDefined then assertEquals(last._2.own, None, s"$clue: a stage of it is left")
         assert(
@@ -575,7 +603,6 @@ class KesFilesSpaceSuite extends FunSuite:
             dir.set((file, stage))
             def clue = s"$file beside $stage, $doing, $fault at $point"
             val run = new Run(dir, renames, point.map(_ -> fault), clue)
-            runs += 1
             try
               run.check()
               doing match
@@ -592,6 +619,8 @@ class KesFilesSpaceSuite extends FunSuite:
               )
             reached ++= run.reached
             met ++= run.met
+            // the runs past the last point, and those of a `window`, had no fault
+            if point.isEmpty || run.met.isDefined then runs += 1
             run.crossed
           if fault == Fault.Fails then
             val _ = go(None)
@@ -603,7 +632,7 @@ class KesFilesSpaceSuite extends FunSuite:
             .flatMap(_.headOption)
             .mkString(s"${broken.size} in $runs runs:\n", "\n", "")
         )
-        assert(runs > 14000, s"$runs runs")
+        assert(runs > 13000, s"$runs runs")
         // every fault is put in before every operation, but for the name it removes or renames over
         val hidden = Set[(Point, Fault)](
           Point.Remove -> Fault.StageGoes,
