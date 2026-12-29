@@ -1134,9 +1134,9 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
   test(
     "a stage that is a link or cannot be read refuses a start and a SIGHUP, which keeps the credentials"
   ) {
+    // a link to itself, and a directory, which no user can read as a file
     Vector[(Files3 => Path, (ForgeError, Path) => Unit)](
       (f => Files.createSymbolicLink(f.next, f.next.getFileName), linked(_, _)),
-      // a directory, which no user can read as a file
       (f => Files.createDirectory(f.next), unreadableStage(_, _))
     ).traverse_ { (put, refused) =>
       val p = pool(kesStart = 50, seed = 15)

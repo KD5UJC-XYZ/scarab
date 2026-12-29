@@ -32,7 +32,6 @@ import java.nio.file.attribute.{BasicFileAttributes, PosixFilePermissions}
 import scala.annotation.tailrec
 import scala.jdk.OptionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.json.JsonKind
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.crypto.secret.{KeyText, Scratch}
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
@@ -43,6 +42,7 @@ import xyz.kd5ujc.scarab.ledger.{
   KesStageMismatch,
   KeyJsonProblem
 }
+import xyz.kd5ujc.scarab.ledger.json.JsonKind
 
 /** Why a key file was replaced by the rename rather than the atomic exchange. */
 enum NoExchange:
