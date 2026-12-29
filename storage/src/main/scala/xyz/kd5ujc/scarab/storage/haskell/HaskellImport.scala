@@ -260,7 +260,7 @@ object HaskellImport:
           confirmLegacy = false,
           byronEpochSlots = config.byronEpochSlots,
           chunkSlots = config.chunkSlots.value,
-          referenceBuild = Some(config.build)
+          referenceBuild = config.build
         )
         _ <- NetworkIdentityFile.admit[F](config.db, config.identity, admission)
       yield began

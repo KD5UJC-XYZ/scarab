@@ -27,10 +27,6 @@ object DijkstraAnchor:
     * (`libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs:1003-1011`, cardano-ledger
     * 9df9f98c): `decodeRecordNamed` of a `Url` (`textDecCBOR 128`, `:679-686`) and a 32-byte hash.
     */
-  def decode(n: Node): Result[DijkstraAnchor] =
-    decode(n, ReferenceBuild.Leios)
-
-  /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraAnchor] =
     given ByteStrings = V12.byteStrings(build)
     V12
@@ -43,10 +39,6 @@ object DijkstraAnchor:
           .mapN(DijkstraAnchor(_, _))
       )
 
-  def optional(n: Node): Result[Option[DijkstraAnchor]] =
-    optional(n, ReferenceBuild.Leios)
-
-  /** [[optional]] for `build`. */
   def optional(n: Node, build: ReferenceBuild): Result[Option[DijkstraAnchor]] =
     V12.nullable(n)(decode(_, build))
 
@@ -70,10 +62,6 @@ object DijkstraRelay:
     * one of exactly 16 (`binaryGetDecoder`, which fails on fewer and on bytes left over,
     * `DecCBOR.hs:228-254`); a DNS name a text of at most 128 bytes (`BaseTypes.hs:692-698`).
     */
-  def decode(n: Node): Result[DijkstraRelay] =
-    decode(n, ReferenceBuild.Leios)
-
-  /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraRelay] =
     given ByteStrings = V12.byteStrings(build)
     def port(x: Node) = V12.nullable(x)(V12.word16(_, DecodeField.PoolRelay))
@@ -140,14 +128,10 @@ object DijkstraPoolParams:
     * a list or null (a list is the key, null is no key, and either counts as an item; any other
     * item leaves the slot out), the pledge and cost (`Coin`), the margin (`UnitInterval`), the
     * reward account, the owners (`Set`), the relays (`decodeStrictSeq`) and the metadata or null.
-    * The result is the number of items read and the parameters.
-    */
-  def flat(xs: Vector[Node]): Result[(Int, DijkstraPoolParams)] =
-    flat(xs, ReferenceBuild.Leios)
-
-  /** [[flat]] for `build`: release 11.1 (`f649f975` `StakePool.hs:578-589`) reads 9 items starting
-    * pledge at index 2 without a BLS voting-key slot; release 11.2 (`29a7d656`) and Leios
-    * (`9df9f98c` `StakePool.hs:746-772`) read the optional list-or-null voting-key slot at v12.
+    * The result is the number of items read and the parameters. By `build`: release 11.1
+    * (`f649f975` `StakePool.hs:578-589`) reads 9 items starting pledge at index 2 without a BLS
+    * voting-key slot; release 11.2 (`29a7d656`) and Leios (`9df9f98c` `StakePool.hs:746-772`) read
+    * the optional list-or-null voting-key slot at v12.
     */
   def flat(xs: Vector[Node], build: ReferenceBuild): Result[(Int, DijkstraPoolParams)] =
     given ByteStrings = V12.byteStrings(build)
@@ -232,10 +216,6 @@ object DijkstraCert:
     * a registration of `1 +` the parameters' items, a retirement `[4, pool, epoch]`); 7 to 18 are
     * `conwayTxCertDelegDecoder` (`Conway/TxCert.hs:729-776`), any other tag `invalidKey`.
     */
-  def decode(n: Node): Result[DijkstraCert] =
-    decode(n, ReferenceBuild.Leios)
-
-  /** [[decode]] for `build`. */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraCert] =
     given ByteStrings = V12.byteStrings(build)
     def cred(x: Node) = Credential.decode(x, DecodeField.CertificateCredential)
@@ -319,9 +299,5 @@ object DijkstraCert:
   /** `OSet (TxCert era)` (`decodeOSet`, `Data/OSet/Strict.hs:109-110`): the tag 258 allowed, no
     * certificate twice by value.
     */
-  def set(n: Node): Result[Vector[DijkstraCert]] =
-    set(n, ReferenceBuild.Leios)
-
-  /** [[set]] for `build`. */
   def set(n: Node, build: ReferenceBuild): Result[Vector[DijkstraCert]] =
     V12.set(n, DecodeField.Certificates)(decode(_, build))(identity)

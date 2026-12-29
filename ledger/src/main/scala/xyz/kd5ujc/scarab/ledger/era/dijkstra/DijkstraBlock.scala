@@ -41,7 +41,7 @@ final class DijkstraBlockBody private (
 object DijkstraBlockBody:
   /** The body of a block the block decoder read from its bytes (`LeiosBlock.decode`, the build's
     * `DecCBOR (Annotator (DijkstraBlockBody era))`), each transaction read in Dijkstra's types
-    * ([[DijkstraTx.inBlock]]), the first that Dijkstra's types do not hold
+    * ([[DijkstraTx.inBlockFor]]), the first that Dijkstra's types do not hold
     * ([[LeiosBlock.firstUnheld]]) its failure: the hash is the Blake2b-256 digest of the body's
     * bytes (`hashBlockBody = extractHash . getMemoBytesHash`, `Internal.hs:120`, cardano-ledger
     * 9df9f98c), which the decoder computed, and the size their length. Only
@@ -194,7 +194,7 @@ object DijkstraBlock:
     */
   def decode(
       raw: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[DijkstraBlockError, Block[DijkstraBlockHeader, Dijkstra]] =
     decodeWith(raw, DijkstraTx.inBlockFor(build), build)
 
@@ -202,7 +202,7 @@ object DijkstraBlock:
   private[ledger] def decodeWith(
       raw: Bytes,
       reader: Node => Either[EraTxError, DijkstraTx[TxLevel.Top]],
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[DijkstraBlockError, Block[DijkstraBlockHeader, Dijkstra]] =
     LeiosBlock
       .decodeWith(raw, reader, build)

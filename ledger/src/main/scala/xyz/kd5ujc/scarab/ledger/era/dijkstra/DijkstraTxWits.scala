@@ -49,7 +49,8 @@ object DijkstraTxWits
   /** A Dijkstra witness set read from its item into Dijkstra's types, as the Leios build's block
     * decoder reads it ([[read]]).
     */
-  def decode(n: Node): Either[EraTxError, DijkstraTxWits] = DijkstraTx.witsOf(n)
+  def decode(n: Node, build: ReferenceBuild): Either[EraTxError, DijkstraTxWits] =
+    DijkstraTx.witsOf(n, build)
 
   // The keys of a witness set (`txWitnessField`, `Alonzo/TxWits.hs:668-700`, cardano-ledger
   // 9df9f98c; release 11.1 `f649f975` `Alonzo/TxWits.hs:637-647` ends at key 7).
@@ -60,16 +61,10 @@ object DijkstraTxWits
     * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxWits.hs:620-700`, cardano-ledger 9df9f98c), read
     * from the item straight into Dijkstra's types: the keys and their order, each field and each
     * refusal are the Leios build's block decoder's. Each script is read once by Dijkstra's script
-    * readers, and each datum and redeemer's data is decoded once, from the item ([[Data.read]]).
-    */
-  private[dijkstra] def read(n: Node)(using
-      proof: DijkstraTx.FromBytes
-  ): Either[EraTxError, DijkstraTxWits] =
-    read(n, ReferenceBuild.Leios)(using proof)
-
-  /** [[read]] for `build`: release 11.1 stops at witness key 7 (`f649f975`
-    * `Alonzo/TxWits.hs:637-647`) and requires a definite 2-element list on key-5 redeemer value
-    * pairs (`048b78d2` `DecCBOR.hs:238-245`).
+    * readers, and each datum and redeemer's data is decoded once, from the item ([[Data.read]]). By
+    * `build`: release 11.1 stops at witness key 7 (`f649f975` `Alonzo/TxWits.hs:637-647`) and
+    * requires a definite 2-element list on key-5 redeemer value pairs (`048b78d2`
+    * `DecCBOR.hs:238-245`).
     */
   private[dijkstra] def read(
       n: Node,

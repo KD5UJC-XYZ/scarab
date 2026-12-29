@@ -832,7 +832,7 @@ object MirrorRules:
               case h: Header.Byron =>
                 val chain = state.consensus
                 NodeRules
-                  .byronStep(chain.byron, chain.follow, h, raw, byron)
+                  .byronStep(chain.byron, chain.follow, h, raw, byron, globals.referenceBuild)
                   .flatMap((next, follow) =>
                     MirrorStep.byronBlock(state, h, next, follow).leftMap(mirror)
                   )

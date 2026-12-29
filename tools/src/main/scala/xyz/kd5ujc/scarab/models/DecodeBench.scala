@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.models
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, Handshake, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ChainSync, Era, Handshake, NtNHeader}
 import xyz.kd5ujc.scarab.ledger.Header
 import xyz.kd5ujc.scarab.models.chainsync.ChainSyncMessage
 import xyz.kd5ujc.scarab.models.handshake.HandshakeMessage
@@ -48,7 +48,7 @@ object DecodeBench:
       Cbor.decode(h).toOption.get.original.size.toLong
     )
     val hand = time("hand-written Header.fromRaw", headers, rounds, n)(h =>
-      Header.fromRaw(Era.Conway, h).toOption.get.slot.toLong
+      Header.fromRaw(Era.Conway, h, ReferenceBuild.Release11_1).toOption.get.slot.toLong
     )
     val gen = time("generated conway.Header.decodeBytes", headers, rounds, n)(h =>
       conway.Header.decodeBytes(h).toOption.get.headerBody.slot.value.toLong

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import io.circe.Json
 import munit.Assertions
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
 import xyz.kd5ujc.scarab.protocol.Era

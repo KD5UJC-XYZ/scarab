@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.Monad
@@ -170,7 +171,7 @@ class AdversarialScheduleSuite extends FailsOnUncaught:
         )
       )
       sink = new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
@@ -180,7 +181,9 @@ class AdversarialScheduleSuite extends FailsOnUncaught:
       _ <- Resource.eval(peers.serve(address, advertised))
       _ <- Resource.make(IO.unit)(_ => peers.stop(address))
       // wired as the node wires it (`Main.followWith`)
-      pool <- Resource.eval(BlockPool.create[IO](BlockPool.FetchPolicy(), follower.fetchSelection))
+      pool <- Resource.eval(
+        BlockPool.ofDefaultBuild[IO](BlockPool.FetchPolicy(), follower.fetchSelection)
+      )
       _ <- Resource.eval(
         follower.installFetchCoordinator(pool.fetchCoordinator) *>
           follower.installInvalidBlocks(pool.invalidBlocks)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.{NonEmptyChain, NonEmptyVector}
@@ -1147,7 +1149,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // another era's body is read as the release builds read it
       assertEquals(
         leios.body(submitted, Era.Conway),
-        RelayedTransactions.body(submitted, Era.Conway)
+        relayed.body(submitted, Era.Conway)
       )
       // Dijkstra's refusal is answered with its reason, Dijkstra's `ApplyTxError` (#1597)
       val tip = tipOf(40)

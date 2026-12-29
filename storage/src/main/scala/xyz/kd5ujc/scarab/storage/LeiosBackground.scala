@@ -26,15 +26,11 @@ object LeiosBackground:
 
   object Info:
     /** The fields of the block `raw`, decoded in full: the certificate is the body's. */
-    def of(byronEpochSlots: BigInt)(raw: Bytes): Either[ChainError, Info] =
-      of(byronEpochSlots, None)(raw)
-
-    /** [[of]] using the explicit `referenceBuild` when provided. */
-    def of(byronEpochSlots: BigInt, referenceBuild: Option[ReferenceBuild])(
+    def of(byronEpochSlots: BigInt, referenceBuild: ReferenceBuild)(
         raw: Bytes
     ): Either[ChainError, Info] =
-      referenceBuild
-        .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
+      Block
+        .decode(raw, byronEpochSlots, referenceBuild)
         .map(b => Info(b.header.hash, b.header.slot, b.header.prevHash, LeiosBlockInfo.of(b)))
 
   /** The endorser block the block `hash` certifies, if it carries a certificate: the one its

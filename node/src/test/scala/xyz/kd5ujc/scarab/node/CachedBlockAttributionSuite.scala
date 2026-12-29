@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.testkit.TestControl
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.network.Settled
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -40,7 +41,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
 
   test("a released source is blamed once; the innocent consumer is never blamed") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       reports <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
       _ <- pool.session(Some(e => reports.update(_ :+ e))).use(fill(_, 1))
       got <- pool.session.use { consumer =>
@@ -62,7 +63,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
 
   test("a block taken before source release retains attribution until validation") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       reports <- Ref.of[IO, Int](0)
       source <- pool.session(Some(_ => reports.update(_ + 1))).allocated
       _ <- fill(source._1, 1)
@@ -78,7 +79,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
 
   test("distrust releases pending claims and ignores the distrusted source's later deliveries") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- pool.session.use { source =>
         pool.session.use { consumer =>
           for
@@ -103,7 +104,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
   test("release racing repeated distrust never loses or duplicates source blame") {
     (1 to 50).toList.traverse_ { _ =>
       for
-        pool <- BlockPool.create[IO]
+        pool <- BlockPool.ofDefaultBuild[IO]
         reports <- Ref.of[IO, Int](0)
         source <- pool.session(Some(_ => reports.update(_ + 1))).allocated
         _ <- fill(source._1, 1)
@@ -126,7 +127,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
   test("cancelling the consumer during notification cannot lose the source's one refusal") {
     Settled { settle =>
       for
-        pool <- BlockPool.create[IO]
+        pool <- BlockPool.ofDefaultBuild[IO]
         started <- Deferred[IO, Unit]
         continue <- Deferred[IO, Unit]
         reports <- Ref.of[IO, Int](0)
@@ -261,7 +262,7 @@ class CachedBlockAttributionSuite extends FailsOnUncaught:
 
   test("unfilled released sessions retain no callback or claim") {
     for
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- pool.session.use(_.claim(Vector(hash(1))).void)
       retained <- pool.retainedOrigins
       size <- pool.size

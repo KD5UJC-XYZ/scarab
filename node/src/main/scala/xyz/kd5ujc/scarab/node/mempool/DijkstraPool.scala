@@ -57,7 +57,7 @@ object DijkstraRead:
   /** The transaction `raw` in its mempool form, read once ([[DijkstraTx.fromSubmission]]). */
   def submitted(
       raw: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[EraTxError, DijkstraRead] =
     DijkstraTx.fromSubmission(raw, build).map(DijkstraRead(_))
 

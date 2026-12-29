@@ -5,6 +5,7 @@ import cats.effect.{IO, Ref}
 import cats.mtl.{Ask, Stateful, Tell}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{
   Anchor,

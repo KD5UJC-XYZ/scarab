@@ -305,20 +305,11 @@ object ChainStorage:
     * the open's check ([[xyz.kd5ujc.scarab.ledger.BlockTransport]], `blockMatchesHeader`), so that
     * the reference's `biHasLeiosCert`, taken from the body, is read without decoding it.
     */
-  def fieldsOf(byronEpochSlots: BigInt)(raw: Bytes): Option[ReceivedBlocks.Fields] =
-    fieldsOfWith(byronEpochSlots, None)(raw)
-
-  /** [[fieldsOf]] for `build`. */
   def fieldsOf(byronEpochSlots: BigInt, build: ReferenceBuild)(
       raw: Bytes
   ): Option[ReceivedBlocks.Fields] =
-    fieldsOfWith(byronEpochSlots, Some(build))(raw)
-
-  private def fieldsOfWith(byronEpochSlots: BigInt, build: Option[ReferenceBuild])(
-      raw: Bytes
-  ): Option[ReceivedBlocks.Fields] =
-    build
-      .fold(Block.decodeHeader(raw, byronEpochSlots))(Block.decodeHeader(raw, byronEpochSlots, _))
+    Block
+      .decodeHeader(raw, byronEpochSlots, build)
       .toOption
       .flatMap { header =>
         val predecessor = header.predecessor
@@ -326,9 +317,9 @@ object ChainStorage:
         header match
           case h: Header.Shelley if h.era == Era.Dijkstra =>
             build match
-              case Some(ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) =>
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
                 Some(ReceivedBlocks.Fields.withoutLeios(predecessor))
-              case None | Some(ReferenceBuild.Leios | ReferenceBuild.Release12_0) =>
+              case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
                 LeiosHeader
                   .decode(h.raw)
                   .toOption
@@ -383,7 +374,7 @@ object ChainStorage:
       receivedCacheBytes: Long = ReceivedBlocks.DefaultCacheBytes,
       receivedFileBlocks: Int = ReceivedBlocks.DefaultBlocksPerFile,
       receivedCollection: GcSchedule.Params = GcSchedule.Params.Reference,
-      referenceBuild: Option[ReferenceBuild] = None
+      referenceBuild: ReferenceBuild
   )
 
   /** The node state recovered from disk, ready to anchor a
@@ -430,7 +421,7 @@ object ChainStorage:
       confirmLegacy: Boolean = false,
       byronEpochSlots: BigInt = BigInt(0),
       chunkSlots: Long = FileImmutableStore.DefaultChunkSlots,
-      referenceBuild: Option[ReferenceBuild]
+      referenceBuild: ReferenceBuild
   )(using Raise[F, StorageError]): F[NetworkIdentityFile.Admission] =
     val F = Async[F]
     def populated: F[Boolean] =
@@ -443,9 +434,7 @@ object ChainStorage:
       FileImmutableStore.firstBlockReadOnly[F](dir / "immutable").flatMap {
         case None => F.unit
         case Some(raw) =>
-          referenceBuild.fold(Block.decode(raw, byronEpochSlots))(
-            Block.decode(raw, byronEpochSlots, _)
-          ) match
+          Block.decode(raw, byronEpochSlots, referenceBuild) match
             case Left(error) =>
               StorageError.FirstImmutable(FirstImmutableProblem.BlockDecode(error)).raise[F, Unit]
             case Right(block) if block.header.prevHash == expected.byronGenesis => F.unit
@@ -466,7 +455,7 @@ object ChainStorage:
         case _ => F.unit
       // a database written under another build is refused here, before any store is opened and
       // before the format check reads any file past its header (#1969)
-      _ <- referenceBuild.traverse_(SnapshotBuild.admit[F](dir / "snapshots", _))
+      _ <- SnapshotBuild.admit[F](dir / "snapshots", referenceBuild)
       _ <- SnapshotMigration.preflight[F](dir / "snapshots")
       _ <- F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
         FileImmutableStore.preflightReadOnly[F](dir / "immutable", chunkSlots)
@@ -597,7 +586,7 @@ object ChainStorage:
         config.receivedFileBlocks,
         config.receivedCacheBytes
       )(
-        ChainStorage.fieldsOfWith(config.byronEpochSlots, config.referenceBuild),
+        ChainStorage.fieldsOf(config.byronEpochSlots, config.referenceBuild),
         receivedCheck,
         {
           case VolatileStore.Trace.Truncated(cut) =>
@@ -613,11 +602,10 @@ object ChainStorage:
       (received, recovery) = receivedOpened
       _ <- Resource.eval(events.emit(StorageEvent.ReceivedOpened(recovery.report)))
       _ <- Resource.eval(
-        config.referenceBuild.traverse_ {
+        config.referenceBuild match
           case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             tipReceived(store, received, receivedCheck)
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
-        }
       )
       migratedSnapshots <- Resource.eval(
         snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(_.run(dir / "snapshots"))
@@ -828,14 +816,12 @@ object ChainStorage:
   private[scarab] def certifiesPromotedEb[F[_]: Async](
       eb: LeiosStore[F],
       byronEpochSlots: BigInt,
-      referenceBuild: Option[ReferenceBuild]
+      referenceBuild: ReferenceBuild
   )(using Raise[F, StorageError]): ImmutableStore.Completeness[F] =
     val F = Async[F]
     given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
     def decoded(raw: Bytes): Option[Block] =
-      referenceBuild
-        .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
-        .toOption
+      Block.decode(raw, byronEpochSlots, referenceBuild).toOption
     def certified(b: Block): Boolean = b match
       case d: Block.Dijkstra                 => d.block.header.leios.blockBodyContainsLeiosCert
       case _: Block.Shelley | _: Block.Byron => false
@@ -911,7 +897,7 @@ object ChainStorage:
       acquired: AcquiredLeiosEbs,
       compute: Option[Compute[F]] = None,
       leiosOf: Block => LeiosBlockInfo = LeiosBlockInfo.of,
-      referenceBuild: Option[ReferenceBuild] = None
+      referenceBuild: ReferenceBuild
   )(using handle: Handle[F, NodeError]): F[Vector[Resumed[S]]] =
     val F = Async[F]
     val anchor = recovered.anchor
@@ -921,11 +907,7 @@ object ChainStorage:
       anchor
         .flatTraverse(a => recovered.received.get(a.hash).map(_.map(_._2)))
         .map(
-          _.flatMap(raw =>
-            referenceBuild
-              .fold(Block.decode(raw, byronEpochSlots))(Block.decode(raw, byronEpochSlots, _))
-              .toOption
-          ).fold(
+          _.flatMap(raw => Block.decode(raw, byronEpochSlots, referenceBuild).toOption).fold(
             Map.empty[Bytes, LeiosForestBlock]
           )(block =>
             Map(
@@ -949,9 +931,7 @@ object ChainStorage:
     ): F[Vector[Resumed[S]]] = todo match
       case Nil => F.pure(done)
       case (ref, raw) :: rest =>
-        referenceBuild.fold(Block.decode(raw, byronEpochSlots))(
-          Block.decode(raw, byronEpochSlots, _)
-        ) match
+        Block.decode(raw, byronEpochSlots, referenceBuild) match
           case Left(_) => F.pure(done)
           case Right(block) =>
             val header = block.header
@@ -1112,9 +1092,7 @@ object ChainStorage:
       .flatMap(fs2.Stream.chunk)
       .evalScan(Acc(from, state, 0L)) { (acc, stored) =>
         for
-          block <- config.referenceBuild.fold(Block.decode(stored.raw, config.byronEpochSlots))(
-            Block.decode(stored.raw, config.byronEpochSlots, _)
-          ) match
+          block <- Block.decode(stored.raw, config.byronEpochSlots, config.referenceBuild) match
             case Right(b) => F.pure(b)
             case Left(e)  => e.raise[F, Block]
           next <- rules(acc.state, block.header, stored.raw)

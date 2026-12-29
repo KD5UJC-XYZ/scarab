@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.mempool
 import cats.data.{NonEmptyChain, NonEmptyList, NonEmptyMap, NonEmptySet, NonEmptyVector}
 import munit.FunSuite
 import scala.collection.immutable.SortedSet
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Address,

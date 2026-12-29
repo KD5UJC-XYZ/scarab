@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.protocol
 import xyz.kd5ujc.scarab.ledger.era.{

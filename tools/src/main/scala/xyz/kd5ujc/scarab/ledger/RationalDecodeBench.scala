@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Development tool: what a fetched block costs whose one transaction registers a pool with a tag
   * 30 margin of two long bignums. It forges the body under the first Conway header of
@@ -58,7 +58,9 @@ object RationalDecodeBench extends IOApp:
             .filter(_.nonEmpty)
             .map(hex)
             .map(raw =>
-              Block.decode(raw, BigInt(50)).fold(e => sys.error(e.message), b => b.header -> raw)
+              Block
+                .decode(raw, BigInt(50), ReferenceBuild.Release11_1)
+                .fold(e => sys.error(e.message), b => b.header -> raw)
             )
             .find(_._1.era == Era.Conway)
             .getOrElse(sys.error("no Conway block in the fixture"))
@@ -85,7 +87,7 @@ object RationalDecodeBench extends IOApp:
   private def row(form: String, bytes: Int, header: Header, raw: Bytes, runs: Int): IO[Unit] =
     for
       timed <- (1 to runs).toVector.traverse(_ =>
-        Clock[IO].timed(IO(BlockTransport.check(header, raw)))
+        Clock[IO].timed(IO(BlockTransport.check(header, raw, ReferenceBuild.Release11_1)))
       )
       result = timed.headOption.fold[Either[BlockTransportError, Block]](sys.error("no run"))(_._2)
       rendered <- Clock[IO].timed(IO(result.left.map(_.message).left.toOption.fold(0)(_.length)))

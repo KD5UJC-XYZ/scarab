@@ -6,6 +6,7 @@ import cats.effect.{Deferred, IO, Ref}
 import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
   EbClosureVerdict,

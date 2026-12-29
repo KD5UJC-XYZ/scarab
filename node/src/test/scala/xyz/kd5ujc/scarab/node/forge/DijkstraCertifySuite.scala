@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector

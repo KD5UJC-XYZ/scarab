@@ -46,7 +46,7 @@
   },
   "def ledger.era.rules.DijkstraClosure.deserializeTxForLeios": {
    "class": "Mirror",
-   "digest": "38bd184794559c1a",
+   "digest": "ad116f700fac77c5",
    "evidence": [
     "DijkstraClosureSuite"
    ],
@@ -88,7 +88,7 @@
   },
   "def ledger.era.rules.DijkstraClosure.resolveEndorserBlock": {
    "class": "Mirror",
-   "digest": "fe2d37981fc1197c",
+   "digest": "6fda0a579aacd535",
    "evidence": [
     "DijkstraClosureSuite"
    ],
@@ -109,7 +109,7 @@
   },
   "def ledger.era.rules.DijkstraClosure.resolveLeiosClosure": {
    "class": "Mirror",
-   "digest": "93a7a5a54ee0edf5",
+   "digest": "0de8c9e979ca2022",
    "evidence": [
     "DijkstraClosureSuite"
    ],

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.byron
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, Header, LedgerDecodeError, Unsigned}
 import xyz.kd5ujc.scarab.protocol.{NtNHeader, ProtocolError}

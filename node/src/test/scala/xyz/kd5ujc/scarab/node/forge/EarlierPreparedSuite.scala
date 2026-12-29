@@ -5,6 +5,7 @@ import cats.effect.{IO, Ref}
 import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Cbor
 import xyz.kd5ujc.scarab.ledger.{Block, PosixClock, StorageError, TestLedger, TxEnvelope, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Ref}
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{BlockFailure, BlockPoolProblem, Header, ValidationError}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
@@ -39,7 +40,7 @@ class BlockPoolPunishmentSuite extends FailsOnUncaught:
       forged <- ForgedChain.forge(5000 until 5060)
       block <- first(forged)
       checked <- delivered(block)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       punished <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
       _ <- (pool.session(Some(error => punished.update(_ :+ error))), pool.session).tupled.use {
         (sender, validator) =>
@@ -73,7 +74,7 @@ class BlockPoolPunishmentSuite extends FailsOnUncaught:
       _ <- IO(assertNotEquals(original._1.hash, competing._1.hash))
       firstBody <- delivered(original)
       repeatBody <- delivered(competing)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       reports <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
       _ <- pool.session(Some(error => reports.update(_ :+ error))).use { sender =>
         for
@@ -111,7 +112,7 @@ class BlockPoolPunishmentSuite extends FailsOnUncaught:
       forged <- ForgedChain.forge(5000 until 5060)
       block <- first(forged)
       checked <- delivered(block)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       reports <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
       _ <- pool.session(Some(error => reports.update(_ :+ error)), BlockPool.Diffusion.Off).use {
         sender =>
@@ -140,7 +141,7 @@ class BlockPoolPunishmentSuite extends FailsOnUncaught:
         .lift(1)
         .fold(IO(fail("the forged descendant is missing")))(IO.pure)
       deliveredBodies <- Vector(prefix, descendant).traverse(delivered)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       reports <- Ref.of[IO, Vector[ValidationError]](Vector.empty)
       _ <- pool.session(Some(error => reports.update(_ :+ error))).use { sender =>
         for
@@ -164,7 +165,7 @@ class BlockPoolPunishmentSuite extends FailsOnUncaught:
     for
       forged <- ForgedChain.forge(5000 until 5060)
       block <- first(forged)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       _ <- pool.session.use { claims =>
         for
           _ <- claims.claim(Vector(block._1.hash)) *> claims.fill(Vector(block._1.hash -> block._2))

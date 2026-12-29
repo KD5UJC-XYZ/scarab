@@ -23,7 +23,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.certificate": {
    "class": "Mirror",
-   "digest": "18eedaf4f88a2b34",
+   "digest": "54a12c771ae3f396",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"
@@ -44,7 +44,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.certificates": {
    "class": "Mirror",
-   "digest": "5559b26bb85b8eed",
+   "digest": "2274fb18f022ea1b",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"
@@ -86,7 +86,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.paramUpdate": {
    "class": "Mirror",
-   "digest": "e41457e10171a2f0",
+   "digest": "0a3f98bb703408b9",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"
@@ -107,7 +107,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.proposal": {
    "class": "Mirror",
-   "digest": "4229d0550646dd76",
+   "digest": "45a42306dc233fc2",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"
@@ -128,7 +128,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.proposals": {
    "class": "Mirror",
-   "digest": "78a021dd17b26cd2",
+   "digest": "413eb7f22fd85e30",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"
@@ -149,7 +149,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.relay": {
    "class": "Mirror",
-   "digest": "c17caa82be9dc3ac",
+   "digest": "61915799c634368b",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"
@@ -191,7 +191,7 @@
   },
   "val storage.haskell.state.DijkstraCodecs.txOut": {
    "class": "Mirror",
-   "digest": "250367b988c0fca0",
+   "digest": "a3bfb4d984fb86e4",
    "evidence": [
     "DijkstraCodecsSuite",
     "CborDatasetSuite"

@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronEpochStats, FollowState, Foll
 import xyz.kd5ujc.scarab.ledger.{Block, EpochGeometry, Header, Prepared, Verdicts}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.consensus.*
 import xyz.kd5ujc.scarab.ledger.LeaderCheck
 import xyz.kd5ujc.scarab.ledger.LedgerView
@@ -179,14 +179,29 @@ object NodeRules:
 
   /** The Byron chain-follow state and the follow state after a Byron block (Byron has no new-epoch
     * state). A Byron block after a Shelley-based one is refused.
+    *
+    * Every build reads a Byron block alike. A block of another era under a Byron header is refused
+    * for its era where it is read: 12.0 reads it by its own decoders, the builds before it by the
+    * era its tag names ([[Block.buildOfTag]]). cardano-node 12.0.0 decodes a fetched block by its
+    * tag's era alone, a Dijkstra block's values without a bound on their size (`Mary/Value.hs:
+    * 397-409`, cardano-ledger 48bf9494), and then refuses it as not its header's: for its point,
+    * where that is another (`BlockFetchProtocolFailureWrongBlock`, `BlockFetch/Client.hs:253-254`,
+    * ouroboros-network e1d9cb90), else for its era (`BlockFetchProtocolFailureInvalidBody`,
+    * `:260-262`, by `blockMatchesHeader`, `HardFork/Combinator/Block.hs:62-69`, ouroboros-consensus
+    * ea09ca5b).
     */
   def byronStep(
       state: ByronState,
       follow: FollowState,
       header: Header.Byron,
       raw: Bytes,
-      byron: Option[ByronRules.Config]
+      byron: Option[ByronRules.Config],
+      build: ReferenceBuild
   ): Either[BlockFailure, (ByronState, FollowState)] =
+    val reading = build match
+      case ReferenceBuild.Release12_0 => build
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        Block.buildOfTag(raw)
     for
       cfg <- byron.toRight(BlockFailure.NoByronGenesis)
       ledger <- state.ledger.toRight(BlockFailure.ByronAfterShelley)
@@ -195,7 +210,9 @@ object NodeRules:
         (),
         BlockFailure.ByronAfterShelley
       )
-      decoded <- Block.decode(raw, cfg.ledger.epochSlots).leftMap(BlockFailure.Decode(_))
+      decoded <- Block
+        .decode(raw, cfg.ledger.epochSlots, reading)
+        .leftMap(BlockFailure.Decode(_))
       block <- decoded match
         case b: Block.Byron => Right(b)
         case b              => Left(BlockFailure.EraAnnounced(b.era, Era.Byron))

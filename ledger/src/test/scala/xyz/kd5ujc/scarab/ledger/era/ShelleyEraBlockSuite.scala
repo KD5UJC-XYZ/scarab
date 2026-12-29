@@ -6,6 +6,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Block as FlatBlock,
@@ -243,6 +244,26 @@ class ShelleyEraBlockSuite extends FunSuite:
           case other => fail(s"${r.era} at $layout: $other")
       }
     }
+  }
+
+  test("a Dijkstra block's header record is walked as the reader after the walk reads it") {
+    // `[8, [9f ff, body, signature, body]]`, the header a `RecD` record written as an empty
+    // indefinite list with its fields after it: 11.1 alone reads such a record in Dijkstra's
+    // header, and the readers here read the block as the Leios build does under 11.1 and 11.2, so
+    // the bytes past the block's list of two are trailing under every layout
+    val block = hex("8208829fff") ++ hex("8a" + "00" * 10) ++ hex("40") ++ hex("80")
+    for
+      r <- readers
+      layout <- StateLayout.values
+    do
+      r.read(block, layout).map(_ => ()) match
+        case Left(AlonzoBlockError.Decode(ChainError.Decode(at, cause))) =>
+          assertEquals(
+            (at, cause),
+            (DecodeField.Block, LedgerDecodeError.Syntax(Cbor.Error.TrailingBytes)),
+            s"${r.era} at $layout"
+          )
+        case other => fail(s"${r.era} at $layout: $other")
   }
 
   private type Reading =

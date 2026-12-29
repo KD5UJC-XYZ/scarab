@@ -45,7 +45,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Network, ProtVer, Word64}
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
 import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCbor, RefusalPresentationError}
 import xyz.kd5ujc.scarab.plutus.PlutusData
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{ConwayCodecs, HaskellStateCodecs, UtxoCodecs, Wire}
 import scala.collection.immutable.SortedSet
 
@@ -66,6 +66,7 @@ object ConwayRules:
     * `eraProtVerLow`, 9; no decoder or encoder branches between the two.
     */
   val version: DecoderVersion = DecoderVersion.high(era)
+  private val build = ReferenceBuild.Release11_1
   private given ByteStrings = ByteStrings.of(version)
   private given ProtVer = ProtVer(Word64.fromUnsigned(version.value.toLong), Word64.zero)
   private val mode = Address.Mode.of(era)
@@ -181,7 +182,7 @@ object ConwayRules:
   /** A Praos header whose body holds the sample at `field` ([[Embedding.headerBody]]). */
   private def header(field: Int, inner: Bytes => Bytes)(sample: Bytes) =
     Header
-      .fromRaw(era, headerAround(headerBody(field, inner(sample))), version)
+      .fromRaw(era, headerAround(headerBody(field, inner(sample))), version, build)
       .leftMap(Refusal.Chain(_))
 
   private def output(prefix: String, head: String = "a3")(sample: Bytes) =
@@ -354,7 +355,7 @@ object ConwayRules:
       Reach.Embedded("[7, block]"),
       Writing.Encoder("ConwayCodecs.block")
     )(b =>
-      Block.decodeShelley(hex("8207") ++ b, _ => version).leftMap(Refusal.Chain(_)).flatMap {
+      Block.decodeShelley(hex("8207") ++ b, _ => version, build).leftMap(Refusal.Chain(_)).flatMap {
         case block: Block.Shelley =>
           block.transactions
             .traverse_(t => eraLedger(ConwayTx.decodeAt(t, StateLayout.Node11_1, version)))
@@ -415,13 +416,13 @@ object ConwayRules:
   val rules: Map[String, DatasetRule] = Map(
     "block" -> blockRule,
     "header" -> DatasetRule("Header.fromRaw", Reach.Direct, Writing.Kept("Header.Shelley.raw"))(b =>
-      Header.fromRaw(era, b, version).leftMap(Refusal.Chain(_))
+      Header.fromRaw(era, b, version, build).leftMap(Refusal.Chain(_))
     )(h => Right(h.raw)),
     "header-body" -> DatasetRule(
       "Header.fromRaw",
       Reach.Embedded("[body, kes signature]"),
       signable
-    )(b => Header.fromRaw(era, headerAround(b), version).leftMap(Refusal.Chain(_)))(h =>
+    )(b => Header.fromRaw(era, headerAround(b), version, build).leftMap(Refusal.Chain(_)))(h =>
       Right(h.signable)
     ),
     "transaction" -> DatasetRule(

@@ -12,6 +12,7 @@ import org.scalacheck.{Arbitrary, Cogen, Gen}
 import org.scalacheck.Prop.forAll
 import scala.collection.immutable.SortedSet
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   DecodeField,

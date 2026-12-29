@@ -7,6 +7,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
   DecodeField,
@@ -82,7 +83,7 @@ class EraPParamsCborSuite extends ScalaCheckSuite:
       .decode(bytes)
       .left
       .map(LedgerDecodeError.Syntax(_))
-      .flatMap(DijkstraParamUpdate.decode)
+      .flatMap(DijkstraParamUpdate.decode(_))
 
   /** A case of the corpus: its update, and the reference's verdict on it, its refusal or the update
     * it writes back (`serialize'` at version 12).

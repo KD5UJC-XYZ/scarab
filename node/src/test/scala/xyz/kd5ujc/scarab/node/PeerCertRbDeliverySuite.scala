@@ -9,6 +9,7 @@ import com.comcast.ip4s.*
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{ElectionFocus, FetchOutstanding}
 import xyz.kd5ujc.scarab.consensus.{
@@ -430,7 +431,8 @@ class PeerCertRbDeliverySuite extends FailsOnUncaught:
       outcome <- LeiosClaimCheck.precheck[IO](
         claims,
         (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
-        _ => IO.pure(CertRb.Unrevealed)
+        _ => IO.pure(CertRb.Unrevealed),
+        ReferenceBuild.Leios
       )(admission.delivered.header, admission.taken.block, admission.matched)
       _ <- IO(
         assertEquals(

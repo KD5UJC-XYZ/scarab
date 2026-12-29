@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import cats.effect.{Deferred, IO, Ref}
 import cats.mtl.{Handle, Raise, Stateful}
@@ -27,7 +28,7 @@ class PeerSelectionWorkSuite extends FailsOnUncaught:
       state <- Ref.of[IO, VolatileChain[BigInt]](VolatileChain.genesis(5, -1))
       given Stateful[IO, VolatileChain[BigInt]] = RefStateful(state)
       work <- SelectionWork.create[IO](IO.unit)
-      pool <- BlockPool.create[IO]
+      pool <- BlockPool.ofDefaultBuild[IO]
       follower <- Follower.create[IO, BigInt](
         BlockRules.from((_, h, _) => entered.complete(()).void *> release.get.as(h.blockNo)),
         _ => IO.unit,

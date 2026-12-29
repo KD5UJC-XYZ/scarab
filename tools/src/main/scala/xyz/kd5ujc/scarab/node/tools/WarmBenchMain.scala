@@ -134,7 +134,7 @@ object WarmBenchMain:
           .map(summarize[xyz.kd5ujc.scarab.ledger.state.Conway](_)(using EraTx.conway))
       case Era.Byron | Era.Dijkstra => None
     val decoded = raws.flatMap(r =>
-      Block.decodeShelley(r).toOption.collect { case b: Block.Shelley =>
+      Block.decodeShelley(r, ReferenceBuild.Release11_1).toOption.collect { case b: Block.Shelley =>
         (b, b.transactions.map(decodeSummary(_, b.era)))
       }
     )

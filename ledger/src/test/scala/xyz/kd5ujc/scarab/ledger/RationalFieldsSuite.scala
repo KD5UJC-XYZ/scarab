@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.plutus.PlutusData.{I, List as PList, Map as PMap}

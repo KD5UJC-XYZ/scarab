@@ -5,7 +5,7 @@ import scala.annotation.unused
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{Block, Header, HeaderVrf}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
@@ -231,7 +231,9 @@ class GoldenHeaderSuite extends munit.FunSuite:
       val blocks = Fixtures.hexLines(s"fixtures/preview/$file.hex")
       assert(blocks.nonEmpty)
       blocks.foreach { block =>
-        val hand = Block.decodeShelley(block).fold(e => fail(e.message), identity) match
+        val hand = Block
+          .decodeShelley(block, ReferenceBuild.Release11_1)
+          .fold(e => fail(e.message), identity) match
           case b: Block.Shelley => b
           case other            => fail(s"unexpected $other")
         val raw = Fixtures.headerBytes(block)
@@ -249,7 +251,7 @@ class GoldenHeaderSuite extends munit.FunSuite:
       s"fixtures/preview/$file.hex: re-encoding preserves bytes; canonical encoding reproduces them"
     ) {
       Fixtures.hexLines(s"fixtures/preview/$file.hex").foreach { block =>
-        val era = Block.decodeShelley(block).toOption.get.era
+        val era = Block.decodeShelley(block, ReferenceBuild.Release11_1).toOption.get.era
         val raw = Fixtures.headerBytes(block)
         assertEquals(reencode(era, raw), raw)
         // Real headers are canonical, so building from the members gives the same bytes.

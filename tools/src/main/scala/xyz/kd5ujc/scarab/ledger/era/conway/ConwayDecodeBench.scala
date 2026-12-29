@@ -7,7 +7,7 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.era.{SubmittedEra, SubmittedTx}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** Development tool: what reading Conway transactions into the era's types costs in block form
   * ([[ConwayTx.decode]]), mempool envelope form ([[ConwayTx.fromEnvelope]]), and the node's pool
@@ -44,7 +44,7 @@ object ConwayDecodeBench:
       "fixtures/preview/conway-governance.hex",
       "fixtures/preview/duplicate-redeemer-conway.hex"
     ).flatMap(hexLines)
-      .flatMap(Block.decodeShelley(_).toOption)
+      .flatMap(Block.decodeShelley(_, ReferenceBuild.Release11_1).toOption)
       .collect {
         case b: Block.Shelley if b.era == Era.Conway => b.transactions
       }
@@ -63,7 +63,7 @@ object ConwayDecodeBench:
         Cbor
           .decode(raw)
           .toOption
-          .flatMap(TxEnvelope.parts(_, Era.Conway).toOption)
+          .flatMap(TxEnvelope.parts(_, Era.Conway, ReferenceBuild.Release11_1).toOption)
       )
     blocks ++ preprod
 

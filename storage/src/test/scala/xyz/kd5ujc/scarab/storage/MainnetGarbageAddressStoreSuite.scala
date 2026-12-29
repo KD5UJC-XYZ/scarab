@@ -7,6 +7,7 @@ import cats.mtl.Handle
 import fs2.io.file.Path
 import java.nio.file.Files
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.era.{StoredTxOut, TxLevel}

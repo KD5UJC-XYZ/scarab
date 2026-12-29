@@ -5,6 +5,7 @@ import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import munit.Assertions
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
 import xyz.kd5ujc.scarab.ledger.{CborRead, Credential as FlatCredential, RewardAccount, TxIn, Voter}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{

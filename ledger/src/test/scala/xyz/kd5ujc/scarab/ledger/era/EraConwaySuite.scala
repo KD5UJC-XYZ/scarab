@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{

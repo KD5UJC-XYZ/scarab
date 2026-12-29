@@ -7,6 +7,7 @@ import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, BlockRules, FollowerEvent, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{BlockFailure, Header, NodeError, StorageError, ValidationError}
@@ -232,7 +233,7 @@ private[node] object ForgedRetention extends munit.Assertions:
       result <- Handle
         .allow[NodeError] {
           given xyz.kd5ujc.scarab.node.log.Log[IO] = xyz.kd5ujc.scarab.node.log.Log.none[IO]
-          Main.seedReceived(pool, received, BigInt(21600)) *>
+          Main.seedReceived(pool, received, BigInt(21600), ReferenceBuild.Leios) *>
             follower
               .blockSelection(pool, work, fault => fatals.update(_ :+ fault))
               .use(_ =>

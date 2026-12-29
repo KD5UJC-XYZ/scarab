@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CborRead, Credential as FlatCredential, Unsigned, Voter}
 import xyz.kd5ujc.scarab.ledger.era.{AsItem, AsIx, EraScript, EraTxCert}

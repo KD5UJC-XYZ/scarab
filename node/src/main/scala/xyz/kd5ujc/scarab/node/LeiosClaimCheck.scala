@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ValidationError
 }
 import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** The certificate check of a block as it is added (`checkLeiosCert`, ouroboros-consensus ee9649b0
@@ -61,11 +61,11 @@ object LeiosClaimCheck:
     * body; none otherwise, and none where the body does not decode (block fetch has checked it, and
     * chain selection reports what the rules make of it).
     */
-  def certificate(header: Header, raw: Bytes): Option[Certificate] =
+  def certificate(header: Header, raw: Bytes, build: ReferenceBuild): Option[Certificate] =
     LeiosChainSync
       .leiosHeader(header)
       .filter(_.leios.blockBodyContainsLeiosCert)
-      .flatMap(_ => FetchedBlockIntegrity.check(header, raw).toOption)
+      .flatMap(_ => FetchedBlockIntegrity.check(header, raw, build).toOption)
       .flatMap {
         case b: Block.Dijkstra                 => b.block.leiosCertificate.map(_.certificate)
         case _: Block.Shelley | _: Block.Byron => None
@@ -236,13 +236,16 @@ object LeiosClaimCheck:
     *
     * @param seated
     *   the committee of a view's seated committee and quorum (the rules' `seated`)
+    * @param build
+    *   the build the block is read as
     */
   def precheck[F[_]: Monad](
       claims: LeiosClaims[F],
       seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
-      forged: Header => F[CertRb]
+      forged: Header => F[CertRb],
+      build: ReferenceBuild
   )(header: Header, raw: Bytes, matched: BlockPool.Matched): F[Outcome] =
-    certificate(header, raw).fold(Outcome.NotCertifying.pure[F])(cert =>
+    certificate(header, raw, build).fold(Outcome.NotCertifying.pure[F])(cert =>
       (matched match
         case BlockPool.Matched.Validated(certRb) => certRb.pure[F]
         case BlockPool.Matched.Forged            => forged(header)

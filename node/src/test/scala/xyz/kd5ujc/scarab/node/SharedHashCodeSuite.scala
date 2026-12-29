@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.IO
 import munit.CatsEffectSuite
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, CollidingBytes, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.byron.ByronTransport

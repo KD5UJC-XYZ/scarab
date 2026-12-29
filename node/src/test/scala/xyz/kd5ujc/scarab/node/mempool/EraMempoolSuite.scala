@@ -5,6 +5,7 @@ import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode
 import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.protocol.{
@@ -350,7 +351,7 @@ class EraMempoolSuite
 
   // ---- node to node: the hard-fork combinator's GenTx and GenTxId of each era (#934)
 
-  private val codec = TxSubmission2.eraCodec(RelayedTransactions)
+  private val codec = TxSubmission2.eraCodec(EraDefaultNode.relayed)
 
   private def roundTrip(
       state: TxSubmission2.State,
@@ -403,7 +404,7 @@ class EraMempoolSuite
     // a Conway body with a Shelley tag: Shelley's record has three items, not four
     val shelley = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Shelley, raw)))
     val wire = TxSubmission2
-      .codec(RelayedTransactions)
+      .codec(EraDefaultNode.relayed)
       .encode(
         TxSubmission2.State.Txs,
         ChainSync.Role.Client,

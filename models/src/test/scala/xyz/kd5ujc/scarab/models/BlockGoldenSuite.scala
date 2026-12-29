@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.models
 
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.models.runtime.Codec
 
@@ -83,7 +83,9 @@ class BlockGoldenSuite extends munit.FunSuite:
       val fetched = Fixtures.hexLines(s"fixtures/preview/$file.hex")
       assertEquals(fetched.size, expectedBlocks, "the complete original block corpus is required")
       val (transactions, auxiliary) = fetched.map { f =>
-        val hand = Block.decodeShelley(f).fold(e => fail(e.message), identity) match
+        val hand = Block
+          .decodeShelley(f, ReferenceBuild.Release11_1)
+          .fold(e => fail(e.message), identity) match
           case b: Block.Shelley => b
           case other            => fail(s"unexpected $other")
         assertEquals(
@@ -143,7 +145,8 @@ class BlockGoldenSuite extends munit.FunSuite:
     val original = files.iterator
       .flatMap { case (file, _, _, _) => Fixtures.hexLines(s"fixtures/preview/$file.hex") }
       .map { raw =>
-        val block = Block.decodeShelley(raw).fold(e => fail(e.message), identity)
+        val block =
+          Block.decodeShelley(raw, ReferenceBuild.Release11_1).fold(e => fail(e.message), identity)
         view(block.era, inner(raw)).fold(e => fail(e.render), identity).auxiliary
       }
       .find(_.nonEmpty)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.Supervisor
 import fs2.concurrent.SignallingRef
@@ -102,7 +102,7 @@ class SocketTransportSuite extends FailsOnUncaught:
           IO.pure(Peers.unknown)
       ,
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
@@ -179,7 +179,7 @@ class SocketTransportSuite extends FailsOnUncaught:
       outbound <- Resource.eval {
         given Handle[IO, NodeError] = scope
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           metrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
           given Stateful[IO, PeerMetrics[PeerNetwork.Addr]] = RefStateful(metrics)
           hot = OutboundPeers.Hot[IO](

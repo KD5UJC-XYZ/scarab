@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.ledger.LeiosHeader
 import xyz.kd5ujc.scarab.crypto.bls.Vote
 import xyz.kd5ujc.scarab.models.leios.notify.LeiosNotifyMessage
 import xyz.kd5ujc.scarab.protocol.{
+  ReferenceBuild,
   EbHash,
   EbPoint,
   LeiosField,
@@ -26,7 +27,8 @@ import xyz.kd5ujc.scarab.models.runtime.DecodeError
   */
 class LeiosNotifyCddlSuite extends munit.FunSuite:
   // the announced header read by its era with the ledger's decoders, as the node's reader does
-  private given LeiosNotify.AnnouncementReader = h => LeiosHeader.byEra(h).void
+  private given LeiosNotify.AnnouncementReader = h =>
+    LeiosHeader.byEra(h, ReferenceBuild.Leios).void
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 

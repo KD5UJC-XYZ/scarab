@@ -7,6 +7,7 @@ import java.time.Instant
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Address,

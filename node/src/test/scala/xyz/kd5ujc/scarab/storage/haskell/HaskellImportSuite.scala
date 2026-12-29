@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import cats.effect.{IO, Resource}
 import cats.mtl.Raise
@@ -186,7 +187,11 @@ class HaskellImportSuite extends FailsOnUncaught:
     val before = fingerprint(previewRoot)
     attemptRead {
       val reader =
-        HaskellImmutableReader[IO](fsPath(previewRoot.resolve("immutable")), previewChunk)
+        HaskellImmutableReader[IO](
+          fsPath(previewRoot.resolve("immutable")),
+          previewChunk,
+          ReferenceBuild.Leios
+        )
       for
         chunks <- reader.chunks
         blocks <- reader.blocks().compile.toVector
@@ -250,7 +255,11 @@ class HaskellImportSuite extends FailsOnUncaught:
       val db = dir.toNioPath.resolve("scala-db")
       for
         read <- attemptRead(
-          HaskellImmutableReader[IO](fsPath(previewRoot.resolve("immutable")), previewChunk)
+          HaskellImmutableReader[IO](
+            fsPath(previewRoot.resolve("immutable")),
+            previewChunk,
+            ReferenceBuild.Leios
+          )
             .blocks()
             .compile
             .toVector
@@ -803,7 +812,11 @@ class HaskellImportSuite extends FailsOnUncaught:
         JFiles.delete(gap.resolve(s"immutable/00001.$e"))
       )
       attemptRead(
-        HaskellImmutableReader[IO](fsPath(gap.resolve("immutable")), previewChunk)
+        HaskellImmutableReader[IO](
+          fsPath(gap.resolve("immutable")),
+          previewChunk,
+          ReferenceBuild.Leios
+        )
           .blocks()
           .compile
           .toVector
@@ -857,7 +870,11 @@ class HaskellImportSuite extends FailsOnUncaught:
       val db = dir.toNioPath.resolve("scala-db")
       for
         read <- attemptRead(
-          HaskellImmutableReader[IO](fsPath(haskell.resolve("immutable")), erasChunk)
+          HaskellImmutableReader[IO](
+            fsPath(haskell.resolve("immutable")),
+            erasChunk,
+            ReferenceBuild.Leios
+          )
             .blocks()
             .compile
             .toVector

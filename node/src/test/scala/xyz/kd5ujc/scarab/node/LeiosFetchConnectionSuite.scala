@@ -11,6 +11,7 @@ import com.comcast.ip4s.*
 import fs2.io.file.{Files, Path}
 import java.nio.charset.StandardCharsets.US_ASCII
 import java.util.Base64
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncementFields,
@@ -31,7 +32,6 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
-import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   EbPoint,
@@ -92,7 +92,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           IO.pure(Peers.unknown)
       ,
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = EraDefaultNode.relayed
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[TxSubmission2.EraTx])(using Raise[IO, NetworkError]) =
           IO.pure(0)
@@ -125,7 +125,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
       outbound <- Resource.eval {
         given Handle[IO, NodeError] = node
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.ofDefaultBuild[IO]
           manager <- ConnectionManager.create[IO]()
           metrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
           outbound <- OutboundPeers.create(

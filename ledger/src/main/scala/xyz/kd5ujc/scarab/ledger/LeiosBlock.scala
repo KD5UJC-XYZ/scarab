@@ -213,9 +213,12 @@ object LeiosHeader:
     * header, read by [[Header.fromRaw]] (Babbage and Conway a 10-field Praos header). The Praos
     * rules read either as a [[Header.Shelley]], a Leios header through [[LeiosHeader.praosView]].
     */
-  def byEra(header: HfcHeader): Either[ChainError, Header.Shelley] = header match
+  def byEra(
+      header: HfcHeader,
+      build: ReferenceBuild
+  ): Either[ChainError, Header.Shelley] = header match
     case HfcHeader.Dijkstra(raw) => decode(raw).map(_.praosView)
-    case HfcHeader.Supported(h)  => Header.fromRaw(h.era, h.raw)
+    case HfcHeader.Supported(h)  => Header.fromRaw(h.era, h.raw, build)
     case HfcHeader.Unrecognised(index, _) =>
       Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, index)))
 
@@ -323,7 +326,7 @@ end LeiosHeader
 /** A Dijkstra block of the Leios testnet, block tag 8: `[header, block_body]` with `block_body =
   * [transactions, leios_certificate / nil, peras_certificate / nil]`. Each transaction is whole,
   * `[body, witnesses, auxiliary_data / nil, is_valid]`, read as the build decodes it straight into
-  * Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlock]]), and the block body hash is the
+  * Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlockFor]]), and the block body hash is the
   * Blake2b-256 digest of the whole encoded body (cardano-ledger 9df9f98c
   * `Dijkstra/BlockBody/Internal.hs:120`: `hashBlockBody = extractHash . getMemoBytesHash`), not a
   * merkle of component hashes (the CDDL comment "merkle triple root" is stale).
@@ -511,10 +514,10 @@ object LeiosBlock:
     * a transaction are read by `decodeRecordNamed` from version 12, e.g. `Mary/Value.hs:308-321`),
     * so the block is read as a tree of items, and an empty indefinite list with fields after it is
     * refused where the reference refuses it. Each transaction is decoded in full at version 12, in
-    * one pass into Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlock]]): its body, witness set,
-    * auxiliary data and sub-transactions, each with its original bytes; no ledger rule is applied.
-    * The decoder's refusal is the block's, the first in the order of the items; a value its own
-    * bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
+    * one pass into Dijkstra's types ([[era.dijkstra.DijkstraTx.inBlockFor]]): its body, witness
+    * set, auxiliary data and sub-transactions, each with its original bytes; no ledger rule is
+    * applied. The decoder's refusal is the block's, the first in the order of the items; a value
+    * its own bounds rule out, or a field Dijkstra does not have, is no refusal of the decoder
     * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]). The 12.0 build reads the block as the
     * Leios build does but for the values of its transactions' outputs
     * ([[EraDijkstraTx.inBlockFor]]) and the number of transactions, checked once they are read
@@ -523,7 +526,7 @@ object LeiosBlock:
     */
   def decode(
       raw: Bytes,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlockFor(build), build)
 
   /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read alone, its
@@ -601,7 +604,7 @@ object LeiosBlock:
   def withEndorserBlockTxs(
       block: LeiosBlock,
       txs: Vector[Bytes],
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[(Int, EraTxError), Bytes] =
     txs.zipWithIndex
       .traverse_((tx, index) =>
@@ -626,13 +629,13 @@ object LeiosBlock:
   private[ledger] def decodeWith(
       raw: Bytes,
       reader: Node => Either[EraTxError, EraDijkstraTx[TxLevel.Top]],
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[ChainError, LeiosBlock] =
     CborRead.decode(raw, limits).leftMap(fail).flatMap(readWith(_, reader, build))
 
   /** [[decode]] of a block already read as a tree of items; [[Block.decode]] reads a block of tag 8
     * with it. A Dijkstra block holds no `RecD` record at its decoder version 12
-    * ([[DetachedRecords.Shapes.block]]), so the tree is the reference's reading of it.
+    * ([[DetachedRecords.Shapes.blockAt]]), so the tree is the reference's reading of it.
     */
   private[ledger] def read(root: Node, build: ReferenceBuild): Either[ChainError, LeiosBlock] =
     readWith(root, EraDijkstraTx.inBlockFor(build), build)
@@ -756,9 +759,6 @@ object LeiosBlock:
     * definite or chunked (`decodeByteArray`, `decodeBytes`,
     * `Decoding/Decoder.hs:359-364, 1388-1394`).
     */
-  private[ledger] def certificate(n: Node): Either[ChainError, CertificateBytes] =
-    certificate(n, ReferenceBuild.Leios)
-
   private[ledger] def certificate(
       n: Node,
       build: ReferenceBuild

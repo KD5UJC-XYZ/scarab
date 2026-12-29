@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.tools
 
 import cats.data.NonEmptyVector
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import java.nio.file.{Files, Path}

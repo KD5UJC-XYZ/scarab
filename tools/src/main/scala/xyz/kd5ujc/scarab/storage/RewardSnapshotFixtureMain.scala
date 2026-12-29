@@ -52,7 +52,7 @@ object RewardSnapshotFixtureMain extends Assertions:
             (previous, raw) =>
               val block =
                 Block
-                  .decode(raw, setup.geometry.byron.epochSlots)
+                  .decode(raw, setup.geometry.byron.epochSlots, ReferenceBuild.Default)
                   .fold(e => fail(e.toString), identity)
               val state = MirrorSteps
                 .block(setup, previous.state, block.header, raw)

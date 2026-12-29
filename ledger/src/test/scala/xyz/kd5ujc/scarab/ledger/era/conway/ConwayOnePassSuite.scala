@@ -10,6 +10,7 @@ import scala.util.Random
 import io.circe.{Json, parser}
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{

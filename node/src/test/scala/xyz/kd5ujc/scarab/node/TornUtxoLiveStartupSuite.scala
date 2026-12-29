@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, FollowerEvents, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
@@ -88,7 +90,8 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
       keepSnapshots = 4,
       chunkSlots = 100,
       byronEpochSlots = setup.geometry.byron.epochSlots,
-      progressEvery = 100
+      progressEvery = 100,
+      referenceBuild = ReferenceBuild.Release11_1
     )
 
   private def runAllow[A](body: Handle[IO, NodeError] ?=> IO[A]): IO[Either[NodeError, A]] =

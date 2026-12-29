@@ -336,7 +336,7 @@ object ChunkValidator:
       secondary: Vector[SecondaryEntry],
       data: Array[Byte],
       mostRecent: Boolean,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   ): Either[ChunkFault, Validated] =
     val filled = primary.filled
     val listed = math.min(filled.size, secondary.size)

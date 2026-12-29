@@ -6,6 +6,7 @@ import scala.jdk.CollectionConverters.*
 import cats.syntax.all.*
 import io.circe.parser
 import munit.FunSuite
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid}

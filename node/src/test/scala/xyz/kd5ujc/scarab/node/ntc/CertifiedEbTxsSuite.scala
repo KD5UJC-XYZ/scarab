@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CertRbWithoutEbTxs, LeiosBlock}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx

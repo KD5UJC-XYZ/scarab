@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraVoting
@@ -370,7 +371,11 @@ class DijkstraCodecsSuite extends munit.FunSuite:
     assertEquals(DetachedRecords.Shapes.transaction(Era.Dijkstra), Shape.Item)
     assertEquals(DetachedRecords.Shapes.auxiliaryData(Era.Dijkstra), Shape.Item)
     blocks.filter(_.tag == 8).foreach { row =>
-      assert(DetachedRecords.detached(row.raw, DetachedRecords.Shapes.block).exists(_.isEmpty))
+      assert(
+        DetachedRecords
+          .detached(row.raw, DetachedRecords.Shapes.blockShape(row.raw))
+          .exists(_.isEmpty)
+      )
     }
   }
 

@@ -28,7 +28,14 @@ import xyz.kd5ujc.scarab.node.*
 import xyz.kd5ujc.scarab.node.leiosfetch.KernelFault
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{electee, fixture, slot}
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, NtNHeader, TxBitmaps, TxSubmission2}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  EbPoint,
+  NtNHeader,
+  ReferenceBuild,
+  TxBitmaps,
+  TxSubmission2
+}
 import xyz.kd5ujc.scarab.protocol.ConnectionState.Provenance
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreSuite}
 
@@ -55,7 +62,7 @@ class BudgetOutboundSuite extends FailsOnUncaught:
           IO.pure(Peers.unknown)
       ,
       new TxSubmissionServer.Sink[IO]:
-        def reader = RelayedTransactions
+        def reader = RelayedTransactions.of(ReferenceBuild.Release12_0)
         def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
         def submit(originals: Vector[TxSubmission2.EraTx])(using Raise[IO, NetworkError]) =
           IO.pure(0)
@@ -87,7 +94,11 @@ class BudgetOutboundSuite extends FailsOnUncaught:
       outbound <- Resource.eval {
         given Handle[IO, NodeError] = node
         for
-          pool <- BlockPool.create[IO]
+          pool <- BlockPool.create[IO](
+            BlockPool.FetchPolicy(),
+            BlockPool.AttributionPolicy(),
+            ReferenceBuild.Release12_0
+          )
           manager <- ConnectionManager.create[IO]()
           metrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
           outbound <- OutboundPeers.create(

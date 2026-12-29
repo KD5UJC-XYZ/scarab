@@ -18,7 +18,6 @@
   "object ledger.DetachedRecords": null,
   "object ledger.DetachedRecords.Shapes": null,
   "val ledger.DetachedRecords.Shapes.actionId": null,
-  "val ledger.DetachedRecords.Shapes.block": null,
   "val ledger.DetachedRecords.Shapes.storedOutput": null
  },
  "glue": [

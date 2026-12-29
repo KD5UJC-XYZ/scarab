@@ -6,6 +6,7 @@ import io.circe.Json
 import java.time.Instant
 import munit.FunSuite
 import scala.annotation.tailrec
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Credential as FlatCredential,

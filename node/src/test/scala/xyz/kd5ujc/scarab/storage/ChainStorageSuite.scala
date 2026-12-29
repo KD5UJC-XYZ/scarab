@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
@@ -111,7 +113,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       keepSnapshots = keep,
       chunkSlots = 100,
       byronEpochSlots = geometry.byron.epochSlots,
-      progressEvery = 100
+      progressEvery = 100,
+      referenceBuild = ReferenceBuild.Release11_1
     )
 
   @unused private def rules(using Handle[IO, NodeError]) =
@@ -1267,7 +1270,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                   geometry.byron.epochSlots,
                   events,
                   _ => IO.unit,
-                  xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs.empty
+                  xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs.empty,
+                  referenceBuild = ReferenceBuild.Release11_1
                 )
                 chainRef <- Ref.of[IO, VolatileChain[MirrorState]](
                   VolatileChain(

@@ -54,7 +54,7 @@ object MultiAsset:
   def decode(
       n: Node,
       what: DecodeSite,
-      build: ReferenceBuild = ReferenceBuild.Leios
+      build: ReferenceBuild
   )(quantity: Node => Result[BigInt])(using ByteStrings): Result[MultiAsset] =
     for
       policies <- V12.nonEmptyMap(n, what)(V12.bytesN(_, 28, what / DecodeSite.Qualifier.Policy))(
@@ -91,7 +91,7 @@ object DijkstraValue:
     * for a list of any length form, `decodeRecordNamed "MaryValue" (const 2)` of the coin and a
     * multi-asset map from version 12, which may not be empty.
     */
-  def decode(n: Node, build: ReferenceBuild = ReferenceBuild.Leios)(using
+  def decode(n: Node, build: ReferenceBuild)(using
       ByteStrings
   ): Result[DijkstraValue] = n.value match
     case Value.UInt(_) => V12.word64(n, DecodeField.OutputValue).map(DijkstraValue(_, Map.empty))
@@ -159,7 +159,7 @@ object DijkstraTxOut:
     * indefinite. The address is read as Conway and later read it, the whole byte string, a pointer
     * that does not fit refused (`fromCborRigorousBothAddr False`, `Address.hs:459-476`).
     */
-  def decode(n: Node, build: ReferenceBuild = ReferenceBuild.Leios)(using
+  def decode(n: Node, build: ReferenceBuild)(using
       ByteStrings
   ): Result[DijkstraTxOut] = n.value match
     case Value.Map(_) if !CborRead.mapLength64(n) =>
@@ -200,7 +200,7 @@ object DijkstraTxOut:
     V12.nested(n, DecodeField.ReferenceScript).flatMap((_, item) => DijkstraScript.script(item))
 
   /** `Seq (Sized TxOut)` (`decodeStrictSeq`): a list, no tag. */
-  def list(n: Node, build: ReferenceBuild = ReferenceBuild.Leios)(using
+  def list(n: Node, build: ReferenceBuild)(using
       ByteStrings
   ): Result[Vector[DijkstraTxOut]] =
     V12.list(n, DecodeField.Outputs).flatMap(_.traverse(decode(_, build)))
