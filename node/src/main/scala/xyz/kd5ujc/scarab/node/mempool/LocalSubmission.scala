@@ -171,7 +171,8 @@ object LocalSubmission:
         era match
           case Some(Era.Dijkstra) =>
             dijkstraRefusal(
-              NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem))
+              NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem)),
+              ReferenceBuild.Release12_0
             )
           case Some(
                 Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |

@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   DecodeField,
   LedgerDecodeError,
   GovActionId,
+  MempoolProblem,
   RewardAccount,
   Header,
   LeiosBlock,
@@ -72,6 +73,7 @@ import xyz.kd5ujc.scarab.network.{DiffTime, LocalTxSubmissionServer}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraSnapshots, ForgedLeiosEb, SnapshotFor}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
+import xyz.kd5ujc.scarab.node.ntc.{ContextErrorTags, DijkstraFailureCbor}
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.{MirrorDijkstra, MirrorRules, NodeSetup}
 import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusBackend}
@@ -356,11 +358,25 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         yield
           assertEquals(held.entries, Vector.empty)
           answer match
-            case Left(refused @ Refused(Rejection.TooSlow(id, era, _), _)) =>
+            case Left(refused @ Refused(Rejection.TooSlow(id, era, took), _)) =>
               assertEquals((id, era), (inBlock.id, Era.Dijkstra))
+              // the reply as the ledger's encoder with 12.0's tags writes it, `[[7, [[2, text]]]]`
+              // (`MempoolFailure`, `Dijkstra/Rules/Mempool.hs`, cardano-ledger 89d02d31)
+              val problem = MempoolProblem.TooSlow(took, era, id)
+              val text = problem.message.getBytes("UTF-8")
+              val expected =
+                hex("81820781820278") ++ Bytes(Vector(text.length.toByte)) ++ Bytes.wrap(text)
+              assertEquals(
+                DijkstraFailureCbor.applyTxError(
+                  NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem))
+                )(using ContextErrorTags.of(build)),
+                Right(expected)
+              )
               LocalSubmission.response(refused) match
-                case LocalTxSubmissionServer.Response.Rejected(_) => "refused"
-                case other                                        => fail(other.toString)
+                case LocalTxSubmissionServer.Response.Rejected(sent) =>
+                  assertEquals(sent, expected)
+                  "refused"
+                case other => fail(other.toString)
             case Left(refused @ Refused(Rejection.TimedOut(_), _)) =>
               LocalSubmission.response(refused) match
                 case LocalTxSubmissionServer.Response.Aborted(_) => "ended"
@@ -1144,9 +1160,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(
         LocalSubmission.response(Refused(refused, Some(Era.Dijkstra))),
         LocalTxSubmissionServer.Response.Rejected(
-          xyz.kd5ujc.scarab.node.ntc.DijkstraFailureCbor
+          DijkstraFailureCbor
             .applyTxError(failures)(using
-              xyz.kd5ujc.scarab.node.ntc.ContextErrorTags.of(ReferenceBuild.Leios)
+              ContextErrorTags.of(ReferenceBuild.Leios)
             )
             .fold(e => fail(s"no encoding: $e"), identity)
         )
