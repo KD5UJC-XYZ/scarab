@@ -260,7 +260,8 @@ def leios_elections(args):
         return
     root = data_root(args.name)
     traffic = SimpleNamespace(**{**vars(args), "follow": True, "follow_forge": args.forger, "follow_vote": None,
-                                 "follow_node": 1, "quiet_pool": [], "follow_restart": False, "keep": False})
+                                 "follow_node": 1, "quiet_pool": [], "follow_restart": False, "keep": False,
+                                 "forge_seconds": None})
     try:
         lt.leios_traffic(traffic)
         traffic_verdict = "passed"

@@ -5,6 +5,7 @@ judge and the trace counts. No Docker.
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import itertools
 import json
 import pathlib
 import re
@@ -508,6 +509,68 @@ class ForgingTest(unittest.TestCase):
                 ports = dijkstra.start_nodes(args, root, skip=2)
         self.assertEqual(ports, {1: 3001, 3: 3003})
         self.assertEqual(len(calls), 2)
+
+
+class ForgingLoadTest(unittest.TestCase):
+    """The end of the load of `--follow-forge`: what the run is for is shown, or its time is over."""
+
+    @staticmethod
+    def extended(no, block_hash=None):
+        return {"event": "extended", "block": {"slot": 10 * no, "blockNo": no, "hash": block_hash or f"h{no}"}}
+
+    def events(self):
+        """The follower forges block 2, which announces e2, and block 4, which certifies e3 of a reference pool."""
+        return [self.extended(1),
+                {"event": "leiosBlockForged", "slot": 20, "hash": "e2"}, {"event": "forged", "slot": 20, "hash": "h2"},
+                self.extended(2), self.extended(3),
+                {"event": "leiosBlockCertified", "atSlot": 40, "ebSlot": 30, "ebHash": "e3"},
+                {"event": "forged", "slot": 40, "hash": "h4"}, self.extended(4), self.extended(5)]
+
+    def test_a_kept_certifying_block_and_a_certified_endorser_block_of_its_own_show_it(self):
+        self.assertTrue(lt.forging_shown(self.events(), {30: "e2"}))
+
+    def test_an_endorser_block_the_next_block_does_not_certify_does_not(self):
+        for name, certified in {"none": {}, "another one": {30: "e9"}, "a later block": {50: "e2"}}.items():
+            with self.subTest(name):
+                self.assertFalse(lt.forging_shown(self.events(), certified))
+
+    def test_the_follower_may_certify_its_own_endorser_block(self):
+        events = [*self.events()[:4], {"event": "leiosBlockCertified", "atSlot": 30, "ebSlot": 20, "ebHash": "e2"},
+                  {"event": "forged", "slot": 30, "hash": "h3"}, self.extended(3)]
+        self.assertFalse(lt.forging_shown(events, {}))
+        self.assertTrue(lt.forging_shown([*events, self.extended(4)], {}))
+
+    def test_a_block_that_lost_its_height_does_not_count(self):
+        back = {"event": "rolledBack", "from": {"slot": 50, "hash": "h5"}, "to": {"slot": 30, "hash": "h3"}}
+        events = [*self.events(), back, self.extended(4, "other"), self.extended(5)]
+        self.assertFalse(lt.forging_shown(events, {30: "e2"}))
+
+    def test_the_load_ends_once_it_is_shown_and_no_restart_is_pending(self):
+        self.assertEqual(lt.load_end(True, False, True, lambda: False), "shown")
+        self.assertIsNone(lt.load_end(True, False, True, lambda: True))
+        self.assertIsNone(lt.load_end(False, False, True, lambda: False))
+
+    def test_the_load_ends_at_its_limit_whatever_is_still_to_come(self):
+        for shown, left, pending in itertools.product((False, True), repeat=3):
+            with self.subTest(shown=shown, left=left, pending=pending):
+                self.assertEqual(lt.load_end(shown, True, left, lambda p=pending: p), "the load's time limit")
+
+    def test_the_load_ends_without_transactions_unless_a_restart_is_pending(self):
+        self.assertEqual(lt.load_end(False, False, False, lambda: False), "no transactions left")
+        self.assertIsNone(lt.load_end(False, False, False, lambda: True))
+
+    def test_only_a_forging_run_has_a_limit_of_its_own_within_the_runs(self):
+        forging = mock.Mock(follow_forge=2, forge_seconds=600)
+        self.assertEqual(lt.load_limit(forging, 100, 1500), 700)
+        self.assertEqual(lt.load_limit(forging, 1000, 1500), 1500)
+        self.assertEqual(lt.load_limit(mock.Mock(follow_forge=None), 100, 1500), 1500)
+        self.assertEqual(lt.load_limit(mock.Mock(follow_forge=2, forge_seconds=None), 100, 1500), 1500)
+
+    def test_without_a_limit_for_it_no_certified_endorser_block_is_waited_for(self):
+        self.assertTrue(lt.forged_enough(mock.Mock(forge_seconds=None), self.events(), dict))
+        self.assertFalse(lt.forged_enough(mock.Mock(forge_seconds=600), self.events(), dict))
+        self.assertTrue(lt.forged_enough(mock.Mock(forge_seconds=600), self.events(),
+                                         lambda: {30: "e2"}))
 
 
 class SnapshotRestartTest(unittest.TestCase):

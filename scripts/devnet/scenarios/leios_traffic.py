@@ -53,9 +53,11 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
 - **A forging follower.** With `--follow-forge POOL` the follower is pool POOL: it is given the same keys without
   `--start-as-non-producing-node`, so it forges and votes from its start, and pool POOL's reference node is not
   started at all. The reference nodes dial it as for `--follow-vote`, so they take its ranking blocks by ChainSync
-  and BlockFetch, its endorser blocks by LeiosFetch and its votes by LeiosNotify. The load runs until it has forged a
-  certifying block, as well as the reference's. The judge (`forging_verdict`) requires, on the chain every reference
-  node holds, one of its Dijkstra ranking blocks, one that announces an endorser block it forged, and one of its
+  and BlockFetch, its endorser blocks by LeiosFetch and its votes by LeiosNotify. The load runs until its
+  chain has kept a certifying block it forged and one that certifies an endorser block of its own
+  (`forging_shown`), as well as the reference's certifying blocks, and at most `--forge-seconds`, after which the
+  nodes run on to the judge as they do otherwise (`load_end`); it also ends when its transactions run out.
+  The judge (`forging_verdict`) requires, on the chain every reference node holds, one of its Dijkstra ranking blocks, one that announces an endorser block it forged, and one of its
   certifying blocks, besides a vote acquired; none forged of a kind is incomplete, forged and not there fails. Each
   endorser block it forged that the chain announces must be acquired, body and closure, by every reference node at
   its point, and by each one with a BLS key either validated and voted for, as announced by the follower's block,
@@ -778,6 +780,47 @@ def kept_leios_blocks(events):
             any(e.get("event") == "leiosBlockCertified" and e.get("atSlot") in slots for e in events))
 
 
+def forging_shown(events, certified):
+    """Whether the chain the follower's log selected holds, below another block, a certifying block the follower
+    forged, and a block of its own whose endorser block the next block certifies: what `forging_verdict` needs of a
+    pass. `certified` is the reference nodes' certifying forges, {slot: endorser block} (`certified_blocks`); the
+    follower's are in its log."""
+    kept = leios_follow.selected_chain(events)[:-1]
+    ours = {e["hash"] for e in events if e.get("event") == "forged" and "hash" in e}
+    announced = {(e.get("slot"), e.get("hash")) for e in events if e.get("event") == "leiosBlockForged"}
+    own = {(e.get("atSlot"), e.get("ebHash")) for e in events if e.get("event") == "leiosBlockCertified"}
+    forges = own | set(certified.items())
+    certifying = {slot for slot, _ in own}
+    return (any(b["hash"] in ours and b["slot"] in certifying for b in kept) and
+            any(b["hash"] in ours and any((b["slot"], eb) in announced for slot, eb in forges if slot == after["slot"])
+                for b, after in zip(kept, kept[1:])))
+
+
+def load_limit(args, now, deadline):
+    """When the load ends at the latest: the run's `deadline`, and with `--follow-forge` `--forge-seconds` from `now`,
+    which leaves the rest of the run's time to the judge; None is no limit of its own (`forged_enough`)."""
+    seconds = None if getattr(args, "follow_forge", None) is None else args.forge_seconds
+    return deadline if seconds is None else min(deadline, now + seconds)
+
+
+def forged_enough(args, events, certified):
+    """Whether a forging follower's log shows enough for the load to end: `forging_shown`, or without a time limit for
+    it (`forge_seconds` None, `leios-elections`, which judges votes at a slot coefficient that seldom leaves room for a
+    certificate) `kept_leios_blocks`. `certified` reads the reference nodes' certifying forges, where they are needed."""
+    return kept_leios_blocks(events) if args.forge_seconds is None else forging_shown(events, certified())
+
+
+def load_end(shown, out_of_time, transactions_left, restart_pending):
+    """Why the load ends, or None while it goes on. It ends once the nodes' logs have `shown` what the run is for, at
+    its limit of time (`load_limit`), or with no transaction left; a restart still to come (`restart_pending`, called
+    only where it decides) holds back the first and the last. The verdict is the judge's in every case."""
+    if out_of_time:
+        return "the load's time limit"
+    if (shown or not transactions_left) and not restart_pending():
+        return "shown" if shown else "no transactions left"
+    return None
+
+
 def reference_certifying(kinds, certificates):
     """The verdict on the certifying blocks the reference nodes forged, from their final logs ({node: {kind: n}},
     `trace_kinds`): each forged one is a `LeiosBlockCertified` of its forger's log, which a follower's log is not
@@ -1143,7 +1186,7 @@ def _drive(args, root, started):
     committee = in_ref(args.name, f"{CLI} query leios-committee {net}", check=False)
     log({"committeeSeated": seated, "leiosCommittee": (committee.stdout or committee.stderr).strip()[:2000]})
 
-    # The load runs until a node's log says it forged a certifying block; reading the chains is too slow to do
+    # The load runs until the nodes' logs show what the run is for (`load_end`); reading the chains is too slow to do
     # between waves (a full ImmutableDB of padded blocks takes seconds per node in Python). The judge reads them
     # once the certifying block is `k + 2` blocks deep on every node and the nodes have stopped.
     left = list(range(args.load_txs))
@@ -1161,9 +1204,8 @@ def _drive(args, root, started):
         log({"txMonitor": leios_follow.monitor_verdict(monitored)})
     # what the load did since the last look at the logs: passes, waves, the mempool sizes it saw
     window = {"passes": 0, "waves": 0, "mempoolMin": None, "mempoolMax": 0}
-    forged_enough = forging is None
-    # with --follow-restart or --snapshot-restart the load's end does not end the wait for the follower's restart
-    while time.monotonic() < deadline and (left or (restart_pending() and not follower_failure)):
+    shown, limit = False, load_limit(args, time.monotonic(), deadline)
+    while (ended := load_end(shown, time.monotonic() >= limit, bool(left), restart_pending)) is None:
         size = _json(args.name, f"{CLI} query tx-mempool info {net}")["sizeInBytes"]
         window.update(passes=window["passes"] + 1, mempoolMax=max(window["mempoolMax"], size),
                       mempoolMin=size if window["mempoolMin"] is None else min(window["mempoolMin"], size))
@@ -1199,18 +1241,16 @@ def _drive(args, root, started):
                     log({"followerFailed": follower_failure})
                     break
             if forging is not None:
-                # the follower's own Leios blocks: the run goes on until its chain has kept them
                 forge_log = leios_follow.final_log(root)[0]
-                forged_enough = kept_leios_blocks(forge_log)
                 counts["scarab"] = scarab_counts(forge_log)
                 log({"scarab": counts["scarab"]})
-            if counts.get("LeiosBlockCertified", 0) >= args.certificates and forged_enough and (
-                    not restart_pending()):
-                break
+            shown = counts.get("LeiosBlockCertified", 0) >= args.certificates and (
+                forging is None or forged_enough(args, forge_log, lambda: certified_blocks(
+                    in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines(), translating)))
         time.sleep(0.5)
     deep = max(t["block"] for t in (tip(args.name, n) for n in ports) if t) + args.security_param + 2
-    log({"loadStopped": submitted, "certifyingBlocksForged": counts.get("LeiosBlockCertified", 0),
-         "untilBlock": deep})
+    log({"loadStopped": submitted, "why": ended or "the follower failed",
+         "certifyingBlocksForged": counts.get("LeiosBlockCertified", 0), "untilBlock": deep})
     for n in ports:
         def reached(_, n=n):
             t = tip(args.name, n)
