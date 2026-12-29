@@ -184,8 +184,8 @@ The fault is OpenJDK's [JDK-8385993](https://bugs.openjdk.org/browse/JDK-8385993
 merged allocations, the read can come before the store that sets the field, so it gives the field's zero value: null for
 a reference, which throws where it is used, but **0 or `false` for a primitive, with no exception**. Its fix is in JDK 28.
 The builds measured are Temurin 25.0.4.1 and 25.0.5.1, which have the fault, and 27.0.1.1, which passed the reproducers
-([findings.md](../findings.md)). The policy is wider than the measurements: Scarab uses the options, and the node warns
-without them, on every JDK from 23, [until the criterion below is met](#when-the-options-go).
+([findings.md](../findings.md)). The policy is wider than the measurements: Scarab uses the options, and the node refuses
+to start without them, on every JDK from 23, [until the criterion below is met](#when-the-options-go).
 
 | JVM | Where the options are set |
 |---|---|
@@ -235,8 +235,8 @@ jcmd <pid> VM.flags -all | grep ReduceAllocationMerges
 
 which prints `bool ReduceAllocationMerges` with `= false`, `{C2 diagnostic}` and `{command line}` (the columns
 padded). A JVM without the workaround prints `= true`, or nothing at all: without `-XX:+UnlockDiagnosticVMOptions`
-the JVM does not list its locked diagnostic options. Only a node started with `--jit-workaround optional`, or from
-before this refusal, shows either.
+the JVM does not list its locked diagnostic options. A node shows either only if it was started with
+`--jit-workaround optional`, could not ask its JVM (`notReported` in the log), or is from before this refusal.
 
 ### When the options go
 

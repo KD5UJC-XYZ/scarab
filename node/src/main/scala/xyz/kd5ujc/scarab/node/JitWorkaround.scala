@@ -47,10 +47,10 @@ object JitWorkaround:
     /** It does. */
     case On extends Merges("on")
 
-    /** HotSpot's diagnostic options are locked, as with a plain `java`. It then gives no value for
-      * this one, which nothing can have turned off: it has its default, on. (A HotSpot built
-      * without C2 or of a release that drops the option looks the same; it is refused too, and
-      * `--jit-workaround optional` is its way in.)
+    /** HotSpot's diagnostic options are locked, as with a plain `java`. It then hides the value of
+      * this one, whose default is on, and the option is taken as missing. (Locked again after it
+      * was turned off, or on a HotSpot without C2 or without the option, it looks the same: such a
+      * JVM is refused too, and `--jit-workaround optional` is its way in.)
       */
     case Locked extends Merges("locked")
 

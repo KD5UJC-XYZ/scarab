@@ -29,6 +29,10 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private val Optional = List("--jit-workaround", "optional")
 
+  /** Key files that are not there, which the node refuses as well, but later. */
+  private val NoKeys = List("--forge", "--vrf-skey", "no-vrf", "--kes-skey", "no-kes") ++
+    List("--opcert", "no-opcert")
+
   /** The modules of a runtime that has all the node needs but `jdk.management`, of which the class
     * that is asked about the option is.
     */
@@ -97,6 +101,7 @@ class JitWorkaroundStartSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       IO.blocking(Files.writeString(file, s"$Unlock $Off\n")) *>
         List[(String, List[String], Option[String], List[String], Start)](
           ("no options", Nil, None, Nil, Start.Refused(1)),
+          ("no options, and no key file either", Nil, None, NoKeys, Start.Refused(1)),
           ("no options, told to start", Nil, None, Optional, Start.Ran(List("locked"))),
           ("the workaround", List(Unlock, Off), None, Nil, Start.Ran(Nil)),
           ("the workaround from an argument file", List(s"@$file"), None, Nil, Start.Ran(Nil)),

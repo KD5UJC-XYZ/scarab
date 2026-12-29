@@ -1964,10 +1964,6 @@ object Main extends IOApp:
     def startFrom(setup: NodeSetup, startedAt: StartFloor)(using
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
     ): IO[ExitCode] = for
-      _ <- JitWorkaround
-        .running[IO]
-        .flatMap(jvm => admitted(JitWorkaround.assess(jvm, requested.jitWorkaround)))
-        .flatMap(_.traverse_(Log[IO].emit[NodeEvent](_)))
       layout <- referenceLayout(
         requested.referenceBuild,
         setup.config.settings.experimentalHardForksEnabled
@@ -2021,6 +2017,11 @@ object Main extends IOApp:
       }
     yield code
     for
+      // before any file is read, so that no other refusal hides this one
+      _ <- JitWorkaround
+        .running[IO]
+        .flatMap(jvm => admitted(JitWorkaround.assess(jvm, requested.jitWorkaround)))
+        .flatMap(_.traverse_(Log[IO].emit[NodeEvent](_)))
       _ <- nativeLibrary(requested.plutusVm)
       vmSelection = requested.plutusVm match
         case PlutusVm.Scarab => PlutusVmSelection.Scarab
