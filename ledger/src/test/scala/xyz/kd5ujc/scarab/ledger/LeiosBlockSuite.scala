@@ -4,11 +4,11 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.show.*
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
-import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
+import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, ReferenceBuild}
 
 /** Headers and blocks captured from the public Leios testnet (`fixtures/leios/testnet`, provenance
   * in `fixtures/leios/README.md`): the 12-element header, the Dijkstra block and its certificate.
@@ -497,31 +497,49 @@ class LeiosBlockSuite extends munit.FunSuite:
     )
   }
 
-  test("a body of 65,535 transactions is read, and 12.0 refuses one more before the certificates") {
-    // `blockBodyEnc list maxTxsPerBlock` and one more (`Dijkstra/Binary/Golden.hs:607-620`,
-    // cardano-ledger 89d02d31 `eras/dijkstra/impl/testlib/Test/Cardano/Ledger`)
-    import xyz.kd5ujc.scarab.codec.{Cbor, Node, Value}
-    import xyz.kd5ujc.scarab.ledger.era.{EraTxError, TxLevel}
-    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-    val recorded = blocks("announcing-with-txs")._2
-    val transaction = block("announcing-with-txs").transactions.head
-    val header = Cbor
-      .decode(recorded)
+  /** The number of transactions `build` reads in a block crafted on a recorded header, not a
+    * reference recording: a block of the head `block`, holding the header and a body of the head
+    * `body`, with `count` transactions and then the bytes `rest`. Each item of the body's list
+    * stands for the recorded transaction, which the reader gives for it.
+    */
+  private def readCrafted(
+      build: ReferenceBuild,
+      block: String,
+      body: String,
+      count: Int,
+      rest: String
+  ): Either[ChainError, Int] =
+    val raw = hex(s"8208$block") ++ craftedHeader ++ hex(body) ++ hex(f"9a$count%08x") ++
+      Bytes.fromArray(Array.fill(count)(0x80.toByte)) ++ hex(rest)
+    LeiosBlock.decodeWith(raw, _ => Right(craftedTransaction), build).map(_.transactions.size)
+
+  private lazy val craftedTransaction = block("announcing-with-txs").transactions.head
+  private lazy val craftedHeader: Bytes =
+    Cbor
+      .decode(blocks("announcing-with-txs")._2)
       .toOption
       .map(_.value)
       .collect { case Value.Arr(outer) => outer(1).value }
       .collect { case Value.Arr(parts) => parts(0).original }
       .getOrElse(fail("not a block"))
-    // each item stands for the recorded transaction, which the reader gives for it
-    def body(count: Int, certificates: String): Bytes =
-      hex("820882") ++ header ++ hex(f"839a$count%08x") ++
-        Bytes.fromArray(Array.fill(count)(0x80.toByte)) ++ hex(certificates)
-    val reader: Node => Either[EraTxError, DijkstraTx[TxLevel.Top]] = _ => Right(transaction)
+
+  private val tooMany: Either[ChainError, Int] = Left(
+    ChainError.Decode(DecodeField.Header, LedgerDecodeError.TransactionCount(65536, 65535))
+  )
+
+  private def arity(expected: Int, actual: Int): Either[ChainError, Int] = Left(
+    ChainError
+      .Decode(
+        DecodeField.Header,
+        LedgerDecodeError.ArrayLength(DecodeField.Header, expected, actual)
+      )
+  )
+
+  test("a body of 65,535 transactions is read, and 12.0 refuses one more before the certificates") {
+    // `blockBodyEnc list maxTxsPerBlock` and one more (`Dijkstra/Binary/Golden.hs:607-620`,
+    // cardano-ledger 89d02d31 `eras/dijkstra/impl/testlib/Test/Cardano/Ledger`)
     def read(build: ReferenceBuild, count: Int, certificates: String) =
-      LeiosBlock.decodeWith(body(count, certificates), reader, build).map(_.transactions.size)
-    val tooMany = Left(
-      ChainError.Decode(DecodeField.Header, LedgerDecodeError.TransactionCount(65536, 65535))
-    )
+      readCrafted(build, "82", "83", count, certificates)
     assertEquals(read(ReferenceBuild.Release12_0, 65535, "f6f6"), Right(65535))
     assertEquals(read(ReferenceBuild.Release12_0, 65536, "f6f6"), tooMany)
     // the text of `guardMaxTxsPerBlock` (`BlockBody/Internal.hs:221-230`, cardano-ledger
@@ -532,5 +550,45 @@ class LeiosBlockSuite extends munit.FunSuite:
     // the certificate, no list, is not read
     assertEquals(read(ReferenceBuild.Release12_0, 65536, "00f6"), tooMany)
     assertEquals(read(ReferenceBuild.Leios, 65536, "f6f6"), Right(65536))
+  }
+
+  test("12.0 judges the length of a block and of its body after their fields") {
+    // `decodeListLikeT` reads the fields, then compares a definite length or looks for the break
+    // (`Decoding/Decoder.hs:677-695`, cardano-ledger 89d02d31), so the number of transactions,
+    // checked once they are read (`BlockBody/Internal.hs:205-214`), is refused first
+    val node12 = ReferenceBuild.Release12_0
+    // a fourth field, or the third left out, of a definite body and of an indefinite one; the
+    // reference refuses the short body where the third field should start, Scarab by its length
+    val bodies =
+      Vector(("84", "f6f6f6", 4), ("9f", "f6f6f6ff", 4), ("82", "f6", 2), ("9f", "f6ff", 2))
+    bodies.foreach { case (head, rest, fields) =>
+      val clue = s"$head … $rest"
+      assertEquals(readCrafted(node12, "82", head, 65536, rest), tooMany, clue)
+      assertEquals(readCrafted(node12, "82", head, 1, rest), arity(3, fields), clue)
+      assertEquals(
+        readCrafted(ReferenceBuild.Leios, "82", head, 65536, rest),
+        arity(3, fields),
+        clue
+      )
+    }
+    // a third part of the block itself, after its body
+    Vector(("83", "f6f6f6"), ("9f", "f6f6f6ff")).foreach { case (head, rest) =>
+      assertEquals(readCrafted(node12, head, "83", 65536, rest), tooMany, head)
+      assertEquals(readCrafted(node12, head, "83", 1, rest), arity(2, 3), head)
+      assertEquals(readCrafted(ReferenceBuild.Leios, head, "83", 65536, rest), arity(2, 3), head)
+    }
+    // a certificate that is no list is refused before the fourth field is counted
+    val certificate: Either[ChainError, Int] = Left(
+      ChainError.Decode(
+        DecodeField.Header,
+        LedgerDecodeError.Expected(
+          DecodeField.Header,
+          LedgerDecodeError.Shape.Array,
+          Value.UInt(0)
+        )
+      )
+    )
+    assertEquals(readCrafted(node12, "82", "84", 1, "00f6f6"), certificate)
+    assertEquals(readCrafted(ReferenceBuild.Leios, "82", "84", 1, "00f6f6"), arity(3, 4))
   }
 end LeiosBlockSuite

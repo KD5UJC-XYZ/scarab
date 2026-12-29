@@ -518,7 +518,8 @@ object LeiosBlock:
     * ([[LeiosBlock.unread]], [[LeiosBlock.outsideEra]]). The 12.0 build reads the block as the
     * Leios build does but for the values of its transactions' outputs
     * ([[EraDijkstraTx.inBlockFor]]) and the number of transactions, checked once they are read
-    * ([[era.dijkstra.TransactionCount]]).
+    * ([[era.dijkstra.TransactionCount]]) and before the lengths of the body and of the block
+    * ([[lengthFirst]]).
     */
   def decode(
       raw: Bytes,
@@ -648,23 +649,29 @@ object LeiosBlock:
       build: ReferenceBuild
   ): Either[ChainError, LeiosBlock] =
     for
-      (header, body) <- framed(root)
-      xs <- array(body, 3)
-      items <- list(xs(0))
+      record <- enveloped(root)
+      _ <- lengthFirst(record, 2, build)
+      (header, body) <- parts(record)
+      _ <- lengthFirst(body, 3, build)
+      items <- field(body, 0, 3).flatMap(list)
       // `traverse` of `Either` stops at the first refusal: no item after it is read
       readings <- items.zipWithIndex.traverse((n, i) => reading(i, reader(n)))
       txs = readings.collect { case Reading.Read(t) => t }
       unread = readings.collect { case Reading.Kept(u) => u }
       outsideEra = readings.collect { case Reading.Outside(o) => o }
       _ <- TransactionCount.of(build).guard(items.size).leftMap(fail)
-      cert <- nullable(xs(1))(certificate(_, build))
-      peras <- nullable(xs(2))(c =>
+      leiosItem <- field(body, 1, 3)
+      cert <- nullable(leiosItem)(certificate(_, build))
+      perasItem <- field(body, 2, 3)
+      peras <- nullable(perasItem)(c =>
         CborRead
           .bytes(c, DecodeField.PerasCertificate)(using
             ByteStrings.forBuild(DecoderVersion.Dijkstra, build)
           )
           .leftMap(fail)
       )
+      _ <- array(body, 3)
+      _ <- array(record, 2)
       bytes = body.original
     yield LeiosBlock(
       header,
@@ -688,8 +695,43 @@ object LeiosBlock:
   private[ledger] def commitment(root: Node): Either[ChainError, (LeiosHeader, Bytes)] =
     framed(root).map((header, body) => header -> Blake2b.hash256.hash(body.original))
 
-  /** The envelope, the block's two parts and its header: what [[read]] and [[header]] share. */
+  /** The length of a list of `size` fields, judged before its fields by the builds other than 12.0.
+    * The reference judges it after them (`decodeListLikeT`, `Decoding/Decoder.hs:677-695`,
+    * cardano-ledger 89d02d31, and the same at 8261c3ff), as [[readWith]] does for every build once
+    * the fields are read, so that 12.0 names the number of transactions
+    * ([[era.dijkstra.TransactionCount]]) before a field too many. The other builds have no such
+    * bound: they refuse the same blocks either way, and only the refusal named differs, where a
+    * field is refused as well.
+    */
+  private def lengthFirst(n: Node, size: Int, build: ReferenceBuild): Either[ChainError, Unit] =
+    build match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        array(n, size).void
+      case ReferenceBuild.Release12_0 => Right(())
+
+  /** The field at `index` of a list of `size` fields whose length is not yet judged; a list that
+    * ends before it is refused by its length.
+    */
+  private def field(n: Node, index: Int, size: Int): Either[ChainError, Node] =
+    CborRead
+      .array(n, DecodeField.Header)
+      .flatMap(xs =>
+        xs.lift(index)
+          .toRight(LedgerDecodeError.ArrayLength(DecodeField.Header, size, xs.size))
+      )
+      .leftMap(fail)
+
+  /** The envelope, the block's two parts and its header: what [[header]] and [[commitment]] share.
+    */
   private def framed(root: Node): Either[ChainError, (LeiosHeader, Node)] =
+    for
+      record <- enveloped(root)
+      _ <- array(record, 2)
+      read <- parts(record)
+    yield read
+
+  /** The block's record, from its envelope. */
+  private def enveloped(root: Node): Either[ChainError, Node] =
     for
       outer <- CborRead.enforceSize(root, 2, DecodeField.LeiosBlock).leftMap(fail)
       tag <- uint(outer(0))
@@ -698,9 +740,15 @@ object LeiosBlock:
         (),
         fail(LedgerDecodeError.UnknownTag(DecodeField.LeiosBlockTag, tag))
       )
-      parts <- array(outer(1), 2)
-      header <- LeiosHeader.decode(parts(0).original)
-    yield (header, parts(1))
+    yield outer(1)
+
+  /** The header and the body of a block's record, whose length is not judged. */
+  private def parts(record: Node): Either[ChainError, (LeiosHeader, Node)] =
+    for
+      item <- field(record, 0, 2)
+      header <- LeiosHeader.decode(item.original)
+      body <- field(record, 1, 2)
+    yield (header, body)
 
   /** `DecCBOR LeiosCert` (cardano-ledger-binary `Decoding/DecCBOR.hs:721-736`, 9df9f98c):
     * `decodeRecordNamed` of the signers, a byte string of at most 8192 bytes, and the signature, a
