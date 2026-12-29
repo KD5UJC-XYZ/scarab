@@ -1,0 +1,7 @@
+id	guard	expect	plutigo_verdict	plutigo_mem	plutigo_steps	ledger_verdict	scarab_verdict	scarab_mem	scarab_steps	agree	as_expected
+two-sig2/both-44	both-44	accept	unit	61718	147927346	unit	unit	61718	147927346	yes	yes
+two-sig1/both-44	both-44	refused	error	46618	145511346	error	error	46618	145511346	yes	yes
+two-no65/both-44	both-44	accept	unit	58572	145250033	unit	unit	58572	145250033	yes	yes
+two-sig2/both-65	both-65	accept	unit	58588	147024293	unit	unit	58588	147024293	yes	yes
+two-sig1/both-65	both-65	refused	error	46488	145088293	error	error	46488	145088293	yes	yes
+two-no65/both-65	both-65	refused	error	1162	2903252	error	error	1162	2903252	yes	yes
