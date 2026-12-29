@@ -33,7 +33,6 @@ import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.node.leiosfetch.MemoryLeiosWriter
 import xyz.kd5ujc.scarab.protocol.{
-  ReferenceBuild,
   ChainSync,
   EbPoint,
   LeiosFetchFault,

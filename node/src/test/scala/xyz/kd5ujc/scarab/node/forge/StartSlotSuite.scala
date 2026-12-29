@@ -11,6 +11,7 @@ import org.scalacheck.rng.Seed
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
+import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.{Block, ByronSpan, Header}
 import xyz.kd5ujc.scarab.node.StartFloor
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild

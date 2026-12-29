@@ -118,7 +118,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     originals.foreach { (block, raw) =>
       assertEquals(BlockTransport.check(block.header, raw), Right(block))
       assertEquals(FetchedBlockIntegrity.check(block.header, raw).map(_ => ()), Right(()))
-      assertEquals(FetchedBlockIntegrity.fetched(block.header, raw, None), Right(block))
+      assertEquals(FetchedBlockIntegrity.fetched(block.header, raw), Right(block))
     }
   }
 
@@ -528,13 +528,13 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         .fold(e => fail(e.message), identity)
       assert(
         FetchedBlockIntegrity
-          .fetched(ntnHeader, dijkstraEnvelope(hBytes, body), Some(build))
+          .fetched(ntnHeader, dijkstraEnvelope(hBytes, body), build)
           .isRight,
         s"$build: the block itself"
       )
       val unread = dijkstraEnvelope(hBytes, encoded(Value.UInt(0)))
       assert(Block.decodeShelley(unread, build).isLeft, s"$build: the changed body decodes")
-      FetchedBlockIntegrity.fetched(ntnHeader, unread, Some(build)) match
+      FetchedBlockIntegrity.fetched(ntnHeader, unread, build) match
         case Left(
               PeerError.ProtocolProblem.FetchedBlockIntegrity(
                 BlockTransportError.WrongBodyHash(_, _)
@@ -1668,12 +1668,12 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
     val eras = Era.values.toVector.filterNot(e => e == Era.Byron || e == Era.Dijkstra)
     eras.foreach { era =>
       val (block, raw) = withTransaction(era)
-      assertEquals(FetchedBlockIntegrity.fetched(block.header, raw, None), Right(block))
+      assertEquals(FetchedBlockIntegrity.fetched(block.header, raw), Right(block))
       // a body whose lists disagree, which the reading of its segments refuses: nothing of the
       // contents is read before the hash
       val uneven = replace(raw, parts(raw)(2), Bytes(Vector(0x80.toByte)))
       assert(Block.decode(uneven, epochSlots).isLeft, s"$era: the uneven body decodes")
-      FetchedBlockIntegrity.fetched(block.header, uneven, None) match
+      FetchedBlockIntegrity.fetched(block.header, uneven) match
         case Left(
               PeerError.ProtocolProblem.FetchedBlockIntegrity(
                 BlockTransportError.WrongBodyHash(_, _)
@@ -1684,12 +1684,12 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       // the first transaction's body replaced by an integer: undecodable, and another hash
       val changed = replace(raw, array(parts(raw)(1)).head, encoded(Value.UInt(0)))
       val (calls, readTx) = counting
-      BlockTransport.fetchedWith(block.header, changed, None, readTx) match
+      BlockTransport.fetchedWith(block.header, changed, readTx) match
         case Left(BlockTransportError.WrongBodyHash(_, _)) => ()
         case other => fail(s"$era: expected WrongBodyHash, got $other")
       assertEquals(calls.get(), 0, s"$era: transactions decoded")
       // the body the header names is still read
-      BlockTransport.fetchedWith(block.header, raw, None, readTx) match
+      BlockTransport.fetchedWith(block.header, raw, readTx) match
         case Left(BlockTransportError.TransactionEraDecode(_, _)) => ()
         case other => fail(s"$era: expected the reader's refusal, got $other")
       assertEquals(calls.get(), 1, s"$era: the matching body's transactions")
@@ -1704,14 +1704,14 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         .decode(raw, epochSlots, build)
         .fold(e => fail(e.message), _.header)
       assertEquals(
-        FetchedBlockIntegrity.fetched(header, raw, Some(build)).map(_.header),
+        FetchedBlockIntegrity.fetched(header, raw, build).map(_.header),
         Right(header)
       )
       assertEquals(ntn, header.raw)
       // a body no decoder reads: only a check before the decode names its hash
       val changed = replace(raw, parts(raw)(1), encoded(Value.UInt(0)))
       assert(Block.decode(changed, epochSlots, build).isLeft)
-      FetchedBlockIntegrity.fetched(header, changed, Some(build)) match
+      FetchedBlockIntegrity.fetched(header, changed, build) match
         case Left(
               PeerError.ProtocolProblem.FetchedBlockIntegrity(
                 BlockTransportError.WrongBodyHash(_, _)
@@ -1758,7 +1758,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       ) => Either[EraTxError, Unit] =
         (_, _, _) => Left(cause)
       assertEquals(BlockTransport.checkWith(block.header, raw, readTx), Right(block))
-      assertEquals(BlockTransport.fetchedWith(block.header, raw, None, readTx), Right(block))
+      assertEquals(BlockTransport.fetchedWith(block.header, raw, readTx), Right(block))
       assertEquals(FetchedBlockIntegrity.checkWith(block.header, raw, readTx), Right(block))
       assert(ReceivedBlockRecovery.checkedWith(ref, raw, epochSlots, readTx).isRight)
       assertEquals(ReceivedBlockRecovery.startUpWith(epochSlots, readTx)(ref, raw), Right(()))
@@ -1799,7 +1799,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       case other => fail(s"expected FetchedBlockIntegrity WrongBodyHash, got $other")
     assert(calls.get() > afterTransport, "projection tx reader did not run on the local check")
     val afterCheck = calls.get()
-    BlockTransport.fetchedWith(badHashBlock.header, badHashRaw, None, projRead) match
+    BlockTransport.fetchedWith(badHashBlock.header, badHashRaw, projRead) match
       case Left(BlockTransportError.WrongBodyHash(_, _)) => ()
       case other => fail(s"expected WrongBodyHash of the fetched block, got $other")
     assertEquals(calls.get(), afterCheck, "a fetched block's transaction was read before its hash")

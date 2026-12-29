@@ -30,6 +30,8 @@ object EraDefaultNode:
         readTx: ReadTx
     ): Either[PeerError.ProtocolProblem, Block] =
       integrity.checkWith(header, raw, buildOfBlock(raw), readTx)
+    def fetched(header: Header, raw: Bytes): Either[PeerError.ProtocolProblem, Block] =
+      integrity.fetched(header, raw, buildOfBlock(raw))
 
   extension (delivered: BlockPool.Delivered.type)
     def checked(

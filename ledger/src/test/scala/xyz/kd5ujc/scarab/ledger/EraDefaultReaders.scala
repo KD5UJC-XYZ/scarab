@@ -77,6 +77,12 @@ object EraDefaultReaders:
         readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
     ): Either[BlockTransportError, Block] =
       transport.checkWith(announced, raw, buildOfBlock(raw), readTx)
+    def fetchedWith(
+        announced: Header,
+        raw: Bytes,
+        readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+    ): Either[BlockTransportError, Block] =
+      transport.fetchedWith(announced, raw, buildOfBlock(raw), readTx)
 
     def matches(announced: Header, block: Block): Either[BlockTransportError, Block] =
       transport.matchesWith(

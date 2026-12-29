@@ -110,7 +110,7 @@ class DetachedRecordsReferenceSuite extends FunSuite:
           val announced = b.header
           assertEquals(announced.bodyHash, hash, row.name)
           assertEquals(
-            BlockTransport.fetchedWith(announced, raw, None, BlockTransport.decodeEraTx),
+            BlockTransport.fetchedWith(announced, raw, BlockTransport.decodeEraTx),
             Right(b),
             row.name
           )

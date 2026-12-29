@@ -578,7 +578,7 @@ object LeiosReplayMain extends IOApp:
           dir,
           Some(setup.identity),
           byronEpochSlots = setup.geometry.byron.epochSlots,
-          referenceBuild = Some(Build)
+          referenceBuild = Build
         )
       )
       plan <- Resource.eval(

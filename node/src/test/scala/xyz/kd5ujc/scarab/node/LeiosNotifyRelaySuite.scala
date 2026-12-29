@@ -50,7 +50,6 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
 import xyz.kd5ujc.scarab.node.leiosfetch.Readiness
 import xyz.kd5ujc.scarab.protocol.{
-  ReferenceBuild,
   ChainSync,
   ChainSyncFixtures,
   EbPoint,

@@ -27,7 +27,7 @@ private[node] object FetchedBlockIntegrity:
       build: ReferenceBuild
   ): Either[PeerError.ProtocolProblem, Block] =
     BlockTransport
-      .fetchedWith(header, raw, Some(build), BlockTransport.decodeEraTx)
+      .fetchedWith(header, raw, build, BlockTransport.decodeEraTx)
       .leftMap(PeerError.ProtocolProblem.FetchedBlockIntegrity(_))
 
   private[node] def checkWith(

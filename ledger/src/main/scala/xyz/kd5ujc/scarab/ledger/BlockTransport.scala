@@ -79,7 +79,7 @@ object BlockTransport:
   private[scarab] def fetchedWith(
       announced: Header,
       raw: Bytes,
-      build: Option[ReferenceBuild],
+      build: ReferenceBuild,
       readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[BlockTransportError, Block] =
     val epochSlots = announced match
@@ -93,7 +93,7 @@ object BlockTransport:
             case expected: Header.Shelley => commits(expected, bodyHash)
             case _: Header.Byron          => Right(()))
       }
-      .flatMap(matchesWith(announced, _, readTx, build.fold(StateLayout.Node11_1)(StateLayout.of)))
+      .flatMap(matchesWith(announced, _, readTx, StateLayout.of(build)))
 
   /** The block's header is of the announced era and at the announced point. */
   private def names(announced: Header, actual: Header): Either[BlockTransportError, Unit] =

@@ -188,11 +188,9 @@ object Block:
   private[ledger] def decodeCommitted[E](
       raw: Bytes,
       byronEpochSlots: Option[BigInt],
-      build: Option[ReferenceBuild]
+      build: ReferenceBuild
   )(refused: ChainError => E)(commits: Commitment => Either[E, Unit]): Either[E, Block] =
-    val shape = build.fold(DetachedRecords.Shapes.block)(
-      DetachedRecords.Shapes.blockAt(DecoderVersion.of, _)
-    )
+    val shape = DetachedRecords.Shapes.blockAt(DecoderVersion.of, build)
     DetachedRecords.read(raw, limits, shape)(e => refused(fail(LedgerDecodeError.Syntax(e))))(
       root =>
         for
@@ -300,19 +298,17 @@ object Block:
       root: Node,
       byronEpochSlots: Option[BigInt],
       at: Era => DecoderVersion,
-      explicitBuild: Option[ReferenceBuild]
+      build: ReferenceBuild
   ): Either[ChainError, Commitment] =
-    envelope(root, byronEpochSlots, explicitBuild).flatMap {
+    envelope(root, byronEpochSlots, build).flatMap {
       case Enveloped.Byron(boundary, n, epochSlots) =>
         byron(boundary, n, epochSlots).map((header, _) => Commitment.Byron(header))
       case Enveloped.Shelley(Era.Dijkstra, n) =>
-        val build = explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra))
         for
           parts <- array(n, 2)
           header <- Header.fromRaw(Era.Dijkstra, parts(0).original, at(Era.Dijkstra), build)
         yield Commitment.Shelley(header, Blake2b.hash256.hash(parts(1).original))
       case Enveloped.Shelley(era, n) =>
-        val build = explicitBuild.getOrElse(Header.defaultBuildFor(era))
         shelley(era, at(era), n, build).map((header, parts) =>
           Commitment.Shelley(header, segregatedHash(parts.drop(1).map(_.original)))
         )
