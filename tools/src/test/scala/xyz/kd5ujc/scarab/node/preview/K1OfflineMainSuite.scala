@@ -261,7 +261,7 @@ class K1OfflineMainSuite extends CatsEffectSuite:
         // it, which would cut it at the first block the default build refuses
         usedDb = root / "db-received"
         usedOut = root / "out-received"
-        log = (usedDb / "received" / "block-8562").toNioPath
+        log = (usedDb / "received" / "00000000.log").toNioPath
         logged = Vector.tabulate[Byte](64)(_.toByte)
         _ <- seedPreprodDb(usedDb)
         _ <- IO.blocking {
