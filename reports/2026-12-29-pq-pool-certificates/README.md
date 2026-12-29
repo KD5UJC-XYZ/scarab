@@ -76,7 +76,7 @@ sizeTxF in bytes (**run**: built against the Dingo relay), with every key alread
 
 Read from the public Koios API (`pool_list` with status registered, then `pool_info`) in epoch 676, on 2026-12-29: 2,872 registered pools (`mainnet-owners.tsv`, made by `mainnet_owners.py`). Owners are the stake key hashes in a pool's registration.
 
-| Owners | Pools | Pools with at least that many | Their share of active stake |
+| Owners | Pools | Pools with at least that many | Share of sampled active stake in pools with at least that many |
 |---|---:|---:|---:|
 | 1 | 2,463 | 2,872 | 100% |
 | 2 | 328 | 409 | 22.1% |
@@ -91,7 +91,9 @@ The largest has 15 owners. Set against "Owners that fit 16,384 B" above (**compu
 - FN-DSA-512 (eight fit): one pool;
 - SLH-DSA-SHA2-128s (none fits): all.
 
-A pool that mixes algorithms, such as FN-DSA-512 owners under another cold key, fits more. A real registration is also larger than the measured shape by its metadata URL and hash and any further relays, which these counts leave out.
+Mixing algorithms can raise or lower the number of owners that fit. Adding pool metadata or further relays increases the size of an otherwise identical registration.
+
+The read is of a live list, not pinned to a block: the epoch and date describe when it was collected. Repeated reads within epoch 676 differed by a few pools (one gave 2,873 pools with 2,464 single-owner; another 2,467 single-owner and 324 two-owner), and the 81 with three or more was the same in each. The stake shares are of the active stake Koios reported for these pools, 74 of which reported none.
 
 ## Reward account change
 
