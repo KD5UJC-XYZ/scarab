@@ -126,7 +126,7 @@ object DijkstraProcedures:
         case Value.Null => Right(None)
         case _ =>
           PoolMetadata
-            .read(metadataItem.original, DecoderVersion.Dijkstra, StateLayout.Leios)
+            .read(metadataItem.original, DecoderVersion.Dijkstra, StateLayout.of(build))
             .bimap(EraTxError.Decode(_), Some(_))
       params <- vocab(
         (
