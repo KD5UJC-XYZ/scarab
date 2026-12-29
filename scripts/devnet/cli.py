@@ -303,7 +303,7 @@ def main():
     lt.add_argument("--keep", action="store_true",
                     help="keep the reference container and its nodes' databases (in its tmpfs) after the run, for a "
                          "later step such as a snapshot export or import against them; the run still stops every "
-                         "node before it ends, so start a node again to query it; with --follow the follower's "
+                         "node, however it ends, so start a node again to query it; with --follow the follower's "
                          "database stays in the run directory; `devnet.py --name <name> down` removes them (the "
                          "default name is scarab-leios)")
     lt.set_defaults(run=leios_traffic)

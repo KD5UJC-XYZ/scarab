@@ -372,7 +372,7 @@ class ForgingTest(unittest.TestCase):
         return {1: chain, 2: chain[:3]}
 
     events = [{"event": "forged", "hash": "h2", "slot": 20}, {"event": "forged", "hash": "h3", "slot": 30},
-              {"event": "leiosBlockForged", "hash": "e2"}, {"event": "leiosBlockCertified", "atSlot": 30},
+              {"event": "leiosBlockForged", "slot": 20, "hash": "e2"}, {"event": "leiosBlockCertified", "atSlot": 30},
               {"event": "leiosVoted", "vote": {"rbHash": "h2", "voterId": 4}}]
 
     @staticmethod
@@ -479,7 +479,14 @@ class ForgingTest(unittest.TestCase):
         events = self.events + [{"event": "forged", "hash": "h4", "slot": 40}]
         verdict = lt.forging_verdict({1: chain, 2: chain}, {1: {(20, "e2")}, 2: {(20, "e2")}}, events, self.outcomes())
         self.assertEqual(verdict["verdict"], "failed")
-        self.assertIn("announces endorser block e4, which no endorser block it traced forging is",
+        self.assertIn("announces endorser block e4 at slot 40, which no endorser block it traced forging is",
+                      verdict["problems"][0])
+
+    def test_a_forge_trace_of_the_same_body_at_another_slot_names_no_announcement(self):
+        elsewhere = [{**e, "slot": 10} if e["event"] == "leiosBlockForged" else e for e in self.events]
+        verdict = lt.forging_verdict(self.chains(), {1: {(20, "e2")}, 2: {(20, "e2")}}, elsewhere, self.outcomes())
+        self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
+        self.assertIn("announces endorser block e2 at slot 20, which no endorser block it traced forging is",
                       verdict["problems"][0])
 
     def test_the_same_endorser_block_announced_again_later_does_not_stand_in_for_the_followers(self):
@@ -623,7 +630,7 @@ class SnapshotRestartTest(unittest.TestCase):
     def verdict(self, events, forging=True, stored=(STORED,), closure=3):
         """`events` after a first run whose chain is blocks 1 to 4 and whose store held `stored`."""
         return lt.snapshot_restart_verdict(events, [self.at(n) for n in range(1, 8)],
-                                           {"logged": [self.at(n) for n in range(1, 5)], "stored": list(stored)},
+                                           {"logged": [self.at(n) for n in range(1, 5)], "stored": {point: 3 for point in stored}},
                                            {self.STORED: {"body": closure is not None, "closureTxs": closure}}, 20,
                                            forging)
 
@@ -656,6 +663,13 @@ class SnapshotRestartTest(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 self.assertEqual(self.verdict(events)["verdict"], "failed")
+
+    def test_a_closure_with_other_transactions_after_the_restart_fails(self):
+        for closure in (0, 2, 4):
+            with self.subTest(closure):
+                verdict = self.verdict(self.events(), closure=closure)
+                self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
+                self.assertIn(f"3 transactions as it stopped, {closure} after", verdict["problems"][0])
 
     def test_a_store_that_lost_its_endorser_blocks_over_the_restart_fails(self):
         fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
@@ -707,7 +721,7 @@ class SnapshotRestartTest(unittest.TestCase):
         fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
         self.assertEqual(self.reopen(extended, {}), (("running", None, None), ["problem", "final_log"]))
         (follower, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): {"closureTxs": 3}})
-        self.assertEqual((follower, restart["stored"], failure), ("started", [(20, "e2")], None))
+        self.assertEqual((follower, restart["stored"], failure), ("started", {(20, "e2"): 3}, None))
         self.assertEqual(calls[-3:], ["stop", "store_check", "start"])
         (_, restart, failure), calls = self.reopen([*extended, fetched], {(20, "e2"): {"closureTxs": None}})
         self.assertIsNone(restart)
@@ -753,14 +767,29 @@ class TimeTest(unittest.TestCase):
 
     def test_a_wait_after_the_load_that_runs_out_of_time_leaves_the_run_to_its_judge(self):
         with mock.patch.object(lt, "tip", return_value={"epoch": 1, "block": 3}):
-            waits = lt.Waits("n", 60, deadline=float("-inf"))
+            waits = lt.Waits("n", 60, deadline=float("inf"))
             waits.settle("block 2", lambda t: t["block"] >= 2)
             self.assertIsNone(waits.late)
+            waits = lt.Waits("n", 60, deadline=float("-inf"))
             waits.settle("block 9", lambda t: t["block"] >= 9)
             waits.settle("block 10", lambda t: t["block"] >= 10)
             self.assertIn("block 9 did not happen within 60 s", waits.late)
             with self.assertRaises(lt.OutOfTime):
                 waits.wait_for("block 9", lambda t: t["block"] >= 9)
+
+    def test_a_query_answered_after_the_deadline_is_out_of_time(self):
+        clock = [0]
+
+        def slow(_):
+            clock[0] += 61
+            return {"epoch": 1, "block": 3}
+        with mock.patch.object(lt, "tip", side_effect=slow), \
+                mock.patch.object(lt.time, "monotonic", side_effect=lambda: clock[0]):
+            waits = lt.Waits("n", 60, deadline=60)
+            waits.settle("block 2", lambda t: t["block"] >= 2)
+            self.assertIn("block 2 did not happen within 60 s", waits.late)
+            with self.assertRaises(lt.OutOfTime):
+                lt.Waits("n", 60, deadline=60).wait_for("block 2", lambda t: t["block"] >= 2)
 
     def test_a_run_out_of_time_is_no_pass_whatever_its_judge_found(self):
         follower = {"verdict": {"verdict": "passed", "problems": [], "incomplete": []}}
@@ -769,6 +798,37 @@ class TimeTest(unittest.TestCase):
             self.assertEqual(lt.refusal(self.PASSED, follow, self.REFERENCE, "late"), "INCOMPLETE: leios-traffic: late")
         failed = {"verdict": {"verdict": "failed", "problems": ["p"], "incomplete": []}}
         self.assertEqual(lt.refusal(self.PASSED, failed, self.REFERENCE, "late"), "leios-traffic --follow failed: ['p']")
+
+    def test_a_kept_run_stops_its_nodes_however_it_ends(self):
+        for end in (None, lt.OutOfTime("Dijkstra did not happen"), SystemExit("refused"), KeyboardInterrupt()):
+            for unstopped in (None, SystemExit("the nodes did not stop within 60 s")):
+                with self.subTest(end=end, unstopped=unstopped), tempfile.TemporaryDirectory() as d, \
+                        contextlib.ExitStack() as stack:
+                    root, calls = pathlib.Path(d) / "run", []
+                    for name, value in {"require_start": None, "verify_reference_image": None, "start_reference": None,
+                                        "data_root": root}.items():
+                        stack.enter_context(mock.patch.object(lt, name, return_value=value))
+                    stack.enter_context(mock.patch.object(lt, "claim_run_dir", side_effect=lambda *a, **k: root.mkdir()))
+                    stack.enter_context(mock.patch.object(lt, "_drive", side_effect=end))
+                    stack.enter_context(mock.patch.object(lt, "_remove_reference", side_effect=AssertionError))
+                    stack.enter_context(mock.patch.object(lt.leios_follow, "remove",
+                                                          side_effect=lambda *a: calls.append("follower")))
+
+                    def stop(_name):
+                        calls.append("nodes")
+                        if unstopped is not None:
+                            raise unstopped
+                    stack.enter_context(mock.patch.object(lt, "stop_nodes", side_effect=stop))
+                    stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                    raised = None
+                    try:
+                        lt.leios_traffic(mock.Mock(node_image=None, keep=True, follow=True))
+                    except BaseException as e:  # noqa: BLE001 (the run's own end, whatever it is)
+                        raised = e
+                    self.assertEqual(calls, ["follower", "nodes"])
+                    self.assertEqual(type(raised), {lt.OutOfTime: SystemExit}.get(type(end), type(end)))
+                    if raised is not None:
+                        self.assertNotIn("did not stop", str(raised))
 
     def test_a_run_whose_time_ends_before_its_load_writes_that_it_did_not_pass(self):
         with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
@@ -780,6 +840,8 @@ class TimeTest(unittest.TestCase):
             (root / "run").mkdir()
             stack.enter_context(mock.patch.object(pathlib.Path, "exists", return_value=False))
             stack.enter_context(mock.patch.object(lt, "_drive", side_effect=lt.OutOfTime("Dijkstra did not happen")))
+            stack.enter_context(mock.patch.object(lt, "stop_nodes"))
+            stack.enter_context(mock.patch.object(lt.leios_follow, "remove"))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             with self.assertRaisesRegex(SystemExit, "INCOMPLETE: leios-traffic: Dijkstra did not happen"):
                 lt.leios_traffic(args)
