@@ -522,6 +522,16 @@ class GuardSuite extends ScalaCheckSuite:
     )
   }
 
+  test("the integer-division seeds reach each method of the dispatch") {
+    import xyz.kd5ujc.scarab.uplc.builtin.core.Division.Method
+    val target = Targets.all.find(_.name == "integer-division").getOrElse(fail("missing target"))
+    val reached = target.corpus().map(DivisionTargets.method).map {
+      case Method.Library  => "library"
+      case Method.Limbs(_) => "limbs"
+    }
+    assertEquals(reached.toSet, Set("library", "limbs"), "the methods the seeds reach")
+  }
+
   test(
     "integer-multiplication: a payload of 65,536 bytes split at 0x8000 is two halves, compared"
   ) {

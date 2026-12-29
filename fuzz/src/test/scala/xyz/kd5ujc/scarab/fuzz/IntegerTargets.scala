@@ -23,10 +23,11 @@ object IntegerTargets:
       .computeIfAbsent(name, _ => new java.util.concurrent.atomic.LongAdder)
       .increment()
 
-  private def unsigned(in: Array[Byte], at: Int): Int = if at < in.length then in(at) & 0xff else 0
+  private[fuzz] def unsigned(in: Array[Byte], at: Int): Int =
+    if at < in.length then in(at) & 0xff else 0
 
   /** How an operand is made from its bytes. */
-  private enum Shape:
+  private[fuzz] enum Shape:
     /** The bytes as a magnitude, big-endian. */
     case AsGiven
 
@@ -55,7 +56,7 @@ object IntegerTargets:
     case ZeroWords
 
   /** The operand that `bytes` make in `shape`, of at most `8 * bytes.length` bits. */
-  private def operand(bytes: Array[Byte], shape: Shape): BigInteger =
+  private[fuzz] def operand(bytes: Array[Byte], shape: Shape): BigInteger =
     val bits = 8 * bytes.length
     def top = BigInteger.ONE.shiftLeft(math.max(0, bits - 1))
     if bits == 0 then BigInteger.ZERO
@@ -91,7 +92,7 @@ object IntegerTargets:
     * length that bytes 2 and 3 give, computed in a `Long` (a payload of 65,536 bytes split at
     * 0x8000 would overflow an `Int`), so the first part is at most the payload.
     */
-  private def parts(in: Array[Byte]): (Array[Byte], Array[Byte]) =
+  private[fuzz] def parts(in: Array[Byte]): (Array[Byte], Array[Byte]) =
     val payload = in.drop(4)
     val fraction = (unsigned(in, 2).toLong << 8) | unsigned(in, 3)
     val split = (fraction * payload.length / 65536).toInt
@@ -185,7 +186,7 @@ object IntegerTargets:
   /** An input of `route` (0 to 2), with the flags of byte 0 (4, 8 and 16), the shapes of both
     * operands, and operands of `xBytes` and `yBytes` bytes from a generator of a fixed seed.
     */
-  private def seed(
+  private[fuzz] def seed(
       route: Int,
       flags: Int,
       xShape: Int,
