@@ -101,7 +101,7 @@ type QueryPoolParams[E <: EraTag] = E match
 
 /** The Dijkstra distribution also retains the pool voting keys. */
 type QueryPoolShares[E <: EraTag] = E match
-  case Dijkstra => QueriedPoolDistr
+  case Dijkstra => PoolDistrResult
   case _        => QueryAnswers.PoolShares
 
 /** Chain-dependent state of Dijkstra in `DebugChainDepState`: `PraosState` on release builds and
@@ -193,7 +193,7 @@ enum BlockQuery[E <: EraTag, Result]:
       extends BlockQuery[E0, Int]
   case GetPoolDistr2[E0 <: EraTag](pools: Option[Set[Bytes]])
       extends BlockQuery[E0, QueryPoolShares[E0]]
-  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, QueriedPoolDistr]
+  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, PoolDistrResult]
   case GetMaxMajorProtocolVersion[E0 <: EraTag]() extends BlockQuery[E0, BigInt]
   case GetDRepDelegations[E0 <: EraTag](dreps: Set[DRep])(using val gov: ConwayEraGov[E0])
       extends BlockQuery[E0, Map[DRep, Set[Credential]]]

@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NonZero,
   PoolDistr,
   ShelleyBasedEra,
+  SnapShot,
   SlotNo,
   Sorted,
   StakePool,
@@ -137,6 +138,23 @@ class Node12PoolAnswersSuite extends FunSuite:
         "581c" + e + "83d81e8201041a3b9aca005820" + vrfHex +
         "1b0000000165a0bc00"
     assertEquals(written(Node12QueryCodecs.poolDistr(using v12), distributions), expected)
+  }
+
+  test("only a 12.0 session's distribution is looked up again; the others have the state's own") {
+    val held = PoolDistr(
+      Sorted.map(
+        List(pool(e) -> IndividualPoolStake(Rational(1, 1), coin(1), vrf, None))
+      ),
+      ok(NonZero.from(Coin(BigInt(1))))
+    )
+    def result(table: QueryTable) = PoolDistrResult.of(table, SnapShot.empty, held)
+    List(QueryTable.Node11_1, QueryTable.Node11_2, QueryTable.Leios).foreach { table =>
+      result(table) match
+        case PoolDistrResult.Release(pd) => assert(pd eq held, table.toString)
+        case PoolDistrResult.Leios(pd)   => assert(pd eq held, table.toString)
+        case PoolDistrResult.Node12(_)   => fail(s"$table has 12.0's")
+    }
+    assertEquals(result(QueryTable.Node12), PoolDistrResult.Node12(distributions(1)))
   }
 
   private val one = "01" * 28

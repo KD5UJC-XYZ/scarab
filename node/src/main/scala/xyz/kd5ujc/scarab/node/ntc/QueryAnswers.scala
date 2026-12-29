@@ -602,7 +602,7 @@ object QueryAnswers:
 
   private enum DistributionForm[P]:
     case Earlier extends DistributionForm[PoolShares]
-    case Dijkstra extends DistributionForm[QueriedPoolDistr]
+    case Dijkstra extends DistributionForm[PoolDistrResult]
 
     def evaluate(
         fx: EraFacts[?],
@@ -617,15 +617,15 @@ object QueryAnswers:
           case QueryTable.Leios | QueryTable.Node12 =>
             fx.snapshots
               .leftMap(Unanswered.Refused(_))
-              .map(s => QueriedPoolDistr.of(s.set, restrictPd(s.set.poolDistr, ids)))
+              .map(s => PoolDistrResult.of(table, s.set, restrictPd(s.set.poolDistr, ids)))
 
-    def write(p: P, table: QueryTable)(using ProtVer): Either[Unanswered, Bytes] = this match
+    def write(p: P)(using ProtVer): Either[Unanswered, Bytes] = this match
       case Earlier => poolDistribution.answer(p)
       case Dijkstra =>
-        table match
-          case QueryTable.Leios  => leiosSetDistribution.answer(p.poolDistr)
-          case QueryTable.Node12 => Node12QueryCodecs.setDistribution.answer(p)
-          case QueryTable.Node11_1 | QueryTable.Node11_2 => Left(Unanswered.Unsupported)
+        p match
+          case PoolDistrResult.Release(_) => Left(Unanswered.Unsupported)
+          case PoolDistrResult.Leios(pd)  => leiosSetDistribution.answer(pd)
+          case PoolDistrResult.Node12(pd) => Node12QueryCodecs.setDistribution.answer(pd)
 
   private def distributionForm[E <: EraTag](
       era: ShelleyBasedEra[E]
@@ -715,10 +715,12 @@ object QueryAnswers:
   /** `poolsByTotalStakeFraction` of the current stake, as `GetStakeDistribution2` asks it. */
   private def currentStakeFraction(
       env: QueryEnv,
+      table: QueryTable,
       f: EraFacts[?]
-  ): Either[Unanswered, QueriedPoolDistr] =
+  ): Either[Unanswered, PoolDistrResult] =
     (f.currentStake, f.scalars).tupled.leftMap(Unanswered.Refused(_)).map { (current, scalars) =>
-      QueriedPoolDistr.of(
+      PoolDistrResult.of(
+        table,
         current,
         scaledByTotalStake(current, env.maxSupply - scalars.chainAccount.reserves.value)
       )
@@ -815,7 +817,7 @@ object QueryAnswers:
       form: DebugStateForm
   ): Either[Unanswered, Bytes] =
     evaluateLeaf(env, view, utxo, era, leaf, version, table).flatMap(
-      encodeResult(env, era, leaf, _, version, table, form)
+      encodeResult(env, era, leaf, _, version, form)
     )
 
   private def evaluateLeaf[S, E <: EraTag, A](
@@ -1057,7 +1059,7 @@ object QueryAnswers:
         (era, table) match
           case (ShelleyBasedEra.SDijkstra, QueryTable.Node11_1 | QueryTable.Node11_2) =>
             Left(Unanswered.Unsupported)
-          case _ => facts.flatMap(currentStakeFraction(env, _))
+          case _ => facts.flatMap(currentStakeFraction(env, table, _))
       case GetLedgerPeerSnapshotLegacy() =>
         throughConway((fx, _) =>
           PeerSnapshotQueries.evaluateLegacy(env, fx, view.point, version.number >= 22)
@@ -1093,7 +1095,6 @@ object QueryAnswers:
       q: BlockQuery[E, A],
       result: A,
       version: NtcVersion,
-      table: QueryTable,
       form: DebugStateForm
   ): Either[Unanswered, Bytes] =
     import BlockQuery.*
@@ -1179,14 +1180,13 @@ object QueryAnswers:
       case GetPoolDistr(_) | GetStakeDistribution() =>
         throughConwayProtVer.flatMap(v => legacyDistribution(result)(using v))
       case GetPoolDistr2(_) =>
-        distributionForm(era).write(result, table)(using Versions.eraLow(era))
+        distributionForm(era).write(result)(using Versions.eraLow(era))
       case GetStakeDistribution2() =>
         given ProtVer = Versions.eraLow(era)
-        table match
-          case QueryTable.Node11_1 | QueryTable.Node11_2 =>
-            poolDistribution.answer(shares(result.poolDistr))
-          case QueryTable.Leios  => leiosPoolDistr.answer(result.poolDistr)
-          case QueryTable.Node12 => Node12QueryCodecs.poolDistr.answer(result)
+        result match
+          case PoolDistrResult.Release(pd) => poolDistribution.answer(shares(pd))
+          case PoolDistrResult.Leios(pd)   => leiosPoolDistr.answer(pd)
+          case PoolDistrResult.Node12(pd)  => Node12QueryCodecs.poolDistr.answer(pd)
       case GetMaxMajorProtocolVersion() => coin.answer(result)
       case GetDRepDelegations(_) =>
         Wire.sortedMapOf(nodeDRep, Wire.sortedSetOf(nodeCredential)).answer(result)

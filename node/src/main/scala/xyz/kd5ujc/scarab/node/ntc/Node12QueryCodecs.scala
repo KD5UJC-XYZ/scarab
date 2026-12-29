@@ -24,14 +24,7 @@ private[ntc] final case class QueriedPoolStake(
 private[ntc] final case class QueriedPoolDistr(
     pools: SortedMap[KeyHash[StakePool], QueriedPoolStake],
     totalActiveStake: NonZero[Coin]
-):
-  /** The distribution as the state holds it, without the epochs. */
-  def poolDistr: PoolDistr = PoolDistr(
-    pools.transform((_, p) =>
-      IndividualPoolStake(p.stake, p.totalPoolStake, p.vrf, p.blsKey.map(_.key))
-    ),
-    totalActiveStake
-  )
+)
 
 private[ntc] object QueriedPoolDistr:
   /** `pd`, a distribution of `snapshot`, with the voting keys of the snapshot's pools
@@ -49,6 +42,23 @@ private[ntc] object QueriedPoolDistr:
       ),
       pd.totalActiveStake
     )
+
+/** A pool distribution as the build of the session reports it. Only 12.0's names the epochs of the
+  * voting keys, which are looked up for it alone; the others have the distribution as the state
+  * holds it.
+  */
+private[ntc] enum PoolDistrResult:
+  /** The builds of the 11.x releases, which report no voting key. */
+  case Release(distribution: PoolDistr)
+  case Leios(distribution: PoolDistr)
+  case Node12(distribution: QueriedPoolDistr)
+
+private[ntc] object PoolDistrResult:
+  /** `pd`, a distribution of `snapshot`, as a session that reads `table` is answered it. */
+  def of(table: QueryTable, snapshot: SnapShot, pd: PoolDistr): PoolDistrResult = table match
+    case QueryTable.Node11_1 | QueryTable.Node11_2 => Release(pd)
+    case QueryTable.Leios                          => Leios(pd)
+    case QueryTable.Node12                         => Node12(QueriedPoolDistr.of(snapshot, pd))
 
 /** A seat of a committee with the pool it belongs to (`QueryResultLeiosSeat`,
   * `Api/State/Query.hs:1034-1038` at cardano-ledger 48bf9494).
