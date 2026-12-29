@@ -69,7 +69,7 @@ object FlatGen:
       .listOfN(3, Gen.zip(key, Gen.nonEmptyListOf(Gen.zip(key, amount))))
       .map(entries => Value.pack(SortedMap.from(entries.map((c, ts) => c -> SortedMap.from(ts)))))
 
-  private def types(depth: Int): Gen[DefaultUni] =
+  def types(depth: Int): Gen[DefaultUni] =
     val leaves = Gen.oneOf(
       DefaultUni.Integer,
       DefaultUni.ByteString,

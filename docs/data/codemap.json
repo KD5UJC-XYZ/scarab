@@ -2056,6 +2056,20 @@
     },
     {
       "module": "tools",
+      "path": "node/mempool",
+      "responsibility": "Hand-run timing of the mempool's validation near the limits (its package, for its package-private access)",
+      "entryPoints": [
+        "MempoolTimeMain"
+      ],
+      "suites": [
+        "MempoolTimeSuite"
+      ],
+      "docs": [
+        "docs/performance/rewards-and-evaluation.md"
+      ]
+    },
+    {
+      "module": "tools",
       "path": "node/metrics",
       "responsibility": "Hand-run fixture and golden writers for the `node.metrics` package (its package, for its package-private access)",
       "entryPoints": [

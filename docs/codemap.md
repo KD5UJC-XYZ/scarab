@@ -231,6 +231,7 @@ Programs run by hand, never as tests and never shipped: benchmarks, probes again
 | node/differential | Hand-run checks and comparisons for the `node.differential` package (its package, for its package-private access) | `BoundaryTickMain` |  |  |
 | node/governor | Hand-run checks and comparisons for the `node.governor` package (its package, for its package-private access) | `DebugMain` |  |  |
 | node/log | Hand-run benchmarks for the `node.log` package (its package, for its package-private access) | `LogRouterBenchMain` |  |  |
+| node/mempool | Hand-run timing of the mempool's validation near the limits (its package, for its package-private access) | `MempoolTimeMain` | `MempoolTimeSuite` | [rewards-and-evaluation](performance/rewards-and-evaluation.md) |
 | node/metrics | Hand-run fixture and golden writers for the `node.metrics` package (its package, for its package-private access) | `CatalogueTable` |  |  |
 | node/ntc | Hand-run fixture and golden writers for the `node.ntc` package (its package, for its package-private access) | `NtcGoldenMain`, `WalletQueryCasesMain` |  |  |
 | node/preview | Hand-run checks and comparisons for the `node.preview` package (its package, for its package-private access) | `K1OfflineMain` | `K1OfflineMainSuite` |  |

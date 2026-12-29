@@ -185,6 +185,17 @@ object Constant:
         case Layout.Constants(general) =>
           well(elementType, items).map(new OfConstants(general, _))
 
+    /** What makes the lists of `elementType` of elements known to have that type ([[Typed.list]]):
+      * [[of]] without the comparison, its form chosen once for all of them.
+      */
+    private[Constant] def known(
+        elementType: DefaultUni
+    ): Vector[Constant] => Either[ElementTypeMismatch, List] =
+      layout(elementType) match
+        case Layout.Values             => values(elementType, _, data).map(OfData(_))
+        case Layout.Pairs              => values(elementType, _, dataPairs).map(OfDataPairs(_))
+        case Layout.Constants(general) => items => Right(new OfConstants(general, items))
+
     // The values of `items`, refused at the first that `value` does not read.
     private def values[A](
         elementType: DefaultUni,
@@ -214,6 +225,67 @@ object Constant:
   /** A pair constant (`DefaultUniPair`). */
   final case class Pair(first: Constant, second: Constant) extends Constant:
     val typeOf: DefaultUni = DefaultUni.Pair(first.typeOf, second.typeOf)
+
+  /** Constants whose type the compiler knows, for a reader that reads each by its type: the
+    * reference's `DefaultUni (Esc a)` ([[Typed.Uni]]) and the values of `a` ([[Typed.Of]]), where
+    * `a` is the Haskell type (`PlutusCore/Default/Universe.hs:136-159`, plutus 1.70.0.0
+    * `507cab8c`).
+    *
+    * The functions of this object are the only ones that make either, and each gives an `Uni[A]`
+    * and an `Of[A]` the one type of the universe that `A` stands for. So the elements `Of[A]` of a
+    * list have the type of its `Uni[A]`, and [[Typed.list]] and [[Typed.array]] do not compare them
+    * with it, as [[List.of]] and [[Array.of]] do for elements of any origin.
+    *
+    * It is the evaluator's own: `fromProduct` of any case class that holds an `Of[A]`, `Some` among
+    * them, takes a constant of any type for one, so no code outside may name the type.
+    */
+  private[uplc] object Typed:
+    /** The index of a list of `A`, and of an array of `A`. They have no values. */
+    sealed trait ListOf[A]
+    sealed trait ArrayOf[A]
+
+    /** A constant of the type `A` stands for. */
+    opaque type Of[A] <: Constant = Constant
+
+    extension [A](constant: Of[A])
+      /** Its type, the very one the constant reports. */
+      def known: Uni[A] = new Uni(constant.typeOf)
+
+    /** The type of the universe that `A` stands for. */
+    final class Uni[A] private[Typed] (val uni: DefaultUni)
+
+    object Uni:
+      val integer: Uni[BigInt] = new Uni(DefaultUni.Integer)
+      val byteString: Uni[Bytes] = new Uni(DefaultUni.ByteString)
+      val string: Uni[Text] = new Uni(DefaultUni.String)
+      val bool: Uni[Boolean] = new Uni(DefaultUni.Bool)
+      val data: Uni[PlutusData] = new Uni(DefaultUni.Data)
+      val g1: Uni[G1Element] = new Uni(DefaultUni.Bls12_381_G1_Element)
+      val g2: Uni[G2Element] = new Uni(DefaultUni.Bls12_381_G2_Element)
+      val mlResult: Uni[MlResult] = new Uni(DefaultUni.Bls12_381_MlResult)
+      val value: Uni[xyz.kd5ujc.scarab.uplc.Value] = new Uni(DefaultUni.Value)
+      def list[A](element: Uni[A]): Uni[ListOf[A]] = new Uni(DefaultUni.List(element.uni))
+      def array[A](element: Uni[A]): Uni[ArrayOf[A]] = new Uni(DefaultUni.Array(element.uni))
+      def pair[A, B](first: Uni[A], second: Uni[B]): Uni[(A, B)] =
+        new Uni(DefaultUni.Pair(first.uni, second.uni))
+
+    val unit: Of[scala.Unit] = Unit
+    def integer(value: BigInt): Of[BigInt] = Integer(value)
+    def byteString(value: Bytes): Of[Bytes] = ByteString(value)
+    def string(value: Text): Of[Text] = String(value)
+    def bool(value: Boolean): Of[Boolean] = Bool(value)
+    def data(value: PlutusData): Of[PlutusData] = Data(value)
+    def value(value: xyz.kd5ujc.scarab.uplc.Value): Of[xyz.kd5ujc.scarab.uplc.Value] = Value(value)
+    def pair[A, B](first: Of[A], second: Of[B]): Of[(A, B)] = Pair(first, second)
+
+    /** What makes the lists of a type. A list of `Data` or of pairs of `Data` keeps the values, so
+      * it takes them out of the constants; any other keeps the constants as they are.
+      */
+    def list[A](element: Uni[A]): Vector[Of[A]] => Either[ElementTypeMismatch, Of[ListOf[A]]] =
+      List.known(element.uni)
+
+    def array[A](element: Uni[A], items: Vector[Of[A]]): Of[ArrayOf[A]] =
+      new Array(element.uni, items)
 
   /** An element whose type is not the element type of its list or array.
     *
