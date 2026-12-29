@@ -150,10 +150,11 @@ class HandshakeSuite extends FailsOnUncaught:
 
   test("without a common version the earlier builds report the versions they know, as they did"):
     import Handshake.Suite.*
+    // 16 and 22 are versions they know and do not offer here; what they do not know, the last row's
+    // 24, is left out
     Vector(
       (NodeToNode, Vector(14, 15), NodeToNode, Vector(16), Vector(14, 15)),
       (NodeToNode, Vector(14, 15), LeiosNodeToNode, Vector(16), Vector(14, 15)),
-      // 16 and 22 are versions they know and do not offer here; what they do not know is left out
       (NodeToClient, Vector(16, 22), NodeToClient, Vector(23), Vector(16, 22)),
       (NodeToClient, Vector(16, 22), LeiosNodeToClient, Vector(23), Vector(16, 22)),
       (Node12NodeToClient, Vector(24), NodeToClient, Vector(23), Vector.empty)

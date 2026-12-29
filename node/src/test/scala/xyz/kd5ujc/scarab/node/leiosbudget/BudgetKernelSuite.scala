@@ -64,9 +64,6 @@ class BudgetKernelSuite extends FailsOnUncaught:
   ):
     def tick: IO[Unit] = control.tick
 
-    /** Lets `time` pass, and what is then due run. */
-    def advance(time: FiniteDuration): IO[Unit] = control.advanceAndTick(time)
-
     /** What the run ended with, if it has ended. */
     def result: IO[Option[A]] = control.results.flatMap {
       case Some(Outcome.Succeeded(ended)) => IO.pure(ended.left.toOption)
@@ -101,8 +98,12 @@ class BudgetKernelSuite extends FailsOnUncaught:
 
   test("a run that fails after its last look, or is cancelled within, fails its case") {
     val fault = new IllegalStateException("after the look")
-    def ended(run: IO[Unit]) = driven(IO.sleep(1.second) *> run)
-      .use(d => d.tick *> d.result.map(assertEquals(_, None)) *> d.advance(1.second))
+    def ended(run: IO[Unit]) = IO
+      .deferred[Unit]
+      .flatMap(looked =>
+        driven(looked.get *> run)
+          .use(d => d.tick *> d.result.map(assertEquals(_, None)) *> looked.complete(()) *> d.tick)
+      )
       .attempt
     for
       errored <- ended(IO.raiseError(fault))

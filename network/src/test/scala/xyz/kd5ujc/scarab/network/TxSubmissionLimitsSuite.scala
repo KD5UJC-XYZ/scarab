@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import xyz.kd5ujc.scarab.protocol.TxSubmission2Fixtures
 import xyz.kd5ujc.scarab.protocol.TxSubmission2Fixtures.given
-import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -995,25 +995,31 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       def known(txId: Bytes) = IO.pure(false)
       def submit(originals: Vector[TxSubmission2.EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
         IO.pure(0)
-    def asked(delay: DiffTime) = TestControl.executeEmbed(typed {
-      linked(protocols = Set(4)).use { (client, server) =>
-        for
-          c <- client.channel(4)
-          s <- server.channel(4)
-          at <- Resource
-            .make(
-              typed(
-                TxSubmissionServer.run(s, sink, TxSubmissionServer.Settings(initDelay = delay))
-              ).start
-            )(_.cancel)
-            .surround(
-              // the wait is counted from the peer's message, not from the server's start
-              IO.sleep(5.seconds) *> send(c, State.Init, Role.Client, Message.Init) *>
-                receive(c, State.Idle, Role.Server) *> IO.monotonic
-            )
-        yield at
-      }
-    })
+    // the wait is counted from the peer's message, 5 s after the server's start
+    def asked(delay: DiffTime) =
+      for
+        ready <- Deferred[IO, Unit]
+        clock <- TestControl.execute(typed {
+          linked(protocols = Set(4)).use { (client, server) =>
+            for
+              c <- client.channel(4)
+              s <- server.channel(4)
+              settings = TxSubmissionServer.Settings(initDelay = delay)
+              at <- Resource
+                .make(typed(TxSubmissionServer.run(s, sink, settings)).start)(_.cancel)
+                .surround(
+                  ready.get *> send(c, State.Init, Role.Client, Message.Init) *>
+                    receive(c, State.Idle, Role.Server) *> IO.monotonic
+                )
+            yield at
+          }
+        })
+        _ <- clock.advanceAndTick(5.seconds) *> ready.complete(()) *> clock.tickAll
+        ended <- clock.results.map {
+          case Some(Outcome.Succeeded(result)) => result
+          case other                           => fail(s"the server was not heard: $other")
+        }
+      yield ended
     List(
       DiffTime.of(60.seconds) -> 65.seconds,
       DiffTime.Zero -> 5.seconds,
