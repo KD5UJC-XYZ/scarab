@@ -826,6 +826,8 @@ object NodeConfig:
       k.word64("TestDijkstraHardForkAtVersion", ConfigNumberField.DijkstraHardForkAtVersion)
     )
     val files = List[Either[ConfigError, Any]](
+      fields.genesisFile("ByronGenesisFile", required = false),
+      fields.genesisFile("GenesisFile", required = false),
       named("ByronGenesisFile (or GenesisFile)")(fileName(k, "ByronGenesisFile")),
       k.hash("ByronGenesisHash"),
       networkMagic(k),
@@ -834,13 +836,14 @@ object NodeConfig:
       named("LastKnownBlockVersion-Minor")(k.byronVersion("LastKnownBlockVersion-Minor", strict)),
       required(strict)("LastKnownBlockVersion-Alt", k.present("LastKnownBlockVersion-Alt")),
       fields.word(8)("LastKnownBlockVersion-Alt"),
+      fields.genesisFile("ShelleyGenesisFile", required = false),
       named("ShelleyGenesisFile (or GenesisFile)")(fileName(k, "ShelleyGenesisFile")),
       k.hash("ShelleyGenesisHash"),
-      named("AlonzoGenesisFile")(k.opt[String]("AlonzoGenesisFile")),
+      named("AlonzoGenesisFile")(fields.genesisFile("AlonzoGenesisFile", required = strict)),
       k.hash("AlonzoGenesisHash"),
-      named("ConwayGenesisFile")(k.opt[String]("ConwayGenesisFile")),
+      named("ConwayGenesisFile")(fields.genesisFile("ConwayGenesisFile", required = strict)),
       k.hash("ConwayGenesisHash"),
-      named("DijkstraGenesisFile")(k.opt[String]("DijkstraGenesisFile")),
+      named("DijkstraGenesisFile")(fields.genesisFile("DijkstraGenesisFile", required = strict)),
       k.hash("DijkstraGenesisHash"),
       k.opt[String]("CheckpointsFile"),
       k.hash("CheckpointsFileHash")

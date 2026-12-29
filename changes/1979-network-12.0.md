@@ -23,7 +23,8 @@
   too and never wait.
 - Under the `12.0` build the node takes `ProtocolIdleTimeout`, `TimeWaitTimeout`, `ChainSyncIdleTimeout` (0 is none) and
   `TxSubmissionInitDelay` from both forms of the configuration, as cardano-node 12.0.0 does, and so waits 60 seconds by
-  default before it asks a new peer for transactions. `ResponderCoreAffinityPolicy` is read and reported as unused. A
-  flat file with several bad fields is refused for the one cardano-node 12.0.0 names. Its
-  `TxSubmissionLogicVersion` is checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0
-  no longer reads is accepted, and a transaction submission window it would stop at is refused at start.
+  default before it asks a new peer for transactions. `ResponderCoreAffinityPolicy` is read and reported as unused, and
+  so is `PerasEnabled` where it is true. A flat file with several bad fields is refused for the one cardano-node 12.0.0
+  names. Its `TxSubmissionLogicVersion`, `ResponderCoreAffinityPolicy` and genesis file names are checked and refused in
+  cardano-node's words, any value of the keys cardano-node 12.0.0 no longer reads is accepted, and a transaction
+  submission window it would stop at is refused at start.

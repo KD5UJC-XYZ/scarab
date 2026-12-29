@@ -292,8 +292,9 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(stated.node12.chainSyncIdle, ProtocolDeadline.Unbounded)
     assertEquals(stated.node12.txSubmissionInitDelay, DiffTime.of(9.seconds))
     // what the node has no use for is said
+    assertEquals(stated.leios.configured, Set("ResponderCoreAffinityPolicy", "TxSubmissionLogic"))
     List("ResponderCoreAffinityPolicy", "TxSubmissionLogic").foreach(field =>
-      assert(stated.unsupported.exists(_.startsWith(s"$field:")), stated.unsupported)
+      assert(stated.unsupported.contains(s"$field: recognised but unused"), stated.unsupported)
     )
     assertEquals(
       network(Json.obj("ChainSyncIdleTimeout" -> Json.fromInt(8))).node12.chainSyncIdle,
@@ -317,6 +318,25 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(absent.node12.chainSyncIdle, ChainSyncRuntime.DefaultIdle)
     assertEquals(absent.node12.txSubmissionInitDelay, DiffTime.of(60.seconds))
     assertEquals(absent.leios.configured, Set.empty)
+  }
+
+  genesisDir.test("12.0 says that it does not use the Peras an envelope turns on") { dir =>
+    val document = parser.parse(shipped12).fold(e => fail(e.message), identity)
+    def unused(peras: Json) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release12_0)(
+          configured(
+            dir,
+            document.deepMerge(Json.obj("Configuration" -> Json.obj("Peras" -> peras))).noSpaces
+          )
+        )
+        .fold(e => fail(e.message), _.settings.unsupported.filter(_.startsWith("Peras")))
+    assertEquals(
+      unused(Json.obj("PerasEnabled" -> Json.True)),
+      List("PerasEnabled: recognised but unused")
+    )
+    assertEquals(unused(Json.obj("PerasEnabled" -> Json.False)), Nil)
+    assertEquals(unused(Json.obj()), Nil)
   }
 
   genesisDir.test(
@@ -582,7 +602,9 @@ class ConfigDialectSuite extends FunSuite:
                   ConfigProblem.Ancillary(
                     xyz.kd5ujc.scarab.node.ConfigFieldError.Number(_, _, _) |
                     xyz.kd5ujc.scarab.node.ConfigFieldError
-                      .LogicVersion(_, LogicVersionError.NotText(_))
+                      .LogicVersion(_, LogicVersionError.NotText(_)) |
+                    xyz.kd5ujc.scarab.node.ConfigFieldError
+                      .CoreAffinity(_, _, CoreAffinityError.NotText(_))
                   )
                 )
               ) | Left(

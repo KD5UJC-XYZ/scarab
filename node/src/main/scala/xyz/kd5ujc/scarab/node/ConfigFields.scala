@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.WordedError
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, NumberError}
+import xyz.kd5ujc.scarab.ledger.json.{FromJson, JsonKind, JsonPreview, NumberError}
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, Word64}
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -26,6 +26,18 @@ private[node] final class ConfigFields[K <: String] private (val name: String, f
 
   def required[A: Decoder](key: K): Either[ConfigError, A] =
     optional[A](key).flatMap(_.toRight(ConfigError(ConfigProblem.MissingField(name, key))))
+
+  /** `FromJSON GenesisFile` (cardano-node d9ee5c7a
+    * `cardano-node/src/Cardano/Node/Types.hs:103-106`) of a field read by `.:`, whose null is a
+    * value of another type, where it is `required`, and by `.:?`, whose null is an absent field,
+    * where it is not. An absent field is none in both.
+    */
+  def genesisFile(key: K, required: Boolean): Either[ConfigError, Option[String]] =
+    fields(key)
+      .filter(json => required || !json.isNull)
+      .traverse(json =>
+        json.asString.toRight(ConfigFields.error(ConfigFieldError.NotGenesisFile(name, key, json)))
+      )
 
   def obj(key: K): Either[ConfigError, Option[ConfigFields[String]]] =
     value(key).traverse(ConfigFields.read(s"$name.$key", _))
@@ -126,6 +138,12 @@ private[node] enum ConfigFieldError extends WordedError:
   case SnapshotDelayRange(minimum: BigInt, maximum: BigInt)
   case AnnouncementAges(context: String, cause: LeiosAnnouncementAgeLimits.Invalid)
   case LogicVersion(context: String, cause: LogicVersionError)
+  case CoreAffinity(context: String, field: String, cause: CoreAffinityError)
+
+  /** The name of a genesis file that is no text, in the words of `FromJSON GenesisFile`
+    * ([[ConfigFields.genesisFile]]).
+    */
+  case NotGenesisFile(context: String, field: String, found: Json)
 
   def message: String = this match
     case Number(context, field, cause) => s"$context.$field: ${cause.message}"
@@ -137,3 +155,8 @@ private[node] enum ConfigFieldError extends WordedError:
       s"LedgerDB: MinDelay $minimum exceeds MaxDelay $maximum"
     case AnnouncementAges(context, cause) => s"$context: ${cause.message}"
     case LogicVersion(context, cause)     => s"$context.TxSubmissionLogicVersion: ${cause.message}"
+    case CoreAffinity(context, field, cause)   => s"$context.$field: ${cause.message}"
+    case NotGenesisFile(context, field, found) =>
+      // `show` of the value for a null; another is previewed, since it may be of any size
+      val shown = if found.isNull then "Null" else JsonPreview.of(found)
+      s"$context.$field: Parsing of GenesisFile failed due to type mismatch. Encountered: $shown"

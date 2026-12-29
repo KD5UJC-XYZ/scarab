@@ -178,9 +178,28 @@ class Node12SettingsSuite extends FunSuite:
           s"$key $name"
         )
       )
-      read(Release12_0)(key -> Json.fromString("Cores")).leftMap(_.problem) match
-        case Left(ConfigProblem.Selection(named, "Cores", _)) => assertEquals(named, key)
-        case other                                            => fail(s"unexpected $other")
+      val parsing = "parsing Cardano.Node.Configuration.POM.ResponderCoreAffinityPolicy failed, "
+      List(
+        Json.fromString("Cores") -> (
+          CoreAffinityError.UnknownTag("Cores"),
+          "expected one of the tags [\"NoResponderCoreAffinity\",\"ResponderCoreAffinity\"], " +
+            "but found tag \"Cores\""
+        ),
+        Json.fromInt(2) -> (
+          CoreAffinityError.NotText(JsonKind.Number),
+          "expected String, but encountered Number"
+        )
+      ).foreach { case (value, (cause, text)) =>
+        assertEquals(
+          read(Release12_0)(key -> value).leftMap(e => (e.problem, e.message)).void,
+          Left(
+            (
+              ConfigProblem.Ancillary(ConfigFieldError.CoreAffinity("configuration", key, cause)),
+              s"config: configuration.$key: $parsing$text"
+            )
+          )
+        )
+      }
       earlier.foreach(build =>
         assertEquals(
           read(build)(key -> Json.fromString("Cores")).map(_.ignoredKeys),
@@ -288,10 +307,12 @@ class Node12SettingsSuite extends FunSuite:
     order12.indices.foreach { first =>
       val error = read(Release12_0)(order12.drop(first).map(malformed)*)
         .fold(identity, _ => fail(s"${order12(first)} is taken"))
-      // the one refusal whose text, the reference's, does not name its key
+      // the refusals whose text, the reference's, does not name its key or names another's too
       val message = error.problem match
         case ConfigProblem.Ancillary(RpcConfigError.AddressNotText(_)) => "RpcListenAddress"
-        case _                                                         => error.message
+        case ConfigProblem.Ancillary(ConfigFieldError.NotGenesisFile(_, key, _)) => key
+        case ConfigProblem.Ancillary(ConfigFieldError.CoreAffinity(_, key, _))   => key
+        case _                                                                   => error.message
       val named =
         order12.filter(key => s"(?<![\\w-])$key(?![\\w-])".r.findFirstIn(message).nonEmpty)
       assertEquals(named, Vector(order12(first)), message)
@@ -319,6 +340,74 @@ class Node12SettingsSuite extends FunSuite:
       case other                                                     => fail(s"unexpected $other")
     assertEquals(
       refused("ConwayGenesisHash" -> Json.arr()).void,
+      Left(ConfigProblem.MissingField("configuration", "AlonzoGenesisFile"))
+    )
+  }
+
+  test("a null genesis file is of another type where 12.0 reads it by .:, and absent elsewhere") {
+    val required = List("AlonzoGenesisFile", "ConwayGenesisFile", "DijkstraGenesisFile")
+    val complete =
+      (Vector("ByronGenesisFile", "ShelleyGenesisFile") ++ required)
+        .map(_ -> Json.fromString("genesis.json")) ++
+        Vector("Major", "Minor", "Alt")
+          .map(part => s"LastKnownBlockVersion-$part" -> Json.fromInt(0))
+    def parsed(key: String, value: Json, strict: Boolean) =
+      NodeConfig.parse(Release12_0)(
+        Json.obj(complete*).deepMerge(Json.obj(key -> value)).noSpaces,
+        strict
+      )
+    assert(parsed("ByronGenesisFile", Json.fromString("byron.json"), strict = true).isRight)
+    def mismatch(key: String, value: Json, shown: String) = Left(
+      (
+        ConfigProblem.Ancillary(ConfigFieldError.NotGenesisFile("configuration", key, value)),
+        s"config: configuration.$key: Parsing of GenesisFile failed due to type mismatch. " +
+          s"Encountered: $shown"
+      )
+    )
+    required.foreach { key =>
+      assertEquals(
+        parsed(key, Json.Null, strict = true).leftMap(e => (e.problem, e.message)).void,
+        mismatch(key, Json.Null, "Null")
+      )
+      List(false, true).foreach(strict =>
+        assertEquals(
+          parsed(key, Json.fromInt(5), strict).leftMap(e => (e.problem, e.message)).void,
+          mismatch(key, Json.fromInt(5), "5")
+        )
+      )
+    }
+    // a genesis directory's file keeps the standard names
+    val standard = required.foldLeft(Json.obj(complete*))((config, key) =>
+      config.deepMerge(Json.obj(key -> Json.Null))
+    )
+    assertEquals(
+      NodeConfig
+        .parse(Release12_0)(standard.noSpaces)
+        .map(c => (c.files.alonzo, c.files.conway, c.files.dijkstra)),
+      Right(
+        (
+          GenesisFiles.standard.alonzo,
+          GenesisFiles.standard.conway,
+          Some(GenesisFiles.StandardDijkstra)
+        )
+      )
+    )
+    // `.:?`, then the refusal of neither name
+    List("ByronGenesisFile", "ShelleyGenesisFile").foreach(key =>
+      assertEquals(
+        parsed(key, Json.Null, strict = true).leftMap(_.problem).void,
+        Left(ConfigProblem.MissingField("configuration", s"$key (or GenesisFile)"))
+      )
+    )
+    // the builds before it are as they were
+    assertEquals(
+      NodeConfig
+        .parse(Leios)(
+          Json.obj(complete*).deepMerge(Json.obj("AlonzoGenesisFile" -> Json.Null)).noSpaces,
+          strict = true
+        )
+        .leftMap(_.problem)
+        .void,
       Left(ConfigProblem.MissingField("configuration", "AlonzoGenesisFile"))
     )
   }

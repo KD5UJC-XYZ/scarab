@@ -181,17 +181,23 @@ object Adapter:
       defaults.copy(
         preparedForging = PreparationLeadSlots.of(consensus.preparedForging),
         egressPollInterval = interval,
-        configured = unused(network, build),
+        configured = unused(network, added, build),
         announcementAges =
           added.flatMap(_.leios.announcementAgeLimits).getOrElse(defaults.announcementAges)
       )
     )
 
-  /** What the `Network` section asks for under the `12.0` build and the node does not do, by the
-    * envelope's names, for the log to say: an envelope resolves every field, so only a value other
-    * than the reference's default tells that it was asked for.
+  /** What the `Network` and `Peras` sections ask for under the `12.0` build and the node does not
+    * do, by the envelope's names, for the log to say: an envelope resolves every field, so only a
+    * value other than the reference's default tells that it was asked for. The node uses what the
+    * other sections set, or says that it does not ([[ConfigSettings.unsupported]]), but for the
+    * gRPC server, of which it says nothing under any build ([[RpcSettings]]).
     */
-  private def unused(network: Network[Id], build: ReferenceBuild): Set[String] = build match
+  private def unused(
+      network: Network[Id],
+      added: Option[Added[Id]],
+      build: ReferenceBuild
+  ): Set[String] = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Set.empty
     case ReferenceBuild.Release12_0 =>
       val affinity = network.responderCoreAffinityPolicy match
@@ -201,7 +207,8 @@ object Adapter:
       val logic = network.txSubmissionLogic match
         case TxSubmissionLogic.V1    => None
         case TxSubmissionLogic.V2(_) => Some("TxSubmissionLogic")
-      (affinity ++ logic).toSet
+      val peras = added.filter(_.peras.enabled).as("PerasEnabled")
+      (affinity ++ logic ++ peras).toSet
 
   /** `pncProtocolIdleTimeout`, `pncTimeWaitTimeout`, `pncChainSyncIdleTimeout`,
     * `pncTxSubmissionInitDelay` and the submission logic of `txSubmissionLogicParameters`

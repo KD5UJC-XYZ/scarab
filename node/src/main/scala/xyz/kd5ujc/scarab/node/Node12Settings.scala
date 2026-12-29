@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.codec.WordedError
+import xyz.kd5ujc.scarab.codec.{HaskellShow, WordedError}
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.json.JsonKind
 import xyz.kd5ujc.scarab.network.{ChainSyncRuntime, DiffTime, ProtocolDeadline}
@@ -90,17 +90,22 @@ object Node12Settings:
 
   /** `ResponderCoreAffinityPolicy` and its older name `ForkPolicy` (cardano-node d9ee5c7a
     * `Configuration/POM.hs:242,448-451`): read for the values the reference refuses. The node has
-    * no use for either, since its fibers belong to no core.
+    * no use for either, since its fibers belong to no core. The refusals are those of the derived
+    * `FromJSON ResponderCoreAffinityPolicy` ([[CoreAffinityError]]).
     */
   private[node] def coreAffinity(
       k: ConfigFields[NodeConfig.TopLevelKey]
   ): Either[ConfigError, Unit] =
     def policy(key: NodeConfig.TopLevelKey): Either[ConfigError, Unit] =
-      k.optional[String](key)
-        .flatMap(
-          NodeConfig.oneOf(key, _, ResponderCoreAffinityPolicy.values.map(_.toString).toSet)
+      def refused(cause: CoreAffinityError) =
+        Left(ConfigFields.error(ConfigFieldError.CoreAffinity(k.name, key, cause)))
+      k.value(key)
+        .fold(Right(()))(json =>
+          json.asString match
+            case None => refused(CoreAffinityError.NotText(JsonKind.of(json)))
+            case Some("NoResponderCoreAffinity" | "ResponderCoreAffinity") => Right(())
+            case Some(tag) => refused(CoreAffinityError.UnknownTag(tag))
         )
-        .void
     policy("ResponderCoreAffinityPolicy") *> policy("ForkPolicy")
 
   /** `FromJSON TxSubmissionLogicVersion` (ouroboros-network e1d9cb90 `OrphanInstances.hs:112-116`):
@@ -120,6 +125,26 @@ object Node12Settings:
           case Some(_)                     => refused(LogicVersionError.Unknown)
           case None                        => refused(LogicVersionError.NotText(JsonKind.of(json)))
       )
+
+/** Why a flat file's `ResponderCoreAffinityPolicy` or `ForkPolicy` is refused, in the words of the
+  * derived `FromJSON` of a type whose constructors have no fields (`parseAllNullarySum`, aeson
+  * v2.2.5.1 `src/Data/Aeson/Types/FromJSON.hs:1123-1147`), under the type's name (`:1049`; module
+  * `Cardano.Node.Configuration.POM`, cardano-node d9ee5c7a `Configuration/POM.hs:15,242`).
+  */
+enum CoreAffinityError extends WordedError:
+  /** A text that names none of the constructors. */
+  case UnknownTag(tag: String)
+
+  /** `withText` of another type. */
+  case NotText(found: JsonKind)
+
+  def message: String =
+    val cause = this match
+      case UnknownTag(tag) =>
+        val tags = ResponderCoreAffinityPolicy.values.map(p => HaskellShow.text(p.toString))
+        s"expected one of the tags ${tags.mkString("[", ",", "]")}, but found tag ${HaskellShow.text(tag)}"
+      case NotText(found) => s"expected String, but encountered $found"
+    s"parsing Cardano.Node.Configuration.POM.ResponderCoreAffinityPolicy failed, $cause"
 
 /** Why a flat file's `TxSubmissionLogicVersion` is refused, in the reference's words. */
 enum LogicVersionError extends WordedError:

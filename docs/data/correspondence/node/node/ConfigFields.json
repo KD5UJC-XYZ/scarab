@@ -20,6 +20,27 @@
   "enum node.ConfigFieldError": null,
   "object node.ConfigFields": null
  },
+ "entries": {
+  "def node.ConfigFields#genesisFile": {
+   "class": "Gap",
+   "digest": "4e9d8ce5321e55c1",
+   "note": "the refusal shows a value other than null as short JSON, where the instance shows it with show; a required field is read as .: reads it, null included, and another as .:? does",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Types.hs",
+     "lines": [
+      103,
+      106
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
+     "symbol": "GenesisFile"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
