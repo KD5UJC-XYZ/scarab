@@ -28,9 +28,11 @@ import xyz.kd5ujc.scarab.ledger.{
   KesFileFailureCause,
   KesFileOperation,
   KesStageMismatch,
+  KeyJsonProblem,
   OCertError
 }
 import xyz.kd5ujc.scarab.ledger.TestLedger
+import xyz.kd5ujc.scarab.ledger.json.JsonKind
 import xyz.kd5ujc.scarab.ledger.TestLedger.Key
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.storage.DatabaseOwnership
@@ -1135,10 +1137,18 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     "a stage that is a link or cannot be read refuses a start and a SIGHUP, which keeps the credentials"
   ) {
     // a link to itself, and a directory, which no user can read as a file
-    Vector[(Files3 => Path, (ForgeError, Path) => Unit)](
-      (f => Files.createSymbolicLink(f.next, f.next.getFileName), linked(_, _)),
-      (f => Files.createDirectory(f.next), unreadableStage(_, _))
-    ).traverse_ { (put, refused) =>
+    Vector[(Files3 => Path, (ForgeError, Path) => Unit, Path => Unit)](
+      (
+        f => Files.createSymbolicLink(f.next, f.next.getFileName),
+        linked(_, _),
+        next => assertEquals(Files.readSymbolicLink(next), next.getFileName)
+      ),
+      (
+        f => Files.createDirectory(f.next),
+        unreadableStage(_, _),
+        next => assert(Files.isDirectory(next, LinkOption.NOFOLLOW_LINKS))
+      )
+    ).traverse_ { (put, refused, stays) =>
       val p = pool(kesStart = 50, seed = 15)
       withDir { f =>
         f.installPool(p)
@@ -1160,7 +1170,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
             refused(unrecovered(events), f.next)
             assert(!current.kes.isForgotten, "the key in use stays")
             assertEquals(Files.readAllBytes(f.kes).toVector, key)
-            assert(Files.exists(f.next, LinkOption.NOFOLLOW_LINKS))
+            stays(f.next)
         }
       }
     }
@@ -1266,12 +1276,18 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
 
   test("a stage that is another file of the pool is kept, as another KES key's is") {
     val voting = xyz.kd5ujc.scarab.ledger.KeyEnvelopeType.BlsSigningKey.text
-    Vector[Files3 => String](
-      f => Files.readString(f.vrf),
-      f => Files.readString(f.cert),
-      _ => s"""{"type": "of another tool", "description": "", "cborHex": "4100"}""",
-      _ => s"""[{"type": "$voting", "description": "", "cborHex": "4100"}]"""
-    ).traverse_ { text =>
+    val otherType: PartialFunction[ForgeKeyProblem, Unit] = {
+      case ForgeKeyProblem.EnvelopeType(_, _) => ()
+    }
+    val array: PartialFunction[ForgeKeyProblem, Unit] = {
+      case ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Array)) => ()
+    }
+    Vector[(Files3 => String, PartialFunction[ForgeKeyProblem, Unit])](
+      (f => Files.readString(f.vrf), otherType),
+      (f => Files.readString(f.cert), otherType),
+      (_ => s"""{"type": "of another tool", "description": "", "cborHex": "4100"}""", otherType),
+      (_ => s"""[{"type": "$voting", "description": "", "cborHex": "4100"}]""", array)
+    ).traverse_ { (text, problem) =>
       withDir { f =>
         IO {
           val h = hotFor(TestLedger.key(), 86, 0, 0)
@@ -1285,12 +1301,30 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           key.evolveTo(2)
           renaming(KesFiles.persist(f.kes, key), KesFileFailureCause.OtherKeyStaged)
           assertEquals(bothOf(f), before)
-          // and at the key file's name it is not the write-back's to replace
+          // and at the key file's name it is not the write-back's to replace, which fails
+          def refused(got: Persisted) =
+            got match
+              case Persisted.Failed(ForgeError.KeyFile(file, found)) =>
+                assertEquals(file, f.kes.toString)
+                assert(problem.isDefinedAt(found), found.toString)
+              case other => fail(s"expected the refusal of the file, found $other")
+            assertEquals(Files.readString(f.kes), text(f))
+            assert(!Files.exists(f.next))
           Files.delete(f.next)
           Files.writeString(f.kes, text(f))
-          assertEquals(KesFiles.persist(f.kes, key), Persisted.Superseded)
-          assertEquals(Files.readString(f.kes), text(f))
+          refused(KesFiles.persist(f.kes, key))
           assert(recovered(f).isLeft)
+          // also when it comes there once the key is on disk, before the last look
+          Files.write(f.kes, before._1.toArray)
+          refused(
+            KesFiles.persistWith(
+              f.kes,
+              h.kes,
+              new Swapping:
+                override def forceDirectoryAfterRename(channel: FileChannel): Unit =
+                  val _ = Files.writeString(f.kes, text(f))
+            )
+          )
         }
       }
     }
@@ -1338,6 +1372,14 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         val beside = new Steps
         assertEquals(recoveredWith(f, beside).map(_.period), Right(2))
         assertEquals(beside.made.take(3), Vector(Step.Rewritten, Step.KeyForced, Step.Erased))
+        // which the write-back does not write once more: the key file is then the only copy
+        assertEquals(KesFiles.stage(f.kes, h.kes), Right(()))
+        val saved = new Steps
+        assertEquals(KesFiles.persistWith(f.kes, evolved, saved), Persisted.Unchanged)
+        assertEquals(
+          saved.made,
+          Vector(Step.Rewritten, Step.KeyForced, Step.Erased, Step.KeyForced)
+        )
         // a stage this call wrote and forced is not written again
         evolved.evolveTo(3)
         val fresh = new Steps
@@ -1891,6 +1933,10 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       ForgeError.KesFileFailure("kes.skey", KesFileOperation.Rename, cause)
     val failure = failed(KesFileFailureCause.Exchange(5))
     val later = failed(KesFileFailureCause.LaterKeyOnFile)
+    val foreign = ForgeError.KeyFile(
+      "kes.skey",
+      ForgeKeyProblem.Json(KeyJsonProblem.NotAnEnvelope(JsonKind.Array))
+    )
     val absent = Persisted.Absent("kes.skey")
     val reason = NoExchange.Refused(22)
     def retries(events: Vector[ForgeEvent]) =
@@ -1904,6 +1950,11 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       (Vector(Persisted.Failed(failure), Persisted.Unchanged), 2, Vector(KesRetry.ByNode)),
       (Vector(Persisted.Failed(failure), Persisted.Superseded), 2, Vector(KesRetry.ByNode)),
       (Vector(Persisted.Failed(later), Persisted.Unchanged), 2, Vector(KesRetry.ByNode)),
+      (
+        Vector(Persisted.Failed(foreign), Persisted.Failed(foreign), Persisted.Unchanged),
+        3,
+        Vector(KesRetry.ByNode, KesRetry.ByNode)
+      ),
       (
         Vector(Persisted.FailedAfterRename(failure, reason), Persisted.Unchanged),
         2,

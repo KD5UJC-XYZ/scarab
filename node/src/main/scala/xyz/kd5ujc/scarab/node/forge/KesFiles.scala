@@ -75,7 +75,9 @@ enum Persisted:
   case Written(by: WriteProtocol)
   case Unchanged
 
-  /** The key file holds another KES key: it is not this key's file any more. */
+  /** The key file holds another KES key: it is not this key's file any more. A file of another type
+    * there is a failure ([[Failed]]).
+    */
   case Superseded
 
   /** The key file is not there (an operator moved it away): no file was made at `file` (#918). */
@@ -1064,7 +1066,8 @@ object KesFiles:
         .product(lookedAtStage(file, ops, parsed))
         .orStop
         .flatMap {
-          case (None, _) => overtaken(file, None)
+          case (None, _)                           => overtaken(file, None)
+          case (Some(Content.Foreign(refusal)), _) => Left(refusal).orStop
           case (Some(main), _) if main.isOther(own.verificationKey) =>
             Right(Persisted.Superseded)
           case (Some(main), _) if main != Content.Key(own) => overtaken(file, Some(main))
@@ -1078,6 +1081,8 @@ object KesFiles:
         .leftMap(_.after(by))
     looked(file, ops, parsed).orStop.flatMap {
       case None => overtaken(file, None)
+      // not a new pair: no start could load it, so it is a failure, made again like any other
+      case Some(Content.Foreign(refusal)) => Left(refusal).orStop
       case Some(main) if main.isOther(own.verificationKey) =>
         Right(Persisted.Superseded)
       case Some(Content.Key(main)) if main.period > own.period =>

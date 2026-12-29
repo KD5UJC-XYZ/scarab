@@ -19,11 +19,12 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
   * start state of the two names, with a symbolic link at each, both protocols, the write-back and
   * the recovery, and at every operation of the [[KesFiles.FileOps]] seam ([[Point]]: each lookup,
   * read, write, force, rename and removal) and checkpoint a failure, a crash, a key file or a stage
-  * that goes, is replaced by another key or cannot be read; then the write-back again, a SIGHUP and
-  * a restart. What must hold is checked before each operation, which is what a crash there leaves,
-  * and at the end; and each path must have reached the points it is made of ([[expected]]), a
-  * success with its last looks at the files after the last force to disk ([[Run.lookedAfter]]). The
-  * opening, sizing and closing of a file are no points.
+  * that goes, is replaced by another key (the key file also by a file of another type) or cannot be
+  * read; then the write-back again, a SIGHUP and a restart. What must hold is checked before each
+  * operation, which is what a crash there leaves, and at the end; and each path must have reached
+  * the points it is made of ([[expected]]), a success with its last looks at the files after the
+  * last force to disk ([[Run.lookedAfter]]). The opening, sizing and closing of a file are no
+  * points.
   *
   * A file is on disk only if the run wrote all its bytes and forced them after, with no failure
   * since ([[Run.durable]]): one that was there at the start, or whose force failed, can be read but
@@ -163,6 +164,9 @@ class KesFilesSpaceSuite extends FunSuite:
     /** The operation fails, a write of it after half its bytes. */
     case Fails
     case KeyFileGoes, KeyFileReplaced, KeyFileLater, KeyFileUnread
+
+    /** A file of another type is put at the key file's name. */
+    case KeyFileForeign
     case StageGoes, StageReplaced, StageEarlier, StageUnread
 
   private enum Doing:
@@ -366,6 +370,7 @@ class KesFilesSpaceSuite extends FunSuite:
       case Fault.KeyFileGoes     => outside(file, Absent)
       case Fault.KeyFileReplaced => outside(file, Other(41))
       case Fault.KeyFileLater    => outside(file, Own(3))
+      case Fault.KeyFileForeign  => outside(file, Foreign)
       case Fault.StageGoes       => outside(next, Absent)
       case Fault.StageReplaced   => outside(next, Other(42))
       case Fault.StageEarlier    => outside(next, Own(1))
@@ -374,9 +379,10 @@ class KesFilesSpaceSuite extends FunSuite:
 
     /** The name a fault changes the file at. */
     private def changed(what: Fault): Option[Path] = what match
-      case Fault.KeyFileGoes | Fault.KeyFileReplaced | Fault.KeyFileLater => Some(file)
-      case Fault.StageGoes | Fault.StageReplaced | Fault.StageEarlier     => Some(next)
-      case Fault.Fails | Fault.KeyFileUnread | Fault.StageUnread          => None
+      case Fault.KeyFileGoes | Fault.KeyFileReplaced | Fault.KeyFileLater | Fault.KeyFileForeign =>
+        Some(file)
+      case Fault.StageGoes | Fault.StageReplaced | Fault.StageEarlier => Some(next)
+      case Fault.Fails | Fault.KeyFileUnread | Fault.StageUnread      => None
 
     /** The fault was put in, and before which operation. */
     var met: Option[(Point, Fault)] = None
@@ -574,7 +580,11 @@ class KesFilesSpaceSuite extends FunSuite:
           )
           assert(!dirty, s"$clue: the directory is not forced")
           assertEquals(lookedAfter, Set(file, next), s"$clue: no last look after the last force")
-        case Persisted.Superseded              => assert(last._1.other.isDefined, clue)
+        case Persisted.Superseded =>
+          val another = last._1 match
+            case Other(_)                                                              => true
+            case Own(_) | Scrubbed | Damaged | Unreadable | Absent | Foreign | Link(_) => false
+          assert(another, s"$clue: ${last._1} is not another KES key")
         case Persisted.Absent(_)               => assertEquals(last._1, Absent, clue)
         case Persisted.Failed(_)               => assert(!renamed, s"$clue: a rename goes unsaid")
         case Persisted.FailedAfterRename(_, _) => assert(renamed, clue)
@@ -746,7 +756,7 @@ class KesFilesSpaceSuite extends FunSuite:
             .flatMap(_.headOption)
             .mkString(s"${broken.size} in $runs runs:\n", "\n", "")
         )
-        assert(runs > 18500, s"$runs runs")
+        assert(runs > 20500, s"$runs runs")
         // every fault is put in before every operation, but for the name it removes or renames over
         val hidden = Set[(Point, Fault)](
           Point.Remove -> Fault.StageGoes,
@@ -754,7 +764,8 @@ class KesFilesSpaceSuite extends FunSuite:
           Point.Remove -> Fault.StageEarlier,
           Point.Rename -> Fault.KeyFileGoes,
           Point.Rename -> Fault.KeyFileReplaced,
-          Point.Rename -> Fault.KeyFileLater
+          Point.Rename -> Fault.KeyFileLater,
+          Point.Rename -> Fault.KeyFileForeign
         )
         val all = (reached.toVector, Fault.values.toVector).tupled.toSet
         assertEquals(all -- met, hidden.filter((at, _) => reached(at)))
