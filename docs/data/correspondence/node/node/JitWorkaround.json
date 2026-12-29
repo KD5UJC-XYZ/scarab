@@ -9,7 +9,9 @@
     "enum node.JitWorkaround.Merges",
     "enum node.JitWorkaround.Policy",
     "object node.JitWorkaround",
-    "val node.JitWorkaround.Options"
+    "object node.JitWorkaround.Policy",
+    "val node.JitWorkaround.Options",
+    "val node.JitWorkaround.Policy.byName"
    ],
    "reason": "the check at start that the JVM runs with the workaround of a HotSpot fault (#1521, #1618, #2013): a JVM concern, so no upstream counterpart"
   }
