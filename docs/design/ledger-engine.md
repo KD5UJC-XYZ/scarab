@@ -2,7 +2,8 @@
 # Ledger engine: Scarab's transaction rules outside the node
 
 **Status**: Built 2026-12-24 as the module `ledger-engine`, after two rounds of independent review of the design; what
-the build changed is in [section 8](#8-as-built). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
+the build changed is in [section 8](#8-as-built). It covers Shelley to Conway; Byron and Dijkstra are planned
+([section 9](#9-the-remaining-eras)). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: cardano-ledger f649f975 and ouroboros-consensus 82ecba32, as the code it wraps cites them.
 
@@ -210,3 +211,19 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 - The class path check admits Scarab's classes only from the class directories of `codec`, `crypto`, `protocol`, `uplc`,
   `plutus`, `ledger` and the module itself. Any other directory or jar that holds a class file of a package under
   `xyz.kd5ujc.scarab`, one for a single version of Java included, is refused, whatever its name or place, so `tools`, which the module's tests use, is refused too.
+
+## 9. The remaining eras
+
+**The goal is every era, Byron to Dijkstra** ([#1974](https://github.com/KD5UJC-XYZ/scarab/issues/1974)). Shelley to Conway is
+the first stage, not the end. Proposed 2026-12-29, not implemented:
+
+- **Byron.** `ByronLedger.applyTx` judges a transaction against parameters and outputs, so Byron gets a session of its own
+  over a `ByronLedgerState`, which has no `NewEpochState`, and a reader for its own format. Its verdict says accepted, refused or malformed as the
+  others do, with Byron's own failures.
+- **Dijkstra.** The rules and the readers are in `ledger`, and the node's pool runs them for the Leios build. The engine
+  takes them for that build, and for 12.0 once the node follows its rules. Forms no reader has yet stay without a
+  verdict, never a refusal. The format still changes upstream, so this era follows the node's pin.
+
+Byron comes first: its rules no longer change. Each era lands beside the same era of
+[`consensus-engine`](consensus-engine.md#6-the-later-eras). Each needs evidence from recorded reference blocks before it
+is called covered.
