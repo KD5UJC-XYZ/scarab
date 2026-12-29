@@ -166,13 +166,13 @@ object LocalSubmission:
       // Conway's `ConwayMempoolFailure` with the reference's text (`Mempool/Update.hs` 278-283),
       // and under a Dijkstra ledger its `MempoolFailure`, which only the 12.0 build refuses with
       // ([[Mempool.tooSlow]]; ouroboros-consensus ea09ca5b `Shelley/Eras.hs:322-323`)
-      case Rejection.TooSlow(id, submitted, took) =>
+      case Rejection.TooSlow(id, submitted, took, build) =>
         val problem = MempoolProblem.TooSlow(took, submitted, id)
         era match
           case Some(Era.Dijkstra) =>
             dijkstraRefusal(
               NonEmptyChain.one(DijkstraMempoolPredFailure.MempoolFailure[Dijkstra](problem)),
-              ReferenceBuild.Release12_0
+              build
             )
           case Some(
                 Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |

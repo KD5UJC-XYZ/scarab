@@ -358,8 +358,8 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         yield
           assertEquals(held.entries, Vector.empty)
           answer match
-            case Left(refused @ Refused(Rejection.TooSlow(id, era, took), _)) =>
-              assertEquals((id, era), (inBlock.id, Era.Dijkstra))
+            case Left(refused @ Refused(Rejection.TooSlow(id, era, took, refusing), _)) =>
+              assertEquals((id, era, refusing), (inBlock.id, Era.Dijkstra, build))
               // the reply as the ledger's encoder with 12.0's tags writes it, `[[7, [[2, text]]]]`
               // (`MempoolFailure`, `Dijkstra/Rules/Mempool.hs`, cardano-ledger 89d02d31)
               val problem = MempoolProblem.TooSlow(took, era, id)

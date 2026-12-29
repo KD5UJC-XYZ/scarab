@@ -77,9 +77,10 @@ enum Rejection:
   /** The validation of the transaction `id`, submitted in `era`, took `took`, longer than the soft
     * limit, or was cut off by the hard one for a local client, and the era of the pool's ledger has
     * an error for it ([[Mempool.tooSlow]]): the reference's soft rejection, `MempoolTxTooSlow`
-    * (ouroboros-consensus 82ecba32 `Mempool/Update.hs` 266-296).
+    * (ouroboros-consensus 82ecba32 `Mempool/Update.hs` 266-296). It names the build that refused
+    * it, as [[DijkstraRefused]] does, for the tags of the reply under a Dijkstra ledger.
     */
-  case TooSlow(id: Bytes, era: Era, took: FiniteDuration)
+  case TooSlow(id: Bytes, era: Era, took: FiniteDuration, build: ReferenceBuild)
 
   /** The hard limit cut the validation off where the reference throws ([[MempoolTimeout]]): no
     * verdict, and the connection the transaction came from ends.
@@ -135,8 +136,8 @@ enum Rejection:
     case NoLedger(why)   => s"no ledger state: ${cats.Show[ConwayView.Unavailable].show(why)}"
     case InputDefect(t)  => s"the transaction decoder threw: $t"
     case RulesDefect(t)  => s"the ledger rules threw on the transaction: $t"
-    case TooSlow(id, era, took) => MempoolProblem.TooSlow(took, era, id).message
-    case TimedOut(timeout)      => timeout.message
+    case TooSlow(id, era, took, _) => MempoolProblem.TooSlow(took, era, id).message
+    case TimedOut(timeout)         => timeout.message
     case DijkstraRefused(id, fs, _) =>
       s"tx ${id.hex.take(16)} is refused by Dijkstra's rules: ${fs.toChain.toVector.mkString("; ")}"
     case DijkstraUnjudged(id, cause) =>
