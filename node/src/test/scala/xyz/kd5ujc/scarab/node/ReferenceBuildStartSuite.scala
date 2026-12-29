@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.ExitCode
+import cats.effect.{ExitCode, IO}
+import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
+import xyz.kd5ujc.scarab.ledger.FormatVersion
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
-import xyz.kd5ujc.scarab.storage.StorageTestKit
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.storage.{NetworkIdentityFile, StorageTestKit}
 
 /** `follow --reference-build` end to end (#826): `11.2` runs as `11.1` does (#1002), `12.0` runs on
   * a configuration that names a Dijkstra genesis (#1979), a Leios build or `12.0` without a
@@ -132,6 +135,38 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
       yield
         assertEquals((first, again), (ExitCode.Success, ExitCode.Success))
         assert(!written.keySet.exists(_.startsWith("snapshots")), written.keySet)
+    }
+  }
+
+  // the start records the Dijkstra genesis before it makes any file, so neither it nor the next
+  // one takes the first start's files for another build's
+  test("12.0 starts on a directory that holds only an identity without a binding, and again") {
+    StorageTestKit.tempDir.use { dir =>
+      for
+        genesis <- withDijkstra(dir)
+        identity = NodeSetup
+          .fromDirectory(ReferenceBuild.Release12_0)(genesis)
+          .fold(e => fail(e.message), _.identity)
+        _ = assert(identity.dijkstraGenesis.isDefined)
+        unbound = identity.copy(dijkstraGenesis = None)
+        _ <- List("v6" -> unbound.renderAs(FormatVersion.V6), "v9" -> unbound.render).traverse_ {
+          (name, recorded) =>
+            val db = dir / name
+            for
+              _ <- IO.blocking {
+                Files.createDirectory(db.toNioPath)
+                Files.writeString((db / NetworkIdentityFile.FileName).toNioPath, recorded)
+              }
+              first <- Main.run(follow(db.toString, "12.0", genesis.toString))
+              text <- IO.blocking(
+                Files.readString((db / NetworkIdentityFile.FileName).toNioPath)
+              )
+              again <- Main.run(follow(db.toString, "12.0", genesis.toString))
+            yield
+              assertEquals((first, again), (ExitCode.Success, ExitCode.Success), name)
+              assertEquals(text, identity.render, name)
+        }
+      yield ()
     }
   }
 

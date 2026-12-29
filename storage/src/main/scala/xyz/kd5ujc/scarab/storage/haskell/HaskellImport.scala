@@ -12,12 +12,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, ChainError, NetworkIdentity, StorageError}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
-import xyz.kd5ujc.scarab.storage.{
-  DatabaseOwnership,
-  ChainStorage,
-  FileImmutableStore,
-  NetworkIdentityFile
-}
+import xyz.kd5ujc.scarab.storage.{DatabaseOwnership, AdmittedDatabase, FileImmutableStore}
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
 import scala.concurrent.duration.FiniteDuration
@@ -220,16 +215,19 @@ object HaskellImport:
       * source or without: the blocks appended are checked against the store only at the next open,
       * which checks them all once the mark is gone. A store that replaces it carries no mark.
       */
-    def unmarked: F[Unit] = targetStore(_.markChain(LeiosStore.ChainMark.Unchecked))
+    def unmarked(db: AdmittedDatabase): F[Unit] =
+      targetStore(db)(_.markChain(LeiosStore.ChainMark.Unchecked))
 
     /** The target's store opened, if it has one, and nothing written. */
-    def admittedStore: F[Unit] = targetStore(_ => F.unit)
+    def admittedStore(db: AdmittedDatabase): F[Unit] = targetStore(db)(_ => F.unit)
 
-    def targetStore(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
-      val target = config.db / "leios"
+    def targetStore(db: AdmittedDatabase)(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
+      val target = db.dir / "leios"
       files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), F.unit)
 
-    val importLeios: Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
+    def importLeios(
+        db: AdmittedDatabase
+    ): Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
       given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
         def functor: Functor[F] = F
         def raise[E2 <: LeiosReferenceDb.Error, A](e: E2): F[A] =
@@ -240,7 +238,7 @@ object HaskellImport:
         .flatMap(
           _.traverse(source =>
             // a new store, as stored, in place of the previous one once both files are read
-            RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
+            RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](db.dir / "leios", leiosLocks)(
               LeiosReferenceDb.importInto[F](source, _, config.build)
             )
           )
@@ -254,33 +252,34 @@ object HaskellImport:
           fail[Unit](HaskellImportError.MagicMismatch(magic, config.identity.magic))
         )
         // a target written under another build is refused before anything is written (#1969)
-        admission <- ChainStorage.preflight[F](
+        db <- AdmittedDatabase.admit[F](
           config.db,
-          Some(config.identity),
-          confirmLegacy = false,
-          byronEpochSlots = config.byronEpochSlots,
-          chunkSlots = config.chunkSlots.value,
-          referenceBuild = config.build
+          AdmittedDatabase.Request(
+            Some(config.identity),
+            config.byronEpochSlots,
+            config.build,
+            chunkSlots = config.chunkSlots.value
+          )
         )
-        _ <- NetworkIdentityFile.admit[F](config.db, config.identity, admission)
-      yield began
+      yield (began, db)
 
     val source = for
       _ <- DatabaseOwnership.resource[F](config.db)
-      began <- Resource.eval(admitted)
-      leios <- importLeios
+      start <- Resource.eval(admitted)
+      (began, db) = start
+      leios <- importLeios(db)
       // a target store this build cannot open is refused before the source is read, also when
       // the import has no block to append
-      _ <- Resource.eval(admittedStore)
-    yield (began, leios)
-    source.use { (began, leios) =>
+      _ <- Resource.eval(admittedStore(db))
+    yield (began, db, leios)
+    source.use { (began, db, leios) =>
       val reader =
         HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots, config.build)
       for
         truncation <- cats.effect.Ref.of[F, Option[(ChunkNo, Truncation)]](None)
         chunkCount <- cats.effect.Ref.of[F, Int](0)
         beyond <- cats.effect.Ref.of[F, Boolean](false)
-        result <- FileImmutableStore.open[F](config.db / "immutable").use { (store, _) =>
+        result <- FileImmutableStore.open[F](db.dir / "immutable").use { (store, _) =>
           def step(st: State, b: HaskellBlock): F[State] =
             decode(b).flatMap { (block, ref) =>
               val h = block.header
@@ -316,7 +315,7 @@ object HaskellImport:
                     _ <- link
                     // the mark goes before the first block is appended, once nothing the source
                     // holds was refused before it
-                    _ <- F.whenA(st.appended == 0)(unmarked)
+                    _ <- F.whenA(st.appended == 0)(unmarked(db))
                     _ <- store.append(ref, b.bytes)
                     n = st.appended + 1
                     _ <- F.whenA(n % config.batch == 0)(

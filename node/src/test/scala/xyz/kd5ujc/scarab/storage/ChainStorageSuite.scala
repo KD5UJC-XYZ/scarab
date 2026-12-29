@@ -108,7 +108,7 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     e => log.update(_ :+ e)
 
   private def config(every: Int, keep: Int = 4) =
-    ChainStorage.Config(
+    StorageTestKit.Opening(
       snapshotPolicy = SnapshotPolicy.EverySlots(every),
       keepSnapshots = keep,
       chunkSlots = 100,
@@ -199,8 +199,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
                 utxoStore = utxoStore
               )
-            ChainStorage
-              .open[IO, MirrorState](
+            StorageTestKit
+              .opened[IO, MirrorState](
                 dir,
                 config(every, keep),
                 rules,
@@ -368,8 +368,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                   )
                 )
               }
-              ChainStorage
-                .open[IO, MirrorState](
+              StorageTestKit
+                .opened[IO, MirrorState](
                   dir,
                   config(120),
                   unavailable,
@@ -707,8 +707,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               def reset(using Raise[IO, StorageError]) = base.reset
               def retain(stems: Set[String])(using Raise[IO, StorageError]) = base.retain(stems)
               def trim(stems: Set[String])(using Raise[IO, StorageError]) = base.trim(stems)
-            ChainStorage
-              .open[IO, MirrorState](
+            StorageTestKit
+              .opened[IO, MirrorState](
                 dir,
                 config(1000000, keep = 10),
                 rules,
@@ -886,8 +886,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         RocksUtxoStore
           .resource[IO](dir / "utxo" / "live", 8L * 1024 * 1024)
           .use { store =>
-            ChainStorage
-              .open[IO, MirrorState](
+            StorageTestKit
+              .opened[IO, MirrorState](
                 dir,
                 config(120, 4),
                 MirrorRules[IO](
@@ -1248,8 +1248,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               xyz.kd5ujc.scarab.plutus.PlutusBackend.default
             )
           )
-          ChainStorage
-            .open[IO, MirrorState](
+          StorageTestKit
+            .opened[IO, MirrorState](
               dir,
               volatileConfig(every, identity).copy(adoptLegacyNetworkIdentity = adoptLegacy),
               nodeRules,
@@ -2751,8 +2751,8 @@ class ChainStorageSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             RocksUtxoStore
               .resource[IO](dir / "utxo" / "live", 8L * 1024 * 1024)
               .use { store =>
-                ChainStorage
-                  .open[IO, MirrorState](
+                StorageTestKit
+                  .opened[IO, MirrorState](
                     dir,
                     config(120, 4),
                     MirrorRules[IO](

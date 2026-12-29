@@ -144,7 +144,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
 
   private def preflight(dir: Path, build: ReferenceBuild) =
     attempt(
-      ChainStorage.preflight[IO](
+      StorageTestKit.checked(
         dir,
         Some(setup.identity),
         byronEpochSlots = setup.geometry.byron.epochSlots,
@@ -176,10 +176,10 @@ class SnapshotBuildSuite extends CatsEffectSuite:
           IO.pure(Vector.empty[(String, StorageError)])
       result <- Handle
         .allow[NodeError](
-          ChainStorage
-            .open[IO, MirrorState](
+          StorageTestKit
+            .opened[IO, MirrorState](
               dir,
-              ChainStorage.Config(
+              StorageTestKit.Opening(
                 SnapshotPolicy.EverySlots(100),
                 byronEpochSlots = setup.geometry.byron.epochSlots,
                 chunkSlots = 100,

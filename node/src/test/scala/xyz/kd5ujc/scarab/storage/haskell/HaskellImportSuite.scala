@@ -15,7 +15,13 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash, EbPoint}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.NodeSetup
-import xyz.kd5ujc.scarab.ledger.{FormatVersion, RecordedBuild, RecordedSnapshot, StorageError}
+import xyz.kd5ujc.scarab.ledger.{
+  FormatVersion,
+  GenesisFileHash,
+  RecordedBuild,
+  RecordedSnapshot,
+  StorageError
+}
 import xyz.kd5ujc.scarab.storage.{
   FileImmutableStore,
   FileLedgerSnapshots,
@@ -744,6 +750,31 @@ class HaskellImportSuite extends FailsOnUncaught:
             )
           )
           assertEquals(tree, before)
+      }
+    }
+  }
+
+  // the import records the Dijkstra genesis before the first block, so what it wrote stays 12.0's
+  test("12.0 imports into a directory that holds only an unbound identity, and may go on with it") {
+    val bound =
+      previewSetup.identity.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    List(FormatVersion.V6, FormatVersion.V9).traverse_ { version =>
+      tempDir.use { dir =>
+        val db = dir.toNioPath.resolve("scala-db")
+        JFiles.createDirectories(db)
+        JFiles.writeString(
+          db.resolve(NetworkIdentityFile.FileName),
+          previewSetup.identity.copy(dijkstraGenesis = None).renderAs(version)
+        )
+        val request = config(previewRoot, db, previewSetup, previewChunk)
+          .copy(identity = bound, build = ReferenceBuild.Release12_0)
+        for
+          first <- attempt(importing(request, _ => IO.unit))
+          again <- attempt(importing(request, _ => IO.unit))
+        yield
+          assert(first.exists(_.appended > 0), first.toString)
+          assert(again.isRight, again.toString)
+          assertEquals(JFiles.readString(db.resolve(NetworkIdentityFile.FileName)), bound.render)
       }
     }
   }

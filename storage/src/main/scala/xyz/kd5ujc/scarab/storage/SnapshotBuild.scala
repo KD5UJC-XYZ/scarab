@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** The reference build a database's ledger snapshots were written under, checked before any store
-  * of the database is opened ([[ChainStorage.preflight]]): a snapshot file whose checksum holds and
+  * of the database is opened ([[AdmittedDatabase.check]]): a snapshot file whose checksum holds and
   * whose header names a build of another layout than the configured one refuses the start
   * ([[StorageError.ReferenceBuildChanged]]), whichever file the restore would use. No start
   * therefore deletes such a snapshot, and nothing is replayed.

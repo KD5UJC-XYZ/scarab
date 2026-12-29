@@ -8,6 +8,7 @@ import cats.mtl.{Ask, Handle, Raise}
 import cats.syntax.traverse.*
 import com.comcast.ip4s.{Ipv4Address, SocketAddress, port}
 import fs2.io.file.Files as Fs2Files
+import xyz.kd5ujc.scarab.storage.StorageTestKit
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
@@ -1309,7 +1310,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         ): IO[Unit] = seen.update(_ :+ header.hash)
 
     val noEvents: StorageEvents[IO] = _ => IO.unit
-    val leiosConfig = ChainStorage.Config(
+    val leiosConfig = StorageTestKit.Opening(
       snapshotPolicy = SnapshotPolicy.EverySlots(100000),
       byronEpochSlots = BigInt(21600),
       referenceBuild = ReferenceBuild.Leios
@@ -1381,8 +1382,8 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           replayedVol <- Ref.of[IO, Vector[Bytes]](Vector.empty)
           reopenedRes <- Handle
             .allow[NodeError](
-              ChainStorage
-                .open[IO, Unit](
+              StorageTestKit
+                .opened[IO, Unit](
                   dir,
                   leiosConfig,
                   recordingRules(replayedVol),
@@ -1442,8 +1443,8 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           replayedLeios <- Ref.of[IO, Vector[Bytes]](Vector.empty)
           okRes <- Handle
             .allow[NodeError](
-              ChainStorage
-                .open[IO, Unit](
+              StorageTestKit
+                .opened[IO, Unit](
                   dir,
                   leiosConfig,
                   recordingRules(replayedLeios),
@@ -1464,8 +1465,8 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
           badRes <- Handle
             .allow[NodeError](
-              ChainStorage
-                .open[IO, Unit](
+              StorageTestKit
+                .opened[IO, Unit](
                   dir,
                   rel11_1Config,
                   recordingRules(replayedRel),
@@ -1537,7 +1538,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       ): IO[Unit] = IO.unit
 
     val noEvents: StorageEvents[IO] = _ => IO.unit
-    val leiosConfig = ChainStorage.Config(
+    val leiosConfig = StorageTestKit.Opening(
       snapshotPolicy = SnapshotPolicy.EverySlots(100000),
       byronEpochSlots = BigInt(21600),
       referenceBuild = ReferenceBuild.Leios
@@ -1555,8 +1556,8 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           .use { leios =>
             Handle
               .allow[NodeError](
-                ChainStorage
-                  .open[IO, Unit](
+                StorageTestKit
+                  .opened[IO, Unit](
                     dir,
                     leiosConfig,
                     rules,
@@ -1601,8 +1602,8 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
           .use { leios =>
             Handle
               .allow[NodeError](
-                ChainStorage
-                  .open[IO, Unit](
+                StorageTestKit
+                  .opened[IO, Unit](
                     dir,
                     leiosConfig,
                     rules,

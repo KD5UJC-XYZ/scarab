@@ -573,29 +573,23 @@ object LeiosReplayMain extends IOApp:
     val stores = for
       _ <- DatabaseOwnership.resource[IO](dir)
       // a database written under another build is refused before any store of it is opened (#1969)
-      _ <- Resource.eval(
-        ChainStorage.preflight[IO](
+      db <- Resource.eval(
+        AdmittedDatabase.admit[IO](
           dir,
-          Some(setup.identity),
-          byronEpochSlots = setup.geometry.byron.epochSlots,
-          referenceBuild = Build
+          AdmittedDatabase
+            .Request(Some(setup.identity), setup.geometry.byron.epochSlots, Build)
         )
       )
-      plan <- Resource.eval(
-        LeiosStorage
-          .follows(Build, Some(dir))
-          .fold(_.raise[IO, LeiosStorage.Plan], IO.pure)
-      )
-      leios <- LeiosStorage.resource[IO](plan, locks)
-      utxo <- RocksUtxoStore.resource[IO](dir / "utxo" / "live")
+      leios <- LeiosStorage.resource[IO](db, locks)
+      utxo <- RocksUtxoStore.resource[IO](db.dir / "utxo" / "live")
       cache <- VerificationCache.resource[IO](setup.layout)
       parallel <- Resource.eval(ParallelPlutus.create[IO](workers))
       // the Leios committee of the tip, as `follow` keeps it (`Main.ruled`)
       committees <- Resource.eval(
         Ref.of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
       )
-    yield (leios, utxo, cache, parallel, committees)
-    stores.use { (leios, utxo, cache, parallel, committees) =>
+    yield (db, leios, utxo, cache, parallel, committees)
+    stores.use { (db, leios, utxo, cache, parallel, committees) =>
       val after = (header: Header, _: MirrorState, state: MirrorState) =>
         (_: Raise[IO, StorageError]) ?=>
           IO.delay(cache.noteEpochNonce(state.ledgerEpoch, state.protocol.epochNonce)) *>
@@ -612,17 +606,12 @@ object LeiosReplayMain extends IOApp:
       )
       ChainStorage
         .open[IO, MirrorState](
-          dir,
-          ChainStorage.Config(
-            setup.defaultSnapshotPolicy,
-            byronEpochSlots = setup.geometry.byron.epochSlots,
-            identity = Some(setup.identity),
-            referenceBuild = Build
-          ),
+          db,
+          ChainStorage.Config(setup.defaultSnapshotPolicy),
           rulesOf(setup, praos, utxo, parallel, after, leiosRules),
           setup.mirrorStart,
           events,
-          new UtxoBacking[IO, MirrorState](utxo, dir / "utxo" / "checkpoints"),
+          new UtxoBacking[IO, MirrorState](utxo, db.dir / "utxo" / "checkpoints"),
           raw => cache.warm[IO](raw, praos),
           snapshotMigration = Some(SnapshotMigration.toCurrent[IO]),
           reopen = Some(TransitionRecount.reopen[IO](setup.genesis.geometry)),

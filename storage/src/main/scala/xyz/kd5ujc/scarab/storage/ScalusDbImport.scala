@@ -1558,7 +1558,7 @@ object ScalusDbImport:
             F.unit
         }
 
-    def admitted(resolvedDst: Path): F[FiniteDuration] =
+    def admitted(resolvedDst: Path): F[(FiniteDuration, AdmittedDatabase)] =
       for
         began <- Clock[F].monotonic
         targetMarked <- PlutusVmDatabase.isScalusMarked[F](resolvedDst.toNioPath)(using
@@ -1569,24 +1569,18 @@ object ScalusDbImport:
           fail[Unit](ScalusDbImportError.TargetScalusMarked(resolvedDst.toString))
         )
         _ <- checkTargetClean(resolvedDst.toNioPath)
-        admission <- ChainStorage.preflight[F](
+        db <- AdmittedDatabase.admit[F](
           resolvedDst,
-          Some(config.identity),
-          confirmLegacy = false,
-          byronEpochSlots = config.byronEpochSlots,
-          referenceBuild = config.build
+          AdmittedDatabase.Request(Some(config.identity), config.byronEpochSlots, config.build)
         )(using F, targetRaise)
-        _ <- NetworkIdentityFile.admit[F](resolvedDst, config.identity, admission)(using
-          F,
-          targetRaise
-        )
-      yield began
+      yield (began, db)
 
     val acquired = for
       (resolvedSrc, resolvedDst, chunks) <- Resource.eval(resolveAndCheckPreconditions)
       _ <- DatabaseOwnership.resource[F](resolvedDst)(using F, dbLocks, targetRaise)
-      began <- Resource.eval(admitted(resolvedDst))
-    yield (resolvedSrc, resolvedDst, began, chunks)
+      start <- Resource.eval(admitted(resolvedDst))
+      (began, db) = start
+    yield (resolvedSrc, db.dir, began, chunks)
 
     acquired.use { case (resolvedSrc, resolvedDst, began, chunks) =>
       val immDir = resolvedSrc / "immutable"

@@ -15,8 +15,8 @@ import xyz.kd5ujc.scarab.node.NodeSetup
 import StorageTestKit.*
 
 /** Which builds adopt the configured Dijkstra genesis into an identity that records none
-  * ([[ChainStorage.preflight]], #1979): 12.0, which records it in every database it makes, only
-  * into a database that holds nothing else, or on the operator's confirmation.
+  * ([[AdmittedDatabase]], #1979): 12.0, which records it in every database it makes, only into a
+  * database that holds nothing else, or on the operator's confirmation.
   */
 class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
   private val setup = NodeSetup
@@ -44,7 +44,7 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     val none = setup.identity.copy(dijkstraGenesis = None).render
     def preflighted(dir: Path, build: ReferenceBuild, confirm: Boolean = false) =
       attempt(
-        ChainStorage.preflight[IO](
+        StorageTestKit.checked(
           dir,
           Some(setup.identity),
           confirmLegacy = confirm,
@@ -57,6 +57,11 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
           _ <- seeded(dir, recorded)
           // an identity alone: no data of any build's
           alone <- preflighted(dir, ReferenceBuild.Release12_0)
+          // what an interrupted write of the identity leaves
+          _ <- IO.blocking(
+            JFiles.write((dir / s"${NetworkIdentityFile.FileName}.tmp").toNioPath, Array[Byte](1))
+          )
+          interrupted <- preflighted(dir, ReferenceBuild.Release12_0)
           _ <- IO.blocking {
             JFiles.createDirectory((dir / "volatile").toNioPath)
             JFiles.write((dir / "volatile" / "00000000.log").toNioPath, Array[Byte](1, 2, 3))
@@ -68,7 +73,7 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
           bound <- preflighted(dir, ReferenceBuild.Release12_0)
         yield
           val admitted = Right(NetworkIdentityFile.Admission.Unchanged)
-          assertEquals(alone, admitted, what)
+          assertEquals((alone, interrupted), (admitted, admitted), what)
           results.foreach {
             case (build @ ReferenceBuild.Release12_0, result) =>
               assertEquals(
@@ -81,6 +86,33 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
           assertEquals(confirmed, admitted, what)
           assertEquals(left, recorded, what)
           assertEquals(bound, admitted, what)
+      }
+    }
+  }
+
+  test("12.0 has recorded its Dijkstra genesis once it is admitted, the other builds have not") {
+    val none = setup.identity.copy(dijkstraGenesis = None).render
+    List("a V9 file recording none" -> none, "a V6 file" -> v6).traverse_ { (what, recorded) =>
+      ReferenceBuild.values.toList.traverse_ { build =>
+        tempDir.use { dir =>
+          for
+            _ <- seeded(dir, recorded)
+            admitted <- attempt(
+              AdmittedDatabase.admit[IO](
+                dir,
+                AdmittedDatabase.Request(Some(setup.identity), BigInt(0), build)
+              )
+            )
+            left <- text(dir)
+          yield
+            val clue = s"$what, ${build.name}"
+            assert(admitted.isRight, clue)
+            assertEquals(
+              left,
+              if build == ReferenceBuild.Release12_0 then setup.identity.render else recorded,
+              clue
+            )
+        }
       }
     }
   }

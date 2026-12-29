@@ -39,9 +39,9 @@ class SnapshotFailureSuite extends FailsOnUncaught:
       backing: StateBacking[IO, Int],
       every: Int
   )(using Handle[IO, NodeError]): Resource[IO, ChainStorage.Recovered[IO, Int]] =
-    ChainStorage.open[IO, Int](
+    StorageTestKit.opened[IO, Int](
       dir,
-      ChainStorage.Config(
+      StorageTestKit.Opening(
         SnapshotPolicy.EverySlots(every),
         byronEpochSlots = 21600,
         referenceBuild = ReferenceBuild.Release11_1

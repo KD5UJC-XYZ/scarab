@@ -249,7 +249,7 @@ object SclsInterchange:
               )
             }
             // the base is a snapshot in the 11.1 layout (`SclsBase`), so its block is the 11.1 line's
-            _ <- SnapshotPoint.check[F](
+            checked <- SnapshotPoint.check[F](
               ownedTarget,
               config.base.identity,
               config.base.anchor,
@@ -279,11 +279,15 @@ object SclsInterchange:
                     allProtected
                   )
                   .use { prepared =>
-                    LedgerSnapshotImport.publish[F](
-                      prepared.directory,
-                      ownedTarget,
-                      LedgerSnapshotImport.Move.native[F]
-                    ) *>
+                    checked
+                      .record[F]
+                      .flatMap(
+                        LedgerSnapshotImport.publish[F](
+                          prepared.directory,
+                          _,
+                          LedgerSnapshotImport.Move.native[F]
+                        )
+                      ) *>
                       F.pure(
                         Report(
                           base.context.anchor,

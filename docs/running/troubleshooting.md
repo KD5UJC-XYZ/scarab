@@ -142,7 +142,8 @@ The node, started with `--reference-build 12.0`, exits with status 1 and logs an
 `DijkstraBindingNeedsConfirmation`. The database holds data, and its network identity
 (`<db>/network-identity`) records no Dijkstra genesis. A `12.0` node records the one its configuration names before it
 opens any store, so another build wrote this database, most likely one stopped before its first snapshot, which would
-have named the build. Nothing was changed. The ways on:
+have named the build. Nothing was changed. `import-haskell-db` and `import-ledger-snapshot` refuse such a target for the
+same reason; neither takes the option below. The ways on:
 
 - **Keep the database:** start again with the build that wrote it, and its configuration.
 - **Follow the chain under `12.0`:** sync a new database.

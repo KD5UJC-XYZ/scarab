@@ -759,7 +759,7 @@ Deletion during a periodic write keeps its own failure handling. Snapshot file n
 step copies everything after the magic as it was. In step a a snapshot of another build is
 reachable only in tests. Since #1969 an opener that names its build, as the node and every shipped
 command do, never reaches the deletion of an intact snapshot whose recorded build is of another layout
-or unknown: `ChainStorage.preflight` refuses a database holding one, whichever snapshot the restore
+or unknown: `AdmittedDatabase.check` refuses a database holding one, whichever snapshot the restore
 would use, before any store is opened (`StorageError.ReferenceBuildChanged`), an approved Deviation from
 the reference's deletion of a snapshot it cannot decode. Only an opener that names no build, which only
 tests are, still reaches it. `SnapshotFallbackSuite`, `SnapshotBuildSuite` and

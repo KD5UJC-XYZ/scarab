@@ -39,12 +39,12 @@ import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.metrics.CpuStarvationWarningMetrics
 import xyz.kd5ujc.scarab.storage.{
   ChainPersistence,
+  AdmittedDatabase,
   ChainStorage,
   ImmutableStore,
   LeiosStore,
   LeiosStoreError,
   LeiosStoreLocks,
-  NetworkIdentityFile,
   MemoryUtxoStore,
   RocksUtxoStore,
   ReceivedBlocks,
@@ -1352,23 +1352,23 @@ object Main extends IOApp:
     * keeps, so that every change of the store passes the tier. One in memory has no disk to wait
     * on, and has neither.
     */
-  private[node] def utxoBacking(options: Options)(using
+  private[node] def utxoBacking(options: Options, database: Option[AdmittedDatabase])(using
       Handle[IO, NodeError]
   ): Resource[
     IO,
     (ReadAheadStore[IO], Option[WarmUtxoStore[IO]], Option[fs2.io.file.Path])
   ] =
-    val kind = options.utxoStore.getOrElse(if options.db.isDefined then "rocksdb" else "memory")
-    (kind, options.db) match
-      case ("rocksdb", Some(dir)) =>
-        val root = fs2.io.file.Path.fromNioPath(dir) / "utxo"
+    val kind = options.utxoStore.getOrElse(if database.isDefined then "rocksdb" else "memory")
+    (kind, database) match
+      case ("rocksdb", Some(db)) =>
+        val root = db.dir / "utxo"
         for
           budget <- Resource.eval(
             options.utxoWarmMb.fold(
               IO(Runtime.getRuntime.maxMemory).map(WarmUtxoStore.Budget.forHeap)
             )(mib => IO.pure(WarmUtxoStore.Budget.mib(mib)))
           )
-          _ <- Resource.eval(clearLiveUtxo[IO](dir))
+          _ <- Resource.eval(clearLiveUtxo[IO](db.dir.toNioPath))
           rocks <- RocksUtxoStore
             .resource[IO](root / "live", options.utxoCacheMb.toLong * 1024 * 1024)
           warm <- Resource.eval(
@@ -1378,8 +1378,7 @@ object Main extends IOApp:
           reads <- ReadAheadStore.resource[IO](warm.getOrElse(rocks))
         yield (reads, warm, Option(root / "checkpoints"))
       case (_, db) =>
-        val root =
-          db.fold(fs2.io.file.Path("utxo-memory"))(d => fs2.io.file.Path.fromNioPath(d) / "utxo")
+        val root = db.fold(fs2.io.file.Path("utxo-memory"))(_.dir / "utxo")
         Resource
           .eval(MemoryUtxoStore[IO].flatMap(ReadAheadStore.idle[IO](_)))
           .map((_, None, db.map(_ => root / "checkpoints")))
@@ -1976,7 +1975,7 @@ object Main extends IOApp:
                           options.referenceBuild,
                           options.db.map(fs2.io.file.Path.fromNioPath)
                         )
-                      ).flatMap(leiosStore =>
+                      ) *>
                         started(
                           options,
                           setup,
@@ -1985,11 +1984,9 @@ object Main extends IOApp:
                           pool,
                           layout,
                           listening,
-                          leiosStore,
                           logDropped,
                           startedAt
                         )
-                      )
                     }
                 )
           )
@@ -2053,14 +2050,15 @@ object Main extends IOApp:
         .whenA(ReferenceBuildFlag.warns(build, experimentalHardForksEnabled))
         .as(ReferenceBuildFlag.layout(build))
 
-  /** The database ownership lock, Scalus VM admission check, storage preflight and network-identity
-    * admission, and durable Scalus VM marker that every node startup opens before touching storage
-    * (ADR 0027, amendment of 2026-12-14).
+  /** The database ownership lock, Scalus VM admission check, the admission of the build to the
+    * database ([[AdmittedDatabase]], what every store of it is opened with) and durable Scalus VM
+    * marker that every node startup opens before touching storage (ADR 0027, amendment of
+    * 2026-12-14); none without a database directory.
     */
   private[node] def databaseResources(options: Options, setup: NodeSetup)(using
       Handle[IO, NodeError],
       xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
-  ): Resource[IO, Unit] =
+  ): Resource[IO, Option[AdmittedDatabase]] =
     val resolvedDb = Resource.eval(
       options.db.traverse(db =>
         xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
@@ -2073,29 +2071,23 @@ object Main extends IOApp:
       val admitVm = Resource.eval(
         dbOpt.traverse_(db => PlutusVmDatabase.admit[IO](db.toNioPath, options.plutusVm))
       )
-      val compatible = Resource.eval(
-        dbOpt.traverse_(db =>
-          ChainStorage
-            .preflight[IO](
-              db,
+      val admitted = Resource.eval(
+        dbOpt.traverse(
+          AdmittedDatabase.admit[IO](
+            _,
+            AdmittedDatabase.Request(
               Some(setup.identity),
-              options.adoptLegacyNetworkIdentity,
               setup.genesis.geometry.byron.epochSlots,
-              referenceBuild = options.referenceBuild
+              options.referenceBuild,
+              options.adoptLegacyNetworkIdentity
             )
-            .flatMap(admission =>
-              NetworkIdentityFile.admit[IO](
-                db,
-                setup.identity,
-                admission
-              )
-            )
+          )
         )
       )
       val markVm = Resource.eval(
         dbOpt.traverse_(db => PlutusVmDatabase.mark[IO](db.toNioPath, options.plutusVm))
       )
-      ownership *> admitVm *> compatible *> markVm
+      ownership *> admitVm *> admitted <* markVm
     }
 
   /** The node from its completed options on: the database, the stores and the run. */
@@ -2107,7 +2099,6 @@ object Main extends IOApp:
       credentials: Option[PoolCredentials],
       layout: ReferenceLayout,
       listening: Option[Listening],
-      leiosStore: LeiosStorage.Plan,
       logDropped: IO[Map[Sink, Long]],
       startedAt: StartFloor
   )(using
@@ -2151,32 +2142,36 @@ object Main extends IOApp:
         // the endorser-block store once the database is ours and of this network, as the reference
         // opens its LeiosDB once the database's marker is checked (`Run.hs:372-402` at b004fe0c); opened
         // first and released last, after the chain database, as the reference closes it after the run
-        val leios = LeiosStoreLocks
+        def leios(db: AdmittedDatabase) = LeiosStoreLocks
           .resource[IO]
           .flatMap(
             LeiosStorage.resource[IO](
-              leiosStore,
+              db,
               _,
               Some(error => faults.closing(stopped)(Fatal.Storage(error)))
             )
           )
         (
           hangup,
-          database *> (
-            leios,
-            utxoBacking(resolvedOptions),
-            VerificationCache.resource[IO](setup.layout),
-            Scheduling.resource[IO](resolvedOptions.cpuThreads),
-            Supervisor[IO](await = false)
-          ).tupled
+          database.flatMap(db =>
+            (
+              Resource.pure[IO, Option[AdmittedDatabase]](db),
+              db.flatTraverse(leios),
+              utxoBacking(resolvedOptions, db),
+              VerificationCache.resource[IO](setup.layout),
+              Scheduling.resource[IO](resolvedOptions.cpuThreads),
+              Supervisor[IO](await = false)
+            ).tupled
+          )
         ).tupled
           .use {
             case (
                   hup,
-                  (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
+                  (db, leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
                 ) =>
               followWith(
                 resolvedOptions,
+                db,
                 cliPeers,
                 setup,
                 topology,
@@ -2210,6 +2205,7 @@ object Main extends IOApp:
     */
   private final case class Startup(
       options: Options,
+      database: Option[AdmittedDatabase],
       cliPeers: List[SocketAddress[Host]],
       loaded: NodeSetup,
       setup: NodeSetup,
@@ -2373,6 +2369,7 @@ object Main extends IOApp:
 
   private def followWith(
       options: Options,
+      database: Option[AdmittedDatabase],
       cliPeers: List[SocketAddress[Host]],
       loaded: NodeSetup,
       topology: Option[Topology],
@@ -2409,6 +2406,7 @@ object Main extends IOApp:
         val run =
           Startup(
             options,
+            database,
             cliPeers,
             loaded,
             setup,
@@ -2630,7 +2628,7 @@ object Main extends IOApp:
         .storage[IO](options.log.admits)
         .alongside(instruments.measured.storage)
         .alongside(snapshots)
-    options.db.fold(
+    run.database.fold(
       Resource.pure[IO, Storage[MirrorState]](
         Storage(
           None,
@@ -2642,7 +2640,7 @@ object Main extends IOApp:
           xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs.empty
         )
       )
-    ) { dir =>
+    ) { db =>
       val policy = options.snapshotEvery match
         case None                            => setup.defaultSnapshotPolicy
         case Some(SnapshotInterval.Slots(n)) => SnapshotPolicy.EverySlots(BigInt(n))
@@ -2654,15 +2652,8 @@ object Main extends IOApp:
       // 547-559` at ouroboros-consensus 2416493b)
       ChainStorage
         .open[IO, MirrorState](
-          fs2.io.file.Path.fromNioPath(dir),
-          ChainStorage.Config(
-            policy,
-            options.keepSnapshots,
-            byronEpochSlots = genesis.geometry.byron.epochSlots,
-            identity = Some(setup.identity),
-            adoptLegacyNetworkIdentity = options.adoptLegacyNetworkIdentity,
-            referenceBuild = options.referenceBuild
-          ),
+          db,
+          ChainStorage.Config(policy, options.keepSnapshots),
           rules.rules,
           setup.mirrorStart,
           storageEvents,

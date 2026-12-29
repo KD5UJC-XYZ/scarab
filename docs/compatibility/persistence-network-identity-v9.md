@@ -17,7 +17,8 @@ when `ChainStorage.open` runs (`NetworkIdentityFile.adoptDijkstra`, logged as `n
 `adoptedDijkstraGenesis`); a recorded binding is never replaced, so a different configured one, or none
 configured, is a `NetworkMismatch`. `verify` and the read-only preflight accept a V6 file and a pending
 adoption without writing. Under the `12.0` build the preflight refuses both in a database that holds data, without
-the operator's confirmation (`DijkstraBindingNeedsConfirmation`, #1979). The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
+the operator's confirmation (`DijkstraBindingNeedsConfirmation`, #1979), for a start and for an import alike, and
+otherwise records the binding as the build is admitted (`AdmittedDatabase`), before any store opens. The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
 ([decisions](../decisions.md)); the layout is in [persistence](../architecture/persistence.md).
 
 ## Evidence
@@ -30,7 +31,8 @@ a recorded binding against another or none is a mismatch with the file unchanged
 `none`; another network's identity and a migration without configuration are refused. `ChainStorageSuite`
 runs the migration and the adoption through `ChainStorage.open`, including the logged event and a second
 open that logs nothing. `DijkstraBindingAdmissionSuite` holds which builds adopt into a database
-that holds data. `FormatMigrationSuite` round-trips every registered identity version. The restart
+that holds data and when, `LeiosLayoutImportSuite` that an import of a 12.0 snapshot leaves another build's database as
+it was, and `ReferenceBuildStartSuite` that `12.0` starts twice on a directory that holds only an unbound identity. `FormatMigrationSuite` round-trips every registered identity version. The restart
 scenario (`devnet.py restart`) checks that the database's identity is V9.
 
 ## Explicitly unchecked or unconfirmed

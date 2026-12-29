@@ -232,7 +232,12 @@ object LedgerSnapshotImport:
           }
           .as((stage / "source" / relative, Evidence.Verified(manifest.hash, key.bytes)))
 
-    def prepare(stage: Path, ownedDb: Path, source: Path, evidence: Evidence): F[Report] =
+    def prepare(
+        stage: Path,
+        ownedDb: Path,
+        source: Path,
+        evidence: Evidence
+    ): F[(AdmittedDatabase.Checked, Report)] =
       for
         raw <- files.readAll(source / "state").compile.to(Chunk).map(c => Bytes.wrap(c.toArray))
         file <- lift(config.layout.decode(raw).leftMap { error =>
@@ -271,7 +276,8 @@ object LedgerSnapshotImport:
             Error.StampOutOfRange(anchor.blockNo)
           )
         )
-        _ <- SnapshotPoint
+        // a database written under another build is refused here, before anything is published
+        checked <- SnapshotPoint
           .check[F](
             ownedDb,
             config.identity,
@@ -353,7 +359,7 @@ object LedgerSnapshotImport:
               _ <- AtomicFile
                 .replaceAll[F](snapshots / FileLedgerSnapshots.nameOf(anchor), Seq(content, hash))
             yield Report(anchor, file.era, utxo.count, utxo.coin, evidence, config.layout.build)
-      yield report
+      yield (checked, report)
 
     DatabaseOwnership
       .resourceResolved[F](config.db)
@@ -409,8 +415,10 @@ object LedgerSnapshotImport:
             for
               materialized <- materialize(stage, verified)
               (source, evidence) = materialized
-              report <- prepare(stage, ownedDb, source, evidence)
-              _ <- publish[F](stage, ownedDb, Move.native[F])
+              prepared <- prepare(stage, ownedDb, source, evidence)
+              (checked, report) = prepared
+              admitted <- checked.record[F]
+              _ <- publish[F](stage, admitted, Move.native[F])
             yield report
           }
         yield report
@@ -438,10 +446,16 @@ object LedgerSnapshotImport:
           ()
         }
 
-  private[storage] def publish[F[_]: Async](stage: Path, db: Path, move: Move[F])(using
+  /** Move the artifacts staged in `stage` into the database, all of them or none. */
+  private[storage] def publish[F[_]: Async](
+      stage: Path,
+      admitted: AdmittedDatabase,
+      move: Move[F]
+  )(using
       errors: Handle[F, Error]
   ): F[Unit] =
     val F = Async[F]
+    val db = admitted.dir
     given Raise[F, StorageError] = new Raise[F, StorageError]:
       def functor: Functor[F] = F
       def raise[E <: StorageError, A](error: E): F[A] = errors.raise(Error.Storage(error))

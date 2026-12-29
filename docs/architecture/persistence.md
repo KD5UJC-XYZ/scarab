@@ -148,7 +148,7 @@ layout or none, or whose binding or sidecar has another schema, is reported and 
 reference raises stops the start and deletes nothing: a file that cannot be read, an absent
 checkpoint, and an unknown or retired format version (ADR 0006). So does a database written under
 another reference build (`StorageError.ReferenceBuildChanged`, `SnapshotBuild`): before any store is
-opened, `ChainStorage.preflight` reads the build each snapshot's header records (`11.1` for a file of a
+opened, `AdmittedDatabase.check` reads the build each snapshot's header records (`11.1` for a file of a
 version before V10, which holds only that layout) and refuses the start if any snapshot whose header
 names a layout the configured build's does not read passes its checksum, hashed a chunk at a time; a
 complete temporary file the writer left (`<name>.tmp`, which the open deletes) counts as the snapshot it
@@ -433,7 +433,7 @@ A mismatch of network identity takes precedence. Retired and unknown formats ref
 rewriting another file or resetting backing state. Direct migration entry points verify support too;
 `step` probes the real file before accepting a caller's claimed current version. Corrupt current files
 retain their existing recovery policy. Generic `FileLedgerSnapshots.open` tidies temporary files, so
-callers needing the full no-mutation admission guarantee first use `ChainStorage.preflight`; direct
+callers needing the full no-mutation admission guarantee first use `AdmittedDatabase.check`; direct
 restore propagates typed incompatible-version errors rather than skipping them. The RocksDB
 checkpoint-key conversion remains independent. `scripts/oracle/export.py` still reads both index
 magics.
@@ -476,13 +476,17 @@ recorded `none` adopts a configured Dijkstra genesis once: `ChainStorage.open` r
 the configured binding, its provenance and other fields unchanged (`NetworkIdentityFile.adoptDijkstra`),
 and logs `networkRecorded` with `adoptedDijkstraGenesis: true`; `verify` and the read-only preflight
 accept that case without writing. The `12.0` build, which records its Dijkstra genesis in every database it makes, adopts
-it into a V6 file or a recorded `none` only in a database that holds nothing else, or with
-`--adopt-legacy-network-identity`; otherwise `ChainStorage.preflight` refuses the start before anything is written
+it into a V6 file or a recorded `none` as it is admitted, before any store opens, and only in a database that holds nothing else, or with
+`--adopt-legacy-network-identity`; otherwise `AdmittedDatabase.check` refuses the start or the import before anything is written
 (`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron
 genesis), is a `NetworkMismatch`.
 
-`ChainStorage.open` compares the complete record with the identity built from the files node setup
+A build is admitted to a database once per start (`AdmittedDatabase`): the read-only check above, then the record of the
+identity. `run`, `follow` and the imports all go through it, and the chain database, the UTxO and endorser-block stores
+and the publication of an imported ledger snapshot take the admitted value, not a path.
+
+The check compares the complete record with the identity built from the files node setup
 loaded; a mismatch raises `StorageError.NetworkMismatch` (use the matching `--genesis-dir` or
 another `--db`). V1/V2 records do not contain Alonzo or Conway bindings and are never upgraded
 automatically. A populated legacy identity or an identity-less database requires the explicit

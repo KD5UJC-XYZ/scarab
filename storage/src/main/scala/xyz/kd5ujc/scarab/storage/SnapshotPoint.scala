@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage
 
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.DomainError
-import cats.effect.Sync
+import cats.effect.Async
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -16,20 +16,22 @@ import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{Block, NetworkIdentity, StorageError}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
-/** Read-only membership check for an offline import. Opening the ordinary ImmutableStore would
-  * migrate and recover files; a refused snapshot must not perform either operation. The block at
-  * the point is read as `build`, the snapshot's, reads one.
+/** Read-only check for an offline import: the database admits the build and holds the block at the
+  * snapshot's point. What it returns is the caller's to record just before it publishes
+  * ([[AdmittedDatabase.Checked.record]]). Opening the ordinary ImmutableStore would migrate and
+  * recover files; a refused snapshot must not perform either operation. The block at the point is
+  * read as `build`, the snapshot's, reads one.
   */
 private[storage] object SnapshotPoint:
-  def check[F[_]: Sync](
+  def check[F[_]: Async](
       db: Path,
       identity: NetworkIdentity,
       anchor: BlockRef,
       era: Era,
       byronEpochSlots: BigInt,
       build: ReferenceBuild
-  )(using Raise[F, StorageError]): F[Unit] =
-    val F = Sync[F]
+  )(using Raise[F, StorageError]): F[AdmittedDatabase.Checked] =
+    val F = Async[F]
     val root = db / "immutable"
     val slots = FileImmutableStore.DefaultChunkSlots
     def corrupt[E <: DomainError](detail: E): StorageError =
@@ -40,6 +42,10 @@ private[storage] object SnapshotPoint:
         StorageError
           .Missing("database network-identity; import immutable blocks first")
           .raise[F, Unit]
+      )
+      admitted <- AdmittedDatabase.check[F](
+        db,
+        AdmittedDatabase.Request(Some(identity), byronEpochSlots, build)
       )
       checked <- AtomicFile.guard[F, Either[StorageError, Unit]](root.toString) {
         val format = new String(Files.readAllBytes((root / "format").toNioPath), "UTF-8").trim
@@ -117,4 +123,4 @@ private[storage] object SnapshotPoint:
                 }
       }
       _ <- checked.fold(_.raise[F, Unit], F.pure)
-    yield ()
+    yield admitted
