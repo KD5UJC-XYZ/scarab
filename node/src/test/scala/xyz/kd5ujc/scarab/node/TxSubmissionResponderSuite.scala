@@ -80,13 +80,13 @@ class TxSubmissionResponderSuite extends FailsOnUncaught:
           for
             c <- client.channel(4)
             s <- server.channel(4)
-            _ <- (
+            peers <- (
               typed(TxSubmissionClient.run(c, source, Some(TxSubmissionClient.Stop.on(over)))),
               typed(TxSubmissionServer.run(s, sink, settings))
             ).parTupled
-          yield ()
+          yield peers
         })
-        _ = assertEquals(ended, Right(()))
+        _ = assertEquals(ended, Right((Right(()), Right(()))))
         result <- (ids.get, sizes.get, taken.get).tupled
       yield result
     )
