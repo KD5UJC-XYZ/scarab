@@ -36,15 +36,17 @@ points to FMT-1 (docs/design-rules.md). The surface is:
   kinds, flags, codec and file names), the snapshot file's checksum and name (`FileLedgerSnapshots`) and the
   checkpoint directory's name (`StateBacking.stem`), and the definitions of other packages on the write and read
   path of a V10 snapshot's Haskell state: the pool relays' reading and writing (`object PoolRelays`, the octets of
-  a relay's addresses, its port), the conversions of a pool's future parameters both ways (`Convert`) and the
-  reading of their metadata at the state's decoder version (`PoolMetadata.read`, `PoolParams.metadataAt` and the
-  URL's limit, the `CborRead` and `ByteStrings` readers they use, the hashes' sizes and the margin's bound), the
-  keys and readers of a stored parameter update (`ConwayParam`, `ConwayParamUpdate.decodeStored`), the orders its
-  maps and sets are written in (`Sorted`, the hash, coin, credential, `DRep`, `WithOrigin`, `Word64`, `Ptr` and
+  a relay's addresses, its port, the form of a byte string by the layout's build), the conversions of a pool's
+  future parameters both ways (`Convert`) and the reading of their metadata at the state's decoder version
+  (`PoolMetadata.read`, `PoolParams.metadataAt` and the URL's limit, the `CborRead` and `ByteStrings` readers they
+  use, the hashes' sizes and the margin's bound), the keys and readers of a stored parameter update (`ConwayParam`,
+  `ConwayParamUpdate.decodeStored` and `decode` at a version, `CostModelDecode`), the orders its maps and sets are
+  written in (`Sorted`, the hash, coin, credential, `DRep`, `WithOrigin`, `Word64`, `Ptr` and
   `Voter` orders, `Bytes.compareTo`), the era indices (`enum Era`), the layout of each reference build
   (`StateLayout.of`) and the CBOR decoder the body is read with (`Cbor`'s limits and decoder, the `Document` an
   item's value is read from). A definition is its header line and what follows while a bracket it opened is open or
-  the lines are indented under it;
+  the lines are indented under it, less the definitions in it that `NOT_FORMAT` names, which no snapshot's body
+  passes through;
 - `frozen_schemas`: a code digest of each frozen schema (`SnapshotSidecarV<n>.scala`, `Frozen*.scala`);
 - `goldens`: for `CodecSuite`, `FormatGoldenSuite`, `SnapshotGoldenSuite`, and `V10BodyGoldenSuite` with its cases
   (`V10BodyCases`), every string literal (the golden bytes, fingerprints, magics and file hashes, and the test
@@ -219,7 +221,11 @@ FORMAT_MEMBERS = (
     *(('CborRead.' + name, f'{LEDGER_MAIN}/CborRead.scala', r'private\[ledger\] object CborRead:', header)
       for name, header in (('decode', r'def decode\('), ('bytes', r'def bytes\('), ('indefinite', r'def indefinite\('),
                            ('text', r'def text\('), ('arrayN', r'def arrayN\('))),
-    ('ByteStrings.of', f'{LEDGER_MAIN}/ByteStrings.scala', r'object ByteStrings:', r'def of\('),
+    # the form of a byte string by version and by the layout's build, as the state's relays are read (`fromState`)
+    *(('ByteStrings.' + name, f'{LEDGER_MAIN}/ByteStrings.scala', r'object ByteStrings:', header)
+      for name, header in (('of', r'def of\('), ('forBuild', r'def forBuild\('), ('forLayout', r'def forLayout\('),
+                           ('buildOf', r'private\[ledger\] def buildOf\('),
+                           ('reads', r'extension \(policy: ByteStrings\)'))),
     ('checked', f'{LEDGER_STATE}/Vocabulary.scala', None, r'private def checked\('),
     ('UnitInterval.boundRational', f'{LEDGER_STATE}/Vocabulary.scala', r'object UnitInterval:',
      r'def boundRational\('),
@@ -228,7 +234,10 @@ FORMAT_MEMBERS = (
     ('object ConwayParam', CONWAY_PARAM_UPDATE, None, r'object ConwayParam:'),
     *(('ConwayParamUpdate.' + name, CONWAY_PARAM_UPDATE, r'object ConwayParamUpdate:', header)
       for name, header in (('decodeStored', r'def decodeStored\('), ('read', r'private def read\('),
+                           ('decode at a version', r'def decode\(n: Node, version'),
                            ('fromEncoded', r'def fromEncoded\('), ('add', r'extension \(u: ConwayParamUpdate\)'))),
+    # the cost models of a stored update, by the decoder version of the state
+    ('object CostModelDecode', f'{LEDGER_MAIN}/CostModelDecode.scala', None, r'object CostModelDecode:'),
     # the orders the maps and sets of the state are written in
     *(('Sorted.' + name, f'{LEDGER_STATE}/Shared.scala', r'object Sorted:', header)
       for name, header in (('orderingOf', r'private def orderingOf\['), ('map', r'def map\['), ('set', r'def set\['))),
@@ -259,8 +268,20 @@ FORMAT_MEMBERS = (
                            ('decoded', r'private def decoded\('), ('Decoder', r'private final class Decoder\('))),
     ('Document', f'{CODEC_MAIN}/Document.scala', None, r'private\[codec\] final class Document\('),
 )
+# The definitions inside a pinned one that no snapshot's body passes through: they are left out of its digest. What is
+# not named here stays pinned, so that a new helper of the V10 path is seen without an entry.
+NOT_FORMAT = {
+    # a relay as a transaction body, a held registration, an imported SCLS file and the ledger peers read it
+    'object PoolRelays': (r'def decode\(relays: Bytes\)', r'def decode\(relays: Bytes, limits', r'def decodeWire\(',
+                          r'def fromBody\(', r'def ledgerRelays\(', r'def connectable\(', r'def peerRelays\('),
+    # an update applied to the parameters, and the readers of an update in a transaction body
+    'enum ConwayParam': (r'def applyTo\(',),
+    'object ConwayParam': (r'private\[ledger\] def everyEra\(', r'private\[ledger\] val decoders\b'),
+}
 # The files outside the storage module that hold pinned definitions: a storage format change may touch them.
 MEMBER_FILES_ELSEWHERE = tuple(sorted({path for _, path, _, _ in FORMAT_MEMBERS if not path.startswith('storage/')}))
+# Where the sbt modules are, as in scripts/scala_modules.py; the guard imports no other script.
+MODULE_DIRECTORIES = ('*', 'tools/*')
 FIXTURE_DIRS = ('fixtures/snapshot-*', 'fixtures/network-identity-*')
 MAGIC = re.compile(r'(?:SCRB|CSL)[A-Z0-9]{4,5}')
 DEPLOYED = 'V8'
@@ -282,6 +303,7 @@ OWNER_NAMED_PATHS = (
     *RUNTIME_SOURCES,
     *MEMBER_FILES_ELSEWHERE,
     'storage/src/test/scala/xyz/kd5ujc/scarab/storage/*.scala',
+    'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/*.scala',
     'node/src/test/scala/xyz/kd5ujc/scarab/storage/*.scala',
     'node/src/test/scala/xyz/kd5ujc/scarab/node/NativeSnapshots.scala',
     'tools/src/main/scala/xyz/kd5ujc/scarab/storage/*.scala',
@@ -717,7 +739,8 @@ def registry(root: Path) -> dict:
 
 
 def scala_main_sources(root: Path) -> list[str]:
-    return sorted(p.relative_to(root).as_posix() for p in root.glob('*/src/main/**/*.scala')
+    return sorted(p.relative_to(root).as_posix() for modules in MODULE_DIRECTORIES
+                  for p in root.glob(f'{modules}/src/main/**/*.scala')
                   if '/src_managed/' not in p.as_posix())
 
 
@@ -820,11 +843,25 @@ def format_sources(root: Path) -> dict:
     return {path: code_digest(read(root, path)) for path in sorted(set(paths))}
 
 
+def without(code: str, header: str, what: str) -> str:
+    """`code` less the definition of `header` in it, which is there once, as whole lines."""
+    inner = member(code, None, header, what).splitlines()
+    lines = code.splitlines()
+    at = [i for i in range(len(lines)) if lines[i:i + len(inner)] == inner]
+    if len(at) != 1:
+        raise SurfaceError(f'{what}: {len(at)} blocks where one was expected')
+    return '\n'.join(lines[:at[0]] + lines[at[0] + len(inner):])
+
+
 def format_members(root: Path) -> dict:
     out = {}
     for name, path, scope, header in FORMAT_MEMBERS:
         code, texts = masked(read(root, path))
-        out[f'{path}#{name}'] = digest_of_masked(member(code, scope, header, f'{path}#{name}'), texts)
+        what = f'{path}#{name}'
+        kept = member(code, scope, header, what)
+        for left_out in NOT_FORMAT.get(name, ()):
+            kept = without(kept, left_out, f'{what} less {left_out}')
+        out[what] = digest_of_masked(kept, texts)
     return out
 
 

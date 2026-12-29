@@ -230,6 +230,62 @@ class SurfaceTest(TreeTest):
         self.edit(era, 'if tag == 0 then Some(Byron)', 'if tag == 0 then Option(Byron)')
         self.assertEqual(self.check(), [])
 
+    def test_what_no_snapshot_passes_through_is_left_out_of_a_pinned_definition(self):
+        for path, old, new in [
+            (fmt.POOL_RELAYS, 'read(relays, limits, held.copy(dnsBytes = MaxDnsNameBytes))', 'read(relays, limits, held)'),
+            (fmt.POOL_RELAYS, 'ledgerRelays(relays).filterNot(_.skipped)', 'ledgerRelays(relays).filter(_.skipped)'),
+            (fmt.POOL_RELAYS, 'relays.flatMap(_.ledgerRelay)', 'relays.reverse.flatMap(_.ledgerRelay)'),
+            (fmt.POOL_RELAYS, 'read(relays, limits, held)', 'read(relays, limits, held.copy(dnsBytes = 64))'),
+            (fmt.CONWAY_PARAM_UPDATE, 'p.copy(minFeeA = v.value)', 'p.copy(minFeeB = v.value)'),
+            (fmt.CONWAY_PARAM_UPDATE, 'conway(Records.Body)', 'conway(Records.Stored)'),
+        ]:
+            with self.subTest(new=new):
+                self.setUp()
+                self.edit(path, old, new)
+                self.assertEqual(self.check(), [])
+
+    def test_what_a_snapshot_passes_through_stays_pinned_beside_what_is_left_out(self):
+        strings, costs = f'{fmt.LEDGER_MAIN}/ByteStrings.scala', f'{fmt.LEDGER_MAIN}/CostModelDecode.scala'
+        era = f'{fmt.PROTOCOL_MAIN}/Era.scala'
+        for path, old, new, key in [
+            (fmt.POOL_RELAYS, 'held.copy(dnsText = DnsText.Chunked)', 'held', '#object PoolRelays'),
+            (fmt.POOL_RELAYS, 'case StateLayout.Node11_2 if version.atLeast(12) => DnsText.Chunked',
+             'case StateLayout.Node11_2 if version.atLeast(11) => DnsText.Chunked', '#object PoolRelays'),
+            (fmt.POOL_RELAYS, '  private def multi(', '  private def added = 1\n\n  private def multi(',
+             '#object PoolRelays'),
+            (fmt.CONWAY_PARAM_UPDATE, 'conway(Records.Stored)', 'conway(Records.Body)', '#object ConwayParam'),
+            (fmt.CONWAY_PARAM_UPDATE, 'conway(Records.at(version), CostModelDecode.Format.of(version))',
+             'conway(Records.at(version))', '#object ConwayParam'),
+            (fmt.CONWAY_PARAM_UPDATE, 'read(n, ConwayParam.at(version))', 'read(n, ConwayParam.decoders)',
+             '#ConwayParamUpdate.decode at a version'),
+            (strings, 'case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Definite',
+             'case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Chunked', '#ByteStrings.forBuild'),
+            (strings, 'case StateLayout.Leios    => ReferenceBuild.Leios',
+             'case StateLayout.Leios    => ReferenceBuild.Release11_1', '#ByteStrings.buildOf'),
+            (costs, 'if version.atLeast(9) then Open else Legacy', 'if version.atLeast(10) then Open else Legacy',
+             '#object CostModelDecode'),
+            (era, 'ordinal >= Era.Shelley.ordinal', 'ordinal > Era.Shelley.ordinal', '#enum Era'),
+        ]:
+            with self.subTest(key=key, new=new):
+                self.setUp()
+                self.edit(path, old, new)
+                self.assertLoud(self.check(), 'format_members.' + path + key)
+
+    def test_a_definition_left_out_that_is_gone_or_there_twice_is_a_change(self):
+        self.edit(fmt.POOL_RELAYS, 'def connectable(', 'def reachable(')
+        self.assertLoud(self.check(), 'cannot be read', 'connectable')
+        self.setUp()
+        self.edit(fmt.POOL_RELAYS, '  private def multi(', '  def connectable(n: Int): Int = n\n\n  private def multi(')
+        self.assertLoud(self.check(), 'cannot be read', 'connectable')
+
+    def test_a_module_under_tools_is_read(self):
+        source = 'tools/some-module/src/main/scala/xyz/kd5ujc/scarab/Some.scala'
+        self.write(source, 'object Some:\n  val Magic = "SCRBNEW1"\n')
+        self.assertLoud(self.check(), source)
+
+    def test_every_definition_left_out_is_in_a_pinned_one(self):
+        self.assertLessEqual(set(fmt.NOT_FORMAT), {name for name, _, _, _ in fmt.FORMAT_MEMBERS})
+
     def test_a_format_definition_in_a_mixed_file_is_pinned_and_the_rest_of_the_file_is_not(self):
         self.edit(UTXO, 'a(0) = 1', 'a(0) = 2')
         self.assertLoud(self.check(), 'format_members.' + UTXO + '#UtxoStore.Coding')
@@ -441,6 +497,7 @@ class AllowlistTest(unittest.TestCase):
                      'docs/storage-migrations.md', 'docs/decisions.md', 'docs/decisions/genesis-storage-and-keys.md',
                      'docs/decisions/process.md', 'changes/994-v10-sidecar.md',
                      'tools/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV10FixtureMain.scala',
+                     f'{STORAGE.replace("main", "test")}/haskell/state/HaskellStateCodecSuite.scala',
                      'docs/data/correspondence/storage.json',
                      'docs/data/correspondence/storage/storage/ChainStorage.json',
                      'docs/data/correspondence/storage/_area.json'):
