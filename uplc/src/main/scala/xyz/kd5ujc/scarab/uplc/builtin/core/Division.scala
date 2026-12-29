@@ -7,9 +7,9 @@ import java.nio.ByteBuffer
 /** The four divisions of integers: `div`, `mod`, `quot` and `rem` on `Integer`, which
   * `divideInteger`, `modInteger`, `quotientInteger` and `remainderInteger` denote
   * (`toBuiltinMeaning`, `PlutusCore/Default/Builtins.hs:1144-1203`, plutus 1.70.0.0 `507cab8c`) and
-  * which GHC computes with GMP: `mpn_tdiv_qr`, `mpn_tdiv_q` and `mpn_tdiv_r`, and `mpn_divrem_1` or
-  * `mpn_mod_1` by a divisor of one word (`ghc-bignum`, `GHC/Num/Backend/GMP.hs:243-306`, GHC
-  * 9.10.3).
+  * which GHC computes with GMP: `mpn_tdiv_qr`, for the quotient or the remainder alone too, and
+  * `mpn_divrem_1` or `mpn_mod_1` by a divisor of one word (`ghc-bignum`,
+  * `GHC/Num/Backend/GMP.hs:243-306` and `cbits/gmp_wrappers.c:343-387`, GHC 9.10.3).
   *
   * There are two ways to divide. `BigInteger` 's, as before, is the one of every size but those at
   * which schoolbook division on 64-bit limbs measured clearly faster for random digits, a quarter
@@ -17,10 +17,10 @@ import java.nio.ByteBuffer
   * `docs/performance.md` section 79). A quotient of zeros, of ones or of half digits, which no size
   * tells, `BigInteger` can compute in less time than the limbs take; that cost is part of what was
   * approved. [[method]] is the one place where the way is chosen, by the operands' sizes without
-  * the power of two they have in common, so the choice changes the time of a division and nothing
-  * else (`DivisionSuite`, the fuzz target `integer-division`). Both give the quotient rounded
-  * towards zero and the remainder that goes with it, and [[divide]] and [[modulus]] round either
-  * the same.
+  * the power of two they have in common, so the choice changes the time of a division and the
+  * memory it allocates, and no result, charged cost or failure (`DivisionSuite`, the fuzz target
+  * `integer-division`). Both give the quotient rounded towards zero and the remainder that goes
+  * with it, and [[divide]] and [[modulus]] round either the same.
   *
   * The schoolbook division is Knuth's algorithm D (The Art of Computer Programming 2, 4.3.1) in
   * GMP's form (`mpn_sbpi1_div_qr`): the divisor is shifted until its top bit is set
@@ -116,7 +116,9 @@ object Division:
   private def common(x: BigInt, y: BigInt): Int = math.min(x.lowestSetBit, y.lowestSetBit)
 
   /** The method of `x` by `y`, by the sizes of their magnitudes once the power of two they have in
-    * common is taken out, as both ways to divide take it out (`BigInteger` from 96 bits on).
+    * common is taken out, as the limbs take it out. `BigInteger` 's division by Knuth's algorithm
+    * does too, for a dividend of six of its 32-bit digits or more and three or more of zeros in
+    * common (`MutableBigInteger.java:1305-1317`, jdk-25.0.4.1+1).
     */
   private[scarab] def method(x: BigInt, y: BigInt): Method =
     val shared = common(x, y)
