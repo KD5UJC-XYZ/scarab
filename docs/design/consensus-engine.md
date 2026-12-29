@@ -167,17 +167,19 @@ The rules' error type also carries this build's own problems. One total match so
 
 ## 3. What changes in `node` and `consensus` first
 
-### Three corrections to the node's header rules
+### Four corrections to the node's rules
 
-The review found that the rules the node runs differ from the reference in three places, each confirmed in the pinned
-source. They are corrected where they are, before anything moves. The ledger's own tick, which enters every era that is
-due, stays as it is, since genesis and the forger's block need it:
+The review found that the header rules the node runs differ from the reference in three places, each confirmed in the
+pinned source, and a test of the second found a fourth, in the ledger's tick. They are corrected where they are, before
+anything moves. A forecast enters one era at most; the tick enters every era that is due, which genesis and the forger's
+block need too:
 
 | Now | The reference | When it shows |
 |---|---|---|
 | `HeaderProtVerTooHigh` is part of the header's envelope ([#935](https://github.com/KD5UJC-XYZ/scarab/issues/935)) | Conway's BBODY checks it (`Conway/Rules/Bbody.hs:293-312`); the header passes | A mainnet Conway header two major versions ahead: its block is refused either way, at another stage |
 | `eraOf` takes every transition due by the header's epoch | A forecast crosses one (`oneForecast`, `HardFork/Combinator/Ledger.hs:499-515`) | Two eras configured to start within one forecast |
 | `paramsNextEpoch` takes an update that is only potential | TICKF takes a definite one, made definite only from the slot of no return of the *header's* epoch (`Shelley/Rules/Tick.hs:149-155`, `State/Governance.hs`) | The epoch's only block so far is its first and comes after its slot of no return, and the header is in the next epoch before *that* epoch's. From there on the update counts |
+| `Hfc.tickWithParent` stops in the era of a state already of the slot's epoch | `extendToSlot` compares slots only (`HardFork/Combinator/State.hs:219`) | Shelley and a later era configured to start in the same epoch after a Byron one |
 
 ### The move
 
@@ -201,7 +203,7 @@ the node reads its own state.
 | Decision | Chosen | Rejected, and why |
 |---|---|---|
 | Where the rules live | `consensus`, one copy | Copies in the engine, which drift from the node's |
-| The node's three differences | Corrected first, in a change of their own | Corrected during the move: a move that also changes verdicts cannot be checked as one |
+| The four differences | Corrected first, in a change of their own | Corrected during the move: a move that also changes verdicts cannot be checked as one |
 | How much moves at once | One stage's rules | All of `NodeHeaderRules` in one change: three protocols and a handover, reviewed together |
 | Chains | `Selection` and `Candidate` | One chain type cut to k: it loses the fork's base |
 | Later eras | New constructors and cases on the same types | A module or a chain type per era: a chain could not cross a boundary |
@@ -218,7 +220,7 @@ the node reads its own state.
 | The 20 contiguous Alonzo blocks of `fixtures/preview`, from Origin | All valid | the public network's chain, which starts in a Shelley-based era |
 | `fixtures/eras` and `fixtures/preprod`, from their first Shelley-based block | All valid, with the states full block application gives | the headers: the reference; the states: a regression check |
 | Headers signed again after a change, so that the changed field alone is wrong, and several wrong at once | The first failure in the reference's order, as read from its source | the source; no recorded verdict |
-| The three corrections: a header at two majors ahead; two eras starting together with the anchor before both; limits that a potential update changes | Accepted; the first of the two eras; the current limits | the source; each test fails without its correction |
+| The corrections: a header at two majors ahead; two eras starting together with the anchor before both; limits that a potential update changes | Accepted; the first of the two eras; the current limits | the source; each test fails without its correction |
 | Ledger anchors behind the parent, up to the last slot before the horizon and at it; an epoch without blocks | The same verdict; then no verdict | the source |
 | `compare`: against `ChainSelection.decide` on generated forks; a candidate longer than the limit from a fork one block deep; a fork exactly at the limit and one past it; empty selections | Equal; a switch of depth 1; comparable, then not | the first: regression only; the others: the source |
 | A candidate whose fork has become immutable while a later block is shared; one forked from a branch the selection then left | Comparable, at the depth from the newest shared block | the source |
@@ -282,7 +284,7 @@ here.
 
 ## 8. Order of work
 
-1. The three corrections of section 3 in the node.
+1. The four corrections of section 3 in the node.
 2. The move of section 3, with the node's suites unchanged.
 3. The module for Shelley to Conway, its tests and its registers.
 4. Stage 2: the Byron rules' move, then Byron here and in `ledger-engine`.
