@@ -191,6 +191,138 @@ class Node12SettingsSuite extends FunSuite:
     }
   }
 
+  /** The keys of a flat file in the order cardano-node 12.0.0 reads them (d9ee5c7a
+    * `Configuration/POM.hs:355-463`, with the ledger database's `:539-599`, the hard forks'
+    * `:700-732`, the genesis files' `:628-698` and the checkpoints' `:759-761`).
+    */
+  private val order12: Vector[String] =
+    Vector(
+      "StartAsNonProducingNode",
+      "SocketPath",
+      "DatabasePath",
+      "DiffusionMode",
+      "ExperimentalProtocolsEnabled",
+      "TestEnableDevelopmentNetworkProtocols",
+      "PerasEnabled",
+      "MaxConcurrencyBulkSync",
+      "MaxConcurrencyDeadline",
+      "Protocol",
+      "ExperimentalHardForksEnabled",
+      "TestEnableDevelopmentHardForkEras"
+    ) ++
+      Vector("Shelley", "Allegra", "Mary", "Alonzo", "Babbage", "Conway", "Dijkstra")
+        .flatMap(era => Vector(s"Test${era}HardForkAtEpoch", s"Test${era}HardForkAtVersion")) ++
+      Vector(
+        "ByronGenesisFile",
+        "GenesisFile",
+        "ByronGenesisHash",
+        "RequiresNetworkMagic",
+        "PBftSignatureThreshold",
+        "LastKnownBlockVersion-Major",
+        "LastKnownBlockVersion-Minor",
+        "LastKnownBlockVersion-Alt",
+        "ShelleyGenesisFile",
+        "ShelleyGenesisHash",
+        "AlonzoGenesisFile",
+        "AlonzoGenesisHash",
+        "ConwayGenesisFile",
+        "ConwayGenesisHash",
+        "DijkstraGenesisFile",
+        "DijkstraGenesisHash",
+        "CheckpointsFile",
+        "CheckpointsFileHash",
+        "MempoolCapacityBytesOverride",
+        "SnapshotInterval",
+        "NumOfDiskSnapshots",
+        "LedgerDB",
+        "ProtocolIdleTimeout",
+        "TimeWaitTimeout",
+        "EgressPollInterval",
+        "AcceptedConnectionsLimit"
+      ) ++
+      Vector("TargetNumberOf", "SyncTargetNumberOf").flatMap(targets =>
+        Vector(
+          "Root",
+          "Known",
+          "Established",
+          "Active",
+          "KnownBigLedger",
+          "EstablishedBigLedger",
+          "ActiveBigLedger"
+        ).map(peers => s"$targets${peers}Peers")
+      ) ++
+      Vector(
+        "MinBigLedgerPeersForTrustedState",
+        "ConsensusMode",
+        "ChainSyncIdleTimeout",
+        "MempoolTimeoutSoft",
+        "MempoolTimeoutHard",
+        "MempoolTimeoutCapacity",
+        "PreparedForging",
+        "LeiosAnnouncementAgeLimits",
+        "PeerSharing",
+        "LowLevelGenesisOptions",
+        "ResponderCoreAffinityPolicy",
+        "ForkPolicy",
+        "EnableRpc",
+        "RpcSocketPath",
+        "RpcListenAddress",
+        "RpcListenPort",
+        "RpcTlsCertificateFile",
+        "RpcTlsPrivateKeyFile",
+        "RpcTlsChainCertificateFiles",
+        "TxSubmissionLogicVersion",
+        "TxSubmissionInitDelay",
+        "TxSubmissionMaxUnacknowledgedTxIds",
+        "TxSubmissionMaxTxIdsToRequest"
+      )
+
+  test("of a flat file's malformed keys 12.0 names the first the reference reads") {
+    val unread =
+      Set("EgressBudgetMbps", "LeiosDbConfig", "LeiosMinOfferLead", "LeiosAdaptiveEndorsements")
+    // every key it declares, but the node's own
+    assertEquals(order12.toSet, NodeConfig.TopLevelKeys -- unread - "MaxOutboundConnections")
+    // an empty list is what the chain's key takes
+    def malformed(key: String): (String, Json) =
+      key -> (if key == "RpcTlsChainCertificateFiles" then Json.False else Json.arr())
+    order12.indices.foreach { first =>
+      val error = read(Release12_0)(order12.drop(first).map(malformed)*)
+        .fold(identity, _ => fail(s"${order12(first)} is taken"))
+      // the one refusal whose text, the reference's, does not name its key
+      val message = error.problem match
+        case ConfigProblem.Ancillary(RpcConfigError.AddressNotText(_)) => "RpcListenAddress"
+        case _                                                         => error.message
+      val named =
+        order12.filter(key => s"(?<![\\w-])$key(?![\\w-])".r.findFirstIn(message).nonEmpty)
+      assertEquals(named, Vector(order12(first)), message)
+    }
+  }
+
+  test("a field 12.0 requires is missed where the reference reads it") {
+    def refused(keys: (String, Json)*) =
+      NodeConfig
+        .parse(Release12_0)(
+          Json
+            .obj(
+              (Vector("ByronGenesisFile", "ShelleyGenesisFile", "ConwayGenesisFile")
+                .map(_ -> Json.fromString("genesis.json")) ++
+                Vector("Major", "Minor", "Alt")
+                  .map(part => s"LastKnownBlockVersion-$part" -> Json.fromInt(0)) ++ keys)*
+            )
+            .noSpaces,
+          strict = true
+        )
+        .leftMap(_.problem)
+    // Alonzo's file is missing: read after Shelley's hash and before Conway's
+    refused("ShelleyGenesisHash" -> Json.arr()) match
+      case Left(ConfigProblem.JsonField(_, "ShelleyGenesisHash", _)) => ()
+      case other                                                     => fail(s"unexpected $other")
+    assertEquals(
+      refused("ConwayGenesisHash" -> Json.arr()).void,
+      Left(ConfigProblem.MissingField("configuration", "AlonzoGenesisFile"))
+    )
+  }
+
   test("the submission window is checked with the second logic, in the reference's order") {
     import TxConfigurationError.*
     def of(keys: (String, Int)*) =
