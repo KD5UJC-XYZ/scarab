@@ -25,6 +25,9 @@
   `TxSubmissionInitDelay` from both forms of the configuration, as cardano-node 12.0.0 does, and so waits 60 seconds by
   default before it asks a new peer for transactions. `ResponderCoreAffinityPolicy` is read and reported as unused, and
   so is `PerasEnabled` where it is true. A flat file with several bad fields is refused for the one cardano-node 12.0.0
-  names. Its `TxSubmissionLogicVersion`, `ResponderCoreAffinityPolicy` and genesis file names are checked and refused in
-  cardano-node's words, any value of the keys cardano-node 12.0.0 no longer reads is accepted, and a transaction
+  names. Its `TxSubmissionLogicVersion`, `ResponderCoreAffinityPolicy`, `DiffusionMode`, `Protocol` and the names of its
+  genesis and checkpoints files are checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0 no longer reads is accepted, and a transaction
   submission window it would stop at is refused at start.
+- Under the `12.0` build the node asks a peer for at most two transactions in one request, and takes the last value of a
+  key that a configuration envelope repeats, both as cardano-node 12.0.0 does. The other builds ask for up to eight, and
+  `11.2` takes the first value, as before.
