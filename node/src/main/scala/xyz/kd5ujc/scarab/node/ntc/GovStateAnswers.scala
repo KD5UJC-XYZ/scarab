@@ -27,6 +27,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   HaskellStateCodecs,
   LedgerFileCodecs,
   LeiosStateCodecs,
+  Node12StateCodecs,
   Params,
   Versions
 }
@@ -72,10 +73,10 @@ object GovStateAnswers:
       case (
             ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
             ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway,
-            StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios
+            StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios | StateLayout.Node12
           ) =>
         true
-      case (ShelleyBasedEra.SDijkstra, StateLayout.Leios)                           => true
+      case (ShelleyBasedEra.SDijkstra, StateLayout.Leios | StateLayout.Node12)      => true
       case (ShelleyBasedEra.SDijkstra, StateLayout.Node11_1 | StateLayout.Node11_2) => false
 
   def evaluateCurrentPParams[E <: EraTag](
@@ -107,6 +108,7 @@ object GovStateAnswers:
         layout match
           case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
           case StateLayout.Leios                           => written(StateLayout.Leios)
+          case StateLayout.Node12                          => written(StateLayout.Node12)
 
   /** `GetGovState`: `queryGovState`, the era's governance state (`Api/State/Query.hs:177-178` at
     * cardano-ledger f649f975), `ShelleyGovState` before Conway and `ConwayGovState` in it, written
@@ -197,6 +199,7 @@ object GovStateAnswers:
         layout match
           case StateLayout.Node11_1 | StateLayout.Node11_2 => Left(Unanswered.Unsupported)
           case StateLayout.Leios                           => written(LeiosStateCodecs)
+          case StateLayout.Node12                          => written(Node12StateCodecs)
 
   /** The record `current` with its item at `index`, the protocol version pair, written as the
     * pair's two items: one item more, the others as they are (`Rec mkLegacy… !> To (pvMajor …) !>

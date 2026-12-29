@@ -55,7 +55,13 @@ class WarmPromotionSuite extends FunSuite:
         case Step.Act(d) =>
           assertEquals(
             d.jobs,
-            List(Job.Activate(2, if trustable then PeerTrust.Trustable else PeerTrust.Untrustable))
+            List(
+              Job.Activate(
+                2,
+                if trustable then PeerTrust.Trustable else PeerTrust.Untrustable,
+                if big then PeerPopulation.BigLedger else PeerPopulation.Ordinary
+              )
+            )
           )
           assertEquals(d.state.peers(1).status, Status.Warm(now))
           assertEquals(d.state.peers(2).status, Status.Activating)

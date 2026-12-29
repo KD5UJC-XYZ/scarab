@@ -64,7 +64,7 @@
  "entries": {
   "def ledger.state.NewEpochState.Layout#ticked": {
    "class": "Mirror",
-   "digest": "027fb7d4aba2c01c",
+   "digest": "1aec19afd0acf90d",
    "note": "TICK records the supplied slot after processing the reward update in the W49 layout. The release 11.1 layout has no last-tick field. The 11.2 layout has none either, its nesPd as 11.1's.",
    "structure": "same",
    "upstream": [

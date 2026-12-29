@@ -298,17 +298,19 @@ object PoolRelays:
 
   /** The relays of a pool in a ledger state read at `version` in the build of `layout`, as the
     * reference reads them there (`DecCBOR StakePoolRelay`, cardano-ledger f649f975
-    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff `:493-508`): a relay of tag 0, 1
-    * or 2 of its length, a port in a word of 16 bits, an address a byte string (`decodeBytes`), and
-    * a DNS name of at most 64 bytes of UTF-8 below version 9 and 128 from it (`DecCBOR DnsName`,
-    * f649f975 `BaseTypes.hs:691-697`, 29a7d656 and 8261c3ff `:692-698`), its text `decodeString`.
-    * The forms each build's cardano-ledger-binary takes differ:
+    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff and 48bf9494 `:493-508`): a relay
+    * of tag 0, 1 or 2 of its length, a port in a word of 16 bits, an address a byte string
+    * (`decodeBytes`), and a DNS name of at most 64 bytes of UTF-8 below version 9 and 128 from it
+    * (`DecCBOR DnsName`, f649f975 `BaseTypes.hs:691-697`, 29a7d656, 8261c3ff and 48bf9494
+    * `:692-698`), its text `decodeString`. The forms each build's cardano-ledger-binary takes
+    * differ:
     *
     *   - 11.1 (048b78d2): an address definite below version 12 and also chunked from it
     *     (`Decoding/Decoder.hs:355-373`), a name definite at every version (`:1614-1615`);
     *   - 11.2 (29a7d656): both definite below version 12 and also chunked from it (`:358-363`,
     *     `:1555-1561`);
-    *   - Leios (8261c3ff): both definite at every version (`:358-359`, `:1555-1557`).
+    *   - Leios (8261c3ff) and 12.0 (89d02d31): both definite at every version (`:358-359`,
+    *     `:1555-1557`).
     *
     * The address follows [[ByteStrings.forLayout]].
     */
@@ -318,8 +320,9 @@ object PoolRelays:
       layout: StateLayout
   ): Either[PoolRelayError, Vector[PoolRelay]] =
     val dnsText = layout match
-      case StateLayout.Node11_2 if version.atLeast(12)                     => DnsText.Chunked
-      case StateLayout.Leios | StateLayout.Node11_1 | StateLayout.Node11_2 => DnsText.Definite
+      case StateLayout.Node11_2 if version.atLeast(12) => DnsText.Chunked
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_1 | StateLayout.Node11_2 =>
+        DnsText.Definite
     sequence(
       relays,
       Reading(

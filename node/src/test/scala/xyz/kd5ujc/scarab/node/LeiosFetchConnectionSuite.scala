@@ -37,6 +37,7 @@ import xyz.kd5ujc.scarab.protocol.{
   EbPoint,
   LeiosFetchFault,
   NtNHeader,
+  ReferenceBuild,
   TxBitmaps,
   TxSubmission2
 }
@@ -239,7 +240,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
             LeiosAdmissionSuite.AtOrigin,
             SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
             _ => IO.unit,
-            AnnouncedHeaders(BigInt(21600))
+            AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
           )
           asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
           notified <- Ref.of[IO, Boolean](false)
@@ -354,7 +355,7 @@ class LeiosFetchConnectionSuite extends FailsOnUncaught:
           LeiosAdmissionSuite.AtOrigin,
           SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         ending <- IO.deferred[Unit]
         asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)

@@ -13,6 +13,7 @@ import cats.syntax.all.*
 import io.circe.parser.parse
 import xyz.kd5ujc.scarab.consensus.FollowerEvent
 import xyz.kd5ujc.scarab.node.{Fatal, FatalReporter}
+import xyz.kd5ujc.scarab.node.metrics.{Catalogue, Collectors, Metrics}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** Logging never waits on a sink (ADR 0028): a sink that stalls fills only its own queue, the lines
@@ -220,6 +221,46 @@ class LogNeverWaitsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         outcomes,
         List(None, None, Some(Log.Dropped(NonEmptyList.one(Sink.Stdout))))
       )
+    )
+  }
+
+  test(
+    "a sink's queue holds 2048 lines behind the one in flight; the next is dropped, and scarab_log_dropped_total says so"
+  ) {
+    TestControl.executeEmbed(
+      for
+        entered <- Deferred[IO, Unit]
+        metrics <- Metrics.create[IO](Catalogue.all)
+        given Metrics[IO] = metrics
+        collectors <- Collectors.Registry.create[IO]
+        // the queue's size is the router's own, as the node opens it
+        outcomes <- LogRouter
+          .routed[IO](
+            settings(),
+            List((Sink.Stdout, Format.Json, stalling(entered))),
+            _ => IO.unit,
+            64,
+            1.second,
+            HostName.Unknown
+          )
+          .use { log =>
+            def offer(n: Int) = log.offer(extended(n))(true, _ => false)
+            for
+              _ <- collectors.add(Collectors.logDropped(log.dropped))
+              flight <- offer(0) <* entered.get
+              queued <- (1 to 2048).toList.traverse(offer)
+              before <- collectors.scrape
+              refused <- offer(2049)
+              after <- collectors.scrape
+            yield (flight, queued.forall(identity), refused, before, after)
+          }
+        (flight, queued, refused, before, after) = outcomes
+      yield
+        assertEquals((flight, queued, refused), (true, true, false))
+        def count(text: String) =
+          text.linesIterator.filter(_.startsWith("scarab_log_dropped_total{")).toList
+        assertEquals(count(before), List("""scarab_log_dropped_total{sink="stdout"} 0"""))
+        assertEquals(count(after), List("""scarab_log_dropped_total{sink="stdout"} 1"""))
     )
   }
 

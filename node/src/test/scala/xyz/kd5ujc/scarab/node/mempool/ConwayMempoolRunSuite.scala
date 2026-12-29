@@ -932,7 +932,7 @@ class ConwayMempoolRunSuite extends FunSuite:
       build match
         case ReferenceBuild.Release11_1 =>
           assertEquals(ours, again, "11.1 annotates again")
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
           // the admission's annotation, at the version it was validated at
           assert(ours.isInstanceOf[Whole.Admitted], s"${build.name}: $ours")
           // at another major version, annotated again with every check

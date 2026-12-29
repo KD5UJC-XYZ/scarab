@@ -33,7 +33,7 @@
   },
   "def node.RpcSettings.parse": {
    "class": "Mirror",
-   "digest": "fcb1d2f6fb4df69f",
+   "digest": "5b5e2c2bbbb97750",
    "evidence": [
     "RpcSettingsSuite"
    ],

@@ -49,10 +49,18 @@ trait PeerStateActions[F[_], A]:
   ): F[Either[EstablishmentError, PeerStateActions.Connection[F]]]
 
   /** Start the hot protocols on an established connection, preserving typed failures. */
-  def activate(peer: A): F[Either[PeerActionError, Unit]] = activate(peer, PeerTrust.Untrustable)
+  def activate(peer: A): F[Either[PeerActionError, Unit]] =
+    activate(peer, PeerTrust.Untrustable, PeerPopulation.Ordinary)
 
-  /** Activate with the trust flags captured when the governor selected this job. */
-  def activate(peer: A, trust: PeerTrust): F[Either[PeerActionError, Unit]]
+  /** Activate with the trust flags and the population captured when the governor selected this job
+    * (`activatePeerConnection`, ouroboros-network e1d9cb90
+    * `ouroboros-network/lib/Ouroboros/Network/PeerSelection/Governor/Types.hs:438-444`).
+    */
+  def activate(
+      peer: A,
+      trust: PeerTrust,
+      population: PeerPopulation
+  ): F[Either[PeerActionError, Unit]]
 
   /** End the hot protocols and keep the connection. */
   def deactivate(peer: A): F[PeerStateActions.Result[PeerStateActions.Deactivation]]
@@ -110,7 +118,7 @@ object PeerStateActions:
       rootsGeneration: BigInt,
       peerSharing: Boolean,
       read: F[Monitoring],
-      activate: PeerTrust => F[Either[PeerActionError, Unit]],
+      activate: (PeerTrust, PeerPopulation) => F[Either[PeerActionError, Unit]],
       deactivate: F[Result[Deactivation]],
       close: F[Result[CloseResult]],
       awaitCold: F[Unit],
@@ -555,7 +563,7 @@ object PeerGovernor:
             )
           )
           .void
-      case Job.Activate(peer, trust) =>
+      case Job.Activate(peer, trust, population) =>
         def outcome(result: Either[PeerActionError, Unit]): F[Outcome[A]] = result match
           case Right(_)    => F.pure[Outcome[A]](Outcome.Activated(peer))
           case Left(error) =>
@@ -620,7 +628,7 @@ object PeerGovernor:
         connectionJob(peer)(
           handle =>
             JobPool.Job(
-              handle.activate(trust).flatMap(outcome),
+              handle.activate(trust, population).flatMap(outcome),
               failed(poll =>
                 closing(handle.close)(poll).flatMap(
                   _.fold(F.pure(PeerStateActions.Release.Lingering))(_ =>
@@ -632,7 +640,7 @@ object PeerGovernor:
             ),
           JobPool
             .Job(
-              actions.activate(peer, trust).flatMap(outcome),
+              actions.activate(peer, trust, population).flatMap(outcome),
               failed(poll =>
                 closing(actions.close(peer))(poll)
                   .map(_.getOrElse(PeerStateActions.Release.Lingering))

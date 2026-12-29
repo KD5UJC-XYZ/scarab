@@ -1,0 +1,101 @@
+{
+ "entries": {
+  "class consensus.leios.peerbudget.FetchLimits": {
+   "class": "Mirror",
+   "digest": "0b481fa09a3fce63",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      760,
+      785
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "LeiosFetchStaticEnv"
+    }
+   ]
+  },
+  "def consensus.leios.peerbudget.FetchLimits#cap": {
+   "class": "Mirror",
+   "digest": "7dc9093a9c22c1df",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      878,
+      880
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "cap"
+    }
+   ]
+  },
+  "val consensus.leios.peerbudget.FetchLimits.MaxIngress": {
+   "class": "Mirror",
+   "digest": "9c7bacfb3b62cb3e",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/LeiosFetch.hs",
+     "lines": [
+      35,
+      36
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "maxLeiosFetchIngressBytes"
+    }
+   ]
+  },
+  "val consensus.leios.peerbudget.FetchLimits.MaxTxsRequest": {
+   "class": "Mirror",
+   "digest": "643bb35e55e6c35c",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs",
+     "lines": [
+      218,
+      219
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "maxLeiosTxsRequestBytesSize"
+    }
+   ]
+  },
+  "val consensus.leios.peerbudget.FetchLimits.default": {
+   "class": "Mirror",
+   "digest": "b400335ec496b162",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      788,
+      801
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "defaultLeiosFetchStaticEnv"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.peerbudget.FetchLimits"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/peerbudget/FetchLimits.scala"
+}

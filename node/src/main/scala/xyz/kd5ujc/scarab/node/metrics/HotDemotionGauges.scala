@@ -31,6 +31,7 @@ object HotDemotionGauges:
     def of(build: ReferenceBuild): Rule = build match
       case ReferenceBuild.Release11_1 => Unexported
       case ReferenceBuild.Release11_2 => Exported
+      case ReferenceBuild.Release12_0 => Exported
       case ReferenceBuild.Leios       => Unexported
 
   /** The nine gauges of one kind of hot demotion, in the order the reference lists them. */

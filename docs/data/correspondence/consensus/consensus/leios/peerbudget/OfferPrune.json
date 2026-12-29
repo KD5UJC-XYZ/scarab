@@ -1,0 +1,50 @@
+{
+ "entries": {
+  "def consensus.leios.peerbudget.OfferPrune.prune": {
+   "class": "Mirror",
+   "digest": "00205c921049154a",
+   "evidence": [
+    "BudgetDecisionSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      210,
+      219
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "pruneOffers"
+    }
+   ]
+  },
+  "enum consensus.leios.peerbudget.OfferPrune": {
+   "class": "Mirror",
+   "digest": "5b765aa65c39a16d",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      200,
+      207
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "OfferPrune"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.peerbudget.OfferPrune"
+   ],
+   "reason": "the companion object of a type; its members are listed by their own keys"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/peerbudget/OfferPrune.scala"
+}

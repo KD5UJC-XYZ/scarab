@@ -4,7 +4,6 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
-import hashlib
 import io
 import json
 import os
@@ -455,48 +454,6 @@ class AllowlistTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
-
-    def test_the_state_relays_and_accounts_exception_matches_its_reviewed_paths_and_repository(self):
-        paths = fmt.ONE_OFF_PATHS[1977]
-        self.assertEqual(len(set(paths)), 6)
-        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
-        self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         '79483cf186e36dea5dfc76ed1e3d2601ee2dbd6d6113a04975705d2509609800')
-        self.assertFalse(any(fmt.allowed(p) for p in paths))
-        def pull(number=1977, head='fix/state-decoders-read-as-reference', base='main', head_repo=1410796506,
-                 base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
-            return scoped_pull(number, head, base, head_repo, base_repo, head_name, base_name)
-
-        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pull()), ['AGENTS.md'])
-        missing_name = pull()
-        del missing_name['head']['repo']['full_name']
-        for other in [missing_name, pull(number=1978), pull(base='dev'), pull(head='other'), pull(head_repo=42),
-                      pull(base_repo=42), pull(head_repo=42, base_repo=42), pull(head_name='fork/scarab'),
-                      pull(base_name=None), pull(head_name=None),
-                      pull(head_name='other/scarab', base_name='other/scarab'), {'number': 1977}]:
-            with self.subTest(pull=other):
-                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
-
-    def test_the_12_0_state_layout_exception_matches_its_reviewed_paths_and_repository(self):
-        paths = fmt.ONE_OFF_PATHS[1989]
-        self.assertEqual(len(set(paths)), 181)
-        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
-        self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         'a5b0cfc63b8a14bb2027840b74dba8cfa209fc73ee9bc5423fae882dc0b9116f')
-        self.assertFalse(any(fmt.allowed(p) for p in paths))
-        def pull(number=1989, head='feat/1979-layout-12.0', base='main', head_repo=1410796506,
-                 base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
-            return scoped_pull(number, head, base, head_repo, base_repo, head_name, base_name)
-
-        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pull()), ['AGENTS.md'])
-        missing_name = pull()
-        del missing_name['head']['repo']['full_name']
-        for other in [missing_name, pull(number=1990), pull(base='dev'), pull(head='other'), pull(head_repo=42),
-                      pull(base_repo=42), pull(head_repo=42, base_repo=42), pull(head_name='fork/scarab'),
-                      pull(base_name=None), pull(head_name=None),
-                      pull(head_name='other/scarab', base_name='other/scarab'), {'number': 1989}]:
-            with self.subTest(pull=other):
-                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
 
     def test_every_one_off_names_both_its_refs_and_its_paths(self):
         self.assertEqual(set(fmt.ONE_OFF_REFS), set(fmt.ONE_OFF_PATHS))

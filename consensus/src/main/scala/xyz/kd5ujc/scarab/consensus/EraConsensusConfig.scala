@@ -121,13 +121,13 @@ object EraConsensusConfig:
       type Window = EpochGeometry.RandomnessWindow
       def era: ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
       def protocol: ConsensusProtocol = build match
-        case ReferenceBuild.Leios                                    => ConsensusProtocol.Praos2
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => ConsensusProtocol.Praos2
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => ConsensusProtocol.Praos
       def candidateNonceWindow(geometry: EpochGeometry): EpochGeometry.RandomnessWindow =
         geometry.praosRandomnessWindow
       def params(config: PraosConfig): ConsensusParams[EpochGeometry.RandomnessWindow] =
         build match
-          case ReferenceBuild.Leios =>
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             ConsensusParams.Praos2(
               config.slotsPerKesPeriod,
               config.maxKesEvolutions,

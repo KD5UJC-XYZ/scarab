@@ -8,6 +8,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   RttObservation,
   TimeSpan
 }
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.leiosfetch.{FetchFacts, MemoryLeiosWriter}
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.needed
 import cats.data.NonEmptyVector
@@ -62,6 +63,7 @@ import xyz.kd5ujc.scarab.protocol.{
   LeiosNotify,
   LeiosWireError,
   ProtocolError,
+  ReferenceBuild,
   TxBitmaps,
   TxSubmission2Fixtures
 }
@@ -211,7 +213,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                 )
                 .background
                 .surround(
-                  activated(a, node.initiator(connection, _))(
+                  activated(a, node.initiator(connection, PeerPopulation.Ordinary, _))(
                     LeiosFetchRig
                       .running(node, Some(p.slot))
                       .surround(
@@ -259,7 +261,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           (a, b) <- Bearer.inMemory[IO](64)
           // the activation is released as soon as the hot protocols are told to stop
           stoppedAtOnce = (net: Net) ?=>
-            activatedWith(a, node.initiator(connection, _))(results =>
+            activatedWith(a, node.initiator(connection, PeerPopulation.Ordinary, _))(results =>
               results.terminateHot.as(results)
             ).flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
           ended <- typed(
@@ -318,7 +320,9 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosFetch = Some(node.initiator(connection, warm.keepAliveRtt))
+                        leiosFetch = Some(
+                          node.initiator(connection, PeerPopulation.Ordinary, warm.keepAliveRtt)
+                        )
                       )
                       .use(_.finishGracefully(false))
                   ) *> warm.applications.terminateHot *>
@@ -424,7 +428,9 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                             None,
                             ChainSyncTimeouts.PeerTrust.Untrustable,
                             None,
-                            leiosFetch = Some(node.initiator(connection, warm.keepAliveRtt))
+                            leiosFetch = Some(
+                              node.initiator(connection, PeerPopulation.Ordinary, warm.keepAliveRtt)
+                            )
                           )
                           .use(hot =>
                             LeiosFetchRig.offering(node, connection)(
@@ -478,7 +484,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           (a, b) <- Bearer.inMemory[IO](64)
           // released neither ended on the wire nor told to stop
           released = (net: Net) ?=>
-            activatedWith(a, node.initiator(connection, _))(IO.pure)
+            activatedWith(a, node.initiator(connection, PeerPopulation.Ordinary, _))(IO.pure)
               .flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
           ended <- typed(
             Served
@@ -610,7 +616,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           LeiosAdmissionSuite.AtOrigin,
           SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         _ <- LeiosFetchRig.tracked(node, block.announced)
         (a, b) <- Bearer.inMemory[IO](64)
@@ -648,12 +654,19 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                             None,
                             leiosFetch = Some(
                               startingAfter(
-                                node.initiator(connection, warm.keepAliveRtt),
+                                node.initiator(
+                                  connection,
+                                  PeerPopulation.Ordinary,
+                                  warm.keepAliveRtt
+                                ),
                                 turn.get
                               )
                             ),
                             leiosNotify = Some(
-                              endingAtOnce(node.notifyInitiator(connection, context), settle)
+                              endingAtOnce(
+                                node.notifyInitiator(connection, PeerPopulation.Ordinary, context),
+                                settle
+                              )
                             )
                           )
                           .use(use)
@@ -852,7 +865,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         _ <- registration.sampled(first, identity)
         seen <- typed(
           node
-            .initiator(connection, registration.reader)
+            .initiator(connection, PeerPopulation.Ordinary, registration.reader)
             .client
             .use(_ =>
               for

@@ -1041,6 +1041,32 @@ class LeiosStoreSuite extends FailsOnUncaught:
     )
   }
 
+  dirs.test("the offsets of a body's write are its own, whatever a promotion does after it") {
+    dir =>
+      val (passed, open) = (point(5, 1), point(15, 2))
+      def write(s: RocksLeiosStore[IO], at: EbPoint, txs: SortedMap[Int, Bytes])(
+          between: IO[Unit]
+      )(using Handle[IO, LeiosStoreError]) =
+        s.writeThen(LeiosWrite.EbBodyOffsets(at, body(2), Vector.empty, txs))(between)
+      store(dir / "leios").use(s =>
+        ok(
+          for
+            before <- write(s, passed, txsOf(2))(s.promoteToImmutable(slot(6), Vector.empty))
+            after <- write(s, passed, txsOf(2))(IO.unit)
+            partial <- write(s, open, txsOf(1))(IO.unit)
+            rest <- write(s, open, txsOf(2) - 0)(IO.unit)
+            again <- write(s, open, SortedMap.empty)(IO.unit)
+            stored <- s.stored(Volatile, open)
+          yield
+            assertEquals(before, SortedSet(0, 1), "the promotion came after the write")
+            assertEquals(after, SortedSet.empty[Int], "the promotion came before it")
+            assertEquals(partial, SortedSet(0))
+            assertEquals((rest, again), (SortedSet(0, 1), SortedSet(0, 1)), "held already or given")
+            assertEquals(stored, Some(body(2).encoded -> txsOf(2)))
+        )
+      )
+  }
+
   dirs.test("a receipt is of the partition the point's reads go to once its write committed") {
     dir =>
       val (left, taken, cut) = (point(5, 1), point(5, 2), point(15, 3))
@@ -1095,6 +1121,40 @@ class LeiosStoreSuite extends FailsOnUncaught:
           yield assertEquals(read, confirmed(0, 1)())
         )
       )
+  }
+
+  dirs.test("transactions whose write reads no receipt land while receipts are held back") { dir =>
+    // the write of cardano-node 12.0.0 (`WriteTxs`, ouroboros-consensus ea09ca5b
+    // `Storage/LeiosDB/Impl/SQLite.hs:276-279`)
+    val (at, passed) = (point(15, 1), point(5, 2))
+    store(dir / "leios").use(s =>
+      ok(
+        for
+          _ <- s.writeEbBody(at, body(2), Vector.empty, SortedMap.empty)
+          _ <- s.writeEbBody(passed, body(2), Vector.empty, SortedMap.empty)
+          _ <- s.promoteToImmutable(slot(6), Vector.empty)
+          landed <- IO.ref(false)
+          // between a truncation's deletion and its end no receipt can be read
+          _ <- s.truncateImmutableThen(slot(6))(
+            ok(s.write(LeiosWrite.TxsLanded(at, txsOf(2)))).timeout(10.seconds) *> landed.set(true),
+            IO.unit
+          )
+          // at a point promotion passed the write is done at once, and writes nothing
+          _ <- s.write(LeiosWrite.TxsLanded(passed, txsOf(2)))
+          during <- landed.get
+          stored <- (s.stored(Volatile, at), s.stored(Volatile, passed)).tupled
+        yield
+          assert(during)
+          // the rows are those of the write that reads a receipt
+          assertEquals(
+            stored,
+            (
+              Some(body(2).encoded -> txsOf(2)),
+              Some(body(2).encoded -> SortedMap.empty[Int, Bytes])
+            )
+          )
+      )
+    )
   }
 
   dirs.test("a truncation canceled once its rows are deleted still moves the promoted slot") {

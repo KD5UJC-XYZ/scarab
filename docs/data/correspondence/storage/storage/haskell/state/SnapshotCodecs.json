@@ -14,5 +14,25 @@
   "given storage.haskell.state.SnapshotCodecs#stakeWithDelegation": null,
   "trait storage.haskell.state.SnapshotCodecs": null
  },
+ "entries": {
+  "def storage.haskell.state.SnapshotCodecs#vMapOf": {
+   "class": "Mirror",
+   "digest": "9e8b451aaa33549e",
+   "note": "a repeated key refused at every version in the 12.0 layout; the other layouts read these maps as mapOf does at the version given, by which the last of a repeated key wins below 9",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      868,
+      877
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
+     "symbol": "decodeVMap"
+    }
+   ]
+  }
+ },
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/SnapshotCodecs.scala"
 }

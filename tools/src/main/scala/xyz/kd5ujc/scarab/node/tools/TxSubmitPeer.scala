@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.protocol.{
   NtnVersion,
   ProtocolError,
   ReferenceBuild,
+  ReferenceBuildNotYet,
   TxSubmission2,
   TxSubmissionPolicy
 }
@@ -200,7 +201,7 @@ object TxSubmitPeer extends IOApp:
         Host.fromString(host),
         port.toIntOption.flatMap(Port.fromInt),
         magic.toLongOption,
-        ReferenceBuild.parse(build).toOption,
+        ReferenceBuild.parse(build).toOption.flatMap(ReferenceBuildNotYet.admitted(_).toOption),
         eras.get(era),
         seconds.toIntOption.filter(_ > 0)
       ).tupled match
@@ -221,7 +222,7 @@ object TxSubmitPeer extends IOApp:
     */
   private[tools] def bundle(build: ReferenceBuild): HotBundle = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HotBundle.Release
-    case ReferenceBuild.Leios                                    => HotBundle.Leios
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => HotBundle.Leios
 
   private def submit(
       peer: SocketAddress[Host],

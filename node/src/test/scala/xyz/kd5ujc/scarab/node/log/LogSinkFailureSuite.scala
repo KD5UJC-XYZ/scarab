@@ -13,6 +13,7 @@ import cats.syntax.all.*
 import io.circe.parser.parse
 import xyz.kd5ujc.scarab.consensus.FollowerEvent
 import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.storage.StorageTestKit
 
 /** A sink that cannot take a line drops it, without failing what logged it: the other sinks still
   * take the line, the failure is reported once per streak, and the sink takes lines again when the
@@ -477,6 +478,56 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         SinkReport.Recovered(Sink.File, 1)
       )
     )
+  }
+
+  /** A file whose close, once the stream is closed, does `closed`, with a line written to it: its
+    * release.
+    */
+  private def closing(closed: () => Unit): Resource[IO, IO[Unit]] =
+    StorageTestKit.tempDir.evalMap { dir =>
+      val calls = new FileCalls:
+        def move(from: Path, to: Path): Unit = FileCalls.real.move(from, to)
+        def open(file: FileSink): RotatingFile.Open =
+          val open = FileCalls.real.open(file)
+          open.stream.close()
+          open.copy(stream = new java.io.FileOutputStream(file.path.toFile, true) {
+            override def close(): Unit = { super.close(); closed() }
+          })
+      RotatingFile
+        .resource[IO](
+          FileSink((dir / "node.jsonl").toNioPath, Format.Json, maxBytes = 1024, keep = 1),
+          calls
+        )
+        .allocated
+        .flatMap((file, release) =>
+          file.write("a line").map(assertEquals(_, Right(()))).as(release)
+        )
+    }
+
+  test("a file whose close does not return holds the release for its bound, not until it does") {
+    val gate = new java.util.concurrent.CountDownLatch(1)
+    val entered = new java.util.concurrent.CountDownLatch(1)
+    // the release is given two seconds more than its bound; the gate then opens whatever it did
+    closing { () =>
+      entered.countDown(); gate.await()
+    }.use(release =>
+      release.start
+        .flatMap(_.joinWithNever.as(true).timeoutTo(3.seconds, IO.pure(false)))
+        .timed
+        // on a busy host the close may be entered only after the release has given it up
+        .product(IO.blocking(entered.await(30, java.util.concurrent.TimeUnit.SECONDS)))
+        .guarantee(IO(gate.countDown()))
+        .map { case ((took, ended), closed) =>
+          assert(closed, "the file was not closed")
+          assert(ended, "the release waited for the close")
+          assert(took >= 1.second, s"the close was given only $took")
+        }
+    )
+  }
+
+  test("a file whose close fails fails the release with that error") {
+    val failed = new java.io.IOException("Input/output error")
+    closing(() => throw failed).use(_.attempt.map(assertEquals(_, Left(failed))))
   }
 
   test("a write under way at release closes the file it opened, and no later write opens it") {

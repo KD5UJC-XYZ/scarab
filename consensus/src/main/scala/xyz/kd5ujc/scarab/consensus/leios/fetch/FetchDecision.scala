@@ -295,26 +295,33 @@ final class FetchDecision[R, P: Order]:
     )
 
 object FetchDecision:
-  /** `fetchPriorityTiers` (`Decision.hs:706-725` at ee9649b0), in the order they are fetched: the
-    * points a verified certificate names, oldest first, as no block certifying one can be selected
-    * until the node holds its closure; then those still worth voting on, oldest first; then the
-    * rest, freshest first. While the horizon is unknown every uncertified point is in the second
-    * tier. A point is stale if its slot plus the window is before the current slot, the sum not
-    * wrapping at the greatest slot. The sorts are stable, over the order the offers are given in.
+  /** `fetchPriorityTiers` (`Decision.hs:706-725` at ee9649b0): [[tiers]], a point being stale if
+    * its slot plus the window is before the current slot, the sum not wrapping at the greatest
+    * slot. While the horizon is unknown no point is.
     */
   def priorityTiers[V](
       horizon: Option[LeiosVotingHorizon],
       offers: Vector[(EbPoint, ElectionFocus, V)]
   ): (Vector[V], Vector[V], Vector[V]) =
+    tiers(offers)(slot =>
+      horizon.exists(h => slot.toBigInt + h.window.toBigInt < h.current.toBigInt)
+    )
+
+  /** The offers in the order they are fetched: the points a verified certificate names, oldest
+    * first, as no block certifying one can be selected until the node holds its closure; then those
+    * still worth voting on, oldest first; then those of a `stale` slot, freshest first. The sorts
+    * are stable, over the order the offers are given in.
+    */
+  private[leios] def tiers[V](offers: Vector[(EbPoint, ElectionFocus, V)])(
+      stale: Word64 => Boolean
+  ): (Vector[V], Vector[V], Vector[V]) =
     def slotOf(offer: (EbPoint, ElectionFocus, V)): BigInt = offer._1.slot.toBigInt
-    def stale(slot: BigInt): Boolean =
-      horizon.exists(h => slot + h.window.toBigInt < h.current.toBigInt)
     val (certified, uncertified) = offers.partition((_, focus, _) =>
       focus match
         case ElectionFocus.Certified(_) => true
         case ElectionFocus.Announced(_) => false
     )
-    val (low, high) = uncertified.partition(offer => stale(slotOf(offer)))
+    val (low, high) = uncertified.partition((point, _, _) => stale(point.slot))
     (
       certified.sortBy(slotOf).map(_._3),
       high.sortBy(slotOf).map(_._3),

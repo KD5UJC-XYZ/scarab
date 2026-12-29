@@ -441,7 +441,8 @@ object ShelleyUtxo:
     */
   def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Shelley] =
     build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios |
+          ReferenceBuild.Release12_0 =>
         InjectShelleyUtxoFailure[Shelley](identity)
 
   /** `utxoInductive` (`Shelley/Rules/Utxo.hs:336-404`, cardano-ledger f649f975; the same at
@@ -764,8 +765,9 @@ object AllegraUtxo:
     */
   def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Allegra] =
     build match
-      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
+      case ReferenceBuild.Release11_1 => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        injectShelleyFailure11_2
 
   /** `validateOutsideValidityIntervalUTxO` (`Allegra/Rules/Utxo.hs:230-237`, cardano-ledger
     * f649f975), with `inInterval` (`Allegra/Scripts.hs:504-509`): from `invalidBefore`, and before
@@ -958,8 +960,9 @@ object MaryUtxo:
     */
   def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Mary] =
     build match
-      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
+      case ReferenceBuild.Release11_1 => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        injectShelleyFailure11_2
 
 /** Alonzo's predicates of UTXO (`eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxo.hs`,
   * cardano-ledger f649f975).
@@ -1288,8 +1291,9 @@ object AlonzoUtxo:
     */
   def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Alonzo] =
     build match
-      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
+      case ReferenceBuild.Release11_1 => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        injectShelleyFailure11_2
 
   /** `utxoTransition` (`Alonzo/Rules/Utxo.hs:486-576`, cardano-ledger f649f975; the same at
     * 9df9f98c, `:497-587`): UTXO's predicates in the reference's order, every failure recorded,
@@ -1820,8 +1824,9 @@ object BabbageUtxo:
     */
   def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Babbage] =
     build match
-      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
+      case ReferenceBuild.Release11_1 => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        injectShelleyFailure11_2
 
   /** `utxoTransition` (`Babbage/Rules/Utxo.hs:415-447`, cardano-ledger f649f975; the same at
     * 9df9f98c, `:430-462`): UTXO's predicates (`babbageUtxoValidation`), every failure recorded;
@@ -1938,8 +1943,9 @@ object ConwayUtxo:
     */
   def injectShelleyFailure(build: ReferenceBuild): InjectShelleyUtxoFailure[Conway] =
     build match
-      case ReferenceBuild.Release11_1                        => injectShelleyFailure11_1
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => injectShelleyFailure11_2
+      case ReferenceBuild.Release11_1 => injectShelleyFailure11_1
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        injectShelleyFailure11_2
 
   /** `babbageToConwayUtxoPredFailure` (`Conway/Rules/Utxo.hs:373-381`, cardano-ledger f649f975). */
   def babbageToConwayUtxoPredFailure[E <: EraTag](

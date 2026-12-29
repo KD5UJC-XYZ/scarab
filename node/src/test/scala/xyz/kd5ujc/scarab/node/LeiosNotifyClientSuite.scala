@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.leiosfetch.FetchFacts
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.needed
 import xyz.kd5ujc.scarab.consensus.leios.fetch.{FetchRequest, RuntimeError}
@@ -61,7 +62,13 @@ import xyz.kd5ujc.scarab.network.{
   TxSubmissionServer
 }
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.Reply
-import xyz.kd5ujc.scarab.protocol.{ChainSyncFixtures, EbPoint, HfcHeader, TxSubmission2Fixtures}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSyncFixtures,
+  EbPoint,
+  HfcHeader,
+  ReferenceBuild,
+  TxSubmission2Fixtures
+}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -206,14 +213,14 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       v,
       clock,
       e => events.update(_ :+ e),
-      AnnouncedHeaders(BigInt(21600))
+      AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
     )
 
   /** `use` with `upstream` registered as a peer of `fetch`. */
   private def registered[A](fetch: LeiosFetchNode[IO])(
       use: LeiosPeerLifetimeId[LeiosPeer] => IO[A]
   ): IO[A] =
-    typed(fetch.registered(upstream).use(use)).flatMap(
+    typed(fetch.registered(upstream, PeerPopulation.Ordinary).use(use)).flatMap(
       _.leftMap(e => new AssertionError(e.message)).liftTo[IO]
     )
 
@@ -519,7 +526,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                 v,
                 system,
                 e => events.update(_ :+ e),
-                AnnouncedHeaders(BigInt(21600))
+                AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
               )
               peer(fetch.notifyHandling(id, context, st).handle(announcement(name)))
             }
@@ -1283,7 +1290,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           view(1.second),
           clock,
           e => events.update(_ :+ e),
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         (a, b) <- Bearer.inMemory[IO](64)
         result <- typed(
@@ -1309,7 +1316,8 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosNotify = Some(client.notifyInitiator(upstream, context))
+                        leiosNotify =
+                          Some(client.notifyInitiator(upstream, PeerPopulation.Ordinary, context))
                       )
                       .use(connection =>
                         acquired(3) *> relay(vote(0)) *> acquired(4) *>
@@ -1390,7 +1398,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
           view(1.second),
           clock,
           _ => IO.unit,
-          AnnouncedHeaders(BigInt(21600))
+          AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
         )
         (a, b) <- Bearer.inMemory[IO](64)
         ended <- typed(
@@ -1422,7 +1430,8 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
                         None,
                         ChainSyncTimeouts.PeerTrust.Untrustable,
                         None,
-                        leiosNotify = Some(client.notifyInitiator(upstream, context))
+                        leiosNotify =
+                          Some(client.notifyInitiator(upstream, PeerPopulation.Ordinary, context))
                       )
                       .surround(notifyEnded)
                   }

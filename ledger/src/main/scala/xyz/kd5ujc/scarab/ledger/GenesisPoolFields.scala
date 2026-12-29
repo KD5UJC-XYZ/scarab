@@ -95,6 +95,14 @@ object GenesisPoolFields:
           .filterNot(_.isNull)
           .traverse(leiosKey)
           .map(state.PoolParamsBlsKey.Leios(_))
+      // as the Leios build's (cardano-ledger 89d02d31 `State/StakePool.hs`)
+      case StateLayout.Node12 =>
+        j.hcursor
+          .downField("blsKey")
+          .focus
+          .filterNot(_.isNull)
+          .traverse(leiosKey)
+          .map(state.PoolParamsBlsKey.Node12(_))
 
   private def leiosKey(j: Json): Either[ConfigError, state.BlsKey] =
     val c = j.hcursor

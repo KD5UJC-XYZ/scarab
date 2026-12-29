@@ -282,6 +282,10 @@ reading the partition the point's reads still go to (`Impl/SQLite/Maintenance.hs
 across both its deletion of the immutable rows and the move of the slot, so no receipt is read between the two
 (`Impl/SQLite/Maintenance.hs:185-211` at ee9649b0). A receipt says what was held when it was read, and a later promotion can still retire the point.
 
+The fetch of the `12.0` build writes the same rows and reads no receipt, as cardano-node 12.0.0 does
+(`Impl/SQLite.hs:272-279` at ouroboros-consensus ea09ca5b): `LeiosWrite.EbBodyOffsets` answers with the offsets the
+write itself found or left, and `LeiosWrite.TxsLanded` with nothing, once the write has committed.
+
 `promoteToImmutable` promotes the endorser blocks it is given, all of them or none, in one batch, as the
 reference's does (`sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-168` at d6856cd1). One the
 immutable partition has a row of is left as it is; any other is copied from the volatile partition at its

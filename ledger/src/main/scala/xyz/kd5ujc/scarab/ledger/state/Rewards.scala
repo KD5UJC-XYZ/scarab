@@ -276,10 +276,14 @@ object RewardFreeVars:
       */
     case Node11_2
 
+    /** The 12.0 layout has the Leios layout's minimums (cardano-ledger 89d02d31). */
+    case Node12(minPoolCost: Coin, minPoolMargin: Rational)
+
     def stateLayout: StateLayout = this match
-      case Node11_1    => StateLayout.Node11_1
-      case Leios(_, _) => StateLayout.Leios
-      case Node11_2    => StateLayout.Node11_2
+      case Node11_1     => StateLayout.Node11_1
+      case Leios(_, _)  => StateLayout.Leios
+      case Node11_2     => StateLayout.Node11_2
+      case Node12(_, _) => StateLayout.Node12
 
     /** The cost and margin a pool's leader and member rewards are computed with, from its own
       * `cost` and `margin` under protocol major `major`: CIP-23's effective cost and margin, the
@@ -296,8 +300,16 @@ object RewardFreeVars:
     def effective(major: BigInt, cost: BigInt, margin: Rational): (BigInt, Rational) = this match
       case Node11_1 | Node11_2 => (cost, margin)
       case Leios(minPoolCost, minPoolMargin) =>
-        if major >= 12 then (cost.max(minPoolCost.value), margin.max(minPoolMargin))
-        else (cost, margin)
+        clamped(major, cost, margin)(minPoolCost, minPoolMargin)
+      case Node12(minPoolCost, minPoolMargin) =>
+        clamped(major, cost, margin)(minPoolCost, minPoolMargin)
+
+    private def clamped(major: BigInt, cost: BigInt, margin: Rational)(
+        minPoolCost: Coin,
+        minPoolMargin: Rational
+    ): (BigInt, Rational) =
+      if major >= 12 then (cost.max(minPoolCost.value), margin.max(minPoolMargin))
+      else (cost, margin)
 
 /** Exactly one reward, represented by its singleton set. The private representation lets completion
   * reuse the accumulated covariant map without allocating a set and tree per account. On the wire

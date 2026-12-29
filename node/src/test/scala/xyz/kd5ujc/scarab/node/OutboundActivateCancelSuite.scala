@@ -92,7 +92,7 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
         view,
         slotClock,
         _ => IO.unit,
-        AnnouncedHeaders(BigInt(21600))
+        AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
       )
     yield (fetchNode, context)
 
@@ -127,11 +127,11 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
   ): (NodeToNode.Settings, NodeToNodeServer.Settings) =
     val bundle = build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => HotBundle.Release
-      case ReferenceBuild.Leios                                    => HotBundle.Leios
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => HotBundle.Leios
     // the Leios mini-protocols are of version 16 and later ([[HotBundle.leiosAt]])
     val version = build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => NtnVersion.LatestReleased
-      case ReferenceBuild.Leios                                    => NtnVersion.V16
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => NtnVersion.V16
     val client =
       NodeToNode.Settings(bundle = bundle, maxVersion = version).sharing(build).offering(build)
     val server =
@@ -242,7 +242,10 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
               .monitorPeerConnection(peer)
               .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
             before <- IO.monotonic
-            activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+            activated <- handle.activate(
+              ChainSyncTimeouts.PeerTrust.Untrustable,
+              PeerPopulation.Ordinary
+            )
             after <- IO.monotonic
             _ <- handle.awaitCold
             didEnter <- entered.get
@@ -298,7 +301,10 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
           _ <- childrenReleased.get
           statusBeforeActivate <- handle.read.map(_.status)
           before <- IO.monotonic
-          activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+          activated <- handle.activate(
+            ChainSyncTimeouts.PeerTrust.Untrustable,
+            PeerPopulation.Ordinary
+          )
           after <- IO.monotonic
           _ <- holdMonitor.complete(())
           _ <- handle.awaitCold
@@ -386,7 +392,9 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
             handle <- current.outbound
               .monitorPeerConnection(peer)
               .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
-            activateFiber <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable).start
+            activateFiber <- handle
+              .activate(ChainSyncTimeouts.PeerTrust.Untrustable, PeerPopulation.Ordinary)
+              .start
             _ <- childCancelled.get
             _ <- activateFiber.cancel
             activateOutcome <- activateFiber.join
@@ -458,7 +466,10 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
                 handle <- current.outbound
                   .monitorPeerConnection(peer)
                   .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
-                activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+                activated <- handle.activate(
+                  ChainSyncTimeouts.PeerTrust.Untrustable,
+                  PeerPopulation.Ordinary
+                )
                 _ <- handle.awaitCold
                 fatals <- current.fatalities.get
                 losses <- current.losses.get
@@ -499,7 +510,10 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
                 .monitorPeerConnection(peer)
                 .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
               before <- IO.monotonic
-              activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+              activated <- handle.activate(
+                ChainSyncTimeouts.PeerTrust.Untrustable,
+                PeerPopulation.Ordinary
+              )
               after <- IO.monotonic
               _ <- holdMonitor.complete(())
               _ <- handle.awaitCold
@@ -554,7 +568,10 @@ class OutboundActivateCancelSuite extends FailsOnUncaught:
               .monitorPeerConnection(peer)
               .flatMap(_.liftTo[IO](new AssertionError("missing connection handle")))
             before <- IO.monotonic
-            activated <- handle.activate(ChainSyncTimeouts.PeerTrust.Untrustable)
+            activated <- handle.activate(
+              ChainSyncTimeouts.PeerTrust.Untrustable,
+              PeerPopulation.Ordinary
+            )
             after <- IO.monotonic
             _ <- holdMonitor.complete(())
             _ <- handle.awaitCold

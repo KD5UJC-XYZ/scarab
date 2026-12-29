@@ -102,7 +102,7 @@
   },
   "def storage.haskell.state.NodeTypeCodecs#dijkstraPParams": {
    "class": "Mirror",
-   "digest": "6baa951251e78de9",
+   "digest": "0b3486b4afd2ea41",
    "evidence": [
     "V10BodyGoldenSuite",
     "DijkstraParamProposalSuite",
@@ -310,18 +310,38 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
      "symbol": "decodeStrictSeq"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/DecCBOR.hs",
+     "lines": [
+      470,
+      471
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "DecCBOR (SSeq.StrictSeq a)"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1140,
+      1143
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "89d02d31f78cb8116866d10683f08e78c8d40e59",
+     "symbol": "decodeStrictSeq"
     }
    ]
   },
   "given storage.haskell.state.NodeTypeCodecs#rewardAccount": {
    "class": "Mirror",
-   "digest": "767741f670ad96f6",
+   "digest": "daa93aca6d9dfcea",
    "evidence": [
     "StateRelaysAccountsSuite",
     "EraRatifyStoredSuite",
     "FuturePoolParamsCodecSuite"
    ],
-   "note": "an account address of the state (a withdrawal's, a proposal's return account, the future parameters'), its header and network read as DecCBOR AccountAddress reads them: 29 bytes whose header is 0xe0, 0xe1, 0xf0 or 0xf1 (headerIsAccountAddress), a network above 1 refused as Convert.accountAddress refuses it (VocabError.OutOfRange of the network) and any other header as OutOfRange; written as the bytes of the address. Before #1967 the network was the header's low nibble, 0 to 15. The mirror is of the header and network only: the outer 29-byte string is read by Codec.bytesSized, which takes a chunked byte string at every version, where the references take one only from version 12 (11.1, 11.2) or never (Leios); that predates #1967 and is recorded on it.",
+   "note": "an account address of the state (a withdrawal's, a proposal's return account, the future parameters'), its header and network read as DecCBOR AccountAddress reads them: 29 bytes whose header is 0xe0, 0xe1, 0xf0 or 0xf1 (headerIsAccountAddress), a network above 1 refused as Convert.accountAddress refuses it (VocabError.OutOfRange of the network) and any other header as OutOfRange; written as the bytes of the address, a network above 1 refused by the writer too in the 12.0 layout, the reference's Network having no such value. Before #1967 the network was the header's low nibble, 0 to 15. The mirror is of the header and network only: the outer 29-byte string is read by Codec.bytesSized, which takes a chunked byte string at every version, where the references take one only from version 12 (11.1, 11.2) or never (Leios, 12.0); that predates #1967 and is recorded on it, and on #1979 for the 12.0 layout.",
    "structure": "same",
    "upstream": [
     {
@@ -352,6 +372,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+     "symbol": "decodeAccountAddressT"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Address.hs",
+     "lines": [
+      955,
+      972
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "48bf9494a983917c3c1a04209b8ba389013136e9",
      "symbol": "decodeAccountAddressT"
     }
    ]

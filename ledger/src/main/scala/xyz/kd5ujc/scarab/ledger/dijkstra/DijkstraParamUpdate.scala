@@ -179,8 +179,9 @@ object DijkstraParamUpdate:
     */
   def decode(n: Node, build: ReferenceBuild): Result[DijkstraParamUpdate] =
     val decoders = build match
-      case ReferenceBuild.Release11_1                        => release11_1Decoders
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => fieldDecoders
+      case ReferenceBuild.Release11_1 => release11_1Decoders
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        fieldDecoders
     Sparse
       .read(n, what, required = Set.empty)(decoders.keySet)
       .flatMap(

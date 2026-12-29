@@ -144,6 +144,7 @@ import xyz.kd5ujc.scarab.node.log.{
   PlutusVmSelection,
   Severity,
   Sink,
+  StandardStream,
   Traced
 }
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
@@ -1052,7 +1053,9 @@ object Main extends IOApp:
   ): Option[IO[Either[ConfigError, Map[log.EventKind, log.Threshold]]]] =
     build match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => None
-      case ReferenceBuild.Release11_2 =>
+      // 12.0's node takes `HermodTracing` as an object or a path (cardano-node d9ee5c7a
+      // `CardanoConfigResolve.hs:164-172`), of an envelope in format 5: still to come (#1979)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
         xyz.kd5ujc.scarab.ledger.json.NativeJson
           .decodeStrict(xyz.kd5ujc.scarab.codec.Bytes.fromArray(bytes))
           .toOption
@@ -1830,10 +1833,13 @@ object Main extends IOApp:
     * top-level handler does before it exits with 1 (cardano-node 11.1.3,
     * `cardano-node/src/Cardano/Node/Handlers/TopLevel.hs` 190-195). The write is waited for at most
     * [[FailedStartBound]], then abandoned, never cancelled or joined, as the log's own summary at
-    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end.
+    * its closing is (ADR 0028): a stderr nobody reads does not keep the process from its end. It
+    * takes its turn with what else writes to stderr ([[log.StandardStream]]).
     */
-  private def failedStart(text: String): IO[Unit] =
-    StallDiagnostics.bounded[IO](FailedStartBound)(IO.consoleForIO.errorln(s"scarab: $text"))
+  private[node] def failedStart(text: String): IO[Unit] =
+    StallDiagnostics.bounded[IO](FailedStartBound)(
+      IO.blocking(StandardStream.errorln(s"scarab: $text"))
+    )
 
   /** How long a failed start's line waits for stderr: the bound of the log's summary. */
   private val FailedStartBound = 1.second
@@ -2291,7 +2297,7 @@ object Main extends IOApp:
   private final case class Supply(
       blockPool: BlockPool[IO],
       genesisRuntime: Option[GenesisRuntime[IO]],
-      leiosFetch: Option[LeiosFetchNode[IO]],
+      leiosFetch: Option[LeiosNode.Any[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       leiosElections: Option[LeiosVoteElections[IO]],
       voting: Resource[IO, Unit],
@@ -3123,30 +3129,34 @@ object Main extends IOApp:
           cats.effect.std.Queue
             .bounded[IO, LeiosPrevalidation.Arrived](LeiosPrevalidation.QueueDepth)
         )
-      leiosFetch <- run.leios.traverse { store =>
-        (
-          cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
-          chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
-        ).flatMapN { (seed, tip) =>
-          // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
-          // body's transactions are looked up in the mempool's index of them by the hash an endorser
-          // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
-          // ouroboros-consensus d6856cd1)
-          LeiosFetchNode.create[IO](
-            store,
-            xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
-            xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
-            sinceStart,
-            onset,
-            slotOnset,
-            blockPool.leios.acquisitions,
-            chain.mempool.leiosTxIndex,
-            run.txCache,
-            setup.config.settings.leios.announcementAges,
-            event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
-            prevalidation.map(LeiosPrevalidation.offer[IO])
-          )(using summon, LeiosStorage.lifted[IO])
-        }
+      leiosFetch <- (run.leios, LeiosFetchPolicy.of(run.options.referenceBuild)).tupled.traverse {
+        (store, policy) =>
+          (
+            cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
+            chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
+          ).flatMapN { (seed, tip) =>
+            // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
+            // body's transactions are looked up in the mempool's index of them by the hash an endorser
+            // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
+            // ouroboros-consensus d6856cd1)
+            LeiosNode.of[IO](
+              policy,
+              LeiosNodeContext(
+                store,
+                xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
+                xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
+                sinceStart,
+                onset,
+                slotOnset,
+                blockPool.leios.acquisitions,
+                chain.mempool.leiosTxIndex,
+                run.txCache,
+                setup.config.settings.leios.announcementAges,
+                event => Log[IO].emit(NodeEvent.LeiosFetch(event)),
+                prevalidation.map(LeiosPrevalidation.offer[IO])
+              )
+            )(using summon, LeiosStorage.lifted[IO])
+          }
       }
       // the vote state of the Leios build, of the committee of the selection's tip for the node's
       // own votes, read for each vote, taking those only for the newest blocks of the selection
@@ -3729,7 +3739,7 @@ object Main extends IOApp:
       headerRules: NodeHeaderRules[MirrorState],
       globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals,
       leiosStore: Option[LeiosStore[IO]],
-      leiosFetch: Option[LeiosFetchNode[IO]],
+      leiosFetch: Option[LeiosNode.Any[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       caughtUp: IO[Boolean],
       started: StartFloor

@@ -26,7 +26,7 @@ object AppliedBlockTotals:
       events: FollowerEvents[F]
   ): BlockRules[F, MirrorState] = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => rules
-    case ReferenceBuild.Leios =>
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       new BlockRules[F, MirrorState]:
         def apply(state: MirrorState, header: Header, block: Bytes)(using
             Raise[F, ValidationError],

@@ -270,7 +270,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Shelley], Shelley]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(shelleyStyleAccountAlreadyRegistered[Shelley])
 
   /** `Allegra/Rules/Ledger.hs:16` (cardano-ledger f649f975): the identity. */
@@ -328,7 +328,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AllegraUtxoPredFailure[Allegra], Allegra]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(
         new InjectLedgerFailure[AllegraUtxoPredFailure[Allegra], Allegra]:
           def injectFailure(failure: AllegraUtxoPredFailure[Allegra]): LedgerPredFailure[Allegra] =
@@ -346,7 +346,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Allegra], Allegra]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(shelleyStyleAccountAlreadyRegistered[Allegra])
 
   /** `Mary/Rules/Ledger.hs:16` (cardano-ledger f649f975): the identity. */
@@ -397,7 +397,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AllegraUtxoPredFailure[Mary], Mary]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(
         new InjectLedgerFailure[AllegraUtxoPredFailure[Mary], Mary]:
           def injectFailure(failure: AllegraUtxoPredFailure[Mary]): LedgerPredFailure[Mary] =
@@ -415,7 +415,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Mary], Mary]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(shelleyStyleAccountAlreadyRegistered[Mary])
 
   /** `Alonzo/Rules/Ledger.hs:51` (cardano-ledger f649f975): the identity. */
@@ -467,7 +467,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Alonzo], Alonzo]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(
         new InjectLedgerFailure[AccountAlreadyRegistered[Alonzo], Alonzo]:
           def injectFailure(failure: AccountAlreadyRegistered[Alonzo]): LedgerPredFailure[Alonzo] =
@@ -531,7 +531,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Babbage], Babbage]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(
         new InjectLedgerFailure[AccountAlreadyRegistered[Babbage], Babbage]:
           def injectFailure(
@@ -603,7 +603,7 @@ object InjectLedgerFailure:
       build: ReferenceBuild
   ): Option[InjectLedgerFailure[AccountAlreadyRegistered[Conway], Conway]] = build match
     case ReferenceBuild.Release11_1 => None
-    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       Some(
         new InjectLedgerFailure[AccountAlreadyRegistered[Conway], Conway]:
           def injectFailure(failure: AccountAlreadyRegistered[Conway]): LedgerPredFailure[Conway] =

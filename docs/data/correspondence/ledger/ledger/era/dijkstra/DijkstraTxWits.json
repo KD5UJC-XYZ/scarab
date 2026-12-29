@@ -23,7 +23,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTxWits.read": {
    "class": "Mirror",
-   "digest": "a58358e5ea78994a",
+   "digest": "94e2661739b9df19",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",

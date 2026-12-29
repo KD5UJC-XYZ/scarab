@@ -171,13 +171,29 @@ enum Outcome[A]:
   /** One completed phase of a peer-sharing batch. */
   case Shared(batch: Long, results: List[(A, PeerShare.Result[A])])
 
+/** Which of the governor's two populations a peer was chosen from (`IsBigLedgerPeer`,
+  * ouroboros-network e1d9cb90
+  * `ouroboros-network/api/lib/Ouroboros/Network/PeerSelection/LedgerPeers/Type.hs:423-435`): a
+  * local root is an ordinary peer, also where the ledger has it among its big ones.
+  */
+enum PeerPopulation derives CanEqual:
+  case Ordinary, BigLedger
+
 /** A piece of work for the effect layer (a job of the reference's `JobPool`). */
 enum Job[A]:
   /** Dial `peer`. What the opt-in outbound limit makes of the dial is read from the governor's
     * state when the connection is reserved ([[GovernorState.dialOf]]), not fixed here.
     */
   case Connect(peer: A, mode: DiffusionMode, provenance: Provenance, generation: BigInt = BigInt(0))
-  case Activate(peer: A, trust: PeerTrust = PeerTrust.Untrustable)
+
+  /** Start the hot protocols with `peer`. The trust and the population are those the governor chose
+    * it by, and hold until it is demoted, whatever a reload or a new ledger answer says since.
+    */
+  case Activate(
+      peer: A,
+      trust: PeerTrust = PeerTrust.Untrustable,
+      population: PeerPopulation = PeerPopulation.Ordinary
+  )
   case Deactivate(peer: A)
   case Close(peer: A, generation: Option[BigInt] = None)
 

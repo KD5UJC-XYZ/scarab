@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Horizon, TxEnv, TxIn, TxOut, Utxo, testByteStrings}
+import xyz.kd5ujc.scarab.ledger.{FlatRecording, Horizon, TxEnv, TxIn, TxOut, Utxo, testByteStrings}
 import xyz.kd5ujc.scarab.ledger.era.{
   ConwayEraPParams,
   EraCertState,
@@ -823,10 +823,10 @@ class ConwayUtxoChecksSuite extends FunSuite:
       ConwayUtxowPredFailure.UtxoFailure[Conway](f)
     )
 
-  /** Each build, then each policy under it, the order of a judgment's cells. */
+  /** Each recorded build, then each policy under it, the order of a judgment's cells. */
   private val underEach: Vector[(ReferenceBuild, TxEnv.Validation)] =
     for
-      build <- ReferenceBuild.values.toVector
+      build <- FlatRecording.Builds
       validation <- TxEnv.Validation.values.toVector
     yield (build, validation)
 

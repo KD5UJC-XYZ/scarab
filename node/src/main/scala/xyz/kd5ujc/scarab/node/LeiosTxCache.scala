@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.Monoid
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
@@ -9,6 +10,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   InsertBodySummary,
   LeiosTxCacheIndex,
+  TxArrivalPrior,
   TxState,
   VersionWord16
 }
@@ -61,6 +63,23 @@ final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index])
       acc.insertLandedTx(point, off, h, state)._1
     })
 
+  /** [[insertLandedTxs]] of transactions of these sizes, and their bytes by what the cache held of
+    * each as it was recorded: of one that comes twice, the second is redundant (`insertLandedTxs`,
+    * ouroboros-consensus ea09ca5b `Ouroboros/Consensus/Leios/TxCache.hs:81-88`, whose clients
+    * classify an answer once its write landed).
+    */
+  def insertArrived(
+      point: EbPoint,
+      txs: Vector[(Int, LeiosTxHash, BytesSize)],
+      state: LeiosTxCache.State
+  ): F[ArrivalBytes] =
+    index.modify(before =>
+      txs.foldLeft((before, Monoid[ArrivalBytes].empty)) { case ((acc, arrived), (off, h, size)) =>
+        val (after, prior) = acc.insertLandedTx(point, off, h, state)
+        (after, arrived |+| LeiosTxCache.arrival(prior, size))
+      }
+    )
+
   /** `classifyTxs` (ouroboros-consensus ee9649b0 `Leios/TxCache/API.hs:125`): the bytes of these
     * transactions by what the cache holds of them now.
     */
@@ -99,6 +118,15 @@ object LeiosTxCache:
       state: State
   ): Index =
     txs.foldLeft(index) { case (acc, (off, h)) => acc.insertLandedTx(point, off, h, state)._1 }
+
+  /** `bucketTxArrival` (ouroboros-consensus ea09ca5b
+    * `Ouroboros/Consensus/Leios/TxCache/API.hs:189-193`): the bytes of a transaction by what the
+    * cache held of it before.
+    */
+  private def arrival(prior: TxArrivalPrior, size: BytesSize): ArrivalBytes = prior match
+    case TxArrivalPrior.Evicted   => ArrivalBytes.evicted(size)
+    case TxArrivalPrior.WasAbsent => ArrivalBytes.good(size)
+    case TxArrivalPrior.WasHeld   => ArrivalBytes.extra(size)
 
   /** An empty cache (`emptyLeiosTxCacheIndex`). */
   def create[F[_]: Sync]: F[LeiosTxCache[F]] =

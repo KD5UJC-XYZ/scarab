@@ -216,7 +216,8 @@ class PreparationSuite extends FailsOnUncaught:
               write match
                 case LeiosWrite.EbBody(_, _, fills, given_) =>
                   writes.update(_ :+ (fills.map(_.offset), given_.keys.toVector)) *> land
-                case LeiosWrite.Txs(_, _) => land
+                case LeiosWrite.EbBodyOffsets(_, _, _, _)              => land
+                case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) => land
         )
         ctx <- context(recording).map(_.copy(reuse = LocalReuse.of(source)))
         _ <- ctx.cache.insertBody(prior.point, prior.eb) *> ctx.cache.insertLandedTxs(
@@ -289,7 +290,8 @@ class PreparationSuite extends FailsOnUncaught:
                     ok(
                       store.promoteToImmutable(point.slot, Vector.empty) *> store.garbageCollect
                     ).whenA(retired) *> land
-                case LeiosWrite.Txs(_, _) => land
+                case LeiosWrite.EbBodyOffsets(_, _, _, _)              => land
+                case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) => land
         )
         ctx <- context(evicting).map(_.copy(cache = cache))
         written <- ok(
@@ -361,7 +363,9 @@ class PreparationSuite extends FailsOnUncaught:
                     gate.pass.as(BodyWriteReceipt.BodyPresent(SortedSet.empty).asRight)
                   )
                 )
-            case LeiosWrite.Txs(_, _) => super.submit(write, poll)
+            case LeiosWrite.EbBodyOffsets(_, _, _, _) | LeiosWrite.Txs(_, _) |
+                LeiosWrite.TxsLanded(_, _) =>
+              super.submit(write, poll)
         ctx <- context(store)
         _ <- ctx.outstanding.update(o => Vector(second.point, third.point).foldLeft(o)(announced))
         _ <- ctx.live(
@@ -417,7 +421,9 @@ class PreparationSuite extends FailsOnUncaught:
               write match
                 case LeiosWrite.EbBody(_, _, _, _) =>
                   counts.update((b, t, l) => (b + 1, t, l)) *> land
-                case LeiosWrite.Txs(_, _) => counts.update((b, t, l) => (b, t + 1, l)) *> land
+                case LeiosWrite.EbBodyOffsets(_, _, _, _) => land
+                case LeiosWrite.Txs(_, _) | LeiosWrite.TxsLanded(_, _) =>
+                  counts.update((b, t, l) => (b, t + 1, l)) *> land
         )
         source = held.copy(lookup =
           (asked: Vector[(LeiosTxHash, BytesSize)]) =>

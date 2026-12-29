@@ -1,0 +1,73 @@
+{
+ "entries": {
+  "class node.leiosbudget.RequestsToSend": {
+   "class": "Gap",
+   "digest": "5e8ecd2b8d245e7c",
+   "note": "one cell of the queue and the client's stop, with a Deferred for its next change, where the reference has a TVar and the control message and STM retries; BudgetKernelSuite runs it, and no suite compares the two",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      194,
+      196
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "lfpRequestsToSend"
+    }
+   ]
+  },
+  "def node.leiosbudget.RequestsToSend#offer": {
+   "class": "Gap",
+   "digest": "5d9a21acdc23654c",
+   "note": "appends as the reference does; after the stop the requests are dropped, where the reference queues what its client no longer reads",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      601,
+      603
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "lfpRequestsToSend"
+    }
+   ]
+  },
+  "def node.leiosbudget.RequestsToSend#take": {
+   "class": "Gap",
+   "digest": "84191ff91c7b32c4",
+   "note": "the stop first, then the oldest request, waiting on the Deferred of the next change where STM retries; a cancelled wait takes nothing",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      256,
+      292
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "nextLeiosFetchJob"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.leiosbudget.RequestsToSend#terminate",
+    "def node.leiosbudget.RequestsToSend.create",
+    "enum node.leiosbudget.RequestsToSend.Taken",
+    "object node.leiosbudget.RequestsToSend"
+   ],
+   "reason": "the companion and the empty queue; what a take gives; and the control message's Terminate as the connection's owner gives it"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/leiosbudget/RequestsToSend.scala"
+}

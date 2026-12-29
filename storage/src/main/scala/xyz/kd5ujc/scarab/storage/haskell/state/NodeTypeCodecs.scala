@@ -173,10 +173,12 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     * bytes, a header `0xe_` (key) or `0xf_` (script) with the network in its low nibble, and the
     * credential hash. Read as `DecCBOR AccountAddress` reads it (`fromCborAccountAddress`, whose
     * `headerIsAccountAddress` refuses a header with bits 1 to 3 set: cardano-ledger f649f975 and
-    * 29a7d656 `Address.hs:913-916, 930-931, 938-955`, 8261c3ff `:930-933, 947-948, 955-972`): a
-    * network above 1 is refused as the reference's `AccountAddress` refuses it
+    * 29a7d656 `Address.hs:913-916, 930-931, 938-955`, 8261c3ff and 48bf9494 `:930-933, 947-948,
+    * 955-972`): a network above 1 is refused as the reference's `AccountAddress` refuses it
     * ([[Convert.accountAddress]]), in a withdrawal's account and a proposal's return account as in
-    * the future parameters' (#1967). The writer is unchanged.
+    * the future parameters' (#1967). The writer refuses one in the 12.0 layout, as the reference's
+    * `Network` is `Testnet` or `Mainnet` (48bf9494 `BaseTypes.hs:885-888`); in the other layouts it
+    * writes any the header's low nibble holds.
     */
   given rewardAccount: Codec[RewardAccount] = new Codec[RewardAccount]:
     private val raw = Codec.bytesSized(29, 29)
@@ -199,10 +201,13 @@ trait NodeTypeCodecs extends VocabularyCodecs:
         case Credential.Script(_) => 0xf0
       out.bytes(Bytes(Vector((base | a.network).toByte) ++ a.credential.hash.value))
     override def check(a: RewardAccount): Option[ConstraintViolation] =
+      val networks = stateLayout match
+        case StateLayout.Node12                                              => 1
+        case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => 15
       Codec.refuse(
-        !(a.network >= 0 && a.network <= 15 && a.credential.hash.size == 28),
+        !(a.network >= 0 && a.network <= networks && a.credential.hash.size == 28),
         "RewardAccount",
-        "a network in 0..15 and a 28-byte hash",
+        s"a network in 0..$networks and a 28-byte hash",
         s"network ${a.network}, ${a.credential.hash.size} bytes"
       )
 
@@ -266,7 +271,7 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       case StateLayout.Node11_1 => stored.decode
       // 11.2 reads the key's place from version 12 as the Leios layout does (cardano-ledger 29a7d656
       // `State/StakePool.hs:735-765`), a key refused
-      case StateLayout.Leios | StateLayout.Node11_2 =>
+      case StateLayout.Leios | StateLayout.Node12 | StateLayout.Node11_2 =>
         if v.atLeast(12) then
           n =>
             n.value match
@@ -322,10 +327,10 @@ trait NodeTypeCodecs extends VocabularyCodecs:
   /** The relays of a pool (`spsRelays`, `sppRelays`: a `StrictSeq StakePoolRelay`), read as the
     * reference reads them at the state's version and in this layout's build
     * ([[PoolRelays.fromState]]: `DecCBOR StakePoolRelay`, cardano-ledger f649f975
-    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff `:493-508`), so that relays it
-    * refuses are refused here (#1967); retained as the bytes they were read from and written as a
-    * sequence of relay values (`State/StakePool.hs:389-404, 570`, cardano-ledger f649f975);
-    * `Bytes.empty` for the empty one.
+    * `State/StakePool.hs:406-421`, 29a7d656 `:443-458`, 8261c3ff and 48bf9494 `:493-508`), so that
+    * relays it refuses are refused here (#1967); retained as the bytes they were read from and
+    * written as a sequence of relay values (`State/StakePool.hs:389-404, 570`, cardano-ledger
+    * f649f975); `Bytes.empty` for the empty one.
     */
   def relays(using ProtVer): Codec[Bytes] = new Codec[Bytes]:
     private val empty = Bytes(Vector(0x80.toByte))
@@ -346,21 +351,60 @@ trait NodeTypeCodecs extends VocabularyCodecs:
   // ---- governance
 
   /** A parameter update (`PParamsUpdate`): a map from the parameter's index to its new value, the
-    * values kept as they came; written in key order.
+    * values kept as they came; written in key order. It is the pending update of a state before
+    * Conway. The 12.0 layout writes the map with a definite length whatever its size, as the
+    * reference does (`encodeMapLen`, `Core/PParams.hs:250-262`, cardano-ledger 48bf9494), and reads
+    * and writes the cost models in it, key 18, as the reference does before Conway
+    * ([[Params.legacyCostModels]]).
     */
   given paramUpdate: Codec[ParamUpdate] = new Codec[ParamUpdate]:
     private val key = Codec.uintBig(255)
+    private val costModels = 18
+
+    private def written(raw: Bytes): Decoded[Bytes] =
+      Params.legacyCostModels
+        .decodeBytes(raw)
+        .map(Params.legacyCostModels.encodeUnchecked)
+
+    private def asReference(a: ParamUpdate): Decoded[ParamUpdate] =
+      a.fields
+        .get(costModels)
+        .traverse(written)
+        .map(_.fold(a)(models => ParamUpdate(a.fields.updated(costModels, models))))
+
     def decode(n: Node): Decoded[ParamUpdate] =
       Codec.pairs(key, rawItem).decode(n).flatMap { pairs =>
         val fields = pairs.map((k, v) => k.toInt -> v).toMap
-        if fields.sizeIs == pairs.size then Right(ParamUpdate(fields))
-        else Left(DecodeError.at(n, Kind.DuplicateKey("a parameter index")))
+        if fields.sizeIs != pairs.size then
+          Left(DecodeError.at(n, Kind.DuplicateKey("a parameter index")))
+        else
+          stateLayout match
+            case StateLayout.Node12 =>
+              asReference(ParamUpdate(fields)).leftMap(e => DecodeError.at(n, e.kind))
+            case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+              Right(ParamUpdate(fields))
       }
     def encode(a: ParamUpdate, out: Writer): Unit =
-      out.variableMap(a.fields.size)(a.fields.toVector.sortBy(_._1).foreach { (k, v) =>
-        out.uint(k.toLong)
-        out.raw(v)
-      })
+      def entries(update: ParamUpdate): Unit =
+        update.fields.toVector.sortBy(_._1).foreach { (k, v) =>
+          out.uint(k.toLong)
+          out.raw(v)
+        }
+      stateLayout match
+        case StateLayout.Node12 =>
+          out.mapHead(a.fields.size)
+          entries(asReference(a).getOrElse(a))
+        case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+          out.variableMap(a.fields.size)(entries(a))
+    override def check(a: ParamUpdate): Option[ConstraintViolation] = stateLayout match
+      case StateLayout.Node12 =>
+        Codec.refuse(
+          asReference(a).isLeft,
+          "a parameter update",
+          "cost models of PlutusV1 and PlutusV2 with their original counts",
+          s"${a.fields.size} parameters"
+        )
+      case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios => None
 
   /** The Conway `PParamsUpdate`: a definite map of field values in reference order
     * (`Core/PParams.hs:244-255`, `Conway/PParams.hs:862-894`, cardano-ledger f649f975), written by
@@ -686,7 +730,7 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     */
   def dijkstraPParams: Codec[PParams[Dijkstra]] = stateLayout match
     case StateLayout.Node11_1 | StateLayout.Node11_2 => Versions.notYet("PParams")
-    case StateLayout.Leios =>
+    case StateLayout.Leios | StateLayout.Node12 =>
       new Codec[PParams[Dijkstra]]:
         def decode(n: Node): Decoded[PParams[Dijkstra]] =
           PParams
@@ -796,9 +840,11 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     * of the proposals of one id the first kept, as the reference reads its `state` file
     * (`decSharePlusCBOR`, `Proposals.hs:401-406`, cardano-ledger f649f975: `OMap.|>`,
     * `Data/OMap/Strict.hs:179-188`, under `decodeListLikeWithCountT`, cardano-ledger-binary
-    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), or the actions as written. `mkProposals` refuses
-    * an action that attaches to neither its tree's root nor an earlier action of its tree, and a
-    * record holding an id twice, which a native snapshot's read as written can hold
+    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), or the actions as written. 12.0 refuses a repeated
+    * id in its `state` file (`Proposals.hs:404-412`, cardano-ledger 89d02d31), so in its layout the
+    * actions are taken as written both ways. `mkProposals` refuses an action that attaches to
+    * neither its tree's root nor an earlier action of its tree, and a record holding an id twice,
+    * which a native snapshot's read as written can hold
     * ([[xyz.kd5ujc.scarab.ledger.era.ProposalsReadError]]).
     */
   private def eraProposals[E <: EraTag](
@@ -808,7 +854,11 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       Record.of[(PrevIds, Vector[EraGovActionState[E]])]((prevIds, seqOf(action)))
     )((roots, actions) =>
       val read = proposalsReading match
-        case ProposalsReading.Reference => actions.distinctBy(_.gasId)
+        case ProposalsReading.Reference =>
+          stateLayout match
+            case StateLayout.Node11_1 | StateLayout.Node11_2 | StateLayout.Leios =>
+              actions.distinctBy(_.gasId)
+            case StateLayout.Node12 => actions
         case ProposalsReading.AsWritten => actions
       EraProposals
         .mkProposals[E](ConwayProposals.roots(roots), read)

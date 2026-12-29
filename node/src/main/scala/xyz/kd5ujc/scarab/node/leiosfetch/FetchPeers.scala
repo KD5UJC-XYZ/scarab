@@ -24,7 +24,7 @@ import xyz.kd5ujc.scarab.consensus.leios.fetch.{
   RuntimeError
 }
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
-import xyz.kd5ujc.scarab.node.LeiosPeerLifetimeId
+import xyz.kd5ujc.scarab.node.{LeiosPeerLifetimeId, LeiosPeerOffers}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, EbPoint}
 
@@ -74,94 +74,26 @@ object FetchPeer:
   def fresh(isBig: IsBigLedgerPeer): FetchPeer =
     FetchPeer(isBig, SortedMap.empty, SortedMap.empty, SortedMap.empty, ChainSync.Point.Origin)
 
-/** The upstream peers, held with the runtime's facts (`lfkPeers` and `lfkNextLifetimeId`,
-  * `Kernel.hs:173-178` at ee9649b0).
-  *
-  * A peer is `registered` until the first of its mini-protocols ends. Those still running keep what
-  * the fetch holds of it, as the reference's keep its variables, which nothing but they read: it is
-  * `retired` until the last of them ends.
-  *
-  * @param users
-  *   how many mini-protocols of each run; the reference counts none, as its collector frees what
-  *   the last one leaves
-  */
-final case class FetchPeerTable[P] private (
-    registered: SortedMap[P, FetchPeer],
-    retired: Map[P, FetchPeer],
-    users: Map[P, Int],
-    next: Long
-):
-  /** The registration `existing` finds, or a new one, under the key `key` makes of its number; one
-    * more user of it either way (`register`, `Kernel.hs:331-352` at ee9649b0).
-    */
-  def register(
-      existing: SortedMap[P, FetchPeer] => Option[P],
-      key: Long => P,
-      isBig: IsBigLedgerPeer
-  ): Either[RuntimeError, (FetchPeerTable[P], P)] =
-    existing(registered)
-      .fold(
-        Either.cond(
-          next < Long.MaxValue,
-          (
-            copy(
-              registered = registered.updated(key(next), FetchPeer.fresh(isBig)),
-              next = next + 1
-            ),
-            key(next)
-          ),
-          RuntimeError.OrdinalExhausted
-        )
-      )(id => Right((this, id)))
-      .map((table, id) =>
-        (table.copy(users = table.users.updatedWith(id)(_.fold(1)(_ + 1).some)), id)
-      )
+/** The upstream peers, held with the runtime's facts ([[PeerTable]]). */
+type FetchPeerTable[P] = PeerTable[P, FetchPeer]
 
-  /** One user of the peer ended: it is not registered from now on, and forgotten with its last
-    * user.
-    */
-  def unregister(id: P): FetchPeerTable[P] =
-    val left = users.get(id).map(_ - 1).filter(_ > 0)
-    copy(
-      registered = registered - id,
-      retired = left.fold(retired - id)(_ =>
-        registered.get(id).fold(retired)(peer => retired.updated(id, peer))
-      ),
-      users = left.fold(users - id)(users.updated(id, _))
-    )
-
-  /** What is held of the peer, registered still or not. */
-  def get(id: P): Option[FetchPeer] = registered.get(id).orElse(retired.get(id))
-
-  /** The peer's record replaced, wherever it is; this very table where it is the same one. */
-  def replaced(id: P, peer: FetchPeer): FetchPeerTable[P] =
-    if get(id).exists(_ eq peer) then this
-    else if registered.contains(id) then copy(registered = registered.updated(id, peer))
-    else if retired.contains(id) then copy(retired = retired.updated(id, peer))
-    else this
-
+extension [P](table: FetchPeerTable[P])
   /** The registered peers pruned to the slot. */
-  def prunedTo(slot: Word64): FetchPeerTable[P] =
-    copy(registered = registered.transform((_, peer) => peer.prunedTo(slot)))
+  def prunedTo(slot: Word64): FetchPeerTable[P] = table.transformed(_.prunedTo(slot))
 
   /** What the registered peers offer (`Kernel.hs:704` at ee9649b0). */
   def offers: Map[P, Map[EbPoint, PeerOffer]] =
-    registered.view.mapValues(peer => peer.offerings: Map[EbPoint, PeerOffer]).toMap
+    table.registered.view.mapValues(peer => peer.offerings: Map[EbPoint, PeerOffer]).toMap
 
   /** When each of them first offered each closure (`closureOfferTime`, `Kernel.hs:705` at
     * ee9649b0).
     */
   def closureTimes: FetchDecision.ClosureOfferTimes[P] =
-    registered.view
+    table.registered.view
       .mapValues(
         _.offerTimes.unsorted.collect { case (point, OfferTimes(_, Some(at))) => point -> at }.toMap
       )
       .toMap
-
-object FetchPeerTable:
-  def empty[P: Order]: FetchPeerTable[P] =
-    given Ordering[P] = Order[P].toOrdering
-    FetchPeerTable(SortedMap.empty, Map.empty, Map.empty, 0L)
 
 /** The upstream peers as their mini-protocols see them: registration, offers and certification
   * claims (`Kernel.hs:320-505` at ee9649b0), each one step of the facts, published with the
@@ -170,7 +102,8 @@ object FetchPeerTable:
 final class FetchPeers[F[_], Q, A, G, E](
     facts: FetchFacts[F, LeiosPeerLifetimeId[Q], A, G, E],
     outstanding: MVar[F, FetchOutstanding[LeiosPeerLifetimeId[Q]]]
-)(using F: Temporal[F], order: Order[Q]):
+)(using F: Temporal[F], order: Order[Q])
+    extends LeiosPeerOffers[F, Q]:
   private type Id = LeiosPeerLifetimeId[Q]
 
   /** `withLeiosFetchPeer` (`Kernel.hs:320-373` at ee9649b0): the key of the peer's registration,
@@ -184,15 +117,9 @@ final class FetchPeers[F[_], Q, A, G, E](
   def registered(peer: Q, isBig: IsBigLedgerPeer)(using
       Raise[F, RuntimeError]
   ): Resource[F, Id] =
-    Resource.make(facts.register(existing(peer), LeiosPeerLifetimeId(peer, _), isBig))(id =>
-      outstanding.evalUpdate(o => facts.unregister(id).as(o.removePeer(id)))
+    Resource.make(facts.register(PeerTable.existing(peer), LeiosPeerLifetimeId(peer, _), isBig))(
+      id => outstanding.evalUpdate(o => facts.unregister(id).as(o.removePeer(id)))
     )
-
-  /** The peer's registration, if it has one: they order by their peer first (`Map.lookupGE`,
-    * `Kernel.hs:341-345` at ee9649b0).
-    */
-  private def existing(peer: Q)(peers: SortedMap[Id, FetchPeer]): Option[Id] =
-    peers.minAfter(LeiosPeerLifetimeId(peer, 0L)).map(_._1).filter(id => order.eqv(id.peer, peer))
 
   /** `recordLeiosOffer` (`Kernel.hs:378-403` at ee9649b0): the peer's offer, unless its point is
     * older than what was pruned. The coordinator is woken in the same step, and only if the offer

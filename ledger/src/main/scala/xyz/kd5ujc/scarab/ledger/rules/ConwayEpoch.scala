@@ -88,7 +88,8 @@ object HardFork:
     */
   def populateVRFKeyHashes(build: ReferenceBuild, pools: PState): PState =
     build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios |
+          ReferenceBuild.Release12_0 =>
         val registered = pools.stakePools.valuesIterator.map(_.vrf)
         val pending = pools.future.valuesIterator.map(_.vrf)
         pools.copy(vrfKeyHashes =

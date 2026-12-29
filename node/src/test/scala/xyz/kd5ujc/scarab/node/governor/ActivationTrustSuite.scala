@@ -62,7 +62,7 @@ class ActivationTrustSuite extends FailsOnUncaught:
               kind: IO[xyz.kd5ujc.scarab.network.OutboundLimit.Dial],
               generation: BigInt
           ) = establish(peer, mode, provenance)
-          def activate(peer: Int, trust: PeerTrust) =
+          def activate(peer: Int, trust: PeerTrust, population: PeerPopulation) =
             entered.complete(()).void *> release.get *> observed
               .complete(trust)
               .as(Right(()))

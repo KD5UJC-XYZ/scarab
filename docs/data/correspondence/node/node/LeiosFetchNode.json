@@ -1,81 +1,11 @@
 {
  "baseline": {
-  "class node.LeiosFetchNode": null,
   "class node.LeiosNotifyContext": null,
-  "def node.LeiosFetchNode#chainSync": null,
-  "def node.LeiosFetchNode#chainSyncOf": null,
-  "def node.LeiosFetchNode#initiator": null,
-  "def node.LeiosFetchNode#kernel": null,
-  "def node.LeiosFetchNode#notifier": null,
-  "def node.LeiosFetchNode#notifyHandling": null,
-  "def node.LeiosFetchNode#notifyInitiator": null,
-  "def node.LeiosFetchNode#responder": null,
   "def node.LeiosFetchNode.create": null,
   "enum node.LeiosFetchNode.Unforecast": null,
-  "object node.LeiosFetchNode": null,
-  "val node.LeiosFetchNode#onForged": null,
-  "val node.LeiosFetchNode#shared": null
+  "object node.LeiosFetchNode": null
  },
  "entries": {
-  "def node.LeiosFetchNode#hasAnnouncement": {
-   "class": "Mirror",
-   "digest": "2812b469310ae40f",
-   "note": "Look up the announcing RB at the election slot among accepted announcements.",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
-     "lines": [
-      152,
-      161
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "hasAnnouncement"
-    }
-   ]
-  },
-  "def node.LeiosFetchNode#prunedToImmTip": {
-   "class": "Mirror",
-   "digest": "962ee97156b2237d",
-   "evidence": [
-    "LeiosAdmissionSuite",
-    "LeiosRelaySuite"
-   ],
-   "note": "LeiosNotify's state first, its clients' before the node's, then the fetch's",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
-     "lines": [
-      1044,
-      1070
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "leiosImmutableTipPruner"
-    }
-   ]
-  },
-  "def node.LeiosFetchNode#registered": {
-   "class": "Gap",
-   "digest": "112cb27ab484a3a8",
-   "note": "every peer is registered as not a big ledger peer: the connection does not carry the flag",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
-     "lines": [
-      1115,
-      1147
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
-     "symbol": "withLeiosFetchPeerIfLeios"
-    }
-   ]
-  },
   "def node.LeiosFetchNode.forecast": {
    "class": "Mirror",
    "digest": "748518e5232e1b35",
@@ -128,7 +58,124 @@
     }
    ]
   },
-  "val node.LeiosFetchNode#notifyClients": {
+  "def node.LeiosNode#chainSyncOf": {
+   "class": "Mirror",
+   "digest": "652c9e886d77ebf5",
+   "note": "only a node that runs Leios calls it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1115,
+      1147
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchPeerIfLeios"
+    }
+   ]
+  },
+  "def node.LeiosNode#hasAnnouncement": {
+   "class": "Mirror",
+   "digest": "2812b469310ae40f",
+   "note": "Look up the announcing RB at the election slot among accepted announcements.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      152,
+      161
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "hasAnnouncement"
+    }
+   ]
+  },
+  "def node.LeiosNode#kernel": {
+   "class": "Mirror",
+   "digest": "32292e1849581da4",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "the threads of the policy, the pruning at the immutable tip and the relay of offers, each linked to the node",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      638,
+      655
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosOfferRelay"
+    }
+   ]
+  },
+  "def node.LeiosNode#notifyInitiator": {
+   "class": "Gap",
+   "digest": "79edfa9eb78666a2",
+   "note": "under the Leios build every peer is registered as not a big ledger peer (FetchShared#classOf); the 12.0 build registers it as the governor chose it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1463,
+      1487
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "aLeiosNotifyClient"
+    }
+   ]
+  },
+  "def node.LeiosNode#prunedToImmTip": {
+   "class": "Mirror",
+   "digest": "ded608d2de42cfed",
+   "evidence": [
+    "LeiosAdmissionSuite",
+    "LeiosRelaySuite"
+   ],
+   "note": "LeiosNotify's state first, its clients' before the node's, then the fetch's",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      1044,
+      1070
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "leiosImmutableTipPruner"
+    }
+   ]
+  },
+  "def node.LeiosNode#registered": {
+   "class": "Gap",
+   "digest": "07b9e943fe56aaaf",
+   "note": "under the Leios build every peer is registered as not a big ledger peer (FetchShared#classOf); the 12.0 build registers it as the governor chose it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1809",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "lines": [
+      1115,
+      1147
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "withLeiosFetchPeerIfLeios"
+    }
+   ]
+  },
+  "val node.LeiosNode#notifyClients": {
    "class": "Mirror",
    "digest": "3b59b8fe265e5552",
    "note": "The states of the node's LeiosNotify clients.",
@@ -145,21 +192,62 @@
      "symbol": "getLeiosNotifyClientStates"
     }
    ]
+  },
+  "val node.LeiosNode#onForged": {
+   "class": "Gap",
+   "digest": "7a5df11bec222a83",
+   "evidence": [
+    "LeiosAdmissionSuite"
+   ],
+   "note": "the traces of a forged endorser block are not told",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      612,
+      636
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "onForgedLeiosEb"
+    }
+   ]
   }
  },
  "glue": [
   {
    "definitions": [
-    "def node.LeiosFetchNode#deadlinePruner",
-    "def node.LeiosFetchNode#relayed"
+    "def node.LeiosNode#deadlinePruner",
+    "def node.LeiosNode#relayed"
    ],
    "reason": "LeiosNotifyRelay.deadlinePruner over the node's own log, and that log as the announcement state holds it."
   },
   {
    "definitions": [
-    "val node.LeiosFetchNode#central"
+    "val node.LeiosNode#central"
    ],
    "reason": "the announcement state every path accepts into, handed to the clients and servers of the node's peers"
+  },
+  {
+   "definitions": [
+    "class node.LeiosNode",
+    "class node.LeiosNodeContext",
+    "def node.LeiosNode#chainSync",
+    "def node.LeiosNode#initiator",
+    "def node.LeiosNode#notifier",
+    "def node.LeiosNode#notifyHandling",
+    "def node.LeiosNode#responder",
+    "def node.LeiosNode.budgeted",
+    "def node.LeiosNode.of",
+    "def node.LeiosNode.ranked",
+    "object node.LeiosNode",
+    "type node.LeiosFetchNode",
+    "type node.LeiosNode.Any",
+    "val node.LeiosNode#shared"
+   ],
+   "reason": "the assembly of the node's Leios mini-protocols from parts mapped in their own files"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchNode.scala"

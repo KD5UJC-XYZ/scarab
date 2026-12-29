@@ -51,7 +51,7 @@ object RecordedLeiosSetup:
       read: String => Option[Array[Byte]]
   ): Either[ConfigError, NodeSetup] =
     of match
-      case ReferenceBuild.Leios =>
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         NodeSetup.ConfigNames
           .collectFirst(Function.unlift(read))
           .fold(NodeConfig.parse(build)("{}"))(b => NodeConfig.parse(build)(new String(b, UTF_8)))

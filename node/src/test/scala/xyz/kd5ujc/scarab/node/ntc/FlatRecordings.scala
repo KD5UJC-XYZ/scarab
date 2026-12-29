@@ -317,6 +317,7 @@ object FlatRecordings:
     */
   def layoutOf(build: ReferenceBuild): StateLayout = build match
     case ReferenceBuild.Leios                                    => StateLayout.Leios
+    case ReferenceBuild.Release12_0                              => StateLayout.Node12
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => StateLayout.Node11_1
 
   /** An admission's cell: `A:` and the digest of the ledger state it leaves, in the Haskell state's

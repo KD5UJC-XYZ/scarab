@@ -174,7 +174,7 @@ object DijkstraCrossing:
       snapshots: SnapShots
   ): Either[CrossingForecastFailure, Praos2.CommitteeSeats] =
     snapshots.layout match
-      case SnapShots.Layout.Leios(_, _, _, set) => Right(Praos2.CommitteeSeats.Seated(set))
+      case l: SnapShots.CommitteeLayout => Right(Praos2.CommitteeSeats.Seated(l.setCommittee))
       case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
         Left(CrossingForecastFailure.CommitteeOfNode11_1)
 
@@ -228,7 +228,7 @@ object DijkstraCrossing:
       seated(basis.snapshots).map((PoolDistr.of(basis.snapshots.set), basis.current, _))
     else
       (basis.snapshots.layout match
-        case l: SnapShots.Layout.Leios =>
+        case l: SnapShots.CommitteeLayout =>
           Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l))
         case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
           Left(CrossingForecastFailure.CommitteeOfNode11_1)

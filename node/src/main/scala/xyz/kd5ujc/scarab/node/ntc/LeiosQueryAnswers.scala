@@ -6,6 +6,7 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.Codec
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Record, Versions, Wire}
 
 /** `QueryResultStakePoolState` (cardano-ledger 9df9f98c `Api/State/Query.hs:551-566`): what
@@ -41,8 +42,10 @@ private[ntc] final case class LeiosCommitteeResult(
   * Shelley-based era (`answerPureBlockQuery`, `Shelley/Ledger/Query.hs:467-470`,
   * ouroboros-consensus 2416493b) and writes them at the era's lowest version (`LC.toEraCBOR @era`,
   * `:969-970`), with the ledger's encoders of the Leios build's state (cardano-ledger 9df9f98c), so
-  * with [[LeiosStateCodecs]]. Only a session of the Leios build reads them, so the state is of that
-  * build's layout; a part of another layout is refused by the codecs' checks.
+  * with [[LeiosStateCodecs]]. A session of the 12.0 build reads them too, of a state of its own
+  * layout, whose future pool parameters are written with that layout's codec
+  * ([[CertStateAnswers.votingPoolParams]]); a part of another layout is refused by the codecs'
+  * checks.
   */
 object LeiosQueryAnswers:
   /** `queryStakePoolState` (`Api/State/Query.hs:630-660`, cardano-ledger 9df9f98c): the registered
@@ -66,10 +69,11 @@ object LeiosQueryAnswers:
 
   def encodeStakePoolState[E <: EraTag](
       era: ShelleyBasedEra[E],
-      result: SortedMap[KeyHash[StakePool], StakePoolStateResult]
+      result: SortedMap[KeyHash[StakePool], StakePoolStateResult],
+      layout: StateLayout
   ): Either[Unanswered, Bytes] =
     given ProtVer = Versions.eraLow(era)
-    stakePoolStates.write(result).leftMap(_ => Unanswered.Unwritable)
+    stakePoolStates(layout).write(result).leftMap(_ => Unanswered.Unwritable)
 
   /** `queryLeiosCommittee` (`Api/State/Query.hs:1019-1026`, cardano-ledger 9df9f98c): the committee
     * of the set snapshot, which votes this epoch, and the one the mark snapshot selects for the
@@ -80,11 +84,11 @@ object LeiosQueryAnswers:
   ): Either[Unanswered, LeiosCommitteeResult] =
     fx.snapshots.leftMap(Unanswered.Refused(_)).flatMap { s =>
       s.layout match
-        case leios @ SnapShots.Layout.Leios(_, _, _, current) =>
+        case leios: SnapShots.CommitteeLayout =>
           LeiosCommitteeSelection
             .ofMark(s.mark, leios)
             .leftMap(Unanswered.UnselectableCommittee(_))
-            .map(next => LeiosCommitteeResult(current, Some(next)))
+            .map(next => LeiosCommitteeResult(leios.setCommittee, Some(next)))
         case SnapShots.Layout.Node11_1 | SnapShots.Layout.Node11_2(_) =>
           Left(Unanswered.Unsupported)
     }
@@ -108,11 +112,11 @@ object LeiosQueryAnswers:
   ): Either[Unanswered, StakePoolStateResult] =
     s.blsKey match
       case PoolBlsKey.Node11_1 | PoolBlsKey.Node11_2 => Left(Unanswered.Unsupported)
-      case PoolBlsKey.Leios(key) =>
+      case _: PoolBlsKey.Leios | _: PoolBlsKey.Node12 =>
         Right(
           StakePoolStateResult(
             s.vrf,
-            key,
+            s.blsKey.held,
             s.pledge,
             s.cost,
             s.margin,
@@ -135,7 +139,7 @@ object LeiosQueryAnswers:
     * each result as its `EncCBOR` writes it (`Api/State/Query.hs:570-587`, cardano-ledger
     * 9df9f98c): fourteen items, the optional ones with `encodeNullStrictMaybe`, `null` for none.
     */
-  private def stakePoolStates(using
+  private def stakePoolStates(layout: StateLayout)(using
       ProtVer
   ): Codec[SortedMap[KeyHash[StakePool], StakePoolStateResult]] =
     import LeiosStateCodecs.given
@@ -157,7 +161,7 @@ object LeiosQueryAnswers:
           Wire.word(63),
           Wire.nullable(Wire.setOf(summon[Codec[Credential[Staking]]])),
           Wire.nullable(summon[Codec[EpochNo]]),
-          Wire.nullable(LeiosStateCodecs.stakePoolParams)
+          Wire.nullable(CertStateAnswers.votingPoolParams(layout))
         )
       )
     )

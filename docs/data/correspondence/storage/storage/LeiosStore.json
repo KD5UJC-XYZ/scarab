@@ -359,11 +359,12 @@
   },
   "enum storage.LeiosWrite": {
    "class": "Mirror",
-   "digest": "8c16638c303c9e3c",
+   "digest": "7c7ca5822a7d15e8",
    "evidence": [
     "LeiosStoreSuite",
     "LeiosDbCasesSuite"
    ],
+   "note": "each write has two cases, the one with w51's receipt and that of 12.0: a body's gives the offsets the write itself found or left, and that of transactions nothing",
    "structure": "same",
    "upstream": [
     {
@@ -384,6 +385,26 @@
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "writeTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      139,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
+     "symbol": "writeEbBody"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
+      168,
+      183
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
      "symbol": "writeTxs"
     }
    ]

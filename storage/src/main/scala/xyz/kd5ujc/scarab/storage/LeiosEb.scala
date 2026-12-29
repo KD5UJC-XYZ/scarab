@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosFetch, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosFetch, LeiosTxHash, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
 /** An endorser block's body: the hash and the size of each transaction it lists, in order, with the
@@ -117,11 +117,15 @@ object LeiosEb:
     else 5
 
   /** `deserialiseEndorserBlock` (ouroboros-consensus d6856cd1, `Leios/Types.hs:438-455`): check the
-    * serialized size, then decode the references at Dijkstra's version and keep the original bytes.
+    * serialized size, then decode the references at Dijkstra's version, as `build` reads them, and
+    * keep the original bytes.
     */
-  def decode(bytes: Bytes): Either[Error, LeiosEb] =
+  def decode(
+      bytes: Bytes,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[Error, LeiosEb] =
     if bytes.size > LeiosFetch.MaxEbBytes then Left(Error.TooLarge(bytes.size))
-    else decodeReferences(bytes)
+    else decodeReferences(bytes, build)
 
   /** Read W49's stored references as voting and block application decode a stored body
     * (`decodeEndorserBlock`, Shelley/Leios.hs:117-129 at ouroboros-consensus d6856cd1, reading the
@@ -130,9 +134,12 @@ object LeiosEb:
     * original bytes kept. The native store also needs these references for closure offsets when a
     * local producer used a large ledger budget.
     */
-  private[storage] def decodeReferences(bytes: Bytes): Either[Error, LeiosEb] =
+  private[storage] def decodeReferences(
+      bytes: Bytes,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  ): Either[Error, LeiosEb] =
     EbReferences
-      .decode(bytes)
+      .decode(bytes, build)
       .bimap(
         Error.Undecodable(_),
         refs =>

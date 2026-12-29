@@ -87,10 +87,11 @@
   },
   "def consensus.leios.fetch.FetchDecision.priorityTiers": {
    "class": "Mirror",
-   "digest": "0924e5146470ca7a",
+   "digest": "0ed959c2596928ff",
    "evidence": [
     "PriorityTiersSuite"
    ],
+   "note": "the order is in `tiers`, which the 12.0 build shares with its own test of a stale slot",
    "structure": "same",
    "upstream": [
     {
@@ -101,6 +102,28 @@
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+     "symbol": "fetchPriorityTiers"
+    }
+   ]
+  },
+  "def consensus.leios.fetch.FetchDecision.tiers": {
+   "class": "Mirror",
+   "digest": "f93d787aa6ea8c91",
+   "evidence": [
+    "PriorityTiersSuite",
+    "BudgetDecisionSuite"
+   ],
+   "note": "the test of a stale slot is a parameter: w51's does not wrap at the greatest slot, 12.0's does",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      900,
+      919
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "ea09ca5b783e3a71c3d71a131235d0fa053ab900",
      "symbol": "fetchPriorityTiers"
     }
    ]

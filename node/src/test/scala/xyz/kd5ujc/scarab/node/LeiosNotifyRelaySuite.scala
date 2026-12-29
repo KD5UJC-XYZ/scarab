@@ -57,6 +57,7 @@ import xyz.kd5ujc.scarab.protocol.{
   HfcHeader,
   LeiosFetch,
   LeiosNotify,
+  ReferenceBuild,
   TxSubmission2Fixtures
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
@@ -851,7 +852,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
     val p = first.fields.point
     val eb = body(2)
     val txs = Vector(tx(0), tx(1))
-    given LeiosNotify.AnnouncementReader = AnnouncedHeaders(BigInt(21600))
+    given LeiosNotify.AnnouncementReader = AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
     (store(dir), Resource.eval(LeiosAcquisitions.create[IO])).tupled.use { (rocks, acquisitions) =>
       for
         central <- LeiosCentral.create[IO]

@@ -76,24 +76,49 @@ object TxOutMemPack:
   // output. It keeps reading in any form that was stored.
   private given ByteStrings = ByteStrings.Chunked
 
-  /** The output packed, in the format of era `E`. */
+  /** The output packed, in the format of era `E`, its assets in the [[MultiAssetForm.Flat]] form of
+    * every layout before [[xyz.kd5ujc.scarab.protocol.StateLayout.Node12]]; a snapshot's tables are
+    * packed in the form of their layout.
+    */
   def encode[E <: EraTag](out: TxOut)(using ShelleyBasedEra[E]): Result[Bytes] =
-    partsOf[E](out).flatMap(encodeParts)
+    encode[E](out, MultiAssetForm.Flat)
+
+  /** The output packed, in the format of era `E`, its assets in `form`. */
+  def encode[E <: EraTag](out: TxOut, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[Bytes] =
+    partsOf[E](out).flatMap(encodeParts(_, form))
 
   /** The output stored in `bytes`, with a canonical CBOR encoding in [[TxOut.raw]]. */
   def decode[E <: EraTag](bytes: Bytes)(using ShelleyBasedEra[E]): Result[TxOut] =
-    decodeParts(bytes).flatMap(toTxOutOf[E])
+    decode[E](bytes, MultiAssetForm.Flat)
 
-  def encodeParts[E <: EraTag](p: TxOutParts)(using era: ShelleyBasedEra[E]): Result[Bytes] =
-    choose(p).map { rep =>
+  /** The output stored in `bytes`, its assets in `form`. */
+  def decode[E <: EraTag](bytes: Bytes, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[TxOut] =
+    decodeParts(bytes, form).flatMap(toTxOutOf[E])
+
+  def encodeParts[E <: EraTag](p: TxOutParts)(using ShelleyBasedEra[E]): Result[Bytes] =
+    encodeParts[E](p, MultiAssetForm.Flat)
+
+  def encodeParts[E <: EraTag](p: TxOutParts, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[Bytes] =
+    choose(p, form).map { rep =>
       val packer = new Packer(size(rep))
       pack(rep, packer)
       packer.result
     }
 
   def decodeParts[E <: EraTag](bytes: Bytes)(using ShelleyBasedEra[E]): Result[TxOutParts] =
+    decodeParts[E](bytes, MultiAssetForm.Flat)
+
+  def decodeParts[E <: EraTag](bytes: Bytes, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[TxOutParts] =
     val in = Unpacker.of(bytes)
-    unpackRep(in).flatMap(rep => in.finished.flatMap(_ => fromRep(rep)))
+    unpackRep(in, form).flatMap(rep => in.finished.flatMap(_ => fromRep(rep)))
 
   // ---- the output and its parts
 
@@ -266,7 +291,14 @@ object TxOutMemPack:
 
   private enum PackedValue:
     case AdaOnly(coin: Long)
-    case Assets(coin: Long, count: Int, rep: Bytes)
+
+    /** Assets in the [[MultiAssetForm.Flat]] form: their number and the representation. */
+    case Flat(coin: Long, count: Int, rep: Bytes)
+
+    /** Assets in the [[MultiAssetForm.Packed]] form (`CompactValueMultiAsset`, `Value.hs:509-545`,
+      * cardano-ledger 48bf9494).
+      */
+    case Packed(coin: Long, rep: Bytes)
 
   /** The constructors of `AlonzoTxOut` and `BabbageTxOut` (`Alonzo/TxOut.hs:144` (cardano-ledger
     * f649f975), `Babbage/TxOut.hs:133`), by tag; the Shelley and Mary `TxOutCompact` is tag 0.
@@ -325,18 +357,27 @@ object TxOutMemPack:
   private def word64(v: BigInt, what: Quantity): Result[Long] =
     if v.signum < 0 || v.bitLength > 64 then Left(Failure.OutOfRange(what)) else Right(v.toLong)
 
-  private def packedValue[E <: EraTag](v: Value)(using ShelleyBasedEra[E]): Result[PackedValue] =
-    word64(v.coin, Quantity.Coin).flatMap { coin =>
-      MultiAssetRep.build(v.assets).flatMap {
-        case (0, _) => Right(PackedValue.AdaOnly(coin))
-        case (n, rep) =>
+  private def packedValue[E <: EraTag](v: Value, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[PackedValue] =
+    for
+      coin <- word64(v.coin, Quantity.Coin)
+      assets <- form match
+        case MultiAssetForm.Flat =>
+          MultiAssetRep
+            .build(v.assets)
+            .map((n, rep) => Option.when(n > 0)(PackedValue.Flat(coin, n, rep)))
+        case MultiAssetForm.Packed =>
+          PackedMultiAsset.build(v.assets).map(_.map(PackedValue.Packed(coin, _)))
+      value <- assets match
+        case None => Right(PackedValue.AdaOnly(coin))
+        case Some(value) =>
           Either.cond(
             !coinOnlyValues[E],
-            PackedValue.Assets(coin, n, rep),
+            value,
             Failure.NotInEra(Feature.MultiAssetValue, eraOf[E])
           )
-      }
-    }
+    yield value
 
   /** Network, payment and stake credential of a base address of exactly the 57 bytes the compact
     * form rebuilds.
@@ -366,9 +407,11 @@ object TxOutMemPack:
       last <- h.bigEndian(24, 4)
     yield Addr28Extra(a, b, c, (last << 32) | (net.toLong << 1) | key)
 
-  private def choose[E <: EraTag](p: TxOutParts)(using ShelleyBasedEra[E]): Result[Rep] =
+  private def choose[E <: EraTag](p: TxOutParts, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[Rep] =
     for
-      value <- packedValue[E](p.value)
+      value <- packedValue[E](p.value, form)
       language <- p.script.traverse(checkLanguage[E])
       rep <- (p.datum, language) match
         case (datum, Some(script)) =>
@@ -432,8 +475,10 @@ object TxOutMemPack:
 
   private def valueSize(v: PackedValue): Int = v match
     case PackedValue.AdaOnly(coin) => 1 + MemPack.varLenSize(coin)
-    case PackedValue.Assets(coin, n, rep) =>
+    case PackedValue.Flat(coin, n, rep) =>
       1 + MemPack.varLenSize(coin) + MemPack.varLenSize(n.toLong) + MemPack.sizedSize(rep.size)
+    case PackedValue.Packed(coin, rep) =>
+      1 + MemPack.varLenSize(coin) + MemPack.sizedSize(rep.size)
 
   private def datumSize(d: Datum): Int = d match
     case Datum.NoDatum   => 1
@@ -459,10 +504,14 @@ object TxOutMemPack:
       case PackedValue.AdaOnly(coin) =>
         out.tag(0)
         out.varLen(coin)
-      case PackedValue.Assets(coin, n, rep) =>
+      case PackedValue.Flat(coin, n, rep) =>
         out.tag(1)
         out.varLen(coin)
         out.varLen(n.toLong)
+        out.sized(rep)
+      case PackedValue.Packed(coin, rep) =>
+        out.tag(1)
+        out.varLen(coin)
         out.sized(rep)
 
   private def packCredential(c: Credential, out: Packer): Unit =
@@ -544,16 +593,24 @@ object TxOutMemPack:
   // ---- unpacking
 
   private def unpackValue[E <: EraTag](
-      in: Unpacker
+      in: Unpacker,
+      form: MultiAssetForm
   )(using ShelleyBasedEra[E]): Result[PackedValue] =
     in.tag.flatMap {
       case 0 => in.varLen.map(PackedValue.AdaOnly(_))
       case 1 if !coinOnlyValues[E] =>
-        for
-          coin <- in.varLen
-          count <- in.length
-          rep <- in.sized
-        yield PackedValue.Assets(coin, count, rep)
+        form match
+          case MultiAssetForm.Flat =>
+            for
+              coin <- in.varLen
+              count <- in.length
+              rep <- in.sized
+            yield PackedValue.Flat(coin, count, rep)
+          case MultiAssetForm.Packed =>
+            for
+              coin <- in.varLen
+              rep <- in.sized
+            yield PackedValue.Packed(coin, rep)
       case 1 if coinOnlyValues[E] =>
         Left(Failure.UnknownTag(TagSite.CompactCoin, 1))
       case t => Left(Failure.UnknownTag(TagSite.CompactValue, t))
@@ -624,7 +681,9 @@ object TxOutMemPack:
       case t => Left(Failure.UnknownTag(TagSite.Script, t))
     }
 
-  private def unpackRep[E <: EraTag](in: Unpacker)(using ShelleyBasedEra[E]): Result[Rep] =
+  private def unpackRep[E <: EraTag](in: Unpacker, form: MultiAssetForm)(using
+      ShelleyBasedEra[E]
+  ): Result[Rep] =
     in.tag.flatMap { tag =>
       val feature = tag match
         case 1     => Some(Feature.DatumHash)
@@ -641,12 +700,12 @@ object TxOutMemPack:
           case 0 =>
             for
               a <- in.sized
-              v <- unpackValue[E](in)
+              v <- unpackValue[E](in, form)
             yield Rep.Compact(a, v)
           case 1 =>
             for
               a <- in.sized
-              v <- unpackValue[E](in)
+              v <- unpackValue[E](in, form)
               h <- in.raw(32)
             yield Rep.CompactDH(a, v, h)
           case 2 =>
@@ -665,13 +724,13 @@ object TxOutMemPack:
           case 4 =>
             for
               a <- in.sized
-              v <- unpackValue[E](in)
+              v <- unpackValue[E](in, form)
               d <- in.sized
             yield Rep.CompactDatum(a, v, d)
           case 5 =>
             for
               a <- in.sized
-              v <- unpackValue[E](in)
+              v <- unpackValue[E](in, form)
               d <- unpackDatum(in)
               s <- unpackScript[E](in)
             yield Rep.CompactRefScript(a, v, d, s)
@@ -684,8 +743,10 @@ object TxOutMemPack:
 
   private def value(v: PackedValue): Result[Value] = v match
     case PackedValue.AdaOnly(coin) => Right(Value(unsigned(coin), Map.empty))
-    case PackedValue.Assets(coin, n, rep) =>
+    case PackedValue.Flat(coin, n, rep) =>
       MultiAssetRep.read(n, rep).map(Value(unsigned(coin), _))
+    case PackedValue.Packed(coin, rep) =>
+      PackedMultiAsset.read(rep).map(Value(unsigned(coin), _))
 
   /** The 57-byte base address a compact output stands for (`decodeAddress28`,
     * `Alonzo/TxOut.hs:127`, cardano-ledger f649f975).

@@ -24,6 +24,17 @@
     "object storage.haskell.state.Node11_2StateCodecs"
    ],
    "reason": "The codec families of the 11.2 build's layout (#1002), for Haskell files and native snapshots: Scala objects that select the layout and the proposals' reading, with no counterpart of their own."
+  },
+  {
+   "definitions": [
+    "def storage.haskell.state.NativeNode12StateCodecs.proposalsReading",
+    "def storage.haskell.state.NativeNode12StateCodecs.stateLayout",
+    "def storage.haskell.state.Node12StateCodecs.proposalsReading",
+    "def storage.haskell.state.Node12StateCodecs.stateLayout",
+    "object storage.haskell.state.NativeNode12StateCodecs",
+    "object storage.haskell.state.Node12StateCodecs"
+   ],
+   "reason": "The codec families of the 12.0 build's layout (#1979), for Haskell files and native snapshots: Scala objects that select the layout and the proposals' reading, with no counterpart of their own."
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecs.scala"

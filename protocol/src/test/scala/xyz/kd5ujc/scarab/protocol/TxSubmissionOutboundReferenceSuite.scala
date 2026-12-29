@@ -441,14 +441,15 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     )
 
   test(
-    "the 11.2 and Leios builds check requests for bodies by entry, as their ouroboros-network does"
+    "the 11.2, Leios and 12.0 builds check requests for bodies by entry, as their ouroboros-network does"
   ):
     assertEquals(
       ReferenceBuild.values.toList.map(b => b -> TxSubmissionPolicy.BodiesRule.of(b)),
       List(
         ReferenceBuild.Release11_1 -> TxSubmissionPolicy.BodiesRule.Advertisement,
         ReferenceBuild.Release11_2 -> TxSubmissionPolicy.BodiesRule.Entries,
-        ReferenceBuild.Leios -> TxSubmissionPolicy.BodiesRule.Entries
+        ReferenceBuild.Leios -> TxSubmissionPolicy.BodiesRule.Entries,
+        ReferenceBuild.Release12_0 -> TxSubmissionPolicy.BodiesRule.Entries
       )
     )
 

@@ -1152,12 +1152,6 @@
    "count": 1
   },
   {
-   "kind": "missing-symbol",
-   "path": "docs/design/peer-selection/g1-3-as-built.md",
-   "key": "Source.BigLedger",
-   "count": 1
-  },
-  {
    "kind": "unregistered-pin",
    "path": "docs/design/peer-selection/g1-3-as-built.md",
    "key": "ouroboros-consensus 4.2.1.0",
@@ -1197,12 +1191,6 @@
    "kind": "missing-path",
    "path": "docs/design/peer-selection/stages.md",
    "key": "protocol/PeerSharing.scala",
-   "count": 1
-  },
-  {
-   "kind": "missing-symbol",
-   "path": "docs/design/peer-selection/stages.md",
-   "key": "Source.BigLedger",
    "count": 1
   },
   {

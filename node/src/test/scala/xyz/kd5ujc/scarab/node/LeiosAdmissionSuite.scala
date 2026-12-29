@@ -34,7 +34,7 @@ import xyz.kd5ujc.scarab.node.leiosfetch.{
   MemoryLeiosWriter
 }
 import xyz.kd5ujc.scarab.node.leiosfetch.RepliesFixture.{forged, forgedBlock, hold}
-import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
+import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
 
@@ -295,7 +295,7 @@ class LeiosAdmissionSuite extends FailsOnUncaught:
                 view,
                 SlotClock.system(IO.raiseError(new AssertionError("the history is not read"))),
                 _ => IO.unit,
-                AnnouncedHeaders(BigInt(21600))
+                AnnouncedHeaders(BigInt(21600), ReferenceBuild.Leios)
               ),
               state
             )

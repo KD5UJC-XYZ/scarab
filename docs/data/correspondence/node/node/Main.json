@@ -70,7 +70,7 @@
   },
   "def node.Main.envelopeTracing": {
    "class": "Gap",
-   "digest": "57bd520135a13194",
+   "digest": "15894b9fdf933095",
    "note": "an envelope's thresholds as cardano-config and trace-dispatcher read them, from the tracing source the reader finds in the migrated document once its checks pass; a file canonicalised, then read as JSON, and the refusals are the node's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7907216530",
    "structure": "differs",
@@ -147,6 +147,12 @@
     "def node.Main.utxoBacking"
    ],
    "reason": "Scarab's RocksDB UTxO backing store setup: clears any stale or torn utxo/live directory before RocksUtxoStore.resource opens it (since every start rebuilds it via restore or reset, #1156) and wraps it with the warm and read-ahead tiers (#1484); the Haskell reference manages its own ledger-table backing inside LedgerDB"
+  },
+  {
+   "definitions": [
+    "def node.Main.failedStart"
+   ],
+   "reason": "The line a failed start writes on stderr, waited for at most 1 second where the reference's top-level handler waits without a bound (cardano-node 11.1.3 938cba99 cardano-node/src/Cardano/Node/Handlers/TopLevel.hs 189-195): an approved Deviation (decisions register, 2026-12-18, #1147); held by LogExitSuite"
   },
   {
    "definitions": [

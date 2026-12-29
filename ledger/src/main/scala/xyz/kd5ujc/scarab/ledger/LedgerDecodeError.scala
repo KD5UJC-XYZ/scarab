@@ -179,7 +179,7 @@ object LedgerDecodeError:
   // `cardano-binary` (`cardano-base` 060819b5 `FromCBOR.hs:135-144`) as
   // `"An error occured while decoding asset name exceeds 32 bytes:.\nError: <hex>"`.
   private def assetNameDiagnostic(name: Bytes, build: ReferenceBuild): String = build match
-    case ReferenceBuild.Leios =>
+    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       s"""AssetName exceeds 32 bytes: "${name.hex}""""
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
       s"An error occured while decoding asset name exceeds 32 bytes:.\nError: ${name.hex}"
