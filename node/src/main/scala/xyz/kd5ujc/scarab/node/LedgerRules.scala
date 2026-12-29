@@ -269,8 +269,7 @@ object NodeRules:
           header.raw.size,
           params.maxBlockHeaderSize,
           bodySize,
-          params.maxBlockBodySize,
-          mainnet = globals.network == xyz.kd5ujc.scarab.ledger.state.Network.Mainnet
+          params.maxBlockBodySize
         )
         .leftMap(BlockFailure.Envelope(_))
       protocolHeader <- ShelleyProtocolHeader

@@ -13,7 +13,7 @@ unit/property; golden Praos/VRF/KES/opcert vectors; devnet nonce comparison (all
 
 ## Explicitly unchecked or unconfirmed
 
-header protocol-version rule on mainnet (`HeaderProtVerTooHigh`) implemented from source and never exercised (no mainnet run); Byron to Shelley derived from the Byron update state (B13, C1); the corpus's verdicts come from a copy of `checkLeaderNatValue`'s body in the oracle harness, because `cardano-protocol` is not in the reference image (the `splitLn`, `taylorExpCmp` and `mkActiveSlotCoeff` it calls are the installed library's); `MaxReached` of `taylorExpCmp` is not exercised (with stake at most 1 the comparison decides first)
+header protocol-version rule on mainnet (`HeaderProtVerTooHigh`), checked with the block in Conway's BBODY and no longer with the header (#935), exercised on forged headers only (no recorded refusal of the reference); Byron to Shelley derived from the Byron update state (B13, C1); the corpus's verdicts come from a copy of `checkLeaderNatValue`'s body in the oracle harness, because `cardano-protocol` is not in the reference image (the `splitLn`, `taylorExpCmp` and `mkActiveSlotCoeff` it calls are the installed library's); `MaxReached` of `taylorExpCmp` is not exercised (with stake at most 1 the comparison decides first)
 
 ## KES arithmetic boundaries
 

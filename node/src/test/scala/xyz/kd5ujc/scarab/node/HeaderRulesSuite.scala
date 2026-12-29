@@ -23,7 +23,15 @@ import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HeaderCheckpoints, Praos
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 import xyz.kd5ujc.scarab.ledger.PraosHeader
-import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, ShelleyBasedEra, VocabError, Word64}
+import xyz.kd5ujc.scarab.ledger.era.rules.ConwayBbodyPredFailure
+import xyz.kd5ujc.scarab.ledger.state.{
+  Conway,
+  EpochNo,
+  Network,
+  ShelleyBasedEra,
+  VocabError,
+  Word64
+}
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, EraLedgerState, MirrorState, PraosState}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.node.forge.{ForgedChain, ForgedChainSetup}
@@ -561,6 +569,51 @@ class HeaderRulesSuite extends ScalaCheckSuite:
           ) =>
         ()
       case other => fail(other.toString)
+  }
+
+  test(
+    "a mainnet Conway header two major versions ahead is valid, and BBODY refuses its block (#935)"
+  ) {
+    // the parameters are at major 10, so mainnet's BBODY allows 11 (`Conway/Rules/Bbody.hs:293-312`,
+    // cardano-ledger f649f975), and no header rule reads the version (`envelopeCheck`,
+    // `Shelley/Protocol/EnvelopeChecks.hs:77-91`, ouroboros-consensus 82ecba32)
+    val setup =
+      new ForgedChainSetup(ForgedChainSetup.defaultGeometry, (BigInt(12), BigInt(0)))
+    val ahead = setup.forge(0 until 20, epoch = 0).unsafeRunSync()
+    val header = ahead.headers.head
+    assertEquals(header.protocolVersion._1, BigInt(12))
+    def outcomes(network: Network) =
+      val globals = ahead.globals.copy(network = network)
+      val check = NodeHeaderRules[MirrorState](ahead.config, globals)
+      val applied = MirrorRules
+        .applyBlock(
+          ahead.genesis,
+          header,
+          ahead.raws.head,
+          ahead.config,
+          globals,
+          None,
+          None,
+          setup.mirrorEnv.byron,
+          xyz.kd5ujc.scarab.plutus.PlutusBackend.default
+        )
+        .verdict
+      check.validate(ahead.genesis, None, check.at(ahead.genesis), header) -> applied
+    val (onMainnet, block) = outcomes(Network.Mainnet)
+    assert(clue(onMainnet).isInstanceOf[Outcome.Valid[?]])
+    block match
+      case Left(BlockFailure.ConwayBbody(refusal)) =>
+        assertEquals(
+          refusal.failures.toChain.toVector.collect {
+            case ConwayBbodyPredFailure.HeaderProtVerTooHigh(m) =>
+              m.supplied.value.toInt -> m.expected.value.toInt
+          },
+          Vector(12 -> 11)
+        )
+      case other => fail(s"not refused by BBODY: $other")
+    val (onTestnet, admitted) = outcomes(Network.Testnet)
+    assert(clue(onTestnet).isInstanceOf[Outcome.Valid[?]])
+    assert(clue(admitted).isRight)
   }
 
   test("Praos preserves threshold, registration, vocabulary and certificate causes") {

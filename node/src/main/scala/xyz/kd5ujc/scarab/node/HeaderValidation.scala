@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.state.{
   BlockNo,
   EraTag,
-  Network,
   ShelleyBasedEra,
   SlotNo,
   VocabError,
@@ -208,8 +207,7 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
             h.raw.size,
             params.maxBlockHeaderSize,
             h.bodySize,
-            params.maxBlockBodySize,
-            mainnet = glob.network == Network.Mainnet
+            params.maxBlockBodySize
           )
           .leftMap(HeaderError.Envelope(_))
       val delegations = ledger.genDelegsAt(h.slot)
