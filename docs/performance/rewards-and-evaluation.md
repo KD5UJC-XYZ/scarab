@@ -1072,7 +1072,8 @@ one after the other, and half of that on the node's four workers. Transactions t
 
 - **V1/V2 division** (`divideInteger`, `quotientInteger`, `remainderInteger`, `modInteger`). The cost models of V1/V2
   and V3 at protocol 11 differ in these four builtins only (`builtinCostModelD.json`, `builtinCostModelE.json`, plutus
-  `261766ad`): V3's price is quadratic in the operands, V1/V2's is 228,465 + 122 x the product of their sizes. By
+  `261766ad`): V3's price is quadratic in the operands, V1/V2's is 228,465 + 122 x the product of their sizes, except
+  that `quotientInteger` and `remainderInteger` cost a flat 85,848 when the dividend has fewer words than the divisor. By
   reading, not from a profile, the time goes to `BigInteger`'s schoolbook division on 32-bit limbs: about 1.2 ms for
   4,096 by 40 words. At V3's price the same builtins take at most 33 ms. *Recommendation*: a division of our own on
   64-bit limbs beside `Multiplication` ([section

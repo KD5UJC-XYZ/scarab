@@ -2059,7 +2059,9 @@
       "entryPoints": [
         "MempoolTimeMain"
       ],
-      "suites": [],
+      "suites": [
+        "MempoolTimeSuite"
+      ],
       "docs": [
         "docs/performance/rewards-and-evaluation.md"
       ]

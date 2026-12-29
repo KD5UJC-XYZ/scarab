@@ -52,10 +52,10 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   *
   * One JSON object a line: for each transaction its size, the bytes of the scripts it references
   * and, per round, the time the mempool counts against its limits (`took`) and what it is made of:
-  * until the validation's thread began (`before`), the thread's CPU time (`cpu`), the time the
-  * thread was in the validation without running, its waits for a CPU and for collections
-  * (`waited`), and until the fiber resumed (`after`); and the whole of [[Mempool.add]] (`add`),
-  * which also measures the transaction before the limited step.
+  * until the validation's thread began (`before`, all of it when the limit passed first), the
+  * thread's CPU time (`cpu`), the time the thread was in the validation without running, its waits
+  * for a CPU and for collections (`waited`), and until the fiber resumed (`after`); and the whole
+  * of [[Mempool.add]] (`add`), which also measures the transaction before the limited step.
   */
 object MempoolTimeMain extends IOApp with munit.Assertions:
   private given ShelleyBasedEra[Conway] = ShelleyBasedEra.SConway
@@ -337,7 +337,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
   private def split(into: Ref[IO, Vector[Parts]]): Timing[IO] = new Timing[IO]:
     private val node = Timing.interruptible[IO]
     def within[A](limit: MempoolTimeouts.HardLimit)(validate: => A): IO[Timed[A]] =
-      IO(AtomicReference((0L, 0L, 0L))).flatMap { inside =>
+      IO(AtomicReference(Option.empty[(Long, Long, Long)])).flatMap { inside =>
         for
           before <- IO(System.nanoTime())
           timed <- node.within(limit) {
@@ -346,10 +346,11 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
             try validate
             finally
               val ended = System.nanoTime()
-              inside.set((began, ended, threads.getCurrentThreadCpuTime - cpu))
+              inside.set(Some((began, ended, threads.getCurrentThreadCpuTime - cpu)))
           }
           after <- IO(System.nanoTime())
-          (began, ended, cpu) = inside.get
+          // cut off before its thread began: the whole time went before
+          (began, ended, cpu) = inside.get.getOrElse((after, after, 0L))
           (took, cut) = timed match
             case Timed.Done(_, t) => (t, false)
             case Timed.Cut(t)     => (t, true)
