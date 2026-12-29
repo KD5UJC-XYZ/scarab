@@ -326,7 +326,7 @@ These are not part of the owner's decision; they are how a write-back and a reco
 - **What a recovery forces.** The key file and its directory, also where it finds nothing to put in order: a rename may
   have been made whose force failed. If that force fails, the start or the reload still takes the key. Nothing is erased
   after it, and what a loss of power could bring back, the stage beside the erased predecessor, a start recovers. A
-  failed force before or after an erasure is a failure, as before.
+  force that fails before an erasure, or of the directory after the erased file's removal, is a failure.
 
 What follows from them, and is meant:
 
