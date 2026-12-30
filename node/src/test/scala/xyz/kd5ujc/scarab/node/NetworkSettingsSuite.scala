@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 /** What the `12.0` build alone reads of the network's settings, and the keys cardano-node 12.0.0
   * retired (#1979).
   */
-class Node12SettingsSuite extends FunSuite:
+class NetworkSettingsSuite extends FunSuite:
   import ReferenceBuild.{Leios, Release11_1, Release11_2, Release12_0}
 
   private val earlier = Vector(Release11_1, Release11_2, Leios)
@@ -459,7 +459,7 @@ class Node12SettingsSuite extends FunSuite:
       settings(Release12_0)(
         ("TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2")) ::
           keys.toList.map(_.map(Json.fromInt))*
-      ).node12.txSubmission.checked
+      ).network.txSubmission.checked
     val (window, request) = ("TxSubmissionMaxUnacknowledgedTxIds", "TxSubmissionMaxTxIdsToRequest")
     assertEquals(of(), Right(()))
     // 4 + 44 * 1489 = 65520 and 4 + 44 * 1490 = 65564, against 65535
@@ -477,7 +477,7 @@ class Node12SettingsSuite extends FunSuite:
     )
     // the first logic takes a window of its own
     assertEquals(
-      settings(Release12_0)(window -> Json.fromInt(0)).node12.txSubmission,
+      settings(Release12_0)(window -> Json.fromInt(0)).network.txSubmission,
       TxSubmissionLogic.V1
     )
   }

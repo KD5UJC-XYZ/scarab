@@ -181,7 +181,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(poll(text), Right(expected))
     }
     assert(poll(s"""{"$key":false}""").isLeft)
-    // 12.0 reads the key as W49 does ([[Node12SettingsSuite]])
+    // 12.0 reads the key as W49 does ([[NetworkSettingsSuite]])
     for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
       assertEquals(
         NodeConfig.parse(build)(s"""{"$key":false}""").map(_.ignoredKeys),

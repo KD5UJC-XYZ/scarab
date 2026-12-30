@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode as NodeDiffusionMode
 }
 import xyz.kd5ujc.scarab.node.{
-  Node12Settings,
+  NetworkSettings,
   TxSubmissionLogic as NodeTxSubmissionLogic,
   ConfigSettings,
   GenesisFiles,
@@ -217,12 +217,12 @@ object Adapter:
     * ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no use here, since a fiber belongs to
     * no core ([[unused]]), and all others are read under every build ([[nodeConfig]]).
     */
-  private def node12Settings(
+  private def networkSettings(
       network: Network[Id],
       build: ReferenceBuild
-  ): Either[AdapterError, Node12Settings] = build match
+  ): Either[AdapterError, NetworkSettings] = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-      Right(Node12Settings())
+      Right(NetworkSettings())
     case ReferenceBuild.Release12_0 =>
       (
         diffTime(network.protocolIdleTimeout),
@@ -230,10 +230,10 @@ object Adapter:
         diffTime(network.chainSyncIdleTimeout),
         diffTime(network.txSubmissionInitDelay)
       ).mapN((idle, timeWait, chainSyncIdle, delay) =>
-        Node12Settings(
+        NetworkSettings(
           Some(idle),
           Some(timeWait),
-          Node12Settings.idleOf(chainSyncIdle),
+          NetworkSettings.idleOf(chainSyncIdle),
           delay,
           network.txSubmissionLogic match
             case TxSubmissionLogic.V1 => NodeTxSubmissionLogic.V1
@@ -265,7 +265,7 @@ object Adapter:
       soft <- diffTime(mempool.timeoutSoft)
       hard <- diffTime(mempool.timeoutHard)
       capacityTimeout <- diffTime(mempool.timeoutCapacity)
-      node12 <- node12Settings(network, build)
+      nodeNetwork <- networkSettings(network, build)
       leios <- leiosSettings(consensus, added, network, build)
     yield
       val eras = List(
@@ -345,6 +345,6 @@ object Adapter:
           mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
           leios = leios,
           rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled,
-          node12 = node12
+          network = nodeNetwork
         )
       )

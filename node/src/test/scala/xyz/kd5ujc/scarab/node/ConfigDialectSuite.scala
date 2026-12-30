@@ -288,16 +288,16 @@ class ConfigDialectSuite extends FunSuite:
         "TxSubmissionLogic" -> logic(1490)
       )
     )
-    assertEquals(stated.node12.timeWait, 7.seconds)
-    assertEquals(stated.node12.chainSyncIdle, ProtocolDeadline.Unbounded)
-    assertEquals(stated.node12.txSubmissionInitDelay, DiffTime.of(9.seconds))
+    assertEquals(stated.network.timeWait, 7.seconds)
+    assertEquals(stated.network.chainSyncIdle, ProtocolDeadline.Unbounded)
+    assertEquals(stated.network.txSubmissionInitDelay, DiffTime.of(9.seconds))
     // what the node has no use for is said
     assertEquals(stated.leios.configured, Set("ResponderCoreAffinityPolicy", "TxSubmissionLogic"))
     List("ResponderCoreAffinityPolicy", "TxSubmissionLogic").foreach(field =>
       assert(stated.unsupported.contains(s"$field: recognised but unused"), stated.unsupported)
     )
     assertEquals(
-      network(Json.obj("ChainSyncIdleTimeout" -> Json.fromInt(8))).node12.chainSyncIdle,
+      network(Json.obj("ChainSyncIdleTimeout" -> Json.fromInt(8))).network.chainSyncIdle,
       ProtocolDeadline.After(8.seconds)
     )
     assertEquals(stated.leios.egressPollInterval, 100.millis)
@@ -307,16 +307,16 @@ class ConfigDialectSuite extends FunSuite:
     )
     assertEquals(stated.protocolIdleTimeout, 17.seconds)
     assertEquals(
-      stated.node12.txSubmission.checked,
+      stated.network.txSubmission.checked,
       Left(TxConfigurationError.NumUnacknowledgedTxIdsTooLarge(1490))
     )
     val absent = network(Json.obj())
     assertEquals(absent.protocolIdleTimeout, 5.seconds)
     assertEquals(absent.leios.egressPollInterval, Duration.Zero)
-    assertEquals(absent.node12.txSubmission, TxSubmissionLogic.V1)
-    assertEquals(absent.node12.timeWait, 60.seconds)
-    assertEquals(absent.node12.chainSyncIdle, ChainSyncRuntime.DefaultIdle)
-    assertEquals(absent.node12.txSubmissionInitDelay, DiffTime.of(60.seconds))
+    assertEquals(absent.network.txSubmission, TxSubmissionLogic.V1)
+    assertEquals(absent.network.timeWait, 60.seconds)
+    assertEquals(absent.network.chainSyncIdle, ChainSyncRuntime.DefaultIdle)
+    assertEquals(absent.network.txSubmissionInitDelay, DiffTime.of(60.seconds))
     assertEquals(absent.leios.configured, Set.empty)
   }
 

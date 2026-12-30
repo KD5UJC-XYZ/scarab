@@ -1458,7 +1458,7 @@ object Main extends IOApp:
     * opened ([[TxSubmissionLogic.checked]]).
     */
   private def submissionLogic(setup: NodeSetup): Either[ConfigError, Unit] =
-    setup.config.settings.node12.txSubmission.checked
+    setup.config.settings.network.txSubmission.checked
       .leftMap(e => ConfigError(ConfigProblem.Ancillary(e)))
 
   /** The command line as cardano-config's `parseCliArgs` reads the flags the node shares with it,
@@ -1746,7 +1746,7 @@ object Main extends IOApp:
     ConnectionManager.Limits(
       accepted = options.accepted(settings),
       outbound = options.outboundLimit(settings),
-      timeWait = settings.node12.timeWait,
+      timeWait = settings.network.timeWait,
       outboundIdle = settings.protocolIdleTimeout,
       seed = seed
     )
@@ -1763,9 +1763,9 @@ object Main extends IOApp:
         role = Mux.Role.Responder,
         ingress = IngressLimits.ofWindow(options.referenceBuild, options.chainSyncWindow.high)
       ),
-      chainSync = ChainSyncServer.Settings(idle = settings.node12.chainSyncIdle),
+      chainSync = ChainSyncServer.Settings(idle = settings.network.chainSyncIdle),
       transactions = TxSubmissionServer.Settings(
-        initDelay = settings.node12.txSubmissionInitDelay,
+        initDelay = settings.network.txSubmissionInitDelay,
         bodiesPerRequest = TxSubmissionServer.bodiesPerRequest(options.referenceBuild)
       ),
       offerPeerSharing = settings.peerSharingEnabled(options.forge.isDefined),

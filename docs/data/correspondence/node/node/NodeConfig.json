@@ -74,9 +74,9 @@
   },
   "def node.ConfigSettings#protocolIdleTimeout": {
    "class": "Mirror",
-   "digest": "348bcaf718ff06a3",
+   "digest": "34f6972f86fa4c89",
    "evidence": [
-    "Node12SettingsSuite"
+    "NetworkSettingsSuite"
    ],
    "note": "one timeout for the inbound governor and the connection manager; read under 12.0 alone",
    "structure": "same",

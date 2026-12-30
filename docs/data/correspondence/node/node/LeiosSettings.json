@@ -31,7 +31,7 @@
    "class": "Mirror",
    "digest": "10281788d11c3139",
    "evidence": [
-    "Node12SettingsSuite",
+    "NetworkSettingsSuite",
     "ConfigDialectSuite"
    ],
    "structure": "same",
@@ -62,7 +62,7 @@
    "class": "Mirror",
    "digest": "68eec14846db8bb0",
    "evidence": [
-    "Node12SettingsSuite",
+    "NetworkSettingsSuite",
     "W49NodeEgressSuite"
    ],
    "structure": "same",

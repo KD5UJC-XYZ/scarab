@@ -65,7 +65,7 @@ object LeiosSettings:
       _ <- build match
         case ReferenceBuild.Release12_0 =>
           // `.:?` of a `Bool` (cardano-node d9ee5c7a `Configuration/POM.hs:375`);
-          // [[Node12Settings]] reads the others of [[Unused12]]
+          // [[NetworkSettings]] reads the others of [[Unused12]]
           k.optional[Boolean]("PerasEnabled").void
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
           Right(())

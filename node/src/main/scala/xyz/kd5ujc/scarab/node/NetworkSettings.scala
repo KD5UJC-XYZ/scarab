@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   `TimeWaitTimeout` (`POM.hs:403`, `CardanoConfigAdapter.hs:163`): how long the connection
   *   manager holds a closed connection, the reference's 60 s where none is stated.
   * @param chainSyncIdle
-  *   `ChainSyncIdleTimeout` ([[Node12Settings.idleOf]]): how long a ChainSync client served may
+  *   `ChainSyncIdleTimeout` ([[NetworkSettings.idleOf]]): how long a ChainSync client served may
   *   take to ask for the next header.
   * @param txSubmissionInitDelay
   *   `TxSubmissionInitDelay` (`POM.hs:456-459`, `CardanoConfigAdapter.hs:166-167`): the wait before
@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   ouroboros-network e1d9cb90). The earlier builds' servers do not wait, though their references
   *   do.
   */
-final case class Node12Settings(
+final case class NetworkSettings(
     protocolIdleTimeout: Option[DiffTime] = None,
     timeWaitTimeout: Option[DiffTime] = None,
     chainSyncIdle: ProtocolDeadline = ChainSyncRuntime.DefaultIdle,
@@ -41,7 +41,7 @@ final case class Node12Settings(
     */
   def timeWait: FiniteDuration = timeWaitTimeout.fold(60.seconds)(_.toTimeout)
 
-object Node12Settings:
+object NetworkSettings:
   /** `defaultTxSubmissionInitDelay` of cardano-node 12.0.0. */
   val DefaultInitDelay: DiffTime = DiffTime.of(60.seconds)
 
@@ -62,9 +62,9 @@ object Node12Settings:
   private[node] def parse(
       k: ConfigFields[NodeConfig.TopLevelKey],
       build: ReferenceBuild
-  ): Either[ConfigError, Node12Settings] = build match
+  ): Either[ConfigError, NetworkSettings] = build match
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-      Right(Node12Settings())
+      Right(NetworkSettings())
     case ReferenceBuild.Release12_0 =>
       given ReferenceBuild = build
       for
@@ -79,7 +79,7 @@ object Node12Settings:
       yield
         def count(stated: Option[BigInt]) =
           stated.fold(TxSubmissionLogic.DefaultWindow)(_.toInt)
-        Node12Settings(
+        NetworkSettings(
           idle,
           timeWait,
           chainSyncIdle.fold(ChainSyncRuntime.DefaultIdle)(idleOf),

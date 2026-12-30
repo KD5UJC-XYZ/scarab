@@ -142,8 +142,8 @@ final case class PeerTargetOverrides(
   *   defaults, 1, 1.5 and 5 ([[mempool.MempoolTimeouts]]).
   * @param rpc
   *   `EnableRpc` and the keys beside it ([[RpcSettings]]): read for what the reference refuses.
-  * @param node12
-  *   What only the `12.0` build reads of the network's settings ([[Node12Settings]]).
+  * @param network
+  *   What only the `12.0` build reads of the network's settings ([[NetworkSettings]]).
   */
 final case class ConfigSettings(
     protocol: String = "Cardano",
@@ -172,7 +172,7 @@ final case class ConfigSettings(
     maxOutboundConnections: Option[OutboundLimit.Connections] = None,
     mempoolTimeouts: MempoolTimeouts = MempoolTimeouts.default,
     rpc: RpcSettings = RpcSettings.Disabled,
-    node12: Node12Settings = Node12Settings()
+    network: NetworkSettings = NetworkSettings()
 ):
   /** The highest node-to-node version the node offers and accepts under the build's version table
     * `table`: its latest released one unless `ExperimentalProtocolsEnabled` is set, as the
@@ -227,7 +227,7 @@ final case class ConfigSettings(
     * ouroboros-network e1d9cb90 `Ouroboros/Network/Diffusion.hs:517,762`), or its default, 5 s.
     */
   def protocolIdleTimeout: FiniteDuration =
-    node12.protocolIdleTimeout.fold(5.seconds)(_.toTimeout)
+    network.protocolIdleTimeout.fold(5.seconds)(_.toTimeout)
 
   def syncTargets(defaults: Targets): Either[ConfigError, Targets] = syncPeerTargets(defaults)
 
@@ -865,9 +865,9 @@ object NodeConfig:
       LeiosSettings.announcementAges(fields, build),
       k.opt[Boolean]("PeerSharing"),
       k.opt[Json]("LowLevelGenesisOptions").flatMap(GenesisSettings.parse),
-      Node12Settings.coreAffinity(fields),
+      NetworkSettings.coreAffinity(fields),
       RpcSettings.parse(fields, build),
-      Node12Settings.secondLogic(fields),
+      NetworkSettings.secondLogic(fields),
       fields.diffTime("TxSubmissionInitDelay"),
       fields.word(16)("TxSubmissionMaxUnacknowledgedTxIds"),
       fields.word(16)("TxSubmissionMaxTxIdsToRequest")
@@ -917,7 +917,7 @@ object NodeConfig:
       dijkstra = readsDijkstra(build, hardForks.contains(true))
       leios <- LeiosSettings.parse(fields, build)
       ledgerDb <- LedgerDbSettings.parse(fields, build)
-      node12 <- Node12Settings.parse(fields, build)
+      networkSettings <- NetworkSettings.parse(fields, build)
       dijkstraEpoch <-
         if dijkstra then
           k.word64("TestDijkstraHardForkAtEpoch", ConfigNumberField.DijkstraHardForkAtEpoch)
@@ -1080,6 +1080,6 @@ object NodeConfig:
           maxOutbound,
           mempoolTimeouts,
           rpc,
-          node12
+          networkSettings
         )
       )
