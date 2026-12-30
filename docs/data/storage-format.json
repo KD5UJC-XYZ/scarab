@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-28T17:06:05Z",
-  "decided_at": "2026-12-28T17:10:22Z",
-  "decision": "The owner approved the two pull requests of #1016, one at a time after the 12.0 work: the first, merged as #2032, changed the check only; this second one adds tests that pin persisted layouts the check did not see, and compares the amounts of rewards in the tests of two migrations.",
-  "question": "Do you approve a storage format change for #1016, in two pull requests, that changes only the storage format check, its records, tests and docs, with no change to any byte Scarab reads or writes?",
-  "surface_sha256": "777d162d2feda91682d0223f05cb9ae295b81778da441ce422cd306a66428b5b"
+  "asked_at": "2026-12-30T16:13:23Z",
+  "decided_at": "2026-12-30T17:21:09Z",
+  "decision": "The owner approved the change. The test file is DatabaseLayoutGoldenSuite, which did not compile on main once #2034 and #2035 had both merged. It opens the database through the interface of #2034. Its expected values stay, and no byte Scarab reads or writes changes.",
+  "question": "That test file is one of those our storage format check protects, so even this edit counts as a storage format change. What changes: the test opens the database through the new interface, and the format check's record of that file is updated. The expected results stay the same. Your databases: nothing Scarab reads or writes changes, no existing database is affected, and nothing needs migrating. Alternatives: we could undo #2035, but that also touches protected files and loses the new tests. Changing the node's code to suit an outdated test would be worse. Do you approve a storage format change that only updates this one test file to the new interface, along with the format check's record of it?",
+  "surface_sha256": "33e1f2cdc102a5c5d1c0d4830ed502f6d41cc814990f742c662b43bcd378ef54"
  },
  "surface": {
   "fixtures": {
@@ -378,7 +378,7 @@
     ]
    },
    "node/src/test/scala/xyz/kd5ujc/scarab/storage/DatabaseLayoutGoldenSuite.scala": {
-    "code_sha256": "46aea73485ed874af30863e19fe64c017522bbc87c22c85eda66de5c38b42799",
+    "code_sha256": "497e6560ea71b0e1458f825594e3323881bd1c377f2e5284c6ba71f7eccccb9a",
     "literals": [
      "/",
      "CaughtUpMarker",
