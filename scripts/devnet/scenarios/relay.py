@@ -8,8 +8,10 @@ import subprocess
 import sys
 import time
 import uuid
-from ..cluster import (database_mounts, freeze_classes, freeze_classes_owned, owns_run_dir, remove_by_cid_or_launch,
-                       safe_rmtree_subdir, scala_container, start_scala_container, teardown_lock, up)
+from .. import nodebuilds
+from ..cluster import (POOLS, database_mounts, freeze_classes, freeze_classes_owned, node_images, node_path,
+                       owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       start_scala_container, teardown_lock, up)
 from ..consensus import trusted_pools
 from ..util import (CLI, ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, put_file,
                     read_json, read_log, ref)
@@ -89,7 +91,7 @@ def start_scala_relay(args, root, peers, launch_id=None, ref_target=None, expect
 
 
 def start_haskell_relay(args, advertise=None, container=None):
-    """A non-producing reference node whose topology names only the Scala node."""
+    """A non-producing reference node whose topology names only the Scala node; it runs pool 1's `cardano-node`."""
     target = container or ref(args.name)
     in_ref(args.name, f"mkdir -p {RELAY_DIR}/db", container=target)
     topology = {"bootstrapPeers": None,
@@ -112,8 +114,9 @@ def start_haskell_relay(args, advertise=None, container=None):
     # the governor's peer-sharing traces, to see when the relay asks us (after `policyPeerShareActivationDelay`, 300 s)
     config.setdefault("TraceOptions", {}).setdefault("Net.PeerSelection", {})["severity"] = "Debug"
     put_file(args.name, f"{ENV}/relay-configuration.yaml", json.dumps(config, indent=2), container=target)
+    node = node_path(1, node_images(getattr(args, "node_image", None)))
     docker("exec", "-d", target, "/bin/sh", "-c",
-           f"cd {ENV} && cardano-node run --config {ENV}/relay-configuration.yaml --topology {RELAY_DIR}/topology.json "
+           f"cd {ENV} && {node} run --config {ENV}/relay-configuration.yaml --topology {RELAY_DIR}/topology.json "
            f"--database-path {RELAY_DIR}/db --socket-path {RELAY_SOCKET} --port {RELAY_PORT} "
            f"--host-addr 127.0.0.1 > {RELAY_DIR}/node.log 2>&1")
 
@@ -312,6 +315,12 @@ def relay(args):
 
     Transactions travel: Haskell relay -> (TxSubmission2) -> Scala mempool -> (TxSubmission2) -> pools
     -> blocks -> Scala node (ChainSync/BlockFetch from the pools) -> Haskell relay (from the Scala node)."""
+    try:
+        images = node_images(getattr(args, "node_image", None))
+    except ValueError as error:
+        raise SystemExit(str(error))
+    nodebuilds.refuse_split({n: images.get(n, REFERENCE_IMAGE) for n in POOLS},
+                            lambda image: nodebuilds.image_build(args.name, image))
     root = data_root(args.name)
     ref_launch = uuid.uuid4().hex
     ref_cid, ref_attempted = "", False

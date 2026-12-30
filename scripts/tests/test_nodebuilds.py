@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import prepare_reference_image  # noqa: E402
 from devnet import cluster, nodebuilds, ntceras, ntcqueries, ntcversions  # noqa: E402
 from devnet.nodebuilds import NodeBuild  # noqa: E402
-from devnet.scenarios import e2e, pool  # noqa: E402
+from devnet.scenarios import e2e, pool, relay  # noqa: E402
 from devnet.util import FollowerSite  # noqa: E402
 
 
@@ -158,6 +158,32 @@ class PoolSplitTest(unittest.TestCase):
         for images in (["2=twelve"], ["2=eleven-two", "3=twelve"], ["2=other"]):
             with self.subTest(images=images):
                 self.assertEqual(len(self.start(*images)), 2)
+
+
+class RelayImageTest(unittest.TestCase):
+    """`relay --node-image`: the cluster's pools, and the Haskell relay behind the Scala node, on another image."""
+
+    def node_of(self, *node_image):
+        """The command that starts the Haskell relay."""
+        started = []
+        args = SimpleNamespace(name="t", relay_mode="InitiatorAndResponder", node_image=list(node_image) or None)
+        with mock.patch.object(relay, "in_ref"), mock.patch.object(relay, "put_file"), \
+                mock.patch.object(relay, "read_json", return_value={}), \
+                mock.patch.object(relay, "docker", lambda *argv, **_: started.append(argv[-1])):
+            relay.start_haskell_relay(args)
+        return started[0]
+
+    def test_the_haskell_relay_runs_pool_1s_node(self):
+        self.assertIn("&& /opt/reference/bin/cardano-node run ", self.node_of())
+        self.assertIn("&& /opt/node-bin/1/cardano-node run ", self.node_of("eleven-two"))
+        self.assertIn("&& /opt/reference/bin/cardano-node run ", self.node_of("2=eleven-two"))
+
+    def test_pools_of_11_1_and_11_2_are_refused_before_anything_starts(self):
+        output = {relay.REFERENCE_IMAGE: NODE_11_1, "eleven-two": NODE_11_2}
+        with mock.patch.object(nodebuilds, "docker", lambda *argv, **_: SimpleNamespace(stdout=output[argv[-2]])), \
+                mock.patch.object(relay, "up") as up, self.assertRaisesRegex(SystemExit, "genesis stake"):
+            relay.relay(SimpleNamespace(name="t", node_image=["2=eleven-two"]))
+        up.assert_not_called()
 
 
 class HeldLockTest(unittest.TestCase):

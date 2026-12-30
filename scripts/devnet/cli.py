@@ -523,6 +523,9 @@ def main():
     rl.add_argument("--tx-submission-logic", choices=["V1", "V2"], default=None,
                     help="TxSubmissionLogicVersion of every reference node (the pools and the Haskell relay), with their "
                          "inbound TxSubmission2 traces at Debug; unset leaves the cluster's configuration as written")
+    rl.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image; the "
+                         "Haskell relay runs pool 1's")
     rl.add_argument("--keep", action="store_true", help="leave the cluster running")
     rl.add_argument("--keep-data", action="store_true", help="keep the run directory")
     rl.set_defaults(run=relay)
