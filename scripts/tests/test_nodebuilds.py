@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import prepare_reference_image  # noqa: E402
 from devnet import cluster, nodebuilds, ntceras, ntcqueries, ntcversions  # noqa: E402
-from devnet.nodebuilds import NodeBuild  # noqa: E402
+from devnet.nodebuilds import NodeBuild, NodeRelease  # noqa: E402
 from devnet.scenarios import e2e, pool, relay  # noqa: E402
 from devnet.util import FollowerSite  # noqa: E402
 
@@ -30,19 +30,18 @@ NODE_12_0 = version("d9ee5c7aae585c611c1f16111da100955451b998") + "software tag 
 
 class BuildOfTest(unittest.TestCase):
     def test_the_revision_decides_not_the_version_text(self):
-        self.assertIs(nodebuilds.build_of(NODE_11_2.replace("11.2.4", "11.1.3")), NodeBuild.RELEASE_11_2)
-        self.assertIs(nodebuilds.build_of(NODE_11_1), NodeBuild.RELEASE_11_1)
-        self.assertIs(nodebuilds.build_of(NODE_12_0), NodeBuild.RELEASE_12_0)
+        self.assertIs(nodebuilds.release_of(NODE_11_2.replace("11.2.4", "11.1.3")), NodeRelease.V11_2_4)
+        self.assertEqual([nodebuilds.release_of(out).build for out in (NODE_11_1, NODE_11_2, NODE_12_0)], list(NodeBuild))
 
     def test_an_unknown_node_is_refused(self):
         for out in (version("0" * 40), "cardano-node 11.2.4", "", version("206291115de9")):
             with self.subTest(out=out), self.assertRaises(nodebuilds.UnknownBuild):
-                nodebuilds.build_of(out)
+                nodebuilds.release_of(out)
 
     def test_every_prepared_release_has_its_build(self):
-        self.assertEqual(len(nodebuilds.REVISIONS), len(prepare_reference_image.RELEASES))
-        self.assertEqual({release.rpartition(".")[0] for release in prepare_reference_image.RELEASES},
-                         {build.value for build in nodebuilds.REVISIONS.values()})
+        self.assertEqual({r.version for r in NodeRelease}, set(prepare_reference_image.RELEASES))
+        self.assertEqual({r.version.rpartition(".")[0]: r.build.value for r in NodeRelease},
+                         {b.value: b.value for b in NodeBuild})
 
 
 class EraQueriesTest(unittest.TestCase):

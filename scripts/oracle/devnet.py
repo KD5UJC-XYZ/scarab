@@ -13,10 +13,11 @@ import subprocess
 import time
 
 from devnet.cluster import NODE_BIN, OWN_NODE, node_images
-from devnet.nodebuilds import DEFAULT, UnknownBuild, build_of, image_build
+from devnet.epochs import of_run
+from devnet.nodebuilds import DEFAULT, REFERENCE_RELEASE, UnknownBuild, image_release, release_of
 from devnet.util import ENV, SINGLE_FOLLOWER, docker, is_starvation_warning, put_file, read_log, ref
 from . import compare, finality, ledger
-from .analyse import GIVEN, IN_IMAGE, Analyser, AnalyserError, NoAnalyser, release_for
+from .analyse import GIVEN, IN_IMAGE, Analyser, AnalyserError, NoAnalyser, release_for, require_node
 
 WORK = "/work/oracle"
 DB = f"{WORK}/db"
@@ -31,21 +32,27 @@ def require_analyser(args):
     node of that build."""
     build = getattr(args, "reference_build", None) or DEFAULT.value
     try:
-        release_for(build, getattr(args, "analyser", None))
+        release = release_for(build, getattr(args, "analyser", None))
         image = node_images(getattr(args, "node_image", None)).get(1)
-        node = DEFAULT if image is None else image_build(args.name, image)
+        require_node(release, REFERENCE_RELEASE if image is None else image_release(args.name, image))
     except (NoAnalyser, UnknownBuild) as error:
         raise SystemExit(f"--oracle cannot judge a run of --reference-build {build}: {error}") from error
-    if node.value != build:
-        raise SystemExit(f"--oracle cannot judge a run of --reference-build {build}: pool 1 runs a cardano-node of "
-                         f"{node.value}")
 
 
-def first_pool_build(name, container=None):
-    """The `NodeBuild` of the node pool 1 runs, whose ImmutableDB the analyser reads, as that node reports it."""
+def first_pool_release(name, container=None):
+    """The `NodeRelease` of the node pool 1 runs, whose ImmutableDB the analyser reads, as that node reports it."""
     chosen = f"{NODE_BIN}/1/cardano-node"
-    return build_of(docker("exec", container or ref(name), "/bin/sh", "-c",
+    return release_of(docker("exec", container or ref(name), "/bin/sh", "-c",
                            f"if test -e {chosen}; then {chosen} --version; else {OWN_NODE} --version; fi").stdout)
+
+
+def judge_of(name, analyser, container=None):
+    """(the `NodeRelease` of pool 1, the analyser's `Release` that judges it), `analyser` as in `run`. Raises
+    NoAnalyser or UnknownBuild when none does."""
+    node = first_pool_release(name, container)
+    release = release_for(node.build.value, analyser)
+    require_node(release, node)
+    return node, release
 
 
 def provide_analyser(name, release, file, container=None):
@@ -315,8 +322,8 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
     except (finality.ChainRebuildError, OSError, ValueError) as e:
         return {"digests": len(dumps)}, [f"oracle: the follower's final chain cannot be rebuilt from its log: {e}"]
     try:
-        node = first_pool_build(name, ref_container)
-        release = release_for(node.value, analyser)
+        node, release = judge_of(name, analyser, ref_container)
+        node = node.build
     except (NoAnalyser, UnknownBuild) as e:
         return {"digests": len(dumps)}, [f"oracle: {e}"]
     builds = mirrored_builds(root)
@@ -376,6 +383,8 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
              "era": entry.get("era"), "matched": entry.get("matched"), "differences": entry.get("differenceCount"),
              "error": entry.get("error")})
     summary, failures = finality.summarize(results, len(dumps), k, tip, follower.tip, agree)
+    summary["boundaries"], missing = finality.boundary_coverage(results, follower.blocks, of_run(root))
+    failures += missing
     summary["analyser"] = used
     (root / "oracle-summary.json").write_text(json.dumps(summary, indent=2))
     return summary, failures

@@ -60,7 +60,9 @@ python3 scripts/oracle_compare.py diff --reference "$D/preview-ref" --dump "$D/p
 segment of that many epochs then continues from its seed in a worker of its own. Each epoch costs one
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
-`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index.
+`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. A directory that holds another analyser's rows, or
+another chain's, is refused, `--out` and `--work` alike (a row that names no analyser is 11.1.3's). A failed
+`db-analyser` ends the command with an error.
 `db-analyser` needs a ChainDB of its own (it opens the newest chunk for writing), which `--work` holds.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`
 has it apply every block with the full ledger rules instead of reapplying it, as the reference-loading
@@ -101,8 +103,9 @@ python3 scripts/devnet.py e2e --node-image cardano-reference-11.2.4:local --refe
 The comparison checks the SHA-256 of the program the container runs and records it under `analyser` in the summary.
 11.2.4's refuses a node configuration that names a genesis file without its hash, and `cardano-testnet` writes none, so
 on a devnet it reads a copy of the configuration with the hashes filled in.
-It compares nothing when pool 1's node and every start in the follower's log are not of the analyser's build. A
-build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
+It compares nothing when pool 1's node is not of the analyser's own release (11.2.1's is not 11.2.4's, although both
+are build 11.2) or a start in the follower's log is not of its build; `devnet.py oracle` finds that out before it stops
+the follower. A build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
 `--reference-build 11.2` too, `reference` with the same `--analyser`. What the projection has no field for is
 not compared: the Peras state, the epoch and committee size of the mark snapshot, and a pool's BLS key; a committee
 or a key, which no era before Dijkstra has, stops the comparison with an error.
@@ -135,14 +138,17 @@ Any other digest is excluded with its reason, and the summary counts both kinds 
 | `notYetImmutable` | The block is after the reference's immutable tip when the comparison ran. |
 | `rolledBackOnFollower` | Immutable on the reference; the follower rolled it back within its volatile part (after its immutable tip), so it can still adopt it. |
 
-The comparison fails in four cases:
+The comparison fails in five cases:
 - on any difference or error in a compared digest;
 - when the final chains disagree: the follower's immutable tip, the block with `k` blocks after it as in the
   reference's ChainDB, is not on the reference's chain, and the reference's immutable tip is not on the
   follower's (`diverged`);
 - on a digest of a block the follower's log never extended (`unlogged`);
+- when the first block of an epoch on the follower's final chain has no digest that was compared and matched
+  (`boundaries`; the epochs are counted from the genesis files). A block after the reference's immutable tip is named
+  there and does not fail;
 - when no digest was compared and matched.
 
-An excluded digest is not evidence of agreement: `epochsWithoutMatch` lists the boundaries left unchecked. The
-follower digests an epoch once, at the first block it applies in that epoch, so an epoch whose boundary block
-was rolled back has no digest of the replacement block (#442).
+An excluded digest is not evidence of agreement: `epochsWithoutMatch` lists the epochs that have only such
+digests, and `boundaries` every epoch without a match. When a boundary block is rolled back, the follower digests its
+replacement too.

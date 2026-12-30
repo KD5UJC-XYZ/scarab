@@ -317,6 +317,24 @@ def epochs_without_match(rows):
     return sorted(e for e, matched in epochs.items() if not any(matched))
 
 
+def boundary_coverage(rows, blocks, epochs):
+    """(what became of each boundary, failures), over the first block of every epoch after the first one after Byron
+    on the follower's final chain `blocks`: the block whose state the follower has to write (`StateDump.Targets`),
+    found without any digest. `epochs` is the devnet's `epochs.Epochs`. A boundary not yet final on the reference is
+    named and is no failure, as its digest is not."""
+    first, seen = {}, {r["hash"]: r for r in rows}
+    for b in blocks:
+        first.setdefault(epochs.of(b.slot), b)
+    became = {}
+    for epoch in sorted(e for e in first if e > epochs.byron):
+        row = seen.get(first[epoch].hash)
+        became[epoch] = ("noDigest" if row is None else "matched" if row.get("matched") else row["verdict"].value)
+    missed = [e for e, what in became.items() if what not in ("matched", Verdict.NOT_YET_IMMUTABLE.value)]
+    return ({"matched": [e for e, what in became.items() if what == "matched"],
+             "notMatched": {e: what for e, what in became.items() if what != "matched"}},
+            [f"oracle: the state at the first block of epochs {missed} was not compared and matched"] if missed else [])
+
+
 SCOPE = {
     "kind": "epoch-boundary digests on both final chains",
     "issue": 91,
@@ -325,7 +343,7 @@ SCOPE = {
     "excluded": [v.value for v in Verdict if v.excluded],
     "failures": ["a difference or error in a compared digest", "immutable chains that disagree",
                  "a digest of a block the follower's log never extended", "a log or listing that is not one chain",
-                 "no digest compared and matched"],
+                 "no digest compared and matched", "an epoch's first block without a matched digest"],
 }
 
 

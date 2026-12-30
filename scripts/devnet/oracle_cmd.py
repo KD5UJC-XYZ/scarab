@@ -3,12 +3,17 @@
 import json
 import sys
 
+from .nodebuilds import UnknownBuild
 from .util import data_root, docker
 
 
 def oracle(args):
-    from oracle import devnet as oracle_devnet
+    from oracle import analyse, devnet as oracle_devnet
     root = data_root(args.name)
+    try:  # while the follower still runs: a comparison that cannot be made must not stop it
+        oracle_devnet.judge_of(args.name, args.analyser)
+    except (analyse.NoAnalyser, UnknownBuild) as error:
+        raise SystemExit(f"oracle: {error}; the follower was left as it is") from error
     running = docker("ps", "-q", "--filter", f"name=^{args.name}-scala$", check=False).stdout.strip()
     if running:
         # the follower's log is final only once it stops; its last tip is recorded for the check of the log

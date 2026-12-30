@@ -16,7 +16,7 @@ import re
 import subprocess
 import time
 
-from devnet.nodebuilds import NodeBuild
+from devnet.nodebuilds import NodeBuild, NodeRelease
 from .ledger import Layout
 
 REFERENCE_IMAGE = "cardano-reference-11.1.3:local"
@@ -28,20 +28,24 @@ TIP = re.compile(r"ImmutableDB tip: Point \(At \(Block \{blockPointSlot = SlotNo
 
 @dataclass(frozen=True)
 class Release:
-    """The `db-analyser` of a cardano-node release: its SHA-256, the layout of the `state` files it writes, and the
+    """The `db-analyser` of a cardano-node release, the one release whose runs it judges: its SHA-256, the layout of the `state` files it writes, and the
     program a container runs, `IN_IMAGE` or `GIVEN`. The latter is statically linked and is taken out of the pinned
     release archive by `prepare_reference_image.py --release <version> --analyser <directory>`."""
-    version: str
+    node: NodeRelease
     sha256: str
     layout: Layout
     program: str
 
+    @property
+    def version(self):
+        return self.node.version
+
 
 ANALYSERS = {
     NodeBuild.RELEASE_11_1: Release(
-        "11.1.3", "c1b81d4fdaabe49db6b1fc95df54426ec97939649d075fd0b5d03db772737e3a", Layout.NODE_11_1, IN_IMAGE),
+        NodeRelease.V11_1_3, "c1b81d4fdaabe49db6b1fc95df54426ec97939649d075fd0b5d03db772737e3a", Layout.NODE_11_1, IN_IMAGE),
     NodeBuild.RELEASE_11_2: Release(
-        "11.2.4", "1b9d2446c4f0184d5a8d5bae8985d19a623f6eb48f642c35421e72aaaa045447", Layout.NODE_11_2, GIVEN),
+        NodeRelease.V11_2_4, "1b9d2446c4f0184d5a8d5bae8985d19a623f6eb48f642c35421e72aaaa045447", Layout.NODE_11_2, GIVEN),
 }
 
 
@@ -75,6 +79,13 @@ def release_for(build, file):
     if found != release.sha256:
         raise NoAnalyser(f"--analyser {file} is not the db-analyser of {release.version}: its SHA-256 is {found}")
     return release
+
+
+def require_node(release, node):
+    """NoAnalyser unless `node`, the `NodeRelease` whose chain is read, is the one `release` applies the rules of:
+    another release of the same build is not, as 11.2.1 and 11.2.4 differ in the hard fork's rule at version 11."""
+    if release.node is not node:
+        raise NoAnalyser(f"pool 1 runs cardano-node {node.version}, and the db-analyser is of {release.version}")
 
 
 class Analyser:
