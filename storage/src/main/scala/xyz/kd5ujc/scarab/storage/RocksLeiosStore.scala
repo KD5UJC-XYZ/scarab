@@ -899,17 +899,34 @@ object RocksLeiosStore:
     /** A store of this build. */
     case Held
 
-  /** What `dir` holds, refused if it is anything but a store of this build or nothing. */
+  /** What `dir` holds, refused if it is anything but a store of this build or nothing, or if it is
+    * a link to nothing.
+    */
   private def placeAt(dir: java.nio.file.Path): Either[LeiosStoreError, Place] =
     if Files.exists(dir.resolve("CURRENT")) then judged(dir).as(Place.Held)
     else
-      Either.cond(
-        Files.notExists(dir) || Files.isDirectory(dir) && Using.resource(Files.list(dir))(
-          _.findAny().isEmpty
-        ),
+      storeOrPlace(dir) *> Either.cond(
+        vacant(dir),
         Place.Vacant,
         LeiosStoreError.ForeignDatabase(Vector.empty)
       )
+
+  /** Whether `dir`, or what it links to, is absent or an empty directory. */
+  private def vacant(dir: java.nio.file.Path): Boolean =
+    Files.notExists(dir) ||
+      Files.isDirectory(dir) && Using.resource(Files.list(dir))(_.findAny().isEmpty)
+
+  /** Whether `dir` is a link that leads to no store: to an absent or empty directory. */
+  private[storage] def linksToNone(dir: java.nio.file.Path): Boolean =
+    Files.isSymbolicLink(dir) && vacant(dir)
+
+  /** Refuse a link that leads to no store ([[LeiosStoreError.LinkWithoutStore]]). */
+  private def storeOrPlace(dir: java.nio.file.Path): Either[LeiosStoreError, Unit] =
+    Either.cond(
+      !linksToNone(dir),
+      (),
+      LeiosStoreError.LinkWithoutStore(Path.fromNioPath(dir))
+    )
 
   /** The format record of the database in `dir`, whatever its other families: it is opened for
     * reading with the default and the `meta` family alone, and nothing is written to it. RocksDB
@@ -947,6 +964,49 @@ object RocksLeiosStore:
         )
       }
     }
+
+  /** An import's directory that holds anything without its marker, as an import interrupted while
+    * it put its store in place leaves it, is refused before a store is made: the store it moved
+    * away may be the only copy.
+    */
+  private def uninterrupted(dir: java.nio.file.Path): Either[LeiosStoreError, Unit] =
+    val root = importRoot(dir)
+    Either.cond(
+      !Files.exists(root, NOFOLLOW_LINKS) ||
+        Files.isRegularFile(root.resolve(ImportMarker), NOFOLLOW_LINKS) ||
+        Files.isDirectory(root, NOFOLLOW_LINKS) &&
+        Using.resource(Files.list(root))(_.findAny().isEmpty),
+      (),
+      LeiosStoreError.StageOccupied(Path.fromNioPath(root))
+    )
+
+  /** Refuse what an open of the store in `dir` would refuse of it ([[firstOpen]]), nothing written.
+    */
+  private[storage] def admissible[F[_]: Async](
+      dir: Path
+  )(using Raise[F, LeiosStoreError]): F[Unit] =
+    val nio = dir.toNioPath
+    checked(
+      uninterrupted(nio) *> placeAt(nio).flatMap {
+        case Place.Vacant => Right(())
+        case Place.Held   => promotedIn(nio).void
+      }
+    )
+
+  /** Refuse `dir` if it is a link that leads to no store, nothing written. */
+  private[storage] def linkAdmissible[F[_]: Async](
+      dir: Path
+  )(using Raise[F, LeiosStoreError]): F[Unit] = checked(storeOrPlace(dir.toNioPath))
+
+  private def checked[F[_]: Async](
+      check: => Either[LeiosStoreError, Unit]
+  )(using Raise[F, LeiosStoreError]): F[Unit] =
+    Async[F]
+      .blocking(check)
+      .attempt
+      .flatMap(
+        _.leftMap(LeiosStoreError.Io(_)).flatten.fold(_.raise[F, Unit], Async[F].pure)
+      )
 
   /** Publish `stage` as `dir`, which is absent or an empty directory: an atomic rename. */
   private def publish(stage: java.nio.file.Path, dir: java.nio.file.Path): Unit =
@@ -987,9 +1047,9 @@ object RocksLeiosStore:
     * its parent directory synced with `sync`, so that a store a crashed open published is durable
     * before it is taken, and its column families checked; an absent or empty `dir` gets a new
     * store, made in a marked staging directory of its own (`<dir>.staging/<random UUID>`),
-    * published by an atomic rename and synced the same way; anything else is refused. The staging
-    * directories earlier opens left are removed, on a best effort. The lock is given back once
-    * `open` is done.
+    * published by an atomic rename and synced the same way; anything else is refused, and so is a
+    * link to an absent or empty directory. The staging directories earlier opens left are removed,
+    * on a best effort. The lock is given back once `open` is done.
     *
     * The operating system's record locks belong to the process: within one process a second lock is
     * refused, and closing any channel of the file drops the lock another channel holds. So the
@@ -1089,19 +1149,10 @@ object RocksLeiosStore:
         .map(_.getOrElse(Vector.empty))
         .flatMap(_.traverse_(stage => bestEffort(RocksUtxoStore.deleteTree(stage))))
         *> bestEffort(discardRoot(nio))
-    // An import's directory that holds anything without its marker, as an import interrupted while
-    // it put its store in place leaves it, is refused before a store is made: the store it moved
-    // away may be the only copy. An import publishes under this lock, its own marker removed only
-    // after this check.
-    val interrupted: F[Unit] =
-      val root = importRoot(nio)
-      io(
-        Files.exists(root, NOFOLLOW_LINKS) &&
-          !Files.isRegularFile(root.resolve(ImportMarker), NOFOLLOW_LINKS) &&
-          (!Files.isDirectory(root, NOFOLLOW_LINKS) ||
-            Using.resource(Files.list(root))(_.iterator.hasNext))
-      ).flatMap(F.whenA(_)(fail[Unit](LeiosStoreError.StageOccupied(Path.fromNioPath(root)))))
-    locked.surround(interrupted *> prepared *> tidied *> open)
+    // An import publishes under this lock, its own marker removed only after this check.
+    val interrupted: F[Unit] = io(uninterrupted(nio)).flatMap(_.fold(fail, F.pure))
+    // a link that leads to no store is refused before the lock's file is made, and again under it
+    linkAdmissible[F](dir) *> locked.surround(interrupted *> prepared *> tidied *> open)
 
   // The first and the longest pause between two attempts of a first open at its lock.
   private val LockPauseMin: FiniteDuration = 10.millis
@@ -1257,7 +1308,8 @@ object RocksLeiosStore:
 
     for
       natives <- Resource.make(F.delay(new Natives(create = false)))(n => F.blocking(n.close()))
-      // cancellable only while it waits for the lock ([[firstOpen]])
+      // cancellable only while it waits for the lock ([[firstOpen]]). The engine is given the
+      // directory itself: it names each file it makes by that path, and a link may change later
       opened <- Resource.makeFull[F, Opened](poll =>
         firstOpen[F, Opened](
           dir,
@@ -1266,7 +1318,7 @@ object RocksLeiosStore:
           attemptLock,
           poll
         )(
-          io(openAt(nio, natives))
+          io(openAt(nio.toRealPath(), natives))
         )
       )(o => F.blocking(o.close()))
       db = opened.db
@@ -1313,6 +1365,14 @@ object RocksLeiosStore:
         )
       )
     yield store
+
+  /** [[initialPromotedSlot]] of the store in `dir`, opened for reading as [[recordIn]] opens it. */
+  private def promotedIn(dir: java.nio.file.Path): Either[LeiosStoreError, Word64] =
+    Using.resource(new Natives(create = false))(natives =>
+      Using.resource(
+        openWith(FamilyNames, natives)(RocksDB.openReadOnly(natives.db, dir.toString, _, _))
+      )(opened => initialPromotedSlot(opened.db, opened.families))
+    )
 
   /** The promoted slot of a store just opened: the one after the newest point the immutable
     * partition holds, 0 if it holds none (`initialPromotedSlot`, ouroboros-consensus d6856cd1

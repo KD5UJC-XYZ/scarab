@@ -722,6 +722,60 @@ class LeiosStoreSuite extends FailsOnUncaught:
     yield assertEquals(points, Vector(point(1, 1)))
   }
 
+  dirs.test("a link opens the store it leads to, and no store is made behind a link to none") {
+    dir =>
+      val (leios, disk) = (dir / "db" / "leios", dir / "disk")
+      def tried =
+        for
+          opened <- attemptOpen(leios)
+          locks <- LeiosStoreLocks.make[IO]
+          imported <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+          left <- IO.blocking(listing((dir / "db").toNioPath))
+        yield
+          val refused = Left(LeiosStoreError.LinkWithoutStore(leios))
+          assertEquals((opened, imported), (refused, refused))
+          assertEquals(left, Vector("leios"))
+      for
+        _ <- IO.blocking {
+          java.nio.file.Files.createDirectories((dir / "db").toNioPath)
+          java.nio.file.Files.createSymbolicLink(leios.toNioPath, disk.toNioPath)
+        }
+        _ <- tried
+        _ <- IO.blocking(java.nio.file.Files.createDirectory(disk.toNioPath))
+        _ <- tried
+        _ <- store(disk).use(s =>
+          ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty))
+        )
+        points <- store(leios).use(s => ok(s.scanEbPoints))
+      yield assertEquals(points, Vector(point(1, 1)))
+  }
+
+  dirs.test("an open store writes where its link led as it was opened") { dir =>
+    val (leios, disk, other) = (dir / "leios", dir / "disk", dir / "other")
+    // more than the engine holds in memory (64 MiB), so that the write after it begins a new file
+    val large =
+      SortedMap.from((0 until 72).map(i => i -> Bytes.wrap(Array.fill(1 << 20)(i.toByte))))
+    val eb = LeiosStoreSuite.eb(NonEmptyVector.fromVectorUnsafe(large.values.toVector.map(entry)))
+    def link(to: Path) = IO.blocking {
+      java.nio.file.Files.deleteIfExists(leios.toNioPath)
+      java.nio.file.Files.createSymbolicLink(leios.toNioPath, to.toNioPath)
+    }
+    for
+      _ <- store(disk).use_
+      _ <- IO.blocking(java.nio.file.Files.createDirectory(other.toNioPath))
+      _ <- link(disk)
+      _ <- store(leios).use(s =>
+        link(other) *>
+          ok(s.writeEbBody(point(1, 1), eb, Vector.empty, large)) *>
+          ok(s.writeEbBody(point(2, 2), body(1), Vector.empty, txsOf(1)))
+      )
+      left <- IO.blocking(listing(other.toNioPath))
+      points <- store(disk).use(s => ok(s.scanEbPoints))
+    yield
+      assertEquals(left, Vector.empty)
+      assertEquals(points.toSet, Set(point(1, 1), point(2, 2)))
+  }
+
   dirs.test("a first open whose rename cannot be made durable fails; the next syncs it first") {
     dir =>
       val leios = dir / "leios"
@@ -1619,6 +1673,10 @@ object LeiosStoreSuite:
 
   /** Replace the store's format record, as a store of another version would hold it. */
   def rewriteFormat(dir: Path, record: Bytes): Unit =
+    put(dir, "meta", Bytes.wrap("format".getBytes), record)
+
+  /** Write a record into the family `label` of the store in `dir`. */
+  def put(dir: Path, label: String, key: Bytes, value: Bytes): Unit =
     val names =
       scala.util.Using.resource(new Options())(o => RocksDB.listColumnFamilies(o, dir.toString))
     scala.util.Using.resource(new DBOptions()) { options =>
@@ -1629,10 +1687,10 @@ object LeiosStoreSuite:
         names.asScala.map(n => new ColumnFamilyDescriptor(n)).asJava,
         handles
       )
-      val meta = handles.asScala
-        .find(h => new String(h.getName) == "meta")
-        .getOrElse(throw new AssertionError("meta"))
-      db.put(meta, "format".getBytes, record.toArray)
+      val family = handles.asScala
+        .find(h => new String(h.getName) == label)
+        .getOrElse(throw new AssertionError(label))
+      db.put(family, key.toArray, value.toArray)
       handles.asScala.foreach(_.close())
       db.close()
     }

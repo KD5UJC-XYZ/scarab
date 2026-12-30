@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.network.selection.{
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.log.{EventKind, Line, Log}
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** What a running build's start makes of a topology shape (#1554). */
 private enum StartShape:
@@ -41,9 +41,7 @@ private enum StartShape:
   * warning of a producer with peer sharing on, then the peer snapshot.
   */
 class NetworkConfigSuite extends FailsOnUncaught:
-  /** The builds a command runs under ([[ReferenceBuildNotYet]] refuses the others). */
-  private val admitted =
-    ReferenceBuild.values.toVector.filter(ReferenceBuildNotYet.admitted(_).isRight)
+  private val builds = ReferenceBuild.values.toVector
   private val temporary = fs2.io.file.Files.forAsync[IO].tempDirectory.map(_.toNioPath)
   private val preview = Path.of("fixtures", "preview", "genesis")
   private val forge = List("--forge", "--vrf-skey", "v", "--kes-skey", "k", "--opcert", "o")
@@ -56,10 +54,12 @@ class NetworkConfigSuite extends FailsOnUncaught:
       Files.copy(preview.resolve(s"$n-genesis.json"), root.resolve(s"$n-genesis.json"))
     )
     Files.copy(preview.resolve("checkpoints.json"), root.resolve("checkpoints.json"))
-    val base =
+    DijkstraGenesisBeside.write(root)
+    val base = DijkstraGenesisBeside.named(
       parser
         .parse(Files.readString(preview.resolve("config.json")))
         .fold(e => fail(e.toString), identity)
+    )
     val sharing = peerSharing.fold(Json.obj())(p => Json.obj("PeerSharing" -> Json.fromBoolean(p)))
     val config = root.resolve("config.json")
     Files.writeString(
@@ -181,13 +181,13 @@ class NetworkConfigSuite extends FailsOnUncaught:
         case _                                                          => false
       IO.blocking(configured(root, "PraosMode", None))
         .flatMap(config =>
-          admitted.traverse(build =>
+          builds.traverse(build =>
             shapes.traverse((name, text, expected) =>
               outcome(config, build, text).map(result => (name, expected, result))
             )
           )
         )
-        .map(_.zip(admitted).foreach { (results, build) =>
+        .map(_.zip(builds).foreach { (results, build) =>
           results.foreach { (name, expected, result) =>
             val clue = s"${build.name}: $name"
             expected match
@@ -256,13 +256,13 @@ class NetworkConfigSuite extends FailsOnUncaught:
           }
       IO.blocking(configured(root, "PraosMode", None))
         .flatMap(config =>
-          admitted.traverse(build =>
+          builds.traverse(build =>
             shapes.traverse((name, text, expected) =>
               outcome(config, build, text).map(r => (name, text, expected, r))
             )
           )
         )
-        .map(_.zip(admitted).foreach { (results, build) =>
+        .map(_.zip(builds).foreach { (results, build) =>
           results.foreach { (name, text, expected, result) =>
             val clue = s"${build.name}: $name"
             val read = parseTopology(text).fold(e => fail(s"$clue: ${e.message}"), identity)

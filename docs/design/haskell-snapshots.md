@@ -759,7 +759,7 @@ Deletion during a periodic write keeps its own failure handling. Snapshot file n
 step copies everything after the magic as it was. In step a a snapshot of another build is
 reachable only in tests. Since #1969 an opener that names its build, as the node and every shipped
 command do, never reaches the deletion of an intact snapshot whose recorded build is of another layout
-or unknown: `ChainStorage.preflight` refuses a database holding one, whichever snapshot the restore
+or unknown: `AdmittedDatabase.check` refuses a database holding one, whichever snapshot the restore
 would use, before any store is opened (`StorageError.ReferenceBuildChanged`), an approved Deviation from
 the reference's deletion of a snapshot it cannot decode. Only an opener that names no build, which only
 tests are, still reaches it. `SnapshotFallbackSuite`, `SnapshotBuildSuite` and
@@ -1005,5 +1005,5 @@ pending update before Conway, whose cost models the other layouts keep as the by
 The evidence is `Node12LayoutSuite`, on snapshots a 12.0.0 node wrote in Conway and in Dijkstra
 (`fixtures/haskell-state-12.0`), `state` and `tables` read and written byte for byte; `PackedMultiAssetSuite`, the laws of the
 packed form and upstream's golden value; and `fixtures/snapshot-v10-bodies/node12-conway.cbor`, a V10 body recorded as
-`12.0`. The build's rules are not implemented: every command that takes `--reference-build` refuses `12.0` at start
-(`ReferenceBuildNotYet`), and the ledger engine makes no session under it (`SessionError.BuildNotYet`).
+`12.0`. The refusal of the build at start, which stood while only its layout was read and written, was removed with
+its rules.

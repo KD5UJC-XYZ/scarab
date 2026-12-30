@@ -30,7 +30,7 @@ place that defines it. The definition there wins over this summary. Where code l
 | Sidecar | The typed binary part of a native snapshot that carries what the Haskell ledger-state layout does not | `SnapshotSidecar` |
 | Checkpoint binding | What a snapshot records about its UTxO checkpoint: `Bound` (key layout and directory digest; restored only with that checkpoint), `Legacy` (a migrated V5 snapshot that recorded none; an existing checkpoint is admitted without a digest comparison) or `Unbacked` (the state keeps nothing outside the snapshot file) | `CheckpointBinding`, [ADR 0021](adr/0021-ledger-state-residency-and-utxo-checkpoints.md) |
 | File kind | A persisted file family with its version history; `FileKind.current` is what a build writes, `FileKind.readableFrom` the oldest it reads | [PersistedFormat.scala](../ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PersistedFormat.scala) |
-| Preflight | The read-only check of identity and supported versions before any store is opened for writing | `ChainStorage.preflight`, [storage-migrations.md](storage-migrations.md) |
+| Preflight | The read-only check of identity and supported versions before any store is opened for writing | `AdmittedDatabase.check`, [storage-migrations.md](storage-migrations.md) |
 
 ## Ledger and consensus
 

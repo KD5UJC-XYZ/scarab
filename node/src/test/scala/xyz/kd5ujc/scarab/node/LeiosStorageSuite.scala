@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Resource}
-import cats.mtl.Handle
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import munit.CatsEffectSuite
@@ -10,7 +10,13 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, LeiosStoreSuite}
+import xyz.kd5ujc.scarab.storage.{
+  AdmittedDatabase,
+  LeiosStore,
+  LeiosStoreError,
+  LeiosStoreLocks,
+  LeiosStoreSuite
+}
 
 /** The node's endorser-block store ([[LeiosStorage]]): the Leios build's run opens it at `leios/`
   * in its database directory and closes it with the run, as cardano-node b004fe0c opens and closes
@@ -34,12 +40,21 @@ class LeiosStorageSuite extends CatsEffectSuite:
           .follows(build, db)
           .fold(
             _ => Resource.pure[IO, Option[LeiosStore[IO]]](None),
-            plan =>
-              Resource
-                .make(ok(LeiosStorage.resource[IO](plan, locks).allocated))(_._2)
-                .map(_._1)
+            _ =>
+              db.flatTraverse(dir =>
+                Resource
+                  .make(
+                    ok(admitted(build, dir).flatMap(LeiosStorage.resource[IO](_, locks).allocated))
+                  )(_._2)
+                  .map(_._1)
+              )
           )
       )
+
+  private def admitted(build: ReferenceBuild, db: Path)(using
+      Raise[IO, StorageError]
+  ): IO[AdmittedDatabase] =
+    AdmittedDatabase.admit[IO](db, AdmittedDatabase.Request(None, BigInt(0), build))
 
   private def exists(path: Path): IO[Boolean] = Files.forAsync[IO].exists(path)
 
@@ -87,18 +102,15 @@ class LeiosStorageSuite extends CatsEffectSuite:
       .map(r => assertEquals(r, (true, false)))
   }
 
-  test("follow opens the W49 store on disk and names the missing directory on refusal") {
+  test("a build that keeps a store names the missing database directory on refusal") {
     import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
     val dir = Path("db")
     val missing = ConfigProblem.LeiosStoreRequired(ReferenceBuild.Leios)
-    assertEquals(
-      LeiosStorage.follows(ReferenceBuild.Leios, Some(dir)),
-      Right(LeiosStorage.Plan.OnDisk(dir))
-    )
+    assertEquals(LeiosStorage.follows(ReferenceBuild.Leios, Some(dir)), Right(()))
     assertEquals(LeiosStorage.follows(ReferenceBuild.Leios, None), Left(ConfigError(missing)))
     assert(missing.message.startsWith("--db:"))
     Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
-      assertEquals(LeiosStorage.follows(build, None), Right(LeiosStorage.Plan.NoStore))
+      assertEquals(LeiosStorage.follows(build, None), Right(()))
     }
   }
 
@@ -113,7 +125,7 @@ class LeiosStorageSuite extends CatsEffectSuite:
         .resource[IO]
         .use(locks =>
           attempt(
-            LeiosStorage.resource[IO](LeiosStorage.Plan.OnDisk(db), locks).use_
+            admitted(ReferenceBuild.Leios, db).flatMap(LeiosStorage.resource[IO](_, locks).use_)
           )
         )
         .map {

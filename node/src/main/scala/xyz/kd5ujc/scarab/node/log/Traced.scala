@@ -779,9 +779,10 @@ object Traced:
           s"$period, and cannot sign before then: restore the unevolved KES key, or issue a new " +
           "KES key and operational certificate").asJson
       )
-    case ForgeEvent.KesPersistFailed(period, error) =>
+    case ForgeEvent.KesPersistFailed(period, error, retry) =>
       EventKind.KesPersistFailed.line(
         "kesPeriod" -> period.asJson,
+        "retry" -> retry.text.asJson,
         "kind" -> error.productPrefix.asJson,
         "message" -> error.message.asJson
       )

@@ -120,12 +120,15 @@ build, whichever snapshot it would restore from. The ways on:
   kept, move the temporary file alone.
 - **Change the build on purpose:** sync the chain again under the new build. Stop the node, remove
   `<db>/snapshots` and `<db>/utxo`, and start it with the new `--reference-build`: it replays the immutable
-  chunks under the new build's rules. Or sync a new database.
+  chunks under the new build's rules. Or sync a new database. Under `12.0` the start of a database that records no
+  Dijkstra genesis also needs `--adopt-legacy-network-identity`
+  ([below](#the-node-stops-at-start-the-database-records-no-dijkstra-genesis)).
 
 A temporary file the writer left (`<name>.tmp`) is judged as the snapshot it was to become, so a complete one of
 another build refuses the start too; a half-written one fails its checksum and the start deletes it, as before.
-Only regular files are judged: a link, a directory or any other entry of such a name is left to the start as
-before.
+A regular file is judged, and a link to one as the file: a link that leads to nothing or cannot be followed (one of a
+loop, or through a file), a directory or any other entry of such
+a name is left to the start as before.
 A snapshot whose checksum fails, or a V10 file whose header does not frame its build name, is not judged by its
 build. A file of an unknown or retired format version stops the start at the format check, as before. One that
 passes it but does not decode reaches the restore's fallback, which deletes it and tries the next older one.
@@ -133,6 +136,23 @@ Under `11.1` a file of a version before V10 goes to the migration first, as befo
 its sidecar or format is of another version, and any other failure stops the start. The reference has no such
 flag, and deletes a snapshot it cannot decode, then replays from genesis; Scarab refuses the start instead, an
 approved Deviation ([decisions register](../decisions/genesis-storage-and-keys.md), #1969).
+
+## The node stops at start: the database records no Dijkstra genesis
+
+The node, started with `--reference-build 12.0`, exits with status 1 and logs an `error` with `kind`
+`DijkstraBindingNeedsConfirmation`. A store of the database holds data (in `immutable`, `volatile`, `received`,
+`snapshots`, `utxo` or `leios`, or where such a name links to; a file of your own, such as a log, does not count), and its network identity
+(`<db>/network-identity`) records no Dijkstra genesis. A `12.0` node records the one its configuration names before it
+opens any store, so another build wrote this database, most likely one stopped before its first snapshot, which would
+have named the build. Nothing was changed. `import-haskell-db` and `import-ledger-snapshot` refuse such a target for the
+same reason; neither takes the option below. The ways on:
+
+- **Keep the database:** start again with the build that wrote it, and its configuration.
+- **Follow the chain under `12.0`:** sync a new database.
+- **Change the build of this database on purpose:** remove `<db>/snapshots` and `<db>/utxo` if they are there, and start
+  once with `--adopt-legacy-network-identity`. The start records the Dijkstra genesis and replays the stored blocks
+  under `12.0`'s rules. If the start is refused with `FirstImmutable`, the other build did not stop cleanly: start and stop
+  it once more, which repairs its files, and try again. A configuration that names no Dijkstra genesis no longer opens the database after that.
 
 ## The JVM does not take an option
 

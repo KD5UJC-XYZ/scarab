@@ -1,0 +1,26 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class storage.AdmittedDatabase",
+    "class storage.AdmittedDatabase.Checked",
+    "class storage.AdmittedDatabase.Request",
+    "def storage.AdmittedDatabase.Checked#record",
+    "def storage.AdmittedDatabase.admit",
+    "def storage.AdmittedDatabase.bind",
+    "def storage.AdmittedDatabase.check",
+    "object storage.AdmittedDatabase",
+    "val storage.AdmittedDatabase#admission",
+    "val storage.AdmittedDatabase#adopted",
+    "val storage.AdmittedDatabase#dir",
+    "val storage.AdmittedDatabase#migrated",
+    "val storage.AdmittedDatabase#request",
+    "val storage.AdmittedDatabase.Checked#admission",
+    "val storage.AdmittedDatabase.Checked#dir",
+    "val storage.AdmittedDatabase.Checked#request"
+   ],
+   "reason": "Scarab's one admission of a reference build to a database directory, before anything of it is written: its own network-identity file and snapshot formats, which the reference's database marker and folder layout have no counterpart of; the value replaces the path in every opener and publisher (TYP-1)"
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/AdmittedDatabase.scala"
+}

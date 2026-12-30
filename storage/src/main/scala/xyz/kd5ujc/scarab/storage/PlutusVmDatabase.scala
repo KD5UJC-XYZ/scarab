@@ -53,7 +53,7 @@ object PlutusVmDatabase:
       }
 
   /** Refuse opening a Scalus-marked database under `--plutus-vm scarab` (runs under the exclusive
-    * database ownership lock before `ChainStorage.preflight` or storage recovery).
+    * database ownership lock before `AdmittedDatabase.check` or storage recovery).
     */
   def admit[F[_]: Sync](db: Path, vm: PlutusVm)(using errors: Raise[F, NodeError]): F[Unit] =
     given Raise[F, StorageError] = new Raise[F, StorageError]:

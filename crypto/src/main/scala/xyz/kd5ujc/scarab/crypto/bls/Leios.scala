@@ -223,7 +223,7 @@ object Certificate:
     case BlsError.EmptyAggregate | BlsError.AggregateIsInfinity(_) | BlsError.SignatureInvalid |
         BlsError.WrongLength(_, _, _) | BlsError.NotCompressed(_) | BlsError.MalformedPoint(_) |
         BlsError.NotInSubgroup(_) | BlsError.Infinity(_) | BlsError.InvalidScalar |
-        BlsError.ProofOfPossessionInvalid | BlsError.SeatOutOfRange(_) |
+        BlsError.KeyForgotten | BlsError.ProofOfPossessionInvalid | BlsError.SeatOutOfRange(_) |
         BlsError.CommitteeTooLarge(_) | BlsError.NoSigners | BlsError.SignerNotInCommittee(_) |
         BlsError.SeatHasNoKey(_) | BlsError.MalformedCbor(_) =>
       VerificationError.InvalidSignature

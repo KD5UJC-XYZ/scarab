@@ -137,6 +137,13 @@ class SurfaceTest(TreeTest):
         self.edit('storage/src/main/scala/xyz/kd5ujc/scarab/storage/FrozenEra.scala', 'enum ', 'enum  Renamed')
         self.assertLoud(self.check(), 'frozen_schemas.')
 
+    def test_an_edit_of_any_golden_suite_is_a_change(self):
+        for suite in fmt.GOLDEN_SUITES:
+            with self.subTest(suite=suite):
+                self.setUp()
+                self.write(suite, fmt.read(self.root, suite) + '\nprivate val added = "00"\n')
+                self.assertLoud(self.check(), 'goldens.' + suite)
+
     def test_a_reader_or_writer_of_a_format_source_that_changes_is_a_change(self):
         self.edit(IDENTITY, '|conway-genesis ${', '|conway-genesis  ${')
         self.assertLoud(self.check(), 'format_sources.' + IDENTITY)

@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.{FileKind, FormatVersion, ProtocolParams}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.node.{NativeSnapshots, NodeSetup}
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.protocol.Era
 
 import StorageTestKit.*
@@ -84,6 +85,7 @@ class SnapshotV9MigrationSuite extends CatsEffectSuite:
           )
           assert(migrated.isRight, s"$name: the migrated file does not read")
           assertEquals(migrated, maintained, name)
+          (migrated, maintained).tupled.foreach((a, b) => assertSame(a.state, b.state, name))
           assertEquals(
             SnapshotV8.sidecarOf(content("fixtures/snapshot-v8", name)),
             SnapshotV10.sidecarOf(

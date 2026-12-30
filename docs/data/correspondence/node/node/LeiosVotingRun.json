@@ -164,6 +164,14 @@
     "class node.LeiosVotingRun.Voting"
    ],
    "reason": "The arguments of runLeiosVoting that only a voting node has, its keys and its subscription to the acquisitions, held together so that the subscription is made before the thread starts."
+  },
+  {
+   "definitions": [
+    "def node.LeiosVotingRun.ownKeys",
+    "def node.LeiosVotingRun.ownKeysWith",
+    "type node.LeiosVotingRun.OwnKeys"
+   ],
+   "reason": "The voting thread's own copies of the keys read at start, erased when the run ends (#1401): the forger's hot keys erase theirs at a reload, while the thread votes on with those of the start. A gap (#2014): the reference's opens each new round with the keys its forging threads hold by then, none once forging is disabled (ouroboros-consensus ee9649b0 Leios/Voting.hs 275-287, NodeKernel.hs 833-844), and a round already open keeps its own."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala"

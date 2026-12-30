@@ -3,10 +3,11 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
+import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode
-import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError}
+import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError, UtxoStoreClosure}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
@@ -18,13 +19,16 @@ import xyz.kd5ujc.scarab.protocol.{
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   DecodeField,
   DecodeSite,
   LedgerDecodeError,
   TestLedger,
-  TxEnvelope
+  TxEnvelope,
+  TxIn,
+  Utxo
 }
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
@@ -37,19 +41,31 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Mary,
   Shelley,
-  ShelleyBasedEra
+  NewEpochState,
+  PoolDistr,
+  ShelleyBasedEra,
+  SnapShots
 }
-import xyz.kd5ujc.scarab.network.{Bearer, Mux, TxSubmissionClient, TxSubmissionServer, recvPrefix}
+import xyz.kd5ujc.scarab.network.Peers.{linked, typed}
+import xyz.kd5ujc.scarab.network.{
+  Bearer,
+  LocalTxSubmissionServer,
+  Mux,
+  TxSubmissionClient,
+  TxSubmissionServer,
+  recvPrefix
+}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.MirrorRules
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout, TxSubmission2Fixtures}
+import xyz.kd5ujc.scarab.storage.{MemoryUtxoStore, UtxoStore}
 
 import TestLedger.{out, txIn}
-import TxKit.{ada, alice, bob, bstr, head}
+import TxKit.{ada, alice, bob, bstr, head, withParams}
 
 /** The mempool in every Shelley-based era (#934): it holds transactions of the era of its ledger,
   * lists them under that era, and takes a transaction of another era as the selected reference
@@ -78,21 +94,26 @@ class EraMempoolSuite
   private val redecoding =
     TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios))
 
+  private val release11_2 =
+    TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Release11_2))
+
   /** Alice pays bob from `txIn(i)`, Shelley's body `{0: inputs, 1: outputs, 2: fee, 3: ttl}` with
-    * `extra` fields after it, signed by alice: the whole transaction as `era` writes it, and the
-    * parts.
+    * `extra` fields after it, signed by alice, the fields `witnessed` after the signature: the
+    * whole transaction as `era` writes it, and the parts.
     */
   private def payment(
       era: Era,
       i: Int = 1,
       extra: Vector[(Int, Vector[Byte])] = Vector.empty,
       forged: Boolean = false,
-      paid: BigInt = 99 * ada
+      paid: BigInt = 99 * ada,
+      to: Vector[Byte] = bstr(bob.address().raw),
+      witnessed: Vector[(Int, Vector[Byte])] = Vector.empty
   ): (Bytes, Block.Transaction) =
     val body = Bytes(
       head(5, 4 + extra.size) ++
         Vector(0x00.toByte) ++ head(4, 1) ++ head(4, 2) ++ bstr(txIn(i).id) ++ head(0, 0) ++
-        Vector(0x01.toByte) ++ head(4, 1) ++ head(4, 2) ++ bstr(bob.address().raw) ++
+        Vector(0x01.toByte) ++ head(4, 1) ++ head(4, 2) ++ to ++
         head(0, paid) ++
         Vector(0x02.toByte) ++ head(0, ada) ++
         Vector(0x03.toByte) ++ head(0, 100000) ++
@@ -100,8 +121,9 @@ class EraMempoolSuite
     )
     val id = Blake2b.hash256.hash(body)
     val witnesses = Bytes(
-      head(5, 1) ++ Vector(0x00.toByte) ++ head(4, 1) ++ head(4, 2) ++ bstr(alice.vkey) ++
-        bstr(alice.sign(if forged then Blake2b.hash256.hash(id) else id))
+      head(5, 1 + witnessed.size) ++ Vector(0x00.toByte) ++ head(4, 1) ++ head(4, 2) ++
+        bstr(alice.vkey) ++ bstr(alice.sign(if forged then Blake2b.hash256.hash(id) else id)) ++
+        witnessed.flatMap((k, v) => head(0, k) ++ v)
     )
     val parts = Block.Transaction(body, witnesses, None, true)
     (EraInjection.envelope(parts, era), parts)
@@ -110,6 +132,11 @@ class EraMempoolSuite
     * field of Conway's body.
     */
   private val update: (Int, Vector[Byte]) = 6 -> (head(4, 2) ++ head(5, 0) ++ head(0, 5))
+
+  /** The guards of the top level, one key without a datum: a field Dijkstra's body adds. */
+  private val topLevelGuards: (Int, Vector[Byte]) =
+    24 -> (head(5, 1) ++ head(4, 2) ++ head(0, 0) ++
+      bstr(Bytes(Vector.fill(28)(0.toByte))) ++ Vector(0xf6.toByte))
 
   private def earlier[E <: EraTag](era: LedgerMempoolEra[E], major: Int)(using
       ShelleyBasedEra[E]
@@ -129,6 +156,16 @@ class EraMempoolSuite
     case Era.Conway | Era.Byron | Era.Dijkstra => TxKit.ledger(2)
 
   private def pool(era: Era): MempoolState = MempoolState.empty(Right(ledger(era)), 1000, None)
+
+  /** [[ledger]] of Conway in the 11.2 layout, as that build's node holds it. */
+  private def conway11_2: ConwayPoolLedger =
+    val nes = TxKit.native(2)
+    TxKit.conway(
+      nes.copy(
+        es = nes.es.copy(snapshots = SnapShots.emptyOf(StateLayout.Node11_2)),
+        layout = NewEpochState.Layout.Node11_2(PoolDistr.empty)
+      )
+    )
 
   private def submit(
       era: Era,
@@ -266,21 +303,25 @@ class EraMempoolSuite
       case Right(_) => fail("Conway took a body with an update proposal")
   }
 
-  test("the same transaction is refused naming Alonzo, under the Leios build") {
+  test("the same transaction is refused naming Alonzo, under 11.2 and the Leios build") {
     val (raw, _) = payment(Era.Alonzo, extra = Vector(update))
-    assertEquals(
-      submit(Era.Conway, Era.Alonzo, raw, redecoding).left.toOption,
-      Some(Rejection.WrongEra(Era.Alonzo.index, Era.Conway))
-    )
+    Vector(release11_2, redecoding).foreach { env =>
+      assertEquals(
+        submit(Era.Conway, Era.Alonzo, raw, env).left.toOption,
+        Some(Rejection.WrongEra(Era.Alonzo.index, Era.Conway))
+      )
+    }
   }
 
   test(
-    "a later-era transaction whose bytes the ledger's era reads is held, under the Leios build"
+    "a later-era transaction whose bytes the ledger's era reads is held, under 11.2 and Leios"
   ) {
     val (raw, parts) = payment(Era.Conway)
-    val (_, entry) = held(submit(Era.Babbage, Era.Conway, raw, redecoding))
-    assertEquals(entry.era, Era.Babbage)
-    assertEquals(entry.id, parts.id)
+    Vector(release11_2, redecoding).foreach { env =>
+      val (_, entry) = held(submit(Era.Babbage, Era.Conway, raw, env))
+      assertEquals(entry.era, Era.Babbage)
+      assertEquals(entry.id, parts.id)
+    }
     assertEquals(
       submit(Era.Babbage, Era.Conway, raw, translating).left.toOption,
       Some(Rejection.WrongEra(Era.Conway.index, Era.Babbage)),
@@ -288,9 +329,345 @@ class EraMempoolSuite
     )
   }
 
-  test("an earlier-era transaction is held in the ledger's era under both builds") {
+  // 11.2 decodes a transaction of a later era again in the ledger's (`matchTx`,
+  // `HardFork/Combinator/InjectTxs.hs:215-247`, ouroboros-consensus 88ae3dbc)
+  test("a Dijkstra transaction Conway reads is held in Conway under 11.2, and refused under 11.1") {
+    val (flagged, parts) = payment(Era.Dijkstra)
+    val threeItems =
+      Bytes(head(4, 3)) ++ parts.body ++ parts.witnesses ++ Bytes(Vector(0xf6.toByte))
+    for
+      raw <- Vector(flagged, threeItems)
+      source <- Vector(Source.Local, Source.Remote)
+    do
+      def submitted(env: MempoolEnv, ledger: ConwayPoolLedger) =
+        MempoolState
+          .empty(Right(ledger), 1000, None)
+          .add(Submission(Era.Dijkstra.index, raw), env, source)
+      assertEquals(conway11_2.layout, StateLayout.Node11_2)
+      val (state, entry) = held(submitted(release11_2, conway11_2))
+      assertEquals(entry.era, Era.Conway)
+      assertEquals(entry.id, parts.id)
+      assertEquals(entry.raw, EraInjection.envelope(parts, Era.Conway), "Conway's form")
+      assertEquals(
+        LocalMonitor.snapshot(state, ReferenceBuild.Release11_2).txs.map(_.tx),
+        Vector(LocalMonitor.wrapTx(Era.Conway, entry.raw))
+      )
+      assertEquals(
+        submitted(translating, TxKit.ledger(2)).left.toOption,
+        Some(Rejection.WrongEra(Era.Dijkstra.index, Era.Conway)),
+        "11.1 does not take it"
+      )
+  }
+
+  test("a Dijkstra transaction Conway does not read is refused naming Dijkstra under 11.2") {
+    val (raw, _) = payment(Era.Dijkstra, extra = Vector(topLevelGuards))
+    Vector(Source.Local, Source.Remote).foreach { source =>
+      pool(Era.Conway).add(Submission(Era.Dijkstra.index, raw), release11_2, source) match
+        case Left(rejection) =>
+          assertEquals(rejection, Rejection.WrongEra(Era.Dijkstra.index, Era.Conway))
+          assertEquals(reply(rejection, Era.Conway), mismatch(Era.Dijkstra, Era.Conway))
+        case Right(_) => fail("Conway took a body with top-level guards")
+    }
+  }
+
+  // what 11.2.4's Dijkstra decoder reads and the later builds' refuse (cardano-ledger 29a7d656)
+  private val emptyGuards = payment(Era.Dijkstra, extra = Vector(14 -> head(4, 0)))
+  private val repeatedRedeemer =
+    def entry(n: Int) =
+      head(4, 2) ++ head(0, 0) ++ head(0, 0) ++
+        head(4, 2) ++ head(0, n) ++ head(4, 2) ++ head(0, n) ++ head(0, n)
+    payment(Era.Dijkstra, witnessed = Vector(5 -> (head(5, 2) ++ entry(1) ++ entry(2))))
+  private val poolKey =
+    val keys = BlsFixtures.devnetPools.head
+    val hash = Bytes(Vector.fill(28)(0x50.toByte))
+    val registration = head(4, 11) ++ head(0, 3) ++ bstr(hash) ++
+      bstr(Bytes(Vector.fill(32)(0x51.toByte))) ++
+      head(4, 2) ++ bstr(keys.vk.compressed) ++ bstr(BlsFixtures.compressed(keys.pop)) ++
+      head(0, 0) ++ head(0, 0) ++ head(6, 30) ++ head(4, 2) ++ head(0, 0) ++ head(0, 1) ++
+      bstr(Bytes(0xe0.toByte +: hash.value)) ++ head(4, 0) ++ head(4, 0) ++ Vector(0xf6.toByte)
+    payment(Era.Dijkstra, extra = Vector(4 -> (head(4, 1) ++ registration)))
+
+  test("what only 11.2's Dijkstra decoder reads is judged by Conway, which decodes it again") {
+    def refused(raw: Bytes, source: Source) =
+      MempoolState
+        .empty(Right(conway11_2), 1000, None)
+        .add(Submission(Era.Dijkstra.index, raw), release11_2, source)
+        .fold(identity, _ => fail("Conway took it"))
+    val wrongEra = Rejection.WrongEra(Era.Dijkstra.index, Era.Conway)
+    Vector(Source.Local, Source.Remote).foreach { source =>
+      // Conway's body takes no empty key 14 (`Conway/TxBody.hs:229-234`, cardano-ledger-conway
+      // 8af7a3a9), and its registration has no place for a voting key
+      assertEquals(refused(emptyGuards._1, source), wrongEra)
+      assertEquals(refused(poolKey._1, source), wrongEra)
+      // Conway keeps the last redeemer too, so its rules judge the transaction
+      refused(repeatedRedeemer._1, source) match
+        case Rejection.ConwayRefused(id, _) => assertEquals(id, repeatedRedeemer._2.id)
+        case other                          => fail(s"not Conway's refusal: ${other.message}")
+    }
+  }
+
+  /** The live session of a peer that sends `sent`, each transaction under its era and id, to a node
+    * of `env` whose pool is on `ledger`: how the node's side of it ended, and the ids the pool
+    * holds after it.
+    */
+  private def peerSession(
+      env: MempoolEnv,
+      ledger: ConwayPoolLedger,
+      sent: Vector[(Era, Bytes, Bytes)]
+  ): IO[(Either[xyz.kd5ujc.scarab.network.NetworkError, Unit], Vector[Bytes])] =
+    val offers = sent.zipWithIndex.map { case ((era, raw, id), n) =>
+      TxSubmissionClient.Held(id, raw.size, n + 1L, era) -> raw
+    }
+    for
+      pool <- Mempool
+        .create[IO](Right(ledger), 1000, env, None, MempoolEvents.none[IO])
+      over <- IO.deferred[Unit]
+      source = new TxSubmissionClient.Source[IO]:
+        // a peer's own codec: what it sends is its choice
+        def reader = TxSubmission2Fixtures.structural
+        def after(ticket: Long, max: Int) =
+          IO.pure(offers.map(_._1).filter(_.ticket > ticket).take(max))
+        def awaitAfter(ticket: Long) =
+          IO.whenA(ticket >= offers.size)(over.complete(()) *> IO.never)
+        def bodies(requests: Vector[(Bytes, Long)]) = IO.pure(offers.collect {
+          case (held, raw) if requests.contains((held.id, held.ticket)) => EraTx(held.era, raw)
+        })
+      ended <- typed(linked(protocols = Set(4)).use { (client, server) =>
+        for
+          c <- client.channel(4)
+          s <- server.channel(4)
+          // a session the server ends is over, whatever the peer still waits for
+          served <- typed(
+            TxSubmissionClient.run(c, source, Some(TxSubmissionClient.Stop.on(over)))
+          ).background
+            .surround(
+              typed(
+                TxSubmissionServer.run(s, pool.sink(failure => IO(fail(s"unexpected: $failure"))))
+              )
+            )
+        yield served
+      })
+      offered <- pool.source.after(0L, 10)
+      node <- IO.fromEither(ended.leftMap(e => new AssertionError(e.message)))
+    yield (node, offered.map(_.id))
+
+  private def dijkstra(sent: (Bytes, Block.Transaction)): (Era, Bytes, Bytes) =
+    (Era.Dijkstra, sent._1, sent._2.id)
+
+  test("what 11.1's Dijkstra decoder reads too gets the era mismatch, never injected, under 11.1") {
+    for
+      (raw, _) <- Vector(emptyGuards, repeatedRedeemer)
+      source <- Vector(Source.Local, Source.Remote)
+    do
+      assertEquals(
+        MempoolState
+          .empty(Right(TxKit.ledger(2)), 1000, None)
+          .add(Submission(Era.Dijkstra.index, raw), translating, source)
+          .left
+          .toOption,
+        Some(Rejection.WrongEra(Era.Dijkstra.index, Era.Conway))
+      )
+  }
+
+  test("a peer's Dijkstra transactions the ledger refuses leave its connection open") {
+    // the sink and the protocol the node runs, with a peer that sends the transactions and then one
+    // of Conway with an input and so an id of its own: it is held, which only a session that went on
+    // does, and the session ends when the peer ends it
+    val guarded = payment(Era.Dijkstra, extra = Vector(topLevelGuards))
+    val (last, lastParts) = payment(Era.Conway, i = 2)
+    val both = Vector(emptyGuards, repeatedRedeemer, guarded)
+    Vector(
+      (translating, TxKit.ledger(2), both),
+      (release11_2, conway11_2, both :+ poolKey)
+    ).traverse_ { (env, ledger, sent) =>
+      peerSession(env, ledger, sent.map(dijkstra) :+ (Era.Conway, last, lastParts.id))
+        .map(assertEquals(_, (Right(()), Vector(lastParts.id)), env.globals.referenceBuild.name))
+    }
+  }
+
+  test("a peer's registration with a pool's voting key ends the session under 11.1") {
+    // `decodeStakePoolParamsFlat` of release 11.1 has no place for the key
+    // (`State/StakePool.hs:578-589`, cardano-ledger f649f975)
+    // so the payment after it, which the pool would hold, is never taken
+    val (last, lastParts) = payment(Era.Conway, i = 2)
+    peerSession(
+      translating,
+      TxKit.ledger(2),
+      Vector(dijkstra(poolKey), (Era.Conway, last, lastParts.id))
+    ).map((ended, held) =>
+      ended match
+        case Left(
+              xyz.kd5ujc.scarab.network.NetworkError
+                .Decode(_, ProtocolError.UndecodableTransaction(_))
+            ) =>
+          assertEquals(held, Vector.empty)
+        case other => fail(s"the session went on: $other")
+    )
+  }
+
+  /** `store`, whose reads of entries are `reading`'s. */
+  private def readBy(store: UtxoStore[IO])(
+      reading: Vector[TxIn] => cats.mtl.Raise[IO, StorageError] ?=> IO[
+        Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut]
+      ]
+  ): UtxoStore[IO] =
+    new UtxoStore[IO]:
+      export store.{
+        write,
+        flushed,
+        stamp,
+        all,
+        select,
+        selectAddresses,
+        scan,
+        entries,
+        size,
+        checkpoint,
+        verifyCheckpoint,
+        restore,
+        reset,
+        memory,
+        readView
+      }
+      def read(keys: Iterable[TxIn])(using
+          cats.mtl.Raise[IO, StorageError]
+      ): IO[Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut]] =
+        reading(keys.toVector)
+
+  // `roforkerReadTables` runs after `txMeasurePhase1`, in which `matchTx` decodes again
+  // (`Mempool/Update.hs:207-248`, ouroboros-consensus 88ae3dbc)
+  test(
+    "a transaction refused before the rules run reads no UTxO entry, one they judge its inputs"
+  ) {
+    val full = conway11_2
+    def admitted(submission: Submission, env: MempoolEnv, ledger: PoolLedger) =
+      for
+        memory <- MemoryUtxoStore[IO]
+        _ <- memory.write(full.utxo.toVector.map((i, o) => i -> Some(o)), 0L)
+        reads <- IO.ref(Vector.empty[Vector[TxIn]])
+        pool <- Mempool.create[IO](
+          Right(ledger.withUtxo(Utxo.empty)),
+          1000,
+          env,
+          None,
+          MempoolEvents.none[IO],
+          utxoStore = Some(
+            readBy(memory)(keys => reads.update(_ :+ keys) *> memory.read(keys))
+          )
+        )
+        _ <- reads.set(Vector.empty)
+        out <- pool.submit(submission, Source.Local)
+        read <- reads.get
+      yield (out, read)
+    val (dijkstra, _) = payment(Era.Dijkstra, extra = Vector(topLevelGuards))
+    val (alonzo, _) = payment(Era.Alonzo, extra = Vector(update))
+    val (conway, conwayParts) = payment(Era.Conway)
+    val (again, againParts) = payment(Era.Dijkstra)
+    for
+      late <- admitted(Submission(Era.Dijkstra.index, dijkstra), release11_2, full)
+      early <- admitted(Submission(Era.Alonzo.index, alonzo), release11_2, full)
+      large <- admitted(
+        Submission(Era.Conway.index, conway),
+        release11_2,
+        full.withParams(_.copy(maxTxSize = 50))
+      )
+      own <- admitted(Submission(Era.Conway.index, conway), release11_2, full)
+      decodedAgain <- admitted(Submission(Era.Dijkstra.index, again), release11_2, full)
+      // 11.1 measures a transaction of a later era as nothing and reads the submitted
+      // transaction's inputs before the rules refuse it (`HardFork/Combinator/Mempool.hs:371-377`,
+      // `Mempool/Update.hs:237-238`, ouroboros-consensus 82ecba32)
+      late11_1 <- admitted(Submission(Era.Conway.index, conway), translating, ledger(Era.Babbage))
+      large11_1 <- admitted(
+        Submission(Era.Conway.index, conway),
+        translating,
+        TxKit.ledger(2).withParams(_.copy(maxTxSize = 50))
+      )
+    yield
+      assert(late._1.isLeft)
+      assert(early._1.isLeft)
+      assert(large._1.isLeft)
+      assertEquals(Vector(late, early, large).map(_._2), Vector.fill(3)(Vector.empty))
+      assertEquals(own, (Right(conwayParts.id), Vector(Vector(txIn(1)))))
+      assertEquals(decodedAgain, (Right(againParts.id), Vector(Vector(txIn(1)))))
+      assertEquals(
+        late11_1.leftMap(_.leftMap(_.rejection)),
+        (Left(Rejection.WrongEra(Era.Conway.index, Era.Babbage)), Vector(Vector(txIn(1))))
+      )
+      assert(large11_1._1.isLeft)
+      assertEquals(large11_1._2, Vector.empty)
+  }
+
+  test("a read of the store that fails surfaces for a later-era transaction under 11.1 only") {
+    // with a donation, key 22, which Babbage's body has no place for
+    val (raw, _) = payment(Era.Conway, extra = Vector(22 -> head(0, 1)))
+    val closed = StorageError.UtxoStoreClosed("utxo", UtxoStoreClosure.Released)
+    def submitted(env: MempoolEnv): IO[Either[StorageError, Either[Rejection, Bytes]]] =
+      for
+        memory <- MemoryUtxoStore[IO]
+        pool <- Mempool.create[IO](
+          Right(ledger(Era.Babbage).withUtxo(Utxo.empty)),
+          1000,
+          env,
+          None,
+          MempoolEvents.none[IO],
+          utxoStore = Some(readBy(memory)(_ => closed.raise))
+        )
+        out <- Handle
+          .allow[StorageError](
+            pool.submit(Submission(Era.Conway.index, raw), Source.Local).map(_.asRight)
+          )
+          .rescue(error => IO.pure(error.asLeft))
+      yield out.map(_.leftMap(_.rejection))
+    val refused = Rejection.WrongEra(Era.Conway.index, Era.Babbage)
+    for
+      translated <- submitted(translating)
+      decodedAgain <- submitted(release11_2)
+    yield
+      assertEquals(translated, Left(closed))
+      assertEquals(decodedAgain, Right(Left(refused)))
+  }
+
+  test("a Dijkstra transaction is read by the ledger of each build: a chunked address") {
+    // `decodeByteArray` takes a chunked string from version 12 at cardano-ledger 29a7d656
+    // (`Binary/Decoding/Decoder.hs:1379-1384`), 11.2's, and none at 8261c3ff (`:1383-1384`),
+    // Leios's; Conway's versions take none, so 11.2 refuses the transaction for its era only
+    val chunked = Vector(0x5f.toByte) ++ bstr(bob.address().raw) ++ Vector(0xff.toByte)
+    val (raw, _) = payment(Era.Dijkstra, to = chunked)
+    MempoolState.read(Submission(Era.Dijkstra.index, raw), ReferenceBuild.Release11_2) match
+      case Right(MempoolState.Read.Decoded(t)) => assertEquals(t.era, Era.Dijkstra)
+      case other                               => fail(s"11.2's decoder did not read it: $other")
+    assertEquals(
+      submit(Era.Conway, Era.Dijkstra, raw, release11_2).left.toOption,
+      Some(Rejection.WrongEra(Era.Dijkstra.index, Era.Conway))
+    )
+    submit(Era.Conway, Era.Dijkstra, raw, redecoding) match
+      case Left(Rejection.Malformed(_)) => ()
+      case other                        => fail(s"Leios's decoder read it: $other")
+  }
+
+  test("a client's Dijkstra transaction its decoder refuses ends the connection under 11.2") {
+    val (raw, _) = payment(Era.Dijkstra, extra = Vector(update))
+    submit(Era.Conway, Era.Dijkstra, raw, release11_2) match
+      case Left(malformed @ Rejection.Malformed(cause)) =>
+        assertEquals(
+          LocalSubmission.response(Refused(malformed, Some(Era.Conway))),
+          LocalTxSubmissionServer.Response.Undecodable(cause)
+        )
+      case other => fail(s"not malformed: $other")
+  }
+
+  test("a peer's Dijkstra transaction its decoder refuses fails the codec under 11.2") {
+    // the codec reads a transaction before the pool does, so a peer's never reaches the pool
+    val (raw, _) = payment(Era.Dijkstra, extra = Vector(update))
+    RelayedTransactions.of(ReferenceBuild.Release11_2).read(raw, Era.Dijkstra) match
+      case Left(ProtocolError.UndecodableTransaction(LedgerDecodeError.UnknownKey(_, key))) =>
+        assertEquals(key, BigInt(6))
+      case other => fail(s"the codec read it: $other")
+  }
+
+  test("an earlier-era transaction is held in the ledger's era under every build") {
     val (raw, parts) = payment(Era.Mary)
-    Vector(translating, redecoding).foreach { env =>
+    Vector(translating, release11_2, redecoding).foreach { env =>
       val (_, entry) = held(submit(Era.Babbage, Era.Mary, raw, env))
       assertEquals(entry.era, Era.Babbage)
       assertEquals(entry.raw, EraInjection.envelope(parts, Era.Babbage))
@@ -302,7 +679,7 @@ class EraMempoolSuite
     held(submit(era, era, raw))._1
 
   test("held transactions follow the ledger into its next era, with their tickets") {
-    Vector(translating, redecoding).foreach { env =>
+    Vector(translating, release11_2, redecoding).foreach { env =>
       Vector(Era.Mary -> Era.Alonzo, Era.Babbage -> Era.Conway).foreach { (from, to) =>
         val (raw, parts) = payment(from)
         val before = holding(from, raw)
@@ -324,7 +701,7 @@ class EraMempoolSuite
     val (_, parts) = payment(Era.Babbage, extra = Vector(update))
     val entry = earlier[Babbage](LedgerMempoolEra.SBabbage, 7).entry(parts, 1L, translating, 1000)
     val state = pool(Era.Babbage).holding(Vector(entry), ticket = 2L)
-    Vector(translating, redecoding).foreach { env =>
+    Vector(translating, release11_2, redecoding).foreach { env =>
       val (after, dropped) = state.sync(Right(ledger(Era.Conway)), 1001, env)
       assertEquals(after.entries, Vector.empty)
       assertEquals(dropped, Vector(entry -> Rejection.WrongEra(Era.Babbage.index, Era.Conway)))

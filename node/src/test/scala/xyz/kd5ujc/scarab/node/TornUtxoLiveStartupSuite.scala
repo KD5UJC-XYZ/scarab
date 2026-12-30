@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Deferred, ExitCode, IO, Ref}
+import cats.effect.{Deferred, ExitCode, IO, Ref, Resource}
 import cats.effect.std.Queue
 import cats.mtl.{Ask, Handle, Raise, Stateful}
 import cats.syntax.all.*
@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{
-  ChainStorage,
+  AdmittedDatabase,
   RocksUtxoStore,
   SnapshotCheck,
   SnapshotFormat,
@@ -84,8 +84,22 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
       referenceBuild = build
     )
 
-  private def storageConfig: ChainStorage.Config =
-    ChainStorage.Config(
+  /** `Main.utxoBacking` of the database the options name, admitted to their build. */
+  private def backingOf(options: Main.Options)(using Handle[IO, NodeError]) =
+    Resource
+      .eval(
+        options.db.traverse(db =>
+          AdmittedDatabase.admit[IO](
+            FsPath.fromNioPath(db),
+            AdmittedDatabase
+              .Request(None, setup.geometry.byron.epochSlots, options.referenceBuild)
+          )
+        )
+      )
+      .flatMap(Main.utxoBacking(options, _))
+
+  private def storageConfig: StorageTestKit.Opening =
+    StorageTestKit.Opening(
       snapshotPolicy = SnapshotPolicy.EverySlots(60),
       keepSnapshots = 4,
       chunkSlots = 100,
@@ -112,7 +126,7 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
       log <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
       events: StorageEvents[IO] = e => log.update(_ :+ e)
       result <- runAllow {
-        Main.utxoBacking(optionsFor(nio)).use { case (store, _, checkpoints) =>
+        backingOf(optionsFor(nio)).use { case (store, _, checkpoints) =>
           val cp = checkpoints.getOrElse(fail("expected checkpoints path for rocksdb backing"))
           val backing = new UtxoBacking[IO, MirrorState](store, cp)
           val rules = MirrorRules[IO](
@@ -124,8 +138,8 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
             PlutusBackend.default,
             utxoStore = Some(store)
           )
-          ChainStorage
-            .open[IO, MirrorState](
+          StorageTestKit
+            .opened[IO, MirrorState](
               dir,
               storageConfig,
               rules,
@@ -203,7 +217,7 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
       log <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
       events: StorageEvents[IO] = e => log.update(_ :+ e)
       result <- runAllow {
-        Main.utxoBacking(optionsFor(nio, build = build)).use { case (store, _, checkpoints) =>
+        backingOf(optionsFor(nio, build = build)).use { case (store, _, checkpoints) =>
           val cp = checkpoints.getOrElse(fail("expected checkpoints path for rocksdb backing"))
           val backing = new UtxoBacking[IO, MirrorState](store, cp)
           val rules = MirrorRules[IO](
@@ -215,8 +229,8 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
             PlutusBackend.default,
             utxoStore = Some(store)
           )
-          ChainStorage
-            .open[IO, MirrorState](
+          StorageTestKit
+            .opened[IO, MirrorState](
               dir,
               storageConfig,
               rules,
@@ -477,7 +491,7 @@ final class TornUtxoLiveStartupSuite extends munit.CatsEffectSuite with FailsOnU
           Files.createDirectories(live)
           Files.writeString(marker, "untouched")
         }
-        res <- runAllow(Main.utxoBacking(optionsFor(db, utxoStore = Some("memory"))).use_)
+        res <- runAllow(backingOf(optionsFor(db, utxoStore = Some("memory"))).use_)
         kept <- IO.blocking(Files.readString(marker))
       yield
         assertEquals(res, Right(()))

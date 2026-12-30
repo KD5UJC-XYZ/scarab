@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.forge
 import cats.effect.{IO, Ref}
 import cats.effect.testkit.TestControl
 import cats.mtl.Raise
+import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.node.Fatal
@@ -73,6 +74,46 @@ class KesConfirmedWriteBackSuite
       assertEquals(evolved, Vector.empty, "the evolution itself writes nothing")
       assertEquals(behind, Vector.empty, "a slot of an earlier period writes nothing ahead of it")
       assertEquals(disk, Vector(3), "a slot of the key's period writes it back, once")
+  }
+
+  test("a write-back that failed is tried again every 300 slots, and at once for another key") {
+    val p = pool(kesStart = 50, seed = 38)
+    for
+      tried <- Ref.of[IO, Vector[Int]](Vector.empty)
+      works <- Ref.of[IO, Boolean](false)
+      seen <- Ref.of[IO, Vector[ForgeEvent]](Vector.empty)
+      failure = xyz.kd5ujc.scarab.ledger.ForgeError.KeyFile(
+        "kes",
+        xyz.kd5ujc.scarab.ledger.ForgeKeyProblem.Io(new java.io.IOException("disk full"))
+      )
+      source = new HotKeySource[IO]:
+        def read = HotKeySource.reading(IO.pure(Left(failure)))
+        def persist(key: Sum6KesSigning.SigningKey) =
+          tried.update(_ :+ key.period) *> works.get.map(
+            if _ then Persisted.Written(WriteProtocol.Exchanged) else Persisted.Failed(failure)
+          )
+      keys <- HotKeys.create[IO](p.creds, Some(source), config, e => seen.update(_ :+ e))
+      _ <- ok(toPeriod(keys, 53))
+      attempts = (slots: Vector[Int]) =>
+        tried.set(Vector.empty) *> slots.traverse_(s => ok(keys.confirm(forecastable(s)))) *>
+          tried.get
+      first <- attempts(Vector(5300, 5301, 5302, 5599))
+      second <- attempts(Vector(5600, 5601, 5899))
+      _ <- ok(toPeriod(keys, 59))
+      other <- attempts(Vector(5900, 5901))
+      _ <- works.set(true)
+      written <- attempts(Vector(6200, 6201, 6500))
+      events <- seen.get
+    yield
+      assertEquals(first, Vector(3))
+      assertEquals(second, Vector(3))
+      assertEquals(other, Vector(9), "a key of another period is not kept waiting")
+      assertEquals(written, Vector(9), "written once, and no more")
+      assertEquals(
+        events.collect { case ForgeEvent.KesPersistFailed(period, why, _) => period -> why },
+        Vector(53, 53, 59).map(BigInt(_) -> failure),
+        "each attempt is said"
+      )
   }
 
   test("a key poisoned past its certificate's window is never written back") {

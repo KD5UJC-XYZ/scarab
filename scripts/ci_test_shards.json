@@ -19,6 +19,7 @@
   "fuzz": 86.1,
   "tools": 7.6,
   "ledgerEngine": 12.0,
+  "consensusEngine": 25.0,
   "scalusLedgerEval": 25.0
  },
  "split": {

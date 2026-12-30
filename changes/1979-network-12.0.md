@@ -2,7 +2,7 @@
 
 - Under the `12.0` reference build the node offers node-to-node 16 and node-to-client 23 and 24 without experimental
   protocols, as cardano-node 12.0.0 does, and promotes endorser blocks without evicting them from its transaction
-  cache. The build is still refused at start; the other builds do not change.
+  cache. The other builds do not change.
 - Under the `12.0` build a connection has LeiosNotify and LeiosFetch only where it agreed on node-to-node 16 or later,
   as in cardano-node 12.0.0, so a peer of an earlier version never gets a message of a protocol it does not know.
 - Under the `12.0` build the handshake refuses version data of another network, and node-to-client data it cannot read,
@@ -29,5 +29,4 @@
   genesis and checkpoints files are checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0 no longer reads is accepted, and a transaction
   submission window it would stop at is refused at start.
 - Under the `12.0` build the node asks a peer for at most two transactions in one request, and takes the last value of a
-  key that a configuration envelope repeats, both as cardano-node 12.0.0 does. The other builds ask for up to eight, and
-  `11.2` takes the first value, as before.
+  key that a configuration envelope repeats, both as cardano-node 12.0.0 does.

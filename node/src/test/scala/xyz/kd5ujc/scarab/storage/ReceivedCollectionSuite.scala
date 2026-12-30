@@ -107,7 +107,7 @@ class ReceivedCollectionSuite extends FailsOnUncaught:
       .getOrElse(fail("no recorded Shelley block with an empty witness container"))
 
   // one block to a file of the received log, so that each block's file goes on its own
-  private val config = ChainStorage.Config(
+  private val config = StorageTestKit.Opening(
     SnapshotPolicy.EverySlots(1_000_000),
     byronEpochSlots = epochSlots,
     receivedFileBlocks = 1,
@@ -197,8 +197,8 @@ class ReceivedCollectionSuite extends FailsOnUncaught:
         // stop writes goes before a restart: this suite's states are not in a snapshot format the
         // start's checks read, and the restart replays the immutable blocks instead
         session = typed(
-          ChainStorage
-            .open[IO, Int](
+          StorageTestKit
+            .opened[IO, Int](
               dir,
               config,
               rules,
@@ -436,8 +436,8 @@ class ReceivedCollectionSuite extends FailsOnUncaught:
       def opened: IO[(Set[Bytes], Vector[StorageEvent])] =
         Ref.of[IO, Vector[StorageEvent]](Vector.empty).flatMap { events =>
           typed(
-            ChainStorage
-              .open[IO, Int](
+            StorageTestKit
+              .opened[IO, Int](
                 dir,
                 config,
                 rules,

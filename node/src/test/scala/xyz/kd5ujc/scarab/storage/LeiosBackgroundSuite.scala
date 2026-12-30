@@ -120,7 +120,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   /** An endorser block at a slot after the collection's. */
   private val later = EbPoint(word64(certifierRef.slot + 1), hash(2))
 
-  private val config = ChainStorage.Config(
+  private val config = StorageTestKit.Opening(
     SnapshotPolicy.EverySlots(1_000_000),
     byronEpochSlots = epochSlots,
     referenceBuild = ReferenceBuild.Leios
@@ -169,8 +169,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           stored(Vector(certified, unvetoed, later).traverse_ { p =>
             leios.writeEbBody(p, body(1), Vector.empty, SortedMap(0 -> tx(0)))
           }) *> typed(
-            ChainStorage
-              .open[IO, Int](
+            StorageTestKit
+              .opened[IO, Int](
                 dir,
                 config,
                 rules,
@@ -325,9 +325,9 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       events: StorageEvents[IO] = _ => IO.unit,
       beforeCopyStep: Option[ChainStorage.CopyStep => IO[Unit]] = None,
       build: ReferenceBuild = ReferenceBuild.Leios,
-      settings: ChainStorage.Config = config
+      settings: StorageTestKit.Opening = config
   )(using Handle[IO, NodeError]) =
-    ChainStorage.open[IO, Int](
+    StorageTestKit.opened[IO, Int](
       dir,
       settings.copy(referenceBuild = build),
       rules,
@@ -763,7 +763,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
         )
       def opened(leios: LeiosStore[IO], judged: BlockRules[IO, Int])(using Handle[IO, NodeError]) =
-        ChainStorage.open[IO, Int](
+        StorageTestKit.opened[IO, Int](
           dir,
           config,
           judged,
@@ -848,8 +848,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       check: ReceivedBlocks.Check,
       events: StorageEvents[IO] = _ => IO.unit
   )(use: ChainStorage.Recovered[IO, Int] => IO[A])(using Handle[IO, NodeError]): IO[A] =
-    ChainStorage
-      .open[IO, Int](
+    StorageTestKit
+      .opened[IO, Int](
         dir,
         config.copy(referenceBuild = build),
         rules,

@@ -155,11 +155,12 @@ path from V8, while persisted formats are frozen: deployed stores are V8 ([FMT-1
 do not capture an earlier caller's error interpreter in a long-lived migration object.
 
 Acquire `DatabaseOwnership` before inspecting a database that could have another writer. Its lock
-bookkeeping is separate from format mutation. `ChainStorage.preflight` first checks the complete
+bookkeeping is separate from format mutation. `AdmittedDatabase.check` first checks the complete
 network identity read-only, then supported snapshot headers and any immutable format/index checks
-required for identity adoption. `Main` runs this before acquiring RocksDB backing;
-`ChainStorage.open` also runs it before identity admission/migration, immutable/volatile recovery or
-backing reset. Preserve network mismatch precedence when several files are wrong. Complete identity
+required for identity adoption. The node and every command that writes into a database run it once, before
+anything is written, and `Checked.record` then records the identity; the `AdmittedDatabase` it returns is what
+`ChainStorage.open`, the node's other stores and the publication of an imported snapshot take in place of a path, so
+no opener judges the files the same start made. Preserve network mismatch precedence when several files are wrong. Complete identity
 binds the protocol magic and exact Byron, Shelley, Alonzo, Conway and (when configured) Dijkstra
 genesis inputs; a V6 identity, complete up to Conway, needs no adoption and is bound to the configured
 Dijkstra genesis by its migration. Incomplete or
@@ -170,7 +171,7 @@ Known retired versions raise `StorageError.RetiredVersion`. A recognized family 
 identifier raises `UnknownVersion`. Both refuse admission without falling back to replay or rewriting
 another file. The generic `FileLedgerSnapshots.restore` also propagates these typed incompatibility
 errors rather than skipping them. Its `open` tidies temporary files, so direct callers that need the
-whole-database no-mutation guarantee must run `ChainStorage.preflight` before opening it. A corrupt current-version snapshot remains subject to the existing recovery policy:
+whole-database no-mutation guarantee must run `AdmittedDatabase.check` before opening it. A corrupt current-version snapshot remains subject to the existing recovery policy:
 it can be skipped for an older usable snapshot or replay. Do not classify an incompatible but known
 version as ordinary corrupt input to obtain that fallback.
 
@@ -185,7 +186,7 @@ went through every step above. Read its code and tests before a new snapshot ver
 | Freeze the previous reader | `SnapshotV5` kept as the reader of the previous version; its body parser is shared with `SnapshotV7` |
 | Convert without inventing state | `SnapshotV7.fromV5` copies the V5 body byte for byte behind `CheckpointBinding.Legacy`, because a V5 file recorded no checkpoint digest |
 | Register the migration | `SnapshotMigration.toCurrent`, run through `Migrate`; its step writes with `AtomicFile.replaceAll` |
-| Refuse first | `ChainStorage.preflight` runs `SnapshotMigration.preflight` before mutable stores are acquired |
+| Refuse first | `AdmittedDatabase.check` runs `SnapshotMigration.preflight` before mutable stores are acquired |
 | Goldens | the binding fingerprint and encodings next to the sidecar's in `CodecSuite` |
 | Previous-version evidence | `fixtures/snapshot-v5` kept as the source; `fixtures/snapshot-v7` is its registered conversion, re-derived byte for byte by `SnapshotGoldenSuite` |
 | Refusal and transition tests | `SnapshotPreflightSuite` (retired and unknown versions refused before recovery, backing reset or a direct migration step), `FormatMigrationSuite` (version transitions, interruption, unknown versions) |

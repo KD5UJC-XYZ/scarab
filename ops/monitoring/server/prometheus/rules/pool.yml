@@ -62,10 +62,13 @@ groups:
         for: 0m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.container }}: an evolved KES key could not be written back"
+          summary: "{{ $labels.container }}: an operation on the KES key file failed"
           description: >-
-            The node keeps forging with the key in memory but the file still holds an earlier period (kesPersistFailed):
-            check the key directory (permissions, space, mount) before the next restart.
+            At a write-back or a SIGHUP. Credentials in force sign on with the key in memory; an earlier key may remain on
+            disk. Check the key directory (permissions, space, mount) and the file the kesPersistFailed line names; no
+            restart is needed. If the line says retry "node", the node tries the file work again at a confirmed slot, every
+            300 slots; if "sighup", send another SIGHUP, as this alert can clear unrepaired. After kesReloadRefused the
+            offered credentials need another SIGHUP in either case.
   - name: pool-forging
     rules:
       - alert: PoolForgedBlockNotAdopted

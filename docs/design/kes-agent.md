@@ -264,16 +264,17 @@ accident.
 | | Reference file path | Scarab file path (ADR 0015) | Agent path (this design) |
 |---|---|---|---|
 | What is on disk | the period-0 key, for ever | the current evolution; the predecessor is overwritten | no KES material |
-| Who evolves | the node, in memory only | the node, and each step is persisted before signing | the agent, with the node evolving between pushes |
-| A reader of the file can sign | every period, past and future, because the seed derives the whole key | the current and future periods, not the past ones | nothing |
+| Who evolves | the node, in memory only | the node, and each step is attempted on disk before signing | the agent, with the node evolving between pushes |
+| A reader of the file can sign | every period, past and future, because the seed derives the whole key | after a successful write-back, the current and future periods, not the past ones | nothing |
 | Rotation | operator SIGHUP with a new key and certificate | the same, plus `scripts/pool/rotate_kes.py` | agent `gen-staged-key` / `install-key`, pushed to the node |
-| Persistence failure | does not apply | typed, prevents further signing | does not apply |
+| Persistence failure | does not apply | typed, logged and counted; the key in memory signs on and the write is tried again | does not apply |
 | mlock | no | no | in the agent, not in the node |
 
 The reference's file path is the weakest of the three: it keeps the seed from which the entire key derives,
 which is exactly why its constructor is called `Unsound`. Ours removes the predecessor from the file when it
-evolves, so what a reader can reach is the current and future periods rather than the whole key — at the cost
-of a persistence protocol the reference does not have. "Removes from the file" is the claim, not "erased from
+evolves, so after a successful write-back what a reader can reach is the current and future periods rather than
+the whole key — at the cost of a persistence protocol the reference does not have. While write-backs fail, the
+file may keep an earlier period and the node signs on. "Removes from the file" is the claim, not "erased from
 the medium": on copy-on-write, journalling or SSD media the old bytes may survive the overwrite (ADR 0015 says
 the same). The agent path is the only one where the node holds nothing durable.
 

@@ -37,7 +37,6 @@
   "def node.forge.HotKeys.info": null,
   "def node.forge.HotKeys.infrastructureFailure": null,
   "def node.forge.HotKeys.kept": null,
-  "def node.forge.HotKeys.persistenceFailure": null,
   "def node.forge.HotKeys.reloadFailure": null,
   "def node.forge.HotKeys.retired": null,
   "def node.forge.HotKeys.validate": null,
@@ -100,6 +99,27 @@
     "enum node.forge.HotKeys.From"
    ],
    "reason": "The first slot the credentials of a reload may sign, set by the reload or by the next known slot; upstream the new forging thread starts at the current slot instead."
+  },
+  {
+   "definitions": [
+    "def node.forge.HotKeySource.filesWith"
+   ],
+   "reason": "The key files of a source with their read and their write-back as parameters, seams of the suites."
+  },
+  {
+   "definitions": [
+    "class node.forge.HotKeys.OnDisk",
+    "def node.forge.HotKeys.OnDisk#adopted",
+    "def node.forge.HotKeys.OnDisk#awaits",
+    "def node.forge.HotKeys.OnDisk#unrecovered",
+    "def node.forge.HotKeys.OnDisk#unwritten",
+    "def node.forge.HotKeys.OnDisk#written",
+    "def node.forge.HotKeys.Pending#awaits",
+    "enum node.forge.HotKeys.Pending",
+    "val node.forge.HotKeys.Confirmed#slot",
+    "val node.forge.HotKeys.SlotsToRetry"
+   ],
+   "reason": "When a write-back of the evolved KES key that failed is tried again (ADR 0015); the reference writes no key back."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/HotKeys.scala"

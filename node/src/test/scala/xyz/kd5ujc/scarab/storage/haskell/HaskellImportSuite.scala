@@ -3,7 +3,8 @@ package xyz.kd5ujc.scarab.storage.haskell
 
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import cats.effect.{IO, Resource}
+import cats.effect.testkit.TestControl
+import cats.effect.{Deferred, IO, Resource}
 import cats.mtl.Raise
 import fs2.io.file.Path
 import java.nio.file.{Files as JFiles, Path as JPath, StandardCopyOption}
@@ -15,7 +16,13 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash, EbPoint}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.NodeSetup
-import xyz.kd5ujc.scarab.ledger.{FormatVersion, RecordedBuild, RecordedSnapshot, StorageError}
+import xyz.kd5ujc.scarab.ledger.{
+  FormatVersion,
+  GenesisFileHash,
+  RecordedBuild,
+  RecordedSnapshot,
+  StorageError
+}
 import xyz.kd5ujc.scarab.storage.{
   FileImmutableStore,
   FileLedgerSnapshots,
@@ -24,6 +31,7 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStoreLocks,
   LeiosStoreSuite,
   NetworkIdentityFile,
+  LeiosStoreError,
   RocksLeiosStore,
   SnapshotV10
 }
@@ -748,6 +756,280 @@ class HaskellImportSuite extends FailsOnUncaught:
     }
   }
 
+  // the import records the Dijkstra genesis before the first block, so what it wrote stays 12.0's
+  test("12.0 imports into a directory that holds only an unbound identity, and may go on with it") {
+    val bound =
+      previewSetup.identity.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    List(FormatVersion.V6, FormatVersion.V9).traverse_ { version =>
+      tempDir.use { dir =>
+        val db = dir.toNioPath.resolve("scala-db")
+        JFiles.createDirectories(db)
+        JFiles.writeString(
+          db.resolve(NetworkIdentityFile.FileName),
+          previewSetup.identity.copy(dijkstraGenesis = None).renderAs(version)
+        )
+        val request = config(previewRoot, db, previewSetup, previewChunk)
+          .copy(identity = bound, build = ReferenceBuild.Release12_0)
+        for
+          first <- attempt(importing(request, _ => IO.unit))
+          again <- attempt(importing(request, _ => IO.unit))
+        yield
+          assert(first.exists(_.appended > 0), first.toString)
+          assert(again.isRight, again.toString)
+          assertEquals(JFiles.readString(db.resolve(NetworkIdentityFile.FileName)), bound.render)
+      }
+    }
+  }
+
+  test("12.0 records nothing in a target whose source has no whole Leios database it can read") {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.body
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.open
+    val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
+    val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    def ebs(file: JPath, columns: String): Unit =
+      JFiles.delete(file)
+      scala.util.Using.resource(open(fsPath(file)))(c =>
+        scala.util.Using.resource(c.createStatement())(s =>
+          val _ = s.executeUpdate(s"CREATE TABLE ebs ($columns)")
+        )
+      )
+    def refused(change: JPath => Unit) = tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val identity = db.resolve(NetworkIdentityFile.FileName)
+      copyDir(previewRoot, haskell)
+      w49Db(haskell, body(2))
+      change(haskell.resolve("leios.imm.db"))
+      JFiles.createDirectories(db)
+      JFiles.writeString(identity, unbound.render)
+      attempt(
+        importing(
+          config(haskell, db, previewSetup, previewChunk)
+            .copy(identity = bound, build = ReferenceBuild.Release12_0),
+          _ => IO.unit
+        )
+      ).map { result =>
+        assertEquals(LeiosStoreSuite.listing(db), Vector(NetworkIdentityFile.FileName))
+        assertEquals(JFiles.readString(identity), unbound.render)
+        result
+      }
+    }
+    for
+      missing <- refused(JFiles.delete(_))
+      schema <- refused(ebs(_, "slot INTEGER"))
+      column <- refused(ebs(_, "txWritten BLOB"))
+    yield
+      missing match
+        case Left(HaskellImportError.Leios(LeiosReferenceDb.Error.PartitionMissing(_))) => ()
+        case other => fail(s"expected the missing partition to be refused, got $other")
+      schema match
+        case Left(HaskellImportError.Leios(_: LeiosReferenceDb.Error.UnsupportedSchema)) => ()
+        case other => fail(s"expected the schema to be refused, got $other")
+      column match
+        case Left(
+              HaskellImportError
+                .Leios(LeiosReferenceDb.Error.Sql(LeiosReferenceDb.Partition.Immutable, _))
+            ) =>
+          ()
+        case other => fail(s"expected the missing column to be refused, got $other")
+  }
+
+  test("11.1 and 11.2 import blocks where leios links to an empty directory, and leave the link") {
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).traverse_ { build =>
+      tempDir.use { dir =>
+        val db = dir.toNioPath.resolve("scala-db")
+        val disk = dir.toNioPath.resolve("disk")
+        val leios = db.resolve("leios")
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectory(db)
+            JFiles.createDirectory(disk)
+            JFiles.writeString(
+              db.resolve(NetworkIdentityFile.FileName),
+              previewSetup.identity.render
+            )
+            JFiles.createSymbolicLink(leios, disk)
+          }
+          result <- attempt(
+            importing(
+              config(previewRoot, db, previewSetup, previewChunk).copy(build = build),
+              _ => IO.unit
+            )
+          )
+          linked <- IO.blocking(JFiles.isSymbolicLink(leios))
+          made <- IO.blocking(LeiosStoreSuite.listing(disk))
+        yield
+          assertEquals(result.map(_.appended), Right(golden.size.toLong), build.name)
+          assertEquals((linked, made), (true, Vector.empty), build.name)
+      }
+    }
+  }
+
+  test("no block is imported beside a store that an import cut short left aside") {
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    val identity =
+      previewSetup.identity.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    List(ReferenceBuild.Leios, ReferenceBuild.Release12_0).traverse_ { build =>
+      tempDir.use { dir =>
+        val db = dir.toNioPath.resolve("scala-db")
+        val leios = db.resolve("leios")
+        val root = RocksLeiosStore.importRoot(leios)
+        for
+          _ <- leiosStore(fsPath(leios)).use_
+          _ <- IO.blocking {
+            JFiles.writeString(db.resolve(NetworkIdentityFile.FileName), identity.render)
+            JFiles.createDirectory(root)
+            JFiles.move(leios, root.resolve("previous"))
+          }
+          before <- IO.blocking(fingerprint(db))
+          result <- attempt(
+            importing(
+              config(previewRoot, db, previewSetup, previewChunk)
+                .copy(identity = identity, build = build),
+              _ => IO.unit
+            )
+          )
+          after <- IO.blocking(fingerprint(db))
+        yield
+          assertEquals(
+            result.void,
+            Left(
+              HaskellImportError.Leios(
+                LeiosReferenceDb.Error.Store(LeiosStoreError.StageOccupied(fsPath(root)))
+              )
+            ),
+            build.name
+          )
+          assertEquals(after, before, build.name)
+      }
+    }
+  }
+
+  // the node's configuration always names one under 12.0; a caller of the import need not
+  test("12.0 without a Dijkstra genesis imports nothing, as it would not open the result") {
+    tempDir.use { dir =>
+      val db = dir.toNioPath.resolve("scala-db")
+      val request = config(previewRoot, db, previewSetup, previewChunk).copy(
+        identity = previewSetup.identity.copy(dijkstraGenesis = None),
+        build = ReferenceBuild.Release12_0
+      )
+      attempt(importing(request, _ => IO.unit)).map { result =>
+        assertEquals(
+          result.leftMap(_.message),
+          Left(
+            HaskellImportError
+              .Target(StorageError.DijkstraGenesisNotConfigured(ReferenceBuild.Release12_0))
+              .message
+          )
+        )
+        assert(!JFiles.exists(db), "the target was made")
+      }
+    }
+  }
+
+  test("12.0 imports nothing into a database of another build's that is reached through a link") {
+    val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
+    val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    tempDir.use { dir =>
+      val db = dir.toNioPath.resolve("scala-db")
+      val link = dir.toNioPath.resolve("link")
+      val asked = config(previewRoot, db, previewSetup, previewChunk).copy(identity = unbound)
+      def identityText = IO.blocking(JFiles.readString(db.resolve(NetworkIdentityFile.FileName)))
+      for
+        first <- attempt(importing(asked, _ => IO.unit))
+        recorded <- identityText
+        _ <- IO.blocking(JFiles.createSymbolicLink(link, db))
+        through = asked
+          .copy(db = fsPath(link), identity = bound, build = ReferenceBuild.Release12_0)
+        refused <- attempt(importing(through, _ => IO.unit))
+        kept <- identityText
+      yield
+        assert(first.exists(_.appended > 0), first.toString)
+        assertEquals(
+          refused.leftMap(_.message),
+          Left(
+            HaskellImportError
+              .Target(
+                StorageError
+                  .DijkstraBindingNeedsConfirmation(db.toString, ReferenceBuild.Release12_0)
+              )
+              .message
+          )
+        )
+        assertEquals(kept, recorded)
+    }
+  }
+
+  /** Two directories and a link to the first of them, which the import is given. */
+  private def linkedTo(dir: Path): IO[(JPath, JPath, JPath)] = IO.blocking {
+    val root = dir.toNioPath
+    val (owned, other) = (root.resolve("owned"), root.resolve("other"))
+    JFiles.createDirectory(owned)
+    JFiles.createDirectory(other)
+    (owned, other, JFiles.createSymbolicLink(root.resolve("current"), owned))
+  }
+
+  // The import is held where it takes the lease, its path resolved: a tick runs it until nothing
+  // else can go on. The link then names another directory.
+  test("the import writes to the database it owns, whatever the link it was given names later") {
+    tempDir.use { dir =>
+      for
+        (owned, other, link) <- linkedTo(dir)
+        go <- Deferred[IO, Unit]
+        held <- Deferred[IO, Unit]
+        control <- TestControl.execute(
+          for
+            holding <- dbLocks
+              .serialized(active => held.complete(()) *> go.get.as((active, ())))
+              .start
+            _ <- held.get
+            result <- attempt(
+              importing(config(previewRoot, link, previewSetup, previewChunk), _ => IO.unit)
+            )
+            _ <- holding.joinWithNever
+          yield result
+        )
+        _ <- control.tick
+        waiting <- control.results
+        _ <- IO.blocking {
+          JFiles.delete(link)
+          JFiles.createSymbolicLink(link, other)
+        }
+        _ <- go.complete(())
+        _ <- control.tickAll
+        results <- control.results
+        written <- IO.blocking(
+          (JFiles.exists(owned.resolve("immutable")), JFiles.exists(other.resolve("immutable")))
+        )
+      yield
+        assertEquals(waiting, None)
+        assert(results.exists(_.fold(false, _ => false, _.isRight)), results.toString)
+        assertEquals(written, (true, false))
+    }
+  }
+
+  test("blocks without an identity are refused behind a link, as they are without one") {
+    tempDir.use { dir =>
+      for
+        (owned, _, link) <- linkedTo(dir)
+        first <- attempt(
+          importing(config(previewRoot, owned, previewSetup, previewChunk), _ => IO.unit)
+        )
+        _ <- IO.blocking(JFiles.delete(owned.resolve(NetworkIdentityFile.FileName)))
+        results <- List(owned, link).traverse(db =>
+          attempt(importing(config(previewRoot, db, previewSetup, previewChunk), _ => IO.unit))
+        )
+      yield
+        assert(first.isRight, first.toString)
+        results.foreach {
+          case Left(HaskellImportError.Target(_: StorageError.MissingIdentityNeedsConfirmation)) =>
+            ()
+          case other => fail(s"not refused as a database without an identity: $other")
+        }
+    }
+  }
+
   test("a database whose first block names another genesis is refused") {
     tempDir.use { dir =>
       val db = dir.toNioPath.resolve("scala-db")
@@ -1105,7 +1387,12 @@ class HaskellImportSuite extends FailsOnUncaught:
       val haskell = dir.toNioPath.resolve("haskell")
       write(haskell, previewSetup.identity.magic, previewChunk, Vector(item))
       val base = config(haskell, dir.toNioPath.resolve("db-leios"), previewSetup, previewChunk)
-        .copy(identity = previewSetup.identity.copy(byronGenesis = original.prevHash))
+        .copy(identity =
+          previewSetup.identity.copy(
+            byronGenesis = original.prevHash,
+            dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7))))
+          )
+        )
       ReferenceBuild.values.toVector.traverse_ { build =>
         attempt(
           importing(

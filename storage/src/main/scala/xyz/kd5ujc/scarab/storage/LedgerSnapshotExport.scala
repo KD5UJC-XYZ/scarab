@@ -121,21 +121,19 @@ object LedgerSnapshotExport:
       guard(path.toString)(JFiles.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
         .flatMap(exists => F.whenA(exists)(Error.Collision(path).raise[F, Unit]))
 
-    /** Resolve existing ancestors before creating anything, including a not-yet-existing output. */
-    def separate: F[Unit] = guard(config.out.toString) {
-      val db = config.db.toNioPath.toRealPath()
-      @annotation.tailrec
-      def canonical(
-          at: java.nio.file.Path,
-          suffix: List[java.nio.file.Path]
-      ): java.nio.file.Path =
-        if JFiles.exists(at) then suffix.foldLeft(at.toRealPath())(_.resolve(_)).normalize()
-        else canonical(at.getParent, at.getFileName :: suffix)
-      canonical(config.out.toNioPath.toAbsolutePath.normalize(), Nil).startsWith(db)
-    }.flatMap(inside => F.whenA(inside)(Error.OutputWithinSource(config.out).raise[F, Unit]))
+    /** Refuse an output in the source, or in a directory that one of its stores links to. `out` is
+      * `config.out` resolved, before anything is made.
+      */
+    def separate(owned: Path, out: Path): F[Unit] =
+      guard(config.out.toString)(
+        (owned +: DatabasePlace.paths(owned))
+          .flatMap(store => DatabaseOwnership.followed(store.toNioPath).toOption)
+          .exists(out.toNioPath.startsWith)
+      )
+        .flatMap(inside => F.whenA(inside)(Error.OutputWithinSource(config.out).raise[F, Unit]))
 
-    def select: F[Path] =
-      val snapshots = config.db / "snapshots"
+    def select(owned: Path): F[Path] =
+      val snapshots = owned / "snapshots"
       val prefix = config.slot.map { slot =>
         val number = slot.toBigInt
         s"snapshot-${FileNumber.padded(number, 20)}-"
@@ -202,7 +200,7 @@ object LedgerSnapshotExport:
         }
       else SnapshotV10.sections(content, config.layout)
 
-    def writeSnapshot(snapshot: Path, stage: Path): F[Report] =
+    def writeSnapshot(owned: Path, out: Path, snapshot: Path, stage: Path): F[Report] =
       for
         fileBytes <- files.readAll(snapshot).compile.to(Chunk).map(_.toArray)
         content <- lift(FileLedgerSnapshots.verified(fileBytes).leftMap(Error.Storage(_)))
@@ -251,12 +249,12 @@ object LedgerSnapshotExport:
             Error.Unsettled(utxo.stamp, utxo.flushed, utxo.diff.size)
           )
         )
-        checkpointDir = config.db / "utxo" / "checkpoints" / StateBacking.stem(anchor)
+        checkpointDir = owned / "utxo" / "checkpoints" / StateBacking.stem(anchor)
         admitted <- AtomicFile.guard[F, Either[StorageError, Unit]](checkpointDir.toString)(
           CheckpointDigest.admit(checkpointDir.toNioPath, binding)
         )
         _ <- lift(admitted.leftMap(Error.Storage(_)))
-        directory = config.out / (anchor.slot.toString + "_scarab")
+        directory = out / (anchor.slot.toString + "_scarab")
         _ <- fresh(directory)
         logs = stage / "rocks-logs"
         _ <- files.createDirectories(logs)
@@ -296,28 +294,34 @@ object LedgerSnapshotExport:
           stage / "meta",
           Seq(text.getBytes("UTF-8"))
         )
-        _ <- publish(stage, config.out, directory, DirectorySync.native[F])
+        _ <- publish(stage, out, directory, DirectorySync.native[F])
       yield Report(anchor, haskell.era, summary.entries, directory, build)
 
-    val stage = Resource.make(
+    def stage(out: Path) = Resource.make(
       guard(config.out.toString) {
-        Path.fromNioPath(JFiles.createTempDirectory(config.out.toNioPath, ".scarab-export-"))
+        Path.fromNioPath(JFiles.createTempDirectory(out.toNioPath, ".scarab-export-"))
       }
     )(dir => guard(dir.toString)(RocksUtxoStore.deleteTree(dir.toNioPath)))
-    guard(config.db.toString)(JFiles.isDirectory(config.db.toNioPath)).flatMap {
-      case false => Error.MissingSource(config.db).raise[F, Report]
-      case true =>
-        DatabaseOwnership.resource[F](config.db).use { _ =>
-          (PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath).flatMap { marked =>
-            F.whenA(marked)(Error.EvaluationDatabase(config.db).raise[F, Unit])
-          } *> separate *> select.flatMap { snapshot =>
-            files.createDirectories(config.out) *> stage.use(writeSnapshot(snapshot, _))
-          }).handleErrorWith {
-            case error: java.io.IOException =>
-              errors.raise(Error.Storage(StorageError.Io(config.db.toString, error)))
-            case error => F.raiseError(error)
-          }
-        }
+    def present(db: Path): F[Unit] =
+      guard(config.db.toString)(JFiles.isDirectory(db.toNioPath))
+        .flatMap(F.unlessA(_)(Error.MissingSource(config.db).raise[F, Unit]))
+    // `config.db` is looked at before the lease, which makes its file beside the directory. All
+    // that is read is read where the lease is: `config.db` may name another directory by then.
+    present(config.db) *> DatabaseOwnership.resourceResolved[F](config.db).use { owned =>
+      (present(owned) *> PlutusVmDatabase.isScalusMarked[F](owned.toNioPath).flatMap { marked =>
+        F.whenA(marked)(Error.EvaluationDatabase(config.db).raise[F, Unit])
+      } *> (for
+        // resolved once, as the file system does, and all is written there
+        out <- DatabaseOwnership.resolve[F](config.out)
+        _ <- separate(owned, out)
+        snapshot <- select(owned)
+        _ <- files.createDirectories(out)
+        report <- stage(out).use(writeSnapshot(owned, out, snapshot, _))
+      yield report)).handleErrorWith {
+        case error: java.io.IOException =>
+          errors.raise(Error.Storage(StorageError.Io(config.db.toString, error)))
+        case error => F.raiseError(error)
+      }
     }
 
   /** Caller-scoped persistence capability. Native I/O failures stay in the typed error channel,

@@ -34,5 +34,33 @@
   "object node.forge.KesFiles.AtomicExchange": null,
   "trait node.forge.KesFiles.FileOps": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.KesFiles.rereadWith",
+    "type node.forge.KesFiles.Parsed"
+   ],
+   "reason": "Seams of the suites: reread with the reader of the voting keys as a parameter, and the type of the reader of a KES key file."
+  },
+  {
+   "definitions": [
+    "def node.forge.KesFiles.FileOps#forceDirectoryAfterErase",
+    "def node.forge.KesFiles.FileOps#forceKeyFile",
+    "def node.forge.KesFiles.FileOps#lookUp",
+    "def node.forge.KesFiles.FileOps#readDamaged",
+    "def node.forge.KesFiles.FileOps#remove",
+    "def node.forge.KesFiles.FileOps#reread",
+    "def node.forge.KesFiles.FileOps#rewrite",
+    "def node.forge.KesFiles.FileOps#sameFile"
+   ],
+   "reason": "The force of a KES key file to disk and of the directory after an erasure, the read and the write of a file's own bytes before its force, the lookups and the reads of the key file or its stage, and the removal of the stage: seams for the suites beside the other file operations of the write-back."
+  },
+  {
+   "definitions": [
+    "class node.forge.KeyOnFile"
+   ],
+   "reason": "Which file the KES key is written back to and which key it is (ADR 0015); the reference writes no key back."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KesFiles.scala"
 }

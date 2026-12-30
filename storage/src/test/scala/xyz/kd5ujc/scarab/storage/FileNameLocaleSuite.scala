@@ -116,6 +116,8 @@ class FileNameLocaleSuite extends CatsEffectSuite:
           read <- under(reader)(ok {
             for
               _ <- FileImmutableStore.preflightReadOnly[IO](dir, chunkSlots)
+              // a store that was closed has an index for every chunk
+              _ <- FileImmutableStore.indexedReadOnly[IO](dir, chunkSlots)
               first <- FileImmutableStore.firstBlockReadOnly[IO](dir)
               stored <- FileImmutableStore.open[IO](dir, chunkSlots).use { (store, report) =>
                 (store.tip, immutable.traverse((ref, _) => store.get(ref.point)))

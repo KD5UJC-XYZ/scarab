@@ -24,7 +24,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VoterElection
 }
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, RbHash}
 import xyz.kd5ujc.scarab.consensus.leios.AddVoteResult
 import xyz.kd5ujc.scarab.ledger.{HeaderError, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
@@ -43,6 +43,9 @@ import xyz.kd5ujc.scarab.storage.UtxoReadView
   * 2416493b).
   */
 enum LeiosVotingFault:
+  /** The thread could not take voting keys of its own from the credentials read at start. */
+  case OwnKeys(cause: BlsError)
+
   /** Signing a vote failed ([[LeiosVotingDefect]]). */
   case Vote(cause: LeiosVotingDefect)
 
@@ -59,6 +62,7 @@ enum LeiosVotingFault:
   case Storage(cause: StorageError)
 
   def message: String = this match
+    case OwnKeys(cause)        => s"Leios voting: the node's own keys: $cause"
     case Vote(cause)           => s"Leios voting: $cause"
     case Votes(cause)          => s"Leios vote state: $cause"
     case Election(slot, cause) => s"Leios voting: the election of slot ${slot.toBigInt}: $cause"

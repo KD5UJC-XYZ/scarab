@@ -36,8 +36,7 @@ reads. cardano-node 11.2.4 also reads a second form, the cardano-config envelope
   Of the settings the format adds, `Consensus.PreparedForging` and `Leios.AnnouncementAgeLimits` are used; `Peras.PerasEnabled`, the settings of `Network.TxSubmissionLogic`
   and `Network.ResponderCoreAffinityPolicy` are read and checked, and not used, and the start report names those that
   ask for more than the default
-  ([#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979)). The build is refused at start until it follows its
-  ledger's rules.
+  ([#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979)).
 - `11.1`, the default, reads every file flat, as cardano-node 11.1.3 does, and refuses an envelope, as 11.1.3
   does, for its missing `ByronGenesisFile`.
 - `leios-rc-2026w51` refuses an envelope with `ConfigError` `CardanoConfigEnvelope`.

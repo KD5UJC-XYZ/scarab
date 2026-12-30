@@ -253,3 +253,13 @@ pre-release. Upstream no longer marks it as one: read on 2026-12-29, its
 notes call it stable and recommend it for mainnet. The `11.2` build is therefore `Stable`. The word is in the help, the
 start log and error messages; snapshots record the build's name alone, so no database changes. The pins stay as that
 amendment lists them, and so does the default, `11.1`, whose change is the owner's decision.
+
+## Amendment (2026-12-29): the 12.0 build starts
+
+The rules, connections, configuration and Leios fetch of cardano-node 12.0.0 are implemented as `12.0`, so the refusal
+at start that the [amendment of 2026-12-25](#amendment-2026-12-25-a-120-build-is-planned-for-cardano-node-1200)
+describes is removed: every command that takes `--reference-build` takes `12.0`, except
+`import-scalus-db`, which refuses it as it refuses the Leios build: it copies the immutable blocks alone, without the
+endorser blocks that replaying a certifying block needs. What still differs from 12.0.0 is
+listed on [#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979). The build is `PreRelease`, as upstream publishes
+12.0.0 as a pre-release. The default stays `11.1`; moving it stays the owner's decision.

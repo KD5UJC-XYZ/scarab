@@ -91,8 +91,8 @@ object DijkstraTxWits
       native <- nativeAnnotation
       datums <- datumAnnotation
     yield
-      // of the scripts with one hash, which are one script, the first read, native ones first; the
-      // redeemers name each purpose once
+      // of the scripts with one hash, which are one script, the first read, native ones first; of
+      // the redeemers of one purpose, the last read
       val arrived = Vector(native, v1, v2, v3, v4).flatMap(_.orEmpty).distinctBy(_._1)
       AlonzoTxWitsRep(
         n.original,
@@ -147,8 +147,9 @@ object DijkstraTxWits
 
   // Key 5: `RedeemersRaw` from version 12 (`TxWits.hs:566-601`, cardano-ledger 2db03976), a map only
   // (the list form and a map whose length is written in eight bytes refused), every entry read, then
-  // a purpose named twice refused (`decodeMapRedeemersNoDuplicates`, commit 262016784, where the
-  // version before took the last), then an empty map refused.
+  // a purpose named twice refused (`decodeMapRedeemersNoDuplicates`, commit 262016784), then an
+  // empty map refused. Releases 11.1 and 11.2, before that commit, keep the last entry of a
+  // purpose (`TxWits.hs:571-578`, cardano-ledger f649f975, and `:588-595`, 29a7d656).
   private def redeemerMap(
       n: Node,
       build: ReferenceBuild
@@ -158,7 +159,13 @@ object DijkstraTxWits
         V12
           .entries(n, DecodeField.Redeemers)
           .flatMap(_.traverse(redeemer(build)))
-          .flatMap(V12.unique(_, DecodeField.Redeemers / DecodeSite.Qualifier.Key)(_._1))
+          .flatMap(read =>
+            build match
+              // the map made of the entries, in their order, holds the last of each purpose
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(read)
+              case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+                V12.unique(read, DecodeField.Redeemers / DecodeSite.Qualifier.Key)(_._1)
+          )
           .flatMap(V12.nonEmpty(_, DecodeField.Redeemers))
       case other =>
         Left(LedgerDecodeError.Expected(DecodeField.Redeemers, LedgerDecodeError.Shape.Map, other))

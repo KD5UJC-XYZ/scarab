@@ -81,8 +81,8 @@ object LocalSubmission:
     * (`eras/byron/ledger/impl/src/Cardano/Chain/MempoolPayload.hs:85-93`, cardano-ledger f649f975).
     * These are the steps [[GenTx.prefix]] takes. A transaction of an era from Shelley to Conway is
     * then read in its era, and Byron's payload whole by the decoder of its kind
-    * ([[MempoolState.read]]), and one of Dijkstra in the Leios build; in the release builds one of
-    * Dijkstra is not read further, and gets the era mismatch.
+    * ([[MempoolState.read]]), and one of Dijkstra in every build but 11.1, where it is not read
+    * further and gets the era mismatch.
     */
   def unwrap(item: Bytes): Either[Rejection, Submission] =
     def malformed(problem: TransactionDecodeProblem): Rejection = Rejection.Malformed(problem)
