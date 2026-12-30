@@ -787,6 +787,13 @@ class HaskellImportSuite extends FailsOnUncaught:
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.open
     val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
     val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    def ebs(file: JPath, columns: String): Unit =
+      JFiles.delete(file)
+      scala.util.Using.resource(open(fsPath(file)))(c =>
+        scala.util.Using.resource(c.createStatement())(s =>
+          val _ = s.executeUpdate(s"CREATE TABLE ebs ($columns)")
+        )
+      )
     def refused(change: JPath => Unit) = tempDir.use { dir =>
       val haskell = dir.toNioPath.resolve("haskell")
       val db = dir.toNioPath.resolve("scala-db")
@@ -810,14 +817,8 @@ class HaskellImportSuite extends FailsOnUncaught:
     }
     for
       missing <- refused(JFiles.delete(_))
-      schema <- refused { file =>
-        JFiles.delete(file)
-        scala.util.Using.resource(open(fsPath(file)))(c =>
-          scala.util.Using.resource(c.createStatement())(s =>
-            val _ = s.executeUpdate("CREATE TABLE ebs (slot INTEGER)")
-          )
-        )
-      }
+      schema <- refused(ebs(_, "slot INTEGER"))
+      column <- refused(ebs(_, "txWritten BLOB"))
     yield
       missing match
         case Left(HaskellImportError.Leios(LeiosReferenceDb.Error.PartitionMissing(_))) => ()
@@ -825,6 +826,13 @@ class HaskellImportSuite extends FailsOnUncaught:
       schema match
         case Left(HaskellImportError.Leios(_: LeiosReferenceDb.Error.UnsupportedSchema)) => ()
         case other => fail(s"expected the schema to be refused, got $other")
+      column match
+        case Left(
+              HaskellImportError
+                .Leios(LeiosReferenceDb.Error.Sql(LeiosReferenceDb.Partition.Immutable, _))
+            ) =>
+          ()
+        case other => fail(s"expected the missing column to be refused, got $other")
   }
 
   test("no block is imported beside a store that an import cut short left aside") {
