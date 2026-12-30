@@ -182,7 +182,7 @@ class ReferenceRunTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = pathlib.Path(directory.name)
-        self.launched, self.broken = [], False
+        self.launched, self.logged, self.broken = [], [], False
         self.source("db", self.HASHES)
 
     def source(self, name, hashes):
@@ -213,7 +213,7 @@ class ReferenceRunTest(unittest.TestCase):
         def body():
             try:
                 ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / "out", 100, 1, 3,
-                                           jobs=2, seed_every=seed_every, log=lambda _: None, release=release,
+                                           jobs=2, seed_every=seed_every, log=self.logged.append, release=release,
                                            analyser=analyser))
             except BaseException as error:
                 ended.append(error)
@@ -265,7 +265,9 @@ class ReferenceRunTest(unittest.TestCase):
         index = self.root / "out" / "index.jsonl"
         index.write_text("".join(json.dumps({k: v for k, v in json.loads(line).items() if k != "analyser"}) + "\n"
                                  for line in index.read_text().splitlines()))
+        self.logged.clear()
         self.assertEqual(len(self.run_reference()), 3)
+        self.assertEqual(self.logged, [{"assumed": "3 epochs in the output directory name no analyser: taken as 11.1.3's"}])
         with self.assertRaises(reference.OtherSource):
             self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
 

@@ -14,9 +14,9 @@ Once per era, from a wallet of the load, on the Scala follower's local socket an
   takes the others, which both nodes then list under the current era with the same bytes. There the payment goes to
   the reference first: sent to the Scala node first, its relayed copy reaches the reference before the direct one.
 
-Each snapshot is acquired right after its submission, before a block can take the transaction; a transaction that a
-node does not list (a block took it first) is retried once with a new payment, and otherwise the check is not
-observed (`notObserved`): incomplete, never a pass (CNF-2). The walk waits for the reference to take each payment in a
+Each snapshot is acquired right after its submission, before a block can take the transaction; a payment that a
+block or the relay brought to a node first shows nothing, and the check is made again with a new one, `ATTEMPTS` in
+all. The row then says why (`raced`). A check none of them observed is `notObserved`: incomplete, never a pass (CNF-2). The walk waits for the reference to take each payment in a
 block, so that the load's next transactions see its output spent.
 """
 from . import compare, eratx
@@ -26,6 +26,8 @@ from .ntclocal import Session, raw_tx_id
 
 ORDER = ["shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
 INDEX = {era: i + 1 for i, era in enumerate(ORDER)}
+ATTEMPTS = 5  # payments a check may take: a block or the relay can reach a node before the check does
+ATTEMPTS = 5  # payments a check may take
 DONE = b"\x81\x06"  # MsgReplyNextTx with no transaction
 
 
@@ -158,8 +160,8 @@ def walk(load, era, scala_socket, reference_socket=None, rereads=False):
     if era != "conway":
         checks.append(("later", ORDER[position + 1]))
     for kind, written in checks:
-        row = None
-        for _ in range(2):
+        row, raced = None, []  # why each payment before the last was not observed
+        for attempt in range(ATTEMPTS):
             # a later era's transaction is one of the chain's own once the chain has entered that era
             if load.reading().get("era", "").lower() != era:
                 row = {"era": era, "kind": kind, "verdict": "notObserved", "reason": "the chain left the era"}
@@ -177,6 +179,10 @@ def walk(load, era, scala_socket, reference_socket=None, rereads=False):
                 load.confirm(txid)
             if row["verdict"] != "notObserved":
                 break
+            if attempt + 1 < ATTEMPTS:
+                raced.append(row.get("reason", "a node did not list the payment"))
+        if raced:
+            row["raced"] = raced
         load.monitor_evidence.append(row)
         load.log({"monitor": row})
 

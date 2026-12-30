@@ -63,6 +63,8 @@ class JudgeTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertEqual([e for e in e2e.eras_run_through(ERAS, target) if e != "byron"], eras)
         self.assertEqual(Cases().judge([]), ([], []))
+        self.assertIsNone(e2e.not_held_line([]))
+        self.assertIn("the cases of conway; it is no full coverage", e2e.not_held_line(["conway"]))
 
     def test_only_the_batterys_rows_leave_the_exit_status_0(self):
         self.assertEqual([e2e.exit_status([], []), e2e.exit_status([], ["x"]), e2e.exit_status(["x"], [])], [0, 1, 1])

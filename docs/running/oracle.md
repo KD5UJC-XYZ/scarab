@@ -61,7 +61,8 @@ segment of that many epochs then continues from its seed in a worker of its own.
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
 `<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. A directory that holds another analyser's rows, or
-another chain's, is refused, `--out` and `--work` alike (a row that names no analyser is 11.1.3's). A failed
+another chain's, is refused, `--out` and `--work` alike. A row that names no analyser, as written before the rows named one, is taken as 11.1.3's, and the command
+prints that it assumed so (`assumed`). A failed
 `db-analyser` ends the command with an error.
 `db-analyser` needs a ChainDB of its own (it opens the newest chunk for writing), which `--work` holds.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`

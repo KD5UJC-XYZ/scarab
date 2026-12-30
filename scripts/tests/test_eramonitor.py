@@ -152,6 +152,39 @@ class LaterEraReread(unittest.TestCase):
                 self.assertEqual((sent, len(waited) == 3), (order, confirmed))
 
 
+class RacedCheckTest(unittest.TestCase):
+    """A check a block beat is made again at once with a new payment, a few times."""
+    def walk(self, unlisted):
+        """The first row of a walk in which the node does not list the first `unlisted` payments, and the payments
+        that check took."""
+        sent = []
+
+        def payment(*_):
+            sent.append(None)
+            return b"tx", f"{len(sent):02d}"
+
+        def exchange(*_, **__):
+            seen = {} if len(sent) <= unlisted else {f"{len(sent):02d}": item(1, tx(3))}
+            return None, None, seen, dict(seen)
+        rows = []
+        load = SimpleNamespace(wallets=[None], monitor_evidence=rows, name="n", log=lambda _: taken.append(len(sent)),
+                               reading=lambda: {"era": "Shelley"}, confirm=lambda _: None)
+        taken = []
+        with mock.patch.object(eramonitor, "payment", payment), mock.patch.object(eramonitor, "exchange", exchange):
+            eramonitor.walk(load, "shelley", "s", "r")
+        return rows[0], taken[0]
+
+    def test_it_passes_once_a_payment_is_observed_and_says_how_many_were_not(self):
+        for unlisted in range(eramonitor.ATTEMPTS):
+            row, taken = self.walk(unlisted)
+            with self.subTest(unlisted=unlisted):
+                self.assertEqual((row["verdict"], len(row.get("raced", [])), taken), ("passed", unlisted, unlisted + 1))
+
+    def test_it_gives_up_after_the_last_payment(self):
+        row, taken = self.walk(eramonitor.ATTEMPTS)
+        self.assertEqual((row["verdict"], taken), ("notObserved", eramonitor.ATTEMPTS))
+
+
 class Verdicts(unittest.TestCase):
     def test_the_checks_of_each_era(self):
         self.assertEqual(eramonitor.kinds("shelley"), {"tip", "later"})

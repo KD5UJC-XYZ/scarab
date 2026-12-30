@@ -159,6 +159,9 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         if magic.exists():
             shutil.copyfile(magic, base / "protocolMagicId")
     index = Index(out)
+    unnamed = sum(1 for r in index.rows.values() if "analyser" not in r)
+    if unnamed:
+        log({"assumed": f"{unnamed} epochs in the output directory name no analyser: taken as {OWN.version}'s"})
     require_same_source(index.rows.values(), base, db, release)
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]

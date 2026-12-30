@@ -268,6 +268,12 @@ def eras_run_through(eras, target):
     return [e["era"] for e, end in zip(eras, ends) if end <= target]
 
 
+def not_held_line(eras):
+    """What a run that was not held to the cases of `eras` prints beside its verdict, or None."""
+    return (f"NOT HELD: the run was too short to owe the cases of {', '.join(eras)}; it is no full coverage"
+            if eras else None)
+
+
 def reached(events, target):
     """Whether the follower log `events` applied a block of Conway epoch `target` or later."""
     applied = [e["epoch"] for e in events if e["event"] == "extended" and e["era"] == "Conway"]
@@ -996,6 +1002,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
     # the incomplete gates (CNF-2), no failure and not a pass: the queries the Scala node does not answer yet, which the
     # battery's ratchet holds, and what the load left out, which nothing else does
     incomplete, left_out = [], []
+    not_held = []  # the eras a shorter run was not held to the cases of
     state = {"last_check": 0.0}
 
     def tagged(site, items):
@@ -1229,7 +1236,9 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         if loader is not None:
             from ..eraplutus import coverage_failures
             failures += coverage_failures(loader.plutus_evidence)
-            cases_left_out, decided_otherwise = loader.cases.judge(eras_run_through(expected, target))
+            held = eras_run_through(expected, target)
+            not_held = [e["era"] for e in expected if e["era"] not in held]
+            cases_left_out, decided_otherwise = loader.cases.judge(held)
             failures += decided_otherwise
             left_out += [f"the load gave up {what}" for what in loader.abandoned] + cases_left_out
             failures += eramonitor.failures(loader.monitor_evidence)
@@ -1286,6 +1295,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             summary["loadEvidence"] = loader.evidence
             summary["cases"] = loader.cases.report()
             summary["leftOut"] = left_out
+            summary["casesNotHeld"] = not_held
             summary["legacyPlutus"] = loader.plutus_evidence
             summary["auxiliaryPlutus"] = loader.auxiliary_evidence
             summary["refusals"] = loader.refusal_evidence
@@ -1351,6 +1361,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             print(comparison_table(tally))
             if battery is not None:
                 print(ntceras.table(battery.report(site)))
+        if not_held:
+            print(not_held_line(not_held), flush=True)
         if summary["verdict"] == "incomplete":
             print(f"INCOMPLETE: no failure, and not a pass: {'; '.join(incomplete + left_out)}", flush=True)
     sys.exit(exit_status(failures, left_out))
