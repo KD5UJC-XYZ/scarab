@@ -49,8 +49,8 @@ class NoVerdictBlocksSuite extends FunSuite:
     import BlockNoVerdict.Recovery.{Deterministic, Passing}
     // the own evaluator: an exception or a library that failed may pass, what this build lacks
     // does not
-    // HashedOutsideGroup and DetachedMlResult: a library that answered what it cannot does so again
-    // for the same input and build
+    // MissingFunction and DetachedMlResult: a library that lacks a function or answered what it
+    // cannot does so again for the same input and build
     val cases = List(
       evaluation(BackendFailure.Defect(new OutOfMemoryError("heap"))) -> Passing,
       evaluation(
@@ -80,7 +80,9 @@ class NoVerdictBlocksSuite extends FunSuite:
         BackendFailure.Uplc(
           Unavailability.BuiltinDefect(
             xyz.kd5ujc.scarab.uplc.DefaultFun.Bls12_381_G1_hashToGroup,
-            LibraryDefect.HashedOutsideGroup(xyz.kd5ujc.scarab.uplc.bls.Group.G1)
+            LibraryDefect.MissingFunction(
+              xyz.kd5ujc.scarab.crypto.bls.MissingBlstFunction("blst_hash_to_g1")
+            )
           )
         )
       ) -> Deterministic,

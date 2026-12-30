@@ -313,8 +313,7 @@ flat bytes that handles the `value` constants:
 From 2026-11-15 until the opt-in `--plutus-vm scalus` CLI was wired on 2026-12-16 (per the 2026-12-14 ADR 0027 amendment), the node's only evaluator was its own, the `uplc` module
 ([ADR 0027, amendment of 2026-11-15](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator), [below](#scarabs-own-evaluator)); since 2026-12-16 it remains the default and forging evaluator while unmodified upstream Scalus `1.5.0` is available as an opt-in evaluation-only second VM behind `--plutus-vm scalus` ([ADR 0027, amendment of 2026-12-14](adr/0027-own-uplc-evaluator-as-a-correctness-backend.md#amendment-2026-12-14-re-adopting-scalus-as-an-opt-in-compatible-second-vm)). It evaluates Ed25519 and
 secp256k1 on the JVM (the `crypto` module and Bouncy Castle) and BLS12-381 on jblst's portable libblst
-([ADR 0025](adr/0025-jblst.md)), with `hashToGroup` through Bouncy Castle's hash-to-curve, which takes
-the tag as bytes; its costing and budget arithmetic are the reference's (`SatInt`, the costing oracle;
+([ADR 0025](adr/0025-jblst.md)), `hashToGroup` included, with the tag passed as bytes; its costing and budget arithmetic are the reference's (`SatInt`, the costing oracle;
 IN-84, [#485](https://github.com/KD5UJC-XYZ/scarab/issues/485)). The complete upstream suite of
 1.70.0.0 passes 1,009/1,009 cases from their text programs and 906/906 from their Flat programs on it,
 with zero exceptions, under its own term/counting profile. Until 2026-11-15 the Scalus backend

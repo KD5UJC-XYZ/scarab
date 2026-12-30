@@ -212,12 +212,12 @@ object BlockNoVerdict:
           // evaluate with an evaluator that never stops (`PlutusBackend.evaluator`), so only
           // an interruption from outside, the environment
           case Unavailability.Interrupted => Passing
-          // a library that answered what it cannot (an input it refuses, a hashed point
-          // outside the group, a Miller-loop result without the library's value): the same
-          // input and build answer the same
+          // a library that answered what it cannot (an input it refuses, a Miller-loop result
+          // without the library's value) or lacks a function: the same input and build answer
+          // the same
           case Unavailability.BuiltinDefect(
                 _,
-                LibraryDefect.UnexpectedInput(_) | LibraryDefect.HashedOutsideGroup(_) |
+                LibraryDefect.UnexpectedInput(_) | LibraryDefect.MissingFunction(_) |
                 LibraryDefect.DetachedMlResult
               ) =>
             Deterministic

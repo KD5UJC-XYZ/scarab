@@ -1,6 +1,6 @@
 # 0025. BLS12-381 through jblst, the maintained Java binding of blst
 
-- **Status**: Accepted
+- **Status**: Accepted ([amended 2026-12-30](#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes))
 - **Date**: 2026-10-30
 - **Issue**: #651
 - **Supersedes**: the decision of [ADR 0012](0012-portable-blst.md) (its start-up check is kept)
@@ -106,3 +106,34 @@ To update jblst:
 - **Revisit when:** jblst stops releasing or ships a library that fails the ADX/BMI2 check, a blst
   release changes validation, hash-to-curve or aggregation, or the reference node moves to a blst
   version that jblst does not build.
+
+## Amendment (2026-12-30): hashing to the groups calls blst with the tag's bytes
+
+**Status: proposed.** It takes effect if the owner accepts the pull request of #1215 that carries it.
+
+jblst's `hash_to` takes the domain separation tag as a Java string, which cannot carry a zero byte or a byte of `0x80`
+or above unchanged. The builtins `bls12_381_G1_hashToGroup` and `bls12_381_G2_hashToGroup` take any byte string as the
+tag, so they hashed through Bouncy Castle, about 38 times their price for G2
+([#1215](https://github.com/KD5UJC-XYZ/scarab/issues/1215)).
+
+**Decision.** `HashToCurve` (`crypto`) calls `blst_hash_to_g1` and `blst_hash_to_g2` of the library jblst has loaded,
+through Java's foreign-function interface, with the tag as bytes and a length, as the reference's `blsHash` does
+(cardano-base `12168e4b`, `cardano-crypto-class/src/Cardano/Crypto/EllipticCurve/BLS12_381/Internal.hs:1004-1017`).
+
+- **No native code of ours.** It is the first option of #1215, a raw-byte entry point, without the native build that
+  ADR 0012 needed for it: the functions are blst's public C interface, and all five libraries in the jblst 0.3.18 jar
+  name them (the symbol tables of the two Linux libraries, the strings of the other three). Only Linux/amd64 was run.
+- **The library is the pinned one.** The symbols are looked up among the libraries that the class loader of
+  `HashToCurve` has loaded, which is `blstJNI`'s, so the hash check, the processor check and the ADX/BMI2 check above
+  cover these calls too.
+- **No fallback.** Two known answers join the start-up check, one a group, under a tag that is not ASCII. A library
+  without the functions, or with a wrong result, is `BlstProblem.Unusable`, and the node does not start. Past the
+  check, a missing function is a defect (`LibraryDefect.MissingFunction`), never a verdict on a script.
+- **The result crosses as blst's uncompressed serialization**, which jblst's point constructors read, so nothing
+  depends on how the binding lays out a point in Java.
+
+**Consequences.** Hashing to the groups now runs the reference's own code, at blst v0.3.17 against its 0.3.15; the files
+of hash-to-curve did not change between the two (above). `G2Cofactor` is removed, and Bouncy Castle's hash-to-curve
+stays in the tests as the independent implementation. Updating jblst also means that both functions still exist with
+the same C signature, which the known answers show. Java's native access must be allowed, as jblst's own loading
+already needs.
