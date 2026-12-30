@@ -749,7 +749,7 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
       ReferenceBuild.values.toList.map(build => build -> handshake(Some(build))),
       List(
         ReferenceBuild.Release11_1 -> (HotBundle.Release, NtnVersion.V15),
-        ReferenceBuild.Release11_2 -> (HotBundle.Release, NtnVersion.V15),
+        ReferenceBuild.Release11_2 -> (HotBundle.Release11_2, NtnVersion.V15),
         ReferenceBuild.Leios -> (HotBundle.Leios, NtnVersion.V15),
         ReferenceBuild.Release12_0 -> (HotBundle.Node12, NtnVersion.V16)
       )
