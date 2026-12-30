@@ -87,7 +87,8 @@ To update jblst:
 1. Read blst's changes since the pinned commit for anything Cardano relies on.
 2. Bump `V.jblst` and record the new jar and library hashes here and in `Blst.pinned`; `BlstSuite`
    and the start-up check fail until they match.
-3. Regenerate the export list, and the licence entry if the texts changed.
+3. Regenerate the export list, and the licence entry if the texts changed. Check the C functions `HashToCurve` calls,
+   as the [amendment of 2026-12-30](#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes) says.
 4. Run `check` and `scripts/check_native_identity.py` on the new jar.
 
 ## Consequences
@@ -99,8 +100,8 @@ To update jblst:
   the pinned hashes checked at start-up and in CI, and on the ADX/BMI2 check. That is what
   [ADR 0020](0020-plutus-native-crypto-through-scalus-crypto-jni.md) accepts for `scalus-crypto-jni`.
   A one-time rebuild of jblst from its tag, to compare bytes, was not done.
-- **Platforms:** Linux/aarch64, macOS and Windows now run blst v0.3.17 from jblst instead of the
-  0.3.10 release inside blst-java. Only Linux/amd64 is deployed and verified.
+- **Platforms:** Linux/aarch64, macOS ~~and Windows~~ now run blst v0.3.17 from jblst instead of the
+  0.3.10 release inside blst-java (Windows: [given up by the amendment of 2026-12-30](#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes)). Only Linux/amd64 is deployed and verified.
 - **Not re-run:** the no-ADX/BMI2 smoke of ADR 0012 (`BlstCheckMain` on a CPU without the extensions)
   was not re-run for jblst; it is tracked with #407's run of the same kind. Speed was not re-measured;
   `BlstCheckMain bench` gives the rates.
@@ -125,9 +126,10 @@ through Java's foreign-function interface, with the tag as bytes and a length, a
   ADR 0012 needed for it: the functions are blst's public C interface, and all five libraries in the jblst 0.3.18 jar
   hold them. The two Linux and the two macOS libraries export all four functions called; **the Windows library exports
   none of them**, only the native methods of `blstJNI` (its export table). Only Linux/amd64 was run.
-- **Windows/amd64 is given up.** The start-up check there reports the missing function and the node does not start, with
-  either Plutus VM. This record names only Linux/amd64 as deployed and verified (Consequences, above). The alternative is
-  to keep Bouncy Castle's hash on that platform, a second implementation of a consensus rule that no run checks there.
+- **Windows/amd64 is given up** (owner decision of 2026-12-30, taken on this point alone). The start-up
+  check there reports the missing function and the node does not start, with either Plutus VM. This record names only
+  Linux/amd64 as deployed and verified (Consequences, above). The alternative, not taken, was to keep Bouncy Castle's
+  hash on that platform, a second implementation of a consensus rule that no run checks there.
 - **Which library is called.** The four functions are looked up by name, once, among the libraries that the class loader
   of `HashToCurve` has loaded, which is `blstJNI`'s. The lookup does not tie a function to the file whose hash was
   checked, so what follows rests on the configuration Scarab ships: the pinned jblst jar and Scarab in one class loader,
@@ -152,7 +154,7 @@ through Java's foreign-function interface, with the tag as bytes and a length, a
 
 **Consequences.** Hashing to the groups now runs the reference's own code, at blst v0.3.17 against its 0.3.15; the files
 of hash-to-curve did not change between the two (above). `G2Cofactor` is removed, and Bouncy Castle's hash-to-curve
-stays in the tests as the independent implementation. An update of jblst also checks, for each of its libraries, that the
-four functions are still exported, and in `blst.h` that their C signatures are the ones `HashToCurve` declares: the known
-answers show a missing function or a wrong result, not every change of signature. Java's native access must
-be allowed, as jblst's own loading already needs.
+stays in the tests as the independent implementation. An update of jblst also checks that its two Linux and two macOS
+libraries still export the four functions (the Windows library of 0.3.18 exports none), and in `blst.h` that their C
+signatures are the ones `HashToCurve` declares: the known answers show a missing function or a wrong result, not every
+change of signature. Java's native access must be allowed, as jblst's own loading already needs.
