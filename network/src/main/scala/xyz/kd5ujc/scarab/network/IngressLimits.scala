@@ -136,7 +136,7 @@ object IngressLimits:
 
     /** Once the writer has taken the last message's last fragment, while its write may still wait
       * for the peer: the job waits for an empty `Wanton`, from which `processSingleWanton` removes
-      * a fragment before it is written (`Network/Mux.hs:381-385` and
+      * a fragment before it is written (`Network/Mux.hs:382-386` and
       * `Network/Mux/Egress.hs:299-315`, ouroboros-network f4bf3dd0).
       */
     case Taken

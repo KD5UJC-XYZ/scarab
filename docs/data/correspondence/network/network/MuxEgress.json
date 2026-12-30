@@ -104,12 +104,12 @@
     {
      "file": "network-mux/src/Network/Mux.hs",
      "lines": [
-      381,
-      385
+      382,
+      386
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
-     "symbol": "miniProtocolJob"
+     "symbol": "Wanton"
     },
     {
      "file": "network-mux/src/Network/Mux/Egress.hs",
