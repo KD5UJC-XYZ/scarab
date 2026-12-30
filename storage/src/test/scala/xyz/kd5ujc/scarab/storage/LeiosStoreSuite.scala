@@ -750,6 +750,32 @@ class LeiosStoreSuite extends FailsOnUncaught:
       yield assertEquals(points, Vector(point(1, 1)))
   }
 
+  dirs.test("an open store writes where its link led as it was opened") { dir =>
+    val (leios, disk, other) = (dir / "leios", dir / "disk", dir / "other")
+    // more than the engine holds in memory (64 MiB), so that the write after it begins a new file
+    val large =
+      SortedMap.from((0 until 72).map(i => i -> Bytes.wrap(Array.fill(1 << 20)(i.toByte))))
+    val eb = LeiosStoreSuite.eb(NonEmptyVector.fromVectorUnsafe(large.values.toVector.map(entry)))
+    def link(to: Path) = IO.blocking {
+      java.nio.file.Files.deleteIfExists(leios.toNioPath)
+      java.nio.file.Files.createSymbolicLink(leios.toNioPath, to.toNioPath)
+    }
+    for
+      _ <- store(disk).use_
+      _ <- IO.blocking(java.nio.file.Files.createDirectory(other.toNioPath))
+      _ <- link(disk)
+      _ <- store(leios).use(s =>
+        link(other) *>
+          ok(s.writeEbBody(point(1, 1), eb, Vector.empty, large)) *>
+          ok(s.writeEbBody(point(2, 2), body(1), Vector.empty, txsOf(1)))
+      )
+      left <- IO.blocking(listing(other.toNioPath))
+      points <- store(disk).use(s => ok(s.scanEbPoints))
+    yield
+      assertEquals(left, Vector.empty)
+      assertEquals(points.toSet, Set(point(1, 1), point(2, 2)))
+  }
+
   dirs.test("a first open whose rename cannot be made durable fails; the next syncs it first") {
     dir =>
       val leios = dir / "leios"

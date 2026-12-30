@@ -1304,7 +1304,8 @@ object RocksLeiosStore:
 
     for
       natives <- Resource.make(F.delay(new Natives(create = false)))(n => F.blocking(n.close()))
-      // cancellable only while it waits for the lock ([[firstOpen]])
+      // cancellable only while it waits for the lock ([[firstOpen]]). The engine is given the
+      // directory itself: it names each file it makes by that path, and a link may change later
       opened <- Resource.makeFull[F, Opened](poll =>
         firstOpen[F, Opened](
           dir,
@@ -1313,7 +1314,7 @@ object RocksLeiosStore:
           attemptLock,
           poll
         )(
-          io(openAt(nio, natives))
+          io(openAt(nio.toRealPath(), natives))
         )
       )(o => F.blocking(o.close()))
       db = opened.db
