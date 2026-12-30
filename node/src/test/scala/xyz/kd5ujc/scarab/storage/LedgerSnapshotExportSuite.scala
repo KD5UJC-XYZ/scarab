@@ -621,6 +621,36 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
     }
   }
 
+  test("an output in a directory that a store of the source links to is refused") {
+    tempDir.use { root =>
+      for
+        input <- fixture(root, "conway-4593")
+        (db, _, _) = input
+        _ <- List("snapshots", "volatile").traverse_ { store =>
+          val (place, disk) = (db / store, root / "disk" / store)
+          for
+            _ <- IO.blocking {
+              JFiles.createDirectories(disk.toNioPath.getParent)
+              if JFiles.exists(place.toNioPath) then JFiles.move(place.toNioPath, disk.toNioPath)
+              else JFiles.createDirectory(disk.toNioPath)
+              JFiles.createSymbolicLink(place.toNioPath, disk.toNioPath)
+            }
+            before <- IO(fingerprint(disk))
+            results <- List(place, disk, disk / "nested").traverse(out =>
+              attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, out)))
+                .tupleLeft(out)
+            )
+            after <- IO(fingerprint(disk))
+          yield
+            results.foreach((out, result) =>
+              assertEquals(result, Left(LedgerSnapshotExport.Error.OutputWithinSource(out)))
+            )
+            assertEquals(after, before)
+        }
+      yield ()
+    }
+  }
+
   test("an export reads the database it owns, whatever the link it was given names later") {
     tempDir.use { root =>
       for

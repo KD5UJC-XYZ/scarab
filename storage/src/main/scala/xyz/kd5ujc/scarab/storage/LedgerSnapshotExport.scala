@@ -121,9 +121,15 @@ object LedgerSnapshotExport:
       guard(named.toString)(JFiles.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
         .flatMap(exists => F.whenA(exists)(Error.Collision(named).raise[F, Unit]))
 
-    /** Refuse an output in the source. `out` is `config.out` resolved, before anything is made. */
+    /** Refuse an output in the source, or in a directory that one of its stores links to. `out` is
+      * `config.out` resolved, before anything is made.
+      */
     def separate(owned: Path, out: Path): F[Unit] =
-      guard(config.out.toString)(out.toNioPath.startsWith(owned.toNioPath.toRealPath()))
+      guard(config.out.toString)(
+        (owned +: DatabasePlace.paths(owned))
+          .flatMap(store => DatabaseOwnership.followed(store.toNioPath).toOption)
+          .exists(out.toNioPath.startsWith)
+      )
         .flatMap(inside => F.whenA(inside)(Error.OutputWithinSource(config.out).raise[F, Unit]))
 
     def select(owned: Path): F[Path] =

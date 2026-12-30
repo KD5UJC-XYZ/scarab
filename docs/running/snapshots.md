@@ -371,7 +371,7 @@ The fresh directory `<ledger directory>/<slot>_scarab` contains `state`, `tables
 The suffix prevents the Haskell node's temporary-snapshot policy from deleting it. The command
 streams sorted MemPack outputs, closes and forces staged files, then publishes the directory
 atomically. An existing destination is refused, and the output must be outside the source
-database. Failure or cancellation removes staging. JSON `exportLedgerSnapshot` events report
+database and any directory that a store of it links to. Failure or cancellation removes staging. JSON `exportLedgerSnapshot` events report
 `done` with the point, output count, directory and `referenceBuild`, the build whose layout the
 written `state` is in, or a typed `error`.
 
