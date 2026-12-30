@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.crypto.secret.Scratch
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 
 /** The whole space of a KES key file and its stage (ADR 0015, the amendments of 2026-12-28): every
   * start state of the two names, with a symbolic link at each, both protocols, the write-back and
@@ -77,7 +78,7 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
   *   - the directory: a force of it that failed is only made again, and the next that succeeds is
   *     taken for it.
   */
-class KesFilesSpaceSuite extends CatsEffectSuite:
+class KesFilesSpaceSuite extends CatsEffectSuite with FailsOnUncaught:
   override val munitIOTimeout = scala.concurrent.duration.Duration(10, "min")
 
   private enum Held:
@@ -341,10 +342,9 @@ class KesFilesSpaceSuite extends CatsEffectSuite:
           s"$clue: another key is erased: $last, then $now"
         )
         last = now
-      assert(
-        Arrays.equals(Files.readAllBytes(dir.elsewhere), vrf),
-        s"$clue: the VRF key's file"
-      )
+      // read here, as munit evaluates an assertion's condition in the suite's own lock
+      val kept = Arrays.equals(Files.readAllBytes(dir.elsewhere), vrf)
+      assert(kept, s"$clue: the VRF key's file")
       newest = math.max(newest, needed(now))
       crashes += dir.state
 
@@ -734,7 +734,6 @@ class KesFilesSpaceSuite extends CatsEffectSuite:
       seen: java.util.Set[(Held, Held)]
   ): Explored =
     val dir = Dir(Files.createTempDirectory("kes-space"))
-    Files.write(dir.elsewhere, vrf)
     val broken = mutable.ArrayBuffer.empty[String]
     def note(e: AssertionError): Unit =
       val _ = broken.append(e.getMessage.linesIterator.filter(_.nonEmpty).take(14).mkString(" "))
@@ -742,6 +741,7 @@ class KesFilesSpaceSuite extends CatsEffectSuite:
     val reached = mutable.Set.empty[Point]
     val met = mutable.Set.empty[(Point, Fault)]
     try
+      Files.write(dir.elsewhere, vrf)
       for
         stage <- stages
         doing <- Doing.values
