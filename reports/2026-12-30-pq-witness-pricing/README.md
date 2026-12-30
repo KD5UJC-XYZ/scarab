@@ -7,21 +7,22 @@ A review of CIP PR #1346 asked for a price model per signature scheme: fees char
 | Scheme | Witness (B) | Witness fee (lovelace) | Dingo: verify µs (× Ed25519) | Dingo: lovelace per µs (× Ed25519's) | Scarab: verify µs (× Ed25519) | Scarab: lovelace per µs (× Ed25519's) |
 |---|---:|---:|---:|---:|---:|---:|
 | Ed25519 | 101 (computed) | 4,444 | 48.5 (1.00) | 92 (1.0) | 111.0 (1.00) | 40 (1.0) |
-| ML-DSA-44 | 3,747 | 164,868 | 85.7 (1.77) | 1,923 (20.9) | 73.5 (0.66) | 2,243 (56.0) |
+| ML-DSA-44 | 3,747 | 164,868 | 85.7 (1.77) | 1,923 (21.0) | 73.5 (0.66) | 2,243 (56.0) |
 | ML-DSA-65 | 5,276 | 232,144 | 135.8 (2.80) | 1,710 (18.7) | 115.6 (1.04) | 2,008 (50.0) |
 | ML-DSA-87 | 7,234 | 318,296 | 219.1 (4.48) | 1,453 (16.0) | 186.9 (1.69) | 1,703 (42.3) |
 | SLH-DSA-SHA2-128s | 7,902 | 347,688 | 241.4 (4.98) | 1,440 (15.7) | 558.3 (5.05) | 623 (15.5) |
-| FN-DSA-512 | 1,578 | 69,432 | 31.0 (0.63) | 2,243 (24.8) | 35.9 (0.32) | 1,935 (48.2) |
+| FN-DSA-512 | 1,578 | 69,432 | 31.0 (0.63) | 2,243 (24.8) | 35.9 (0.32) | 1,934 (48.3) |
 
-- **Witness** is one `[key object, signature object]` item as the witness set encodes it; the PQ objects carry a 4-byte header each. The PQ sizes are read from the public transactions (`transactions/`); Ed25519's, a 32-byte key and a 64-byte signature, is computed (quantum-dingo accepts no Ed25519 key witness). **Witness fee** is minFeeA (44 lovelace a byte) times the witness (computed).
+- **Witness** is one `[key object, signature object]` item as the witness set encodes it; the PQ objects carry a 4-byte header each. Relative to an empty witness map, a transaction's first item also adds five bytes of framing (220 lovelace); the table prices the item alone. The PQ sizes are read from the public transactions (`transactions/`); Ed25519's, a 32-byte key and a 64-byte signature, is computed (quantum-dingo accepts no Ed25519 key witness). **Witness fee** is minFeeA (44 lovelace a byte) times the witness (computed).
 - **Verify µs** is the median over processes of each process's median time for one verification of a valid signature over a 32-byte message, on machine A, described below (run). The ratio in parentheses is taken in each process over that process's own Ed25519 witness verifier, then the median.
-- **Lovelace per µs** is the witness fee over the verify time; its ratio in parentheses is the scheme's fee ratio to Ed25519 over its time ratio (computed).
+- **Lovelace per µs** divides the item's contribution to the minimum fee by the elapsed library verification time; its ratio in parentheses is the scheme's fee ratio to Ed25519 over its time ratio (computed). The byte charge also pays for bandwidth, block space and storage, which this figure leaves out.
+- **The denominator.** Scarab's Ed25519 verifier is slower than Dingo's (111.0 against 48.5 µs), which lowers Scarab's PQ-to-Ed25519 time ratios and raises its fee-per-µs multiples of Ed25519's.
 - **For comparison (computed):** a Plutus V3 script's CPU costs 72.1 lovelace per notional µs on quantum-dingo (priceSteps 721/10^7 lovelace a step; a step is notionally one picosecond of CPU on the cost model's benchmarking machine, read). The `verifyEd25519Signature` builtin on a 32-byte message costs 53,441,443 steps, 3,853 lovelace for its CPU. The last column of `joined.tsv` gives each row as a multiple of the 72.1.
 
 What the table supports:
 - **The byte fee charges post-quantum witnesses far more per unit of verification than Ed25519 (computed from run figures).** On machine A each PQ witness pays 15.7 to 24.8 times Ed25519's fee per µs of Dingo's verification, and 15.5 to 56.0 times per µs of Scarab's. The fee is 15.6 (FN-DSA-512) to 78.2 (SLH-DSA) times Ed25519's; the verification time is 0.3 to 5.0 times, across both implementations.
 - **The time ratios are not constants of the schemes (run).** They change with the Ed25519 verifier and with the machine. ML-DSA-44 takes 1.77 times Ed25519 in Dingo and 0.66 times in Scarab, whose Ed25519 verifier takes 2.3 times as long as Dingo's. SLH-DSA-SHA2-128s takes 4.98 times Ed25519 in Dingo on machine A and 10.5 times on machine B; machine B has no SHA extensions, and Go's SHA-256, which circl's SLH-DSA calls, uses them where present (read).
-- **The whole witness check costs little more than the verification (run).** Checking both objects' kinds, the key hash (Blake2b-224) and the signature took at most 2.3% longer than the verification alone in Dingo and 5.2% in Scarab.
+- **The whole witness check costs little more than the verification (run).** Checking both objects' kinds, the key hash (Blake2b-224) and the signature against verification alone: across schemes on machine A, the largest increase from verify-mode median to witness-mode median was 2.3% in Dingo and 5.2% in Scarab; on machine B the maxima were 2.6% and 6.2%.
 
 ## Machines and software
 
@@ -35,7 +36,7 @@ Constant time and hardening were not goals of this measurement and were not chec
 
 ## Verification time
 
-Method (run): 64 keys per scheme, each signing one random 32-byte message (the size of a transaction body hash); one vectors file served both implementations (3.3 MB, not published; `pricebench gen` makes a new one). In each process: 30 seconds of warm-up, then 40 rounds. Each round takes every (scheme, mode) once, in an order rotated every round, and times one sample of k whole passes over the scheme's 64 vectors, k fixed in warm-up so that a sample lasts about 20 ms. Every call must verify. A process's figure is the median of its 40 samples; Go and JVM processes alternated, 7 of each on machine A and 5 on machine B. **verify** is the call the witness rule makes; **witness** is the rule's whole check of one witness: both objects' kind checks, the verification and the Blake2b-224 key hash.
+Method (run): 64 keys per scheme, each signing one random 32-byte message (the size of a transaction body hash); one vectors file served both implementations (3.3 MB, not published; `pricebench gen` makes a new one). In each process: 30 seconds of warm-up, then 40 rounds. Each round takes every (scheme, mode) once, in an order rotated every round, and times one sample of k whole passes over the scheme's 64 vectors, k fixed in warm-up targeting 20 ms, with a minimum of one full pass. Every call must verify. A process's figure is the median of its 40 samples; Go and JVM processes alternated, 7 of each on machine A and 5 on machine B. **verify** is the call the witness rule makes; **witness** is the rule's whole check of one witness: both objects' kind checks, the verification and the Blake2b-224 key hash.
 
 Machine A, µs per witness, median over 7 processes [least and greatest process]; ratio to the same process's Ed25519 (run; `timing-summary.tsv`):
 
@@ -46,20 +47,20 @@ Machine A, µs per witness, median over 7 processes [least and greatest process]
 | ML-DSA-44 | 85.7 [84.3–89.4]; 1.771 | 87.8 [85.0–90.6]; 1.792 | 73.5 [71.9–81.7]; 0.662 | 76.6 [75.2–85.0]; 0.687 |
 | ML-DSA-65 | 135.8 [133.7–139.6]; 2.795 | 137.0 [136.4–139.4]; 2.801 | 115.6 [114.5–128.0]; 1.044 | 121.6 [116.9–130.1]; 1.080 |
 | ML-DSA-87 | 219.1 [213.4–222.3]; 4.481 | 222.7 [218.6–227.7]; 4.548 | 186.9 [180.6–204.3]; 1.693 | 193.0 [190.7–212.3]; 1.752 |
-| SLH-DSA-SHA2-128s | 241.4 [236.7–245.3]; 4.983 | 240.3 [236.9–244.7]; 4.950 | 558.3 [548.4–631.1]; 5.046 | 554.3 [545.5–639.8]; 5.009 |
+| SLH-DSA-SHA2-128s | 241.4 [236.7–245.3]; 4.983 | 240.3 [236.9–244.6]; 4.950 | 558.3 [548.4–631.1]; 5.046 | 554.3 [545.5–639.8]; 5.009 |
 | FN-DSA-512 | 31.0 [29.9–31.4]; 0.630 | 31.6 [31.1–32.1]; 0.649 | 35.9 [34.3–39.5]; 0.324 | 37.7 [36.6–41.1]; 0.340 |
 
-Machine B, verify, 5 processes (run):
+Machine B, the same, over 5 processes (run):
 
-| Scheme | Dingo, verify | Scarab, verify |
-|---|---:|---:|
-| Ed25519 | 89.1 [88.0–89.4]; 1.000 | 183.0 [180.2–184.4]; 1.000 |
-| Ed25519, Go's crypto/ed25519 | 69.1 [68.4–69.5]; 0.776 |  |
-| ML-DSA-44 | 145.8 [144.8–147.0]; 1.636 | 119.7 [116.7–120.6]; 0.654 |
-| ML-DSA-65 | 229.2 [226.6–230.6]; 2.576 | 190.7 [187.5–191.8]; 1.041 |
-| ML-DSA-87 | 370.2 [366.9–372.6]; 4.156 | 308.3 [304.9–314.2]; 1.692 |
-| SLH-DSA-SHA2-128s | 929.4 [919.1–946.0]; 10.537 | 1001.8 [982.8–1035.4]; 5.454 |
-| FN-DSA-512 | 48.1 [47.9–48.5]; 0.544 | 56.6 [56.3–57.2]; 0.310 |
+| Scheme | Dingo, verify | Dingo, witness | Scarab, verify | Scarab, witness |
+|---|---:|---:|---:|---:|
+| Ed25519 | 89.1 [88.0–89.4]; 1.000 | 89.4 [88.3–89.7]; 1.000 | 183.0 [180.2–184.4]; 1.000 | 184.3 [182.4–185.9]; 1.000 |
+| Ed25519, Go's crypto/ed25519 | 69.1 [68.4–69.5]; 0.776 | 69.8 [68.5–70.0]; 0.781 |  |  |
+| ML-DSA-44 | 145.8 [144.8–147.0]; 1.636 | 147.9 [146.4–148.9]; 1.664 | 119.7 [116.7–120.6]; 0.654 | 125.3 [123.3–128.3]; 0.680 |
+| ML-DSA-65 | 229.2 [226.6–230.6]; 2.576 | 231.9 [230.4–232.1]; 2.597 | 190.7 [187.5–191.8]; 1.041 | 197.3 [194.7–202.0]; 1.070 |
+| ML-DSA-87 | 370.2 [366.9–372.5]; 4.156 | 374.6 [369.4–375.0]; 4.192 | 308.3 [304.9–314.2]; 1.692 | 317.0 [315.1–325.0]; 1.734 |
+| SLH-DSA-SHA2-128s | 929.4 [919.1–946.0]; 10.537 | 939.5 [923.4–944.0]; 10.509 | 1001.8 [982.8–1035.4]; 5.454 | 1000.4 [976.2–1035.1]; 5.427 |
+| FN-DSA-512 | 48.1 [47.9–48.5]; 0.544 | 49.4 [49.3–50.0]; 0.555 | 56.7 [56.3–57.2]; 0.310 | 60.2 [60.1–60.9]; 0.329 |
 
 On machine B, Scarab's Ed25519 takes 2.05 times as long as Dingo's, and SLH-DSA 10.5 times Ed25519 in Dingo against 5.5 times in Scarab. Bouncy Castle's SLH-DSA hashes with Bouncy Castle's own `SHA256Digest`, Java code, not the JDK's SHA-256 (read from its class references); that fits its smaller change between the machines, though it was not tested.
 
@@ -76,8 +77,9 @@ Read from the transactions (`witness-fees.tsv`). quantum-dingo's parameters, rea
 | SLH-DSA-SHA2-128s | 36 | 7,860 | 7,902 | 347,688 | 8,066 B, 510,285 |
 | FN-DSA-512 | 901 | 670 | 1,578 | 69,432 | 1,742 B, 232,029 |
 
-- Every transaction here, on the local network and on quantum-dingo, paid exactly 44 × size + 155,381, its minimum (computed by `recompute.py`). Without its witness each payment is 164 B, so the witness is 90.6% (FN-DSA-512) to 98.0% (SLH-DSA) of the payment's size, and 30% to 68% of its fee.
-- A second witness on a transaction adds its item and nothing else unless the witness set's array header grows; the set's own 4 bytes (tag 258 and the array header) are paid once per transaction and are not counted here.
+- Every transaction here, on the local network and on quantum-dingo, paid exactly 44 × size + 155,381, its minimum (computed by `recompute.py`). Each payment holds 164 ledger bytes outside its witness item, so the item is 90.6% (FN-DSA-512) to 98.0% (SLH-DSA) of the payment's size and 30% to 68% of its fee. Relative to an empty witness map, the first item also adds five bytes of framing (220 lovelace): the vkey-witness key, tag 258 and the array header.
+- A second witness on a transaction adds its item and nothing else unless the array header grows; the five framing bytes are paid once per transaction.
+- **Size** is the ledger's fee size, `sizeTxF`. Each file in `transactions/` is one byte longer: the wire encoding also holds the validity flag.
 
 ## The join and the script comparator
 
@@ -87,15 +89,15 @@ The script comparator rests on the step's definition (read, plutus 1.71.0.0): `p
 
 ## In-script verifiers, for contrast
 
-Three earlier reports verified PQ signatures inside Plutus V3 scripts on quantum-dingo. From their published units (`measurements/in-script.tsv`; `in-script-join.tsv`, computed), with notional µs = steps / 10^6 and the execution fee at the units used (the spends paid for their declared units, 3% to 5% more):
+Three earlier reports verified PQ signatures inside Plutus V3 scripts on quantum-dingo. From their published units (`measurements/in-script.tsv`; `in-script-join.tsv`, computed), with notional µs = steps / 10^6. The table prices units used. Priced at declared units, execution was about 6%, 5% and 3% higher, respectively; the spends paid for their declared units:
 
-| Spend (report) | Memory / steps used | Notional µs | Step fee + memory fee | Execution lovelace per notional µs | Transaction size, fee |
-|---|---:|---:|---:|---:|---|
-| SLH-DSA-SHA2-128s, IOG's vault script in the transaction ([2026-12-23](../2026-12-23-pq-guard-migration/README.md)) | 8,425,651 / 3,685,661,755 | 3,685.7 | 265,736 + 486,160 | 204.0 | 14,690 B, 1,600,640 |
-| ML-DSA-44, split vault spend after the key's registration ([2026-12-25](../2026-12-25-pq-mldsa-split/README.md)) | 5,815,286 / 3,795,852,664 | 3,795.9 | 273,681 + 335,542 | 160.5 | 6,590 B, 1,202,476 |
-| FN-DSA-512 vault spend, script by reference ([2026-12-28](../2026-12-28-pq-fndsa-plutus/README.md)) | 12,889,083 / 7,975,159,735 | 7,975.2 | 575,009 + 743,700 | 165.4 | 4,750 B, 1,937,711 |
+| Spend (report) | Memory / steps used | Notional µs | Step fee + memory fee | Execution lovelace per notional µs | At declared units | Transaction size, fee |
+|---|---:|---:|---:|---:|---:|---|
+| SLH-DSA-SHA2-128s, IOG's vault script in the transaction ([2026-12-23](../2026-12-23-pq-guard-migration/README.md)) | 8,425,651 / 3,685,661,755 | 3,685.7 | 265,736 + 486,160 | 204.0 | 796,898 (+6%) | 14,690 B, 1,600,640 |
+| ML-DSA-44, split vault spend after the key's registration ([2026-12-25](../2026-12-25-pq-mldsa-split/README.md)) | 5,815,286 / 3,795,852,664 | 3,795.9 | 273,681 + 335,542 | 160.5 | 640,370 (+5%) | 6,590 B, 1,202,476 |
+| FN-DSA-512 vault spend, script by reference ([2026-12-28](../2026-12-28-pq-fndsa-plutus/README.md)) | 12,889,083 / 7,975,159,735 | 7,975.2 | 575,009 + 743,700 | 165.4 | 1,358,630 (+3%) | 4,750 B, 1,937,711 |
 
-The script's execution is priced at 160 to 204 lovelace per notional µs once memory is counted, against the 72.1 for CPU alone. The native witnesses' 620 to 2,240 lovelace per measured µs are not on the same scale: notional µs are the cost model's, measured µs ours. In each spend the script's execution is about half the fee or more; the rest is the size fee, which includes the ML-DSA-44 key witness that gives the collateral, and for the two vaults the reference script's fee.
+The script's execution is priced at 160 to 204 lovelace per notional µs once memory is counted, against the 72.1 for CPU alone. The native witnesses' 620 to 2,240 lovelace per measured µs on machine A (347 to 1,443 on machine B) are not on the same scale: notional µs are the cost model's, measured µs ours. In each spend the script's execution is about half the fee or more. Total fees also include the linear fee (which covers the ML-DSA-44 key witness that gives the collateral), the reference-script charge for the two vaults, and a builder margin of 2,000 or 2,001 lovelace (`in-script-join.tsv` gives each part).
 
 ## Local network
 
@@ -128,12 +130,13 @@ Between 00:07Z and 00:24Z on 2026-12-30, six valid transactions ran on quantum-d
 python3 recompute.py           # recomputes the tables from measurements/ and transactions/, and compares them with the published TSVs
 ```
 
-`recompute.py` (Python 3.10+, standard library only) takes each process's median from `measurements/timing-samples.tsv`, re-reads each public transaction's size, fee and witness from its CBOR, checks every fee against minFeeA × size + minFeeB, and rebuilds `timing-summary.tsv`, `witness-fees.tsv`, `joined.tsv` and `in-script-join.tsv`; it exits non-zero on any difference (run). The timing programs are in `bench/`: `pricebench` builds with Go 1.27.4 from its `go.mod` and `go.sum`; `ScarabVerifyBench.java` runs as a single-file Java program on Scarab's compiled classes and their dependencies, with Scarab's JVM flags. The transaction builder, the keys, the lab's logs and the vectors are not published.
+`recompute.py` (Python 3.10+, standard library only) takes each process's median from `measurements/timing-samples.tsv`, re-reads each public transaction's size, fee and witness from its CBOR, checks every fee against minFeeA × size + minFeeB, and rebuilds `timing-summary.tsv`, `witness-fees.tsv`, `joined.tsv`, `in-script-join.tsv` and the README's tables from the raw rows, rounding each figure once where it is shown; it exits non-zero on any difference (run). `--markdown` prints the README's tables. The timing programs are in `bench/`: `pricebench` builds with Go 1.27.4 from its `go.mod` and `go.sum`; `ScarabVerifyBench.java` runs as a single-file Java program on Scarab's compiled classes and their dependencies, with Scarab's JVM flags. The transaction builder, the keys, the lab's logs and the vectors are not published.
 
 ## What this does not show
 
 - **The Haskell node's verifiers.** The times are of two implementations' libraries on two of our laptops, one under WSL2 and also running nodes, one with other work running. The Haskell node, its libraries and the cost model's benchmarking machine were not run. Another verifier can change the ratios to Ed25519 by a factor of two or more, as the two here do.
 - **Constant-time or hardened verifiers.** Constant time and side-channel resistance were not goals and were not checked; a hardened verifier could be slower.
+- **Cold or invalid cases.** Repeated valid vectors establish warmed steady-state timings only. Cold keys and caches, invalid signatures and tail latency were outside the measurement.
 - **The whole cost of a witness.** Verification is one part of validating a transaction. Bytes also cost bandwidth, block space and storage on every node, for good; the fee per µs leaves all of that out. Decoding the transaction, the ledger rules and propagation were not timed.
 - **Many transactions.** One public transaction per scheme, and on the local network one per scheme through each implementation's pool. The fees are exact; the public runs show that each shape is accepted, not its rate. No batch verification, caching or parallel verification was timed.
 - **FIPS 206.** go-fn-dsa v0.3.0 is not an implementation of a published FIPS 206; Scarab's FN-DSA-512 verifies the same signatures (quantum-dingo's algorithm 0xF001). A published standard could differ in its encodings or checks, and so in size and time.
@@ -151,6 +154,6 @@ python3 recompute.py           # recomputes the tables from measurements/ and tr
 - `measurements/lab-final-tips.tsv`: the five lab nodes' tips at the end.
 - `measurements/public-guards.tsv`, `public-observers.tsv` and `public-final-tips.tsv`: the readings before each submission, after each block (keyed by block hash), and at the end.
 - `witness-fees.tsv`, `joined.tsv`: the fee per witness and the join (computed).
-- `measurements/in-script.tsv`: units, size and fee of three in-script spends as the earlier reports published them; `in-script-join.tsv` (computed).
+- `measurements/in-script.tsv`: used and declared units, reference-script bytes, size and fee of three in-script spends as the earlier reports published them; `in-script-join.tsv` (computed): the execution fee at used and at declared units, and the fee's parts.
 - `bench/pricebench/` and `bench/ScarabVerifyBench.java`: the timing programs (ours).
 - `recompute.py`: rebuilds the computed tables (ours).

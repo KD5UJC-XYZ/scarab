@@ -2,15 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Recomputes this report's tables from its published files. Python 3.10+, standard library only.
 
-  python3 recompute.py           recompute, print the tables, and compare them with the published TSVs (exit 1 on a difference)
-  python3 recompute.py --write   recompute and (re)write timing-summary.tsv, witness-fees.tsv and joined.tsv
+  python3 recompute.py           recompute, print the tables, and compare them with the published TSVs and the README's tables
+                                 (exit 1 on a difference)
+  python3 recompute.py --markdown  print the README's tables
+  python3 recompute.py --write   recompute and (re)write timing-summary.tsv, witness-fees.tsv, joined.tsv and in-script-join.tsv
 
 Inputs, all in this directory:
   measurements/timing-samples.tsv    every timed sample: machine, implementation, process, round, scheme, mode, calls, ns
   measurements/public-transactions.tsv and transactions/*.cbor
                                      the quantum-dingo transactions; their witness and size figures are read again from the CBOR
   measurements/lab-transactions.tsv  the local network's transactions (their fees are checked to be the minimum)
-  measurements/in-script.tsv         units, size and fee of three script spends, as earlier reports published them
+  measurements/in-script.tsv         used and declared units, reference-script bytes, size and fee of three script spends,
+                                     as earlier reports published them
+  README.md                          its tables are checked against the values computed here
 
 Rules:
   - a process's time for (scheme, mode) is the median of its samples' per-call times (ns / calls);
@@ -23,10 +27,13 @@ Rules:
     by the median in-process ratio;
   - the script comparator: priceSteps = 721/10,000,000 lovelace a step; at the cost model's notional picosecond per step,
     10^6 steps are one microsecond, so 72.1 lovelace; times_script_step_price = lovelace per microsecond / 72.1;
-  - an in-script spend's execution fee is priced at the units it used (the spends paid for their declared units, a few per
-    cent more), and its notional microseconds are its steps / 10^6.
+  - an in-script spend's execution fee is priced at the units it used, and its notional microseconds are its steps / 10^6;
+    the spends paid for their declared units, ceiling(priceMem x mem + priceSteps x steps), and the rest of each fee is the
+    linear fee, 15 lovelace a reference-script byte and the builder's margin;
+  - every figure is computed from the raw rows and rounded once, where it is written.
 """
 import csv
+import math
 import statistics as st
 import sys
 from fractions import Fraction
@@ -36,9 +43,15 @@ D = Path(__file__).resolve().parent
 M = D / "measurements"
 PRICE_STEPS = Fraction(721, 10_000_000)
 PRICE_MEM = Fraction(577, 10_000)
+REF_SCRIPT_PER_BYTE = 15
 SCHEMES = ["ed25519", "mldsa44", "mldsa65", "mldsa87", "slhdsa128s", "fndsa512"]
-NAMES = {"ed25519": "Ed25519", "ed25519-go": "Ed25519 (Go crypto/ed25519)", "mldsa44": "ML-DSA-44", "mldsa65": "ML-DSA-65",
+NAMES = {"ed25519": "Ed25519", "ed25519-go": "Ed25519, Go's crypto/ed25519", "mldsa44": "ML-DSA-44", "mldsa65": "ML-DSA-65",
          "mldsa87": "ML-DSA-87", "slhdsa128s": "SLH-DSA-SHA2-128s", "fndsa512": "FN-DSA-512"}
+SCRIPT_SPENDS = {"slhdsa128s": "SLH-DSA-SHA2-128s, IOG's vault script in the transaction",
+                 "mldsa44": "ML-DSA-44, split vault spend after the key's registration", "fndsa512": "FN-DSA-512 vault spend, script by reference"}
+PUBLIC_STEPS = {"pp-fund": "1. the wallet pays 5 ada to each of the five keys", "pp-pay-mldsa44": "2. the ML-DSA-44 key pays 2 ada to the wallet",
+                "pp-pay-mldsa65": "3. the ML-DSA-65 key pays 2 ada to the wallet", "pp-pay-mldsa87": "4. the ML-DSA-87 key pays 2 ada to the wallet",
+                "pp-pay-slhdsa": "5. the SLH-DSA-SHA2-128s key pays 2 ada to the wallet", "pp-pay-fndsa": "6. the FN-DSA-512 key pays 2 ada to the wallet"}
 ALG_IDS = {0x0001: "mldsa44", 0x0002: "mldsa65", 0x0003: "mldsa87", 0x0004: "slhdsa128s", 0xF001: "fndsa512"}
 
 
@@ -122,7 +135,7 @@ def measure(tx):
     return size, fee, out
 
 
-# ---- the tables
+# ---- the tables. Every figure is computed from the raw rows and rounded once, where it is written.
 
 def timing():
     per = {}
@@ -138,9 +151,15 @@ def timing():
             q = [pm[(mach, impl, p, s, mode)] / pm[(mach, impl, p, "ed25519", mode)] for p in procs]
             n = sum(len(per[(mach, impl, p, s, mode)]) for p in procs)
             rows.append(dict(machine=mach, implementation=impl, mode=mode, scheme=s, processes=len(procs), samples=n,
-                             median_us=f"{st.median(t):.2f}", least_us=f"{min(t):.2f}", greatest_us=f"{max(t):.2f}",
-                             ratio_to_ed25519=f"{st.median(q):.3f}", ratio_least=f"{min(q):.3f}", ratio_greatest=f"{max(q):.3f}"))
+                             median_us=st.median(t), least_us=min(t), greatest_us=max(t),
+                             ratio_to_ed25519=st.median(q), ratio_least=min(q), ratio_greatest=max(q)))
     return rows
+
+
+def timing_tsv(rows):
+    f = {"median_us": "{:.2f}", "least_us": "{:.2f}", "greatest_us": "{:.2f}", "ratio_to_ed25519": "{:.3f}", "ratio_least": "{:.3f}",
+         "ratio_greatest": "{:.3f}"}
+    return [{k: f[k].format(v) if k in f else v for k, v in r.items()} for r in rows]
 
 
 def witness_fees():
@@ -162,7 +181,7 @@ def witness_fees():
                              min_fee_a=a, witness_fee=a * wb, tx_size=size, tx_fee=fee, tx_without_witness=size - wb))
     rows.sort(key=lambda r: SCHEMES.index(r["scheme"]))
     ed = dict(scheme="ed25519", source="computed", key_object=32, signature_object=64, witness_bytes=1 + 2 + 32 + 2 + 64,
-              min_fee_a=a_fee, witness_fee=a_fee * 101, tx_size="", tx_fee="", tx_without_witness="")
+              min_fee_a=a_fee, witness_fee=a_fee * 101, tx_size="-", tx_fee="-", tx_without_witness="-")
     return [ed] + rows
 
 
@@ -172,59 +191,136 @@ def joined(tim, fees):
     for t in tim:
         if t["mode"] != "verify" or t["scheme"] not in f:
             continue
-        us, q = float(t["median_us"]), float(t["ratio_to_ed25519"])
-        rows.append(dict(machine=t["machine"], implementation=t["implementation"], scheme=t["scheme"], verify_us=t["median_us"],
-                         ratio_to_ed25519=t["ratio_to_ed25519"], witness_fee=f[t["scheme"]], lovelace_per_us=f"{f[t['scheme']] / us:.0f}",
-                         relative_to_ed25519=f"{f[t['scheme']] / f['ed25519'] / q:.1f}",
-                         times_script_step_price=f"{f[t['scheme']] / us / float(PRICE_STEPS * 10**6):.1f}"))
+        us, q, fee = t["median_us"], t["ratio_to_ed25519"], f[t["scheme"]]
+        rows.append(dict(machine=t["machine"], implementation=t["implementation"], scheme=t["scheme"], verify_us=us, ratio_to_ed25519=q,
+                         witness_fee=fee, lovelace_per_us=fee / us, relative_to_ed25519=fee / f["ed25519"] / q,
+                         times_script_step_price=fee / us / float(PRICE_STEPS * 10**6)))
     return rows
 
 
-def in_script():
+def joined_tsv(rows):
+    f = {"verify_us": "{:.2f}", "ratio_to_ed25519": "{:.3f}", "lovelace_per_us": "{:.0f}", "relative_to_ed25519": "{:.1f}",
+         "times_script_step_price": "{:.1f}"}
+    return [{k: f[k].format(v) if k in f else v for k, v in r.items()} for r in rows]
+
+
+def exec_fee(mem, steps):
+    return math.ceil(PRICE_MEM * mem + PRICE_STEPS * steps)
+
+
+def in_script(min_fee_a, min_fee_b):
     rows = []
     for r in read_tsv(M / "in-script.tsv"):
-        mem, steps = int(r["mem"]), int(r["steps"])
-        sf, mf = PRICE_STEPS * steps, PRICE_MEM * mem
+        mem, steps, size, fee = int(r["mem"]), int(r["steps"]), int(r["tx_size"]), int(r["tx_fee"])
+        used = PRICE_STEPS * steps + PRICE_MEM * mem
+        declared = exec_fee(int(r["declared_mem"]), int(r["declared_steps"]))
+        linear, ref = min_fee_a * size + min_fee_b, REF_SCRIPT_PER_BYTE * int(r["reference_script_bytes"])
         rows.append(dict(scheme=r["scheme"], report=r["report"], mem=mem, steps=steps, notional_us=f"{steps / 1e6:.1f}",
-                         step_fee=f"{float(sf):.0f}", memory_fee=f"{float(mf):.0f}",
-                         execution_lovelace_per_notional_us=f"{float((sf + mf) / steps * 10**6):.1f}",
-                         tx_size=r["tx_size"], tx_fee=r["tx_fee"]))
+                         step_fee=f"{float(PRICE_STEPS * steps):.0f}", memory_fee=f"{float(PRICE_MEM * mem):.0f}",
+                         execution_lovelace_per_notional_us=f"{float(used / steps * 10**6):.1f}",
+                         declared_execution_fee=declared, declared_over_used=f"{float(declared / used - 1) * 100:.2f}%",
+                         linear_fee=linear, reference_script_fee=ref, remainder=fee - linear - declared - ref, tx_size=size, tx_fee=fee))
     return rows
+
+
+# ---- the README's tables, from the same values
+
+def c(x):
+    return f"{int(x):,}"
+
+
+def markdown(tim, fees, join, scr):
+    out = {}
+    jd = {(r["machine"], r["implementation"], r["scheme"]): r for r in join}
+    fd = {r["scheme"]: r for r in fees}
+    lines = []
+    for s in SCHEMES:
+        d, k, f = jd[("A", "dingo", s)], jd[("A", "scarab", s)], fd[s]
+        cell = lambda r: f"{r['verify_us']:.1f} ({r['ratio_to_ed25519']:.2f}) | {r['lovelace_per_us']:,.0f} ({r['relative_to_ed25519']:.1f})"
+        wb = c(f["witness_bytes"]) + (" (computed)" if s == "ed25519" else "")
+        lines.append(f"| {NAMES[s]} | {wb} | {c(f['witness_fee'])} | {cell(d)} | {cell(k)} |")
+    out["summary"] = lines
+    for mach in ("A", "B"):
+        lines = []
+        for s in ["ed25519", "ed25519-go"] + SCHEMES[1:]:
+            cells = []
+            for impl in ("dingo", "scarab"):
+                for mode in ("verify", "witness"):
+                    r = [t for t in tim if (t["machine"], t["implementation"], t["mode"], t["scheme"]) == (mach, impl, mode, s)]
+                    cells.append(f"{r[0]['median_us']:.1f} [{r[0]['least_us']:.1f}–{r[0]['greatest_us']:.1f}]; {r[0]['ratio_to_ed25519']:.3f}"
+                                 if r else "")
+            lines.append(f"| {NAMES[s]} | " + " | ".join(cells) + " |")
+        out[f"timing {mach}"] = lines
+    out["fees"] = [f"| {NAMES[r['scheme']]} | {c(r['key_object'])} | {c(r['signature_object'])} | {c(r['witness_bytes'])} | {c(r['witness_fee'])} | "
+                   + ("none (computed)" if r["source"] == "computed" else f"{c(r['tx_size'])} B, {c(r['tx_fee'])}") + " |" for r in fees]
+    out["in-script"] = [f"| {SCRIPT_SPENDS[r['scheme']]} ([{r['report'][:10]}](../{r['report']}/README.md)) | {c(r['mem'])} / {c(r['steps'])} | "
+                        f"{float(r['notional_us']):,.1f} | {c(r['step_fee'])} + {c(r['memory_fee'])} | {r['execution_lovelace_per_notional_us']} | "
+                        f"{c(r['declared_execution_fee'])} (+{float(r['declared_over_used'][:-1]):.0f}%) | {c(r['tx_size'])} B, {c(r['tx_fee'])} |"
+                        for r in scr]
+    pub = read_tsv(M / "public-transactions.tsv")
+    out["public"] = [f"| {PUBLIC_STEPS[r['step']]} | `{r['txid']}` | {c(r['size'])} B | {c(r['fee'])} | {NAMES[r['witness_scheme']]}, "
+                     f"{c(r['witness_bytes'])} B | {r['slot']} | {r['block_no']} | `{r['issuer_prefix']}…` ({r['issuer_tag']}) |" for r in pub]
+    return out
+
+
+def overheads(tim):
+    """per machine and implementation, the largest witness-mode median over the verify-mode median, across schemes"""
+    out = {}
+    for t in tim:
+        if t["mode"] == "witness":
+            v = [u for u in tim if (u["machine"], u["implementation"], u["mode"], u["scheme"]) == (t["machine"], t["implementation"], "verify", t["scheme"])][0]
+            k = (t["machine"], t["implementation"])
+            out[k] = max(out.get(k, -1.0), t["median_us"] / v["median_us"] - 1)
+    return out
 
 
 def main():
     tim, fees = timing(), witness_fees()
-    join, scr = joined(tim, fees), in_script()
-    tables = {"timing-summary.tsv": (tim, list(tim[0])), "witness-fees.tsv": (fees, list(fees[0])), "joined.tsv": (join, list(join[0])),
+    join = joined(tim, fees)
+    pub = read_tsv(M / "public-transactions.tsv")
+    scr = in_script(int(pub[0]["min_fee_a"]), int(pub[0]["min_fee_b"]))
+    tt, jt = timing_tsv(tim), joined_tsv(join)
+    tables = {"timing-summary.tsv": (tt, list(tt[0])), "witness-fees.tsv": (fees, list(fees[0])), "joined.tsv": (jt, list(jt[0])),
               "in-script-join.tsv": (scr, list(scr[0]))}
     lab = read_tsv(M / "lab-transactions.tsv")
     for r in lab:
         if int(r["fee"]) != int(r["min_fee_a"]) * int(r["size"]) + int(r["min_fee_b"]):
             raise SystemExit(f"lab {r['step']}: fee {r['fee']} is not the minimum")
+    md = markdown(tim, fees, join, scr)
     if "--write" in sys.argv:
         for name, (rows, cols) in tables.items():
             write_tsv(D / name, rows, cols)
+    if "--markdown" in sys.argv:
+        for k, lines in md.items():
+            print(f"== {k}")
+            print("\n".join(lines))
+        return
     bad = 0
     for name, (rows, cols) in tables.items():
-        pub = read_tsv(D / name)
-        got = [{c: str(r[c]) for c in cols} for r in rows]
-        if pub != got:
+        got = [{col: str(r[col]) for col in cols} for r in rows]
+        if read_tsv(D / name) != got:
             print(f"DIFFERS: {name}")
+            bad += 1
+    readme = (D / "README.md").read_text().splitlines()
+    for k, lines in md.items():
+        missing = [l for l in lines if l not in readme]
+        if missing:
+            print(f"DIFFERS: README.md, {k} table, e.g. {missing[0]}")
             bad += 1
     print("Script CPU at quantum-dingo's priceSteps: %s lovelace per 10^9 steps; %s lovelace per notional microsecond (10^6 steps)"
           % (float(PRICE_STEPS * 10**9), float(PRICE_STEPS * 10**6)))
     ed_steps = 53_384_111 + 14_333 * 4
     print("verifyEd25519Signature on a 32-byte message: %d steps (%.2f notional us), %s lovelace for steps, %s for its 10 memory units"
           % (ed_steps, ed_steps / 1e6, float(PRICE_STEPS * ed_steps), float(PRICE_MEM * 10)))
-    print()
-    for rows in (join, scr):
+    print("largest witness-mode over verify-mode median: " + ", ".join(f"{m} {i} {v * 100:.1f}%" for (m, i), v in sorted(overheads(tim).items())))
+    for rows in (jt, scr):
         print()
         print("\t".join(rows[0]))
         for r in rows:
             print("\t".join(str(v) for v in r.values()))
     if bad:
         sys.exit(1)
-    print("\nall tables match the published TSVs")
+    print("\nall tables match the published TSVs and the README")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-scheme	report	transaction	mem	steps	tx_size	tx_fee
-slhdsa128s	2026-12-23-pq-guard-migration	stage 1 spend, IOG's vault script in the witness	8425651	3685661755	14690	1600640
-mldsa44	2026-12-25-pq-mldsa-split	vault spend, after the key's registration	5815286	3795852664	6590	1202476
-fndsa512	2026-12-28-pq-fndsa-plutus	vault spend 1, script by reference	12889083	7975159735	4750	1937711
+scheme	report	transaction	mem	steps	declared_mem	declared_steps	reference_script_bytes	tx_size	tx_fee
+slhdsa128s	2026-12-23-pq-guard-migration	stage 1 spend, IOG's vault script in the witness	8425651	3685661755	8929000	3907000000	0	14690	1600640
+mldsa44	2026-12-25-pq-mldsa-split	vault spend, after the key's registration	5815286	3795852664	6100000	4000000000	7651	6590	1202476
+fndsa512	2026-12-28-pq-fndsa-plutus	vault spend 1, script by reference	12889083	7975159735	13300000	8200000000	14180	4750	1937711

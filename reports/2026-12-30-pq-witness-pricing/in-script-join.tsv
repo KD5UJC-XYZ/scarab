@@ -1,4 +1,4 @@
-scheme	report	mem	steps	notional_us	step_fee	memory_fee	execution_lovelace_per_notional_us	tx_size	tx_fee
-slhdsa128s	2026-12-23-pq-guard-migration	8425651	3685661755	3685.7	265736	486160	204.0	14690	1600640
-mldsa44	2026-12-25-pq-mldsa-split	5815286	3795852664	3795.9	273681	335542	160.5	6590	1202476
-fndsa512	2026-12-28-pq-fndsa-plutus	12889083	7975159735	7975.2	575009	743700	165.4	4750	1937711
+scheme	report	mem	steps	notional_us	step_fee	memory_fee	execution_lovelace_per_notional_us	declared_execution_fee	declared_over_used	linear_fee	reference_script_fee	remainder	tx_size	tx_fee
+slhdsa128s	2026-12-23-pq-guard-migration	8425651	3685661755	3685.7	265736	486160	204.0	796898	5.99%	801741	0	2001	14690	1600640
+mldsa44	2026-12-25-pq-mldsa-split	5815286	3795852664	3795.9	273681	335542	160.5	640370	5.11%	445341	114765	2000	6590	1202476
+fndsa512	2026-12-28-pq-fndsa-plutus	12889083	7975159735	7975.2	575009	743700	165.4	1358630	3.03%	364381	212700	2000	4750	1937711
