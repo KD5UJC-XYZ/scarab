@@ -297,24 +297,6 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
     }
   }
 
-  test("12.0 makes its endorser-block store where an empty linked directory is") {
-    StorageTestKit.tempDir.use { dir =>
-      val (db, disk) = (dir / "db", dir / "disk")
-      for
-        genesis <- withDijkstra(dir)
-        _ <- Main.run(follow(db.toString, "12.0", genesis.toString))
-        _ <- fs2.io.file.Files[IO].deleteRecursively(db / "leios")
-        _ <- IO.blocking {
-          Files.createDirectory(disk.toNioPath)
-          Files.createSymbolicLink((db / "leios").toNioPath, disk.toNioPath)
-        }
-        code <- Main.run(follow(db.toString, "12.0", genesis.toString))
-        linked <- IO.blocking(Files.isSymbolicLink((db / "leios").toNioPath))
-        made <- IO.blocking(Files.exists((disk / "CURRENT").toNioPath))
-      yield assertEquals((code, linked, made), (ExitCode.Success, true, true))
-    }
-  }
-
   // the log's file is there before the database is judged
   test("12.0 starts with its log in a directory that holds only an unbound identity, and again") {
     StorageTestKit.tempDir.use { dir =>

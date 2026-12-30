@@ -722,98 +722,6 @@ class LeiosStoreSuite extends FailsOnUncaught:
     yield assertEquals(points, Vector(point(1, 1)))
   }
 
-  /** An empty `disk/leios`, which `db/leios` links to: the link, and the directory. */
-  private def linkedLeios(dir: Path): IO[(Path, Path)] = IO.blocking {
-    val (leios, disk) = (dir / "db" / "leios", dir / "disk" / "leios")
-    java.nio.file.Files.createDirectories((dir / "db").toNioPath)
-    java.nio.file.Files.createDirectories(disk.toNioPath)
-    java.nio.file.Files.createSymbolicLink(leios.toNioPath, disk.toNioPath)
-    (leios, disk)
-  }
-
-  dirs.test("a store linked to an empty directory is made there, and the link stays") { dir =>
-    for
-      (leios, disk) <- linkedLeios(dir)
-      _ <- store(leios).use(s =>
-        ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty))
-      )
-      first <- store(disk).use(s => ok(s.scanEbPoints))
-      locks <- LeiosStoreLocks.make[IO]
-      // an import puts its store there too
-      _ <- ok(
-        RocksLeiosStore.replacing[IO, Unit](leios, locks)(s =>
-          ok(s.writeEbBody(point(2, 2), body(1), Vector.empty, txsOf(1))).void
-        )
-      )
-      second <- store(disk).use(s => ok(s.scanEbPoints))
-      linked <- IO.blocking(java.nio.file.Files.isSymbolicLink(leios.toNioPath))
-      left <- IO.blocking(listing((dir / "db").toNioPath))
-    yield
-      assertEquals((first, second), (Vector(point(1, 1)), Vector(point(2, 2))))
-      assert(linked, "the link was replaced")
-      assertEquals(left, Vector("leios", "leios.lock"))
-  }
-
-  dirs.test("a store linked to another disk opens though nothing can be made beside it there") {
-    dir =>
-      def writable(at: Path, yes: Boolean) = IO.blocking(at.toNioPath.toFile.setWritable(yes)).void
-      for
-        (leios, disk) <- linkedLeios(dir)
-        _ <- store(disk).use(s =>
-          ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty))
-        )
-        _ <- IO.blocking(
-          java.nio.file.Files.delete(RocksLeiosStore.lockFile(disk.toNioPath))
-        )
-        points <- (writable(dir / "disk", false) *> store(leios).use(s => ok(s.scanEbPoints)))
-          .guarantee(writable(dir / "disk", true))
-      yield assertEquals(points, Vector(point(1, 1)))
-  }
-
-  dirs.test("a store linked to nothing is refused, and nothing is made where the link leads") {
-    dir =>
-      for
-        (leios, disk) <- linkedLeios(dir)
-        _ <- IO.blocking(java.nio.file.Files.delete(disk.toNioPath))
-        refused <- attemptOpen(leios)
-        locks <- LeiosStoreLocks.make[IO]
-        replaced <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
-        left <- IO.blocking(listing((dir / "disk").toNioPath))
-      yield
-        Vector(refused, replaced).foreach {
-          case Left(LeiosStoreError.Io(_: java.nio.file.NoSuchFileException)) => ()
-          case other => fail(s"expected the missing directory to be refused, got $other")
-        }
-        assertEquals(left, Vector.empty)
-  }
-
-  dirs.test("a linked store's import cut short as it published is refused by the next open") {
-    dir =>
-      val leios = dir / "leios"
-      val disk = dir / "disk"
-      val root = RocksLeiosStore.importRoot(disk.toNioPath)
-      for
-        _ <- store(disk).use(s =>
-          ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty))
-        )
-        _ <- IO.blocking {
-          java.nio.file.Files.createSymbolicLink(leios.toNioPath, disk.toNioPath)
-          java.nio.file.Files.createDirectory(root)
-          java.nio.file.Files.move(disk.toNioPath, root.resolve("previous"))
-        }
-        refused <- attemptOpen(leios)
-        // and a store that someone moved to where an import of the link's name works
-        beside = RocksLeiosStore.importRoot(leios.toNioPath)
-        _ <- IO.blocking {
-          java.nio.file.Files.move(root, beside)
-          java.nio.file.Files.createDirectory(disk.toNioPath)
-        }
-        moved <- attemptOpen(leios)
-      yield
-        assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
-        assertEquals(moved, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(beside))))
-  }
-
   dirs.test("a first open whose rename cannot be made durable fails; the next syncs it first") {
     dir =>
       val leios = dir / "leios"
@@ -1743,7 +1651,7 @@ object LeiosStoreSuite:
       attemptLock: java.nio.channels.FileChannel => IO[Option[java.nio.channels.FileLock]]
   )(using Handle[IO, LeiosStoreError]): IO[Unit] =
     IO.uncancelable(poll =>
-      RocksLeiosStore.firstOpen[IO, Unit](dir, locks, sync, attemptLock, poll)(_ => IO.unit)
+      RocksLeiosStore.firstOpen[IO, Unit](dir, locks, sync, attemptLock, poll)(IO.unit)
     )
 
   /** Hash `i` of many: distinct for every `i` below 2^31. */

@@ -10,7 +10,7 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import java.nio.channels.{FileChannel, FileLock}
 import java.nio.charset.StandardCharsets.US_ASCII
-import java.nio.file.{Files, NoSuchFileException, StandardCopyOption, StandardOpenOption}
+import java.nio.file.{Files, StandardCopyOption, StandardOpenOption}
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.Arrays
 import org.rocksdb.{
@@ -948,38 +948,6 @@ object RocksLeiosStore:
       }
     }
 
-  /** Where the store of a directory is.
-    *
-    * @param named
-    *   The directory as it was given; the lock is beside it.
-    * @param at
-    *   The directory `named` links to, if it is a link. A new store is renamed into its place, so
-    *   it is staged beside that directory, on the same file system, and the link stays.
-    */
-  private final class Location(val named: java.nio.file.Path, val at: java.nio.file.Path):
-    /** What is there ([[placeAt]]). A link to nothing is refused, and nothing made where it leads:
-      * the disk it names may not be mounted.
-      */
-    def place: Either[LeiosStoreError, Place] =
-      if Files.isSymbolicLink(named) && Files.notExists(at) then
-        Left(LeiosStoreError.Io(new NoSuchFileException(at.toString)))
-      else placeAt(at)
-
-    /** No import was cut short ([[uninterrupted]]) beside the store, nor beside the link. */
-    def free: Either[LeiosStoreError, Unit] =
-      uninterrupted(at) *> uninterrupted(named)
-
-  private def located[F[_]: Async](dir: Path)(using Raise[F, LeiosStoreError]): F[Location] =
-    val named = dir.toNioPath
-    Async[F]
-      .blocking(
-        if Files.isSymbolicLink(named) then
-          DatabaseOwnership.followed(named).bimap(_.cause, new Location(named, _))
-        else Right(new Location(named, named))
-      )
-      .attempt
-      .flatMap(_.flatten.fold(e => LeiosStoreError.Io(e).raise[F, Location], Async[F].pure))
-
   /** An import's directory that holds anything without its marker, as an import interrupted while
     * it put its store in place leaves it, is refused before a store is made: the store it moved
     * away may be the only copy.
@@ -1000,14 +968,13 @@ object RocksLeiosStore:
   private[storage] def admissible[F[_]: Async](
       dir: Path
   )(using Raise[F, LeiosStoreError]): F[Unit] =
-    located(dir).flatMap(location =>
-      Async[F]
-        .blocking(location.free *> location.place.void)
-        .attempt
-        .flatMap(
-          _.leftMap(LeiosStoreError.Io(_)).flatten.fold(_.raise[F, Unit], Async[F].pure)
-        )
-    )
+    val nio = dir.toNioPath
+    Async[F]
+      .blocking(uninterrupted(nio) *> placeAt(nio).void)
+      .attempt
+      .flatMap(
+        _.leftMap(LeiosStoreError.Io(_)).flatten.fold(_.raise[F, Unit], Async[F].pure)
+      )
 
   /** Publish `stage` as `dir`, which is absent or an empty directory: an atomic rename. */
   private def publish(stage: java.nio.file.Path, dir: java.nio.file.Path): Unit =
@@ -1072,30 +1039,17 @@ object RocksLeiosStore:
       sync: java.nio.file.Path => F[Unit],
       attemptLock: FileChannel => F[Option[FileLock]],
       poll: Poll[F]
-  )(open: Path => F[A])(using Raise[F, LeiosStoreError]): F[A] =
-    located(dir).flatMap(location =>
-      firstOpenAt(location, locks, sync, attemptLock, poll)(open(Path.fromNioPath(location.at)))
-    )
-
-  /** [[firstOpen]] at `location`. */
-  private def firstOpenAt[F[_]: Async, A](
-      location: Location,
-      locks: LeiosStoreLocks[F],
-      sync: java.nio.file.Path => F[Unit],
-      attemptLock: FileChannel => F[Option[FileLock]],
-      poll: Poll[F]
   )(open: F[A])(using Raise[F, LeiosStoreError]): F[A] =
     val F = Async[F]
-    val nio = location.at
+    val nio = dir.toNioPath
     def fail[B](e: LeiosStoreError): F[B] = e.raise[F, B]
     def io[B](body: => B): F[B] =
       F.blocking(body).attempt.flatMap(_.fold(e => fail(LeiosStoreError.Io(e)), F.pure))
     def bestEffort(body: => Unit): F[Unit] = F.blocking(body).attempt.void
     val synced: F[Unit] =
       sync(nio).attempt.flatMap(_.fold(e => fail(LeiosStoreError.Io(e)), F.pure))
-    val parent = location.named.toAbsolutePath.getParent
-    // the ancestors of the directory given that are missing, outermost first: each is made, then its
-    // entry synced
+    val parent = nio.toAbsolutePath.getParent
+    // the ancestors of `dir` that are missing, outermost first: each is made, then its entry synced
     val ancestors: F[Unit] =
       io(
         Iterator
@@ -1121,7 +1075,7 @@ object RocksLeiosStore:
     // before the lock file is opened and given back after it is closed.
     val locked: Resource[F, FileLock] =
       Resource
-        .eval(ancestors *> io(parent.toRealPath().resolve(lockFile(location.named).getFileName)))
+        .eval(ancestors *> io(parent.toRealPath().resolve(lockFile(nio).getFileName)))
         .flatTap(locks.held)
         .flatMap(path =>
           Resource.make(
@@ -1151,7 +1105,7 @@ object RocksLeiosStore:
             }
         }
     val prepared: F[Unit] =
-      io(location.place).flatMap(_.fold(fail, F.pure)).flatMap {
+      io(placeAt(nio)).flatMap(_.fold(fail, F.pure)).flatMap {
         case Place.Held   => synced
         case Place.Vacant => made
       }
@@ -1164,7 +1118,7 @@ object RocksLeiosStore:
         .flatMap(_.traverse_(stage => bestEffort(RocksUtxoStore.deleteTree(stage))))
         *> bestEffort(discardRoot(nio))
     // An import publishes under this lock, its own marker removed only after this check.
-    val interrupted: F[Unit] = io(location.free).flatMap(_.fold(fail, F.pure))
+    val interrupted: F[Unit] = io(uninterrupted(nio)).flatMap(_.fold(fail, F.pure))
     locked.surround(interrupted *> prepared *> tidied *> open)
 
   // The first and the longest pause between two attempts of a first open at its lock.
@@ -1252,18 +1206,8 @@ object RocksLeiosStore:
   )(fill: RocksLeiosStore[F] => F[A])(using
       Raise[F, LeiosStoreError]
   ): Resource[F, Staged[F, A]] =
-    Resource.eval(located(dir)).flatMap(stagingAt(_, locks, force)(fill))
-
-  /** [[stagingWith]] at `location`. */
-  private def stagingAt[F[_]: Async, A](
-      location: Location,
-      locks: LeiosStoreLocks[F],
-      force: RocksLeiosStore[F] => F[Unit]
-  )(fill: RocksLeiosStore[F] => F[A])(using
-      Raise[F, LeiosStoreError]
-  ): Resource[F, Staged[F, A]] =
     val F = Async[F]
-    val nio = location.at
+    val nio = dir.toNioPath
     val root = importRoot(nio)
     val stage = importStage(nio)
     val marker = root.resolve(ImportMarker)
@@ -1287,8 +1231,8 @@ object RocksLeiosStore:
     // From the marker's removal to its return the directory can hold the only copy of a store: a
     // failure in between keeps it.
     def publish(onRelease: Ref[F, F[Unit]]) = F.uncancelable(poll =>
-      firstOpenAt[F, Unit](
-        location,
+      firstOpen[F, Unit](
+        dir,
         locks,
         target => F.blocking(syncParent(target)),
         channel => F.blocking(Option(channel.tryLock())),
@@ -1305,7 +1249,7 @@ object RocksLeiosStore:
     )
     // What is there and cannot be replaced is refused before anything is staged, so that the caller
     // has written nothing for it yet, and again under the lock ([[firstOpen]]).
-    val replaceable: F[Unit] = io(location.place).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
+    val replaceable: F[Unit] = io(placeAt(nio)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
     for
       _ <- Resource.eval(replaceable *> unoccupied)
       onRelease <- Resource.make(
@@ -1324,6 +1268,7 @@ object RocksLeiosStore:
       failed: Option[LeiosStoreError => F[Unit]] = None
   )(using Raise[F, LeiosStoreError]): Resource[F, RocksLeiosStore[F]] =
     val F = Async[F]
+    val nio = dir.toNioPath
     def fail[A](e: LeiosStoreError): F[A] = e.raise[F, A]
     def io[A](body: => A): F[A] =
       F.blocking(body).attempt.flatMap(_.fold(e => fail(LeiosStoreError.Io(e)), F.pure))
@@ -1338,7 +1283,9 @@ object RocksLeiosStore:
           target => F.blocking(syncParent(target)),
           attemptLock,
           poll
-        )(at => io(openAt(at.toNioPath, natives)))
+        )(
+          io(openAt(nio, natives))
+        )
       )(o => F.blocking(o.close()))
       db = opened.db
       families = opened.families

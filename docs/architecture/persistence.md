@@ -247,10 +247,7 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. If `leios` is a link, the store is the directory it
-names, and the staging and an import's directory are beside that one, on its file system; the link and the lock stay in the
-database's directory. As the store is put there by a rename, the link has to name a directory on the other disk and not
-the disk's mount point. A link to a directory that is not there is refused. One fiber writes to the volatile partition, from
+`leios/`. Marked staging directories earlier opens left are removed. One fiber writes to the volatile partition, from
 one queue that holds 29 jobs besides the one it serves, as the reference's writer does
 (`Impl/SQLite/WriteQueue.hs:105-180` and `Impl/SQLite.hs:237-351` at ouroboros-consensus ee9649b0): the writes of the fetch
 and the forge, the batches of a collection, a flush and the store's end are its jobs. A submission ends

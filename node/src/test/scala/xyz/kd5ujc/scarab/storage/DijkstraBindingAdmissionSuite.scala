@@ -213,32 +213,25 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
       LeiosStoreError.StageOccupied(
         Path.fromNioPath(RocksLeiosStore.importRoot(leios.toNioPath))
       )
-    // in the database, and where a link in it leads
-    List(false, true).traverse_ { behindLink =>
-      List[(Path => IO[Unit], Path => LeiosStoreError)](
-        (another, _ => LeiosStoreError.UnknownFormat(record)),
-        (cutShort, occupied)
-      ).traverse_ { (make, refusal) =>
-        tempDir.use { dir =>
-          val at = if behindLink then dir / "disk" else dir / "db" / "leios"
-          for
-            db <- unboundWith(dir)(db =>
-              if behindLink then
-                JFiles.createDirectory(at.toNioPath)
-                linked(db / "leios", at)
-            )
-            _ <- make(at)
-            before <- tree(dir)
-            alone <- judged(db, ReferenceBuild.Release12_0, confirm = true)
-            others <- ReferenceBuild.values.toList
-              .filterNot(_ == ReferenceBuild.Release12_0)
-              .traverse(judged(db, _))
-            after <- tree(dir)
-          yield
-            assertEquals(alone, Left(StorageError.LeiosStore(refusal(at))))
-            assertEquals(others, others.as(admitted))
-            assertEquals(after, before)
-        }
+    List[(Path => IO[Unit], Path => LeiosStoreError)](
+      (another, _ => LeiosStoreError.UnknownFormat(record)),
+      (cutShort, occupied)
+    ).traverse_ { (make, refusal) =>
+      tempDir.use { dir =>
+        for
+          db <- unboundWith(dir)(_ => ())
+          leios = db / "leios"
+          _ <- make(leios)
+          before <- tree(dir)
+          alone <- judged(db, ReferenceBuild.Release12_0, confirm = true)
+          others <- ReferenceBuild.values.toList
+            .filterNot(_ == ReferenceBuild.Release12_0)
+            .traverse(judged(db, _))
+          after <- tree(dir)
+        yield
+          assertEquals(alone, Left(StorageError.LeiosStore(refusal(leios))))
+          assertEquals(others, others.as(admitted))
+          assertEquals(after, before)
       }
     }
   }

@@ -28,9 +28,7 @@ enum DatabasePlace(val name: String):
 
 object DatabasePlace:
   /** Every path of `db` that a store writes: the places, and where the endorser-block store is
-    * built before it is moved to its own. That of a linked one is beside the directory it links to
-    * ([[RocksLeiosStore]]), and holds the only copy of a store just while that directory is gone,
-    * which [[anyHolds]] raises as an error.
+    * built before it is moved to its own.
     */
   private[scarab] def paths(db: Path): Vector[Path] =
     val leios = Leios.in(db).toNioPath
