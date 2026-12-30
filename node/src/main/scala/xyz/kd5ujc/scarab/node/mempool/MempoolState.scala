@@ -1060,6 +1060,11 @@ object MempoolState:
     /** The submitted transaction's id, when it was read. */
     def id: Option[Bytes] = named.map(_._2)
 
+    /** The transaction the rules judge, none when it does not reach the ledger's era. */
+    def transaction: Option[InEra] = matched match
+      case Measured.Matched(_, in)  => Some(in)
+      case Measured.Unmatched(_, _) => None
+
     /** The era the transaction was submitted in and its id, when it was read. */
     def named: Option[(Era, Bytes)] = matched match
       case Measured.Matched(submitted, in)  => Some(submitted -> in.id)
