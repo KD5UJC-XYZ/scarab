@@ -1,0 +1,17 @@
+slot	hash	issuer	seenBy	parentSlot	parentIssuer	rivalSlot	rivalIssuer	kind	gap
+599330	9bae62f129f4c646	98bfebc0	Scarab	599303	614780f0	599330	96f50359	same slot	0
+644315	7fd1da9481224344	98bfebc0	Scarab	644303	614780f0	644315	96f50359	same slot	0
+657553	71fca092e20ce87c	not recorded	Scarab+Dingo	657538	614780f0	657553	96f50359	same slot	0
+661757	b12d577899692585	not recorded	Scarab+Dingo	661723	96f50359	661757	614780f0	same slot	0
+713275	54c06dbab5a94ba8	not recorded	Dingo	713274	96f50359	713332	96f50359	later rival built on the same parent	57
+761268	82fd1d76c48d121e	not recorded	Dingo	761237	96f50359	761271	96f50359	later rival built on the same parent	3
+806468	b62c450fc3dd3b72	not recorded	Scarab+Dingo	806458	96f50359	806468	614780f0	same slot	0
+829301	13871fd133641e19	not recorded	Dingo	829295	96f50359	829301	614780f0	same slot	0
+928629	7f59521694fc7aab	not recorded	Scarab+Dingo	928625	614780f0	928629	614780f0	same slot	0
+943631	0bfd3747ac691fc0	not recorded	Scarab+Dingo	943617	96f50359	943631	614780f0	same slot	0
+950490	85132c0fe60b1b4a	not recorded	Scarab	950485	614780f0	950490	96f50359	same slot	0
+951049	fc02b0d3ac2ea511	not recorded	Scarab+Dingo	951034	614780f0	951049	96f50359	same slot	0
+957002	836666e80cdb7687	98bfebc0	Scarab	956998	614780f0	957003	614780f0	later rival built on the same parent	1
+964583	3d4fda45b29e1342	not recorded	Dingo	964559	614780f0	964583	96f50359	same slot	0
+970738	9f81790379735fb3	not recorded	Scarab+Dingo	970736	96f50359	970738	614780f0	same slot	0
+980050	d91be6a8a8b7ccd0	not recorded	Scarab+Dingo	980047	614780f0	980050	96f50359	same slot	0

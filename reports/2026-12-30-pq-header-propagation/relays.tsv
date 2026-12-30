@@ -1,0 +1,8 @@
+relay	association	network	registry	rttMedianMs	tcpSrttMedianMs	headers	usedInLags
+A	listed in the network's published topology	netcup	DE	138.7	137.1	621	yes
+B	listed in the network's published topology	netcup	DE	137.0	136.5	452	yes
+C	Blink Labs DNS name	Google Cloud	US	36.8	36.4	611	yes
+D	Blink Labs DNS name	Google Cloud	US	37.5	36.9	592	yes
+E	none (found by peer sharing)	netcup	RIPE	44.6	43.7	618	yes
+F	none (found by peer sharing)	Verizon Business	US	69.4	69.3	1216	no
+G	none (found by peer sharing)	DigitalOcean	US	132.4	130.7	621	yes
