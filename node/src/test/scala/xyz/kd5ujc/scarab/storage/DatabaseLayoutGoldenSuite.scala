@@ -51,10 +51,10 @@ class DatabaseLayoutGoldenSuite extends CatsEffectSuite:
             setup.byronHistory,
             xyz.kd5ujc.scarab.plutus.PlutusBackend.default
           )
-          ChainStorage
-            .open[IO, MirrorState](
+          StorageTestKit
+            .opened[IO, MirrorState](
               dir,
-              ChainStorage.Config(
+              StorageTestKit.Opening(
                 snapshotPolicy = SnapshotPolicy.EverySlots(100),
                 keepSnapshots = 2,
                 chunkSlots = 100,
@@ -88,13 +88,14 @@ class DatabaseLayoutGoldenSuite extends CatsEffectSuite:
   }
 
   test("the sizes of the files a node writes by default, in slots and in blocks") {
-    val config = ChainStorage.Config(
-      snapshotPolicy = SnapshotPolicy.EverySlots(100),
-      byronEpochSlots = setup.geometry.byron.epochSlots,
-      referenceBuild = ReferenceBuild.Release11_1
+    val request = AdmittedDatabase.Request(
+      None,
+      setup.geometry.byron.epochSlots,
+      ReferenceBuild.Release11_1
     )
+    val config = ChainStorage.Config(snapshotPolicy = SnapshotPolicy.EverySlots(100))
     assertEquals(
-      (config.chunkSlots, config.volatileFileBlocks, config.receivedFileBlocks),
+      (request.chunkSlots, config.volatileFileBlocks, config.receivedFileBlocks),
       (21600L, 512, 1000)
     )
   }
