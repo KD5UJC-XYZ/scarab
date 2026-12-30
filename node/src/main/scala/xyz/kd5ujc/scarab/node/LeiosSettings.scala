@@ -54,6 +54,16 @@ object LeiosSettings:
       "ForkPolicy"
     )
 
+  /** Those of [[Unused12]] that cardano-node 11.2.4 reads too (206291115
+    * `Configuration/POM.hs:412-419`), which has no key for Peras or for the submission window.
+    */
+  private[node] val Unused11_2: List[NodeConfig.TopLevelKey] =
+    List[NodeConfig.TopLevelKey](
+      "TxSubmissionLogicVersion",
+      "ResponderCoreAffinityPolicy",
+      "ForkPolicy"
+    )
+
   /** Only the release parsers read the old backend selector. W49 opens its on-disk LeiosDB directly
     * (ouroboros-consensus d6856cd1 `Node.hs:1315-1321`).
     */
@@ -99,7 +109,8 @@ object LeiosSettings:
       val unused = build match
         case ReferenceBuild.Leios       => List.empty[NodeConfig.TopLevelKey]
         case ReferenceBuild.Release12_0 => Unused12
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => keys
+        case ReferenceBuild.Release11_1 => keys
+        case ReferenceBuild.Release11_2 => keys ++ Unused11_2
       LeiosSettings(
         egress.getOrElse(250),
         database.getOrElse(LeiosDbBackend.SQLite),

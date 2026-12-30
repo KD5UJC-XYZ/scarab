@@ -320,6 +320,50 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(absent.leios.configured, Set.empty)
   }
 
+  genesisDir.test("11.2 takes its network settings from the envelope of format 2") { dir =>
+    val document = parser.parse(envelope).fold(e => fail(e.message), identity)
+    def network(settings: Json) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release11_2)(
+          configured(
+            dir,
+            document
+              .deepMerge(Json.obj("Configuration" -> Json.obj("Network" -> settings)))
+              .noSpaces
+          )
+        )
+        .map(_.settings)
+    def read(settings: Json) = network(settings).fold(e => fail(e.message), identity)
+    val stated = read(
+      Json.obj(
+        "ProtocolIdleTimeout" -> Json.fromInt(17),
+        "TimeWaitTimeout" -> Json.fromInt(7),
+        "ChainSyncIdleTimeout" -> Json.fromInt(0),
+        "TxSubmissionInitDelay" -> Json.fromInt(9),
+        "ResponderCoreAffinityPolicy" -> Json.fromString("ResponderCoreAffinity"),
+        "TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2")
+      )
+    )
+    assertEquals(stated.protocolIdleTimeout, 17.seconds)
+    assertEquals(stated.network.timeWait, 7.seconds)
+    assertEquals(stated.network.chainSyncIdle, ProtocolDeadline.Unbounded)
+    assertEquals(stated.network.txSubmissionInitDelay, DiffTime.of(9.seconds))
+    // the second logic is not run and its window is no setting, so it stops no start
+    assertEquals(stated.network.txSubmission.checked, Right(()))
+    List("ResponderCoreAffinityPolicy", "TxSubmissionLogicVersion").foreach(field =>
+      assert(stated.unsupported.contains(s"$field: recognised but unused"), stated.unsupported)
+    )
+    List("ResponderCoreAffinityPolicy", "TxSubmissionLogicVersion").foreach(field =>
+      assert(network(Json.obj(field -> Json.fromString("other"))).isLeft, field)
+    )
+    val absent = read(Json.obj())
+    assertEquals(absent.protocolIdleTimeout, 5.seconds)
+    assertEquals(absent.network.timeWait, 60.seconds)
+    assertEquals(absent.network.chainSyncIdle, ChainSyncRuntime.DefaultIdle)
+    assertEquals(absent.network.txSubmissionInitDelay, DiffTime.of(60.seconds))
+    assertEquals(absent.leios.configured, Set.empty)
+  }
+
   /** `document` with a member before the one of the same key that `key` names. */
   private def repeated(document: String, key: String, first: String): String =
     val at = document.indexOf(s""""$key":""")
@@ -670,9 +714,14 @@ class ConfigDialectSuite extends FunSuite:
     }
   }
 
-  test("12.0 reads its Peras and submission window keys and uses none; the others list them") {
+  test("the keys a build reads and does not use are said, those it does not read are listed") {
     // the Leios build polls, so `EgressPollInterval` is its key too
     val keys: List[String] = LeiosSettings.Unused12.filter(NodeConfig.ReadBy12)
+    val of11_2: List[String] = LeiosSettings.Unused11_2
+    assertEquals(
+      of11_2,
+      List("TxSubmissionLogicVersion", "ResponderCoreAffinityPolicy", "ForkPolicy")
+    )
     val stated = flat.deepMerge(
       Json.obj(
         "PerasEnabled" -> Json.True,
@@ -693,14 +742,23 @@ class ConfigDialectSuite extends FunSuite:
         case ReferenceBuild.Release12_0 =>
           assertEquals(config.ignoredKeys.filter(keys.contains), Nil)
           assert(keys.forall(key => used.exists(_.startsWith(key))), used)
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        case ReferenceBuild.Release11_2 =>
+          assertEquals(
+            config.ignoredKeys.filter(keys.contains).toSet,
+            keys.toSet -- of11_2,
+            build.name
+          )
+          assertEquals(keys.filter(key => used.exists(_.startsWith(key))), of11_2)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
           assertEquals(config.ignoredKeys.filter(keys.contains).toSet, keys.toSet, build.name)
           assert(!keys.exists(key => used.exists(_.startsWith(key))), used)
     }
     // a `Word16`
     val past = stated.deepMerge(Json.obj("TxSubmissionMaxTxIdsToRequest" -> Json.fromInt(65536)))
     assert(read(ReferenceBuild.Release12_0, past).isLeft)
-    assert(read(ReferenceBuild.Leios, past).isRight)
+    List(ReferenceBuild.Leios, ReferenceBuild.Release11_2).foreach(build =>
+      assert(read(build, past).isRight, build.name)
+    )
   }
 
   test("a hard-fork trigger is read by the key its number field names") {

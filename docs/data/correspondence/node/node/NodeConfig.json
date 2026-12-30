@@ -119,9 +119,10 @@
   },
   {
    "definitions": [
-    "val node.NodeConfig.ReadBy12"
+    "val node.NodeConfig.ReadBy12",
+    "val node.NodeConfig.ReadBy12Only"
    ],
-   "reason": "the keys only the 12.0 build's parser reads, which the other builds list as not read"
+   "reason": "the keys the 12.0 build's parser reads and the 11.1 and Leios builds list as not read, and those of them that 11.2 lists too"
   },
   {
    "definitions": [

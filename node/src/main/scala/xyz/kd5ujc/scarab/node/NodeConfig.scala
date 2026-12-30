@@ -143,7 +143,7 @@ final case class PeerTargetOverrides(
   * @param rpc
   *   `EnableRpc` and the keys beside it ([[RpcSettings]]): read for what the reference refuses.
   * @param network
-  *   What only the `12.0` build reads of the network's settings ([[NetworkSettings]]).
+  *   What only the `11.2` and `12.0` builds read of the network's settings ([[NetworkSettings]]).
   */
 final case class ConfigSettings(
     protocol: String = "Cardano",
@@ -426,10 +426,18 @@ object NodeConfig:
       TopLevelKeys - "EgressPollInterval"
     case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => TopLevelKeys
 
-  /** The keys only the `12.0` build's parser reads. */
+  /** The keys that neither the `11.1` nor the Leios build's parser reads. The `12.0` build's reads
+    * them all, the `11.2` build's all but [[ReadBy12Only]].
+    */
   private[node] val ReadBy12: Set[String] =
     LeiosSettings.Unused12.toSet[String] ++
       Set("ProtocolIdleTimeout", "TimeWaitTimeout", "ChainSyncIdleTimeout", "TxSubmissionInitDelay")
+
+  /** Those of [[ReadBy12]] that cardano-node 11.2.4 has no field for (206291115
+    * `Configuration/POM.hs:305-424`).
+    */
+  private[node] val ReadBy12Only: Set[String] =
+    LeiosSettings.Unused12.toSet[String] -- LeiosSettings.Unused11_2.toSet[String]
 
   /** The keys of the gRPC listener that cardano-node 11.1.3 does not read ([[RpcSettings.parse]]).
     */
@@ -740,7 +748,8 @@ object NodeConfig:
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
             ReadBy12 -- RpcListenerKeys
         case ReferenceBuild.Release11_2 =>
-          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") -- ReadBy12
+          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
+            ReadBy12Only
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** Whether `build` reads Dijkstra's keys, its genesis file then being required: up to 11.x and in
