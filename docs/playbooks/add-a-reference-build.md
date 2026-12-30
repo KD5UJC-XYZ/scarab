@@ -14,6 +14,12 @@ to name the right build; the node logs it at start and warns where a mistake is 
 The level is 3 ([CONTRIBUTING](../../CONTRIBUTING.md#levels)): a build selects a persisted layout
 and, later, rules.
 
+**Ask the owner before you add, rename or remove a build.** Each is a storage format change
+([FMT-1](../design-rules.md#fmt-1)), also when the build shares an existing layout. Record the question and
+the decision in `docs/data/storage-format.json`. The change touches paths outside `FORMAT_CHANGE_PATHS`
+(`ReferenceBuild.scala`, for one), so it needs a one-off path exception for its pull request, landed first,
+as step 5 of [a re-pin](#re-pin-a-concurrent-build) describes.
+
 ## How a build is named
 
 - **One value per minor release line, `<major>.<minor>`.** The patches of a line share its value,
@@ -39,7 +45,7 @@ and, later, rules.
 - **Several values may share one layout.** A value is what the operator runs; a layout
   (`StateLayout`) is what the bytes are. A snapshot is read when its recorded build's layout is the
   configured build's; there is no conversion between layouts.
-- **A value is never renamed or removed without the owner's decision.** The name is what V10
+- **A value is never added, renamed or removed without the owner's approval** (FMT-1, above). The name is what V10
   snapshots record: a renamed or removed name makes those files unknown, and a database holding one
   is refused at start (#1969) unless `ReferenceBuild.renamed` reads the former name as the value it
   became. A re-pin that changes the layout therefore asks each operator to sync again under the new
@@ -97,7 +103,9 @@ as 4.2.1.0 does (`ntc/GenesisConfig.scala`).
    refusal back.) A layout may land before the build's rules, as `11.2`'s did: give the build a refusal
    of its own, typed, that `run` and `follow` raise at start, and remove it with the rules (#1002).
 
-   The snapshot format does not change: V10 records the name as text.
+   The snapshot format's version does not change: V10 records the name as text. A new value is a storage
+   format change all the same (FMT-1), and `scripts/check_storage_format.py` reports it, because it pins
+   `StateLayout.of`.
 4. **The rules.** The value also selects the ledger and consensus rules. `NodeSetup` sets it on
    `LedgerGlobals.referenceBuild`, the ledger hands it to each transaction's rules as
    `TxEnv.referenceBuild`, the Conway epoch boundary reads it from `LedgerGlobals` for HARDFORK, and a
@@ -181,9 +189,11 @@ and its `describe` names the release.
    each re-pin, and the name is what a snapshot records, so a Leios re-pin is a storage format change
    (FMT-1): ask before editing. Record the question and the decision in `docs/data/storage-format.json`.
    The re-pin touches paths outside `FORMAT_CHANGE_PATHS`, so it needs a one-off path exception for its
-   pull request, landed first (`ONE_OFF_PATHS` in `scripts/check_storage_format.py`, approved with the
-   re-pin, removed after it merges). A release line keeps its name; its re-pin is a format change only if
-   the layout of step 4 changes.
+   pull request, approved with the re-pin. Open the pull request first, as a draft, for its number. Then land the
+   exception under that number in both maps of `scripts/check_storage_format.py`, `ONE_OFF_PATHS` (the paths)
+   and `ONE_OFF_REFS` (the repository and the two branches), and remove both entries after the pull request
+   merges. A release line keeps its name; its re-pin is a format change if the layout of step 4 changes, or if
+   the re-pin changes anything else the check pins, such as the shared CBOR writer: the check reports it.
 6. **Rename and re-pin.** Give the `ReferenceBuild` case the release's pins, and its slots of
    `scope.json` their new `pins` (the Leios build's `pins.plutus` among them): the inventory binds when
    both name its new pins.

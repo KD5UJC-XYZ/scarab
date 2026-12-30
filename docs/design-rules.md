@@ -1109,6 +1109,8 @@ deployed. A persisted format is any of these:
 - a schema fingerprint or a magic;
 - a migration step;
 - a regenerated native snapshot fixture;
+- a reference build added, renamed or removed (a value of `ReferenceBuild`): a V10 snapshot records the build's name,
+  and the build decides the layout its state is read and written in (`StateLayout.of`);
 - an in-place edit of an existing version, deployed or not (V9 and V10 included).
 
 Nothing on the list changes without asking. A change needs the owner's explicit approval, given in the chat session
@@ -1146,16 +1148,22 @@ them while the freeze holds. An approved change is level 3, and a new version fo
 - **Enforcement:** `scripts/check_storage_format.py`, a guard that `scripts/preflight` and CI run, computes the
   persisted-format surface its docstring lists and fails on any difference from `docs/data/storage-format.json`
   with a message that starts `STORAGE FORMAT CHANGE`. The surface is the format registry, the magics, the
-  registered migration, the sources that are only format code (the snapshot readers and writers, the sidecar and
-  frozen schemas, the checkpoint binding, the codec and its instances, the network identity), the format
-  definitions in the store files (the UTxO, RocksDB, immutable and volatile stores' constants and codecs, the
-  snapshot files' checksum and names), the golden and previous-version suites, and the fixtures. The guard refuses
+  registered migration, the sources pinned as whole files (the snapshot readers and writers, the sidecar and
+  frozen schemas, the checkpoint binding, the codec and its instances, the network identity, the layout of the
+  endorser-block store, the codecs of the Haskell ledger state that a V10 snapshot holds, and the CBOR writer and
+  codec base of the models runtime, `Writer.scala` and `Codec.scala`, which other encoders share), the format
+  definitions in files that also hold other code (the stores' constants and codecs, and what other modules
+  contribute to a V10 snapshot's bytes), the golden and previous-version suites, and the fixtures. The golden
+  suites hold whole directories of the immutable and volatile stores, the rows of the UTxO and endorser-block
+  stores, the names in a database directory and the names files record their reference build by. The guard refuses
   a surface without the V8 reader or a migration path from V8, and checks the form of the approval entry only. It
-  does not see a persisted byte that none of these pins, such as a file name written inline in a store's opening
-  code: there a change is review only. `scripts/pr_policy.py` refuses a pull request that changes the manifest, the
-  guard or its tests unless its title, its paths, its level and its "Storage format change" section are as above,
-  and one that changes the guard while its `ONE_OFF_PATHS` names a pull request that merged; a pull request
-  that leaves the guard alone is not checked for that, so a stale entry blocks no other work.
+  runs no code: a change outside the surface that breaks a golden fails the golden's suite, not the guard. It does not see a
+  persisted byte that none of these pins, and its docstring names those known: there a change is review only.
+  `scripts/pr_policy.py` refuses a pull request that changes the manifest, the guard or its tests unless its title,
+  its paths, its level and its "Storage format change" section are as above, and one that changes the guard while
+  its `ONE_OFF_PATHS` names a pull request that merged; a pull request that leaves the guard alone is not checked
+  for that, so a stale entry blocks no other work. A promotion of `dev` to `main` is not checked again, as each of its
+  changes was checked in its own pull request.
   That the owner gave the answer in the chat session doing the work is review only: no tool can see it.
 - **Why:** owner's decision, 2026-11-14 ([decisions register](decisions.md#genesis-storage-and-keys));
   [ADR 0006](adr/0006-versioned-formats-migrate-on-open.md) and its
