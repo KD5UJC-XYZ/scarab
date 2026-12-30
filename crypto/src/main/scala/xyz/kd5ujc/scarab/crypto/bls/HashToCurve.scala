@@ -78,8 +78,8 @@ object HashToCurve:
     bytes.withRange(MemorySegment.copy(_, _, segment, ValueLayout.JAVA_BYTE, 0L, _))
     segment
 
-  /** The functions of the library `blstJNI` loads when it is initialised, which making a point does.
-    * The lookup sees the libraries loaded by this class's own class loader, jblst's too.
+  /** The functions of the library `blstJNI` loads when it is initialised, which making a point
+    * does. The lookup sees the libraries loaded by this class's own class loader, jblst's too.
     */
   private lazy val library: SymbolLookup =
     val _ = new P1()

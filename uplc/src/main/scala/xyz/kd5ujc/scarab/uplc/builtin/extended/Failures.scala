@@ -247,8 +247,8 @@ enum LibraryDefect:
     */
   case UnexpectedInput(error: xyz.kd5ujc.scarab.crypto.witness.WitnessInputError)
 
-  /** The libblst in use lacks a function that `hashToGroup` calls, which the start-up check
-    * refuses ([[xyz.kd5ujc.scarab.crypto.bls.Blst.verify]]).
+  /** The libblst in use lacks a function that `hashToGroup` calls, which the start-up check refuses
+    * ([[xyz.kd5ujc.scarab.crypto.bls.Blst.verify]]).
     */
   case MissingFunction(missing: xyz.kd5ujc.scarab.crypto.bls.MissingBlstFunction)
 

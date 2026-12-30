@@ -162,9 +162,9 @@ object Blst:
       Left(BlstProblem.LibraryNeedsMissingCpuFeatures(cpu.missing, build))
     case ok => Right(ok)
 
-  /** Known answers for G1/G2 decompression, pairing bilinearity and hashing to G1 and G2 under
-    * the tag `90`, a byte that jblst's Java string would not carry. Computing them can cause SIGILL
-    * on a library the processor cannot run, so this runs after [[admissible]]; it also shows that
+  /** Known answers for G1/G2 decompression, pairing bilinearity and hashing to G1 and G2 under the
+    * tag `90`, a byte that jblst's Java string would not carry. Computing them can cause SIGILL on
+    * a library the processor cannot run, so this runs after [[admissible]]; it also shows that
     * blstJNI and the native library match, and that the library exports the functions
     * [[HashToCurve]] calls.
     */
