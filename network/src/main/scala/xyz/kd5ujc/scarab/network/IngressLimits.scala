@@ -142,8 +142,8 @@ object IngressLimits:
     case Taken
 
   /** The ingress limits of one connection: the most bytes a mini-protocol may have queued, by its
-    * number and the side that receives them ([[Mux.Role]]), how they are counted, what an
-    * initiator that is not running does with data, and when its run ends.
+    * number and the side that receives them ([[Mux.Role]]), how they are counted, what an initiator
+    * that is not running does with data, and when its run ends.
     */
   final case class Ingress(
       limit: (Int, Mux.Role) => Long,

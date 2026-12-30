@@ -441,7 +441,7 @@ class MuxEgressSuite extends FailsOnUncaught:
         (held.isDefined, written.isDefined)
     ReferenceBuild.values.toVector.traverse_(build =>
       val taken = build match
-        case ReferenceBuild.Release11_2 => true
+        case ReferenceBuild.Release11_2                                                     => true
         case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => false
       ended(build).map(assertEquals(_, (taken, true), build.name))
     )

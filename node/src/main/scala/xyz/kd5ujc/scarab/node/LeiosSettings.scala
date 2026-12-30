@@ -135,8 +135,8 @@ object LeiosSettings:
         .map(_.fold[FiniteDuration](Duration.Zero)(boundedPoll))
 
   /** The poll interval of the node-to-node writers, `max 0 (min 0.200 stated)` (`mkInterfaces`,
-    * `Ouroboros/Network/Diffusion.hs:948-953` at ouroboros-network e1d9cb90, 1062-1067 at
-    * 7732e7ec, 949 at f4bf3dd0).
+    * `Ouroboros/Network/Diffusion.hs:948-953` at ouroboros-network e1d9cb90, 1062-1067 at 7732e7ec,
+    * 949 at f4bf3dd0).
     */
   private[node] def boundedPoll(stated: DiffTime): FiniteDuration =
     (stated.toPicoseconds.max(0).min(BigInt(200000000000L)) / 1000).toLong.nanos

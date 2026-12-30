@@ -51,11 +51,10 @@ enum ReferenceBuild(
 
   /** The cardano-node 11.2 release line, pinned at its release 11.2.4, which upstream recommends
     * for mainnet (ADR 0001, amendments of 2026-12-15 and 2026-12-29; re-pinned from 11.2.1, #1002):
-    * cardano-ledger
-    * 29a7d65663f476909981d2757da2b07f16d21040, where the library source of every ledger package
-    * 11.2.4 links is the one it was released from, cardano-ledger-binary 1.10.1.0's among them,
-    * except cardano-ledger-conway 1.24.0.2 (8af7a3a915a28ddfb091948dadc90b5609376a07) and
-    * cardano-protocol 0.2.0.3 (526942ec923cff341ade0560740e5f2834e582ee), each released from a
+    * cardano-ledger 29a7d65663f476909981d2757da2b07f16d21040, where the library source of every
+    * ledger package 11.2.4 links is the one it was released from, cardano-ledger-binary 1.10.1.0's
+    * among them, except cardano-ledger-conway 1.24.0.2 (8af7a3a915a28ddfb091948dadc90b5609376a07)
+    * and cardano-protocol 0.2.0.3 (526942ec923cff341ade0560740e5f2834e582ee), each released from a
     * branch of its own beside that commit; and ouroboros-consensus
     * 88ae3dbc203891130b77247d9efd0f5606da1533 (5.5.0.0). The re-pin inventory's scope pins those
     * two packages, the network layer and cardano-crypto-class. Its `state` layout is

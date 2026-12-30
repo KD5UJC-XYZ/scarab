@@ -54,8 +54,8 @@ object TxSubmissionServer:
   )
 
   /** The most bodies the node asks a peer for in one request under `build`: two, as every
-    * reference's first logic does. `TxSubmission/Inbound/V1.hs` of ouroboros-network: `maxTxToRequest`
-    * (`:150, 418` at c5117705 and at f4bf3dd0, of 11.1.3 and 11.2.4), and
+    * reference's first logic does. `TxSubmission/Inbound/V1.hs` of ouroboros-network:
+    * `maxTxToRequest` (`:150, 418` at c5117705 and at f4bf3dd0, of 11.1.3 and 11.2.4), and
     * `defaultMaxNumTxsToRequest` (`:75-76, 218-219, 488` at b658ab88 and at e1d9cb90, of the Leios
     * build and 12.0).
     */

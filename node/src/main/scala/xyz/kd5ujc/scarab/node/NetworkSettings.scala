@@ -108,9 +108,10 @@ object NetworkSettings:
         )
 
   /** `ResponderCoreAffinityPolicy` and its older name `ForkPolicy` (cardano-node d9ee5c7a
-    * `Configuration/POM.hs:242,448-451`; 206291115 `:218,412-415`): read for the values the reference refuses. The node has
-    * no use for either, since its fibers belong to no core. The refusals are those of the derived
-    * `FromJSON ResponderCoreAffinityPolicy` ([[CoreAffinityError]]).
+    * `Configuration/POM.hs:242,448-451`; 206291115 `:218,412-415`): read for the values the
+    * reference refuses. The node has no use for either, since its fibers belong to no core. The
+    * refusals are those of the derived `FromJSON ResponderCoreAffinityPolicy`
+    * ([[CoreAffinityError]]).
     */
   private[node] def coreAffinity(
       k: ConfigFields[NodeConfig.TopLevelKey]
@@ -128,8 +129,8 @@ object NetworkSettings:
     policy("ResponderCoreAffinityPolicy") *> policy("ForkPolicy")
 
   /** `FromJSON TxSubmissionLogicVersion` (ouroboros-network e1d9cb90 `OrphanInstances.hs:112-116`,
-    * f4bf3dd0 `:107-111`): whether the file asks for the second logic. A value it refuses is refused in its words, and
-    * one that is no text in those of `withText`.
+    * f4bf3dd0 `:107-111`): whether the file asks for the second logic. A value it refuses is
+    * refused in its words, and one that is no text in those of `withText`.
     */
   private[node] def secondLogic(
       k: ConfigFields[NodeConfig.TopLevelKey]

@@ -186,11 +186,12 @@ object Adapter:
       )
     )
 
-  /** What the `Network` and `Peras` sections ask for under the `11.2` and `12.0` builds and the node
-    * does not do, by the envelope's names, for the log to say: an envelope resolves every field, so
-    * only a value other than the reference's default tells that it was asked for. The node uses what the
-    * other sections set, or says that it does not ([[ConfigSettings.unsupported]]), but for the
-    * gRPC server, of which it says nothing under any build ([[RpcSettings]]).
+  /** What the `Network` and `Peras` sections ask for under the `11.2` and `12.0` builds and the
+    * node does not do, by the envelope's names, for the log to say: an envelope resolves every
+    * field, so only a value other than the reference's default tells that it was asked for. The
+    * node uses what the other sections set, or says that it does not
+    * ([[ConfigSettings.unsupported]]), but for the gRPC server, of which it says nothing under any
+    * build ([[RpcSettings]]).
     */
   private def unused(
       network: Network[Id],
@@ -218,10 +219,10 @@ object Adapter:
   /** `pncProtocolIdleTimeout`, `pncTimeWaitTimeout`, `pncChainSyncIdleTimeout`,
     * `pncTxSubmissionInitDelay` and the submission logic of `txSubmissionLogicParameters`
     * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162-163,165-167,185-192`; 206291115
-    * `:155-156,158-160,178-179`). What becomes of the
-    * other fields of the `Network` section: `EgressPollInterval` is the writers'
-    * ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no use here, since a fiber belongs to
-    * no core ([[unused]]), and all others are read under every build ([[nodeConfig]]).
+    * `:155-156,158-160,178-179`). What becomes of the other fields of the `Network` section:
+    * `EgressPollInterval` is the writers' ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no
+    * use here, since a fiber belongs to no core ([[unused]]), and all others are read under every
+    * build ([[nodeConfig]]).
     */
   private def networkSettings(
       network: Network[Id],

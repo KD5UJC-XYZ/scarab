@@ -11,8 +11,8 @@ import xyz.kd5ujc.scarab.node.log.{EventKind, Severity, Threshold}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The configuration, topology and peer snapshot cardano-node 11.2.4 publishes for each network, as
-  * its operator gives them to the `11.2` build (#1002): `cardano-node-11.2.4-configuration/README.md`
-  * says where they are from.
+  * its operator gives them to the `11.2` build (#1002):
+  * `cardano-node-11.2.4-configuration/README.md` says where they are from.
   */
 class PublishedConfigurationSuite extends munit.CatsEffectSuite:
   private val build = ReferenceBuild.Release11_2

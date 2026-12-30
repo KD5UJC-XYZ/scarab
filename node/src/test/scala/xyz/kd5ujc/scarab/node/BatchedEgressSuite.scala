@@ -82,7 +82,9 @@ class BatchedEgressSuite extends FailsOnUncaught:
             three <- mux.channel(3)
             _ <- three.send(first)
             _ <- stalled.get
-            _ <- sends.toVector.traverse_((id, bytes) => (if id == 2 then two else three).send(bytes))
+            _ <- sends.toVector.traverse_((id, bytes) =>
+              (if id == 2 then two else three).send(bytes)
+            )
             before <- written.get
             _ <- reading.complete(())
             _ <- three.flush
@@ -99,10 +101,12 @@ class BatchedEgressSuite extends FailsOnUncaught:
     Bytes(Vector.tabulate(size)(i => (i * 31 + seed).toByte))
 
   private def batches(build: ReferenceBuild): Boolean = build match
-    case ReferenceBuild.Release11_1                                                    => false
+    case ReferenceBuild.Release11_1                                                     => false
     case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => true
 
-  test("a peer that stops reading gets what was queued in full batches, each lane's bytes in order") {
+  test(
+    "a peer that stops reading gets what was queued in full batches, each lane's bytes in order"
+  ) {
     val (block, header) = (payload(300000, 1), payload(30000, 2))
     ReferenceBuild.values.toVector.traverse_(build =>
       nodeToNode(build, Mux.Config())

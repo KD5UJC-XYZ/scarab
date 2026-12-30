@@ -119,7 +119,9 @@ class NetworkSettingsSuite extends FunSuite:
     assertEquals(polled(Release11_1, Json.fromBigDecimal(0.1)), Duration.Zero)
   }
 
-  test("a flat file's ProtocolIdleTimeout reaches the responder and the manager under 11.2 and 12.0") {
+  test(
+    "a flat file's ProtocolIdleTimeout reaches the responder and the manager under 11.2 and 12.0"
+  ) {
     def idle(build: ReferenceBuild, seconds: Json): (FiniteDuration, FiniteDuration) =
       val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
       val stated = settings(build)("ProtocolIdleTimeout" -> seconds)
@@ -180,7 +182,9 @@ class NetworkSettingsSuite extends FunSuite:
     )
   }
 
-  test("11.2 and 12.0 wait TxSubmissionInitDelay before a peer is asked for transactions, or 60 s") {
+  test(
+    "11.2 and 12.0 wait TxSubmissionInitDelay before a peer is asked for transactions, or 60 s"
+  ) {
     def delay(build: ReferenceBuild, seconds: Json): DiffTime =
       responder(build, "TxSubmissionInitDelay" -> seconds).transactions.initDelay
     reading.foreach { build =>
@@ -188,7 +192,9 @@ class NetworkSettingsSuite extends FunSuite:
       assertEquals(delay(build, Json.fromInt(0)), DiffTime.Zero)
       assertEquals(delay(build, Json.Null), DiffTime.of(60.seconds))
     }
-    ignoring.foreach(build => assertEquals(delay(build, Json.fromInt(7)), DiffTime.Zero, build.name))
+    ignoring.foreach(build =>
+      assertEquals(delay(build, Json.fromInt(7)), DiffTime.Zero, build.name)
+    )
   }
 
   test("11.2 and 12.0 read the responders' core affinity under both names and say it is not used") {

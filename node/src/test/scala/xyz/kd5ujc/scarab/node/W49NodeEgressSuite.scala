@@ -87,9 +87,8 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                     List(interval, Duration.Zero).map(Mux.Unscheduled[IO](_))
                   )
                 )
-                List(0.1, 0.0).foreach(seconds =>
-                  assert(release(ReferenceBuild.Release11_1, seconds).isEmpty)
-                )
+                List(0.1, 0.0)
+                  .foreach(seconds => assert(release(ReferenceBuild.Release11_1, seconds).isEmpty))
                 assertEquals(unbudgeted.scheduling, Mux.Unscheduled[IO](interval))
                 assertEquals(mode, DiffusionMode.InitiatorOnly)
                 assert(resolver.isEmpty)
