@@ -133,7 +133,8 @@ cardano-ledger `df9c5805` `Core.hs:201-208`; `toCBORForSizeComputation`, `f649f9
 `Alonzo/Tx.hs:432-443`). The wire form of Alonzo to Conway also holds the validity flag, one byte more,
 and so does Dijkstra's four-part form, which its mempool decoder reads beside the three-part form that
 has no flag (`decodeDijkstraTopTxInMempool`, `Dijkstra/Tx.hs:241-265`). A transaction of exactly
-`maxTxSize` = 65,536 is thus 65,537 bytes on the wire in a form with the flag, and is carried. Where
+`maxTxSize` = 65,536 is thus 65,537 bytes on the wire in a form with the flag and a definite list (65,538 with an
+indefinite one, whose closing break is one more byte), and is carried. Where
 `maxTxSize` is 65,540 or more, a transaction the ledger admits can pass the bound.
 
 SDU timeout is a transient transport failure. A resource/agency violation is peer misbehaviour.

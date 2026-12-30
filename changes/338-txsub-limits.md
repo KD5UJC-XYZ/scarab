@@ -28,6 +28,6 @@
   disconnected.** One transaction of a reply was held to 65,536 bytes, and a longer one ended the whole connection with
   `tx-submission-2 decode: string limit exceeded`, again on every reconnection for as long as the peer held the
   transaction. The ledger's size does not count the validity flag, so a transaction of 65,536 bytes to the ledger is
-  65,537 bytes on the wire in the forms that hold the flag (Alonzo to Conway, and Dijkstra's four-part form; Dijkstra's
+  65,537 bytes on the wire, as a definite list, in the forms that hold the flag (Alonzo to Conway, and Dijkstra's four-part form; Dijkstra's
   three-part form has no flag and is not longer). The bound is now 65,540 bytes. It remains a bound of Scarab's own:
   the reference's codec bounds a transaction only by the 2,500,000 bytes of the reply that carries it.
