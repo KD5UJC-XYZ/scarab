@@ -894,19 +894,21 @@ class CliTest(unittest.TestCase):
             (root / "genesis" / "shelley-genesis.json").write_text('{"systemStart": "1970-01-01T00:01:40Z"}')
             for name, process, logs, now, late in (
                     ("in time", running, [[], [waits]], 99, False),
-                    ("in time, read after the clock's start", running, [[waits]], 101, False),
-                    ("late", running, [[]], 100, True),
+                    ("in time, its line written after the clock's start", running, [[], [waits]], 109, False),
+                    ("late", running, [[]], 110, True),
                     ("late, with a block", running, [[{"event": "extended"}]], 130, True),
                     ("an error is the follower's own", running, [[error]], 130, False),
                     ("so is the view it lacks", running, [[{"event": "noLedgerView"}]], 130, False),
-                    ("the follower ended", ended, [[]], 130, False)):
+                    ("the follower ended", ended, [[]], 130, False),
+                    ("the run's time ended", running, [[]], 41, False)):
                 reads = iter(logs)
                 last = logs[-1]
                 with self.subTest(name), patch.object(lf.time, "sleep"), \
                         patch.object(lf.time, "time", return_value=now), \
+                        patch.object(lf.time, "monotonic", return_value=now), \
                         patch.object(lf, "problem", lambda r, p, k: lf.failing(last, k) or p.poll()), \
                         patch.object(lf, "read_log", lambda _: (next(reads), [])):
-                    self.assertEqual(lf.late_start(root, process, kinds) is not None, late)
+                    self.assertEqual(lf.late_start(root, process, kinds, 40 if now == 41 else 999) is not None, late)
                     self.assertEqual(list(reads), [])
 
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):

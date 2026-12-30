@@ -1304,7 +1304,7 @@ def _drive(args, root, started):
         # in the lead of the network's clock, so that it has the chain's first blocks
         follower = leios_follow.start(args, voter, forges=forging is not None)
         log({"followerStarted": {"node": args.follow_node, "port": ports[args.follow_node]}})
-        late = leios_follow.late_start(root, follower, severities) if forging is not None else None
+        late = leios_follow.late_start(root, follower, severities, deadline) if forging is not None else None
         if late:
             raise OutOfTime(late)
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)

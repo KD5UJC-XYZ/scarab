@@ -880,12 +880,11 @@ def _drive(args, root, started, early, late):
     def wait_for(what, done, poll=1.0):
         while True:
             t = tip(args.name)
-            if t is not None and "epoch" in t:
-                result = done(t)
-                if result:
-                    return result
-            if time.monotonic() > deadline:
+            result = done(t) if t is not None and "epoch" in t else None
+            if time.monotonic() > deadline:  # also for an answer that came after it
                 raise SystemExit(f"{what} did not happen within {args.timeout} s (tip {t})")
+            if result:
+                return result
             time.sleep(poll)
 
     def included(txid):
@@ -899,7 +898,7 @@ def _drive(args, root, started, early, late):
                                     launches=args.launches)
     follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True, trust_node=True)
     log({"scarabStarted": {"pool": args.forger, "follows": 1}})
-    started_late = leios_follow.late_start(root, follower, severities)
+    started_late = leios_follow.late_start(root, follower, severities, deadline)
     if started_late:
         raise SystemExit(f"INCOMPLETE: leios-regimes: {started_late}")
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)

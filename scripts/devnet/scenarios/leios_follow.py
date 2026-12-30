@@ -596,6 +596,8 @@ def require_classes(args, store_check=True):
 
 # the network's clock starts this long after its genesis is made: time for the nodes and the follower to start
 CLOCK_LEAD = 60
+# how long after the clock's start a line the follower logged before it may still reach the follower's log
+LOG_DELAY = 10
 
 
 def start(args, voter=None, forges=False, *, trust_node=False):
@@ -618,17 +620,19 @@ def genesis_start(root):
     return calendar.timegm(time.strptime(shelley["systemStart"], "%Y-%m-%dT%H:%M:%SZ"))
 
 
-def late_start(root, process, kinds):
+def late_start(root, process, kinds, deadline):
     """Why a forging follower started too late to be judged, or None. It waits until the follower's own clock says that
-    it runs before the network's (`startTimeInTheFuture`), at the longest until the network's clock starts. A reference
-    node drops a peer still at genesis once its own chain is more than k blocks long, so a follower that starts later
-    can miss slot 3k/f, where the forecast from genesis ends, by the time it has connected again. What a follower that
-    was in time does after this is the follower's own; so is a failure before it, which the run's next check reports."""
-    start = genesis_start(root)
+    it runs before the network's (`startTimeInTheFuture`), which it logs only before that start, at the longest until
+    `LOG_DELAY` past the start or the run's `deadline`, which the run's next wait reports. A reference node drops a
+    peer still at genesis once its own chain is more than k blocks long, so a follower that starts later can miss slot
+    3k/f, where the forecast from genesis ends, by the time it has connected again. What a follower that was in time
+    does after this is the follower's own; so is a failure before it, which the run's next check reports."""
+    end = genesis_start(root) + LOG_DELAY
     while True:
-        over = time.time() >= start
+        over = time.time() >= end
         events, _ = read_log(SINGLE_FOLLOWER.log(root))
-        if any(e.get("event") == "startTimeInTheFuture" for e in events) or problem(root, process, kinds):
+        if any(e.get("event") == "startTimeInTheFuture" for e in events) or problem(root, process, kinds) \
+                or time.monotonic() > deadline:
             return None
         if over:
             return "the follower was not running when the network's clock started: too late to be judged"
