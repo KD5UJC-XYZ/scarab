@@ -309,6 +309,28 @@ def relay_handshakes(log_text):
     return {"proposed": proposed, "accepted": accepted}
 
 
+def lags(samples):
+    """The blocks the relay was behind pool 1, of each sample that read both tips."""
+    return [p["pool1"]["block"] - p["relay"]["block"] for p in samples if p["relay"] and p["pool1"]]
+
+
+def unread_relay(samples):
+    """The samples in which pool 1 answered and the relay did not."""
+    return sum(1 for p in samples if p["pool1"] and not p["relay"])
+
+
+def lag_failures(samples):
+    """What fails a `relay` run of its `samples`: the relay within a block of pool 1 in under 90% of those in which
+    pool 1 answered (one in which the relay did not answer is not within), or none to judge by."""
+    lag = lags(samples)
+    judged = len(lag) + unread_relay(samples)
+    if not lag:
+        return [f"the Haskell relay's tip was read beside pool 1's in none of {len(samples)} samples"]
+    if sum(1 for x in lag if x <= 1) < 0.9 * judged:
+        return ["the Haskell relay was more than one block behind, or did not answer, in over 10% of samples"]
+    return []
+
+
 def relay(args):
     """Fresh 3-pool cluster, the Scala node as a relay in front of a Haskell relay, and a load
     generator that submits through the Haskell relay.
@@ -429,7 +451,7 @@ def relay(args):
         scala_blocks = [e for e in events if e["event"] == "extended"]
         scala_tip = scala_blocks[-1]["block"]["hash"] if scala_blocks else None
         agree = len({v[1] for v in final_hashes.values() if v}) == 1 and all(final_hashes.values())
-        lag = [p["pool1"]["block"] - p["relay"]["block"] for p in samples if p["relay"] and p["pool1"]]
+        lag = lags(samples)
         load_lines = (root / "load.log").read_text().strip().splitlines()
         load_stats = next((json.loads(l) for l in reversed(load_lines) if l.startswith("{") and "submitted" in l), {})
         epochs = sorted({p["pool1"]["epoch"] for p in samples if p["pool1"]})
@@ -454,7 +476,8 @@ def relay(args):
             "upstreamPeers": len(peers),
             "samples": len(samples),
             "epochsObserved": epochs,
-            "relayLagBlocks": {"max": max(lag, default=None), "atTip": sum(1 for x in lag if x <= 1), "of": len(lag)},
+            "relayLagBlocks": {"max": max(lag, default=None), "atTip": sum(1 for x in lag if x <= 1), "of": len(lag),
+                               "relayUnread": unread_relay(samples)},
             "finalTips": final_hashes,
             "scalaTip": scala_tip,
             "allTipsEqual": agree,
@@ -489,8 +512,7 @@ def relay(args):
         later = tip_at(args.name, reference) if scala_tip and final.get("pool1") else None
         if scala_tip and final.get("pool1") and scala_tip not in (final["pool1"]["hash"], later and later["hash"]):
             failures.append(f"the Scala node's last block {scala_tip[:12]} is not the final tip")
-        if lag and sum(1 for x in lag if x <= 1) < 0.9 * len(lag):
-            failures.append("the Haskell relay was more than one block behind in over 10% of samples")
+        failures += lag_failures(samples)
         if len(epochs) < args.min_epochs:
             failures.append(f"only {len(epochs)} epochs observed")
         if not load_stats.get("submitted"):
@@ -557,8 +579,9 @@ def relay(args):
                     if owns_run_dir(root, "ref.launch", ref_launch):
                         (root / "relay-summary.json").write_text(json.dumps(summary, indent=2))
                         if not args.keep and not unconfirmed and scala_attempt["token"]:
-                            for problem in safe_rmtree_subdir(root / f"classes-{scala_attempt['token']}", docker_fn=docker):
-                                print(f"warning: {problem}", file=sys.stderr, flush=True)
+                            for left in (f"classes-{scala_attempt['token']}", "node-bin"):
+                                for problem in safe_rmtree_subdir(root / left, docker_fn=docker):
+                                    print(f"warning: {problem}", file=sys.stderr, flush=True)
         except (Exception, SystemExit) as e:
             print(f"summary/cleanup write skipped: {e}", file=sys.stderr, flush=True)
         print(json.dumps(summary, indent=2))

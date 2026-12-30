@@ -14,6 +14,24 @@ REUSED = [{"event": "connection", "what": "changed", "remote": relay.RELAY_REMOT
            "from": "InboundSt Duplex", "to": "DuplexSt"}]
 
 
+class LagTests(unittest.TestCase):
+    """`relay` holds the Haskell relay to pool 1's tip in 90% of the samples in which pool 1 answered."""
+    @staticmethod
+    def samples(*behind):
+        """One sample per entry: the blocks the relay is behind, None when it did not answer."""
+        return [{"pool1": {"block": 50}, "relay": None if n is None else {"block": 50 - n}} for n in behind]
+
+    def test_a_relay_that_did_not_answer_was_not_at_the_tip(self):
+        self.assertEqual(relay.lag_failures(self.samples(*[0] * 8, 1, None)), [])
+        self.assertEqual(len(relay.lag_failures(self.samples(*[0] * 8, None, None))), 1)
+        self.assertEqual(len(relay.lag_failures(self.samples(*[0] * 8, 2, 2))), 1)
+
+    def test_no_usable_sample_is_no_pass(self):
+        for samples in ([], self.samples(None, None), [{"pool1": None, "relay": {"block": 3}}]):
+            with self.subTest(samples=samples):
+                self.assertIn("in none of", relay.lag_failures(samples)[0])
+
+
 class RelayRepromotionTests(unittest.TestCase):
     def observe(self, timeout, ready_at=None, temperature="hot", connections=1, reused=True,
                 intersection="100@abcd", headers=1):
