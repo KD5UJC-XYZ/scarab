@@ -24,16 +24,18 @@ loki.process "scarab_otlp" {
   stage.labels {
     values = { event = "" }
   }
-  // Everything else stays on this host: connection and peer events carry other operators' addresses.
+  // No other event goes to the collector: connection and peer events carry other operators' addresses. The
+  // expression must be a valid one: Alloy does not start on one it cannot compile.
   stage.match {
-    selector = "{event!~\"" + sys.env("OTLP_LOG_EVENTS") + "\"}"
+    selector = string.format("{event!~%q}", sys.env("OTLP_LOG_EVENTS"))
     action   = "drop"
   }
   // The record's time is the node's `at`, not the moment the agent read the line, so that records of several
   // nodes can be compared. A line without a readable `at` keeps the time it was read.
   stage.timestamp {
-    source = "at"
-    format = "RFC3339Nano"
+    source            = "at"
+    format            = "RFC3339Nano"
+    action_on_failure = "skip"
   }
   forward_to = [otelcol.receiver.loki.scarab_otlp.receiver]
 }

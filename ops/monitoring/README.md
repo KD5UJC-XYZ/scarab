@@ -154,13 +154,17 @@ collector outside this stack, for example one that several operators of a networ
 node adopted a block. What it sends to the monitoring server does not change. [`agent/otlp.alloy`](agent/otlp.alloy)
 sends:
 
-- **Log records** of the events whose name matches `OTLP_LOG_EVENTS`, a regular expression (default `extended`,
-  a block adopted as the tip, with its slot, block number and hash). The record's time is the node's own `at`,
-  not the time the agent read the line; the body is the node's JSON line, and `host`, `container` and `event`
-  are attributes. Every other event stays on the host: connection and peer events carry other operators'
-  addresses. A node started with the long-run script logs one `extended` line in 1000 (above); to send every
-  block, run it without that sampling.
-- **The node metrics** of every `scarab-*` container with `scarab.metrics.port`, scraped a second time.
+- **Log records** of the events whose name matches `OTLP_LOG_EVENTS`, a regular expression (unset or empty:
+  `extended`, a block adopted as the tip, with its slot, block number and hash). The record's time is the node's
+  own `at`, not the time the agent read the line. A record carries the node's whole JSON line and the attributes
+  `host`, `container`, `event`, `job`, `role` when the container has one, and `loki.attribute.labels`. A second
+  reader of the containers' output does the filtering, so no other event goes to the collector (connection and
+  peer events carry other operators' addresses); the first reader still sends every line to the monitoring
+  server. To export every adoption, disable the `extended` sampling described above. Alloy does not start on an
+  expression it cannot compile, and then sends nothing to the monitoring server either.
+- **The node metrics** of every `scarab-*` container with `scarab.metrics.port`, scraped a second time. With them
+  go the scrape's own `up` and `scrape_*` series, the target's labels, and the container's address and port as
+  `service.instance.id`.
 
 No host or container metrics are sent, and no traces: the node writes none.
 
@@ -169,9 +173,9 @@ No host or container metrics are sent, and no traces: the node writes none.
 docker compose -f compose.yaml -f compose.otlp.yaml up -d
 ```
 
-`OTLP_INSECURE=true` is for a collector reached without TLS. A collector that asks for credentials needs an
-`auth` attribute on the exporter in `otlp.alloy`, which the file does not have. `deploy.sh agent` starts the agent
-from `compose.yaml` alone, so run the command above again after a deploy.
+`OTLP_INSECURE=true` is for a collector reached without TLS. The supplied exporter has no credentials configured.
+`deploy.sh agent` rewrites `.env` and starts the agent from `compose.yaml` alone: after each deploy, restore
+`OTLP_ENDPOINT` and any `OTLP_INSECURE` and `OTLP_LOG_EVENTS` of your own in `.env`, then run the command above again.
 
 ## Deploy
 
