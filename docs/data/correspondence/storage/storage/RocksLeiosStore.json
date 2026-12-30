@@ -659,6 +659,7 @@
     "def storage.RocksLeiosStore.admissible",
     "def storage.RocksLeiosStore.firstOpen",
     "def storage.RocksLeiosStore.linkAdmissible",
+    "def storage.RocksLeiosStore.linksToNone",
     "def storage.RocksLeiosStore.lockFile",
     "def storage.RocksLeiosStore.stagingRoot",
     "val storage.RocksLeiosStore.StagingMarker"

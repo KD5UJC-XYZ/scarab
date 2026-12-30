@@ -835,6 +835,37 @@ class HaskellImportSuite extends FailsOnUncaught:
         case other => fail(s"expected the missing column to be refused, got $other")
   }
 
+  test("11.1 and 11.2 import blocks where leios links to an empty directory, and leave the link") {
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).traverse_ { build =>
+      tempDir.use { dir =>
+        val db = dir.toNioPath.resolve("scala-db")
+        val disk = dir.toNioPath.resolve("disk")
+        val leios = db.resolve("leios")
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectory(db)
+            JFiles.createDirectory(disk)
+            JFiles.writeString(
+              db.resolve(NetworkIdentityFile.FileName),
+              previewSetup.identity.render
+            )
+            JFiles.createSymbolicLink(leios, disk)
+          }
+          result <- attempt(
+            importing(
+              config(previewRoot, db, previewSetup, previewChunk).copy(build = build),
+              _ => IO.unit
+            )
+          )
+          linked <- IO.blocking(JFiles.isSymbolicLink(leios))
+          made <- IO.blocking(LeiosStoreSuite.listing(disk))
+        yield
+          assertEquals(result.map(_.appended), Right(golden.size.toLong), build.name)
+          assertEquals((linked, made), (true, Vector.empty), build.name)
+      }
+    }
+  }
+
   test("no block is imported beside a store that an import cut short left aside") {
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
     val identity =

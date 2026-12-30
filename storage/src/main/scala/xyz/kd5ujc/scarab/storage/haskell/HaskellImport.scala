@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{
   AdmittedDatabase,
+  AtomicFile,
   DatabaseOwnership,
   DatabasePlace,
   FileImmutableStore
@@ -231,11 +232,15 @@ object HaskellImport:
 
     def targetStore(db: AdmittedDatabase)(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
       val target = DatabasePlace.Leios.in(db.dir)
-      val absent = config.build match
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+      val opened = RocksLeiosStore.resource[F](target, leiosLocks).use(use)
+      config.build match
+        // these builds keep no such store: a link to none is left as it is
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          AtomicFile
+            .guard[F, Boolean](target.toString)(RocksLeiosStore.linksToNone(target.toNioPath))
+            .ifM(F.unit, files.exists(target).ifM(opened, F.unit))
         case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
-          RocksLeiosStore.admissible[F](target)
-      files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), absent)
+          files.exists(target).ifM(opened, RocksLeiosStore.admissible[F](target))
 
     given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
       def functor: Functor[F] = F

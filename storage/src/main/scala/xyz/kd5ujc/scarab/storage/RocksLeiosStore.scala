@@ -916,10 +916,14 @@ object RocksLeiosStore:
     Files.notExists(dir) ||
       Files.isDirectory(dir) && Using.resource(Files.list(dir))(_.findAny().isEmpty)
 
+  /** Whether `dir` is a link that leads to no store: to an absent or empty directory. */
+  private[storage] def linksToNone(dir: java.nio.file.Path): Boolean =
+    Files.isSymbolicLink(dir) && vacant(dir)
+
   /** Refuse a link that leads to no store ([[LeiosStoreError.LinkWithoutStore]]). */
   private def storeOrPlace(dir: java.nio.file.Path): Either[LeiosStoreError, Unit] =
     Either.cond(
-      !Files.isSymbolicLink(dir) || !vacant(dir),
+      !linksToNone(dir),
       (),
       LeiosStoreError.LinkWithoutStore(Path.fromNioPath(dir))
     )
