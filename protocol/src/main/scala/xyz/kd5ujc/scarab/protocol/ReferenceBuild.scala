@@ -49,9 +49,9 @@ enum ReferenceBuild(
         )
       )
 
-  /** The cardano-node 11.2 release line, pinned at its release 11.2.4, which upstream publishes as
-    * a pre-release (the reference is the newest release, a pre-release included: the owner's
-    * decision of 2026-11-14, ADR 0001; re-pinned from 11.2.1, #1002): cardano-ledger
+  /** The cardano-node 11.2 release line, pinned at its release 11.2.4, which upstream recommends
+    * for mainnet (ADR 0001, amendments of 2026-12-15 and 2026-12-29; re-pinned from 11.2.1, #1002):
+    * cardano-ledger
     * 29a7d65663f476909981d2757da2b07f16d21040, where the library source of every ledger package
     * 11.2.4 links is the one it was released from, cardano-ledger-binary 1.10.1.0's among them,
     * except cardano-ledger-conway 1.24.0.2 (8af7a3a915a28ddfb091948dadc90b5609376a07) and
@@ -64,7 +64,7 @@ enum ReferenceBuild(
   case Release11_2
       extends ReferenceBuild(
         "11.2",
-        ReferenceBuild.Stability.PreRelease,
+        ReferenceBuild.Stability.Stable,
         ReferenceBuild.Pins(
           "11.2.4",
           "29a7d65663f476909981d2757da2b07f16d21040",
@@ -156,8 +156,8 @@ object ReferenceBuild:
     case Stable
 
     /** A release line whose pinned release upstream publishes as a pre-release, not yet recommended
-      * for mainnet. It becomes [[Stable]] when the line's stable release is pinned; the name, which
-      * snapshots record, stays.
+      * for mainnet. It becomes [[Stable]] when the line's stable release is pinned, or upstream
+      * publishes the pinned one as stable; the name, which snapshots record, stays.
       */
     case PreRelease
 

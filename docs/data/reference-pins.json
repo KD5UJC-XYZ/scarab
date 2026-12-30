@@ -1043,7 +1043,7 @@
    "version": "11.2.4",
    "revision": "206291115de9cc2c6661827e60748468062f421b",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
-   "role": "Reference node release 11.2.4 (a pre-release; tag 11.2.4 at this commit), which its release notes call the first public release of the 11.2 series: the checksum-pinned release archive behind the image cardano-reference-11.2.4:local, and the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
+   "role": "Reference node release 11.2.4 (tag 11.2.4 at this commit), which its release notes call the first public release of the 11.2 series: the checksum-pinned release archive behind the image cardano-reference-11.2.4:local, and the 11.2 reference build's pin since the re-pin to cardano-node 11.2.4 (#1002), the newest release, a pre-release included, as the owner's decision of 2026-11-14 makes the reference.",
    "dependents": [
     "scripts/prepare_reference_image.py",
     "docs/reference-image.md",
