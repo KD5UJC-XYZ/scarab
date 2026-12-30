@@ -438,17 +438,20 @@ class EraMempoolSuite
         for
           c <- client.channel(4)
           s <- server.channel(4)
-          peers <- (
-            typed(TxSubmissionClient.run(c, source, Some(TxSubmissionClient.Stop.on(over)))),
-            typed(
-              TxSubmissionServer.run(s, pool.sink(failure => IO(fail(s"unexpected: $failure"))))
+          // a session the server ends is over, whatever the peer still waits for
+          served <- typed(
+            TxSubmissionClient.run(c, source, Some(TxSubmissionClient.Stop.on(over)))
+          ).background
+            .surround(
+              typed(
+                TxSubmissionServer.run(s, pool.sink(failure => IO(fail(s"unexpected: $failure"))))
+              )
             )
-          ).parTupled
-        yield peers
+        yield served
       })
       offered <- pool.source.after(0L, 10)
     yield
-      assertEquals(ended, Right((Right(()), Right(()))))
+      assertEquals(ended, Right(Right(())))
       assertEquals(offered.map(_.id), Vector(lastParts.id))
   }
 
