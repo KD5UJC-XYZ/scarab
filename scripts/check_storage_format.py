@@ -48,9 +48,12 @@ points to FMT-1 (docs/design-rules.md). The surface is:
   the lines are indented under it, less the definitions in it that `NOT_FORMAT` names, which no snapshot's body
   and no SCLS file passes through;
 - `frozen_schemas`: a code digest of each frozen schema (`SnapshotSidecarV<n>.scala`, `Frozen*.scala`);
-- `goldens`: for `CodecSuite`, `FormatGoldenSuite`, `SnapshotGoldenSuite`, and `V10BodyGoldenSuite` with its cases
-  (`V10BodyCases`), every string literal (the golden bytes, fingerprints, magics and file hashes, and the test
-  names) and a code digest;
+- `goldens`: for `CodecSuite`, `FormatGoldenSuite`, `SnapshotGoldenSuite`, `V10BodyGoldenSuite` with its cases
+  (`V10BodyCases`), `PersistedLayoutGoldenSuite` (every file of an immutable store and of a volatile log, the rows of a RocksDB
+  UTxO store and of a Leios store as RocksDB reads them, the digest of a checkpoint and the recorded names of the
+  reference builds), `LeiosStoreLayoutSuite`, and `DatabaseLayoutGoldenSuite` (the names in a database directory and
+  the default sizes of its files), every string literal
+  (the golden bytes, fingerprints, magics and file hashes, and the test names) and a code digest;
 - `previous_version_suites`: a code digest of each suite that reads a previous version (`*Migration*Suite`,
   `NetworkIdentity*Suite` in the storage test packages);
 - `fixtures`: the SHA-256 of every file under `fixtures/snapshot-*` and `fixtures/network-identity-*` but their
@@ -65,15 +68,18 @@ smaller surface. Whatever the surface is, the snapshot kind must stay readable f
 path from V8 to its current version: deployed stores are V8 (FMT-1).
 
 The guard does not see a persisted byte that none of these pins: a layout written inline in the rest of a file it
-reads in part (the immutable store's chunk and index file names in its `open` and preflight code, the RocksDB options
-in the store's class), or an encoding defined in a file not listed here. Of the Haskell state, it does not see the
+reads in part and in no golden (the RocksDB options in the store's class, the names `utxo`, `live`, `checkpoints`,
+`leios` and `gsm` that the node gives the directories of its stores, the marker `.plutus-vm-scalus` of an
+evaluation database), or an encoding defined in a file not listed
+here. A golden is seen by the guard only through its suite: a code change that breaks one fails that suite, and the
+guard once the suite is changed to match. Of the Haskell state, it does not see the
 codecs no V10 snapshot reaches (`UtxoCodecs`, `DijkstraCodecs`, the tables, `meta` file and checksum of a Haskell
 node's snapshot directory, the ancillary manifest), the definitions of other packages it does not list (the decoders
 the state codecs use for transactions and node-to-client answers, a script's kind and its tag, the ledger's types
 themselves), what the pinned readers and writers call in turn (`Node.isIndefinite`, `DecoderVersion.atLeast`, the
 bounds of `Unsigned`, `CborRead.int`), a Dijkstra state's parameter updates and proposals (`DijkstraProposals`,
 `DijkstraParamUpdate`, `PParamsUpdate.encodePParamsUpdate`), the previous parameters of a restored sidecar
-(`RestoredParams`), the readers of a stored block and the reference build's name in a V10 header (`ReferenceBuild`).
+(`RestoredParams`), the readers of a stored block and the name a new reference build records in a V10 header.
 The golden V10 bodies of `fixtures/snapshot-v10-bodies`, which `fixtures` pins and `V10BodyGoldenSuite` reads and
 writes again, catch a change of those bytes from code no definition here holds. Its docstring is the list of what it
 sees.
@@ -128,6 +134,9 @@ GOLDEN_SUITES = (
     'node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotGoldenSuite.scala',
     'storage/src/test/scala/xyz/kd5ujc/scarab/storage/V10BodyGoldenSuite.scala',
     'storage/src/test/scala/xyz/kd5ujc/scarab/storage/V10BodyCases.scala',
+    'storage/src/test/scala/xyz/kd5ujc/scarab/storage/PersistedLayoutGoldenSuite.scala',
+    'storage/src/test/scala/xyz/kd5ujc/scarab/storage/LeiosStoreLayoutSuite.scala',
+    'node/src/test/scala/xyz/kd5ujc/scarab/storage/DatabaseLayoutGoldenSuite.scala',
 )
 STORAGE_TESTS = ('node/src/test/scala/xyz/kd5ujc/scarab/storage', 'storage/src/test/scala/xyz/kd5ujc/scarab/storage')
 PREVIOUS_VERSION_SUITE = re.compile(r'(?:\w*Migration\w*|NetworkIdentity\w*)Suite\.scala')
