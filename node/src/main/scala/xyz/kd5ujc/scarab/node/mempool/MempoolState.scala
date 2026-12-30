@@ -850,8 +850,7 @@ object MempoolState:
   /** A submission as read before the ledger is consulted: a transaction of a Shelley-based era,
     * decoded in that era ([[InEra]]), or the index of an era whose transactions the pool does not
     * take, which is refused with the era mismatch: Byron, whose payload its decoder has read whole,
-    * Dijkstra outside the Leios build, whose transaction is not read, or no era of the combinator's
-    * list.
+    * Dijkstra under 11.1, whose transaction is not read, or no era of the combinator's list.
     */
   enum Read:
     case Decoded(transaction: InEra)
@@ -859,13 +858,17 @@ object MempoolState:
 
   /** The submission read in the era it names under `build` ([[Read]]): a transaction of an era from
     * Shelley to Conway by that era's decoders ([[EarlierRead.submitted]],
-    * [[ConwayRead.submitted]]), Dijkstra's by its mempool decoder in the Leios build
-    * (`decodeDijkstraTopTx`, [[DijkstraRead.submitted]]), and Byron's `MempoolPayload` whole by the
+    * [[ConwayRead.submitted]]), Dijkstra's by its mempool decoder (`decodeDijkstraTopTx`,
+    * [[DijkstraRead.submitted]]) in every build but 11.1, and Byron's `MempoolPayload` whole by the
     * decoder of its kind, as the reference's `decodeByronGenTx` reads it
     * (`ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs:338-339`,
     * ouroboros-consensus 82ecba32; [[ByronTransport.mempoolPayload]]), a payload it refuses being
-    * malformed. The release builds do not read a Dijkstra transaction: their node never enters the
-    * era (REF-3).
+    * malformed. 11.2's node never enters Dijkstra, but its hard-fork combinator decodes a
+    * transaction of a later era again in the ledger's (`matchTx`,
+    * `HardFork/Combinator/InjectTxs.hs:215-247`, ouroboros-consensus 88ae3dbc), and Conway's
+    * decoder takes Dijkstra's mempool form (`Alonzo/Tx.hs:589-604`, cardano-ledger 29a7d656); the
+    * decoder that reads it first is that ledger's (`Dijkstra/Tx.hs:152-169`, 29a7d656), which
+    * `build` selects. 11.1 injects no transaction of a later era, and one of Dijkstra is not read.
     */
   def read(submission: Submission, build: ReferenceBuild): Either[Rejection, Read] =
     Era.fromIndex(BigInt(submission.era)) match
@@ -929,14 +932,13 @@ object MempoolState:
         )
       case Some(Era.Dijkstra) =>
         build match
-          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             decoding(
               DijkstraRead
                 .submitted(submission.raw, build)
                 .bimap(dijkstraUnread, r => Read.Decoded(InEra.InDijkstra(r)))
             )
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-            Right(Read.Foreign(submission.era))
+          case ReferenceBuild.Release11_1 => Right(Read.Foreign(submission.era))
       case None => Right(Read.Foreign(submission.era))
 
   /** Why a Dijkstra transaction is not read, by whose the failure is, as a block's

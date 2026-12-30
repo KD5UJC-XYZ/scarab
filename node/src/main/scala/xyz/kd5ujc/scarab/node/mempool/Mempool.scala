@@ -351,8 +351,8 @@ object Mempool:
     * `nothingMkMempoolApplyTxError`, `byron` `Byron/Ledger/Mempool.hs` 143), and in cardano-node
     * 12.0.0 Dijkstra's `MempoolFailure` too (ea09ca5b `Shelley/Eras.hs:322-323`). Its text names
     * the submitted transaction, so there is none either for a transaction of an era whose
-    * transactions the pool does not read (Byron, and Dijkstra under the release builds), whose id
-    * it cannot show.
+    * transactions the pool does not read (Byron, and Dijkstra under the 11.1 build), whose id it
+    * cannot show.
     */
   private[mempool] def tooSlow(
       build: ReferenceBuild,

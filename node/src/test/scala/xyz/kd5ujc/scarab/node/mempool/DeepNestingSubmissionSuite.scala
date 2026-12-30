@@ -15,7 +15,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.network.*
-import xyz.kd5ujc.scarab.protocol.{Handshake, LocalTxSubmission, TxSubmission2}
+import xyz.kd5ujc.scarab.protocol.{Era, Handshake, LocalTxSubmission, TxSubmission2}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Role
 import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, MempoolStateFixture}
 
@@ -79,6 +79,17 @@ class DeepNestingSubmissionSuite extends FailsOnUncaught:
           .add(tx, env, Source.Local)
       )
     assertEquals(admitted.map(_._2.id.hex), Right(PreprodDeepTx.Id))
+  }
+
+  test("submitted as Dijkstra's under 11.2, it is read twice on that stack, and cut off refused") {
+    val under11_2 = env.copy(globals = globals.copy(referenceBuild = ReferenceBuild.Release11_2))
+    def submitted(raw: Bytes) = onSmallStack(
+      MempoolState
+        .empty(Right(TxKit.conway(PreprodDeepTx.ledger)), tipSlot, None)
+        .add(Submission(Era.Dijkstra.index, raw), under11_2, Source.Local)
+    )
+    assertEquals(submitted(tx).map(_._2.id.hex), Right(PreprodDeepTx.Id))
+    assert(submitted(tx.slice(0, tx.size - 40)).left.exists(_.isInstanceOf[Rejection.Malformed]))
   }
 
   test("the mempool still refuses a transaction that is malformed however deep it is") {
