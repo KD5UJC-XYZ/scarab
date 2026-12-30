@@ -303,6 +303,40 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     }
   }
 
+  // a hard-linked copy of a directory whose first start was cut short, once that one started again
+  test("the record of an identity leaves a file alone that shares its unfinished file's inode") {
+    val foreign = setup.identity.copy(magic = setup.identity.magic + 1).render
+    ReferenceBuild.values.toList.traverse_ { build =>
+      tempDir.use { dir =>
+        val (db, other) = (dir / "db", dir / "other")
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectory(db.toNioPath)
+            JFiles.createDirectory(other.toNioPath)
+          }
+          _ <- seeded(other, foreign)
+          _ <- IO.blocking(
+            JFiles.createLink(
+              (db / s"${NetworkIdentityFile.FileName}.tmp").toNioPath,
+              (other / NetworkIdentityFile.FileName).toNioPath
+            )
+          )
+          result <- attempt(
+            AdmittedDatabase.admit[IO](
+              db,
+              AdmittedDatabase.Request(Some(setup.identity), BigInt(0), build)
+            )
+          )
+          recorded <- text(db)
+          kept <- text(other)
+        yield
+          assert(result.isRight, build.name)
+          assertEquals(recorded, setup.identity.render, build.name)
+          assertEquals(kept, foreign, build.name)
+      }
+    }
+  }
+
   test("12.0 is admitted to no database without a Dijkstra genesis configured, the others are") {
     val none = Some(setup.identity.copy(dijkstraGenesis = None))
     ReferenceBuild.values.toList.traverse_ { build =>

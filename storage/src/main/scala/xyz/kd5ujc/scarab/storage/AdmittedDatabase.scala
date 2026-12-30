@@ -6,7 +6,7 @@ import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
-import java.nio.file.{Files, LinkOption}
+import java.nio.file.{Files, LinkOption, Path as JPath}
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
@@ -42,8 +42,20 @@ final class AdmittedDatabase private (
 )
 
 object AdmittedDatabase:
-  /** The file that a first record of the identity fills before it is renamed ([[AtomicFile]]). */
-  private val UnfinishedIdentity: String = s"${NetworkIdentityFile.FileName}.tmp"
+  /** The file that a record of the identity fills before it is renamed ([[AtomicFile]]), if one
+    * that was cut short left it in `dir`.
+    */
+  private def unfinishedIdentity(dir: JPath): Option[JPath] =
+    Some(dir.resolve(s"${NetworkIdentityFile.FileName}.tmp"))
+      .filter(Files.isRegularFile(_, LinkOption.NOFOLLOW_LINKS))
+
+  /** Remove [[unfinishedIdentity]], so that the next record makes the file anew: in a hard-linked
+    * copy of a database it can be another database's identity, which a write would change.
+    */
+  private def discardUnfinished[F[_]: Sync](dir: Path)(using Raise[F, StorageError]): F[Unit] =
+    AtomicFile.guard[F, Unit](dir.toString)(
+      unfinishedIdentity(dir.toNioPath).foreach(Files.delete)
+    )
 
   /** Who asks for the database.
     *
@@ -75,7 +87,8 @@ object AdmittedDatabase:
       * the other builds bind theirs as the chain database opens ([[ChainStorage.open]]).
       */
     def record[F[_]: Sync](using Raise[F, StorageError]): F[AdmittedDatabase] =
-      request.identity.traverse_(NetworkIdentityFile.admit[F](dir, _, admission)) *>
+      discardUnfinished[F](dir) *>
+        request.identity.traverse_(NetworkIdentityFile.admit[F](dir, _, admission)) *>
         (request.referenceBuild match
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
             Sync[F].pure(new AdmittedDatabase(dir, request, admission, Nil, None))
@@ -123,14 +136,12 @@ object AdmittedDatabase:
     def populated: F[Boolean] =
       AtomicFile.guard[F, Boolean](dir.toString) {
         val root = dir.toNioPath
-        val unfinished = root.resolve(UnfinishedIdentity)
+        val unfinished = unfinishedIdentity(root)
         if !Files.exists(root) then false
         else
           Using.resource(Files.walk(root))(
             _.skip(1)
-              .filter(path =>
-                path != unfinished || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
-              )
+              .filter(!unfinished.contains(_))
               .findAny()
               .isPresent
           )
