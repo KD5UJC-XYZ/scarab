@@ -127,9 +127,17 @@ def extract_binaries(archive_path, hashes, directory):
             data = archive.extractfile(selected[0]).read()
             if hashlib.sha256(data).hexdigest() != expected:
                 raise ValueError("unexpected official binary: " + name)
-            target = directory / name
-            target.write_bytes(data)
-            target.chmod(0o755)
+            # beside the target and then in its place: a link there is replaced, not followed, and no part is seen
+            with tempfile.NamedTemporaryFile(dir=directory, prefix=f".{name}.", delete=False) as partial:
+                written = Path(partial.name)
+                try:
+                    partial.write(data)
+                    partial.close()
+                    written.chmod(0o755)
+                    written.replace(directory / name)
+                except BaseException:
+                    written.unlink(missing_ok=True)
+                    raise
 
 
 def download_archive(directory, release=RELEASES[DEFAULT_RELEASE]):
