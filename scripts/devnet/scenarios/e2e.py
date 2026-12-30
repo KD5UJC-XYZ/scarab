@@ -22,7 +22,8 @@ from ..cluster import (POOLS, acquire_database_leases, down, find_overlapping_mo
                        keep_native_evidence, node_images, node_path, reference_args, remove_by_cid_or_launch,
                        safe_rmtree_subdir, scala_container, teardown_lock, up_eras)
 from ..compare import (PROJECTION_SCOPE, Comparisons, FollowerAgreement, agreement_failures, compare_era,
-                       comparison_table, judge_comparisons, lsq)
+                       comparison_table, epoch_coverage, judge_comparisons, lsq,
+                       uncovered_failures)
 from ..follower import follower_problem, start_follower, stop_failures, stop_followers
 from ..load import start_conway_load
 from ..util import (ALL_FOLLOWERS, ERAS, MAGIC, REFERENCE_IMAGE, SINGLE_FOLLOWER, TAG_ERA, data_root, docker, follower_plan,
@@ -1179,6 +1180,9 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         if not args.no_compare:
             for site, tally in tallies.items():
                 failures += tagged(site, judge_comparisons(tally, args.min_comparisons, loader is not None))
+                if loader is not None:
+                    covered = entry(site)["wholeStateEpochs"] = epoch_coverage(tally, read_log(site.log(root))[0])
+                    failures += tagged(site, uncovered_failures(covered))
             if battery is not None:
                 for site in sites:
                     failures += tagged(site, battery.failures(site))

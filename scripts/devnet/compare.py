@@ -752,6 +752,7 @@ class Comparisons:
         # counts the answers taken at a point after the other node had refused one (#785)
         self.whole = {q: {e: {"matched": 0, "mismatched": 0, "errors": 0, "skipped": 0, "afterRefusal": 0}
                           for e in ERAS if e != "byron"} for q in WHOLE_QUERIES}
+        self.whole_slots = set()  # of the states whose every answer matched, for `epoch_coverage`
 
     def record_whole(self, era, label, result):
         """Tally one `whole_state` result: each query's answer, or its skip or error for every query. An error keeps
@@ -760,6 +761,8 @@ class Comparisons:
         era = result.get("era", era)
         refused = any(a.get("outcome") == "refused" for a in result.get("acquisitions", []))
         with self.lock:
+            if "slot" in result and all(answer.get("matched") for answer in answers.values()):
+                self.whole_slots.add(result["slot"])
             for query, answer in answers.items():
                 row = self.whole[query][era]
                 outcome = ("skipped" if answer.get("skipped") else "errors" if "matched" not in answer
@@ -931,6 +934,22 @@ def whole_failures(comparisons, era, minimum):
         if whole["matched"] < minimum:
             failures.append(f"{era}: only {whole['matched']} matched same-point {query} answers (need {minimum})")
     return failures
+
+
+def epoch_coverage(comparisons, events):
+    """The epochs after Byron in which a complete same-point state matched, and those in which none did, by the blocks
+    of the follower's log `events`. The last epoch is left out unless it was compared: the run ends inside it."""
+    after_byron = [(e["block"]["slot"], e["epoch"]) for e in events if e["event"] == "extended" and e["era"] != "Byron"]
+    epoch_of = dict(after_byron)
+    compared = {epoch_of[slot] for slot in comparisons.whole_slots if slot in epoch_of}
+    last = max(epoch_of.values(), default=None)
+    return {"compared": sorted(compared), "notCompared": sorted({*epoch_of.values()} - compared - {last})}
+
+
+def uncovered_failures(coverage):
+    """Failures from an `epoch_coverage`: any epoch in which no complete same-point state matched."""
+    missed = coverage["notCompared"]
+    return [f"no complete same-point state matched in epochs {missed}"] if missed else []
 
 
 def comparison_table(comparisons):

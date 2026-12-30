@@ -3,8 +3,11 @@
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import contextlib
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -210,6 +213,47 @@ class WholeStateComparisonTest(unittest.TestCase):
         none = {q: {"conway": {"matched": 0, "mismatched": 0, "errors": 0, "skipped": 0}}
                 for q in self.compare.WHOLE_QUERIES}
         self.assertEqual(len(self.compare.whole_failures(SimpleNamespace(whole=none), "conway", 0)), 2)
+
+
+class EpochCoverageTest(unittest.TestCase):
+    """Which epochs after Byron had a complete same-point state that matched (`compare.epoch_coverage`)."""
+    EVENTS = [{"event": "extended", "era": era, "epoch": epoch, "block": {"slot": slot}}
+              for era, epoch, slot in (("Byron", 0, 40), ("Shelley", 1, 100), ("Shelley", 1, 110),
+                                       ("Allegra", 2, 200), ("Allegra", 3, 300), ("Mary", 4, 400))]
+
+    def coverage(self, *results):
+        from devnet import compare
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            tally = compare.Comparisons(pathlib.Path(d))
+            for result in results:
+                tally.record_whole("shelley", "test", result)
+            return compare.epoch_coverage(tally, self.EVENTS)
+
+    @staticmethod
+    def result(slot, **changed):
+        from devnet import compare
+        answers = {query: {"matched": True} for query in compare.WHOLE_QUERIES}
+        return {"slot": slot, "era": "shelley", "answers": {**answers, **changed}}
+
+    def test_an_epoch_without_a_matched_state_is_named(self):
+        from devnet import compare
+        covered = self.coverage(self.result(110), self.result(300))
+        self.assertEqual(covered, {"compared": [1, 3], "notCompared": [2]})
+        self.assertEqual(compare.uncovered_failures(covered),
+                         ["no complete same-point state matched in epochs [2]"])
+
+    def test_every_epoch_but_the_unfinished_last_one_has_to_match(self):
+        from devnet import compare
+        covered = self.coverage(*(self.result(slot) for slot in (100, 200, 300)))
+        self.assertEqual(covered, {"compared": [1, 2, 3], "notCompared": []})
+        self.assertEqual(compare.uncovered_failures(covered), [])
+
+    def test_a_state_that_differs_or_was_not_read_covers_nothing(self):
+        from devnet import compare
+        query = next(iter(compare.WHOLE_QUERIES))
+        covered = self.coverage(self.result(100, **{query: {"matched": False}}),
+                                {"slot": 200, "error": "no answer"}, {"skipped": "no socket"}, self.result(300))
+        self.assertEqual(covered, {"compared": [3], "notCompared": [1, 2]})
 
 
 class WholeStateAnchorTest(unittest.TestCase):
