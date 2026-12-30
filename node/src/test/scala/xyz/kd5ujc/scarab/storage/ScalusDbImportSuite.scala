@@ -770,8 +770,31 @@ class ScalusDbImportSuite extends CatsEffectSuite:
     // Main block sharing preceding EBB's slot is allowed
     assertEquals(
       ScalusDbImport
-        .checkLink(Some(ebb0), None, BigInt(0), Some(h0), Some(h0), BigInt(1), boundary = false),
+        .checkLink(
+          Some(ebb0),
+          None,
+          BigInt(0),
+          Some(h0),
+          Some(h0),
+          BigInt(1),
+          boundary = false,
+          byronMain = true
+        ),
       Right(())
+    )
+    // The first block of Shelley must advance past the slot of an EBB
+    assertEquals(
+      ScalusDbImport.checkLink(
+        Some(ebb0),
+        None,
+        BigInt(0),
+        Some(h0),
+        Some(h0),
+        BigInt(1),
+        boundary = false,
+        byronMain = false
+      ),
+      Left(ScalusDbImportError.SlotOrderViolation(BigInt(0), BigInt(0), true, false))
     )
     // Two consecutive Byron EBBs at the same slot must be refused
     assert(
@@ -782,7 +805,8 @@ class ScalusDbImportSuite extends CatsEffectSuite:
         Some(h0),
         Some(h0),
         BigInt(1),
-        boundary = true
+        boundary = true,
+        byronMain = false
       ) match {
         case Left(ScalusDbImportError.SlotOrderViolation(slot, prev, true, true)) =>
           slot == BigInt(0) && prev == BigInt(0)
@@ -798,7 +822,8 @@ class ScalusDbImportSuite extends CatsEffectSuite:
         Some(h0),
         Some(h0),
         BigInt(2),
-        boundary = false
+        boundary = false,
+        byronMain = true
       ) match {
         case Left(ScalusDbImportError.SlotOrderViolation(slot, prev, false, false)) =>
           slot == BigInt(5) && prev == BigInt(5)
@@ -814,7 +839,8 @@ class ScalusDbImportSuite extends CatsEffectSuite:
         Some(h0),
         Some(h0),
         BigInt(2),
-        boundary = false
+        boundary = false,
+        byronMain = true
       ) match {
         case Left(ScalusDbImportError.SlotOrderViolation(slot, prev, false, false)) =>
           slot == BigInt(4) && prev == BigInt(5)
@@ -824,7 +850,16 @@ class ScalusDbImportSuite extends CatsEffectSuite:
     // Main -> EBB at a strictly greater slot repeats block number
     assertEquals(
       ScalusDbImport
-        .checkLink(Some(main5), None, BigInt(6), Some(h0), Some(h0), BigInt(1), boundary = true),
+        .checkLink(
+          Some(main5),
+          None,
+          BigInt(6),
+          Some(h0),
+          Some(h0),
+          BigInt(1),
+          boundary = true,
+          byronMain = false
+        ),
       Right(())
     )
     // Genesis-tagged boundary header (raw prevHash matches h0, but Header.predecessor is None)
@@ -837,7 +872,8 @@ class ScalusDbImportSuite extends CatsEffectSuite:
         Some(h0),
         None,
         BigInt(1),
-        boundary = true
+        boundary = true,
+        byronMain = false
       ) match {
         case Left(ScalusDbImportError.BrokenLink(slot, expected, found)) =>
           slot == BigInt(6) && expected == h0.hex && found == "no predecessor"
@@ -855,7 +891,8 @@ class ScalusDbImportSuite extends CatsEffectSuite:
         Some(h0),
         Some(h0),
         BigInt(0),
-        boundary = true
+        boundary = true,
+        byronMain = false
       ) match {
         case Left(_: ScalusDbImportError.ForeignGenesis) => true
         case _                                           => false
@@ -865,7 +902,16 @@ class ScalusDbImportSuite extends CatsEffectSuite:
     // None because namesGenesis is true, blockNo == 0) is accepted.
     assertEquals(
       ScalusDbImport
-        .checkLink(None, Some(h0), BigInt(0), Some(h0), None, BigInt(0), boundary = true),
+        .checkLink(
+          None,
+          Some(h0),
+          BigInt(0),
+          Some(h0),
+          None,
+          BigInt(0),
+          boundary = true,
+          byronMain = false
+        ),
       Right(())
     )
   }

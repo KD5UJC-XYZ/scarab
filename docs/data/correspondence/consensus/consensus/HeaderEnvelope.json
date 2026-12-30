@@ -2,8 +2,8 @@
  "entries": {
   "def consensus.HeaderEnvelope.check": {
    "class": "Mirror",
-   "digest": "65ee95341539cdcc",
-   "note": "The number, the slot, the previous hash and the checkpoint, in the order of the reference, with Byron's rules for a boundary block within Byron and the combinator's between eras; the additional checks of an era are its rules'",
+   "digest": "341b46a2abbc2bc3",
+   "note": "The number, the slot, the previous hash and the checkpoint, in the order of the reference, with Byron's rules for a boundary block within Byron and the combinator's between eras; the additional checks of an era are its rules', and a Byron header after one of a later era is the caller's to refuse",
    "structure": "same",
    "upstream": [
     {

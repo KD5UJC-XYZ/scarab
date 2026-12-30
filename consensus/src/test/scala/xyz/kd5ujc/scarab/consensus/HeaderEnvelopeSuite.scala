@@ -5,6 +5,7 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Fixtures, Header, HeaderError, HeaderStructureProblem, Unsigned}
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** The number, the slot and the previous hash a header must have after each kind of parent: the
   * Byron instance of `BasicEnvelopeValidation` (`Byron/Ledger/HeaderValidation.hs:38-54`) and the
@@ -31,7 +32,9 @@ class HeaderEnvelopeSuite extends FunSuite:
     )
 
   private def shelley(slot: Int, number: BigInt): Header =
-    Fixtures.header(number.toInt, slot, Some(parent.hash))
+    Fixtures.header(number, slot, Some(parent.hash)) match
+      case h: Header.Shelley => h.copy(era = Era.Shelley)
+      case other             => fail(s"$other")
 
   private def check(
       previous: Option[BlockRef],

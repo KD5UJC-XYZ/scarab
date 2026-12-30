@@ -281,7 +281,7 @@ The header is read without the size hint only a network message carries. A main 
 genesis hash has a parent in the reference: its previous hash is always a block's (`Byron/Ledger/Block.hs:240-246`,
 over `Chain/Block/Block.hs:620-624` of cardano-ledger), and only a boundary block can name the genesis. The
 node's envelope treated it as having none, and let a Shelley header share a boundary block's slot; both were corrected
-before the move. Evidence: the whole recorded chain
+before the move. Planned evidence: the whole recorded chain
 of `fixtures/chain-dep`, all 789 blocks from Origin on one selection, and the preprod Byron headers.
 
 **Stage 3, Dijkstra.** `Praos2Headers`' header check moves to `consensus`, beside `Praos2` and `DijkstraCrossing`, which are

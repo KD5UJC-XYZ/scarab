@@ -34,7 +34,7 @@ enum ContextError extends WordedError:
   case EmptyEpochs
 
   /** An epoch of more than 2^63 slots. The reference computes a slot's place in TPraos's overlay
-    * schedule in a signed 64-bit number (`Overlay.hs:259-267`, cardano-ledger f649f975), which
+    * schedule in a signed 64-bit number (`Overlay.hs:310-328`, cardano-ledger f649f975), which
     * wraps there.
     */
   case LongEpochs(slots: BigInt)

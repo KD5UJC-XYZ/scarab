@@ -11,7 +11,9 @@ import xyz.kd5ujc.scarab.ledger.*
   * A Byron boundary block has the number of the main block before it and the slot of the main block
   * after it (`Byron/Ledger/HeaderValidation.hs:43-54`). Between two eras both advance
   * (`HardFork/Combinator/Block.hs:248-277`). Only a boundary block can name the genesis, so only
-  * one can start a Byron chain (`Byron/Ledger/Block.hs:240-246`).
+  * one can start a Byron chain (`Byron/Ledger/Block.hs:240-246`). The parent's era is not known
+  * here: a boundary header after a header of a later era, which the reference gives the next
+  * number, is the caller's to refuse, as a chain does not go back to Byron.
   */
 object HeaderEnvelope:
   /** @param previous
@@ -24,14 +26,15 @@ object HeaderEnvelope:
       header: Header,
       previousBoundary: Boolean
   ): Either[HeaderError, Unit] =
-    val (boundary, main) = header match
-      case h: Header.Byron => (h.boundary, !h.boundary)
-      case _               => (false, false)
     val first = BigInt(0)
     val expected =
-      previous.fold(first)(p => p.blockNo + (if boundary && !previousBoundary then 0 else 1))
+      previous.fold(first)(p =>
+        p.blockNo + (if header.isBoundary && !previousBoundary then 0 else 1)
+      )
     val minimum =
-      previous.fold(BigInt(0))(p => p.slot + (if previousBoundary && main then 0 else 1))
+      previous.fold(BigInt(0))(p =>
+        p.slot + (if previousBoundary && header.isByronMain then 0 else 1)
+      )
     val expectedHash = previous.map(_.hash)
     // a Byron boundary header that names the genesis has none, as consensus's `headerPrevHash`
     // reads it (#754, #1505)

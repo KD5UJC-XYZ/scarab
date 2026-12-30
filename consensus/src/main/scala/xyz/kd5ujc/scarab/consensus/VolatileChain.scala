@@ -52,8 +52,8 @@ final case class VolatileChain[S](
     */
   def extend(header: Header, next: S): Either[ChainError, (VolatileChain[S], Vector[BlockRef])] =
     val ref = BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary)
-    // A boundary block after a main block repeats its number (`expectedNextBlockNo`), and a main
-    // block after a boundary block may share its slot (`minimumNextSlotNo`); a boundary block
+    // A boundary block after a main block repeats its number (`expectedNextBlockNo`), and a Byron
+    // main block after a boundary block may share its slot (`minimumNextSlotNo`); a boundary block
     // after a boundary block has the next number and a later slot, as any other block does
     // (ouroboros-consensus 82ecba32 `Byron/Ledger/HeaderValidation.hs:42-52`, #818).
     val placed: Either[HeaderStructureProblem, Unit] = tipRef match
@@ -65,7 +65,7 @@ final case class VolatileChain[S](
         )
       case Some(t) =>
         val number = if header.isBoundary && !t.boundary then t.blockNo else t.blockNo + 1
-        val minimum = if t.boundary && !header.isBoundary then t.slot else t.slot + 1
+        val minimum = if t.boundary && header.isByronMain then t.slot else t.slot + 1
         for
           _ <- Either.cond(
             header.blockNo == number,

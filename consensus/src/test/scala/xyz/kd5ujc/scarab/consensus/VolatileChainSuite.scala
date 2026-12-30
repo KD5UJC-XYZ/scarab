@@ -201,4 +201,19 @@ class VolatileChainSuite extends ScalaCheckSuite:
       "its own slot"
     )
     assert(chain.extend(byron(boundary = false, 4, 0, 8, prev, 5), 1).isRight, "a main block")
+    // the slot advances from Byron to Shelley (`HardFork/Combinator/Block.hs:248-277`,
+    // ouroboros-consensus 82ecba32)
+    val slot = first.slot
+    val shelley = Fixtures.header(8, slot, prev)
+    assertEquals(
+      chain.extend(shelley, 1),
+      Left(
+        ChainError.NotConnected(
+          shelley.point,
+          chain.tip,
+          HeaderStructureProblem.SlotNumber(slot, slot + 1)
+        )
+      )
+    )
+    assert(chain.extend(Fixtures.header(8, slot + 1, prev), 1).isRight, "a later slot")
   }

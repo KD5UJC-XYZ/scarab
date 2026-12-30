@@ -83,22 +83,24 @@ private[engine] object Extension:
         case None =>
           for
             _ <- forecast(rules.geometry, anchor.tip, h)
-            checked <- ledgerFault(anchor, rules, parent.standing.era, h)(
-              Outcomes.of(
-                ShelleyHeaderRules
-                  .prepare(
-                    anchor.ledger,
-                    anchor.afterVoting.toLong,
-                    anchor.tip,
-                    parent.standing.protocol,
-                    h,
-                    None,
-                    envelope,
-                    rules.config,
-                    rules.globals
-                  )
-                  .result
+            // reads the ledger: what that throws is the ledger's, and not taken for the verifier's
+            prepared <- caught(
+              Right(
+                ShelleyHeaderRules.prepare(
+                  anchor.ledger,
+                  anchor.afterVoting.toLong,
+                  anchor.tip,
+                  parent.standing.protocol,
+                  h,
+                  None,
+                  envelope,
+                  rules.config,
+                  rules.globals
+                )
               )
+            )
+            checked <- ledgerFault(anchor, rules, parent.standing.era, h)(
+              Outcomes.of(prepared.result)
             )
           yield checked.fold(
             HeaderVerdict.Refused(_),

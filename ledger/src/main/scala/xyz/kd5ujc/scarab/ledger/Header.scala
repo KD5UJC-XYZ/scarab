@@ -62,6 +62,12 @@ sealed trait Header:
     */
   def isBoundary: Boolean = false
 
+  /** A Byron main header, the one kind that may have the slot of the boundary block before it
+    * (`minimumNextSlotNo`, `Byron/Ledger/HeaderValidation.hs:49-52`, ouroboros-consensus 82ecba32).
+    * Between two eras the slot advances (`HardFork/Combinator/Block.hs:248-277`).
+    */
+  def isByronMain: Boolean = false
+
 object Header:
   /** Shelley..Conway header. `raw` is the exact encoding, which the hash is over; `signable` is the
     * header body as the reference encodes it again, which the KES signature is over
@@ -157,6 +163,7 @@ object Header:
       */
     def slotEpoch: BigInt = slot / epochSlots
     override def isBoundary: Boolean = boundary
+    override def isByronMain: Boolean = !boundary
 
     /** The header names the genesis as its predecessor, not a block: a boundary header of epoch 0
       * or with the "Genesis" tag, whose previous hash is then the genesis hash

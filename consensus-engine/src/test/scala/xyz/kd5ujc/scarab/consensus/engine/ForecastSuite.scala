@@ -2,10 +2,10 @@
 package xyz.kd5ujc.scarab.consensus.engine
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig}
+import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig, LedgerForecast}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
-import xyz.kd5ujc.scarab.ledger.{EnvelopeError, TestGeometry, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{EnvelopeError, PoolDistribution, TestGeometry, Verdicts}
 import xyz.kd5ujc.scarab.consensus.state.Word32
 import xyz.kd5ujc.scarab.ledger.state.{
   Build,
@@ -167,6 +167,17 @@ class ForecastSuite extends FunSuite:
     assertEquals(
       noVerdict(further.extend(old, last.signed(second, fields))),
       NoVerdict.Anchor(AnchorError.BehindParent(second, third))
+    )
+    // but what the ledger itself throws stays its own
+    val cause = IllegalStateException("broken")
+    val under = net.ledger(after(origin))
+    val broken = new LedgerForecast[A]:
+      export under.{definiteUpdateMajor, epoch, era, forecastParams, genDelegsAt}
+      def leaderPools(nextEpoch: Boolean): PoolDistribution = throw cause
+    val unread = LedgerAnchor.Shelley(after(origin), broken, Word32.fromUnsigned(0))
+    assertEquals(
+      noVerdict(further.extend(unread, last.signed(second, fields))),
+      NoVerdict.Thrown(cause)
     )
 
   test("a ledger whose forecast is in an era before the parent's gives no verdict") {
