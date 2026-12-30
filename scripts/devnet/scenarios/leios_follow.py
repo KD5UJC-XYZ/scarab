@@ -52,7 +52,7 @@ from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import STANDALONE_TOKEN_ENV, given_classes
 from ..dijkstra import RELEASE_BUILDS, running_reference, socket as reference_socket
-from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
+from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, event_time, read_final_log, read_log, ref
 from cleanup import LABEL
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
@@ -621,21 +621,24 @@ def genesis_start(root):
 
 
 def late_start(root, process, kinds, deadline):
-    """Why a forging follower started too late to be judged, or None. It waits until the follower's own clock says that
-    it runs before the network's (`startTimeInTheFuture`), which it logs only before that start, at the longest until
-    `LOG_DELAY` past the start or the run's `deadline`, which the run's next wait reports. A reference node drops a
-    peer still at genesis once its own chain is more than k blocks long, so a follower that starts later can miss slot
-    3k/f, where the forecast from genesis ends, by the time it has connected again. What a follower that was in time
-    does after this is the follower's own; so is a failure before it, which the run's next check reports."""
-    end = genesis_start(root) + LOG_DELAY
+    """Why a forging follower started too late to be judged, or None: its `started` line is not from before the
+    network's clock, or has not come `LOG_DELAY` past the clock's start. A reference node drops a peer still at genesis
+    once its own chain is more than k blocks long, so a follower that starts later can miss slot 3k/f, where the
+    forecast from genesis ends, by the time it has connected again. What a follower that was in time does after this
+    is the follower's own; so is a failure before it, and the end of the run's time: the run's next check of each
+    reports it."""
+    start = genesis_start(root)
+    late = "the follower was not running when the network's clock started: too late to be judged"
     while True:
-        over = time.time() >= end
+        over = time.time() >= start + LOG_DELAY
         events, _ = read_log(SINGLE_FOLLOWER.log(root))
-        if any(e.get("event") == "startTimeInTheFuture" for e in events) or problem(root, process, kinds) \
-                or time.monotonic() > deadline:
+        started = next((e for e in events if e.get("event") == "started"), None)
+        if started is not None:
+            return None if event_time(started) < start else late
+        if problem(root, process, kinds) or time.monotonic() > deadline:
             return None
         if over:
-            return "the follower was not running when the network's clock started: too late to be judged"
+            return late
         time.sleep(0.5)
 
 
