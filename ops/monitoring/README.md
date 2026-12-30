@@ -159,16 +159,22 @@ node adopted a block. What it sends to the monitoring server does not change. [`
 sends:
 
 - **Log records** of the events whose name matches `OTLP_LOG_EVENTS`, a regular expression (unset or empty:
-  `extended`, a block adopted as the tip, with its slot, block number and hash). The record's time is the node's
-  own `at`, not the time the agent read the line. A record carries the node's whole JSON line and the attributes
-  `host`, `container`, `event`, `job`, `role` when the container has one, and `loki.attribute.labels`. A second
-  reader of the containers' output does the filtering, so no other event goes to the collector (connection and
-  peer events carry other operators' addresses); the first reader still sends every line to the monitoring
-  server. To export every adoption, disable the `extended` sampling described above. Alloy does not start on an
-  expression it cannot compile, and then sends nothing to the monitoring server either.
-- **The node metrics** of every `scarab-*` container with `scarab.metrics.port`, scraped a second time. With them
-  go the scrape's own `up` and `scrape_*` series, the target's labels, and the container's address and port as
-  `service.instance.id`.
+  `extended`, a block adopted as the tip, with its slot, block number and hash), from the containers whose name
+  starts with `scarab-`. The record's time is the node's own `at`, not the time the agent read the line; a line
+  without a readable `at` keeps the time Docker recorded for it. A record carries the whole matching line and the
+  attributes `host`, `container`, `event`, `job`, `role` when the container has one, and `loki.attribute.labels`.
+  - A second reader of the containers' stdout and stderr does the filtering, so no other event goes to the
+    collector (connection and peer events carry other operators' addresses); the first reader still sends every
+    line to the monitoring server. When first enabled, it also reads the earlier lines Docker has kept.
+  - A line without an event name is labelled `text`: an expression that matches `text` exports raw diagnostics.
+  - The agent reads the `event` field of the node's JSON lines. For `scarab run`, set `--log-stdout json`, enable
+    `Chain.Extended` at `Info` and disable its stdout sampling to export every adoption
+    ([logging](../../docs/running/logging.md)).
+  - Alloy does not start on an expression it cannot compile, and then sends nothing to the monitoring server
+    either.
+- **The node metrics** of those containers that carry `scarab.metrics.port`, scraped a second time. The collector
+  also receives `up`, the `scrape_*` series, the target's labels, and resource attributes identifying the scrape
+  job, address, port and URL scheme.
 
 No host or container metrics are sent, and no traces: the node writes none.
 

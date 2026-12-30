@@ -5,9 +5,28 @@
 
 // ---- logs: only the events named in OTLP_LOG_EVENTS, stamped with the node's own time ----------------------
 
+// config.alloy's Docker filter matches `scarab-` anywhere in a name; only names that start with it are sent out.
+discovery.relabel "scarab_otlp" {
+  targets = discovery.relabel.scarab.output
+  rule {
+    source_labels = ["container"]
+    regex         = "scarab-.*"
+    action        = "keep"
+  }
+}
+
+discovery.relabel "scarab_metrics_otlp" {
+  targets = discovery.relabel.scarab_metrics.output
+  rule {
+    source_labels = ["container"]
+    regex         = "scarab-.*"
+    action        = "keep"
+  }
+}
+
 loki.source.docker "scarab_otlp" {
   host             = "unix:///var/run/docker.sock"
-  targets          = discovery.relabel.scarab.output
+  targets          = discovery.relabel.scarab_otlp.output
   labels           = { job = "scarab" }
   forward_to       = [loki.process.scarab_otlp.receiver]
   refresh_interval = "30s"
@@ -31,7 +50,7 @@ loki.process "scarab_otlp" {
     action   = "drop"
   }
   // The record's time is the node's `at`, not the moment the agent read the line, so that records of several
-  // nodes can be compared. A line without a readable `at` keeps the time it was read.
+  // nodes can be compared. A line without a readable `at` keeps the time Docker recorded for it.
   stage.timestamp {
     source            = "at"
     format            = "RFC3339Nano"
@@ -49,7 +68,7 @@ otelcol.receiver.loki "scarab_otlp" {
 // ---- metrics: the node's /metrics, scraped a second time ---------------------------------------------------
 
 prometheus.scrape "scarab_otlp" {
-  targets         = discovery.relabel.scarab_metrics.output
+  targets         = discovery.relabel.scarab_metrics_otlp.output
   job_name        = "scarab"
   scrape_interval = "15s"
   forward_to      = [otelcol.receiver.prometheus.scarab_otlp.receiver]
