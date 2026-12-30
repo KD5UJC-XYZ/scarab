@@ -371,14 +371,14 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
       )
   }
   test("nesting is bounded by the transaction's size, as in the reference, which has no bound") {
-    val exact = hex("9fa0a10059fff6" + "00" * 65526 + "f5f6ff")
+    val exact = hex("9fa0a10059fffa" + "00" * 65530 + "f5f6ff")
     assertEquals(exact.size, TxSubmission2.MaxOriginalBytes)
     assertEquals(TxSubmission2.bodyId(exact), Right(emptyId))
     assert(TxSubmission2.bodyId(Bytes(exact.value :+ 0.toByte)) match {
       case Left(ProtocolError.OriginalSizeOutsidePolicy(_, _)) => true
       case _                                                   => false
     })
-    // 30,000 levels fit the 64 KiB
+    // 30,000 levels fit the bound
     val deep = hex("9fa0a0f5" + "81" * 30000 + "00ff")
     assertEquals(TxSubmission2.bodyId(deep), TxSubmission2.bodyId(hex("9fa0a0f5f6ff")))
     val tooMany = hex("9fa0a0f5" + "81" * 65535 + "00ff")
