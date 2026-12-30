@@ -16,18 +16,19 @@ Once per era, from a wallet of the load, on the Scala follower's local socket an
 
 Each snapshot is acquired right after its submission, before a block can take the transaction; a payment that a
 block or the relay brought to a node first shows nothing, and the check is made again with a new one, `ATTEMPTS` in
-all. The row then says why (`raced`). A check none of them observed is `notObserved`: incomplete, never a pass (CNF-2). The walk waits for the reference to take each payment in a
-block, so that the load's next transactions see its output spent.
+all. The row then says why (`raced`). Such a node refuses the payment for its spent inputs and for nothing else
+(`only_spent`); any other refusal fails the check at once. A check none of the payments observed is `notObserved`:
+incomplete, never a pass (CNF-2). The walk waits for the reference to take each payment in a block, so that the load's
+next transactions see its output spent.
 """
 from . import compare, eratx
-from .ntcquery import decode
+from .ntcquery import decode, decode_all
 from .eraload import MAGIC
 from .ntclocal import Session, raw_tx_id
 
 ORDER = ["shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
 INDEX = {era: i + 1 for i, era in enumerate(ORDER)}
 ATTEMPTS = 5  # payments a check may take: a block or the relay can reach a node before the check does
-ATTEMPTS = 5  # payments a check may take
 DONE = b"\x81\x06"  # MsgReplyNextTx with no transaction
 
 
@@ -58,11 +59,48 @@ def is_era_mismatch(reply):
     return reply[:1] == b"\x82"
 
 
+# Where a ledger's failure list names the UTxO rule's failures: the tags that lead to that rule, and in it the tags of
+# `BadInputsUTxO` and `ValueNotConservedUTxO`, which an unknown input also causes (cardano-ledger 29a7d656, the
+# `EncCBOR` instances of each era's `Rules/Ledger.hs`, `Utxow.hs` and `Utxo.hs`).
+UTXO_FAILURES = {**dict.fromkeys(("shelley", "allegra", "mary"), ((0, 4), 0, 5)), "alonzo": ((0, 0, 4), 0, 5),
+                 "babbage": ((0, 2, 1), 0, 5), "conway": ((1, 0), 1, 6)}
+# Conway's mempool rule answers a payment whose inputs are all spent before any other (`Conway/Rules/Mempool.hs`)
+MEMPOOL_SPENT = [7, "All inputs are spent. Transaction has probably already been included"]
+
+
+def payment_inputs(tx):
+    """The inputs of a transaction, as (id, index) pairs."""
+    return {(txid, ix) for txid, ix in decode_all(tx)[0][0]}
+
+
+def only_spent(reply, era, inputs):
+    """Whether a refusal says that inputs of the payment (`inputs`) are not in the UTxO of `era`'s ledger, and nothing
+    that does not follow from it: what a node answers that met the payment before, or that has yet to see the block its
+    input is from."""
+    ledger, failures = decode_all(reply)[0] if reply[:1] == b"\x81" else (None, [])
+    if ledger != INDEX[era]:
+        return False
+    if era == "conway" and failures == [MEMPOOL_SPENT]:
+        return True
+    path, bad_inputs, unbalanced = UTXO_FAILURES[era]
+    named = set()
+    for failure in failures:
+        for tag in path:
+            if failure[0] != tag:
+                return False
+            failure = failure[1]
+        if failure[0] == bad_inputs:
+            named |= {(txid, ix) for txid, ix in failure[1]}
+        elif failure[0] != unbalanced:
+            return False
+    return bool(named) and named <= inputs
+
+
 def bytes_differ(scala, reference):
     return f"the listed bytes differ: Scala {scala.hex()[:200]}, reference {reference.hex()[:200]}"
 
 
-def judge_reread(era, scala, reference, reply_scala, reply_reference):
+def judge_reread(era, scala, reference, reply_scala, reply_reference, inputs):
     """What became of a later era's payment, sent to a reference that reads it again in the ledger's era and then to
     the Scala node: (refused alike, why it was not observed or None, problems). `scala` and `reference` are the item
     each lists for it, or None."""
@@ -79,7 +117,9 @@ def judge_reread(era, scala, reference, reply_scala, reply_reference):
         # payment's own submission; the same reply to a payment it had not met shows nothing else, so this is no pass
         if scala is not None and reference is not None and scala != reference:
             return False, None, [bytes_differ(scala, reference)]
-        return False, f"the Scala node's ledger refused the payment, which it may have met before: {reply_scala.hex()}", []
+        if not only_spent(reply_scala, era, inputs):
+            return False, None, [f"accepted by the reference, refused by the Scala node: {reply_scala.hex()}"]
+        return False, f"the Scala node's ledger refused the payment, which it had met before: {reply_scala.hex()}", []
     if scala is None or reference is None:
         return False, "a block took the payment before a node listed it", []
     problems = [] if scala == reference else [bytes_differ(scala, reference)]
@@ -88,15 +128,16 @@ def judge_reread(era, scala, reference, reply_scala, reply_reference):
     return False, None, problems
 
 
-def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=None, rereads=False):
+def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=None, rereads=False, inputs=frozenset()):
     """The verdict of one check (`tip`, `earlier` or `later`) as a dict: `passed`, `failed` with its problems, or
-    `notObserved` (a node did not list the transaction). `scala` and `reference` are the items each listed by id;
-    `rereads`: the reference reads a later era's transaction again in the ledger's era."""
+    `notObserved` (a node did not list the transaction, and refused it, if it did, for spent inputs alone). `scala` and
+    `reference` are the items each listed by id; `rereads`: the reference reads a later era's transaction again in the
+    ledger's era; `inputs`: the payment's (`payment_inputs`)."""
     row = {"era": era, "kind": kind, "tx": txid}
     problems = []
     if kind == "later" and rereads:
         ours, theirs = scala.get(txid), reference.get(txid)
-        refused, unobserved, problems = judge_reread(era, ours, theirs, reply_scala, reply_reference)
+        refused, unobserved, problems = judge_reread(era, ours, theirs, reply_scala, reply_reference, inputs)
         row.update(accepted=not refused, reply=None if reply_reference is None else reply_reference.hex())
         if unobserved is not None:
             row.update(verdict="notObserved", reason=unobserved)
@@ -111,13 +152,19 @@ def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=N
         row["reply"] = None if reply_reference is None else reply_reference.hex()
     else:
         ours, theirs = scala.get(txid), reference.get(txid)
+        replies = {"Scala node": reply_scala, "reference": reply_reference}
+        problems += [f"the {node} refused the payment: {reply.hex()}" for node, reply in replies.items()
+                     if reply is not None and not only_spent(reply, era, inputs)]
         if ours is None or theirs is None:
-            row.update(verdict="notObserved", scalaListed=ours is not None, referenceListed=theirs is not None)
-            return row
-        row["listedEra"] = item_era(theirs)
-        if ours != theirs:
-            problems.append(f"the listed bytes differ: Scala {ours.hex()[:200]}, reference {theirs.hex()[:200]}")
-        row["itemBytes"] = len(theirs)
+            row.update(scalaListed=ours is not None, referenceListed=theirs is not None)
+            if not problems:
+                row["verdict"] = "notObserved"
+                return row
+        else:
+            row["listedEra"] = item_era(theirs)
+            if ours != theirs:
+                problems.append(bytes_differ(ours, theirs))
+            row["itemBytes"] = len(theirs)
     row["verdict"] = "failed" if problems else "passed"
     if problems:
         row["problems"] = problems
@@ -174,7 +221,8 @@ def walk(load, era, scala_socket, reference_socket=None, rereads=False):
             reread = rereads and kind == "later"
             reply_scala, reply_reference, scala, reference = exchange(
                 scala_socket, reference_socket, load.name, INDEX[written], tx, reference_first=reread)
-            row = judge(era, kind, txid, scala, reference, reply_scala, reply_reference, rereads=reread)
+            row = judge(era, kind, txid, scala, reference, reply_scala, reply_reference, rereads=reread,
+                        inputs=payment_inputs(tx))
             if kind != "later" or reread and row["accepted"]:
                 load.confirm(txid)
             if row["verdict"] != "notObserved":

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The LocalTxMonitor walk of the `e2e` era battery (`eramonitor`, #934), without a devnet."""
 import hashlib
+import json
 import pathlib
 import sys
 import unittest
@@ -10,8 +11,10 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from devnet import eramonitor  # noqa: E402
 from devnet.cbor import Tag, enc  # noqa: E402
+from devnet.ntcquery import decode_all  # noqa: E402
 
-BODY = enc({0: [], 1: [], 2: 0})
+SOURCE = b"\x51" * 32  # the transaction whose output the payment spends
+BODY = enc({0: [[SOURCE, 0]], 1: [], 2: 0})
 
 
 def tx(items=4):
@@ -21,6 +24,11 @@ def tx(items=4):
 
 def item(era, raw):
     return enc([era, Tag(24, raw)])
+
+
+def refused(era, *failures):
+    """A ledger's refusal, as LocalTxSubmission sends it."""
+    return enc([[eramonitor.INDEX[era], list(failures)]])
 
 
 TXID = hashlib.blake2b(BODY, digest_size=32).hexdigest()
@@ -85,11 +93,12 @@ class LaterEraReread(unittest.TestCase):
     """A later era's payment beside a reference that reads it again in the ledger's era (11.2.4), Alonzo's here."""
     MISMATCH = bytes.fromhex("8282056742") + b"abbage" + bytes.fromhex("820466") + b"Alonzo"
     # what 11.2.4 answered to a payment whose relayed copy it already held: Alonzo's `UTXOW` failures
-    SPENT = bytes.fromhex("81820482820082008204820582001a85293d4882008200820482008182582000")
+    SPENT = bytes.fromhex("81820482820082008204820582001a85293d48820082008204820081825820") + SOURCE + b"\x00"
     HELD = {TXID: item(4, tx())}
 
     def judge(self, scala, reference, reply_scala, reply_reference):
-        return eramonitor.judge("alonzo", "later", TXID, scala, reference, reply_scala, reply_reference, rereads=True)
+        return eramonitor.judge("alonzo", "later", TXID, scala, reference, reply_scala, reply_reference, rereads=True,
+                                inputs=eramonitor.payment_inputs(tx()))
 
     def test_taken_by_both_under_the_current_era_with_the_same_bytes_passes(self):
         row = self.judge(self.HELD, dict(self.HELD), None, None)
@@ -122,6 +131,45 @@ class LaterEraReread(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.judge(*outcome)["verdict"], "notObserved")
 
+    def test_only_a_refusal_for_spent_inputs_is_explained_by_the_race(self):
+        """A missing key witness of a payment the reference took is a disagreement, whatever the listings show."""
+        witness = [0, [0, [1, [b"\x07" * 28]]]]
+        spent = [0, [0, [4, [0, [[SOURCE, 0]]]]]]
+        for name, reply in {"a missing key witness": refused("alonzo", witness),
+                            "another failure beside the spent input": refused("alonzo", spent, witness),
+                            "another transaction's input": refused("alonzo", [0, [0, [4, [0, [[b"\x52" * 32, 0]]]]]]),
+                            "no input at all": refused("alonzo", [0, [0, [4, [5, [0, 1]]]]]),
+                            "another era's ledger": enc([[3, [[0, [4, [0, [[SOURCE, 0]]]]]]]])}.items():
+            for listings in ((self.HELD, dict(self.HELD)), ({}, self.HELD), ({}, {})):
+                with self.subTest(name, listed=[bool(x) for x in listings]):
+                    row = self.judge(*listings, reply, None)
+                    self.assertEqual(row["verdict"], "failed")
+                    self.assertIn("refused by the Scala node", row["problems"][0])
+
+    def test_the_spent_inputs_of_each_era(self):
+        inputs, named = eramonitor.payment_inputs(tx()), [[SOURCE, 0]]
+        for era, failure in {"shelley": [0, [4, [0, named]]], "mary": [0, [4, [0, named]]],
+                             "alonzo": [0, [0, [4, [0, named]]]], "babbage": [0, [2, [1, [0, named]]]],
+                             "conway": [1, [0, [1, named]]]}.items():
+            with self.subTest(era):
+                self.assertTrue(eramonitor.only_spent(refused(era, failure), era, inputs))
+        self.assertTrue(eramonitor.only_spent(refused("conway", eramonitor.MEMPOOL_SPENT), "conway", inputs))
+        self.assertFalse(eramonitor.only_spent(self.MISMATCH, "alonzo", inputs))
+
+    def test_the_tags_are_those_of_the_recorded_refusals(self):
+        """cardano-node 11.1.3's refusals of an input the UTxO does not have."""
+        rows = (pathlib.Path(__file__).resolve().parents[2] / "fixtures/devnet/refused-raw-plutus.jsonl").read_text()
+        missing = {(b"\xab" * 32, 0)}
+        by_era = {r["era"]: bytes.fromhex(r["reason"]) for r in map(json.loads, rows.splitlines())
+                  if r["label"].endswith("missing-input")}
+        self.assertTrue(eramonitor.only_spent(by_era["alonzo"], "alonzo", missing))
+        for era in ("babbage", "conway"):  # with the script context's failure beside it
+            ledger, failures = decode_all(by_era[era])[0]
+            spent = [f for f in failures if not str(f).count("[3, [")]
+            with self.subTest(era):
+                self.assertFalse(eramonitor.only_spent(by_era[era], era, missing))
+                self.assertTrue(eramonitor.only_spent(enc([[ledger, spent]]), era, missing))
+
     def test_a_reference_that_does_not_reread_is_judged_as_before(self):
         row = eramonitor.judge("alonzo", "later", TXID, self.HELD, dict(self.HELD), None, None)
         self.assertEqual(row["verdict"], "failed")
@@ -147,25 +195,25 @@ class LaterEraReread(unittest.TestCase):
                                    reading=lambda: {"era": "Alonzo"}, confirm=waited.append)
             with self.subTest(rereads=rereads), mock.patch.object(eramonitor, "Session", Node), \
                     mock.patch.object(eramonitor, "listed", lambda _: dict(self.HELD)), \
-                    mock.patch.object(eramonitor, "payment", lambda *a: (a[-1], TXID)):
+                    mock.patch.object(eramonitor, "payment", lambda *a: (tx(), TXID)):
                 eramonitor.walk(load, "alonzo", "s", "r", rereads=rereads)
                 self.assertEqual((sent, len(waited) == 3), (order, confirmed))
 
 
 class RacedCheckTest(unittest.TestCase):
     """A check a block beat is made again at once with a new payment, a few times."""
-    def walk(self, unlisted):
+    def walk(self, unlisted, reply=None):
         """The first row of a walk in which the node does not list the first `unlisted` payments, and the payments
         that check took."""
         sent = []
 
         def payment(*_):
             sent.append(None)
-            return b"tx", f"{len(sent):02d}"
+            return tx(), f"{len(sent):02d}"
 
         def exchange(*_, **__):
             seen = {} if len(sent) <= unlisted else {f"{len(sent):02d}": item(1, tx(3))}
-            return None, None, seen, dict(seen)
+            return reply if len(sent) <= unlisted else None, None, seen, dict(seen)
         rows = []
         load = SimpleNamespace(wallets=[None], monitor_evidence=rows, name="n", log=lambda _: taken.append(len(sent)),
                                reading=lambda: {"era": "Shelley"}, confirm=lambda _: None)
@@ -179,6 +227,14 @@ class RacedCheckTest(unittest.TestCase):
             row, taken = self.walk(unlisted)
             with self.subTest(unlisted=unlisted):
                 self.assertEqual((row["verdict"], len(row.get("raced", [])), taken), ("passed", unlisted, unlisted + 1))
+
+    def test_a_refusal_the_race_does_not_explain_is_not_tried_again(self):
+        """The Scala node refuses the first payment, and would have taken the second."""
+        row, taken = self.walk(1, refused("shelley", [0, [1, [b"\x07" * 28]]]))
+        self.assertEqual((row["verdict"], taken), ("failed", 1))
+        self.assertIn("the Scala node refused the payment", eramonitor.failures([row])[0])
+        row, taken = self.walk(1, refused("shelley", [0, [4, [0, [[SOURCE, 0]]]]]))
+        self.assertEqual((row["verdict"], taken, len(row["raced"])), ("passed", 2, 1))
 
     def test_it_gives_up_after_the_last_payment(self):
         row, taken = self.walk(eramonitor.ATTEMPTS)
