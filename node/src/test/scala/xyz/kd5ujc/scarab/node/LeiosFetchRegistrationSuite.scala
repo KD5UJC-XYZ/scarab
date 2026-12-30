@@ -380,100 +380,112 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     "a reply held across a hot demotion is collected, and the next activation fetches on the bearer"
   ) { dir =>
     val blocks = Vector(offered(9, 0), offered(10, 100))
-    (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
-      for
-        _ <- blocks.traverse_(o =>
-          ok(LeiosFetchRig.write(theirs, o.point, o.eb, o.txs.zipWithIndex.map((t, i) => i -> t)))
-        )
-        acquired <- LeiosAcquired.create[IO]
-        node <- LeiosFetchRig.node(ours, acquired.acquisitions)
-        _ <- blocks.traverse_(o => LeiosFetchRig.tracked(node, o.announced))
-        (a, b) <- Bearer.inMemory[IO](64)
-        demote <- Deferred[IO, Unit]
-        demoted <- Deferred[IO, Unit]
-        asked <- Ref.of[IO, Int](0)
-        gates <- Deferred[IO, Unit].replicateA(2)
-        served = LeiosFetchStoreHandler(theirs)
-        // the first two body requests, one for each endorser block, wait for a gate each
-        holding = new LeiosFetchRequestHandler[IO]:
-          def block(point: EbPoint)(using Raise[IO, NetworkError]) =
-            asked.getAndUpdate(_ + 1).flatMap(n => gates.get(n.toLong).traverse_(_.get)) *>
-              served.block(point)
-          def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
-            served.blockTxs(point, bitmaps)
-        program = typed(
-          Served
-            .accept(b, magic, handlers(Some(holding)), LeiosFetchRig.accepting)
-            .background
-            .surround(
-              NodeToNode
-                .warmOverWithResults[IO, Bytes, Unit](
-                  a,
-                  magic,
-                  ChainSyncFixtures.rawItem,
-                  (),
-                  LeiosFetchRig.dialling
-                )
-                .use { warm =>
-                  // an activation whose client is offered both endorser blocks, demoted after
-                  // `until` as the governor demotes it, with the hot protocols' results
-                  def activation[A](until: IO[A]) =
-                    (warm.applications.activateHot *>
-                      warm.applications.startHot(false, leiosFetch = true))
-                      .flatMap(results =>
-                        warm
-                          .startHotProtocols(
-                            results,
-                            None,
-                            None,
-                            ChainSyncTimeouts.PeerTrust.Untrustable,
-                            None,
-                            leiosFetch = Some(
-                              node.initiator(connection, PeerPopulation.Ordinary, warm.keepAliveRtt)
+    // the stores open in the simulation: each has a writer, a fiber of the runtime it opened on
+    Settled(settle =>
+      (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
+        for
+          _ <- blocks.traverse_(o =>
+            ok(LeiosFetchRig.write(theirs, o.point, o.eb, o.txs.zipWithIndex.map((t, i) => i -> t)))
+          )
+          acquired <- LeiosAcquired.create[IO]
+          node <- LeiosFetchRig.node(ours, acquired.acquisitions)
+          _ <- blocks.traverse_(o => LeiosFetchRig.tracked(node, o.announced))
+          (a, b) <- Bearer.inMemory[IO](64)
+          demote <- Deferred[IO, Unit]
+          demoted <- Deferred[IO, Unit]
+          asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
+          gates <- Deferred[IO, Unit].replicateA(2)
+          served = LeiosFetchStoreHandler(theirs)
+          // the first two body requests, one for each endorser block, wait for a gate each
+          holding = new LeiosFetchRequestHandler[IO]:
+            def block(point: EbPoint)(using Raise[IO, NetworkError]) =
+              asked
+                .getAndUpdate(_ :+ point)
+                .flatMap(before => gates.get(before.size.toLong).traverse_(_.get)) *>
+                served.block(point)
+            def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
+              served.blockTxs(point, bitmaps)
+          program = typed(
+            Served
+              .accept(b, magic, handlers(Some(holding)), LeiosFetchRig.accepting)
+              .background
+              .surround(
+                NodeToNode
+                  .warmOverWithResults[IO, Bytes, Unit](
+                    a,
+                    magic,
+                    ChainSyncFixtures.rawItem,
+                    (),
+                    LeiosFetchRig.dialling
+                  )
+                  .use { warm =>
+                    // an activation whose client is offered both endorser blocks, demoted after
+                    // `until` as the governor demotes it, with the hot protocols' results
+                    def activation[A](until: IO[A]) =
+                      (warm.applications.activateHot *>
+                        warm.applications.startHot(false, leiosFetch = true))
+                        .flatMap(results =>
+                          warm
+                            .startHotProtocols(
+                              results,
+                              None,
+                              None,
+                              ChainSyncTimeouts.PeerTrust.Untrustable,
+                              None,
+                              leiosFetch = Some(
+                                node
+                                  .initiator(connection, PeerPopulation.Ordinary, warm.keepAliveRtt)
+                              )
                             )
-                          )
-                          .use(hot =>
-                            LeiosFetchRig.offering(node, connection)(
-                              blocks.map(o => o.point -> o.offer)
-                            )(
-                              until <*
-                                warm.applications.terminateHot <* hot.finishGracefully(false)
+                            .use(hot =>
+                              LeiosFetchRig.offering(node, connection)(
+                                blocks.map(o => o.point -> o.offer)
+                              )(
+                                until <*
+                                  warm.applications.terminateHot <* hot.finishGracefully(false)
+                              )
                             )
-                          )
+                        )
+                        .product(warm.applications.awaitAll(Set(ProtocolResults.Temperature.Hot)))
+                    LeiosFetchRig
+                      .running(node, Some(slot(10)))
+                      .surround(
+                        (
+                          activation(demote.get) <* demoted.complete(()),
+                          activation(acquired.next.replicateA(2).map(_.toSet))
+                        ).tupled
                       )
-                      .product(warm.applications.awaitAll(Set(ProtocolResults.Temperature.Hot)))
-                  LeiosFetchRig
-                    .running(node, Some(slot(10)))
-                    .surround(
-                      (
-                        activation(demote.get) <* demoted.complete(()),
-                        activation(acquired.next.replicateA(2).map(_.toSet))
-                      ).tupled
-                    )
-                }
-            )
-        )
-        control <- TestControl.execute(program)
-        // each step runs all that can run before the next: both requests are sent, the client is
-        // told to stop, and it has the first answer and the stop with the second answer to come
-        _ <- control.tickFor(1.second)
-        _ <- demote.complete(()) *> control.tickFor(1.second)
-        _ <- gates.headOption.traverse_(_.complete(())) *> control.tickFor(1.second)
-        held <- (asked.get, demoted.tryGet, control.results).tupled
-        _ <- gates.traverse_(_.complete(())) *> control.tickFor(30.seconds)
-        outcome <- control.results
-        whole <- blocks.traverse(o => ok(ours.lookupEbClosure(o.point)))
-      yield
-        assertEquals(held, (2, None, None))
-        val ended = ProtocolResults.LastToFinish.AllSucceeded(
-          Map(Protocols.ChainSync -> (), Protocols.BlockFetch -> (), Protocols.LeiosFetch -> ())
-        )
-        outcome match
-          case Some(Outcome.Succeeded(results)) =>
-            assertEquals(results, Right((((), ended), (blocks.map(_.point).toSet, ended))))
-          case other => fail(s"the second activation did not fetch: $other")
-        assertEquals(whole.map(_.map(_.map(_._2))), blocks.map(o => Some(o.txs)))
-    }
+                  }
+              )
+          )
+          ended <- program.background.use(joined =>
+            for
+              // each step is settled before the next: both requests are sent, the client is told to
+              // stop, and it has the first answer and the stop with the second answer to come
+              _ <- settle
+              _ <- demote.complete(()) *> settle
+              _ <- gates.headOption.traverse_(_.complete(())) *> settle
+              held <- (asked.get, demoted.tryGet).tupled
+              _ <- gates.traverse_(_.complete(()))
+              outcome <- joined.flatMap(_.embedError)
+            yield (held, outcome)
+          )
+          (held, results) = ended
+          requested <- asked.get
+          whole <- blocks.traverse(o => ok(ours.lookupEbClosure(o.point)))
+        yield
+          val both = blocks.map(_.point).toSet
+          // the first activation has asked for both bodies and has not ended
+          assertEquals((held._1.size, held._1.toSet, held._2), (2, both, None))
+          // and stored neither: the next one asks for both again
+          assertEquals((requested.size, requested.drop(2).toSet), (4, both))
+          val all = ProtocolResults.LastToFinish.AllSucceeded(
+            Map(Protocols.ChainSync -> (), Protocols.BlockFetch -> (), Protocols.LeiosFetch -> ())
+          )
+          assertEquals(results, Right((((), all), (both, all))))
+          assertEquals(whole.map(_.map(_.map(_._2))), blocks.map(o => Some(o.txs)))
+      }
+    )
   }
 
   dirs.test("an activation released with its LeiosFetch client running ends it with the cause") {
