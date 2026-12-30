@@ -24,14 +24,15 @@ class PeerReintersectSuite extends FailsOnUncaught:
       stopped: Option[AfterStop] = None
   )
 
-  /** What the session did once it was told to stop: how many headers it asked for, and how many
-    * replies the peer still owed, before the session was drained.
+  /** What the session did before it was drained: how many intersections it sought in all, and, once
+    * it was told to stop, how many headers it asked for and how many replies the peer still owed.
     */
-  private final case class AfterStop(requested: Int, outstanding: Int)
+  private final case class AfterStop(intersections: Int, requested: Int, outstanding: Int)
 
   /** When the governor tells the session to stop, if it does. */
   private enum Stop:
     case Never
+    case WithDetachedHeader
     case WithIntersection
     case WithHeader
 
@@ -95,7 +96,9 @@ class PeerReintersectSuite extends FailsOnUncaught:
             (inFlight.get, pending.get).tupled.flatMap {
               case (n, next +: rest) if n > 0 =>
                 pending.set(rest) *> inFlight.update(_ - 1) *>
-                  offered.get.flatMap(calls => told(Stop.WithHeader).whenA(calls.size > 1)) *>
+                  offered.get.flatMap(calls =>
+                    told(if calls.size > 1 then Stop.WithHeader else Stop.WithDetachedHeader)
+                  ) *>
                   IO.pure(Some(next))
               case _ => IO.pure(None)
             }
@@ -184,8 +187,8 @@ class PeerReintersectSuite extends FailsOnUncaught:
           )
           .use { peer =>
             val events = stop match
-              case Stop.WithIntersection        => 1
-              case Stop.Never | Stop.WithHeader => 2
+              case Stop.WithDetachedHeader | Stop.WithIntersection => 1
+              case Stop.Never | Stop.WithHeader                    => 2
             Fault
               .fiber(
                 peer.intersect(Vector(ChainSync.Point.Origin)) *>
@@ -195,8 +198,8 @@ class PeerReintersectSuite extends FailsOnUncaught:
               .product(
                 Option
                   .when(stop != Stop.Never)(
-                    settle *> (requested.get, inFlight.get)
-                      .mapN(AfterStop(_, _))
+                    settle *> (offered.get.map(_.size), requested.get, inFlight.get)
+                      .mapN(AfterStop(_, _, _))
                       // at rest, it ends once it is drained; the block of a header is never sent,
                       // so there only its ChainSync does, which a new intersection waits for
                       .flatTap(after =>
@@ -205,8 +208,9 @@ class PeerReintersectSuite extends FailsOnUncaught:
                             Fault
                               .fiber(peer.intersect(Vector(ChainSync.Point.Origin)))
                               .map(ended => assert(ended.isRight, ended.toString))
-                          case Stop.WithIntersection | Stop.Never => peer.quiesce
-                        ).whenA(after == AfterStop(0, 0))
+                          case Stop.WithDetachedHeader | Stop.WithIntersection | Stop.Never =>
+                            peer.quiesce
+                        ).whenA(after == AfterStop(2, 0, 0))
                       )
                   )
                   .sequence
@@ -250,13 +254,18 @@ class PeerReintersectSuite extends FailsOnUncaught:
   test("a session told to stop asks for no header, whatever the follower is busy with") {
     // the control message is read before every next action (`nextStep`, Client.hs:1258-1265,
     // ouroboros-consensus 88ae3dbc): after a new intersection, and after a header, whose other
-    // outstanding replies are collected
+    // outstanding replies are collected. The intersection that a detached header calls for is sought
+    // all the same: no `nextStep` comes before it (Client.hs:1506-1514)
     chain.flatMap(headers =>
-      List(Stop.WithIntersection -> 1, Stop.WithHeader -> 2).traverse_((stop, events) =>
+      List(
+        Stop.WithDetachedHeader -> 1,
+        Stop.WithIntersection -> 1,
+        Stop.WithHeader -> 2
+      ).traverse_((stop, events) =>
         session(headers, Some(0), stop)
           .map { run =>
             assertEquals(run.events.map(_.size), Right(events), stop.toString)
-            assertEquals(run.stopped, Some(AfterStop(0, 0)), stop.toString)
+            assertEquals(run.stopped, Some(AfterStop(2, 0, 0)), stop.toString)
           }
           .replicateA_(20)
       )

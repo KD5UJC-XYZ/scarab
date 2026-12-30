@@ -593,7 +593,7 @@ object Peer:
     *   Report against the source peer independently of this session's lifetime or error scope.
     * @param control
     *   What the governor asks of the hot protocols, where one runs them. The streaming producer
-    *   reads it whenever it chooses its next action, and once it is `Terminate` asks the peer for
+    *   reads it whenever it chooses its next step, and once it reads `Terminate` asks the peer for
     *   nothing more: it collects what is outstanding and rests until the session is drained.
     */
   def over[F[_]: Async](
@@ -616,8 +616,10 @@ object Peer:
       control: Option[F[ProtocolResults.Control]] = None
   ): Resource[F, Controlled[F]] =
     val F = Async[F]
-    // `controlMessageSTM` of `nextStep`, read before every next action of the client
-    // (ouroboros-consensus 88ae3dbc `MiniProtocol/ChainSync/Client.hs` 1258-1265)
+    // `controlMessageSTM`, read where the reference's client takes its `nextStep`: after an
+    // intersection and after each reply it handled, not between the requests it pipelines, nor
+    // before a new intersection it has already decided on (ouroboros-consensus 88ae3dbc
+    // `MiniProtocol/ChainSync/Client.hs` 1258-1265, 1393-1440, 1506-1514)
     val stopTold: F[Boolean] =
       control.existsM(_.map(_ == ProtocolResults.Control.Terminate))
     val workSession = selectionWork
@@ -1059,6 +1061,8 @@ object Peer:
               contexts <- Ref.of[F, ImmutableQueue[ChainSyncClient.Observer[F]]](
                 ImmutableQueue.empty
               )
+              // the stop was read after a reply: the rest of the pipeline is discarded
+              told <- Ref.of[F, Boolean](false)
               _ <- {
                 def head: F[ChainSyncClient.Observer[F]] = contexts.get.flatMap(
                   _.headOption.fold(
@@ -1070,9 +1074,15 @@ object Peer:
                 def pop: F[Unit] = contexts.update(_.drop(1))
                 def onAwait: F[Unit] = head.flatMap(_.awaitReply)
                 def stopping: F[Boolean] =
-                  (drainCompletion.get, pendingRestart.get, pendingEnd.get, pendingJump.get)
-                    .mapN { (drain, restart, end, jump) =>
-                      drain.nonEmpty || restart.nonEmpty || end.nonEmpty || jump.nonEmpty
+                  (
+                    drainCompletion.get,
+                    pendingRestart.get,
+                    pendingEnd.get,
+                    pendingJump.get,
+                    told.get
+                  )
+                    .mapN { (drain, restart, end, jump, stop) =>
+                      drain.nonEmpty || restart.nonEmpty || end.nonEmpty || jump.nonEmpty || stop
                     }
                 def submit: F[Unit] = F.uncancelable { poll =>
                   observer(chainSyncObserver, owned).capture.flatMap { captured =>
@@ -1106,8 +1116,9 @@ object Peer:
                                   case Right(batch) =>
                                     publish(batch) *>
                                       (pendingRestart.get, pendingEnd.get).tupled.flatMap {
-                                        case (None, None) => afterReply
-                                        case _            => F.unit
+                                        case (None, None) =>
+                                          stopTold.ifM(told.set(true), afterReply)
+                                        case _ => F.unit
                                       }
                                 }
 
@@ -1116,7 +1127,7 @@ object Peer:
                     }
                   )
                 F.tailRecM(ChainSyncPipelineDecision.Policy(settings.pipelineWindow)) { policy =>
-                  (stopping, stopTold).mapN(_ || _).flatMap {
+                  stopping.flatMap {
                     case true =>
                       pipeline.drain(onAwait)(_ => headerReceived *> pop) *> finishPendingEnd.as(
                         Right(())
@@ -1190,17 +1201,14 @@ object Peer:
           def afterReply: F[Unit] =
             genesis.traverse_ { control =>
               F.tailRecM(()) { _ =>
-                stopTold.ifM(
-                  F.pure(Right(())),
-                  F.race(drainRequested.get.flatMap(_.get), control.nextAfterReply).flatMap {
-                    case Left(_)                                         => F.pure(Right(()))
-                    case Right(ChainSyncJumping.Instruction.RunNormally) => F.pure(Right(()))
-                    case Right(ChainSyncJumping.Instruction.Wait)        => F.cede.as(Left(()))
-                    case Right(ChainSyncJumping.Instruction.Failed(problem)) =>
-                      control.failed[Either[Unit, Unit]](problem)
-                    case Right(instruction) => pendingJump.set(Some(instruction)).as(Right(()))
-                  }
-                )
+                F.race(drainRequested.get.flatMap(_.get), control.nextAfterReply).flatMap {
+                  case Left(_)                                         => F.pure(Right(()))
+                  case Right(ChainSyncJumping.Instruction.RunNormally) => F.pure(Right(()))
+                  case Right(ChainSyncJumping.Instruction.Wait)        => F.cede.as(Left(()))
+                  case Right(ChainSyncJumping.Instruction.Failed(problem)) =>
+                    control.failed[Either[Unit, Unit]](problem)
+                  case Right(instruction) => pendingJump.set(Some(instruction)).as(Right(()))
+                }
               }
             }
 
@@ -1248,7 +1256,7 @@ object Peer:
                             case Right(batch) =>
                               publish(batch) *>
                                 (pendingRestart.get, pendingEnd.get).tupled.flatMap {
-                                  case (None, None) => afterReply
+                                  case (None, None) => stopTold.ifM(F.unit, afterReply)
                                   case _            => F.unit
                                 }
                           }
@@ -1766,8 +1774,13 @@ object Peer:
                   patience.traverse_(
                     _.setPaused(LimitOnPatience.PauseReason.LocalCapacity, true)
                   ) *> drainRequested.get.flatMap(_.get)
+                // a new intersection or a jump taken as the last step's action is made first
+                def stops: F[Boolean] = (pendingRestart.get, pendingJump.get).tupled.flatMap {
+                  case (None, None) => stopTold
+                  case _            => F.pure(false)
+                }
                 F.tailRecM(()) { _ =>
-                  (drainCompletion.get, stopTold).tupled.flatMap {
+                  (drainCompletion.get, stops).tupled.flatMap {
                     case (Some(_), _) => change(_.ended).as(Right(()))
                     case (None, true) => rest.as(Left(()))
                     case (None, false) =>
