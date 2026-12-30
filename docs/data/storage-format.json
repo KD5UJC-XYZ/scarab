@@ -8,7 +8,7 @@
   "asked_at": "2026-12-30T16:13:23Z",
   "decided_at": "2026-12-30T17:21:09Z",
   "decision": "The owner approved the change. The test file is DatabaseLayoutGoldenSuite, which did not compile on main once #2034 and #2035 had both merged. It opens the database through the interface of #2034. Its expected values stay, and no byte Scarab reads or writes changes.",
-  "question": "Do you approve a storage format change that only updates this one test file to the new interface, along with the format check's record of it?",
+  "question": "That test file is one of those our storage format check protects, so even this edit counts as a storage format change. What changes: the test opens the database through the new interface, and the format check's record of that file is updated. The expected results stay the same. Your databases: nothing Scarab reads or writes changes, no existing database is affected, and nothing needs migrating. Alternatives: we could undo #2035, but that also touches protected files and loses the new tests. Changing the node's code to suit an outdated test would be worse. Do you approve a storage format change that only updates this one test file to the new interface, along with the format check's record of it?",
   "surface_sha256": "33e1f2cdc102a5c5d1c0d4830ed502f6d41cc814990f742c662b43bcd378ef54"
  },
  "surface": {
