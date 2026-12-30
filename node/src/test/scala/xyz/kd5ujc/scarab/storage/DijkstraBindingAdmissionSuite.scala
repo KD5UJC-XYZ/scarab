@@ -198,11 +198,17 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
   // the store's open refuses it, which is after 12.0 records its genesis
   test("12.0 refuses an endorser-block store it cannot open before it binds the database") {
     val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 1))
-    def another(leios: Path): IO[Unit] =
+    def made(leios: Path): IO[Unit] =
       LeiosStoreLocks
         .resource[IO]
         .flatMap(locks => LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](leios, locks)))
-        .use_ *> IO.blocking(LeiosStoreSuite.rewriteFormat(leios, record))
+        .use_
+    def another(leios: Path): IO[Unit] =
+      made(leios) *> IO.blocking(LeiosStoreSuite.rewriteFormat(leios, record))
+    // the newest immutable point, which the open decodes
+    val key = Bytes.wrap(Array.fill[Byte](3)(-1))
+    def corrupt(leios: Path): IO[Unit] =
+      made(leios) *> IO.blocking(LeiosStoreSuite.put(leios, "imm.ebs", key, Bytes.empty))
     // an import cut short as it put its store in place
     def cutShort(leios: Path): IO[Unit] = IO.blocking {
       val _ = JFiles.createDirectories(
@@ -215,6 +221,7 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
       )
     List[(Path => IO[Unit], Path => LeiosStoreError)](
       (another, _ => LeiosStoreError.UnknownFormat(record)),
+      (corrupt, _ => LeiosStoreError.Corrupt(LeiosRecord.PointKey, key)),
       (cutShort, occupied)
     ).traverse_ { (make, refusal) =>
       tempDir.use { dir =>

@@ -1647,6 +1647,10 @@ object LeiosStoreSuite:
 
   /** Replace the store's format record, as a store of another version would hold it. */
   def rewriteFormat(dir: Path, record: Bytes): Unit =
+    put(dir, "meta", Bytes.wrap("format".getBytes), record)
+
+  /** Write a record into the family `label` of the store in `dir`. */
+  def put(dir: Path, label: String, key: Bytes, value: Bytes): Unit =
     val names =
       scala.util.Using.resource(new Options())(o => RocksDB.listColumnFamilies(o, dir.toString))
     scala.util.Using.resource(new DBOptions()) { options =>
@@ -1657,10 +1661,10 @@ object LeiosStoreSuite:
         names.asScala.map(n => new ColumnFamilyDescriptor(n)).asJava,
         handles
       )
-      val meta = handles.asScala
-        .find(h => new String(h.getName) == "meta")
-        .getOrElse(throw new AssertionError("meta"))
-      db.put(meta, "format".getBytes, record.toArray)
+      val family = handles.asScala
+        .find(h => new String(h.getName) == label)
+        .getOrElse(throw new AssertionError(label))
+      db.put(family, key.toArray, value.toArray)
       handles.asScala.foreach(_.close())
       db.close()
     }

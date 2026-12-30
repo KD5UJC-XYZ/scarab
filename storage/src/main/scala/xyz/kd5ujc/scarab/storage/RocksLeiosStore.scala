@@ -981,7 +981,13 @@ object RocksLeiosStore:
   private[storage] def admissible[F[_]: Async](
       dir: Path
   )(using Raise[F, LeiosStoreError]): F[Unit] =
-    checked(uninterrupted(dir.toNioPath) *> placeAt(dir.toNioPath).void)
+    val nio = dir.toNioPath
+    checked(
+      uninterrupted(nio) *> placeAt(nio).flatMap {
+        case Place.Vacant => Right(())
+        case Place.Held   => promotedIn(nio).void
+      }
+    )
 
   /** Refuse `dir` if it is a link that leads to no store, nothing written. */
   private[storage] def linkAdmissible[F[_]: Async](
@@ -1354,6 +1360,14 @@ object RocksLeiosStore:
         )
       )
     yield store
+
+  /** [[initialPromotedSlot]] of the store in `dir`, opened for reading as [[recordIn]] opens it. */
+  private def promotedIn(dir: java.nio.file.Path): Either[LeiosStoreError, Word64] =
+    Using.resource(new Natives(create = false))(natives =>
+      Using.resource(
+        openWith(FamilyNames, natives)(RocksDB.openReadOnly(natives.db, dir.toString, _, _))
+      )(opened => initialPromotedSlot(opened.db, opened.families))
+    )
 
   /** The promoted slot of a store just opened: the one after the newest point the immutable
     * partition holds, 0 if it holds none (`initialPromotedSlot`, ouroboros-consensus d6856cd1
