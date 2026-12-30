@@ -60,11 +60,15 @@ python3 scripts/oracle_compare.py diff --reference "$D/preview-ref" --dump "$D/p
 segment of that many epochs then continues from its seed in a worker of its own. Each epoch costs one
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
-`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. A directory that holds another analyser's rows, or
-another chain's, is refused, `--out` and `--work` alike. A row that names no analyser, as written before the rows named one, is taken as 11.1.3's, and the command
-prints that it assumed so (`assumed`). A failed
-`db-analyser` ends the command with an error.
-`db-analyser` needs a ChainDB of its own (it opens the newest chunk for writing), which `--work` holds.
+`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. A directory
+that holds another analyser's rows, or another chain's, is refused, `--out` and `--work` alike, before anything is
+copied. For `--work` every file of every chunk it holds is compared with the source's, byte by byte unless the two are
+one file by a hard link, so a `--live` restart reads both copies once; a source that has grown since is accepted. A row
+that names no analyser, as written before the rows named one, is taken as 11.1.3's, and the command prints that it
+assumed so (`assumed`). A failed `db-analyser` ends the command with an error.
+`db-analyser` needs a ChainDB of its own, which `--work` holds: it opens the newest chunk for writing, and rewrites that
+chunk's index when it finds the chunk finished, so the chunks from the newest back to the first with a block in it are
+copies there and only the older ones hard links.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`
 has it apply every block with the full ledger rules instead of reapplying it, as the reference-loading
 acceptance does ([haskell-snapshots.md](../design/haskell-snapshots.md) section 12).
@@ -147,7 +151,8 @@ The comparison fails in five cases:
 - on a digest of a block the follower's log never extended (`unlogged`);
 - when the first block of an epoch on the follower's final chain has no digest that was compared and matched
   (`boundaries`; the epochs are counted from the genesis files). A block after the reference's immutable tip is named
-  there and does not fail;
+  there and does not fail, and neither does one that is `notFinalOnFollower`, provided another whole state of its epoch
+  matched, a digest's or one of the run's own comparisons (`compare.jsonl`);
 - when no digest was compared and matched.
 
 An excluded digest is not evidence of agreement: `epochsWithoutMatch` lists the epochs that have only such

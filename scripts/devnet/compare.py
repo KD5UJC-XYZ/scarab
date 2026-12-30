@@ -761,7 +761,7 @@ class Comparisons:
         era = result.get("era", era)
         refused = any(a.get("outcome") == "refused" for a in result.get("acquisitions", []))
         with self.lock:
-            if "slot" in result and all(answer.get("matched") for answer in answers.values()):
+            if whole_state_matched(result):
                 self.whole_slots.add(result["slot"])
             for query, answer in answers.items():
                 row = self.whole[query][era]
@@ -934,6 +934,19 @@ def whole_failures(comparisons, era, minimum):
         if whole["matched"] < minimum:
             failures.append(f"{era}: only {whole['matched']} matched same-point {query} answers (need {minimum})")
     return failures
+
+
+def whole_state_matched(result):
+    """Whether every answer of a `whole_state` result matched."""
+    answers = result.get("answers") or {}
+    return "slot" in result and bool(answers) and all(answer.get("matched") for answer in answers.values())
+
+
+def matched_slots(file):
+    """The slots of a run's complete same-point states whose every answer matched, by its `compare.jsonl`."""
+    lines = file.read_text().splitlines() if file.exists() else []
+    return {row["wholeState"]["slot"] for row in map(json.loads, lines)
+            if whole_state_matched(row.get("wholeState") or {})}
 
 
 def epoch_coverage(comparisons, epochs, target, tip):

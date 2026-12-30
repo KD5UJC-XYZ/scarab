@@ -13,6 +13,7 @@ import subprocess
 import time
 
 from devnet.cluster import NODE_BIN, OWN_NODE, node_images
+from devnet.compare import matched_slots
 from devnet.epochs import of_run
 from devnet.nodebuilds import DEFAULT, REFERENCE_RELEASE, UnknownBuild, image_release, release_of
 from devnet.util import ENV, SINGLE_FOLLOWER, docker, is_starvation_warning, put_file, read_log, ref
@@ -46,12 +47,18 @@ def first_pool_release(name, container=None):
                            f"if test -e {chosen}; then {chosen} --version; else {OWN_NODE} --version; fi").stdout)
 
 
-def judge_of(name, analyser, container=None):
-    """(the `NodeRelease` of pool 1, the analyser's `Release` that judges it), `analyser` as in `run`. Raises
-    NoAnalyser or UnknownBuild when none does."""
+def judge_of(name, root, analyser, container=None):
+    """(the `NodeRelease` of pool 1, the analyser's `Release` that judges it and the follower), `analyser` as in `run`.
+    Raises NoAnalyser or UnknownBuild when none does. The follower's builds are read from its log, which names them at
+    each start, so this can be asked while it runs."""
     node = first_pool_release(name, container)
     release = release_for(node.build.value, analyser)
     require_node(release, node)
+    builds = mirrored_builds(root)
+    if not builds or any(session != {node.build.value} for session in builds):
+        named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
+        raise NoAnalyser(f"the follower's log names {named} as what each of its starts mirrored, and pool 1 and its "
+                         f"db-analyser are of {node.build.value} alone")
     return node, release
 
 
@@ -322,16 +329,7 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
     except (finality.ChainRebuildError, OSError, ValueError) as e:
         return {"digests": len(dumps)}, [f"oracle: the follower's final chain cannot be rebuilt from its log: {e}"]
     try:
-        node, release = judge_of(name, analyser, ref_container)
-        node = node.build
-    except (NoAnalyser, UnknownBuild) as e:
-        return {"digests": len(dumps)}, [f"oracle: {e}"]
-    builds = mirrored_builds(root)
-    if not builds or any(session != {node.value} for session in builds):
-        named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
-        return {"digests": len(dumps)}, [f"oracle: the follower's log names {named} as what each of its starts "
-                                         f"mirrored, and pool 1 and its db-analyser are of {node.value} alone"]
-    try:
+        _, release = judge_of(name, root, analyser, ref_container)
         used = provide_analyser(name, release, analyser, ref_container)
         config = analyser_config(name, release, ref_container)
     except NoAnalyser as e:
@@ -383,7 +381,8 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
              "era": entry.get("era"), "matched": entry.get("matched"), "differences": entry.get("differenceCount"),
              "error": entry.get("error")})
     summary, failures = finality.summarize(results, len(dumps), k, tip, follower.tip, agree)
-    summary["boundaries"], missing = finality.boundary_coverage(results, follower.blocks, of_run(root))
+    summary["boundaries"], missing = finality.boundary_coverage(results, follower.blocks, of_run(root),
+                                                                matched_slots(root / "compare.jsonl"))
     failures += missing
     summary["analyser"] = used
     (root / "oracle-summary.json").write_text(json.dumps(summary, indent=2))

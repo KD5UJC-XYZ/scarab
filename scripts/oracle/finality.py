@@ -317,22 +317,30 @@ def epochs_without_match(rows):
     return sorted(e for e, matched in epochs.items() if not any(matched))
 
 
-def boundary_coverage(rows, blocks, epochs):
+def boundary_coverage(rows, blocks, epochs, compared=()):
     """(what became of each boundary, failures), over the first block of every epoch after the first one after Byron
     on the follower's final chain `blocks`: the block whose state the follower has to write (`StateDump.Targets`),
     found without any digest. `epochs` is the devnet's `epochs.Epochs`. A boundary not yet final on the reference is
-    named and is no failure, as its digest is not."""
+    named and is no failure, as its digest is not. Nor is one the follower may still roll back: the two nodes have
+    different blocks there, so nothing was matched, and the epoch needs another whole state that was, a digest's or one
+    of `compared`, the slots at which a run's own comparison matched every answer (`compare.matched_slots`)."""
     first, seen = {}, {r["hash"]: r for r in rows}
+    elsewhere = {epochs.of(slot) for slot in (*compared, *(r["slot"] for r in rows if r.get("matched")))}
     for b in blocks:
         first.setdefault(epochs.of(b.slot), b)
     became = {}
     for epoch in sorted(e for e in first if e > epochs.byron):
         row = seen.get(first[epoch].hash)
         became[epoch] = ("noDigest" if row is None else "matched" if row.get("matched") else row["verdict"].value)
-    missed = [e for e, what in became.items() if what not in ("matched", Verdict.NOT_YET_IMMUTABLE.value)]
+    volatile = [e for e, what in became.items() if what == Verdict.NOT_FINAL_ON_FOLLOWER.value]
+    missed = [e for e, what in became.items() if what not in ("matched", Verdict.NOT_YET_IMMUTABLE.value)
+              and e not in volatile]
+    alone = [e for e in volatile if e not in elsewhere]
     return ({"matched": [e for e, what in became.items() if what == "matched"],
              "notMatched": {e: what for e, what in became.items() if what != "matched"}},
-            [f"oracle: the state at the first block of epochs {missed} was not compared and matched"] if missed else [])
+            ([f"oracle: the state at the first block of epochs {missed} was not compared and matched"] if missed else [])
+            + ([f"oracle: the first block of epochs {alone} is not final on the follower, and no other whole state of "
+                f"them was matched"] if alone else []))
 
 
 SCOPE = {
@@ -343,7 +351,8 @@ SCOPE = {
     "excluded": [v.value for v in Verdict if v.excluded],
     "failures": ["a difference or error in a compared digest", "immutable chains that disagree",
                  "a digest of a block the follower's log never extended", "a log or listing that is not one chain",
-                 "no digest compared and matched", "an epoch's first block without a matched digest"],
+                 "no digest compared and matched", "an epoch's first block without a matched digest, or not final and the epoch without another "
+                 "matched whole state"],
 }
 
 

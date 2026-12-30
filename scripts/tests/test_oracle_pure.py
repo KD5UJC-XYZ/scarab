@@ -183,6 +183,7 @@ class ReferenceRunTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = pathlib.Path(directory.name)
         self.launched, self.logged, self.broken = [], [], False
+        self.opened = lambda immutable: None  # what the analyser does to the database it opens
         self.source("db", self.HASHES)
 
     def source(self, name, hashes):
@@ -190,7 +191,8 @@ class ReferenceRunTest(unittest.TestCase):
         immutable.mkdir(parents=True)
         (immutable / "00000.secondary").write_bytes(b"\0" * 16 + b"".join(hashes.values()))
 
-    def run_reference(self, release=reference.OWN, db="db", work="work", analyser=None, seed_every=2, hashes=None):
+    def run_reference(self, release=reference.OWN, db="db", work="work", analyser=None, seed_every=2, hashes=None,
+                      live=False):
         """`run` on a daemon thread, as a run that waits for ever must fail its test and not hold it."""
         import threading
         from unittest import mock
@@ -200,6 +202,7 @@ class ReferenceRunTest(unittest.TestCase):
             slot = argv[argv.index("--store-ledger") + 1]
             ledger_dir = pathlib.Path(next(a for a in argv if a.endswith(":/db"))[:-4]) / "ledger"
             (ledger_dir / f"{slot}_db-analyser").mkdir()
+            self.opened(ledger_dir.parent / "immutable")
             if self.broken:
                 return subprocess.CompletedProcess(argv, 1, "", "cannot read the chain")
             return subprocess.CompletedProcess(argv, 0, f"Snapshot stored at SlotNo {slot}", "")
@@ -214,7 +217,7 @@ class ReferenceRunTest(unittest.TestCase):
             try:
                 ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / "out", 100, 1, 3,
                                            jobs=2, seed_every=seed_every, log=self.logged.append, release=release,
-                                           analyser=analyser))
+                                           analyser=analyser, live=live))
             except BaseException as error:
                 ended.append(error)
         real = subprocess.run
@@ -270,6 +273,101 @@ class ReferenceRunTest(unittest.TestCase):
         self.assertEqual(self.logged, [{"assumed": "3 epochs in the output directory name no analyser: taken as 11.1.3's"}])
         with self.assertRaises(reference.OtherSource):
             self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
+
+    def chunks(self, name, *contents, magic="1"):
+        """A database `name` of the chunks `contents`: the bytes of each one's three files, the hashes in the index."""
+        immutable = self.root / name / "immutable"
+        immutable.mkdir(parents=True, exist_ok=True)
+        (self.root / name / "protocolMagicId").write_text(magic)
+        for n, content in enumerate(contents):
+            for ext in reference.EXTENSIONS:
+                (immutable / f"{n:05d}.{ext}").write_bytes(ext.encode() + content)
+        return immutable
+
+    @staticmethod
+    def content(immutable):
+        return {f.name: f.read_bytes() for f in immutable.iterdir()}
+
+    HELD = b"".join(HASHES.values())
+
+    def test_a_live_run_over_another_database_leaves_the_first_ones_files_alone(self):
+        """The offline run's working copy is hard links to `first`; the refusal comes before anything is copied."""
+        first = self.chunks("first", b"a" + self.HELD, b"b", b"c")
+        self.chunks("other", b"a" + self.HELD, b"another and longer", b"c", b"d")
+        before = self.content(first)
+        self.run_reference(db="first")
+        self.assertTrue((self.root / "work/base/immutable/00001.chunk").samefile(first / "00001.chunk"))
+        with self.assertRaisesRegex(reference.OtherSource, "give another --work"):
+            self.run_reference(db="other", live=True)
+        self.assertEqual(self.content(first), before)
+
+    def test_no_copy_is_written_into_a_file_with_another_link(self):
+        first = self.chunks("first", b"a", b"b", b"c")
+        linked = self.root / "target" / "immutable"
+        linked.mkdir(parents=True)
+        for file in first.iterdir():
+            (linked / file.name).hardlink_to(file)
+        before = self.content(first)
+        self.chunks("other", b"a", b"another and longer", b"c", b"d")
+        self.assertEqual(reference.sync_immutable(self.root / "other", self.root / "target"), 3)
+        self.assertEqual(self.content(first), before)
+        self.assertEqual((linked / "00001.chunk").read_bytes(), b"chunkanother and longer")
+
+    def test_the_analyser_writes_into_no_file_of_the_database(self):
+        """It may rewrite the files of the newest chunk with a block in it when it opens the copy: here the third is
+        empty, so the second's."""
+        for live in (False, True):
+            name, work = f"db-{live}", f"work-{live}"
+            immutable = self.chunks(name, b"a" + self.HELD, b"b", b"c")
+            (immutable / "00002.chunk").write_bytes(b"")
+            before = self.content(immutable)
+            self.opened = lambda copy: [f.open("ab").write(b"!") for n in ("00001", "00002")
+                                        for f in copy.glob(f"{n}.*")]
+            shutil.rmtree(self.root / "out", ignore_errors=True)
+            with self.subTest(live=live):
+                self.run_reference(db=name, work=work, live=live)
+                self.assertEqual(self.content(immutable), before)
+                self.assertEqual({k: v for k, v in before.items() if not (live and k.startswith("00002"))},
+                                 self.content(self.root / work / "base" / "immutable"))
+
+    def test_every_copied_chunk_is_the_sources(self):
+        """The working copy's last chunk is of a fork; the chunks before it are the same."""
+        self.chunks("db", b"a" + self.HELD, b"b", b"c")
+        self.run_reference()
+        shutil.rmtree(self.root / "out")
+        for n, name in enumerate(f"0000{c}.{ext}" for c in range(3) for ext in reference.EXTENSIONS):
+            fork = self.chunks(f"fork{n}", b"a" + self.HELD, b"b", b"c")
+            (fork / name).write_bytes((fork / name).read_bytes()[:-1] + b"?")
+            with self.subTest(name), self.assertRaisesRegex(reference.OtherSource, f"{name} differs.*another --work"):
+                self.run_reference(db=f"fork{n}")
+        self.chunks("elsewhere", b"a" + self.HELD, b"b", b"c", magic="2")
+        with self.assertRaisesRegex(reference.OtherSource, "protocolMagicId differs"):
+            self.run_reference(db="elsewhere")
+        self.chunks("shorter", b"a" + self.HELD, b"b")
+        with self.assertRaisesRegex(reference.OtherSource, "00002.chunk differs"):
+            self.run_reference(db="shorter")
+
+    def test_a_source_that_has_grown_is_the_same_chain(self):
+        for live in (False, True):
+            name, work = f"db-{live}", f"work-{live}"
+            self.chunks(name, b"a" + self.HELD, b"b", b"c")
+            shutil.rmtree(self.root / "out", ignore_errors=True)
+            self.run_reference(db=name, work=work, live=live)
+            shutil.rmtree(self.root / name)
+            self.chunks(name, b"a" + self.HELD, b"b", b"c and more", b"d")
+            with self.subTest(live=live):
+                self.assertEqual(len(self.run_reference(db=name, work=work, live=live)), 3)
+                newest = self.root / work / "base" / "immutable" / "00002.chunk"
+                self.assertEqual(newest.read_bytes(), b"chunkc and more" if live else b"chunkc")
+
+    def test_what_an_interrupted_run_left_is_not_taken_up(self):
+        """A copy that was cut short, and a seed of other segments than this run's."""
+        self.chunks("db", b"a" + self.HELD, b"b", b"c")
+        (self.root / "work" / "base.making" / "immutable").mkdir(parents=True)
+        (self.root / "work" / "seeds" / "0" / "7_db-analyser").mkdir(parents=True)
+        self.assertEqual(len(self.run_reference()), 3)
+        self.assertEqual(len(list((self.root / "work" / "base" / "immutable").iterdir())), 9)
+        self.assertFalse((self.root / "work" / "seeds" / "0" / "7_db-analyser").exists())
 
     def test_another_chain_needs_its_own_directories(self):
         self.run_reference()

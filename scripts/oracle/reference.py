@@ -29,25 +29,55 @@ from .analyse import ANALYSERS, GIVEN, Analyser, NodeBuild, REFERENCE_IMAGE
 OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
 
+EXTENSIONS = ("chunk", "primary", "secondary")  # the files of one chunk of an ImmutableDB
+
+
+def chunks_of(immutable):
+    """The chunk numbers of an ImmutableDB directory, as its file names write them, in order."""
+    return sorted({f.name.split(".")[0] for f in immutable.iterdir() if f.name[:5].isdigit()}) if immutable.exists() else []
+
+
+def put_copy(source, target):
+    """Make `target` a file of its own with `source`'s content. It is written aside and renamed into place: `target`
+    may be a hard link, and writing into it would write into every file it is linked to."""
+    aside = target.parent.parent / f"{target.name}.copying"
+    aside.unlink(missing_ok=True)
+    shutil.copyfile(source, aside)
+    os.replace(aside, target)
+
+
 def link_tree(src, dst):
-    """A copy of the ImmutableDB made of hard links (db-analyser reopens the newest chunk but does not change it)."""
+    """A copy of the ImmutableDB made of hard links, but for the files `db-analyser` may write into when it opens the
+    copy: it validates the newest chunk with a block in it and rewrites that chunk's index when it finds the chunk
+    finished or damaged (ouroboros-consensus 88ae3dbc, `Storage/ImmutableDB/Impl/Validation.hs`,
+    `validateMostRecentChunk`). Those are files of their own, from the newest chunk back to that one."""
     subprocess.run(["cp", "-al", str(src), str(dst)], check=True)
+    for c in reversed(chunks_of(dst)):
+        for ext in EXTENSIONS:
+            if (src / f"{c}.{ext}").exists():
+                put_copy(src / f"{c}.{ext}", dst / f"{c}.{ext}")
+        if (src / f"{c}.chunk").exists() and (src / f"{c}.chunk").stat().st_size:
+            break
 
 
 def sync_immutable(source, target):
     """Copy the finished chunks of a live node's `source/immutable` to `target/immutable` (all but the newest
-    chunk, which the node is still appending to). Returns the number of chunks copied."""
+    chunk, which the node is still appending to, and which is taken away if an offline run linked it). `target` has to
+    hold the same chain (`require_same_source`). Returns the number of chunks copied."""
     src, dst = pathlib.Path(source) / "immutable", pathlib.Path(target) / "immutable"
     dst.mkdir(parents=True, exist_ok=True)
-    chunks = sorted({f.name.split(".")[0] for f in src.iterdir() if f.name[:5].isdigit()})
+    chunks = chunks_of(src)
+    for c in chunks[-1:]:
+        for ext in EXTENSIONS:
+            (dst / f"{c}.{ext}").unlink(missing_ok=True)
     for c in chunks[:-1]:
-        for ext in ("chunk", "primary", "secondary"):
+        for ext in EXTENSIONS:
             s, d = src / f"{c}.{ext}", dst / f"{c}.{ext}"
             if s.exists() and (not d.exists() or d.stat().st_size != s.stat().st_size):
-                shutil.copyfile(s, d)
+                put_copy(s, d)
     magic = pathlib.Path(source) / "protocolMagicId"
     if magic.exists():
-        shutil.copyfile(magic, pathlib.Path(target) / "protocolMagicId")
+        put_copy(magic, dst.parent / "protocolMagicId")
     return max(len(chunks) - 1, 0)
 
 
@@ -97,11 +127,40 @@ class OtherSource(ValueError):
     """The output or working directory holds the work of another analyser or of another chain."""
 
 
+def starts_with(whole, part, block=1 << 20):
+    """Whether the file `whole` starts with the bytes of the file `part`."""
+    if whole.samefile(part):
+        return True
+    if whole.stat().st_size < part.stat().st_size:
+        return False
+    with whole.open("rb") as a, part.open("rb") as b:
+        while piece := b.read(block):
+            if a.read(len(piece)) != piece:
+                return False
+    return True
+
+
+def foreign_file(base, db):
+    """The first file of the working copy `base` that is not `db`'s, by its content, or None. The source may have
+    grown since: the copy's newest chunk is then the start of the source's, and the source has chunks after it. Every
+    chunk before that one is finished and stays as it is."""
+    ours, theirs = base / "immutable", pathlib.Path(db) / "immutable"
+    copied = chunks_of(ours)
+    files = [(ours / f"{c}.{ext}", theirs / f"{c}.{ext}", c == copied[-1]) for c in copied for ext in EXTENSIONS]
+    files.append((base / "protocolMagicId", pathlib.Path(db) / "protocolMagicId", False))
+    for copy, source, growing in files:
+        if copy.exists() and not (source.exists() and starts_with(source, copy)
+                                  and (growing or source.stat().st_size == copy.stat().st_size)):
+            return copy
+    return None
+
+
 def require_same_source(rows, base, db, release):
     """OtherSource unless `rows`, the ones already in the output directory, are `release`'s and of the chain in `db`,
-    and `base`, the working copy that is read, holds that chain too. A row that names no analyser was written when
-    11.1.3's was the only one. A block's hash commits to the chain before it, so the newest row's block speaks for the
-    rows before it; the hashes of an ImmutableDB's blocks are in its `secondary` files."""
+    and `base`, the working copy that is read, is a copy of that chain, every file of it (`foreign_file`). Nothing is
+    written before this. A row that names no analyser was written when 11.1.3's was the only one. A block's hash commits
+    to the chain before it, so the newest row's block speaks for the rows before it; the hashes of an ImmutableDB's
+    blocks are in its `secondary` files."""
     immutable = pathlib.Path(db) / "immutable"
     others = {r.get("analyser", OWN.version) for r in rows} - {release.version}
     if others:
@@ -112,11 +171,9 @@ def require_same_source(rows, base, db, release):
                                       for f in sorted(immutable.glob("*.secondary"), reverse=True)):
         raise OtherSource(f"the output directory holds epochs of another chain: block {newest['hash']} at slot "
                           f"{newest['slot']} is not in {immutable}; give another --out")
-    copied = sorted((base / "immutable").glob("*.secondary"))
-    finished = copied[:-1] or copied  # the newest chunk of `db` may have grown since
-    source = immutable / finished[-1].name if finished else None
-    if source is not None and not (source.exists() and source.read_bytes() == finished[-1].read_bytes()):
-        raise OtherSource(f"{base} is a copy of another chain than {db}: give another --work")
+    foreign = foreign_file(base, db)
+    if foreign is not None:
+        raise OtherSource(f"{base} is a copy of another chain than {db} ({foreign.name} differs): give another --work")
 
 
 def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN.layout):
@@ -150,19 +207,23 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     work = pathlib.Path(work)
     work.mkdir(parents=True, exist_ok=True)
     base = work / "base"
-    if live:
-        sync_immutable(db, base)
-    elif not base.exists():
-        base.mkdir()
-        link_tree(pathlib.Path(db) / "immutable", base / "immutable")
-        magic = pathlib.Path(db) / "protocolMagicId"
-        if magic.exists():
-            shutil.copyfile(magic, base / "protocolMagicId")
     index = Index(out)
     unnamed = sum(1 for r in index.rows.values() if "analyser" not in r)
     if unnamed:
         log({"assumed": f"{unnamed} epochs in the output directory name no analyser: taken as {OWN.version}'s"})
     require_same_source(index.rows.values(), base, db, release)
+    if live:
+        sync_immutable(db, base)
+    elif not base.exists():
+        # put in place whole: a copy that was cut short would pass for one of a shorter chain
+        making = work / "base.making"
+        shutil.rmtree(making, ignore_errors=True)
+        making.mkdir()
+        link_tree(pathlib.Path(db) / "immutable", making / "immutable")
+        magic = pathlib.Path(db) / "protocolMagicId"
+        if magic.exists():
+            shutil.copyfile(magic, making / "protocolMagicId")
+        making.rename(base)
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]
     if not todo:
@@ -170,7 +231,8 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     segments = [todo[i:i + seed_every] for i in range(0, len(todo), seed_every)]
     seeds = [threading.Event() for _ in segments]
     seed_dir = work / "seeds"
-    seed_dir.mkdir(exist_ok=True)
+    shutil.rmtree(seed_dir, ignore_errors=True)  # an interrupted run's are of its own segments
+    seed_dir.mkdir()
     failed = []
 
     def chain_dir(name):

@@ -391,11 +391,12 @@ class RunTest(unittest.TestCase):
 
 class BoundaryCoverageTest(unittest.TestCase):
     """The boundaries owed are the follower's own chain's, whether or not a digest was written of them."""
-    def coverage(self, **rows):
+    def coverage(self, compared=(), **rows):
         from devnet.epochs import Epochs
-        blocks = [finality.Block(slot, h(n), n) for n, slot in enumerate((5, 20, 130, 160, 210, 330))]
-        named = [{"hash": h(int(n[1:])), **row} for n, row in rows.items()]
-        return finality.boundary_coverage(named, blocks, Epochs(1, 10, 100))
+        slots = (5, 20, 130, 160, 210, 330)
+        blocks = [finality.Block(slot, h(n), n) for n, slot in enumerate(slots)]
+        named = [{"hash": h(int(n[1:])), "slot": slots[int(n[1:])], **row} for n, row in rows.items()]
+        return finality.boundary_coverage(named, blocks, Epochs(1, 10, 100), compared)
 
     def test_a_boundary_without_a_digest_fails(self):
         matched = {"verdict": finality.Verdict.COMPARE, "matched": True}
@@ -410,6 +411,32 @@ class BoundaryCoverageTest(unittest.TestCase):
         self.assertEqual(self.coverage(b2=matched, b4=matched, b5=waiting),
                          ({"matched": [2, 3], "notMatched": {4: "notYetImmutable"}}, []))
         self.assertEqual(len(self.coverage(b2=matched, b4=matched, b5={"verdict": finality.Verdict.COMPARE})[1]), 1)
+
+
+    def test_a_boundary_the_follower_may_still_roll_back_needs_another_matched_state_of_its_epoch(self):
+        """Epoch 4's first block, at slot 330, is a volatile fork: neither a failure nor a match."""
+        matched = {"verdict": finality.Verdict.COMPARE, "matched": True}
+        volatile = {"verdict": finality.Verdict.NOT_FINAL_ON_FOLLOWER}
+        rows = {"b2": matched, "b4": matched, "b5": volatile}
+        summary = {"matched": [2, 3], "notMatched": {4: "notFinalOnFollower"}}
+        self.assertEqual(self.coverage(compared=[340], **rows), (summary, []))
+        for elsewhere in ((), [250]):  # epoch 3's
+            with self.subTest(elsewhere=elsewhere):
+                became, failures = self.coverage(compared=elsewhere, **rows)
+                self.assertEqual((became, len(failures)), (summary, 1))
+                self.assertIn("epochs [4] is not final on the follower", failures[0])
+
+    def test_the_matched_states_of_a_run_are_read_from_its_comparisons(self):
+        from devnet.compare import matched_slots
+        answers = {"DebugNewEpochState": {"matched": True}, "GetUTxOWhole": {"matched": True}}
+        rows = [{"era": "conway", "wholeState": {"slot": 340, "answers": answers}},
+                {"era": "conway", "wholeState": {"slot": 350, "answers": {**answers, "GetUTxOWhole": {"matched": False}}}},
+                {"era": "conway", "wholeState": {"skipped": "no common point"}}, {"tip": {"slot": 360}, "matched": True}]
+        with tempfile.TemporaryDirectory() as t:
+            file = pathlib.Path(t) / "compare.jsonl"
+            self.assertEqual(matched_slots(file), set())
+            file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            self.assertEqual(matched_slots(file), {340})
 
 
 class AnalyserTest(unittest.TestCase):
@@ -482,6 +509,21 @@ class AnalyserTest(unittest.TestCase):
                     patch.object(devnet, "stop_follower", side_effect=AssertionError("stopped")), \
                     self.assertRaisesRegex(SystemExit, "the follower was left as it is"):
                 oracle_cmd.oracle(SimpleNamespace(name="n", analyser=analyser))
+
+    def test_a_follower_of_another_build_is_refused_while_it_runs(self):
+        """Pool 1 and the analyser are both 11.2.4's; the follower's log says it mirrors 11.1."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from devnet import oracle_cmd
+        from oracle import devnet
+        with tempfile.TemporaryDirectory() as t, patch.object(oracle_cmd, "data_root", return_value=pathlib.Path(t)), \
+                patch.object(devnet, "docker", return_value=SimpleNamespace(stdout=f"git rev {self.REVISION['11.2']}\n")), \
+                patch.object(oracle_cmd, "docker", return_value=SimpleNamespace(stdout="running\n")), \
+                patch.object(devnet, "stop_follower", side_effect=AssertionError("stopped")), \
+                self.assertRaisesRegex(SystemExit, "names \\['11.1'\\] as what .* the follower was left as it is"):
+            log = "".join(json.dumps(e) + "\n" for e in self.start("11.1"))
+            (pathlib.Path(t) / "follower.jsonl").write_text(log)
+            oracle_cmd.oracle(SimpleNamespace(name="n", analyser=self.analyser()))
 
     def test_another_file_is_not_the_analyser(self):
         with self.assertRaisesRegex(SystemExit, "is not the db-analyser of 11.2.4"):
