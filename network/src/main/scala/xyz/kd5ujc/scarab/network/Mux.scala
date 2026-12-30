@@ -850,8 +850,10 @@ object Mux:
           )
           .sequence
       )
-      view <- scheduling.fold(Resource.pure[F, (Bearer[F], F[Unit])](transport -> F.unit))(_ =>
-        transport.writableTransport
+      // only the scheduled writer waits for the bearer to take a write before it asks for its grant
+      view <- queues.fold(
+        _ => Resource.pure[F, (Bearer[F], F[Unit])](transport -> F.unit),
+        _ => transport.writableTransport
       )
       // acquired before the reader and the writer start, so released after both have stopped
       cells <- counters.traverse(_.cells)
