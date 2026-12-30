@@ -99,8 +99,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
         _ <- seed(dir, futureSnapshot)
         original <- tree(dir)
         result <- attempt(
-          ChainStorage
-            .preflight[IO](
+          StorageTestKit
+            .checked(
               dir,
               Some(setup.identity),
               confirmLegacy = true,
@@ -147,8 +147,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
         _ <- seed(dir, malformed)
         original <- tree(dir)
         result <- attempt(
-          ChainStorage
-            .preflight[IO](
+          StorageTestKit
+            .checked(
               dir,
               Some(setup.identity),
               confirmLegacy = true,
@@ -176,8 +176,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
         _ <- seed(dir, v5, format = "scarab immutable store v9")
         original <- tree(dir)
         result <- attempt(
-          ChainStorage
-            .preflight[IO](
+          StorageTestKit
+            .checked(
               dir,
               Some(setup.identity),
               confirmLegacy = true,
@@ -200,8 +200,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
         _ <- seed(dir, v5, index = futureIndex)
         original <- tree(dir)
         result <- attempt(
-          ChainStorage
-            .preflight[IO](
+          StorageTestKit
+            .checked(
               dir,
               Some(setup.identity),
               confirmLegacy = true,
@@ -223,8 +223,8 @@ class IdentitySnapshotPreflightSuite extends CatsEffectSuite:
         _ <- seed(dir, v5, slots = chunkSlots + 1)
         original <- tree(dir)
         result <- attempt(
-          ChainStorage
-            .preflight[IO](
+          StorageTestKit
+            .checked(
               dir,
               Some(setup.identity),
               confirmLegacy = true,

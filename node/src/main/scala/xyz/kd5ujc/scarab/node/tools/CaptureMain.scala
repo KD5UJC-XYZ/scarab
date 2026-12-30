@@ -5,8 +5,8 @@ import cats.effect.{Deferred, ExitCode, IO, IOApp}
 import cats.mtl.{Handle, Raise}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.network.{IngressLimits, Mux, NodeToNode}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild, ReferenceBuildNotYet}
+import xyz.kd5ujc.scarab.network.{HotBundle, IngressLimits, Mux, NodeToNode}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ByronSpan, ChainError, ChainSyncInternalProblem, Header, NodeError}
 import xyz.kd5ujc.scarab.node.{Peer, SyncEvent}
 
@@ -34,13 +34,21 @@ object CaptureMain extends IOApp:
       epochSlots: BigInt,
       referenceBuild: Option[ReferenceBuild]
   ):
-    /** The peer, dialled with the ingress limits of the build it names, or of the default one. */
+    /** The peer, dialled with the ingress limits and the handshake of the build it names, or of the
+      * default one: its version table, up to the newest version it has released, as its node dials
+      * without experimental protocols.
+      */
     def peerSettings: Peer.Settings =
-      val ingress = IngressLimits.nodeToNode(referenceBuild.getOrElse(ReferenceBuild.Default))
+      val build = referenceBuild.getOrElse(ReferenceBuild.Default)
+      val bundle = HotBundle.of(build)
       Peer.Settings(
         peer,
         magic,
-        network = NodeToNode.Settings(mux = Mux.Config(ingress = ingress)),
+        network = NodeToNode.Settings(
+          mux = Mux.Config(ingress = IngressLimits.nodeToNode(build)),
+          maxVersion = bundle.versions.released,
+          bundle = bundle
+        ),
         byronEpochSlots = epochSlots,
         referenceBuild = referenceBuild
       )
@@ -69,11 +77,7 @@ object CaptureMain extends IOApp:
       referenceBuild <- flags.get("reference-build") match
         case None => Some(None)
         case Some(v) =>
-          ReferenceBuild
-            .parse(v)
-            .toOption
-            .flatMap(ReferenceBuildNotYet.admitted(_).toOption)
-            .map(Some(_))
+          ReferenceBuild.parse(v).toOption.map(Some(_))
     yield Options(peer, magic, blocks, out, from, fromBlockNo, epochSlots, referenceBuild)
 
   def run(args: List[String]): IO[ExitCode] =

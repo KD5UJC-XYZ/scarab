@@ -5,7 +5,7 @@ Part of the [compatibility matrix](../compatibility.md); the register entry is `
 
 ## Status as recorded
 
-partial: the era is named; under `--reference-build leios` the node follows it and applies its blocks on the era rules, and the release builds refuse to enter it. Their maximum major protocol version is 11, and the Dijkstra trigger never fires below 12 (owner decision OD-4 on #54). Implemented as the Leios testnet build does it:
+partial: the era is named; under `--reference-build leios` the node follows it and applies its blocks on the era rules, under `--reference-build 12.0` with that release's own rules (below), and `11.1` and `11.2` refuse to enter it. Their maximum major protocol version is 11, and the Dijkstra trigger never fires below 12 (owner decision OD-4 on #54). Implemented as the Leios testnet build does it:
 - the era, its place in the hard-fork sequence, and the typed `DijkstraNotYet` refusals (#801);
 - block, header and transaction decoding (#806);
 - the Dijkstra genesis and its protocol parameters (#807);
@@ -20,7 +20,7 @@ partial: the era is named; under `--reference-build leios` the node follows it a
 - the header gate's rules for a Dijkstra header under `--reference-build leios` (#54): Dijkstra's own ledger-view forecast or the one across the boundary, the chain-dependent state translated into Praos2's, and Praos2's envelope and protocol rules, as the build's ChainSync client runs them; the release builds keep refusing a Dijkstra header as of the wrong era;
 - Dijkstra blocks applied by the node under the Leios build (#54), in the order of `Forker.applyBlock` (ouroboros-consensus `2416493b` `Storage/LedgerDB/Forker.hs:624-687`): a certifying ranking block's Leios checks against its parent's unticked state, a refusal being the block's; only once they hold, the certified endorser block's closure read from the endorser-block store and applied to that state before the tick, a missing or undecodable closure stopping the node as the reference's `error` does; the closure is read at the endorser block's point, from the partition its slot falls in as the reference's reads choose ([the store's layout](persistence-leios-store.md)), so a certifying block the start replays from the immutable chain applies the closure its promotion copied (`LeiosStoreSuite`, `LeiosBackgroundSuite`); then the tick, BBODY on the era types (the declared body size among its checks; the certificate flag held to the body both ways, and LEDGERS run only on a block nothing refused, as rc-2026w50 orders them, #1802), and Praos2's header rules, checkpoints included, with the ledger view of the state ticked before BBODY (`applyHelper`, `Ledger/Extended.hs:297-311`), and the cumulative transaction bytes. A limit of this build that valid peer input can meet (a script the evaluator cannot judge, proposals the state's record cannot hold, the node's two readings of a block's bytes that disagree) withholds the block with no verdict: no peer is blamed and nothing is recorded invalid. Block application and the replays of the received log and the immutable store all run these rules; a failure of the node's own while the received log is replayed stops the start, and the chain it selected is not cut back. `follow` refuses the Leios build without an endorser-block store to open (neither `--db` nor `DatabasePath`); W49 ignores the removed `LeiosDbConfig` selector. The devnet chain from Origin, through the crossing, and the public testnet's first blocks are adopted as the reference adopted them (`MirrorDijkstraSuite`); the release builds keep refusing a Dijkstra block (`DijkstraNotYet.Rules`).
 
-Under the Leios build the node's maximum major version is the configured one (12 on the testnet) and its era history enters Dijkstra, from the genesis on the public testnet, where the header gate validates the chain's headers (`DijkstraHeaderGateSuite`), and `follow` runs that build and applies its Dijkstra blocks. The release builds' maximum stays 11, which never enters Dijkstra.
+Under the Leios build the node's maximum major version is the configured one (12 on the testnet) and its era history enters Dijkstra, from the genesis on the public testnet, where the header gate validates the chain's headers (`DijkstraHeaderGateSuite`), and `follow` runs that build and applies its Dijkstra blocks. The `12.0` build enters Dijkstra as its configuration and genesis say, its greatest major version being 12 (`Node12SettingsSuite`). The maximum of `11.1` and `11.2` stays 11, which never enters Dijkstra.
 
 The continuation is tracked in [#826](https://github.com/KD5UJC-XYZ/scarab/issues/826) for the
 reference-build behavior, committee and state lifecycle, and Dijkstra persistence, and in
@@ -54,8 +54,8 @@ that the forger retains the full input transaction sequence and pairs each hash 
 ### The rules of the 12.0 build
 
 The `12.0` build follows cardano-ledger `89d02d31`, with its core, api, mary and allegra packages at `48bf9494`, where
-it differs from the Leios build at protocol version 12 (#1979). Every command still refuses `12.0` at start. Each line
-names the suite that holds both builds' behaviour:
+it differs from the Leios build at protocol version 12 (#1979). Each line names the suite that holds
+both builds' behaviour:
 
 - the Leios committee is selected from the pools of the snapshot's pool distribution, those with a delegator, and not
   from every pool (`State/SnapShots.hs:470, 634-645, 689-704`; `LeiosCommitteeCandidatesSuite`);

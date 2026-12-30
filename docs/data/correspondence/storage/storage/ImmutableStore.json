@@ -264,6 +264,13 @@
     "trait storage.ImmutableReads"
    ],
    "reason": "plumbing: the immutable store's reads of its own chunk and index files (Scarab's own format) as an algebra with one interpreter over fs2's Files, so that a suite can count what serving a block reads"
+  },
+  {
+   "definitions": [
+    "def storage.FileImmutableStore.indexedReadOnly",
+    "def storage.FileImmutableStore.versionsReadOnly"
+   ],
+   "reason": "reads the versions of Scarab's own immutable files before a build is recorded in the database; the reference's ImmutableDB files carry no version"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/ImmutableStore.scala"

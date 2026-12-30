@@ -96,10 +96,10 @@ class SnapshotPreflightSuite extends CatsEffectSuite:
         def trim(stems: Set[String])(using Raise[IO, StorageError]) =
           IO.pure(Vector.empty[(String, StorageError)])
       result <- attemptNode {
-        ChainStorage
-          .open[IO, MirrorState](
+        StorageTestKit
+          .opened[IO, MirrorState](
             dir,
-            ChainStorage.Config(
+            StorageTestKit.Opening(
               SnapshotPolicy.EverySlots(100),
               byronEpochSlots = setup.geometry.byron.epochSlots,
               chunkSlots = 100,

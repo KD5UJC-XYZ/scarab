@@ -60,13 +60,38 @@ object DatabaseOwnership:
     /** [[make]] as a resource, for a process that builds its services as resources. */
     def resource[F[_]: Concurrent]: Resource[F, Locks[F]] = Resource.eval(make[F])
 
+  /** Why no file system would follow a path. */
+  private[storage] enum Unfollowed:
+    /** `segment`, `.` or `..`, asked of `at`, which does not exist. */
+    case Missing(at: JPath, segment: String)
+    case NotADirectory(at: JPath)
+    case TooManyLinks(at: JPath)
+
+    def cause: IOException = this match
+      case Missing(at, segment) =>
+        new IOException(s"cannot traverse '$segment' from missing path: $at")
+      case NotADirectory(at) => new IOException(s"not a directory: $at")
+      case TooManyLinks(at)  => new IOException(s"too many symlinks: $at")
+
   /** Resolve a database path left-to-right with POSIX filesystem semantics: symlinks are expanded
     * before interpreting any following `..`, traversal of `..` or child segments through a
     * non-directory or missing component is refused, symlink loops are refused, and missing trailing
     * components are preserved so callers can create a fresh database directory.
     */
   def resolve[F[_]: Sync](db: Path)(using Raise[F, StorageError]): F[Path] =
-    val F = Sync[F]
+    AtomicFile
+      .guard[F, Either[Unfollowed, JPath]](db.toString)(followed(db.toNioPath))
+      .flatMap(
+        _.fold(
+          why => StorageError.Io(db.toString, why.cause).raise[F, Path],
+          resolved => Sync[F].pure(Path.fromNioPath(resolved))
+        )
+      )
+
+  /** [[resolve]] of `path`, an action of the operating system that throws what the file system
+    * does.
+    */
+  private[storage] def followed(path: JPath): Either[Unfollowed, JPath] =
     val maxSymlinkDepth = 40
 
     def segmentsOf(p: JPath): List[String] =
@@ -78,27 +103,24 @@ object DatabaseOwnership:
         remaining: List[String],
         depth: Int,
         missing: Boolean
-    ): Either[IOException, JPath] =
+    ): Either[Unfollowed, JPath] =
       remaining match
         case Nil => Right(current)
         case "." :: tail =>
-          if missing then Left(new IOException(s"cannot traverse '.' from missing path: $current"))
-          else if !Files.isDirectory(current) then
-            Left(new IOException(s"not a directory: $current"))
+          if missing then Left(Unfollowed.Missing(current, "."))
+          else if !Files.isDirectory(current) then Left(Unfollowed.NotADirectory(current))
           else step(current, tail, depth, missing = false)
         case ".." :: tail =>
-          if missing then Left(new IOException(s"cannot traverse '..' from missing path: $current"))
-          else if !Files.isDirectory(current) then
-            Left(new IOException(s"not a directory: $current"))
+          if missing then Left(Unfollowed.Missing(current, ".."))
+          else if !Files.isDirectory(current) then Left(Unfollowed.NotADirectory(current))
           else step(Option(current.getParent).getOrElse(current), tail, depth, missing = false)
         case seg :: tail =>
-          if !missing && !Files.isDirectory(current) then
-            Left(new IOException(s"not a directory: $current"))
+          if !missing && !Files.isDirectory(current) then Left(Unfollowed.NotADirectory(current))
           else if missing then step(current.resolve(seg), tail, depth, missing = true)
           else
             val cand = current.resolve(seg)
             if Files.isSymbolicLink(cand) then
-              if depth >= maxSymlinkDepth then Left(new IOException(s"too many symlinks: $cand"))
+              if depth >= maxSymlinkDepth then Left(Unfollowed.TooManyLinks(cand))
               else
                 val target = Files.readSymbolicLink(cand)
                 val targetSegs = segmentsOf(target)
@@ -114,15 +136,8 @@ object DatabaseOwnership:
               step(cand.toRealPath(LinkOption.NOFOLLOW_LINKS), tail, depth, missing = false)
             else step(cand, tail, depth, missing = true)
 
-    F.blocking {
-      val abs = db.toNioPath.toAbsolutePath
-      step(abs.getRoot, segmentsOf(abs), 0, missing = false).map(Path.fromNioPath)
-    }.attempt
-      .flatMap {
-        case Right(Right(resolved)) => F.pure(resolved)
-        case Right(Left(e))         => StorageError.Io(db.toString, e).raise[F, Path]
-        case Left(e)                => StorageError.Io(db.toString, e).raise[F, Path]
-      }
+    val absolute = path.toAbsolutePath
+    step(absolute.getRoot, segmentsOf(absolute), 0, missing = false)
 
   /** Outcome of a failed [[leaseFile]] acquisition, translated to a domain error by the caller
     * ([[StorageError]] for databases, [[xyz.kd5ujc.scarab.ledger.ForgeError]] for KES keys).

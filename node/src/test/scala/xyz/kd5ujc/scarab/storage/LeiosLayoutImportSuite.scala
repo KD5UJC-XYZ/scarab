@@ -7,11 +7,13 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.CatsEffectSuite
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, EraLedgerState, StateMirror}
-import xyz.kd5ujc.scarab.ledger.Block
+import xyz.kd5ujc.scarab.ledger.{Block, FormatVersion, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.{ConwayGovState as EraConwayGovState, GovStateRecord}
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EraTag, GovState, ShelleyBasedEra}
@@ -306,10 +308,13 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
     }
   }
 
-  // a 12.0.0 node's state (`fixtures/haskell-state-12.0`), its tip renamed to a block that only the
-  // 12.0 build reads: an output past the compact bound ([[OversizedOutput]])
-  test("a 12.0 snapshot imports at an anchor block only the 12.0 build reads") {
-    val node12 = ReferenceLayout.of(ReferenceBuild.Release12_0)
+  private val node12 = ReferenceLayout.of(ReferenceBuild.Release12_0)
+
+  /** A 12.0.0 node's state (`fixtures/haskell-state-12.0`), its tip renamed to a block that only
+    * the 12.0 build reads: an output past the compact bound ([[OversizedOutput]]); the directory of
+    * it, a database that holds that block, and its point.
+    */
+  private def source12(root: Path): IO[(Path, Path, BlockRef)] =
     def read(name: String) =
       Bytes.wrap(JFiles.readAllBytes(JPath.of(s"fixtures/haskell-state-12.0/dijkstra-1259/$name")))
     val recorded = read("state")
@@ -330,16 +335,33 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
         SnapshotMeta.fromCrcs(SnapshotCrc.empty.update(state), SnapshotCrc.empty.update(tables))
       )
       .fold(e => fail(e.message), text => Bytes.wrap(text.getBytes("UTF-8")))
+    sourceOf(
+      root,
+      point.slot,
+      Vector("state" -> state, "tables" -> tables, "meta" -> meta),
+      point,
+      made.raw
+    ).map((ledger, db) => (ledger, db, point))
+
+  /** Every file under `dir` and its bytes. */
+  private def tree(dir: Path): IO[Map[String, Vector[Byte]]] = IO.blocking {
+    Using.resource(JFiles.walk(dir.toNioPath))(
+      _.iterator.asScala
+        .filter(JFiles.isRegularFile(_))
+        .map(file => dir.toNioPath.relativize(file).toString -> JFiles.readAllBytes(file).toVector)
+        .toMap
+    )
+  }
+
+  private def recordIdentity(db: Path, text: String): IO[Unit] =
+    IO.blocking(JFiles.writeString((db / NetworkIdentityFile.FileName).toNioPath, text)).void
+
+  private val unbound = setup.identity.copy(dijkstraGenesis = None)
+
+  test("a 12.0 snapshot imports at an anchor block only the 12.0 build reads") {
     tempDir.use { root =>
       for
-        input <- sourceOf(
-          root,
-          point.slot,
-          Vector("state" -> state, "tables" -> tables, "meta" -> meta),
-          point,
-          made.raw
-        )
-        (ledger, db) = input
+        (ledger, db, point) <- source12(root)
         report <- imported(config(ledger, db, node12))
         _ <- IO {
           val r = report.fold(e => fail(e.message), identity)
@@ -350,6 +372,135 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
       yield ()
     }
   }
+
+  // the database is another build's: 12.0 records its Dijkstra genesis in every one it makes
+  List(
+    "a V9 identity recording none" -> unbound.render,
+    "a V6 identity" -> unbound.renderAs(FormatVersion.V6)
+  ).foreach { (what, recorded) =>
+    test(s"a 12.0 snapshot is refused for an 11.1 database with $what, which stays as it was") {
+      tempDir.use { root =>
+        for
+          (ledger, db, _) <- source12(root)
+          _ <- recordIdentity(db, recorded)
+          before <- tree(db)
+          report <- imported(config(ledger, db, node12))
+          after <- tree(db)
+          admitted <- StorageTestKit.attempt(
+            StorageTestKit.checked(
+              db,
+              Some(unbound),
+              byronEpochSlots = setup.geometry.byron.epochSlots,
+              referenceBuild = ReferenceBuild.Release11_1
+            )
+          )
+        yield
+          assertEquals(
+            report.leftMap(_.message),
+            Left(
+              LedgerSnapshotImport.Error
+                .Storage(
+                  StorageError
+                    .DijkstraBindingNeedsConfirmation(db.toString, ReferenceBuild.Release12_0)
+                )
+                .message
+            )
+          )
+          assertEquals(after, before)
+          assertEquals(admitted, Right(NetworkIdentityFile.Admission.Unchanged))
+      }
+    }
+  }
+
+  test("a 12.0 snapshot is refused for an 11.1 database behind a link, or whose blocks are") {
+    tempDir.use { root =>
+      val (link, disk) = (root / "link", root / "disk")
+      for
+        (ledger, db, _) <- source12(root)
+        _ <- recordIdentity(db, unbound.render)
+        _ <- IO.blocking {
+          JFiles.move((db / "immutable").toNioPath, disk.toNioPath)
+          JFiles.createSymbolicLink((db / "immutable").toNioPath, disk.toNioPath)
+          JFiles.createSymbolicLink(link.toNioPath, db.toNioPath)
+        }
+        before <- (tree(db), tree(disk)).tupled
+        reports <- List(db, link).traverse(at => imported(config(ledger, at, node12)))
+        after <- (tree(db), tree(disk)).tupled
+      yield
+        val refused = StorageError
+          .DijkstraBindingNeedsConfirmation(db.toString, ReferenceBuild.Release12_0)
+        reports.foreach(report =>
+          assertEquals(
+            report.leftMap(_.message),
+            Left(LedgerSnapshotImport.Error.Storage(refused).message)
+          )
+        )
+        assertEquals(after, before)
+    }
+  }
+
+  // what tells a 12.0 database from another build's: its Dijkstra genesis, for a configuration that
+  // names none, and its snapshots, for every one
+  test("a snapshot of another build is refused for a 12.0 database, which stays as it was") {
+    tempDir.use { root =>
+      for
+        (ledger, db, _) <- source12(root)
+        bound <- tree(db)
+        unnamed <- imported(
+          config(ledger, db, ReferenceLayout.of(ReferenceBuild.Release11_2))
+            .copy(identity = unbound)
+        )
+        kept <- tree(db)
+        first <- imported(config(ledger, db, node12))
+        written <- tree(db)
+        others <- List(leios, ReferenceLayout.Release11_1).traverse(layout =>
+          imported(config(ledger, db, layout))
+        )
+        after <- tree(db)
+      yield
+        assert(unnamed.isLeft, unnamed.toString)
+        assertEquals(kept, bound)
+        assert(first.isRight, first.toString)
+        others.foreach(other => assert(other.isLeft, other.toString))
+        assertEquals(after, written)
+    }
+  }
+
+  // the known gap of #1979: the identity names the genesis files and not the build, so a database of
+  // 12.0's without a snapshot, of the same files, is not told apart; the snapshot then says whose
+  // the database is, and 12.0 refuses it
+  test(
+    "a 12.0 database without a snapshot takes a Leios one of the same genesis files, as its own"
+  ) {
+    tempDir.use { root =>
+      for
+        input <- sourceOf(
+          root,
+          dijkstraPoint.slot,
+          LeiosStateFixture.firstFiles,
+          dijkstraPoint,
+          dijkstraBlock
+        )
+        (ledger, db) = input
+        _ <- StorageTestKit.ok(AdmittedDatabase.admit[IO](db, request(ReferenceBuild.Release12_0)))
+        report <- imported(config(ledger, db, leios))
+        again <- StorageTestKit.attempt(
+          AdmittedDatabase.check[IO](db, request(ReferenceBuild.Release12_0)).void
+        )
+      yield
+        assert(report.isRight, report.toString)
+        assert(
+          again.left.exists {
+            case StorageError.ReferenceBuildChanged(_, ReferenceBuild.Release12_0) => true
+            case _                                                                 => false
+          },
+          again.toString
+        )
+    }
+  }
+
+  private def request(build: ReferenceBuild): AdmittedDatabase.Request =
+    AdmittedDatabase.Request(Some(setup.identity), setup.geometry.byron.epochSlots, build)
 
   test("a snapshot labelled with a pre-W49 Leios build is refused on W49") {
     val files = LeiosStateFixture.firstFiles

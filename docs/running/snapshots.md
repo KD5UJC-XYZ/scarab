@@ -26,13 +26,16 @@ Caveats:
   protocol magic, Byron and Shelley genesis hashes, and BLAKE2b-256 of the exact loaded Alonzo,
   Conway and (when the configuration names one) Dijkstra genesis bytes; a V6 record gets the
   Dijkstra binding of the configuration at its first open, and a record of `none` adopts a Dijkstra
-  genesis configured later, once (logged as `adoptedDijkstraGenesis`). A mismatch refuses to open with `NetworkMismatch`. V1/V2 identity records
+  genesis configured later, once (logged as `adoptedDijkstraGenesis`); under `--reference-build 12.0` a
+  database that holds data gets neither without `--adopt-legacy-network-identity`. A mismatch refuses to open with `NetworkMismatch`. V1/V2 identity records
   lack the Alonzo and Conway bindings and are never upgraded automatically. A populated legacy
   identity or database without an identity requires `--adopt-legacy-network-identity`; the original
   legacy identity bytes are retained beside the new file, and the recorded operator confirmation is
   not historical proof. Before adoption, the node checks every known identity field, the first
   immutable block when available, all snapshot headers, and immutable format/index headers. Any
-  refusal happens before RocksDB, recovery or format migration. A pre-identity Shelley-start database
+  refusal happens before RocksDB, recovery or format migration. Under every build, any file in a directory without an
+  identity counts as data (`MissingIdentityNeedsConfirmation`), your own too, so keep `--log-file` out of a new
+  database directory; only `network-identity.tmp`, which an interrupted first start leaves, does not count. A pre-identity Shelley-start database
   cannot be historically distinguished from another network with the same first-block predecessor.
   The devnet rewrites its genesis at every cluster start, so a `--db` of an earlier cluster is refused too.
 - A database written before the rename (format 1: `cardano-scala-lab ...` identifiers, index magic
@@ -188,13 +191,13 @@ blocks and the number ignored is printed. `--stop-slot N` stops after the last b
 ledger snapshots are not read: the ledger state is rebuilt by the replay.
 
 `--reference-build` names the build that wrote the database (`11.1` without it; see [flags](flags.md)):
-the network setup is that build's. A Leios build can import Dijkstra ranking blocks from immutable
-chunks. A release build refuses them before storing them (`EraNotYet`).
+the network setup is that build's. The Leios build and `12.0` import Dijkstra ranking blocks from immutable
+chunks. `11.1` and `11.2` refuse them before storing them (`EraNotYet`).
 
 When both `leios.vol.db` and `leios.imm.db` are present, the command imports the endorser blocks
 before the ranking blocks. It reads only the W49 schema, one `ebs` table with a written marker per
 transaction (`txWritten`). A file without the markers, such as one of rc-2026w47's three-table schema,
-is refused (`UnsupportedSchema`) before anything is staged or imported: the destination's blocks and
+is refused (`UnsupportedSchema`) before anything is recorded, staged or imported: the destination's identity, blocks and
 endorser-block store stay as they were. With
 neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
 source or an atomic filesystem snapshot including its WALs. SQLite's immutable access mode
@@ -335,8 +338,9 @@ refused before any store is opened, and nothing is deleted
 ([troubleshooting](troubleshooting.md#the-node-stops-at-start-the-database-was-written-under-another-reference-build)).
 The default is `11.1`; `--reference-build leios` imports, exports and follows the layout of the
 public Leios testnet's build ([Leios](../leios.md)). `--reference-build 11.2` imports, exports
-and follows the layout of cardano-node 11.2.4's `state` files (#1002). `--reference-build 12.0` is refused by every
-command until the build's rules are in (#1979). Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
+and follows the layout of cardano-node 11.2.4's `state` files (#1002). `--reference-build 12.0`
+imports, exports and follows the layout of cardano-node 12.0.0's (#1979): version 3 of the `state` file, and the packed
+assets of `tables`. Byron and non-Mem snapshots are refused. Import/export details and recovery of an interrupted staged import are in
 [the accepted design](../design/haskell-snapshots.md#10-stage-3-as-built-offline-import); export and
 cross-node acceptance are recorded in Step D S4/S5 (#140).
 
@@ -367,8 +371,8 @@ The fresh directory `<ledger directory>/<slot>_scarab` contains `state`, `tables
 The suffix prevents the Haskell node's temporary-snapshot policy from deleting it. The command
 streams sorted MemPack outputs, closes and forces staged files, then publishes the directory
 atomically. An existing destination is refused, and the output must be outside the source
-database. Failure or cancellation removes staging. JSON `exportLedgerSnapshot` events report
-`done` with the point, output count, directory and `referenceBuild`, the build whose layout the
+database and any directory that a store of it links to. Failure or cancellation removes staging. JSON `exportLedgerSnapshot` events report
+`done` with the point, output count, directory (its path with every link resolved) and `referenceBuild`, the build whose layout the
 written `state` is in, or a typed `error`.
 
 Reference replay and epoch-boundary acceptance are recorded in #140; the command alone does not prove

@@ -2,15 +2,12 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
-import scala.util.Using
 import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.syntax.all.*
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
-import fs2.io.file.Path
-import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbPoint, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -35,7 +32,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LeiosHeader,
   LedgerFailure,
   NetworkIdentity,
-  FirstImmutableProblem,
   NodeError,
   StorageError,
   ValidationError,
@@ -337,14 +333,8 @@ object ChainStorage:
 
   /** @param snapshotPolicy
     *   When a snapshot is taken (the immutable tip also gets one on a graceful stop).
-    * @param byronEpochSlots
-    *   10k of the Byron genesis, to place Byron blocks on the slot axis when blocks are decoded.
     * @param progressEvery
     *   Replay progress is reported every this many blocks.
-    * @param identity
-    *   The network the database must belong to; none: not recorded or checked (tests).
-    * @param adoptLegacyNetworkIdentity
-    *   Explicit operator acknowledgement for adopting incomplete or missing identity.
     * @param volatileFileBlocks
     *   Blocks per file of the selected-chain log.
     * @param volatileCollectBlocks
@@ -364,17 +354,12 @@ object ChainStorage:
   final case class Config(
       snapshotPolicy: SnapshotPolicy,
       keepSnapshots: Int = SnapshotPolicy.ReferenceKeep,
-      chunkSlots: Long = FileImmutableStore.DefaultChunkSlots,
-      byronEpochSlots: BigInt,
       progressEvery: Int = 20000,
-      identity: Option[NetworkIdentity] = None,
-      adoptLegacyNetworkIdentity: Boolean = false,
       volatileFileBlocks: Int = 512,
       volatileCollectBlocks: Int = 4096,
       receivedCacheBytes: Long = ReceivedBlocks.DefaultCacheBytes,
       receivedFileBlocks: Int = ReceivedBlocks.DefaultBlocksPerFile,
-      receivedCollection: GcSchedule.Params = GcSchedule.Params.Reference,
-      referenceBuild: ReferenceBuild
+      receivedCollection: GcSchedule.Params = GcSchedule.Params.Reference
   )
 
   /** The node state recovered from disk, ready to anchor a
@@ -412,64 +397,17 @@ object ChainStorage:
   /** A volatile block rebuilt by [[resume]]. */
   final case class Resumed[S](ref: BlockRef, raw: Bytes, state: S, view: SelectView)
 
-  /** Read-only identity and format checks, reusable before the backing store is acquired. Database
-    * ownership must already be held by callers that open an on-disk database.
-    */
-  def preflight[F[_]: Async](
-      dir: Path,
-      identity: Option[NetworkIdentity],
-      confirmLegacy: Boolean = false,
-      byronEpochSlots: BigInt = BigInt(0),
-      chunkSlots: Long = FileImmutableStore.DefaultChunkSlots,
-      referenceBuild: ReferenceBuild
-  )(using Raise[F, StorageError]): F[NetworkIdentityFile.Admission] =
-    val F = Async[F]
-    def populated: F[Boolean] =
-      AtomicFile.guard[F, Boolean](dir.toString) {
-        val root = dir.toNioPath
-        if !Files.exists(root) then false
-        else Using.resource(Files.walk(root))(_.skip(1).findAny().isPresent)
-      }
-    def validateFirstPredecessor(expected: NetworkIdentity): F[Unit] =
-      FileImmutableStore.firstBlockReadOnly[F](dir / "immutable").flatMap {
-        case None => F.unit
-        case Some(raw) =>
-          Block.decode(raw, byronEpochSlots, referenceBuild) match
-            case Left(error) =>
-              StorageError.FirstImmutable(FirstImmutableProblem.BlockDecode(error)).raise[F, Unit]
-            case Right(block) if block.header.prevHash == expected.byronGenesis => F.unit
-            case Right(block) =>
-              def show(h: Option[Bytes]) = h.fold("no predecessor (genesis)")(_.hex)
-              StorageError
-                .ForeignChain(show(block.header.prevHash), show(expected.byronGenesis))
-                .raise[F, Unit]
-      }
-    for
-      hasData <- populated
-      admission <- identity.fold(F.pure(NetworkIdentityFile.Admission.Unchanged))(
-        NetworkIdentityFile.preflight[F](dir, _, hasData, confirmLegacy)
-      )
-      _ <- admission match
-        case NetworkIdentityFile.Admission.AdoptMissing =>
-          identity.traverse_(validateFirstPredecessor)
-        case _ => F.unit
-      // a database written under another build is refused here, before any store is opened and
-      // before the format check reads any file past its header (#1969)
-      _ <- SnapshotBuild.admit[F](dir / "snapshots", referenceBuild)
-      _ <- SnapshotMigration.preflight[F](dir / "snapshots")
-      _ <- F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
-        FileImmutableStore.preflightReadOnly[F](dir / "immutable", chunkSlots)
-      )
-    yield admission
-
-  /** @param prepare
+  /** The chain database of the directory `db`, which the build was admitted to before any store of
+    * it was opened ([[AdmittedDatabase]]).
+    *
+    * @param prepare
     *   Called with each batch of stored blocks just before they are applied (verification that does
     *   not depend on the state can run ahead, in parallel).
     * @param compute
     *   The CPU pool the replay runs on (D8); without one, on the calling fiber's pool.
     * @param snapshotMigration
-    *   Brings the snapshot files of an older format to the current one, before they are opened
-    *   (once the identity of the database is checked): [[SnapshotMigration.toCurrent]].
+    *   Brings the snapshot files of an older format to the current one, before they are opened:
+    *   [[SnapshotMigration.toCurrent]].
     * @param leios
     *   The endorser-block store of the run, which the Leios build's node opens ([[LeiosStore]]):
     *   the endorser blocks that each copy to the immutable store certifies are promoted in it, and
@@ -483,7 +421,7 @@ object ChainStorage:
     *   the first one refused ([[ReceivedBlocks.Check]]).
     */
   def open[F[_]: Async, S](
-      dir: Path,
+      db: AdmittedDatabase,
       config: Config,
       rules: BlockRules[F, S],
       initial: S,
@@ -502,41 +440,33 @@ object ChainStorage:
       Raise[F, xyz.kd5ujc.scarab.ledger.ValidationError]
   ): Resource[F, Recovered[F, S]] =
     val F = Async[F]
+    import db.dir
+    import db.request.{byronEpochSlots, chunkSlots, referenceBuild}
     for
-      // Complete read-only compatibility checks before identity admission or opening a store.
-      admission <- Resource.eval(
-        preflight(
-          dir,
-          config.identity,
-          config.adoptLegacyNetworkIdentity,
-          config.byronEpochSlots,
-          config.chunkSlots,
-          config.referenceBuild
-        )
-      )
-      _ <- Resource.eval(config.identity.traverse_(NetworkIdentityFile.admit[F](dir, _, admission)))
-      migratedIdentity <- Resource.eval(NetworkIdentityFile.migrate[F](dir, config.identity))
+      // the admission recorded the identity; a build other than 12.0 binds its Dijkstra genesis here
+      bound <- Resource.eval(AdmittedDatabase.bind[F](dir, db.request))
+      (migratedIdentity, adoptedDijkstra) = bound
       _ <- Resource.eval(
-        migratedIdentity.traverse_(m => events.emit(StorageEvent.FormatMigrated(m)))
-      )
-      adoptedDijkstra <- Resource.eval(
-        config.identity.flatTraverse(NetworkIdentityFile.adoptDijkstra[F](dir, _))
+        (db.migrated ++ migratedIdentity)
+          .traverse_(m => events.emit(StorageEvent.FormatMigrated(m)))
       )
       _ <- Resource.eval(
-        adoptedDijkstra.traverse_(identity =>
-          events.emit(
-            StorageEvent.NetworkRecorded(identity, adopted = false, dijkstraAdopted = true)
+        db.adopted
+          .orElse(adoptedDijkstra)
+          .traverse_(identity =>
+            events.emit(
+              StorageEvent.NetworkRecorded(identity, adopted = false, dijkstraAdopted = true)
+            )
           )
-        )
       )
       // the mark says how far the immutable store's open checks its blocks against the Leios store
       // ([[LeiosStore.ChainMark]]); with no Leios store, the newest chunk's checksums alone
       mark <- Resource.eval(leios.traverse(chainMarkOf(_)))
       opened <- FileImmutableStore.open[F](
-        dir / "immutable",
-        config.chunkSlots,
+        DatabasePlace.Immutable.in(dir),
+        chunkSlots,
         (leios, mark).tupled.fold(ImmutableStore.Validation.Newest[F]()) { (eb, m) =>
-          val complete = certifiesPromotedEb(eb, config.byronEpochSlots, config.referenceBuild)
+          val complete = certifiesPromotedEb(eb, byronEpochSlots, referenceBuild)
           m match
             case LeiosStore.ChainMark.Checked => ImmutableStore.Validation.NewestComplete(complete)
             case LeiosStore.ChainMark.Unchecked => ImmutableStore.Validation.Every(complete)
@@ -551,13 +481,13 @@ object ChainStorage:
         report.incomplete.traverse_(c => events.emit(StorageEvent.ImmutableIncomplete(c)))
       )
       _ <- Resource.eval(
-        config.identity.traverse_(identity =>
-          F.whenA(admission != NetworkIdentityFile.Admission.Unchanged)(
+        db.request.identity.traverse_(identity =>
+          F.whenA(db.admission != NetworkIdentityFile.Admission.Unchanged)(
             events.emit(
               StorageEvent.NetworkRecorded(
                 identity,
                 dijkstraAdopted = false,
-                adopted = admission match
+                adopted = db.admission match
                   case NetworkIdentityFile.Admission.AdoptLegacy(_, _) |
                       NetworkIdentityFile.Admission.AdoptMissing =>
                     true
@@ -577,16 +507,17 @@ object ChainStorage:
           case (_, LeiosStore.ChainMark.Checked)    => F.unit
         }
       )
-      volatileOpened <- VolatileStore.open[F](dir / "volatile", config.volatileFileBlocks)
+      volatileOpened <- VolatileStore
+        .open[F](DatabasePlace.Volatile.in(dir), config.volatileFileBlocks)
       (volatile, logged) = volatileOpened
       _ <- Resource.eval(events.emit(StorageEvent.VolatileOpened(logged.report)))
       // each cut of the received log is reported just before it is made, as the reference traces it
       receivedOpened <- ReceivedBlocks.recovering[F](
-        dir / "received",
+        DatabasePlace.Received.in(dir),
         config.receivedFileBlocks,
         config.receivedCacheBytes
       )(
-        ChainStorage.fieldsOf(config.byronEpochSlots, config.referenceBuild),
+        ChainStorage.fieldsOf(byronEpochSlots, referenceBuild),
         receivedCheck,
         {
           case VolatileStore.Trace.Truncated(cut) =>
@@ -602,13 +533,15 @@ object ChainStorage:
       (received, recovery) = receivedOpened
       _ <- Resource.eval(events.emit(StorageEvent.ReceivedOpened(recovery.report)))
       _ <- Resource.eval(
-        config.referenceBuild match
+        referenceBuild match
           case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
             tipReceived(store, received, receivedCheck)
           case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
       )
       migratedSnapshots <- Resource.eval(
-        snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(_.run(dir / "snapshots"))
+        snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(
+          _.run(DatabasePlace.Snapshots.in(dir))
+        )
       )
       _ <- Resource.eval(
         migratedSnapshots.migrated.traverse_(m => events.emit(StorageEvent.FormatMigrated(m))) *>
@@ -617,7 +550,7 @@ object ChainStorage:
           ) *> migratedSnapshots.skipped.traverse_(skippedEvents(events, _))
       )
       snapshots <- Resource.eval(
-        FileLedgerSnapshots.open[F, S](dir / "snapshots", config.keepSnapshots)
+        FileLedgerSnapshots.open[F, S](DatabasePlace.Snapshots.in(dir), config.keepSnapshots)
       )
       supervisor <- Supervisor[F](await = false)
       // a snapshot is used once its anchor is stored and its checkpoint is admitted and restored
@@ -685,6 +618,7 @@ object ChainStorage:
         supervisor,
         events,
         config,
+        db.request,
         pending,
         lastSlot,
         previousSlot,
@@ -736,7 +670,18 @@ object ChainStorage:
       began <- Resource.eval(Clock[F].monotonic)
       replayed <- Resource.eval(
         compute.fold(identity[F[(Option[BlockRef], S)]])(c => c.within[(Option[BlockRef], S)])(
-          replay(store, rules, persistence, config, events, prepare, start._1, start._2, began)
+          replay(
+            store,
+            rules,
+            persistence,
+            config,
+            db.request,
+            events,
+            prepare,
+            start._1,
+            start._2,
+            began
+          )
         )
       )
     yield Recovered(
@@ -1070,6 +1015,7 @@ object ChainStorage:
       rules: BlockRules[F, S],
       persistence: Persistence[F, S],
       config: Config,
+      request: AdmittedDatabase.Request,
       events: StorageEvents[F],
       prepare: Vector[Bytes] => F[Unit],
       from: Option[BlockRef],
@@ -1092,7 +1038,7 @@ object ChainStorage:
       .flatMap(fs2.Stream.chunk)
       .evalScan(Acc(from, state, 0L)) { (acc, stored) =>
         for
-          block <- Block.decode(stored.raw, config.byronEpochSlots, config.referenceBuild) match
+          block <- Block.decode(stored.raw, request.byronEpochSlots, request.referenceBuild) match
             case Right(b) => F.pure(b)
             case Left(e)  => e.raise[F, Block]
           next <- rules(acc.state, block.header, stored.raw)
@@ -1169,6 +1115,7 @@ object ChainStorage:
       supervisor: Supervisor[F],
       events: StorageEvents[F],
       config: Config,
+      request: AdmittedDatabase.Request,
       pending: Ref[F, Vector[(BlockRef, Bytes)]],
       lastSlot: Ref[F, BigInt],
       previousSlot: Ref[F, BigInt],
@@ -1349,7 +1296,7 @@ object ChainStorage:
     )(using cats.mtl.Raise[F, StorageError], cats.mtl.Raise[F, ChainError]): F[Unit] =
       def info(raw: Bytes): F[LeiosBackground.Info] =
         LeiosBackground.Info
-          .of(config.byronEpochSlots, config.referenceBuild)(raw)
+          .of(request.byronEpochSlots, request.referenceBuild)(raw)
           .fold(_.raise[F, LeiosBackground.Info], F.pure)
       for
         copying <- batch.traverse((_, raw) => info(raw))

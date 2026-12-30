@@ -9,7 +9,6 @@
   "def storage.ChainPersistence.none": null,
   "def storage.ChainStorage.Reopen#apply": null,
   "def storage.ChainStorage.open": null,
-  "def storage.ChainStorage.preflight": null,
   "def storage.ChainStorage.resume": null,
   "def storage.StorageEvents#emit": null,
   "enum storage.StorageEvent": null,

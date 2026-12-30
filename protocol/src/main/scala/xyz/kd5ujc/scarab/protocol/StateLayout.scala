@@ -40,8 +40,7 @@ enum StateLayout derives CanEqual:
 
 object StateLayout:
   /** The layout `build` writes: every build's is read and written. The rules that follow a build
-    * build their records in it; this node follows those of every build but 12.0, whose rules it
-    * does not have yet and which it refuses to run (#1979).
+    * build their records in it.
     */
   def of(build: ReferenceBuild): StateLayout = build match
     case ReferenceBuild.Release11_1 => Node11_1

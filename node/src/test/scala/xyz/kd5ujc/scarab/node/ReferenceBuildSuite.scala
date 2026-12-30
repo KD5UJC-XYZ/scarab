@@ -6,12 +6,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.node.tools.{LedgerSnapshotExportCommand, LedgerSnapshotImportCommand}
-import xyz.kd5ujc.scarab.protocol.{
-  ReferenceBuild,
-  ReferenceBuildNotYet,
-  StateLayout,
-  UnknownReferenceBuild
-}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout, UnknownReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** `--reference-build` (#826): the closed list of builds, the flag strings, the pins and the
@@ -311,39 +306,42 @@ class ReferenceBuildSuite extends FunSuite:
     )
   }
 
-  /** The builds a command runs under: every one but those whose rules are not followed yet. */
-  private val admitted: Vector[ReferenceBuild] =
-    ReferenceBuild.values.toVector.filter(ReferenceBuildNotYet.admitted(_).isRight)
-
-  test("a build whose rules are not followed yet is refused by every command, by type (#1979)") {
-    assertEquals(
-      ReferenceBuild.values.toVector.filterNot(admitted.contains),
-      Vector(ReferenceBuild.Release12_0)
-    )
-    val build = List("--reference-build", "12.0")
+  test("every command takes every build (#1979)") {
     val importing =
       List("--haskell-ledger", "/l", "--db", "/d", "--genesis-dir", "/g", "--no-verify-ancillary")
-    List(
-      "run" -> Main.parse("run" :: follow.drop(1) ++ build).map(_ => ()),
-      "follow" -> Main.parse(follow ++ build).map(_ => ()),
-      "import-ledger-snapshot" ->
-        LedgerSnapshotImportCommand.parse(importing ++ build).map(_ => ()),
-      "export-ledger-snapshot" ->
-        LedgerSnapshotExportCommand
-          .parse(List("--db", "/d", "--out", "/o") ++ build)
-          .map(_ => ())
-    ).foreach { (command, parsed) =>
-      parsed match
-        case Left(ConfigError(ConfigProblem.ReferenceBuildNotYet(e))) =>
-          assertEquals(e, ReferenceBuildNotYet.Rules(ReferenceBuild.Release12_0), command)
-        case other => fail(s"$command: not refused as a build not followed yet: $other")
+    ReferenceBuild.values.foreach { build =>
+      val named = List("--reference-build", build.name)
+      List(
+        "run" -> Main.parse("run" :: follow.drop(1) ++ named).map(_.referenceBuild),
+        "follow" -> Main.parse(follow ++ named).map(_.referenceBuild),
+        "import-ledger-snapshot" ->
+          LedgerSnapshotImportCommand.parse(importing ++ named).map(_.build),
+        "export-ledger-snapshot" ->
+          LedgerSnapshotExportCommand
+            .parse(List("--db", "/d", "--out", "/o") ++ named)
+            .map(_.build)
+      ).foreach((command, read) => assertEquals(read, Right(build), s"$command, ${build.name}"))
     }
-    assert(ReferenceBuildFlag.Help.contains("refused: not implemented yet"))
+    assert(!ReferenceBuildFlag.Help.contains("refused"))
   }
 
-  test("the ledger of every setup follows the rules of the build it is given (#832)") {
-    val config = Path.of("fixtures", "preview", "genesis", "config.json").toString
-    admitted.foreach { build =>
+  private val previewWithDijkstra = FunFixture[Path](
+    _ =>
+      DijkstraGenesisBeside.copy(
+        Path.of("fixtures", "preview", "genesis"),
+        "config.json",
+        Files.createTempDirectory("scarab-reference-build")
+      ),
+    dir =>
+      Files.list(dir).toArray.foreach { case file: Path => Files.delete(file) }
+      Files.delete(dir)
+  )
+
+  previewWithDijkstra.test(
+    "the ledger of every setup follows the rules of the build it is given (#832)"
+  ) { genesis =>
+    val config = genesis.resolve("config.json").toString
+    ReferenceBuild.values.foreach { build =>
       val options = Main
         .parse(
           List(
@@ -361,7 +359,7 @@ class ReferenceBuildSuite extends FunSuite:
       assertEquals(setup.globals.referenceBuild, build)
       // the tools that read a configuration themselves (`LeiosCheckMain`, the snapshot commands)
       val directory = NodeSetup
-        .fromDirectory(build)(Path.of("fixtures", "preview", "genesis"))
+        .fromDirectory(build)(genesis)
         .fold(e => fail(e.message), identity)
       assertEquals(directory.globals.referenceBuild, build, build.name)
     }

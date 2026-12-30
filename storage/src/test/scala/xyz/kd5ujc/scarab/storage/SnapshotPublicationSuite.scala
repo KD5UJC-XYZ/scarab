@@ -9,6 +9,7 @@ import fs2.io.file.Path
 import java.nio.file.Files
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.ledger.StorageError
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 class SnapshotPublicationSuite extends CatsEffectSuite:
   private type F[A] = EitherT[IO, LedgerSnapshotImport.Error, A]
@@ -53,7 +54,11 @@ class SnapshotPublicationSuite extends CatsEffectSuite:
               Array[Byte](6)
             )
           }
-          result <- LedgerSnapshotImport.publish[F](stage, db, move).value
+          admitted <- StorageTestKit.ok(
+            AdmittedDatabase
+              .admit[IO](db, AdmittedDatabase.Request(None, BigInt(0), ReferenceBuild.Default))
+          )
+          result <- LedgerSnapshotImport.publish[F](stage, admitted, move).value
           _ <- IO.blocking {
             // Restore our deliberately denied directory so the test resource can remove its orphan.
             if Files.exists((db / "utxo").toNioPath) then

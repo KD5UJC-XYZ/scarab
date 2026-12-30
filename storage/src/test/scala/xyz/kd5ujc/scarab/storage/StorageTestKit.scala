@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
-import cats.effect.{IO, Resource}
-import cats.mtl.Handle
+import cats.effect.{Async, IO, Resource}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import java.util.Locale
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.ledger.{StorageError, UtxoKeyLayout}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, BlockRules, Compute}
+import xyz.kd5ujc.scarab.ledger.{
+  ChainError,
+  NetworkIdentity,
+  StorageError,
+  UtxoKeyLayout,
+  ValidationError
+}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Helpers shared by the storage suites. */
 object StorageTestKit:
@@ -28,6 +35,99 @@ object StorageTestKit:
   /** Run a program that must not raise. */
   def ok[A](body: Handle[IO, StorageError] ?=> IO[A]): IO[A] =
     attempt(body).flatMap(_.fold(e => IO.raiseError(new AssertionError(e.message)), IO.pure))
+
+  /** A start of the chain database as a suite asks for it: who opens it
+    * ([[AdmittedDatabase.Request]]) and how it runs ([[ChainStorage.Config]]).
+    */
+  final case class Opening(
+      snapshotPolicy: SnapshotPolicy,
+      byronEpochSlots: BigInt,
+      referenceBuild: ReferenceBuild,
+      identity: Option[NetworkIdentity] = None,
+      adoptLegacyNetworkIdentity: Boolean = false,
+      chunkSlots: Long = FileImmutableStore.DefaultChunkSlots,
+      keepSnapshots: Int = SnapshotPolicy.ReferenceKeep,
+      progressEvery: Int = 20000,
+      volatileFileBlocks: Int = 512,
+      volatileCollectBlocks: Int = 4096,
+      receivedCacheBytes: Long = ReceivedBlocks.DefaultCacheBytes,
+      receivedFileBlocks: Int = ReceivedBlocks.DefaultBlocksPerFile,
+      receivedCollection: GcSchedule.Params = GcSchedule.Params.Reference
+  ):
+    def request: AdmittedDatabase.Request = AdmittedDatabase.Request(
+      identity,
+      byronEpochSlots,
+      referenceBuild,
+      adoptLegacyNetworkIdentity,
+      chunkSlots
+    )
+
+    def config: ChainStorage.Config = ChainStorage.Config(
+      snapshotPolicy,
+      keepSnapshots,
+      progressEvery,
+      volatileFileBlocks,
+      volatileCollectBlocks,
+      receivedCacheBytes,
+      receivedFileBlocks,
+      receivedCollection
+    )
+
+  /** [[ChainStorage.open]] of a directory admitted just before, with no store opened in between. */
+  def opened[F[_]: Async, S](
+      dir: Path,
+      opening: Opening,
+      rules: BlockRules[F, S],
+      initial: S,
+      events: StorageEvents[F],
+      backing: StateBacking[F, S],
+      prepare: Vector[Bytes] => F[Unit],
+      compute: Option[Compute[F]] = None,
+      snapshotMigration: Option[SnapshotMigration[F]] = None,
+      reopen: Option[ChainStorage.Reopen[F, S]] = None,
+      leios: Option[LeiosStore[F]] = None,
+      beforeCopyStep: Option[ChainStorage.CopyStep => F[Unit]] = None
+  )(receivedCheck: ReceivedBlocks.Check)(using
+      SnapshotFormat[F, S],
+      Raise[F, StorageError],
+      Raise[F, ChainError],
+      Raise[F, ValidationError]
+  ): Resource[F, ChainStorage.Recovered[F, S]] =
+    Resource
+      .eval(AdmittedDatabase.admit[F](dir, opening.request))
+      .flatMap(
+        ChainStorage.open[F, S](
+          _,
+          opening.config,
+          rules,
+          initial,
+          events,
+          backing,
+          prepare,
+          compute,
+          snapshotMigration,
+          reopen,
+          leios,
+          beforeCopyStep
+        )(receivedCheck)
+      )
+
+  /** What the checks of [[AdmittedDatabase.check]] would record of the identity. */
+  def checked(
+      dir: Path,
+      identity: Option[NetworkIdentity],
+      confirmLegacy: Boolean = false,
+      byronEpochSlots: BigInt = BigInt(0),
+      chunkSlots: Long = FileImmutableStore.DefaultChunkSlots,
+      referenceBuild: ReferenceBuild
+  )(using Raise[IO, StorageError]): IO[NetworkIdentityFile.Admission] =
+    AdmittedDatabase
+      .check[IO](
+        dir,
+        AdmittedDatabase
+          .Request(identity, byronEpochSlots, referenceBuild, confirmLegacy, chunkSlots)
+      )
+      .map(_.admission)
 
   /** The JVM's default locale, and its display and format locales, set to `locale` while the
     * resource is in use and given back on release. The build runs one suite at a time (its

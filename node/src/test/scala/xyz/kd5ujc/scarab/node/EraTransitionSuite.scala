@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.storage.StorageTestKit
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode.*
 import xyz.kd5ujc.scarab.node.assertions.Assertions
@@ -418,7 +419,6 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     import xyz.kd5ujc.scarab.consensus.state.MirrorProvenance
     import xyz.kd5ujc.scarab.ledger.state.Gap
     import storage.{
-      ChainStorage,
       CheckpointBinding,
       FileImmutableStore,
       FileLedgerSnapshots,
@@ -463,10 +463,10 @@ class EraTransitionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 }
                 snapshots <- FileLedgerSnapshots.open[IO, MirrorState](dir / "snapshots")
                 _ <- snapshots.write(written)
-                state <- ChainStorage
-                  .open[IO, MirrorState](
+                state <- StorageTestKit
+                  .opened[IO, MirrorState](
                     dir,
-                    ChainStorage.Config(
+                    StorageTestKit.Opening(
                       SnapshotPolicy.EverySlots(BigInt(1000000)),
                       byronEpochSlots = geometry.byron.epochSlots,
                       referenceBuild = ReferenceBuild.Release11_1

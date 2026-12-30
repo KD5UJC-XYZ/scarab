@@ -831,7 +831,7 @@ enum StorageError extends NodeError:
   /** The database holds ledger snapshots written under another reference build than the
     * `configured` one: each of `found` passes its checksum and holds a layout the configured
     * build's does not read. The start is refused before any store is opened
-    * (`ChainStorage.preflight`), so no start deletes such a snapshot, and nothing is replayed: an
+    * (`AdmittedDatabase.check`), so no start deletes such a snapshot, and nothing is replayed: an
     * approved Deviation (#1969), where the reference deletes a snapshot it cannot decode and
     * replays the chain from genesis (ouroboros-consensus 82ecba32
     * `Storage/LedgerDB/API.hs:599-646`).
@@ -857,6 +857,18 @@ enum StorageError extends NodeError:
     * node's configuration to take the binding from: only an open with it binds the file (#824).
     */
   case IdentityNeedsDijkstraBinding(version: FormatVersion)
+
+  /** The database holds data and records no Dijkstra genesis, which a node of the `configured`
+    * build records in every database it makes: another build wrote it, and adopting the configured
+    * genesis would leave that build's configuration unable to open it. Only an operator's
+    * confirmation adopts it.
+    */
+  case DijkstraBindingNeedsConfirmation(database: String, configured: ReferenceBuild)
+
+  /** The network the database is asked for names no Dijkstra genesis, which a node of the
+    * `configured` build records in every database it makes and tells its databases by.
+    */
+  case DijkstraGenesisNotConfigured(configured: ReferenceBuild)
 
   /** Populated data has no identity; associating it with a network needs explicit confirmation. */
   case MissingIdentityNeedsConfirmation(database: String)
@@ -921,6 +933,10 @@ enum StorageError extends NodeError:
       s"the database identity format ${FileKind.IdentityFile.identifier(version)} lacks Alonzo and Conway genesis bindings; rerun with --adopt-legacy-network-identity after verifying the database's origin (this acknowledgement is not historical proof)"
     case IdentityNeedsDijkstraBinding(version) =>
       s"the database identity format ${FileKind.IdentityFile.identifier(version)} has no Dijkstra genesis binding, which its first open with the node's configuration records"
+    case DijkstraBindingNeedsConfirmation(database, configured) =>
+      s"the database $database holds data and records no Dijkstra genesis, which ${configured.describe} records in every database it makes, so another reference build wrote it; nothing was changed: to keep it, start with the --reference-build it was written under; to follow the chain under ${configured.describe}, sync a new database, or change the build of this one on purpose, after which its former configuration no longer opens it: remove <db>/snapshots and <db>/utxo if they are there and start the node once with --adopt-legacy-network-identity, which records the configured Dijkstra genesis and replays the stored blocks under the new build"
+    case DijkstraGenesisNotConfigured(configured) =>
+      s"${configured.describe} opens no database without a Dijkstra genesis, and the configuration names none; nothing was changed"
     case MissingIdentityNeedsConfirmation(database) =>
       s"database $database contains data but has no network identity; rerun with --adopt-legacy-network-identity only after verifying its origin (this acknowledgement is not historical proof)"
     case IdentityBackupConflict(path) =>

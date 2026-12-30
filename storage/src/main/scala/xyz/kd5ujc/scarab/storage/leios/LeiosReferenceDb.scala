@@ -121,7 +121,7 @@ object LeiosReferenceDb:
 
   /** The reference's Leios database in `dir`, if it has one: both its files, each in the W49
     * schema, or `None` with neither. One file without the other is refused, and so is a file
-    * without the written-transaction markers.
+    * without the written-transaction markers or another column the import reads.
     */
   def found[F[_]: Async](dir: Path)(using Raise[F, Error]): F[Option[Source]] =
     Partition.values.toVector
@@ -176,8 +176,16 @@ object LeiosReferenceDb:
         )
       )
 
+  /** What the import reads of a file, a row for each endorser block. */
+  private val Scan: String =
+    """SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs,
+      |       typeof(ebSlot) = 'integer' AND typeof(ebHashBytes) = 'blob'
+      |       AND typeof(txWritten) = 'blob' AND typeof(txBounds) = 'blob'
+      |       AND typeof(body) = 'blob' AND typeof(txs) = 'blob', rowid
+      |FROM ebs""".stripMargin
+
   /** Refuse a file whose `ebs` has no `txWritten` column (`ebsTable`, `Schema.hs:35-47` at
-    * d6856cd1).
+    * d6856cd1), and one that SQLite cannot answer [[Scan]] from, a column of it missing.
     */
   private def marked[F[_]: Async](c: Connection, partition: Partition)(using
       Raise[F, Error]
@@ -187,7 +195,7 @@ object LeiosReferenceDb:
     ).compile.last
       .flatMap(column =>
         Async[F].unlessA(column.isDefined)(Error.UnsupportedSchema(partition).raise[F, Unit])
-      )
+      ) *> blocking(partition)(c.prepareStatement(Scan).close())
 
   private final case class MarkedRow(
       partition: Partition,
@@ -212,15 +220,7 @@ object LeiosReferenceDb:
       Raise[F, LeiosStoreError]
   ): F[Counts] =
     def scan(c: Connection, partition: Partition): Stream[F, MarkedRow] =
-      rows(
-        c,
-        partition,
-        """SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs,
-          |       typeof(ebSlot) = 'integer' AND typeof(ebHashBytes) = 'blob'
-          |       AND typeof(txWritten) = 'blob' AND typeof(txBounds) = 'blob'
-          |       AND typeof(body) = 'blob' AND typeof(txs) = 'blob', rowid
-          |FROM ebs""".stripMargin
-      )(r =>
+      rows(c, partition, Scan)(r =>
         Either.cond(
           r.getBoolean(7),
           MarkedRow(

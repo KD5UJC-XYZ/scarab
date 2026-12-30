@@ -226,24 +226,24 @@ object K1OfflineMain extends IOApp:
             )
             .map(Some(_))
       resolvedDbFs <- DatabaseOwnership.resolve[IO](FsPath.fromNioPath(c.db))
-      resolvedDb = resolvedDbFs.toNioPath
       // `received` among them: the startup reads that log as the default build and cuts it at the
       // first block that build refuses, so a log another build wrote would lose blocks; the staging
       // makes none
-      checkDbFresh = Vector(
-        resolvedDb.resolve("snapshots"),
-        resolvedDb.resolve("utxo"),
-        resolvedDb.resolve("volatile"),
-        resolvedDb.resolve("received")
-      ).traverse_(path =>
-        guard(path)(Files.exists(path)).flatMap(exists =>
-          refuse[Unit](Error.NotFresh(path)).whenA(exists)
+      checkDbFresh = (db: Path) =>
+        Vector(
+          db.resolve("snapshots"),
+          db.resolve("utxo"),
+          db.resolve("volatile"),
+          db.resolve("received")
+        ).traverse_(path =>
+          guard(path)(Files.exists(path)).flatMap(exists =>
+            refuse[Unit](Error.NotFresh(path)).whenA(exists)
+          )
         )
-      )
       _ <- guard(c.out)(Files.exists(c.out)).flatMap(exists =>
         refuse[Unit](Error.NotFresh(c.out)).whenA(exists)
       )
-      _ <- checkDbFresh
+      _ <- checkDbFresh(resolvedDbFs.toNioPath)
       loaded <- IO
         .delay(NodeSetup.fromDirectory(ReferenceBuild.Default)(c.genesis))
         .flatMap(_.fold(_.raise[IO, NodeSetup], IO.pure))
@@ -263,21 +263,20 @@ object K1OfflineMain extends IOApp:
       observations <- IO.delay(new ReplayObservations)
       started <- IO.monotonic
       given DatabaseOwnership.Locks[IO] <- DatabaseOwnership.Locks.make[IO]
-      _ <- DatabaseOwnership.resource[IO](resolvedDbFs).use { _ =>
-        checkDbFresh *>
-          PlutusVmDatabase.admit[IO](resolvedDb, c.plutusVm) *>
-          ChainStorage
-            .preflight[IO](
-              resolvedDbFs,
+      _ <- DatabaseOwnership.resourceResolved[IO](resolvedDbFs).use { owned =>
+        val admitted = checkDbFresh(owned.toNioPath) *>
+          PlutusVmDatabase.admit[IO](owned.toNioPath, c.plutusVm) *>
+          AdmittedDatabase.admit[IO](
+            owned,
+            AdmittedDatabase.Request(
               Some(loaded.identity),
-              confirmLegacy = false,
-              byronEpochSlots = loaded.geometry.byron.epochSlots,
-              referenceBuild = ReferenceBuild.Default
+              loaded.geometry.byron.epochSlots,
+              ReferenceBuild.Default
             )
-            .flatMap(NetworkIdentityFile.admit[IO](resolvedDbFs, loaded.identity, _)) *>
-          PlutusVmDatabase.mark[IO](resolvedDb, c.plutusVm) *>
+          ) <* PlutusVmDatabase.mark[IO](owned.toNioPath, c.plutusVm)
+        admitted.flatMap(db =>
           (
-            RocksUtxoStore.resource[IO](FsPath.fromNioPath(resolvedDb.resolve("utxo/live"))),
+            RocksUtxoStore.resource[IO](db.dir / "utxo" / "live"),
             VerificationCache.resource[IO](loaded.layout)
           ).tupled.use { (store, cache) =>
             val setup = loaded.copy(praos = loaded.praos.copy(verdicts = cache))
@@ -286,7 +285,7 @@ object K1OfflineMain extends IOApp:
               SnapshotV10.format[IO](SnapshotCheck.Full, ReferenceLayout.Release11_1)
             val backing = new UtxoBacking[IO, MirrorState](
               store,
-              FsPath.fromNioPath(resolvedDb.resolve("utxo/checkpoints"))
+              db.dir / "utxo" / "checkpoints"
             )
             val after = (header: Header, _: MirrorState, state: MirrorState) =>
               (storage: Raise[IO, StorageError]) ?=>
@@ -367,14 +366,11 @@ object K1OfflineMain extends IOApp:
                     )
                     ChainStorage
                       .open[IO, MirrorState](
-                        resolvedDbFs,
+                        db,
                         ChainStorage.Config(
                           SnapshotPolicy.reference(setup.genesis.geometry.k),
                           keepSnapshots = 2,
-                          byronEpochSlots = setup.geometry.byron.epochSlots,
-                          progressEvery = 10000,
-                          identity = Some(setup.identity),
-                          referenceBuild = ReferenceBuild.Default
+                          progressEvery = 10000
                         ),
                         rules,
                         setup.mirrorStart,
@@ -389,6 +385,7 @@ object K1OfflineMain extends IOApp:
                   }
               )
           }
+        )
       }
       finished <- IO.monotonic
       result <- progress.get

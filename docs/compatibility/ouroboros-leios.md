@@ -170,8 +170,8 @@ Gaps:
 cardano-node 12.0.0 fetches by an earlier policy than rc-2026w51 (ouroboros-consensus `ea09ca5b`
 `MiniProtocol/LeiosFetch/{Decision,Kernel}.hs` and `Client/Replies.hs`), and the `12.0` build mirrors it (#1979). The
 choice is one match over the reference builds, `LeiosFetchPolicy.of`; what the two policies share, the jobs, the
-offers, the reply checks, the pipelined client, the relay and the transaction cache, is one code. The build itself is
-refused at start until its other stages land, so this fetch runs only in the suites so far.
+offers, the reply checks, the pipelined client, the relay and the transaction cache, is one code. A node of
+the build runs this fetch.
 
 - One state of what is outstanding, which the decision, the focusers and every peer's replies take in turn. A decision
   follows each change that can matter, at most one in 20 ms (`Kernel.hs:529-613`).

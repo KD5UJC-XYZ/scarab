@@ -148,7 +148,7 @@ layout or none, or whose binding or sidecar has another schema, is reported and 
 reference raises stops the start and deletes nothing: a file that cannot be read, an absent
 checkpoint, and an unknown or retired format version (ADR 0006). So does a database written under
 another reference build (`StorageError.ReferenceBuildChanged`, `SnapshotBuild`): before any store is
-opened, `ChainStorage.preflight` reads the build each snapshot's header records (`11.1` for a file of a
+opened, `AdmittedDatabase.check` reads the build each snapshot's header records (`11.1` for a file of a
 version before V10, which holds only that layout) and refuses the start if any snapshot whose header
 names a layout the configured build's does not read passes its checksum, hashed a chunk at a time; a
 complete temporary file the writer left (`<name>.tmp`, which the open deletes) counts as the snapshot it
@@ -247,7 +247,9 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. One fiber writes to the volatile partition, from
+`leios/`. Marked staging directories earlier opens left are removed. `leios` may be a link to a
+directory that holds a store. A link to an empty directory, or to none, is refused (`LeiosStoreError.LinkWithoutStore`) by the
+builds that keep the store, as a database is admitted and as the store is opened or replaced, before anything is written. One fiber writes to the volatile partition, from
 one queue that holds 29 jobs besides the one it serves, as the reference's writer does
 (`Impl/SQLite/WriteQueue.hs:105-180` and `Impl/SQLite.hs:237-351` at ouroboros-consensus ee9649b0): the writes of the fetch
 and the forge, the batches of a collection, a flush and the store's end are its jobs. A submission ends
@@ -299,11 +301,11 @@ between. An open takes the slot after the newest immutable point, and the chain 
 `truncateImmutable` with its immutable tip's slot, which deletes the immutable rows at or after that slot
 and sets the promoted slot to it.
 
-Under `--reference-build leios`, the node opens its persistent endorser-block store after
+Under `--reference-build leios` and `12.0`, the node opens its persistent endorser-block store after
 checking database ownership and network identity and releases it after the run. The pinned reference
 opens its two SQLite files directly (`Ouroboros/Consensus/Node.hs:1315-1321`, ouroboros-consensus
-d6856cd1). The former `LeiosDbConfig` selector has no effect. A release build opens no endorser-block
-store. Scarab's `follow` requires a database directory from `--db` or `DatabasePath` on W49 so it
+d6856cd1). The former `LeiosDbConfig` selector has no effect. `11.1` and `11.2` open no endorser-block
+store. Scarab's `follow` requires a database directory from `--db` or `DatabasePath` under these two builds so it
 can apply a certifying block from its stored closure (`LeiosStorage.follows`). A failed open stops the start with `StorageError.LeiosStore`
 and the store's typed cause.
 
@@ -368,7 +370,7 @@ one that begins with a zero byte. Points of one endorser block may hold differen
 Only the W49 schema is read, and nothing writes the reference's files
 ([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-09). A file whose `ebs` has no
 `txWritten` column, such as one of rc-2026w47's three-table schema, is refused
-(`LeiosReferenceDb.Error.UnsupportedSchema`) when the database is found, before anything is staged
+(`LeiosReferenceDb.Error.UnsupportedSchema`), and one without another column the import reads (`Error.Sql`), when the database is found, before anything is staged
 beside the store. The import uses `sqlite-jdbc`, only offline: the node never opens SQLite.
 
 **Shutdown.** Releasing the storage resource (SIGTERM or SIGINT through the IOApp's cancellation,
@@ -433,7 +435,7 @@ A mismatch of network identity takes precedence. Retired and unknown formats ref
 rewriting another file or resetting backing state. Direct migration entry points verify support too;
 `step` probes the real file before accepting a caller's claimed current version. Corrupt current files
 retain their existing recovery policy. Generic `FileLedgerSnapshots.open` tidies temporary files, so
-callers needing the full no-mutation admission guarantee first use `ChainStorage.preflight`; direct
+callers needing the full no-mutation admission guarantee first use `AdmittedDatabase.check`; direct
 restore propagates typed incompatible-version errors rather than skipping them. The RocksDB
 checkpoint-key conversion remains independent. `scripts/oracle/export.py` still reads both index
 magics.
@@ -475,11 +477,22 @@ matching V6 file without writing it (OD-2 of #54, [decisions](../decisions.md)).
 recorded `none` adopts a configured Dijkstra genesis once: `ChainStorage.open` rewrites the identity with
 the configured binding, its provenance and other fields unchanged (`NetworkIdentityFile.adoptDijkstra`),
 and logs `networkRecorded` with `adoptedDijkstraGenesis: true`; `verify` and the read-only preflight
-accept that case without writing. A recorded binding is compared like every other field: one that
+accept that case without writing. The `12.0` build, which records its Dijkstra genesis in every database it makes, adopts
+it into a V6 file or a recorded `none` as it is admitted, before any store opens, and only in a database whose stores are all empty (`DatabasePlace` lists them; a linked one is looked into where it is), or with
+`--adopt-legacy-network-identity`; otherwise `AdmittedDatabase.check` refuses the start or the import before anything is written
+(`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). Before it records the genesis, `12.0` also refuses
+a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later, an endorser-block store its open would refuse
+(`StorageError.LeiosStore`), and an immutable store with an index that is cut short or a chunk that holds bytes and that none lists
+(`StorageError.FirstImmutable`), which the open of a database already bound recovers. A request of `12.0` whose network names no Dijkstra genesis is refused
+(`StorageError.DijkstraGenesisNotConfigured`). A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron
 genesis), is a `NetworkMismatch`.
 
-`ChainStorage.open` compares the complete record with the identity built from the files node setup
+A build is admitted to a database once per start (`AdmittedDatabase`): the read-only check above, then the record of the
+identity. `run`, `follow` and the imports all go through it, and the chain database, the UTxO and endorser-block stores
+and the publication of an imported ledger snapshot take the admitted value, not a path.
+
+The check compares the complete record with the identity built from the files node setup
 loaded; a mismatch raises `StorageError.NetworkMismatch` (use the matching `--genesis-dir` or
 another `--db`). V1/V2 records do not contain Alonzo or Conway bindings and are never upgraded
 automatically. A populated legacy identity or an identity-less database requires the explicit

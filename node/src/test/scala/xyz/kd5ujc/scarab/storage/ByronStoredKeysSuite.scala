@@ -106,7 +106,7 @@ class ByronStoredKeysSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   )
 
   private def config(identified: Boolean) =
-    ChainStorage.Config(
+    StorageTestKit.Opening(
       snapshotPolicy = SnapshotPolicy.EverySlots(BigInt(1000000)),
       chunkSlots = chunk.value,
       byronEpochSlots = epochSlots,
@@ -156,8 +156,8 @@ class ByronStoredKeysSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     Ref.of[IO, Vector[StorageEvent]](Vector.empty).flatMap { log =>
       Handle
         .allow[NodeError] {
-          ChainStorage
-            .open[IO, MirrorState](
+          StorageTestKit
+            .opened[IO, MirrorState](
               dir,
               config(identified),
               rules,

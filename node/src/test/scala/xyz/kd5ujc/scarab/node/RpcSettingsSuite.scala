@@ -5,7 +5,7 @@ import io.circe.{parser, Json}
 import munit.FunSuite
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The gRPC keys of the configuration, as `parsePartialRpcConfig` and `makeRpcConfig` take them
   * (cardano-node 20629111 `Configuration/POM.hs:723-761, 1000`; 938cba99 `:415-418, 950`).
@@ -151,12 +151,9 @@ class RpcSettingsSuite extends FunSuite:
       "the file's SocketPath"
   ) { dir =>
     // `nodeSetup` is the step before the start removes a stale socket
-    val committed = Path.of("fixtures/eras/genesis")
-    Files.list(committed).toArray.foreach { case file: Path =>
-      Files.copy(file, dir.resolve(file.getFileName))
-    }
+    DijkstraGenesisBeside.copy(Path.of("fixtures/eras/genesis"), "configuration.yaml", dir)
     val configuration = parser
-      .parse(Files.readString(committed.resolve("configuration.yaml")))
+      .parse(Files.readString(dir.resolve("configuration.yaml")))
       .fold(e => fail(e.message), identity)
     def started(build: ReferenceBuild, fields: Seq[(String, Json)], flags: String*) =
       val config = dir.resolve("config.json")
@@ -169,8 +166,8 @@ class RpcSettingsSuite extends FunSuite:
         .fold(e => fail(e.message), identity)
       Main.nodeSetup(options).map(_.config.settings.rpc)
     val path = "SocketPath" -> Json.fromString("node.sock")
-    // the check is one for every build a command runs under
-    ReferenceBuild.values.filter(ReferenceBuildNotYet.admitted(_).isRight).foreach { build =>
+    // the check is one for every build
+    ReferenceBuild.values.foreach { build =>
       assertEquals(
         cause(started(build, Seq(enabled, path))),
         Some(RpcConfigError.NodeSocketMissing),

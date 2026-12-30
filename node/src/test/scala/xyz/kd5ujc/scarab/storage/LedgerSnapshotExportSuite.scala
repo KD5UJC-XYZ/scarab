@@ -3,7 +3,8 @@ package xyz.kd5ujc.scarab.storage
 
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import cats.effect.{IO, Outcome, Resource}
+import cats.effect.testkit.TestControl
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.Path
@@ -585,5 +586,109 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           assertEquals(fingerprint(db), before)
         }
       yield ()
+    }
+  }
+
+  // The export is held where it takes the lease, its path resolved: a tick runs it until nothing
+  // else can go on. The link then names another directory.
+  test("an output that leads into the source through a link and .. is refused") {
+    tempDir.use { root =>
+      for
+        input <- fixture(root, "conway-4593")
+        (db, _, _) = input
+        (outside, elsewhere) = (root / "outside", root / "elsewhere")
+        _ <- IO.blocking {
+          JFiles.createDirectory(outside.toNioPath)
+          JFiles.createDirectories((elsewhere / "inner").toNioPath)
+          JFiles.createSymbolicLink((outside / "link").toNioPath, (db / "snapshots").toNioPath)
+          JFiles.createSymbolicLink((outside / "other").toNioPath, (elsewhere / "inner").toNioPath)
+        }
+        before <- IO(fingerprint(db))
+        within = Path(s"$outside/link/..")
+        nested <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, within)))
+        after <- IO(fingerprint(db))
+        // the same path outside the source is where the file system says
+        named = Path(s"$outside/other/..")
+        exported <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, named)))
+        report = exported.fold(e => fail(e.message), identity)
+        real <- IO.blocking(elsewhere.toNioPath.toRealPath())
+        made <- IO.blocking(JFiles.isDirectory(report.directory.toNioPath))
+      yield
+        assertEquals(nested, Left(LedgerSnapshotExport.Error.OutputWithinSource(within)))
+        assertEquals(after, before)
+        assertEquals(report.directory.toNioPath.getParent, real)
+        assert(made, report.directory.toString)
+    }
+  }
+
+  test("an output in a directory that a store of the source links to is refused") {
+    tempDir.use { root =>
+      for
+        input <- fixture(root, "conway-4593")
+        (db, _, _) = input
+        _ <- List("snapshots", "volatile").traverse_ { store =>
+          val (place, disk) = (db / store, root / "disk" / store)
+          for
+            _ <- IO.blocking {
+              JFiles.createDirectories(disk.toNioPath.getParent)
+              if JFiles.exists(place.toNioPath) then JFiles.move(place.toNioPath, disk.toNioPath)
+              else JFiles.createDirectory(disk.toNioPath)
+              JFiles.createSymbolicLink(place.toNioPath, disk.toNioPath)
+            }
+            before <- IO(fingerprint(disk))
+            results <- List(place, disk, disk / "nested").traverse(out =>
+              attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, out)))
+                .tupleLeft(out)
+            )
+            after <- IO(fingerprint(disk))
+          yield
+            results.foreach((out, result) =>
+              assertEquals(result, Left(LedgerSnapshotExport.Error.OutputWithinSource(out)))
+            )
+            assertEquals(after, before)
+        }
+      yield ()
+    }
+  }
+
+  test("an export reads the database it owns, whatever the link it was given names later") {
+    tempDir.use { root =>
+      for
+        input <- fixture(root, "conway-4593")
+        (db, sidecar, _) = input
+        (link, other, out) = (root / "current", root / "other", root / "out")
+        // another database, which the export would refuse
+        _ <- IO.blocking {
+          JFiles.createDirectory(other.toNioPath)
+          JFiles.writeString(PlutusVmDatabase.markerPath(other.toNioPath), "scalus\n")
+          JFiles.createSymbolicLink(link.toNioPath, db.toNioPath)
+        }
+        go <- Deferred[IO, Unit]
+        held <- Deferred[IO, Unit]
+        control <- TestControl.execute(
+          for
+            holding <- dbLocks
+              .serialized(active => held.complete(()) *> go.get.as((active, ())))
+              .start
+            _ <- held.get
+            result <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(link, out)))
+            _ <- holding.joinWithNever
+          yield result
+        )
+        _ <- control.tick
+        waiting <- control.results
+        _ <- IO.blocking {
+          JFiles.delete(link.toNioPath)
+          JFiles.createSymbolicLink(link.toNioPath, other.toNioPath)
+        }
+        _ <- go.complete(())
+        _ <- control.tickAll
+        results <- control.results
+      yield
+        assert(waiting.isEmpty, waiting.toString)
+        results match
+          case Some(Outcome.Succeeded(Right(report))) =>
+            assertEquals(Option(report.anchor), sidecar.anchor)
+          case other => fail(s"the export did not read the database it owns: $other")
     }
   }

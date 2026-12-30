@@ -13,7 +13,7 @@ implemented incl. collateral, inline datums, reference inputs and scripts; Babba
 
 `ValueNotConservedUTxO` counts minted tokens as consumed and burned ones as produced, as the reference does (`getConsumedMaryValue` and `burnedMultiAssets`, cardano-ledger f649f975 `Mary/UTxO.hs:72-97`; #828, `ValueConservationSuite`). The verdict was already the reference's; the failure's payload now is too.
 
-Under the `12.0` build, refused at start until its other stages land, Alonzo's UTXO counts the collateral inputs as
+Under the `12.0` build Alonzo's UTXO counts the collateral inputs as
 Babbage's does (`Alonzo/Rules/Utxo.hs:575`, cardano-ledger 89d02d31; #1979), with or without redeemers and under
 either validity flag (`PreConwayUtxoPredicatesSuite`). `11.1` and `11.2` do not, as their references.
 

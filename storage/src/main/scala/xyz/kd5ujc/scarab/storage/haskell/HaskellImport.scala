@@ -13,10 +13,11 @@ import xyz.kd5ujc.scarab.ledger.{Block, ChainError, NetworkIdentity, StorageErro
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{
+  AdmittedDatabase,
+  AtomicFile,
   DatabaseOwnership,
-  ChainStorage,
-  FileImmutableStore,
-  NetworkIdentityFile
+  DatabasePlace,
+  FileImmutableStore
 }
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
 import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
@@ -110,8 +111,9 @@ object HaskellImport:
 
   /** Whether the import stores the Dijkstra blocks of a source that `build` wrote, or refuses them
     * ([[HaskellImportError.EraNotYet]] with [[DijkstraNotYet.Rules]]). The Leios testnet's build
-    * runs a chain that is in Dijkstra from its first block, and its blocks are stored as they are:
-    * storing a block applies no rule. A release build's network has no Dijkstra block.
+    * runs a chain that is in Dijkstra from its first block, and 12.0 runs every era; their blocks
+    * are stored as they are: storing a block applies no rule. The network of 11.1 or 11.2 has no
+    * Dijkstra block.
     */
   def storesDijkstra(build: ReferenceBuild): Boolean = build match
     case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => true
@@ -220,67 +222,83 @@ object HaskellImport:
       * source or without: the blocks appended are checked against the store only at the next open,
       * which checks them all once the mark is gone. A store that replaces it carries no mark.
       */
-    def unmarked: F[Unit] = targetStore(_.markChain(LeiosStore.ChainMark.Unchecked))
+    def unmarked(db: AdmittedDatabase): F[Unit] =
+      targetStore(db)(_.markChain(LeiosStore.ChainMark.Unchecked))
 
-    /** The target's store opened, if it has one, and nothing written. */
-    def admittedStore: F[Unit] = targetStore(_ => F.unit)
+    /** The target's store opened, if it has one, and nothing written. A build that keeps the store
+      * refuses a target where an import cut short left it aside, as the node's open does.
+      */
+    def admittedStore(db: AdmittedDatabase): F[Unit] = targetStore(db)(_ => F.unit)
 
-    def targetStore(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
-      val target = config.db / "leios"
-      files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), F.unit)
+    def targetStore(db: AdmittedDatabase)(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
+      val target = DatabasePlace.Leios.in(db.dir)
+      val opened = RocksLeiosStore.resource[F](target, leiosLocks).use(use)
+      config.build match
+        // these builds keep no such store: a link to none is left as it is
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          AtomicFile
+            .guard[F, Boolean](target.toString)(RocksLeiosStore.linksToNone(target.toNioPath))
+            .ifM(F.unit, files.exists(target).ifM(opened, F.unit))
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          files.exists(target).ifM(opened, RocksLeiosStore.admissible[F](target))
 
-    val importLeios: Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
-      given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
-        def functor: Functor[F] = F
-        def raise[E2 <: LeiosReferenceDb.Error, A](e: E2): F[A] =
-          outer.raise(HaskellImportError.Leios(e))
-      // a database of another schema is refused here, before anything is staged
-      Resource
-        .eval(LeiosReferenceDb.found[F](config.haskellDb))
-        .flatMap(
-          _.traverse(source =>
-            // a new store, as stored, in place of the previous one once both files are read
-            RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
-              LeiosReferenceDb.importInto[F](source, _, config.build)
-            )
+    given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
+      def functor: Functor[F] = F
+      def raise[E2 <: LeiosReferenceDb.Error, A](e: E2): F[A] =
+        outer.raise(HaskellImportError.Leios(e))
+
+    def importLeios(
+        db: AdmittedDatabase,
+        source: Option[LeiosReferenceDb.Source]
+    ): Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
+      source.traverse(files =>
+        // a new store, as stored, in place of the previous one once both files are read
+        RocksLeiosStore
+          .staging[F, LeiosReferenceDb.Counts](DatabasePlace.Leios.in(db.dir), leiosLocks)(
+            LeiosReferenceDb.importInto[F](files, _, config.build)
           )
-        )
+      )
 
-    val admitted =
+    def admitted(owned: Path) =
       for
         began <- Clock[F].monotonic
         magic <- readMagic
         _ <- F.unlessA(magic == config.identity.magic)(
           fail[Unit](HaskellImportError.MagicMismatch(magic, config.identity.magic))
         )
-        // a target written under another build is refused before anything is written (#1969)
-        admission <- ChainStorage.preflight[F](
-          config.db,
-          Some(config.identity),
-          confirmLegacy = false,
-          byronEpochSlots = config.byronEpochSlots,
-          chunkSlots = config.chunkSlots.value,
-          referenceBuild = config.build
+        // a source whose Leios files are not both there, or are of another schema, is refused before
+        // the target's identity is recorded
+        leios <- LeiosReferenceDb.found[F](config.haskellDb)
+        // a target written under another build is refused before anything is written (#1969); its
+        // chunks are of the store's own size, not of the source's `config.chunkSlots`
+        db <- AdmittedDatabase.admit[F](
+          owned,
+          AdmittedDatabase.Request(
+            Some(config.identity),
+            config.byronEpochSlots,
+            config.build
+          )
         )
-        _ <- NetworkIdentityFile.admit[F](config.db, config.identity, admission)
-      yield began
+      yield (began, db, leios)
 
     val source = for
-      _ <- DatabaseOwnership.resource[F](config.db)
-      began <- Resource.eval(admitted)
-      leios <- importLeios
+      // the path the lease is bound to: `config.db` may name another directory by now
+      owned <- DatabaseOwnership.resourceResolved[F](config.db)
+      start <- Resource.eval(admitted(owned))
+      (began, db, found) = start
+      leios <- importLeios(db, found)
       // a target store this build cannot open is refused before the source is read, also when
       // the import has no block to append
-      _ <- Resource.eval(admittedStore)
-    yield (began, leios)
-    source.use { (began, leios) =>
+      _ <- Resource.eval(admittedStore(db))
+    yield (began, db, leios)
+    source.use { (began, db, leios) =>
       val reader =
         HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots, config.build)
       for
         truncation <- cats.effect.Ref.of[F, Option[(ChunkNo, Truncation)]](None)
         chunkCount <- cats.effect.Ref.of[F, Int](0)
         beyond <- cats.effect.Ref.of[F, Boolean](false)
-        result <- FileImmutableStore.open[F](config.db / "immutable").use { (store, _) =>
+        result <- FileImmutableStore.open[F](DatabasePlace.Immutable.in(db.dir)).use { (store, _) =>
           def step(st: State, b: HaskellBlock): F[State] =
             decode(b).flatMap { (block, ref) =>
               val h = block.header
@@ -316,7 +334,7 @@ object HaskellImport:
                     _ <- link
                     // the mark goes before the first block is appended, once nothing the source
                     // holds was refused before it
-                    _ <- F.whenA(st.appended == 0)(unmarked)
+                    _ <- F.whenA(st.appended == 0)(unmarked(db))
                     _ <- store.append(ref, b.bytes)
                     n = st.appended + 1
                     _ <- F.whenA(n % config.batch == 0)(
