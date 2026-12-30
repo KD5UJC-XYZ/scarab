@@ -78,7 +78,7 @@
    "evidence": [
     "NetworkSettingsSuite"
    ],
-   "note": "one timeout for the inbound governor and the connection manager; read under 12.0 alone",
+   "note": "one timeout for the inbound governor and the connection manager; read under 11.2 and 12.0",
    "structure": "same",
    "upstream": [
     {
