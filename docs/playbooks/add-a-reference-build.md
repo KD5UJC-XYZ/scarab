@@ -189,9 +189,11 @@ and its `describe` names the release.
    each re-pin, and the name is what a snapshot records, so a Leios re-pin is a storage format change
    (FMT-1): ask before editing. Record the question and the decision in `docs/data/storage-format.json`.
    The re-pin touches paths outside `FORMAT_CHANGE_PATHS`, so it needs a one-off path exception for its
-   pull request, landed first (`ONE_OFF_PATHS` in `scripts/check_storage_format.py`, approved with the
-   re-pin, removed after it merges). A release line keeps its name; its re-pin is a format change only if
-   the layout of step 4 changes.
+   pull request, approved with the re-pin. Open the pull request first, as a draft, for its number. Then land the
+   exception under that number in both maps of `scripts/check_storage_format.py`, `ONE_OFF_PATHS` (the paths)
+   and `ONE_OFF_REFS` (the repository and the two branches), and remove both entries after the pull request
+   merges. A release line keeps its name; its re-pin is a format change if the layout of step 4 changes, or if
+   the re-pin changes anything else the check pins, such as the shared CBOR writer: the check reports it.
 6. **Rename and re-pin.** Give the `ReferenceBuild` case the release's pins, and its slots of
    `scope.json` their new `pins` (the Leios build's `pins.plutus` among them): the inventory binds when
    both name its new pins.
