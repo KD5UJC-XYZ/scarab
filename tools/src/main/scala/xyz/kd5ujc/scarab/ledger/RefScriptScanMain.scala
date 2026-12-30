@@ -15,7 +15,8 @@ import xyz.kd5ujc.scarab.storage.haskell.{
   ChunkNo,
   ChunkSlots,
   HaskellImmutableError,
-  HaskellImmutableReader
+  HaskellImmutableReader,
+  Truncation
 }
 
 /** Development tool, not part of the node: `xyz.kd5ujc.scarab.ledger.RefScriptScanMain`.
@@ -35,7 +36,8 @@ import xyz.kd5ujc.scarab.storage.haskell.{
   *
   * The versions are the ledger's, which a block's header does not tell: the caller gives the first
   * slot of each. The totals are the chain's only if the first chunk is before the chain's first
-  * Babbage block, which the report says.
+  * Babbage block, and the Plutus scripts only if it is before the first Alonzo block; the report
+  * says both. A chain cut short or with a block missing in the range ends with no report.
   */
 object RefScriptScanMain extends IOApp:
   /** `maxRefScriptSizePerBlock` of Conway (`Conway/PParams.hs`, cardano-ledger f649f975). */
@@ -52,10 +54,22 @@ object RefScriptScanMain extends IOApp:
     case Arguments
     case Database(cause: HaskellImmutableError)
     case Block(slot: Long, hash: Bytes, fault: Fault)
+
+    /** The end of the last chunk is not valid, and no block at or after the end slot is before it.
+      */
+    case Truncated(chunk: ChunkNo, dropped: Truncation)
+
+    /** A block's number does not follow the one before it: blocks are missing. */
+    case Missing(slot: Long, hash: Bytes, expected: BigInt, found: BigInt)
     def message: String = this match
       case Arguments                => Usage
       case Database(cause)          => cause.message
       case Block(slot, hash, fault) => s"block ${hash.hex} at slot $slot: $fault"
+      case Truncated(chunk, dropped) =>
+        s"INCOMPLETE: chunk ${chunk.value} ends in ${dropped.entries} entries and ${dropped.bytes} " +
+          s"bytes that are not valid (${dropped.cause.fold("no fault")(_.toString)})"
+      case Missing(slot, hash, expected, found) =>
+        s"INCOMPLETE: block ${hash.hex} at slot $slot has number $found, not $expected"
 
   /** From `from` on the ledger's major version is `major`. */
   private final case class Since(major: Int, from: Long)
@@ -96,26 +110,28 @@ object RefScriptScanMain extends IOApp:
       differ: Vector[(At, Totals)],
       above: Vector[(At, Totals)]
   ):
-    def add(at: At, t: Totals): Tally = Tally(
+    def add(era: Era, at: At, t: Totals): Tally = Tally(
       blocks + 1,
       if t.beforeBlock > 0 || t.asApplied > 0 then naming + 1 else naming,
       beforeBlock.or(t.beforeBlock, at),
       asApplied.or(t.asApplied, at),
       if t.beforeBlock != t.asApplied then differ :+ (at, t) else differ,
-      if t.beforeBlock > Limit || t.asApplied > Limit then above :+ (at, t) else above
+      if era == Era.Conway && (t.beforeBlock > Limit || t.asApplied > Limit) then above :+ (at, t)
+      else above
     )
 
   private object Tally:
     val empty: Tally = Tally(0, 0, Largest(0, None), Largest(0, None), Vector.empty, Vector.empty)
 
   /** The scan so far: the blocks read, epoch boundary blocks aside, and the last with its number,
-    * which tells whether any is missing; whether a block before Babbage was read, the first block
-    * of each era, the reference scripts now unspent and ever created, and the tally of each version
-    * (none before the first given).
+    * which tells whether any is missing; whether a block before Alonzo and one before Babbage were
+    * read, the first block read of each era, the reference scripts now unspent and ever created,
+    * and the tally of each version (none before the first given).
     */
   private final case class Scan(
       blocks: Long,
       last: Option[(At, BigInt)],
+      fromBeforeAlonzo: Boolean,
       fromBeforeBabbage: Boolean,
       firsts: Map[Era, At],
       live: Live,
@@ -136,6 +152,11 @@ object RefScriptScanMain extends IOApp:
     def chunk(seen: IO[Verdicts], add: Verdicts => IO[Unit])(c: ChunkNo): IO[Vector[Read]] =
       for
         contents <- reader.contents(c).head.compile.toVector
+        _ <- contents.traverse_(read =>
+          read.dropped
+            .filterNot(_ => read.blocks.exists(_.slot >= options.endSlot))
+            .traverse_(d => raise.raise[Problem, Unit](Problem.Truncated(c, d)))
+        )
         blocks <- contents
           .flatMap(_.blocks)
           .filter(_.slot < options.endSlot)
@@ -154,13 +175,19 @@ object RefScriptScanMain extends IOApp:
       yield blocks.map(b =>
         b.copy(block = b.block.copy(scripts = b.block.scripts.map(_.copy(plutus = Set.empty))))
       )
+    def follows(last: Option[(At, BigInt)], read: Read): IO[Unit] =
+      (last, read.block.number).tupled.traverse_ { case ((_, n), found) =>
+        IO.unlessA(found == n + 1)(
+          raise.raise(Problem.Missing(read.at.slot, read.at.hash, n + 1, found))
+        )
+      }
     def step(before: Scan, read: Read): Scan =
       val s = before.copy(
         blocks = if read.ebb then before.blocks else before.blocks + 1,
         last = read.block.number.map(read.at -> _).orElse(before.last)
       )
       read.block.scripts match
-        case None => s.copy(fromBeforeBabbage = true)
+        case None => s.copy(fromBeforeAlonzo = true, fromBeforeBabbage = true)
         case Some(block) =>
           val (live, totals) = RefScriptTotals(s.live, block.txs)
           val version = options.versions.takeWhile(_.from <= read.at.slot).lastOption.map(_.major)
@@ -173,7 +200,7 @@ object RefScriptScanMain extends IOApp:
             created = s.created + block.txs.iterator.map(_.creates.size.toLong).sum,
             tallies = s.tallies.updated(
               version,
-              s.tallies.getOrElse(version, Tally.empty).add(read.at, totals)
+              s.tallies.getOrElse(version, Tally.empty).add(block.era, read.at, totals)
             )
           )
     for
@@ -188,8 +215,11 @@ object RefScriptScanMain extends IOApp:
         .parEvalMap(Workers)(c => chunk(seen.get, vs => seen.update(_ ++ vs))(c).map(c -> _))
         .evalTap((c, _) => IO.whenA(c.value % 500 == 0)(IO.println(s"chunk ${c.value}")))
         .flatMap((_, blocks) => Stream.emits(blocks))
+        .evalScan(Scan(0L, None, false, false, Map.empty, Map.empty, 0L, Map.empty))((s, read) =>
+          follows(s.last, read).as(step(s, read))
+        )
         .compile
-        .fold(Scan(0L, None, false, Map.empty, Map.empty, 0L, Map.empty))(step)
+        .lastOrError
       verdicts <- seen.get
     yield (result, verdicts)
 
@@ -207,7 +237,7 @@ object RefScriptScanMain extends IOApp:
       ) ++ shown("blocks where they differ", t.differ) ++ Vector(
         s"    smaller as applied: ${t.differ.count((_, d) => d.asApplied < d.beforeBlock)}, largest " +
           s"difference ${t.differ.map((_, d) => d.asApplied - d.beforeBlock).maxOption.getOrElse(0L)}"
-      ) ++ shown(s"blocks above $Limit", t.above)
+      ) ++ shown(s"Conway blocks above $Limit", t.above)
     }
     val scripts = verdicts.toVector
       .groupBy { case ((language, _), v) => (language, v) }
@@ -222,7 +252,11 @@ object RefScriptScanMain extends IOApp:
      else
        "NOT from before Babbage: outputs created earlier are unknown, the totals are too small"
     ) +:
-      (s.firsts.toVector.sortBy(_._2.slot).map((era, at) => s"first $era block: ${at.render}") ++
+      (if s.fromBeforeAlonzo then "from before Alonzo: the Plutus scripts are the chain's"
+       else "NOT from before Alonzo: earlier Plutus scripts are not read") +:
+      (s.firsts.toVector
+        .sortBy(_._2.slot)
+        .map((era, at) => s"first $era block read: ${at.render}") ++
         Vector(
           s"blocks read: ${s.blocks}" +
             s.last.fold("")((at, n) => s", the last number $n at ${at.render}")

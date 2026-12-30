@@ -47,7 +47,9 @@ object RefScriptTotals:
 
   /** A block of an era that has Plutus scripts: what each transaction does to the reference scripts
     * in order (nothing before Babbage, which has none), and the Plutus scripts it carries in its
-    * witnesses, its auxiliary data and its outputs.
+    * witnesses, its auxiliary data and all its outputs, those that never enter the UTxO set too:
+    * the ledger holds every one of them to the decoder (`allSizedOutputsTxBodyF`,
+    * `Babbage/Rules/Utxow.hs:256-265`, cardano-ledger 89d02d31).
     */
   final case class BlockScripts(era: Era, txs: Vector[TxScripts], plutus: Set[PlutusBytes])
 
@@ -160,7 +162,9 @@ object RefScriptTotals:
           case IsPhase2Valid.Phase2Valid   => Set.from(spent)
           case IsPhase2Valid.Phase2Invalid => Set.from(b.collateralInputs(body)),
         creates = made.view.mapValues(o.scripts.originalBytes(_).size.toLong).toMap
-      ) -> (carried(tx) ++ made.valuesIterator.flatMap(plutusOf[E]))
+      ) -> (carried(tx) ++ b
+        .allSizedOutputs[TxLevel.Top](body)
+        .flatMap(out => o.referenceScript(out.value).flatMap(plutusOf[E])))
     }
     BlockScripts(era, all.map(_._1), all.iterator.flatMap(_._2).toSet)
 
@@ -196,7 +200,9 @@ object RefScriptTotals:
 
   /** `script` read at version 11, the first at which plutus 1.71 applies the bounds: every builtin
     * and version an earlier protocol has is available there, so a script an earlier one reads is
-    * refused there for its bounds or for the bytes after it, which is found last.
+    * refused there for its bounds or for the bytes after it, which is found last. A script refused
+    * there for anything else is refused at every earlier version no later in its bytes, so no
+    * decoder reaches a bound in it that lies beyond.
     */
   def verdict(script: PlutusBytes): Verdict =
     SerialisedScript.deserialiseScript(script.language, ProtocolMajor.VanRossem, script.script)(

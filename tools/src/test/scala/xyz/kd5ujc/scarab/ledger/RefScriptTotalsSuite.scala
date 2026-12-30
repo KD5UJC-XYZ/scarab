@@ -42,9 +42,11 @@ class RefScriptTotalsSuite extends FunSuite:
 
   private def tx(spec: Spec): Built = ConwayImp.encode(spec, Vector.empty)
 
-  private def read(txs: Vector[Built]): Vector[TxScripts] =
+  private def read(txs: Vector[Built]): Vector[TxScripts] = blockOf(txs).txs
+
+  private def blockOf(txs: Vector[Built]): RefScriptTotals.BlockScripts =
     RefScriptTotals.read(ConwayImp.blockOf(10, txs)) match
-      case Right(BlockRead(Some(_), Some(block))) => block.txs
+      case Right(BlockRead(Some(_), Some(block))) => block
       case other                                  => fail(s"$other")
 
   private def reference(major: Int, set: Map[TxIn, Out], txs: Vector[Built]): Long =
@@ -105,6 +107,37 @@ class RefScriptTotalsSuite extends FunSuite:
     assertEquals(totals.beforeBlock, reference(10, set, txs))
     assertEquals(totals.asApplied, reference(11, set, txs))
     assertEquals(after, Map(in(1) -> 100L, failed.in(1) -> 11L))
+  }
+
+  test("a native reference script counts by its own bytes") {
+    val timelock = B.arr(B.uint(4), B.uint(1000))
+    val made = tx(
+      Spec(
+        inputs = SortedSet(in(3)),
+        outputs = Vector(Out(address, 5000000, refScript = Some((0, timelock))))
+      )
+    )
+    val txs =
+      Vector(made, tx(Spec(inputs = SortedSet(in(4)), refInputs = SortedSet(made.in(0)))))
+    val (_, totals) = RefScriptTotals(live, read(txs))
+    assertEquals(totals, Totals(0, B.encode(timelock).size.toLong))
+    assertEquals(totals.asApplied, reference(11, set, txs))
+  }
+
+  test("the Plutus scripts of every output are read, those that never enter the UTxO set too") {
+    def spec(output: Int, back: Int, valid: Boolean) = tx(
+      Spec(
+        inputs = SortedSet(in(3)),
+        outputs = Vector(carrying(output)),
+        collateral = SortedSet(in(4)),
+        collateralReturn = Some(carrying(back)),
+        valid = valid
+      )
+    )
+    assertEquals(
+      blockOf(Vector(spec(7, 11, valid = true), spec(9, 8, valid = false))).plutus,
+      Set(7, 11, 9, 8).map(n => PlutusBytes(PlutusLanguage.V3, Bytes(Vector.fill(n)(1.toByte))))
+    )
   }
 
   test("a block finds the scripts of the blocks before it, and not those they spent") {
