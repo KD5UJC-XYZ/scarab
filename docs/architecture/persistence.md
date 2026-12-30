@@ -482,7 +482,7 @@ it into a V6 file or a recorded `none` as it is admitted, before any store opens
 `--adopt-legacy-network-identity`; otherwise `AdmittedDatabase.check` refuses the start or the import before anything is written
 (`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). Before it records the genesis, `12.0` also refuses
 a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later, an endorser-block store its open would refuse
-(`StorageError.LeiosStore`), and an immutable store with an index that is cut short or a chunk that holds bytes and has none
+(`StorageError.LeiosStore`), and an immutable store with an index that is cut short or a chunk that holds bytes and that none lists
 (`StorageError.FirstImmutable`), which the open of a database already bound recovers. A request of `12.0` whose network names no Dijkstra genesis is refused
 (`StorageError.DijkstraGenesisNotConfigured`). A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron

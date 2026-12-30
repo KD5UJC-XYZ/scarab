@@ -263,8 +263,8 @@ object FileImmutableStore:
       Raise[F, StorageError]
   ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.Refused).void
 
-  /** [[preflightReadOnly]], which also refuses a chunk that holds bytes and has no index: the open
-    * would delete it.
+  /** [[preflightReadOnly]], which also refuses a chunk that holds bytes and whose index lists no
+    * block or is not there: the open would delete it.
     */
   private[storage] def indexedReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long)(using
       Raise[F, StorageError]
@@ -292,7 +292,9 @@ object FileImmutableStore:
   private enum CutShort:
     case Refused, LeftToOpen
 
-  /** Check the versions, and the indexes as `cutShort` says; the chunks that have no index. */
+  /** Check the versions, and the indexes as `cutShort` says; the chunks whose index lists no block
+    * or is not there.
+    */
   private def checkedReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long, cutShort: CutShort)(using
       Raise[F, StorageError]
   ): F[Vector[Int]] =
@@ -316,7 +318,7 @@ object FileImmutableStore:
       )
       .flatMap((indexed, chunks) =>
         indexed
-          .traverse_ { chunk =>
+          .traverseFilter { chunk =>
             val index = dir / s"${FileNumber.padded(chunk, 5)}.index"
             AtomicFile.guard[F, Long](index.toString)(JFiles.size(index.toNioPath)).flatMap {
               size =>
@@ -325,11 +327,11 @@ object FileImmutableStore:
                       if size < HeaderSize || (size - HeaderSize) % EntrySize != 0 =>
                     StorageError
                       .FirstImmutable(FirstImmutableProblem.InvalidIndexEntry)
-                      .raise[F, Unit]
-                  case _ => indexMigration.detect(index).void
+                      .raise[F, Option[Int]]
+                  case _ => indexMigration.detect(index).as(Option.when(size > HeaderSize)(chunk))
             }
           }
-          .as(chunks.diff(indexed))
+          .map(chunks.diff)
       )
 
   private[storage] final case class Entry(offset: Long, length: Int, crc: Int, ref: BlockRef):

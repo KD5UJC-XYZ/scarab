@@ -403,37 +403,41 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     }
   }
 
-  test("12.0 binds no database with a chunk that has no index, which the open would delete") {
-    tempDir.use { dir =>
-      for
-        db <- unboundWith(dir) { db =>
-          JFiles.createDirectory((db / "immutable").toNioPath)
-          val _ = JFiles.write((db / "immutable" / "00000.chunk").toNioPath, Array[Byte](1, 2))
-        }
-        before <- tree(dir)
-        results <- ReferenceBuild.values.toList
-          .traverse(build => judged(db, build, confirm = true).tupleLeft(build))
-        after <- tree(dir)
-        _ <- seeded(db, setup.identity.render)
-        bound <- judged(db, ReferenceBuild.Release12_0)
-        // a chunk that a crash left empty holds nothing to lose
-        _ <- seeded(db, setup.identity.copy(dijkstraGenesis = None).render)
-        _ <- IO.blocking(
-          JFiles.write((db / "immutable" / "00000.chunk").toNioPath, Array.emptyByteArray)
-        )
-        empty <- judged(db, ReferenceBuild.Release12_0, confirm = true)
-      yield
-        results.foreach {
-          case (ReferenceBuild.Release12_0, result) =>
-            assertEquals(
-              result,
-              Left(StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry))
-            )
-          case (build, result) => assertEquals(result, admitted, build.name)
-        }
-        assertEquals(after, before)
-        assertEquals((bound, empty), (admitted, admitted))
-    }
+  test("12.0 binds no database with a chunk that no index lists, which the open would delete") {
+    // no index, or one that a crash left with its header alone
+    List(None, Some(FileImmutableStore.IndexMagic)).traverse_(index =>
+      tempDir.use { dir =>
+        for
+          db <- unboundWith(dir) { db =>
+            JFiles.createDirectory((db / "immutable").toNioPath)
+            index.foreach(JFiles.write((db / "immutable" / "00000.index").toNioPath, _))
+            val _ = JFiles.write((db / "immutable" / "00000.chunk").toNioPath, Array[Byte](1, 2))
+          }
+          before <- tree(dir)
+          results <- ReferenceBuild.values.toList
+            .traverse(build => judged(db, build, confirm = true).tupleLeft(build))
+          after <- tree(dir)
+          _ <- seeded(db, setup.identity.render)
+          bound <- judged(db, ReferenceBuild.Release12_0)
+          // a chunk that a crash left empty holds nothing to lose
+          _ <- seeded(db, setup.identity.copy(dijkstraGenesis = None).render)
+          _ <- IO.blocking(
+            JFiles.write((db / "immutable" / "00000.chunk").toNioPath, Array.emptyByteArray)
+          )
+          empty <- judged(db, ReferenceBuild.Release12_0, confirm = true)
+        yield
+          results.foreach {
+            case (ReferenceBuild.Release12_0, result) =>
+              assertEquals(
+                result,
+                Left(StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry))
+              )
+            case (build, result) => assertEquals(result, admitted, build.name)
+          }
+          assertEquals(after, before)
+          assertEquals((bound, empty), (admitted, admitted))
+      }
+    )
   }
 
   test("12.0 has recorded its Dijkstra genesis once it is admitted, the other builds have not") {
