@@ -364,8 +364,8 @@ class ReferenceRunTest(unittest.TestCase):
             self.configure(envelope, '{"k": 5}')
             self.assertNotEqual(reference.configuration_of(self.root), before)
             (self.root / "shelley.json").unlink()
-            with self.subTest(section), self.assertRaises(FileNotFoundError):
-                reference.configuration_of(self.root)
+            with self.subTest(section):
+                self.assertNotEqual(reference.configuration_of(self.root), before)
 
     def test_a_chunk_without_its_index_is_refused(self):
         (self.chunks("db", self.HELD, b"b") / "00001.secondary").unlink()

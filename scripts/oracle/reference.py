@@ -191,7 +191,8 @@ def configuration_of(config_dir):
                 yield from genesis(inner)
     # the container has the directory as /config, so an absolute name is of a file there
     files = [config, *(config.parent / name.removeprefix("/config/") for name in genesis(json.loads(config.read_text())))]
-    digests = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
+    # db-analyser says whether it needs a file that is not there: Dijkstra's only with ExperimentalHardForksEnabled
+    digests = [hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "missing" for f in files]
     return hashlib.sha256("".join(digests).encode()).hexdigest()
 
 
