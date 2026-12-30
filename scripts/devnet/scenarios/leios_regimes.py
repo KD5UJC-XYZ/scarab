@@ -851,7 +851,8 @@ def _drive(args, root, started, early, late):
     # reads one (rc-2026w47's rule) then takes its default, as on the public testnet, whose configuration has none
     lead = {} if args.min_offer_lead is None else {"LeiosMinOfferLead": args.min_offer_lead}
     make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json",
-                 config_extra={**lead, **lt.announcement_age_limits(spec), **adaptive_config(adaptive)})
+                 config_extra={**lead, **lt.announcement_age_limits(spec), **adaptive_config(adaptive)},
+                 lead=leios_follow.CLOCK_LEAD)
     written = read_json(args.name, f"{ENV}/config.json").get("LeiosAdaptiveEndorsements")
     if written != adaptive_config(adaptive)["LeiosAdaptiveEndorsements"]:
         raise SystemExit(f"the nodes' configuration has LeiosAdaptiveEndorsements {written}, not {adaptive}")
@@ -894,11 +895,13 @@ def _drive(args, root, started, early, late):
         except json.JSONDecodeError:
             return False
 
-    first = wait_for("node 1's first answer", lambda t: t, poll=0.5)
     follower_args = SimpleNamespace(name=args.name, follow_node=1, scala_cpus=args.scala_cpus,
                                     launches=args.launches)
     follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True, trust_node=True)
-    log({"scarabStarted": {"pool": args.forger, "follows": 1, "referenceTip": first}})
+    log({"scarabStarted": {"pool": args.forger, "follows": 1}})
+    late = leios_follow.first_block(root, follower, severities, deadline)
+    if late:
+        raise SystemExit(f"INCOMPLETE: leios-regimes: {late}")
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)
     log({"dijkstra": entered})
     pparams = _json(args.name, f"{CLI} query protocol-parameters {net}")

@@ -884,6 +884,30 @@ class CliTest(unittest.TestCase):
             started = lf.start(SimpleNamespace(name="n", follow_node=1, scala_cpus=2, launches=[]))
         self.assertEqual(started[started.index("--reference-build") + 1], "leios")
 
+    def test_a_follower_without_a_block_when_the_forecast_from_genesis_ends_started_late(self):
+        view, block = {"event": "noLedgerView", "slot": 300}, {"event": "extended", "block": {"blockNo": 0}}
+        self.assertIn("no block by slot 300", lf.late_start([{"event": "startLeadershipCheck"}, view, block]))
+        # after its first block, the same line is an error of the follower's
+        self.assertIsNone(lf.late_start([block, view]))
+        self.assertIsNone(lf.late_start([]))
+
+    def test_the_wait_for_the_first_block_ends_with_the_reason_of_a_late_start_only(self):
+        running, ended = SimpleNamespace(poll=lambda: None), SimpleNamespace(poll=lambda: 1)
+        view = {"event": "noLedgerView", "slot": 300}
+        block = {"event": "extended", "block": {"slot": 3, "blockNo": 0, "hash": "h0"}}
+        kinds = {"noLedgerView": "Error", "extended": "Info"}
+        for name, process, logs, now, late in (("late", running, [[], [view]], 0, True),
+                                               ("in time", running, [[], [block]], 0, False),
+                                               ("the follower ended", ended, [[]], 0, False),
+                                               ("out of time", running, [[]], 11, False)):
+            reads = iter(logs)
+            with self.subTest(name), patch.object(lf.time, "sleep"), \
+                    patch.object(lf.time, "monotonic", return_value=now), \
+                    patch.object(lf, "problem", lambda root, p, k: None if p.poll() is None else "ended"), \
+                    patch.object(lf, "read_log", lambda _: (next(reads), [])):
+                self.assertEqual(lf.first_block(pathlib.Path("run"), process, kinds, 10) is not None, late)
+                self.assertEqual(list(reads), [])
+
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):
         command = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"))
         self.assertEqual(command[-4:], ["--listen", "127.0.0.1:3101", "--voter-keys", "/run/voter"])

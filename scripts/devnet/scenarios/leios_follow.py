@@ -7,7 +7,7 @@ under which the Leios build keeps its endorser-block store, `LeiosStorage.follow
 (`--local-socket`). It reads the genesis directory `start_nodes` writes, whose `config.json` is the cluster's own,
 `LeiosMinOfferLead` included. Its container joins the reference container's network namespace
 (`cluster.scala_container`), so it reaches reference node `--follow-node` at `127.0.0.1:<port>` of `ports.json`,
-starting while the chain is still in Conway and crossing into Dijkstra live.
+starting before the network's clock (`CLOCK_LEAD`) and crossing into Dijkstra live.
 
 The end of the run is ordered so that the whole chain the Scala node selected lies in the reference nodes'
 ImmutableDBs, which `leios_traffic` reads after the nodes stop: once every reference node is past the block the load
@@ -592,6 +592,10 @@ def require_classes(args, store_check=True):
             raise SystemExit(f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build")
 
 
+# the network's clock starts this long after its genesis is made, so that the follower runs before the first block
+CLOCK_LEAD = 60
+
+
 def start(args, voter=None, forges=False, *, trust_node=False):
     """Start the follower; returns its `devnet.py follow` process, which `args.launches` keeps with the launch token
     of its container, so that the run stops and removes that one only. Its output goes to its own log in the run
@@ -604,6 +608,31 @@ def start(args, voter=None, forges=False, *, trust_node=False):
                                env={**os.environ, STANDALONE_TOKEN_ENV: token})
     args.launches.append((token, process))
     return process
+
+
+def late_start(events):
+    """Why a forging follower started too late to be judged, or None: it logged `noLedgerView` before its first block.
+    The forecast from genesis ends at slot 3k/f, and a follower without a block by then has a ledger view for no later
+    slot. A reference node drops a peer still at genesis once its own chain is more than k blocks long, so a follower
+    that connects after block k can miss that slot by the time it has connected again."""
+    for e in events:
+        if e.get("event") == "extended":
+            return None
+        if e.get("event") == "noLedgerView":
+            return (f"the follower had no block by slot {e.get('slot')}, the end of the forecast from genesis: it "
+                    f"started too late to be judged")
+    return None
+
+
+def first_block(root, process, kinds, deadline):
+    """Wait for the follower's first block, until `deadline`; returns `late_start`'s reason, or None, also when the
+    follower failed otherwise or the time ended, which the run's next check of it reports."""
+    while True:
+        events, _ = read_log(SINGLE_FOLLOWER.log(root))
+        late = late_start(events)
+        if late or tip_block(events) is not None or problem(root, process, kinds) or time.monotonic() > deadline:
+            return late
+        time.sleep(1)
 
 
 def problem(root, process, kinds):

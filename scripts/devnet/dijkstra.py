@@ -259,16 +259,19 @@ def finished(transaction, tip_now, blocks_after, security_param):
     return included is not None and tip_now["block"] > included["block"] + blocks_after + security_param
 
 
-def make_network(args, spec_dijkstra=None, config_extra=None):
+START_LEAD = 20
+
+
+def make_network(args, spec_dijkstra=None, config_extra=None, lead=START_LEAD):
     """In the running reference container: the genesis files (`create-testnet-data` from the devnet's Shelley spec
     and `spec_dijkstra`, the image's Dijkstra genesis by default) and the node configuration, with `config_extra`
-    merged into it."""
+    merged into it. The network's clock starts `lead` seconds from now."""
     image_shelley = read_json(args.name, f"{IMAGE_CONFIG}/shelley-genesis.json")
     in_ref(args.name, f"mkdir -p {ENV}-spec")
     put_file(args.name, f"{ENV}-spec/shelley.json", json.dumps(shelley_spec(
         image_shelley, args.epoch_length, args.slot_length, args.active_slots_coeff, args.security_param,
         args.genesis_protocol_major), indent=2))
-    start = (datetime.now(timezone.utc) + timedelta(seconds=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    start = (datetime.now(timezone.utc) + timedelta(seconds=lead)).strftime("%Y-%m-%dT%H:%M:%SZ")
     command = (create_testnet_data_command(args.pools, start) if spec_dijkstra is None
                else create_testnet_data_command(args.pools, start, spec_dijkstra))
     r = in_ref(args.name, command + " > /work/create-testnet-data.log 2>&1", check=False)
