@@ -65,7 +65,7 @@ million UTxO entries); the snapshot is projected, the previous one deleted, and 
 and the genesis files it names, the analyser's release,
 `--live`, `--full-ledger-validation`, `--threshold` and the epoch lengths. An `--out` whose rows are of another source,
 or which has rows and no `source.json`, is refused; a chain that has only grown since is the same one. The command
-checks the hash again at its end. It ends with an error when `db-analyser` fails, rejects a block, or stores no state for an epoch its
+checks both hashes again at its end. It ends with an error when `db-analyser` fails, rejects a block, or stores no state for an epoch its
 chain reaches.
 `db-analyser` needs a ChainDB of its own, which it may repair: it opens the newest chunk for writing, and rewrites that
 chunk's index when it finds the chunk finished. The one it gets, in `--work`, holds copies of the chunks from the newest
@@ -74,7 +74,7 @@ wants to repair an older one too, as when the newest was cut inside its first bl
 let a node open the database first. The command also fails when `db-analyser` cut a copy at a damaged block, as its chain
 would end there. `--db` is never written to and has to stay in place until the command ends. It is
 refused when its `immutable` directory or a file in it is a link, or when it has `.epoch` files, which `db-analyser`
-would convert, or a chunk without its `secondary` file; `--work` and `--out` have to be outside it and apart from each other, and must be directories of the
+would convert, or a chunk with blocks but without its `secondary` file; `--work` and `--out` have to be outside it and apart from each other, and must be directories of the
 command's own: it refuses a symbolic link directly in either, but does not look for hard links or mounts there. `--work` keeps nothing for the next run.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`
 has it apply every block with the full ledger rules instead of reapplying it, as the reference-loading

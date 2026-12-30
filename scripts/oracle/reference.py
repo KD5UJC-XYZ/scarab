@@ -189,7 +189,8 @@ def configuration_of(config_dir):
                 yield inner
             else:
                 yield from genesis(inner)
-    files = [config, *(config.parent / name for name in genesis(json.loads(config.read_text())))]
+    # the container has the directory as /config, so an absolute name is of a file there
+    files = [config, *(config.parent / name.removeprefix("/config/") for name in genesis(json.loads(config.read_text())))]
     digests = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
     return hashlib.sha256("".join(digests).encode()).hexdigest()
 
@@ -199,9 +200,9 @@ class Source:
     decides which rows there are and what the analyser checked. `<out>/source.json` has it from before the first row
     (the readers of `index.jsonl` take every line there for a row), and a run whose own differs is refused."""
 
-    def __init__(self, out, immutable, chunks, options):
-        self.file, self.immutable, self.chunks = out / "source.json", immutable, chunks
-        self.own = {**options, "blocks": blocks_of(immutable, chunks)}
+    def __init__(self, out, config_dir, immutable, chunks, options):
+        self.file, self.config_dir, self.immutable, self.chunks = out / "source.json", config_dir, immutable, chunks
+        self.own = {**options, "configuration": configuration_of(config_dir), "blocks": blocks_of(immutable, chunks)}
 
     def claim(self, rows):
         """OtherSource unless the `rows` in the directory are of this source, whose chain may have grown since. Then the
@@ -219,11 +220,14 @@ class Source:
         write(self.file, self.own)
 
     def require_unchanged(self):
-        """OtherSource unless the database still has the blocks it had when the run began. The rows may then be of two
-        chains, so the directory no longer names a source and no later run takes them."""
+        """OtherSource unless the database still has the blocks it had when the run began, and the configuration is the
+        same. The rows may then be of two sources, so the directory no longer names a source and no later run takes them."""
         try:
             self.require_blocks(self.own["blocks"], "the database changed during the run, and the epochs written may be "
                                                     "of two chains: run it again with an empty --out")
+            if configuration_of(self.config_dir) != self.own["configuration"]:
+                raise OtherSource(f"the configuration in {self.config_dir} changed during the run: run it again with an "
+                                  "empty --out")
         except OtherSource:
             self.file.unlink()
             raise
@@ -277,9 +281,9 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     listed = sizes(immutable, chunks)
     work.mkdir(parents=True, exist_ok=True)
     index = Index(out)
-    source = Source(out, immutable, chunks, {
+    source = Source(out, config_dir, immutable, chunks, {
         "analyser": release.version, "live": live, "fullLedgerValidation": full_ledger_validation, "threshold": threshold,
-        "configuration": configuration_of(config_dir), "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
+        "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
     source.claim(index.rows)
     for left in [d for d in work.iterdir() if re.fullmatch(r"seeds?|seg\d+", d.name)]:
         shutil.rmtree(left)  # an interrupted run's
@@ -378,7 +382,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
         for f in futures:
             f.result()
+    source.require_unchanged()
     if failed:
         raise NotProjected(failed)
-    source.require_unchanged()
     return index.rows
