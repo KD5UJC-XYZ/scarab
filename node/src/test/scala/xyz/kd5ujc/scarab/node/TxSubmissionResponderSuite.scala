@@ -6,6 +6,7 @@ import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import cats.syntax.all.*
 import io.circe.Json
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.network.{
@@ -33,8 +34,12 @@ class TxSubmissionResponderSuite extends FailsOnUncaught:
     ) -> tx
   }
 
-  /** The most ids of each request, the bodies of each request, and the transactions taken. */
-  private def asked(build: ReferenceBuild): IO[(Vector[Int], Vector[Int], Vector[Bytes])] =
+  /** The most ids of each request, the bodies of each request, the transactions taken, and when the
+    * first request came, both sides having started at 0.
+    */
+  private def asked(
+      build: ReferenceBuild
+  ): IO[(Vector[Int], Vector[Int], Vector[Bytes], Option[FiniteDuration])] =
     val settings = NodeConfig
       .parse(build)(Json.obj().noSpaces)
       .flatMap(config =>
@@ -58,11 +63,13 @@ class TxSubmissionResponderSuite extends FailsOnUncaught:
         sizes <- IO.ref(Vector.empty[Int])
         taken <- IO.ref(Vector.empty[Bytes])
         over <- IO.deferred[Unit]
+        first <- IO.deferred[FiniteDuration]
         source = new TxSubmissionClient.Source[IO]:
           def reader = TxSubmission2Fixtures.structural
           def after(ticket: Long, max: Int) =
             val next = offers.map(_._1).filter(_.ticket > ticket).take(max)
-            ids.update(_ :+ max).whenA(next.nonEmpty).as(next)
+            IO.monotonic.flatMap(first.complete) *>
+              ids.update(_ :+ max).whenA(next.nonEmpty).as(next)
           def awaitAfter(ticket: Long) =
             IO.whenA(ticket >= offers.size)(over.complete(()) *> IO.never)
           def bodies(requests: Vector[(Bytes, Long)]) =
@@ -87,16 +94,25 @@ class TxSubmissionResponderSuite extends FailsOnUncaught:
           yield peers
         })
         _ = assertEquals(ended, Right((Right(()), Right(()))))
-        result <- (ids.get, sizes.get, taken.get).tupled
+        result <- (ids.get, sizes.get, taken.get, first.tryGet).tupled
       yield result
     )
 
   test("every build asks for three ids and at most two bodies a request") {
     ReferenceBuild.values.toVector.traverse_(build =>
-      asked(build).map((ids, bodies, taken) =>
+      asked(build).map((ids, bodies, taken, _) =>
         assertEquals(bodies, Vector(2, 1, 1), build.name)
         assertEquals(ids.toSet, Set(3), build.name)
         assertEquals(taken, offers.map(_._2), build.name)
       )
     )
+  }
+
+  test("under 11.2 and 12.0 a peer is first asked 60 s after it starts, under the others at once") {
+    ReferenceBuild.values.toVector.traverse_ { build =>
+      val expected = build match
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 => 60.seconds
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios       => Duration.Zero
+      asked(build).map((_, _, _, first) => assertEquals(first, Some(expected), build.name))
+    }
   }
