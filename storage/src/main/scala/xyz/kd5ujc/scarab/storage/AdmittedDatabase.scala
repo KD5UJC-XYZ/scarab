@@ -60,8 +60,8 @@ object AdmittedDatabase:
   /** Who asks for the database.
     *
     * @param identity
-    *   The network the database must belong to; none: not recorded or checked (tests). 12.0 is
-    *   admitted to none whose Dijkstra genesis is not configured.
+    *   The network the database must belong to; none: not recorded or checked (tests). 12.0 is not
+    *   admitted with a network that names no Dijkstra genesis; with none it is.
     * @param byronEpochSlots
     *   10k of the Byron genesis, to place Byron blocks on the slot axis when blocks are decoded.
     * @param confirmLegacy
@@ -146,7 +146,7 @@ object AdmittedDatabase:
               .isPresent
           )
       }
-    // 12.0 tells its databases by the Dijkstra genesis they record, so it makes none without one
+    // 12.0 tells its databases by the Dijkstra genesis they record, so a network it records names one
     def bindable: F[Unit] = referenceBuild match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
       case ReferenceBuild.Release12_0 =>

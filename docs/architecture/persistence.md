@@ -370,7 +370,7 @@ one that begins with a zero byte. Points of one endorser block may hold differen
 Only the W49 schema is read, and nothing writes the reference's files
 ([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-09). A file whose `ebs` has no
 `txWritten` column, such as one of rc-2026w47's three-table schema, is refused
-(`LeiosReferenceDb.Error.UnsupportedSchema`) when the database is found, before anything is staged
+(`LeiosReferenceDb.Error.UnsupportedSchema`), and one without another column the import reads (`Error.Sql`), when the database is found, before anything is staged
 beside the store. The import uses `sqlite-jdbc`, only offline: the node never opens SQLite.
 
 **Shutdown.** Releasing the storage resource (SIGTERM or SIGINT through the IOApp's cancellation,
@@ -481,8 +481,9 @@ accept that case without writing. The `12.0` build, which records its Dijkstra g
 it into a V6 file or a recorded `none` as it is admitted, before any store opens, and only in a database whose stores are all empty (`DatabasePlace` lists them; a linked one is looked into where it is), or with
 `--adopt-legacy-network-identity`; otherwise `AdmittedDatabase.check` refuses the start or the import before anything is written
 (`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). Before it records the genesis, `12.0` also refuses
-a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later, and an endorser-block store its open would refuse
-(`StorageError.LeiosStore`). A request of `12.0` whose network names no Dijkstra genesis is refused
+a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later, an endorser-block store its open would refuse
+(`StorageError.LeiosStore`), and an immutable store with an index that is cut short or a chunk that holds bytes and has none
+(`StorageError.FirstImmutable`), which the open of a database already bound recovers. A request of `12.0` whose network names no Dijkstra genesis is refused
 (`StorageError.DijkstraGenesisNotConfigured`). A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron
 genesis), is a `NetworkMismatch`.
