@@ -216,7 +216,8 @@ def has_on_chain(scala_socket, reference_socket, name, txid, node):
     with Session(container, socket, MAGIC, host=container is None) as session:
         session.acquire()
         era = acquired_shelley_era(session)
-        return bool(session.ledger_query(era, [15, eset([[bytes.fromhex(txid), 0]], era)]))
+        output = (bytes.fromhex(txid), 0)
+        return output in session.ledger_query(era, [15, eset([list(output)], era)])
 
 
 def walk(load, era, scala_socket, reference_socket=None, rereads=False):

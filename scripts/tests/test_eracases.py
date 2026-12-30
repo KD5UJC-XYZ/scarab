@@ -75,6 +75,23 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual((left_out, len(wrong)), ([], 1))
         self.assertIn("gproposals3-votes in conway had to reach the ledger", wrong[0])
 
+    def test_a_refusal_the_reference_gave_outlives_a_try_it_did_not_decide(self):
+        for later in (Ending.NOT_BUILT, Ending.LEFT_OUT, Ending.UNCONFIRMED):
+            cases = complete()
+            cases.refused("conway", "gproposals3", "TxValidationError ShelleyBasedEraConway")
+            cases.record("conway", "gproposals3", later, "why")
+            with self.subTest(later):
+                self.assertEqual(len(cases.judge(list(CASES))[1]), 1)
+            cases.record("conway", "gproposals3", Ending.SEEN, tx="t1")
+            cases.settle({"t1": Held("conway", 8000, "h1")})
+            self.assertEqual(cases.judge(list(CASES)), ([], []))
+
+    def test_an_accepted_transaction_outlives_a_try_that_was_not_built(self):
+        cases = Cases()
+        cases.record("conway", "gfund", Ending.UNCONFIRMED, tx="t1")
+        cases.record("conway", "gfund", Ending.NOT_BUILT, "why")
+        self.assertIs(cases.seen["conway", "gfund"].ending, Ending.UNCONFIRMED)
+
     def test_the_governance_rounds_no_other_judge_covers_are_cases(self):
         for label in ("gdonate", "gmore", "gvotes9", "gproposals2-votes"):
             cases = complete()

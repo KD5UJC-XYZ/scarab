@@ -121,13 +121,14 @@ class Judging(unittest.TestCase):
                 asked.append((era, enc(query)))
                 return held
         for era, named in ((3, [[bytes.fromhex(TXID), 0]]), (6, Tag(258, [[bytes.fromhex(TXID), 0]]))):
-            for held in ({}, {(TXID, 0): "output"}):
+            asked_for = (bytes.fromhex(TXID), 0)
+            for held in ({}, {(bytes(32), 0): "another's"}, {(asked_for[0], 1): "its other"}, {asked_for: "output"}):
                 asked.clear()
                 with mock.patch.object(eramonitor, "Session", Node), \
                         mock.patch.object(eramonitor, "acquired_shelley_era", lambda _: era):
                     for node, where in (("Scala node", (None, "s", True)), ("reference", ("n-ref", "r", False))):
                         with self.subTest(node, era=era, held=held):
-                            self.assertIs(eramonitor.has_on_chain("s", "r", "n", TXID, node), bool(held))
+                            self.assertIs(eramonitor.has_on_chain("s", "r", "n", TXID, node), asked_for in held)
                             self.assertEqual(asked[-2:], [where, (era, enc([15, named]))])
 
     def test_a_later_era_transaction_must_be_refused_alike(self):

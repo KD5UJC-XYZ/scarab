@@ -31,6 +31,8 @@ class Ending(enum.Enum):
     LEFT_OUT = "leftOut"  # the load had not what the case needs
 
 
+# how little an ending says of what the reference decided; the others are a decision
+UNDECIDED = {Ending.NOT_BUILT: 0, Ending.LEFT_OUT: 0, Ending.UNCONFIRMED: 1}
 WRONG = (Ending.ACCEPTED, Ending.OTHER_REFUSAL)  # the reference decided otherwise: a failure, not a gap
 
 
@@ -180,11 +182,12 @@ class Cases:
 
     def record(self, era, label, ending, detail="", tx=None):
         """Keep `ending`, and the id `tx` of an accepted transaction. A case that is tried again (Conway's stages) keeps
-        the ending it needed once it had it, and every accepted transaction: a later one may be the one on the final
-        chain."""
+        the ending it needed once it had it, a decision of the reference until it takes another one, and every accepted
+        transaction: a later one may be the one on the final chain."""
         if label in KEPT.get(era, {}):
             had = self.seen.get((era, label), Case(Ending.LEFT_OUT))
-            now = had if had.ending in (Ending.SEEN, Ending.REFUSED) else Case(ending, str(detail)[:300])
+            keep = had.ending in (Ending.SEEN, Ending.REFUSED) or UNDECIDED.get(ending, 2) < UNDECIDED.get(had.ending, 2)
+            now = had if keep else Case(ending, str(detail)[:300])
             self.seen[era, label] = now._replace(accepted=had.accepted + ((tx,) if tx else ()))
 
     def refused(self, era, label, text):
