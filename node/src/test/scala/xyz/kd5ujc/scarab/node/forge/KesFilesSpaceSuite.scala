@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import cats.effect.IO
+import cats.kernel.Monoid
 import cats.syntax.all.*
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -8,7 +10,9 @@ import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.{Files, LinkOption, Path, StandardCopyOption}
-import munit.FunSuite
+import java.util.Arrays
+import java.util.concurrent.ConcurrentHashMap
+import munit.CatsEffectSuite
 import scala.collection.mutable
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
@@ -73,8 +77,8 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem}
   *   - the directory: a force of it that failed is only made again, and the next that succeeds is
   *     taken for it.
   */
-class KesFilesSpaceSuite extends FunSuite:
-  override val munitTimeout = scala.concurrent.duration.Duration(10, "min")
+class KesFilesSpaceSuite extends CatsEffectSuite:
+  override val munitIOTimeout = scala.concurrent.duration.Duration(10, "min")
 
   private enum Held:
     case Own(period: Int)
@@ -122,24 +126,28 @@ class KesFilesSpaceSuite extends FunSuite:
     val made = Sum6KesSigning.generate(Bytes.fromArray(Array.fill(32)(seed.toByte))).toOption.get
     made.evolveTo(period).toOption.get
     made
-  private def envelope(key: Sum6KesSigning.SigningKey): Vector[Byte] =
-    LegacyKeyFiles.kesEnvelope("k", key).toOption.get.getBytes(StandardCharsets.UTF_8).toVector
+  private def envelope(key: Sum6KesSigning.SigningKey): Array[Byte] =
+    LegacyKeyFiles.kesEnvelope("k", key).toOption.get.getBytes(StandardCharsets.UTF_8)
 
   private val OwnSeed = 39
   private val keys: Map[Held, Sum6KesSigning.SigningKey] =
     Vector(1, 2, 3).map(p => Own(p) -> key(OwnSeed, p)).toMap ++
       Vector(40, 41, 42).map(s => Other(s) -> key(s, 1))
-  private val whole: Map[Held, Vector[Byte]] = keys.view.mapValues(envelope).toMap
-  private val named: Map[Vector[Byte], Held] = whole.map(_.swap)
-  private val unreadable = "unreadable".getBytes(StandardCharsets.UTF_8).toVector
+  private val whole: Map[Held, Array[Byte]] = keys.view.mapValues(envelope).toMap
+  private val unreadable = "unreadable".getBytes(StandardCharsets.UTF_8)
   private val vrf =
     s"""{"type": "${KeyFiles.VrfSigningKeyType}", "description": "", "cborHex": "5840${"07" * 64}"}"""
       .getBytes(StandardCharsets.UTF_8)
-      .toVector
 
-  private def bytesOf(held: Held): Option[Vector[Byte]] = held match
+  /** The contents that are told by comparing all their bytes, as arrays: a file is read and
+    * compared around every operation of every run.
+    */
+  private val named: Vector[(Array[Byte], Held)] =
+    whole.toVector.map(_.swap) ++ Vector(unreadable -> Unreadable, vrf -> Foreign)
+
+  private def bytesOf(held: Held): Option[Array[Byte]] = held match
     case Own(_) | Other(_) => Some(whole(held))
-    case Scrubbed          => Some(Vector.fill(whole(Own(1)).size)(0.toByte))
+    case Scrubbed          => Some(new Array[Byte](whole(Own(1)).length))
     case Damaged           => Some(whole(Own(2)).dropRight(40))
     case Unreadable        => Some(unreadable)
     case Foreign           => Some(vrf)
@@ -151,14 +159,10 @@ class KesFilesSpaceSuite extends FunSuite:
       Link(Target.values.find(_.name == to).get)
     else if !Files.exists(file) then Absent
     else
-      val bytes = Files.readAllBytes(file).toVector
-      named.getOrElse(
-        bytes,
-        if bytes == unreadable then Unreadable
-        else if bytes == vrf then Foreign
-        else if bytes.contains(0.toByte) then Scrubbed
-        else Damaged
-      )
+      val bytes = Files.readAllBytes(file)
+      named
+        .collectFirst { case (known, held) if Arrays.equals(known, bytes) => held }
+        .getOrElse(if bytes.contains(0.toByte) then Scrubbed else Damaged)
 
   private enum Fault:
     /** The operation fails, a write of it after half its bytes. */
@@ -183,7 +187,7 @@ class KesFilesSpaceSuite extends FunSuite:
       case (Link(to), _) =>
         placed(Files.createSymbolicLink(made, Path.of(to.name)), at)
       case (_, None)        => val _ = Files.deleteIfExists(at)
-      case (_, Some(bytes)) => placed(Files.write(made, bytes.toArray), at)
+      case (_, Some(bytes)) => placed(Files.write(made, bytes), at)
     private def placed(from: Path, at: Path): Unit =
       val _ = Files.move(
         from,
@@ -337,7 +341,10 @@ class KesFilesSpaceSuite extends FunSuite:
           s"$clue: another key is erased: $last, then $now"
         )
         last = now
-      assertEquals(Files.readAllBytes(dir.elsewhere).toVector, vrf, s"$clue: the VRF key's file")
+      assert(
+        Arrays.equals(Files.readAllBytes(dir.elsewhere), vrf),
+        s"$clue: the VRF key's file"
+      )
       newest = math.max(newest, needed(now))
       crashes += dir.state
 
@@ -705,50 +712,81 @@ class KesFilesSpaceSuite extends FunSuite:
       if state._1 == pair && !refuses then assertEquals(other, Right(pair), clue)
     }
 
+  /** What the runs from some start states found: the broken rules, how many runs there were, and
+    * the operations and faults they met.
+    */
+  private final case class Explored(
+      broken: Vector[String],
+      runs: Int,
+      reached: Set[Point],
+      met: Set[(Point, Fault)]
+  )
+  private given Monoid[Explored] = Monoid.instance(
+    Explored(Vector.empty, 0, Set.empty, Set.empty),
+    (a, b) =>
+      Explored(a.broken ++ b.broken, a.runs + b.runs, a.reached ++ b.reached, a.met ++ b.met)
+  )
+
+  /** Every run with `file` as the key file at the start, in a directory of its own. */
+  private def from(
+      file: Held,
+      renames: Boolean,
+      seen: java.util.Set[(Held, Held)]
+  ): Explored =
+    val dir = Dir(Files.createTempDirectory("kes-space"))
+    Files.write(dir.elsewhere, vrf)
+    val broken = mutable.ArrayBuffer.empty[String]
+    def note(e: AssertionError): Unit =
+      val _ = broken.append(e.getMessage.linesIterator.filter(_.nonEmpty).take(14).mkString(" "))
+    var runs = 0
+    val reached = mutable.Set.empty[Point]
+    val met = mutable.Set.empty[(Point, Fault)]
+    try
+      for
+        stage <- stages
+        doing <- Doing.values
+        fault <- Fault.values
+      do
+        def go(point: Option[Int]): Boolean =
+          dir.set((file, stage))
+          def clue = s"$file beside $stage, $doing, $fault at $point"
+          val run = new Run(dir, renames, point.map(_ -> fault), clue)
+          try
+            run.check()
+            doing match
+              case Doing.WriteBack => val _ = run.writeBack(Memory)
+              case Doing.Recovery  => val _ = run.recovery(Own(Memory))
+            if point.isEmpty then
+              assertEquals(run.reached.toSet, expected((file, stage), doing, renames), clue)
+          catch case e: AssertionError => note(e)
+          (run.crashes.toVector :+ dir.state)
+            .filter(seen.add)
+            .foreach[Unit](state =>
+              try afterwards(dir, renames, state, clue)
+              catch case e: AssertionError => note(e)
+            )
+          reached ++= run.reached
+          met ++= run.met
+          // the runs past the last point, and those of a `window`, had no fault
+          if point.isEmpty || run.met.isDefined then runs += 1
+          run.crossed
+        if fault == Fault.Fails then
+          val _ = go(None)
+        Iterator.from(0).takeWhile(n => go(Some(n))).foreach(_ => ())
+      Explored(broken.toVector, runs, reached.toSet, met.toSet)
+    finally
+      Vector("made", "aside", "kes.skey", "kes.skey.next", Target.Vrf.name)
+        .foreach(n => Files.deleteIfExists(dir.root.resolve(n)))
+      Files.delete(dir.root)
+
   Vector(true, false).foreach { renames =>
     test(s"every start state, fault and point: ${if renames then "rename" else "exchange"}") {
-      val dir = Dir(Files.createTempDirectory("kes-space"))
-      Files.write(dir.elsewhere, vrf.toArray)
-      val seen = mutable.HashSet.empty[(Held, Held)]
-      val broken = mutable.ArrayBuffer.empty[String]
-      def note(e: AssertionError): Unit =
-        val _ = broken.append(e.getMessage.linesIterator.filter(_.nonEmpty).take(14).mkString(" "))
-      var runs = 0
-      val reached = mutable.Set.empty[Point]
-      val met = mutable.Set.empty[(Point, Fault)]
-      try
-        for
-          file <- files
-          stage <- stages
-          doing <- Doing.values
-          fault <- Fault.values
-        do
-          def go(point: Option[Int]): Boolean =
-            dir.set((file, stage))
-            def clue = s"$file beside $stage, $doing, $fault at $point"
-            val run = new Run(dir, renames, point.map(_ -> fault), clue)
-            try
-              run.check()
-              doing match
-                case Doing.WriteBack => val _ = run.writeBack(Memory)
-                case Doing.Recovery  => val _ = run.recovery(Own(Memory))
-              if point.isEmpty then
-                assertEquals(run.reached.toSet, expected((file, stage), doing, renames), clue)
-            catch case e: AssertionError => note(e)
-            (run.crashes.toVector :+ dir.state)
-              .filter(seen.add)
-              .foreach[Unit](state =>
-                try afterwards(dir, renames, state, clue)
-                catch case e: AssertionError => note(e)
-              )
-            reached ++= run.reached
-            met ++= run.met
-            // the runs past the last point, and those of a `window`, had no fault
-            if point.isEmpty || run.met.isDefined then runs += 1
-            run.crossed
-          if fault == Fault.Fails then
-            val _ = go(None)
-          Iterator.from(0).takeWhile(n => go(Some(n))).foreach(_ => ())
+      // the states a crash leaves, each followed up once, whichever start state came to it first
+      val seen = ConcurrentHashMap.newKeySet[(Held, Held)]()
+      IO.parTraverseN(Runtime.getRuntime.availableProcessors)(files)(file =>
+        IO.blocking(from(file, renames, seen))
+      ).map { all =>
+        val Explored(broken, runs, reached, met) = all.combineAll
         assert(
           broken.isEmpty,
           broken
@@ -767,11 +805,8 @@ class KesFilesSpaceSuite extends FunSuite:
           Point.Rename -> Fault.KeyFileLater,
           Point.Rename -> Fault.KeyFileForeign
         )
-        val all = (reached.toVector, Fault.values.toVector).tupled.toSet
-        assertEquals(all -- met, hidden.filter((at, _) => reached(at)))
-      finally
-        Vector("made", "aside", "kes.skey", "kes.skey.next", Target.Vrf.name)
-          .foreach(n => Files.deleteIfExists(dir.root.resolve(n)))
-        Files.delete(dir.root)
+        val every = (reached.toVector, Fault.values.toVector).tupled.toSet
+        assertEquals(every -- met, hidden.filter((at, _) => reached(at)))
+      }
     }
   }
