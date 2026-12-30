@@ -62,6 +62,19 @@ class JudgeTest(unittest.TestCase):
         cases.record("conway", "transfer", Ending.LEFT_OUT)
         self.assertEqual(len(cases.report()), 1)
 
+    def test_a_later_round_is_owed_by_no_run_and_fails_when_the_reference_refuses_it(self):
+        late = [f"{label} in conway" for label in eracases.LATE["conway"]]
+        cases = complete()
+        self.assertEqual((cases.judge(list(CASES)), cases.not_judged()), (([], []), late))
+        cases.record("conway", "gproposals3", Ending.SEEN, tx="t1")
+        cases.record("conway", "gproposals3-votes", Ending.UNCONFIRMED, tx="t2")
+        cases.settle({"t1": Held("conway", 8000, "h1")})
+        self.assertEqual((cases.judge(list(CASES)), cases.not_judged()), (([], []), late[1:]))
+        cases.refused("conway", "gproposals3-votes", "TxValidationError ShelleyBasedEraConway")
+        left_out, wrong = cases.judge(list(CASES))
+        self.assertEqual((left_out, len(wrong)), ([], 1))
+        self.assertIn("gproposals3-votes in conway had to reach the ledger", wrong[0])
+
     def test_the_governance_rounds_no_other_judge_covers_are_cases(self):
         for label in ("gdonate", "gmore", "gvotes9", "gproposals2-votes"):
             cases = complete()
@@ -125,6 +138,15 @@ class SettleTest(unittest.TestCase):
         cases.settle({"t1": Held("conway", 6100, "h1")})
         self.assertTrue(cases.as_expected("conway", "gdonate"))
 
+    def test_a_transaction_sent_again_after_the_first_was_seen_is_the_case(self):
+        """The proposal was seen and rolled back, and proposed again when its votes failed."""
+        cases = Cases()
+        for tx in ("t1", "t2"):
+            cases.record("conway", "gproposals2", Ending.SEEN, tx=tx)
+        self.assertEqual(cases.seen["conway", "gproposals2"].accepted, ("t1", "t2"))
+        cases.settle({"t2": Held("conway", 6100, "h2")})
+        self.assertTrue(cases.as_expected("conway", "gproposals2"))
+
     def test_an_output_seen_in_a_block_that_was_rolled_back_does_not(self):
         self.assertIs(self.ending({"t2": Held("allegra", 1900, "h1")})[0].ending, Ending.UNCONFIRMED)
 
@@ -187,6 +209,27 @@ class RefusalListTest(unittest.TestCase):
             era, text = texts[label]
             with self.subTest(label):
                 self.assertIs(self.ending(era, label, text.replace(had, now)), Ending.OTHER_REFUSAL)
+
+    def test_the_missing_input_is_part_of_its_case(self):
+        for era, label, text in self.recorded():
+            if label.endswith("missing-input"):
+                for now in (text.replace("ab" * 32, "ac" * 32), text.replace("unTxIx = 0", "unTxIx = 1"),
+                            text.replace("ab" * 32, "ac" * 32, 1)):
+                    with self.subTest(label):
+                        self.assertIs(self.ending(era, label, now), Ending.OTHER_REFUSAL)
+
+    def test_another_error_that_kept_the_scripts_from_running_is_another_refusal(self):
+        changed = set()
+        for era, label, text in self.recorded():
+            at = text.find("CollectErrors (")
+            if at >= 0:
+                changed.add(era)
+                end = text.index(" :| [", at) + len(" :| [")
+                more = f"{text[:end]}NoCostModel PlutusV1{',' if text[end] != ']' else ''}{text[end:]}"
+                with self.subTest(label):
+                    self.assertEqual(len(failure_list(more)), len(failure_list(text)))
+                    self.assertIs(self.ending(era, label, more), Ending.OTHER_REFUSAL)
+        self.assertEqual(changed, {"alonzo", "babbage", "conway"})
 
     def test_a_refusal_by_another_eras_ledger_is_no_case_of_this_one(self):
         era, label, text = next(self.recorded())

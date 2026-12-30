@@ -9,13 +9,13 @@ nothing was recorded of, keeps the run from passing (CNF-2). The load records wh
 The legacy and auxiliary Plutus cases, the LocalTxMonitor checks and the extended governance stages have judges of
 their own (`eraplutus`, `eraauxiliary`, `eramonitor`, `govextra`). No other judge covers the governance rounds of the
 load itself, so Conway's list names them, the donation among them; the protocol walk waits for three of them (`gdeleg`,
-`gdeleg2`, `gcommittee`) but judges the versions it reaches. The rounds after the second (`gproposals3`, `gproposals4`)
-are no cases: a run of the default length ends before or while they start."""
+`gdeleg2`, `gcommittee`) but judges the versions it reaches. No run owes the rounds after the second (`LATE`): one of
+the default length ends before or while they start."""
 import enum
 import re
 from typing import NamedTuple
 
-from .refusaltext import failure_list, names_constructor
+from .refusaltext import collect_errors, failure_list, names_constructor
 
 
 class Ending(enum.Enum):
@@ -56,18 +56,29 @@ class Purpose(enum.Enum):
     WITHDRAWING = "Withdrawing"
 
 
+INPUT = re.compile(r'TxIn \(TxId \{unTxId = SafeHash "([0-9a-f]{64})"\}\) \(TxIx \{unTxIx = (\d+)\}\)')
+MISSING_INPUT = ("ab" * 32, 0)  # the one the case about a missing input spends
+
+
 class Failure(NamedTuple):
     """One predicate failure of a refusal: the constructor that tells it from others, the purposes of the redeemers it
-    names (each as often as it is named), and the index it names, where the case is about it."""
+    names (each as often as it is named), and the index or the input it names, where the case is about it. The errors of
+    a `CollectErrors` are all of this constructor, one for each purpose or a single one."""
     constructor: str
     purposes: tuple[Purpose, ...] = ()
     index: int | None = None
+    input: tuple[str, int] | None = None
 
     def shown_by(self, text):
+        errors = collect_errors(text)
+        if errors is None or errors and (len(errors) != max(1, len(self.purposes))
+                                         or not all(names_constructor(e, self.constructor) for e in errors)):
+            return False
         named = sorted(re.findall(rf"\b(?:Alonzo|Conway)({'|'.join(p.value for p in Purpose)})\b", text))
         return (names_constructor(text, self.constructor)
                 and (not self.purposes or named == sorted(p.value for p in self.purposes))
-                and (self.index is None or re.findall(r"\bunAsIx = (\d+)", text) == [str(self.index)]))
+                and (self.index is None or re.findall(r"\bunAsIx = (\d+)", text) == [str(self.index)])
+                and (self.input is None or INPUT.findall(text) == [(self.input[0], str(self.input[1]))]))
 
 
 def refused_with(text, expected):
@@ -127,10 +138,10 @@ def refusals(era):
     # without the script nothing needs the datum or the redeemer
     no_script = (Failure("MissingScriptWitnessesUTXOW"), Failure("NotAllowedSupplementalDatums"),
                  Failure("ExtraRedeemers", (spending,)))
-    # Alonzo's ledger names the missing input alone; from Babbage the script context's failure to resolve it is listed too
-    unresolved = () if era == "alonzo" else (Failure("TranslationLogicMissingInput"),)
+    # Alonzo's ledger names the missing input alone; from Babbage the script context's failure to resolve it is there too
+    unresolved = () if era == "alonzo" else (Failure("TranslationLogicMissingInput", input=MISSING_INPUT),)
     cases |= {"no-witness-spend-language": (*no_script, integrity), "no-witness-spend-plain": no_script,
-              "bad-translation-missing-input": (Failure("BadInputsUTxO"), *unresolved),
+              "bad-translation-missing-input": (Failure("BadInputsUTxO", input=MISSING_INPUT), *unresolved),
               "missing-vkey-witness": (Failure("MissingVKeyWitnessesUTXOW"),),
               "output-too-small": TOO_SMALL if era == "alonzo" else (Failure("BabbageOutputTooSmallUTxO"),),
               "missing-redeemers-every-purpose": no_redeemer(*Purpose),
@@ -155,25 +166,30 @@ REFERENCE_SCRIPT_SHOWN = "v1-spend-beside-reference-script"  # Conway's name for
 
 CASES = {era: {**load, **(refusals(era) if era in ("alonzo", "babbage", "conway") else {})}
          for era, load in LOAD.items()}
+# the rounds a run of the default length may end before or during: kept, and a failure when the reference decides one
+# otherwise, but owed by no run
+LATE = {"conway": dict.fromkeys(("gproposals3", "gproposals3-votes", "gproposals4", "gproposals4-votes"), ON_CHAIN)}
+KEPT = {era: {**cases, **LATE.get(era, {})} for era, cases in CASES.items()}
 
 
 class Cases:
-    """What became of the cases of `CASES` in one run. Other labels (transfers, later governance rounds) are no
-    cases and are not kept."""
+    """What became of the cases of `KEPT` in one run. Other labels (transfers) are no cases and are not kept."""
 
     def __init__(self):
         self.seen = {}  # {(era, label): Case}
 
     def record(self, era, label, ending, detail="", tx=None):
         """Keep `ending`, and the id `tx` of an accepted transaction. A case that is tried again (Conway's stages) keeps
-        the ending it needed once it had it."""
-        had = self.seen.get((era, label), Case(Ending.LEFT_OUT))
-        if label in CASES.get(era, {}) and had.ending not in (Ending.SEEN, Ending.REFUSED):
-            self.seen[era, label] = Case(ending, str(detail)[:300], had.accepted + ((tx,) if tx else ()))
+        the ending it needed once it had it, and every accepted transaction: a later one may be the one on the final
+        chain."""
+        if label in KEPT.get(era, {}):
+            had = self.seen.get((era, label), Case(Ending.LEFT_OUT))
+            now = had if had.ending in (Ending.SEEN, Ending.REFUSED) else Case(ending, str(detail)[:300])
+            self.seen[era, label] = now._replace(accepted=had.accepted + ((tx,) if tx else ()))
 
     def refused(self, era, label, text):
         """Record the refusal the CLI printed as `text`. It names the era whose ledger decided."""
-        expected = CASES.get(era, {}).get(label)
+        expected = KEPT.get(era, {}).get(label)
         decided = re.search(r"\bShelleyBasedEra([A-Z][a-z]+)\b", text)
         if not text:
             self.record(era, label, Ending.LEFT_OUT, "refused, and the refusal's text could not be read")
@@ -188,7 +204,7 @@ class Cases:
         reference's final chain. One whose block was rolled back and that no later block took is on none. A case whose
         first try was not seen in time and whose next was refused, as its inputs were spent, is judged by the first."""
         for (era, label), case in self.seen.items():
-            if case.accepted and CASES[era][label] is ON_CHAIN:
+            if case.accepted and KEPT[era][label] is ON_CHAIN:
                 blocks = [held[tx] for tx in case.accepted if tx in held]
                 block = next((b for b in blocks if b.era == era), blocks[0] if blocks else None)
                 if block is None and case.ending not in (Ending.SEEN, Ending.UNCONFIRMED):
@@ -199,7 +215,7 @@ class Cases:
                 self.seen[era, label] = case._replace(ending=ending, block=block, detail=where)
 
     def as_expected(self, era, label):
-        wanted = Ending.ON_CHAIN if CASES[era][label] is ON_CHAIN else Ending.REFUSED
+        wanted = Ending.ON_CHAIN if KEPT[era][label] is ON_CHAIN else Ending.REFUSED
         case = self.seen.get((era, label))
         return case is not None and case.ending is wanted
 
@@ -207,7 +223,7 @@ class Cases:
         """(left out, wrong): the cases of `eras`, the ones the run went through, that did not end as expected, and the
         cases of any era the reference decided otherwise than expected."""
         left_out, wrong = [], []
-        for era, cases in CASES.items():
+        for era, cases in KEPT.items():
             for label, expected in cases.items():
                 if self.as_expected(era, label):
                     continue
@@ -216,10 +232,14 @@ class Cases:
                           else f"to be refused with {' and '.join(f.constructor for f in expected)} alone")
                 if case is not None and case.ending in WRONG:
                     wrong.append(f"{label} in {era} had {wanted}: {case.ending.value} {case.detail}".rstrip())
-                elif era in eras:
+                elif era in eras and label in CASES[era]:
                     what = "never sent" if case is None else f"{case.ending.value} {case.detail}".rstrip()
                     left_out.append(f"{label} in {era}: {what}")
         return left_out, wrong
+
+    def not_judged(self):
+        """The later rounds (`LATE`) that did not end as they would have to: no run owes them."""
+        return [f"{label} in {era}" for era, late in LATE.items() for label in late if not self.as_expected(era, label)]
 
     def report(self):
         return [{"era": era, "label": label, "ending": case.ending.value,

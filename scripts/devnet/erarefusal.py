@@ -18,7 +18,7 @@ import random
 import subprocess
 
 from . import eratx
-from .eracases import CASES, ON_CHAIN, REFERENCE_SCRIPT_SHOWN, Ending
+from .eracases import CASES, MISSING_INPUT, ON_CHAIN, REFERENCE_SCRIPT_SHOWN, Ending
 from .eraload import ENV, MAGIC, SOCKET
 from .ntcquery import decode_all
 from .eraplutus import COLLATERAL, DATUM, FEE, FUND, OK, UNITS
@@ -297,7 +297,7 @@ def exercise(load, era):
     attempt(f"{era}-no-witness-spend-plain", spend_extra=[spend], datums=[DATUM], collateral=collateral,
             redeemers=spend_redeemers, script_data=with_redeemers({}), fee=FEE)
     # a script spent next to an input the UTxO does not have: the translation cannot resolve it
-    missing = (("ab" * 32, 0), 0, {})
+    missing = (MISSING_INPUT, 0, {})
     attempt(f"{era}-bad-translation-missing-input", spend_extra=[spend, missing], plutus={1: [OK]}, datums=[DATUM],
             collateral=collateral, script_data=with_redeemers(v1), redeemers=spend_redeemers, fee=FEE)
     # (3) a Plutus V1 script cannot see what Babbage added

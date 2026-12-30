@@ -37,15 +37,13 @@ def split_top(text, separator):
     return parts + [text[last:]]
 
 
-def failure_list(text):
-    """The predicate failures of the `ApplyTxError (f :| [g,h])` that `cardano-cli transaction submit` prints
-    (the `Show` of the ledger's `NonEmpty` failure list), as their Haskell texts in order. Pure. None when the
-    text holds no complete such list."""
-    at = text.find("ApplyTxError (")
+def _non_empty(text, constructor):
+    """The items of the first `<constructor> (f :| [g,h])` in `text`, as their Haskell texts in order, or None."""
+    at = text.find(f"{constructor} (")
     if at < 0:
         return None
-    start = at + len("ApplyTxError (")
-    # the parenthesis that closes the one after `ApplyTxError` takes the depth below zero
+    start = at + len(f"{constructor} (")
+    # the parenthesis that closes the one after the constructor takes the depth below zero
     end = next((i for i, c, depth in _spans(text, start) if c == ")" and depth < 0), None)
     if end is None:
         return None
@@ -54,6 +52,19 @@ def failure_list(text):
         return None
     rest = parts[1][1:-1]
     return [parts[0].strip()] + ([p.strip() for p in split_top(rest, ",")] if rest.strip() else [])
+
+
+def failure_list(text):
+    """The predicate failures of the `ApplyTxError (f :| [g,h])` that `cardano-cli transaction submit` prints
+    (the `Show` of the ledger's `NonEmpty` failure list), as their Haskell texts in order. Pure. None when the
+    text holds no complete such list."""
+    return _non_empty(text, "ApplyTxError")
+
+
+def collect_errors(failure):
+    """The errors of a `CollectErrors (e :| [f,g])` predicate failure, what kept the ledger from running the
+    transaction's scripts; none for another failure, and None for a list that is not complete."""
+    return _non_empty(failure, "CollectErrors") if names_constructor(failure, "CollectErrors") else []
 
 
 # Constructors the cases name as cardano-node 11.1.3 does (cardano-ledger f649f975) and 11.2.4 prints under another

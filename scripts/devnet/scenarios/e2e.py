@@ -1314,6 +1314,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             summary["cases"] = loader.cases.report()
             summary["leftOut"] = left_out
             summary["casesNotHeld"] = not_held
+            summary["casesNotJudged"] = loader.cases.not_judged()
             summary["legacyPlutus"] = loader.plutus_evidence
             summary["auxiliaryPlutus"] = loader.auxiliary_evidence
             summary["refusals"] = loader.refusal_evidence
