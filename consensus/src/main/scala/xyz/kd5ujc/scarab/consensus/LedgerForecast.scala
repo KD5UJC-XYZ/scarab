@@ -16,11 +16,6 @@ trait LedgerForecast[E <: EraTag]:
   /** The epoch the ledger state is in. */
   def epoch: EpochNo
 
-  /** The protocol parameters in force, with every field the node holds: the mirror's parameters
-    * have zero in the fields the era has no place for (`GovState.curPParams`).
-    */
-  def params: flat.ProtocolParams
-
   /** The pool distribution of the leader check: the one in force this epoch (`nesPd`), or the one
     * the next boundary puts in force (the newest snapshot, `mark`).
     */
@@ -45,27 +40,26 @@ trait LedgerForecast[E <: EraTag]:
 trait MirrorForecast[E <: EraTag] extends LedgerForecast[E]:
   def state: NewEpochState[E]
 
-  private given ShelleyBasedEra[E] = era
-
   private def ls: LedgerState[E] = state.es.ls
 
   def epoch: EpochNo = state.epoch
-
-  def params: flat.ProtocolParams = EraLedger.curPParams(ls.utxo.gov)
 
   def leaderPools(nextEpoch: Boolean): flat.PoolDistribution =
     (if nextEpoch then MirrorForecast.leaderPools(PoolDistr.of(state.es.snapshots.mark))
      else MirrorForecast.leaderPools(state.pd))
 
   def forecastParams(globals: Globals, slot: BigInt): flat.ProtocolParams =
+    given ShelleyBasedEra[E] = era
+    val params = EraLedger.curPParams(ls.utxo.gov)
     EraLedger
       .nextEpochParamsAt(globals, epoch, params, EraLedger.futurePParams(ls.utxo.gov), slot)
       .getOrElse(params)
 
   def definiteUpdateMajor: Option[BigInt] =
-    EraLedger.futurePParams(ls.utxo.gov).definite.map(_.protocolMajor)
+    EraLedger.futurePParams(ls.utxo.gov)(using era).definite.map(_.protocolMajor)
 
   def genDelegsAt(slot: BigInt): Map[Bytes, flat.GenDelegPair] =
+    given ShelleyBasedEra[E] = era
     MirrorForecast.genDelegsAt(EraLedger.genDelegs(ls), EraLedger.futureGenDelegs(ls), slot)
 
 object MirrorForecast:

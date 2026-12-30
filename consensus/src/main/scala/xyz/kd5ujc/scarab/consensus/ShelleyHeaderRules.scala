@@ -17,8 +17,8 @@ object ShelleyHeaderRules:
   /** The prepared check of `h` against the ledger view forecast to its slot.
     *
     * @param afterVoting
-    *   the blocks of the ledger's epoch after its voting deadline, which decide with its definite
-    *   update whether the next epoch is of the next era ([[HardForkConfig.forecastEra]])
+    *   the blocks of the ledger's epoch at or after its voting-deadline slot, which decide with its
+    *   definite update whether the next epoch is of the next era ([[HardForkConfig.forecastEra]])
     * @param tip
     *   the tip of the ledger, from which the view is forecast
     * @param prev

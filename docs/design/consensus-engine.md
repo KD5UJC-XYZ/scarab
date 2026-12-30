@@ -86,8 +86,9 @@ its own, each with its checkpoint; the blocks are shared, not copied. Only adopt
 
 A comparison looks for the newest block the two share **now**, not for the fork point: the selection may since have
 adopted part of the candidate, or have left the branch the candidate was forked from. The depth is counted on the
-selection's side from that block, and the preference is judged on the two parts after it. The reference does the same
-(the intersection test of `MiniProtocol/ChainSync/Client.hs:963-992`, `Util/AnchoredFragment.hs:186-203, 232-248`). With no
+selection's side from that block. The preference is judged on the tips of the two whole chains, not on the parts after that
+block: in Byron a boundary block of an equal number wins the tie against the block before it. The reference does the same
+where no Peras weight is recorded (the intersection test of `MiniProtocol/ChainSync/Client.hs:963-992`, `Util/AnchoredFragment.hs:186-203, 232-248`). With no
 shared block at or after the immutable tip the two are not comparable. A selection holds no more than the limit after its
 immutable tip, so no switch can roll back more.
 
@@ -190,7 +191,7 @@ As built: the move alters no behaviour, and `node` calls the code at its new pla
 |---|---|
 | The part of `ShelleyHeaderForecast` for the eras before Dijkstra: forecast, envelope limits and protocol rules of a Shelley-based header, its delayed check kept | `ShelleyHeaderRules` |
 | `NodeHeaderRules.envelope`, with the checkpoints and the Byron genesis hash it closes over as parameters | `HeaderEnvelope` |
-| The seven members of `EraRead` that these rules read: era, epoch, parameters, next epoch's parameters at a slot, pool distributions, the definite update's version, genesis delegations | the trait `LedgerForecast[E]`, which `EraRead` extends |
+| The six members of `EraRead` that these rules read: era, epoch, next epoch's parameters at a slot, pool distributions, the definite update's version, genesis delegations | the trait `LedgerForecast[E]`, which `EraRead` extends |
 | Their implementations for a `NewEpochState`, with the conversions `EraRead.leaderPools` and `EraRead.genDelegsAt` | `MirrorForecast`, a trait that `MirrorEraRead` extends; `LeaderPools` and the forger call its conversions |
 
 The last row lets a caller make an anchor from the `NewEpochState` a `ledger-engine` session holds.
@@ -208,7 +209,7 @@ the node reads its own state.
 | How much moves at once | One stage's rules | All of `NodeHeaderRules` in one change: three protocols and a handover, reviewed together |
 | Chains | `Selection` and `Candidate` | One chain type cut to k: it loses the fork's base |
 | Later eras | New constructors and cases on the same types | A module or a chain type per era: a chain could not cross a boundary |
-| Ledger input in stage 1 | A trait of seven members | `NewEpochState`: a program with another ledger could not use the engine |
+| Ledger input in stage 1 | A trait of six members | `NewEpochState`: a program with another ledger could not use the engine |
 | Effects | Pure functions | An abstract `F`: nothing here has an effect |
 | Module | A new one | A package of `consensus`: its class path has no check, and its API is the node's |
 
@@ -262,11 +263,11 @@ of `fixtures/chain-dep`, all 789 blocks from Origin on one selection, and the pr
 
 **Stage 3, Dijkstra.** `Praos2Headers`' header check moves to `consensus`, beside `Praos2` and `DijkstraCrossing`, which are
 there. Its forecast reads the whole `NewEpochState` (snapshots and committee). In a build that runs Praos2, a Conway anchor
-made from the seven members alone can therefore validate Conway headers, but a header past the boundary gets no verdict,
+made from the six members alone can therefore validate Conway headers, but a header past the boundary gets no verdict,
 for want of the whole state. The check of a relayed announcement stays in `node`. Evidence: the recorded chain of
 `fixtures/dijkstra-devnet-w49`, 49 blocks across the fork, recorded under w49 and replayed under the node's pin:
-`DijkstraHeaderRulesSuite` already runs its 13 Dijkstra headers through the node's rules. Neither it nor any other fixture
-records the 12.0 build. The Leios build is a prototype that is re-pinned often, so this stage follows the node's pin and
+`DijkstraHeaderRulesSuite` already runs its 13 Dijkstra headers through the node's rules. No fixture
+holds a chain of headers of the 12.0 build, only its ledger snapshots (`fixtures/haskell-state-12.0`). The Leios build is a prototype that is re-pinned often, so this stage follows the node's pin and
 promises no stability. A Dijkstra header of 11.1 and 11.2 stays without a verdict, as the node does not enter the era
 under those builds.
 

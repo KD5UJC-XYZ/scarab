@@ -1,12 +1,13 @@
 {
  "entries": {
   "def consensus.ShelleyHeaderRules.prepare": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "99a721476423185b",
    "evidence": [
     "GenesisHeaderRulesSuite"
    ],
-   "note": "The forecast's range, the view TICKF gives at the header's slot, the era's envelope limits, then the protocol's rules. One function where the reference composes a forecast, validateEnvelope and updateChainDepState; the protocol's part is delayed, so that the caller runs it off its own fiber",
+   "note": "The forecast's range, the view TICKF gives at the header's slot, the era's envelope limits, then the protocol's rules. One function where the reference composes a forecast, validateEnvelope and updateChainDepState; the protocol's part is delayed, so that the caller runs it off its own fiber. The forecast's bound is a BigInt sum, where the reference's Word64 one wraps within a stability window of slot 2^64",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
    "structure": "differs",
    "upstream": [
     {
@@ -23,7 +24,7 @@
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/SupportsProtocol.hs",
      "lines": [
       39,
-      76
+      77
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
@@ -33,7 +34,7 @@
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/SupportsProtocol.hs",
      "lines": [
       79,
-      125
+      127
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",

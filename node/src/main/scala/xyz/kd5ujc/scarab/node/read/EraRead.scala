@@ -34,6 +34,11 @@ trait EraRead[E <: EraTag] extends LedgerForecast[E]:
   /** The epoch, the blocks made, the pots and the amounts of the UTxO state. */
   def scalars: Read[LedgerScalars]
 
+  /** The protocol parameters in force, with every field the node holds: the mirror's parameters
+    * have zero in the fields the era has no place for (`GovState.curPParams`).
+    */
+  def params: flat.ProtocolParams
+
   /** The UTxO set: the handle on the diff over the backing store, never the entries. */
   def utxo: flat.Utxo
 
@@ -98,6 +103,8 @@ final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
       ls.utxo.donation
     )
   )
+
+  def params: flat.ProtocolParams = EraLedger.curPParams(ls.utxo.gov)
 
   def utxo: flat.Utxo = ls.utxo.utxo.utxo
 

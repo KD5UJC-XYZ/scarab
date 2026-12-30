@@ -1,4 +1,27 @@
 {
+ "entries": {
+  "def consensus.MirrorForecast.genDelegsAt": {
+   "class": "Mirror",
+   "digest": "26fa446d1f2cc65c",
+   "evidence": [
+    "MirrorForecastSuite"
+   ],
+   "note": "The delegations in force that adoptGenesisDelegs leaves: every change due at the slot, the latest of a genesis key, over the current ones. The changes are ordered by slot, so the last one applied is the latest",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Tick.hs",
+     "lines": [
+      112,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "adoptGenesisDelegs"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
@@ -7,14 +30,12 @@
     "def consensus.MirrorForecast#forecastParams",
     "def consensus.MirrorForecast#genDelegsAt",
     "def consensus.MirrorForecast#leaderPools",
-    "def consensus.MirrorForecast#params",
     "def consensus.MirrorForecast#state",
-    "def consensus.MirrorForecast.genDelegsAt",
     "def consensus.MirrorForecast.leaderPools",
     "object consensus.MirrorForecast",
     "trait consensus.MirrorForecast"
    ],
-   "reason": "Those readings of a NewEpochState: its fields, the pool distribution and the genesis delegations in the vocabulary of the header rules, and EraLedger.nextEpochParamsAt, which is mapped"
+   "reason": "Those readings of a NewEpochState: its fields, the pool distribution in the vocabulary of the header rules, and EraLedger.nextEpochParamsAt, which is mapped"
   },
   {
    "definitions": [
@@ -24,7 +45,6 @@
     "def consensus.LedgerForecast#forecastParams",
     "def consensus.LedgerForecast#genDelegsAt",
     "def consensus.LedgerForecast#leaderPools",
-    "def consensus.LedgerForecast#params",
     "trait consensus.LedgerForecast"
    ],
    "reason": "What the header rules read of a ledger state to forecast a view, so that any ledger can give it; the reference reads its LedgerState"
