@@ -393,13 +393,15 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           (a, b) <- Bearer.inMemory[IO](64)
           demote <- Deferred[IO, Unit]
           demoted <- Deferred[IO, Unit]
-          asked <- Ref.of[IO, Int](0)
+          asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
           gates <- Deferred[IO, Unit].replicateA(2)
           served = LeiosFetchStoreHandler(theirs)
           // the first two body requests, one for each endorser block, wait for a gate each
           holding = new LeiosFetchRequestHandler[IO]:
             def block(point: EbPoint)(using Raise[IO, NetworkError]) =
-              asked.getAndUpdate(_ + 1).flatMap(n => gates.get(n.toLong).traverse_(_.get)) *>
+              asked
+                .getAndUpdate(_ :+ point)
+                .flatMap(before => gates.get(before.size.toLong).traverse_(_.get)) *>
                 served.block(point)
             def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using Raise[IO, NetworkError]) =
               served.blockTxs(point, bitmaps)
@@ -469,13 +471,18 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
             yield (held, outcome)
           )
           (held, results) = ended
+          requested <- asked.get
           whole <- blocks.traverse(o => ok(ours.lookupEbClosure(o.point)))
         yield
-          assertEquals(held, (2, None))
+          val both = blocks.map(_.point).toSet
+          // the first activation has asked for both bodies and has not ended
+          assertEquals((held._1.size, held._1.toSet, held._2), (2, both, None))
+          // and stored neither: the next one asks for both again
+          assertEquals((requested.size, requested.drop(2).toSet), (4, both))
           val all = ProtocolResults.LastToFinish.AllSucceeded(
             Map(Protocols.ChainSync -> (), Protocols.BlockFetch -> (), Protocols.LeiosFetch -> ())
           )
-          assertEquals(results, Right((((), all), (blocks.map(_.point).toSet, all))))
+          assertEquals(results, Right((((), all), (both, all))))
           assertEquals(whole.map(_.map(_.map(_._2))), blocks.map(o => Some(o.txs)))
       }
     )
