@@ -836,6 +836,35 @@
       "page": "docs/compatibility/ledger-engine.md"
     },
     {
+      "id": "consensus-engine",
+      "component": "Consensus: headers and forks outside the node (`consensus-engine`)",
+      "status": "implemented",
+      "summary": "The verdict of the node's own header rules on the next header of a chain from Shelley to Conway, given the ledger it is forecast from, and which of two chains is preferred; an answer the reference might not give is no verdict, but for a slot before the ledger's block, which the envelope refuses",
+      "evidence": {
+        "suites": [
+          "RecordedStatesSuite",
+          "RecordedHeadersSuite",
+          "RefusedHeadersSuite",
+          "ForecastSuite",
+          "NoVerdictSuite",
+          "OutcomesSuite",
+          "SelectionSuite",
+          "ContextSuite",
+          "ConsensusEngineAccessSuite"
+        ],
+        "docs": [
+          "docs/design/consensus-engine.md"
+        ],
+        "issues": []
+      },
+      "limitations": {
+        "issues": [
+          2024
+        ]
+      },
+      "page": "docs/compatibility/consensus-engine.md"
+    },
+    {
       "id": "native-genesis-start",
       "component": "Native genesis start (#488)",
       "status": "implemented",

@@ -24,6 +24,7 @@ body:
         - area:ledger
         - area:ledger-engine
         - area:consensus
+        - area:consensus-engine
         - area:storage
         - area:models-gen
         - area:models
