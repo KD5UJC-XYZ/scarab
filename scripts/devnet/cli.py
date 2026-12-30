@@ -279,10 +279,11 @@ def main():
                          "keys of the run (`--forge --shelley-bls-key`), and pool POOL's reference node is not "
                          "started; the reference nodes dial it, and the judge requires its ranking blocks, endorser "
                          "blocks, votes and certifying blocks on every reference node's chain")
-    lt.add_argument("--forge-seconds", type=float, default=600,
+    lt.add_argument("--forge-seconds", type=float,
                     help="with --follow-forge: the longest the load runs, in seconds and within --timeout, for the "
                          "follower's chain to keep a certifying block it forged and one that certifies an endorser "
-                         "block of its own; the judge then decides on what there is")
+                         "block of its own (default: until --timeout, which leaves the judge no time, so the run "
+                         "is incomplete); the judge then decides on what there is")
     lt.add_argument("--follow-restart", action="store_true",
                     help="with --follow: once a certifying block a reference node forged is on the follower's chain "
                          "within k blocks of its tip, stop the follower, remove its endorser-block store and start it "

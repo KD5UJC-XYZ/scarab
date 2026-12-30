@@ -611,10 +611,10 @@ class ForgingLoadTest(unittest.TestCase):
         self.assertEqual(lt.load_limit(mock.Mock(follow_forge=None), 100, 1500), 1500)
         self.assertEqual(lt.load_limit(mock.Mock(follow_forge=2, forge_seconds=None), 100, 1500), 1500)
 
-    def test_without_a_limit_for_it_no_certified_endorser_block_is_waited_for(self):
-        self.assertTrue(lt.forged_enough(mock.Mock(forge_seconds=None), self.events(), dict))
-        self.assertFalse(lt.forged_enough(mock.Mock(forge_seconds=600), self.events(), dict))
-        self.assertTrue(lt.forged_enough(mock.Mock(forge_seconds=600), self.events(),
+    def test_a_run_that_judges_votes_waits_for_no_certified_endorser_block(self):
+        self.assertTrue(lt.forged_enough(mock.Mock(judges_votes=True), self.events(), dict))
+        self.assertFalse(lt.forged_enough(mock.Mock(judges_votes=False), self.events(), dict))
+        self.assertTrue(lt.forged_enough(mock.Mock(judges_votes=False), self.events(),
                                          lambda: {"h3": "e2"}))
 
 
@@ -673,6 +673,29 @@ class SnapshotRestartTest(unittest.TestCase):
         self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
         self.assertIn("opened its immutable chain at", verdict["problems"][0])
 
+    def test_an_immutable_tip_or_a_snapshot_the_first_run_never_held_fails(self):
+        beyond = self.verdict(self.events(opened=5, resumed=0))
+        self.assertEqual((beyond["verdict"], len(beyond["problems"])), ("failed", 1), beyond)
+        self.assertIn("opened its immutable chain at", beyond["problems"][0])
+        for name, (at, field) in {"tip": (0, "tip"), "snapshot": (1, "anchor")}.items():
+            with self.subTest(name):
+                events = self.events()
+                events[at][field] = {**self.at(1 if name == "snapshot" else 2), "slot": 25}
+                verdict = self.verdict(events)
+                self.assertEqual((verdict["verdict"], len(verdict["problems"])), ("failed", 1), verdict)
+
+    def test_a_closure_the_stopped_tip_certifies_counts_while_the_chain_keeps_that_tip(self):
+        # the store lost the endorser block of block 3, which block 4, the tip of the stopped chain, certifies
+        stored = (self.STORED, (30, "e3"))
+        lost = self.verdict(self.events(), stored=stored)
+        self.assertEqual((lost["verdict"], len(lost["problems"])), ("failed", 1), lost)
+        logged = [*(self.at(n) for n in range(1, 4)), {**self.at(4), "hash": "fork4"}]
+        kept = {self.STORED: {"closureTxs": 3, "closureDigest": "d3"}}
+        forked = lt.snapshot_restart_verdict(self.events(), [self.at(n) for n in range(1, 8)],
+                                             {"logged": logged, "stored": {point: (3, "d3") for point in stored}},
+                                             kept, 20, True)
+        self.assertEqual((forked["verdict"], forked["problems"]), ("passed", []))
+
     def test_a_closure_with_other_transactions_after_the_restart_fails(self):
         for closure in (0, 2, 4):
             with self.subTest(closure):
@@ -703,14 +726,19 @@ class SnapshotRestartTest(unittest.TestCase):
     def test_the_stop_waits_for_a_certified_endorser_block_the_follower_holds(self):
         extended = [{"event": "extended", "block": self.at(n)} for n in range(1, 5)]
         fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
-        self.assertEqual(lt.certified_and_held([*extended, fetched], {"h3": "e2"}), [(20, "e2")])
+        self.assertEqual(self.held([*extended, fetched], {"h3": "e2"}), [(20, "e2")])
+        # the closed log's tip counts
+        self.assertEqual(self.held([*extended[:3], fetched], {"h3": "e2"}), [(20, "e2")])
         for name, (events, certifying) in {
                 "not fetched": (extended, {"h3": "e2"}), "not certified": ([*extended, fetched], {}),
                 "fetched for another slot": ([*extended, {**fetched, "slot": 10}], {"h3": "e2"}),
-                "certified by a block that lost its height": ([*extended, fetched], {"other3": "e2"}),
-                "certified by the tip": ([*extended[:3], fetched], {"h3": "e2"})}.items():
+                "certified by a block that lost its height": ([*extended, fetched], {"other3": "e2"})}.items():
             with self.subTest(name):
-                self.assertEqual(lt.certified_and_held(events, certifying), [])
+                self.assertEqual(self.held(events, certifying), [])
+
+    @staticmethod
+    def held(events, certifying):
+        return lt.certified_and_held(lt.leios_follow.selected_chain(events), events, certifying)
 
     def reopen(self, events, store):
         """`_reopen_follower` over a follower whose log is `events` and whose stopped store holds `store`; the calls."""
@@ -736,10 +764,13 @@ class SnapshotRestartTest(unittest.TestCase):
         extended = [{"event": "extended", "block": self.at(n)} for n in range(1, 5)]
         fetched = {"event": "leiosBlockTxsAcquired", "slot": 20, "ebHash": "e2"}
         self.assertEqual(self.reopen(extended, {}), (("running", None, None), ["problem", "final_log"]))
+        # certified by the live tip alone, which may still lose its height
+        self.assertEqual(self.reopen([*extended[:3], fetched], {}), (("running", None, None), ["problem", "final_log"]))
         (follower, restart, failure), calls = self.reopen(
             [*extended, fetched], {(20, "e2"): {"closureTxs": 3, "closureDigest": "d3"}})
         self.assertEqual((follower, restart["stored"], failure), ("started", {(20, "e2"): (3, "d3")}, None))
         self.assertEqual(calls[-3:], ["stop", "store_check", "start"])
+        self.assertEqual(restart["logged"][-1], self.at(4))
         # the last: a check that gave no digest, which would match another one that gave none
         for held in ({"closureTxs": None}, {"closureTxs": 3}):
             with self.subTest(held):
@@ -834,6 +865,28 @@ class TimeTest(unittest.TestCase):
         failed = {"verdict": {"verdict": "failed", "problems": ["p"], "incomplete": []}}
         self.assertEqual(lt.refusal(self.PASSED, failed, self.REFERENCE, "late"), "leios-traffic --follow failed: ['p']")
 
+    def test_the_summary_of_a_refused_run_is_no_pass(self):
+        self.assertEqual(lt.run_verdict(self.PASSED, None),
+                         {"pass": True, "chainPass": True, "refused": None, "problems": []})
+        refused = lt.run_verdict(self.PASSED, lt.refusal(self.PASSED, None, self.REFERENCE, "late"))
+        self.assertEqual((refused["pass"], refused["chainPass"], refused["refused"]),
+                         (False, True, "INCOMPLETE: leios-traffic: late"))
+
+    def test_nodes_that_ignore_the_interrupt_are_killed(self):
+        sent, clock = [], iter(range(0, 1000, 5))
+
+        def in_ref(_name, command, check=True):
+            if command.startswith("kill"):
+                sent.append(command)
+            return mock.Mock(stdout="" if "kill -KILL 7" in sent else "7")
+        out = io.StringIO()
+        with mock.patch.object(lt, "in_ref", in_ref), mock.patch.object(lt.time, "sleep"), \
+                mock.patch.object(lt.time, "monotonic", side_effect=lambda: next(clock)), \
+                contextlib.redirect_stdout(out):
+            lt._stop_kept("n")
+        self.assertEqual(sent, ["kill -INT 7", "kill -KILL 7"])
+        self.assertIn("nodesKilled", json.loads(out.getvalue()))
+
     def test_a_kept_run_stops_its_nodes_however_it_ends(self):
         for end in (None, lt.OutOfTime("Dijkstra did not happen"), SystemExit("refused"), KeyboardInterrupt()):
             for unstopped in (None, SystemExit("the nodes did not stop within 60 s")):
@@ -849,8 +902,8 @@ class TimeTest(unittest.TestCase):
                     stack.enter_context(mock.patch.object(lt.leios_follow, "remove",
                                                           side_effect=lambda *a: calls.append("follower")))
 
-                    def stop(_name):
-                        calls.append("nodes")
+                    def stop(_name, wait=60, signal="INT"):
+                        calls.append(signal)
                         if unstopped is not None:
                             raise unstopped
                     stack.enter_context(mock.patch.object(lt, "stop_nodes", side_effect=stop))
@@ -860,7 +913,7 @@ class TimeTest(unittest.TestCase):
                         lt.leios_traffic(mock.Mock(node_image=None, keep=True, follow=True))
                     except BaseException as e:  # noqa: BLE001 (the run's own end, whatever it is)
                         raised = e
-                    self.assertEqual(calls, ["follower", "nodes"])
+                    self.assertEqual(calls, ["follower", "INT", *(["KILL"] if unstopped else [])])
                     self.assertEqual(type(raised), {lt.OutOfTime: SystemExit}.get(type(end), type(end)))
                     if raised is not None:
                         self.assertNotIn("did not stop", str(raised))

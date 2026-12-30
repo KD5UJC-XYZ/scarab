@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -1141,6 +1142,29 @@ class VersionQueriesTest(unittest.TestCase):
         # no comparison made is no pass either (CNF-2)
         self.assertEqual(judge(None)["versionQueries"], {"status": "not compared", "detail": "not asked"})
         self.assertEqual(judge(None)["verdict"], "incomplete")
+
+
+class ContainerTest(unittest.TestCase):
+    """Only a container the run started is stopped or removed, whatever another one is called."""
+
+    def test_a_run_that_started_no_follower_touches_no_container(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(lf, "data_root", return_value=pathlib.Path(d)), \
+                mock.patch.object(lf, "docker", side_effect=AssertionError("docker was called")):
+            lf.remove("n")
+            self.assertEqual(lf.stop(mock.Mock(), mock.Mock(wait=lambda timeout: 1)), 1)
+
+    def test_the_container_of_the_runs_launch_is_removed_by_its_id(self):
+        calls = []
+
+        def docker(*args, **_):
+            calls.append(args)
+            return mock.Mock(stdout="c1\n" if args[0] == "ps" else "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(lf, "data_root", return_value=pathlib.Path(d)), \
+                mock.patch.object(lf, "docker", side_effect=docker):
+            lf.SINGLE_FOLLOWER.standalone_launch_record(pathlib.Path(d)).write_text("t1\n")
+            lf.remove("n")
+        self.assertEqual(calls[0][-1], f"label={lf.LABEL}.launch=t1")
+        self.assertEqual(calls[1:], [("rm", "-f", "c1")])
 
 
 if __name__ == "__main__":

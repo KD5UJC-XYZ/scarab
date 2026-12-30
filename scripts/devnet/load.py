@@ -144,7 +144,9 @@ def load(args):
         else:
             stats["rejected"] += 1
             print(json.dumps({"rejected": kind, "error": r.stderr.strip()[:400]}), flush=True)
-        if (stats["submitted"] + stats["rejected"]) % getattr(args, "stats_every", 20) == 0:
+        # the first submission too: `soak` stops this process, and asks its log for one
+        if (stats["submitted"] + stats["rejected"]) % getattr(args, "stats_every", 20) == 0 or (
+                r.returncode == 0 and stats["submitted"] == 1):
             print(json.dumps(stats), flush=True)
         time.sleep(args.interval)
     print(json.dumps(stats), flush=True)

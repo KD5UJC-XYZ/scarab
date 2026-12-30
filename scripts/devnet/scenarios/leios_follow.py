@@ -48,7 +48,8 @@ from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import given_classes
 from ..dijkstra import RELEASE_BUILDS, running_reference, socket as reference_socket
-from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
+from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, data_root, docker, read_final_log, read_log, ref
+from cleanup import LABEL
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
 # alias, so they get the build's own name, `refusalcorpus.LEIOS`
@@ -842,11 +843,23 @@ def version_queries(name, root, relay="perl", site=SINGLE_FOLLOWER, attempts=5):
     return result
 
 
+def containers(name, check=True):
+    """The ids of the run's follower containers, running or not: those with the launch token `follow` wrote to the run
+    directory before it created one. A container of the same name that the run did not start is not among them."""
+    record = SINGLE_FOLLOWER.standalone_launch_record(data_root(name))
+    token = record.read_text().strip() if record.is_file() else ""
+    if not token:
+        return []
+    return docker("ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}.launch={token}",
+                  check=check).stdout.split()
+
+
 def stop(args, process):
     """Stop the follower with SIGTERM (`docker stop`), so it ends its log and releases its store; returns the exit
     status of its `follow` process (None if it did not end)."""
-    docker("stop", "-t", str(STOP_SECONDS), SINGLE_FOLLOWER.container(args.name), check=False,
-           timeout=STOP_SECONDS + 60)
+    started = containers(args.name, check=False)
+    if started:
+        docker("stop", "-t", str(STOP_SECONDS), *started, check=False, timeout=STOP_SECONDS + 60)
     try:
         return process.wait(timeout=60)
     except subprocess.TimeoutExpired:
@@ -854,8 +867,11 @@ def stop(args, process):
 
 
 def remove(name):
-    """The follower's container, removed (it lives in the reference container's network namespace)."""
-    subprocess.run(["docker", "rm", "-f", SINGLE_FOLLOWER.container(name)], capture_output=True)
+    """The follower's container, removed if the run started one (it lives in the reference container's network
+    namespace)."""
+    started = containers(name, check=False)
+    if started:
+        docker("rm", "-f", *started, check=False)
 
 
 STORE_CHECK_SECONDS = 600

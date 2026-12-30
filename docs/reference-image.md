@@ -125,7 +125,8 @@ python3 scripts/prepare_reference_image.py --release 12.0.0 --download --pull-ba
 
 Its pools run as those of 11.2.4 do, with the 11.1.3 image's tools:
 `python3 scripts/devnet.py --name <yours> up --node-image cardano-reference-12.0.0:local`, and `soak`, `ntc` and
-`pool` with the same option. cardano-node 12.0.0 always reads the Dijkstra genesis its configuration names, and
+`pool` with the same option, which chooses the reference nodes' image only: the build the Scala node runs as is
+`--reference-build` (`12.0` beside this image). cardano-node 12.0.0 always reads the Dijkstra genesis its configuration names, and
 the file that 11.1.3's `create-env` writes lacks a field of it, so with a pool of 12.0.0 the devnet takes that one
 file from the 12.0.0 image's own `create-env`. It also drops `ExperimentalProtocolsEnabled` from the configuration
 of every node: with that key an 11.x node and a 12.0.0 node refuse each other at the handshake. The chain is in
@@ -134,7 +135,8 @@ Conway at the version the 11.1.3 genesis starts in.
 For Dijkstra and Leios, `python3 scripts/devnet.py --name <yours> leios-traffic --follow --node-image
 cardano-reference-12.0.0:local` runs the Leios cluster with the `cardano-node` and `cardano-cli` of 12.0.0. The
 network's genesis files and configuration stay those of the pinned Leios testnet image, whose container the nodes run
-in, so that image must be present too. The Scala node then runs as the `12.0` build.
+in, so that image must be present too. The scenario starts the Scala node with `--reference-build 12.0`, so it needs a
+node that runs that build.
 
 ## What the script verifies
 

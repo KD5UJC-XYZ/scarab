@@ -20,16 +20,21 @@ EXTENDED_STAGES = ["xfund", "xrewards", "xscriptreg", "xpc1", "xscriptvote", "xs
                    "xstuck"]
 
 
-def governance_events(root):
-    """The JSON lines of govload.log."""
+def log_events(path):
+    """The JSON lines of a load process's log."""
     events = []
-    for line in (root / "govload.log").read_text().splitlines():
+    for line in path.read_text().splitlines():
         if line.startswith("{"):
             try:
                 events.append(json.loads(line))
             except json.JSONDecodeError:
                 pass
     return events
+
+
+def governance_events(root):
+    """The JSON lines of govload.log."""
+    return log_events(root / "govload.log")
 
 
 def extended_summary(root):
@@ -141,6 +146,8 @@ def soak(args):
         "governanceLoadExit": governance_exit,
         # `EraLoad.stage`: a stage that failed, or a pass that raised, is logged and does not end the process
         "governanceStagesDone": [e["stage"] for e in governance_events(root) if "stage" in e and e.get("ok")],
+        # the counts `load` logs with its first submission and then regularly
+        "loadSubmitted": max((e["submitted"] for e in log_events(root / "load.log") if "submitted" in e), default=0),
         "load": (root / "load.log").read_text().strip().splitlines()[-1:],
         "governanceLoad": (root / "govload.log").read_text().strip().splitlines()[-1:],
     }
@@ -176,6 +183,8 @@ def soak(args):
                                   ("govload", governance_exit, summary["governanceLoad"])):
         if status is not None:
             failures.append(f"the {process} process ended with {status} before the run did: {last}")
+    if not summary["loadSubmitted"]:
+        failures.append(f"the load submitted no transaction: {summary['load']}")
     # `gfund` only pays the governance wallets, and the Plutus stages submit no governance either
     if not any(stage == "greg" or stage.startswith("gproposals") for stage in summary["governanceStagesDone"]):
         failures.append(f"the governance load submitted no registration or proposal: {summary['governanceLoad']}")

@@ -28,7 +28,7 @@ class SoakTranscriptTests(unittest.TestCase):
         return process
 
     def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, exits=None, stopped=None,
-                 stages=({"stage": "greg", "ok": True, "try": 1},)):
+                 stages=({"stage": "greg", "ok": True, "try": 1},), load=({"submitted": 1},)):
         with tempfile.TemporaryDirectory(prefix="scarab-soak-transcript-") as temporary:
             root = pathlib.Path(temporary)
             transcript = root / "follower.jsonl"
@@ -40,7 +40,7 @@ class SoakTranscriptTests(unittest.TestCase):
                 kind = next((k for k in ("load", "govload") if k in command), None)
                 if hasattr(stdout, "write"):
                     streams.append(stdout)
-                    for line in stages if kind == "govload" else ({"submitted": 1},):
+                    for line in stages if kind == "govload" else load:
                         stdout.write(json.dumps(line) + "\n")
                     stdout.flush()
                 return self.process((exits or {}).get(kind), (stopped or {}).get(kind, -signal.SIGTERM))
@@ -114,6 +114,16 @@ class SoakTranscriptTests(unittest.TestCase):
     def test_the_load_processes_the_run_stops_are_no_failure(self):
         code, summary, _ = self.run_gate([])
         self.assertEqual((code, summary["loadExit"], summary["governanceLoadExit"]), (0, None, None))
+
+    def test_a_load_that_submitted_nothing_fails_the_gate(self):
+        refused = {"rejected": "transfers", "error": "refused"}
+        for load in ((), (refused,), (refused, {"submitted": 0, "rejected": 20})):
+            with self.subTest(load):
+                code, summary, output = self.run_gate([], load=load)
+                self.assertEqual((code, summary["loadSubmitted"]), (1, 0))
+                self.assertIn("the load submitted no transaction", output)
+        code, summary, _ = self.run_gate([], load=({"submitted": 1, "rejected": 0}, refused))
+        self.assertEqual((code, summary["loadSubmitted"]), (0, 1))
 
     def test_a_governance_load_without_a_successful_stage_fails_the_gate(self):
         failed = {"govloadFailed": "RuntimeError('no protocol parameters')"}

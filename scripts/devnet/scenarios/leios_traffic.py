@@ -55,7 +55,7 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   started at all. The reference nodes dial it as for `--follow-vote`, so they take its ranking blocks by ChainSync
   and BlockFetch, its endorser blocks by LeiosFetch and its votes by LeiosNotify. The load runs until its
   chain has kept a certifying block it forged and one that certifies an endorser block of its own
-  (`forging_shown`), as well as the reference's certifying blocks, and at most `--forge-seconds`, after which the
+  (`forging_shown`), as well as the reference's certifying blocks, and at most `--forge-seconds` if given, after which the
   nodes run on to the judge as they do otherwise (`load_end`); it also ends when its transactions run out.
   The judge (`forging_verdict`) requires, on the chain every reference node holds, one of its Dijkstra ranking blocks, one that announces an endorser block it forged, and one of its
   certifying blocks, besides a vote acquired; none forged of a kind is incomplete, forged and not there fails. Each
@@ -563,14 +563,14 @@ def all_certifying(events, certifying):
                              if e.get("event") == "forged" and "hash" in e and e.get("slot") in own}}
 
 
-def certified_and_held(events, certifying):
-    """The endorser blocks, (slot, hash) of each, that a block of the chain the follower's log selected announces, the
-    next one, below another, certifies, and the follower logged the whole closure of: acquired from a peer
-    (`leiosBlockTxsAcquired`) or forged. Its endorser-block store keeps these."""
-    kept, forges = leios_follow.selected_chain(events)[:-1], all_certifying(events, certifying)
+def certified_and_held(chain, events, certifying):
+    """The endorser blocks, (slot, hash) of each, that a block of `chain` announces, the next one certifies, and the
+    follower's log (`events`) says it holds the whole closure of: acquired from a peer (`leiosBlockTxsAcquired`) or
+    forged. Its endorser-block store keeps these."""
+    forges = all_certifying(events, certifying)
     held = ({(e.get("slot"), e.get("ebHash")) for e in events if e.get("event") == "leiosBlockTxsAcquired"} |
             {(e.get("slot"), e.get("hash")) for e in events if e.get("event") == "leiosBlockForged"})
-    return [(b["slot"], forges[after["hash"]]) for b, after in zip(kept, kept[1:])
+    return [(b["slot"], forges[after["hash"]]) for b, after in zip(chain, chain[1:])
             if after["hash"] in forges and (b["slot"], forges[after["hash"]]) in held]
 
 
@@ -703,7 +703,8 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
     block, every block of it above the immutable tip it opened at, and followed a block of the reference chain after
     that. It must have kept its endorser-block store: every closure of `stored` is in the store at the end, with the
     same transactions in the same order, and the follower acquired none of them again, which is what a lost one looks
-    like once a peer offered it. With `forging`, a block the follower forged after the restart must be on the
+    like once a peer offered it. The one that the tip of `logged` certifies counts only if the reference chain kept
+    that tip: the store may drop the endorser block of a fork. With `forging`, a block the follower forged after the restart must be on the
     reference chain; none forged is incomplete (CNF-2)."""
     problems, incomplete, logged, stored = [], [], restart["logged"], restart["stored"]
     first = lambda kind: next((e for e in events if e.get("event") == kind), None)  # noqa: E731
@@ -714,7 +715,7 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
     elif anchor["slot"] < dijkstra_slot:
         problems.append(f"the restart restored a snapshot at slot {anchor['slot']}, before Dijkstra's first slot "
                         f"{dijkstra_slot}")
-    elif anchor["hash"] not in {b["hash"] for b in logged}:
+    elif (anchor["slot"], anchor["hash"]) not in {(b["slot"], b["hash"]) for b in logged}:
         problems.append(f"the restart restored a snapshot at {anchor}, which the first run's chain does not hold")
     if resumed is None or opened is None:
         problems.append(f"the restart logged no volatileResumed or no tip in immutableOpened ({resumed}, {opened})")
@@ -722,7 +723,7 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
         above, dropped = [b for b in logged if b["blockNo"] > opened], resumed.get("dropped", 0)
         tip = first("immutableOpened")["tip"]
         same = next((b for b in logged if b["blockNo"] == opened), None)
-        if same is not None and tip.get("hash") != same["hash"]:
+        if same is None or any(tip.get(k) != same[k] for k in ("slot", "hash")):
             problems.append(f"the restart opened its immutable chain at {tip}, where the first run's chain has {same}")
         if dropped:
             problems.append(f"the restart dropped {dropped} blocks of its chain")
@@ -735,7 +736,11 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
         problems.append("the follower was stopped with no certified endorser block in its store")
     again = {(e.get("slot"), e.get("ebHash")) for e in events
              if e.get("event") in ("leiosBlockAcquired", "leiosBlockTxsAcquired")}
+    held = {b["hash"] for b in reference}
+    forked = logged[-2]["slot"] if len(logged) > 1 and logged[-1]["hash"] not in held else None
     for (slot, eb), (transactions, digest) in stored.items():
+        if slot == forked:
+            continue
         if (slot, eb) in again:
             problems.append(f"the follower acquired endorser block {eb[:16]} of slot {slot} again after its restart, "
                             "which its store held as it stopped")
@@ -751,7 +756,6 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
             problems.append(f"the closure of endorser block {eb[:16]} of slot {slot} in the follower's store has "
                             "other transactions, or the same in another order, after the restart than as it stopped "
                             f"({digest}, {final.get('closureDigest')})")
-    held = {b["hash"] for b in reference}
     after = [e["block"]["hash"] for e in events if e.get("event") == "extended"]
     if not any(h in held for h in after):
         problems.append(f"none of the {len(after)} blocks selected after the restart is on the reference chain")
@@ -860,17 +864,17 @@ def forging_shown(events, certifying):
 
 
 def load_limit(args, now, deadline):
-    """When the load ends at the latest: the run's `deadline`, and with `--follow-forge` `--forge-seconds` from `now`,
-    which leaves the rest of the run's time to the judge; None is no limit of its own (`forged_enough`)."""
+    """When the load ends at the latest: the run's `deadline`, and with `--follow-forge` and `--forge-seconds` that
+    long after `now`, which leaves the rest of the run's time to the judge."""
     seconds = None if getattr(args, "follow_forge", None) is None else args.forge_seconds
     return deadline if seconds is None else min(deadline, now + seconds)
 
 
 def forged_enough(args, events, certifying):
-    """Whether a forging follower's log shows enough for the load to end: `forging_shown`, or without a time limit for
-    it (`forge_seconds` None, `leios-elections`, which judges votes at a slot coefficient that seldom leaves room for a
-    certificate) `kept_leios_blocks`. `certifying` reads the reference nodes' certifying forges, where they are needed."""
-    return kept_leios_blocks(events) if args.forge_seconds is None else forging_shown(events, certifying())
+    """Whether a forging follower's log shows enough for the load to end: `forging_shown`, or for `leios-elections`
+    (`judges_votes`), which judges votes at a slot coefficient that seldom leaves room for a certificate,
+    `kept_leios_blocks`. `certifying` reads the reference nodes' certifying forges, where they are needed."""
+    return kept_leios_blocks(events) if getattr(args, "judges_votes", False) else forging_shown(events, certifying())
 
 
 def load_end(shown, out_of_time, transactions_left, restart_pending):
@@ -1038,11 +1042,12 @@ def closures_in(partition):
         return {(slot, bytes(h).hex()) for (slot, h, written) in rows if all(bytes(written))}
 
 
-def stop_nodes(name, wait=60):
-    """Interrupt every node by its process id and wait for them to exit, so their databases are closed."""
+def stop_nodes(name, wait=60, signal="INT"):
+    """Interrupt every node by its process id and wait for them to exit, so their databases are closed (`signal`
+    KILL ends one that does not stop, its database as it is)."""
     pids = in_ref(name, "pidof cardano-node", check=False).stdout.split()
     if pids:
-        in_ref(name, f"kill -INT {' '.join(pids)}", check=False)
+        in_ref(name, f"kill -{signal} {' '.join(pids)}", check=False)
     deadline = time.monotonic() + wait
     while in_ref(name, "pidof cardano-node", check=False).stdout.split():
         if time.monotonic() > deadline:
@@ -1092,6 +1097,12 @@ class Waits:
         if now > self.deadline:
             self.late = self.late or f"the last check ended after the {self.timeout} s of the run"
         return round(now - started)
+
+
+def run_verdict(verdict, refused):
+    """The run's verdict in `leios.json`: the chain's (`verdict`, `judge`), a pass only if nothing refused the run
+    (`refusal`), whose reason it then names."""
+    return {**verdict, "pass": refused is None, "chainPass": verdict["pass"], "refused": refused}
 
 
 def refusal(verdict, follow, reference, late):
@@ -1182,11 +1193,16 @@ def leios_traffic(args):
 
 def _stop_kept(name):
     """Stop the nodes of a reference container that `--keep` leaves, however the run ended: nothing to do after a run
-    that was judged. A failure to is printed, as the run's own end is what it exits with."""
+    that was judged. Nodes that do not stop on the interrupt are killed, and the line printed says that their
+    databases were not closed; so is a failure to kill them, as the run's own end is what it exits with."""
     try:
         stop_nodes(name)
     except (SystemExit, OSError, subprocess.SubprocessError) as e:
-        print(json.dumps({"nodesNotStopped": str(e)}), flush=True)
+        try:
+            stop_nodes(name, wait=10, signal="KILL")
+            print(json.dumps({"nodesKilled": str(e)}), flush=True)
+        except (SystemExit, OSError, subprocess.SubprocessError) as still:
+            print(json.dumps({"nodesNotStopped": str(still)}), flush=True)
 
 
 def _remove_reference(name, root, pools):
@@ -1498,9 +1514,10 @@ def _drive(args, root, started):
             elif voted["verdict"] == "incomplete" and judged["verdict"] == "passed":
                 judged["incomplete"] = judged["incomplete"] + voted["problems"]
                 judged["verdict"] = "incomplete"
+    refused = refusal(verdict, follow, reference, waits.late)
     summary = {"referenceOnly": follow is None, "image": getattr(args, "node_image", None) or LEIOS_IMAGE,
                "nodeRevision": revision, "seconds": seconds,
-               "verdict": verdict, "outOfTime": waits.late, "referenceCertifying": reference, "follower": follow, "traces": kinds,
+               "verdict": run_verdict(verdict, refused), "outOfTime": waits.late, "referenceCertifying": reference, "follower": follow, "traces": kinds,
                "notVotedReasons": reasons,
                "loadSubmitted": submitted, "loadRejected": rejected,
                "ebClosuresPerNode": {n: len(c) for n, c in closures.items()},
@@ -1512,7 +1529,6 @@ def _drive(args, root, started):
                            "loadTxBytes": tx_bytes, "mempoolTargetBytes": target}}
     (root / "leios.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary), flush=True)
-    refused = refusal(verdict, follow, reference, waits.late)
     if refused is not None:
         raise SystemExit(refused)
 
@@ -1528,9 +1544,7 @@ def _reference_block(name, timeout):
 def _stop_for_restart(args, follower):
     """Stop the follower to start it again: (its exit status, why it did not stop cleanly or None)."""
     status = leios_follow.stop(args, follower)
-    listed = subprocess.run(["docker", "ps", "-q", "--filter", f"name=^{SINGLE_FOLLOWER.container(args.name)}$"],
-                            capture_output=True, text=True)
-    gone = listed.returncode == 0 and not listed.stdout.strip()
+    gone = not leios_follow.containers(args.name)
     if status not in (0, 143) or not gone:
         return status, f"the follower did not stop cleanly for its restart (exit {status}, container gone: {gone})"
     return status, None
@@ -1547,17 +1561,19 @@ def _reopen_follower(args, root, follower, severities, log, voter, forges, trans
     if failure:
         return follower, None, failure
 
-    def held(events):
+    def held(chain, events):
         lines = in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines()
-        return certified_and_held(events, certifying_forges(lines, translating))
+        return certified_and_held(chain, events, certifying_forges(lines, translating))
     events = leios_follow.final_log(root)[0]
-    if (forges and not kept_leios_blocks(events)) or not held(events):
+    # the live tip may still lose its height, so it does not decide when to stop
+    if (forges and not kept_leios_blocks(events)) or not held(leios_follow.selected_chain(events)[:-1], events):
         return follower, None, None
     status, unclean = _stop_for_restart(args, follower)
     if unclean:
         return follower, None, unclean
     events = read_log(SINGLE_FOLLOWER.log(root))[0]
-    logged, points = leios_follow.selected_chain(events), held(events)
+    logged = leios_follow.selected_chain(events)
+    points = held(logged, events)
     store, problems = leios_follow.store_check(args, root, points)
     closures = {point: tuple((store.get(point) or {}).get(k) for k in ("closureTxs", "closureDigest"))
                 for point in points}
