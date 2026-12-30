@@ -12,6 +12,7 @@
     "ledger": "Blocks, transactions, rules, native ledger state",
     "ledger-engine": "The ledger's verdict on one transaction for programs that run no node: a surface over the rules of `ledger`",
     "consensus": "Praos family, chain selection, hard fork, state mirror",
+    "consensus-engine": "Header rules, forks and the comparison of chains for programs that run no node: a surface over `consensus`",
     "storage": "Stores, snapshots, migrations, Haskell formats, SCLS, Mithril",
     "models-gen": "CDDL parser and Scala generator (build time)",
     "models": "Generated CDDL models runtime and equivalence tests",
@@ -1183,6 +1184,31 @@
       ],
       "docs": [
         "docs/design/ledger-engine.md"
+      ]
+    },
+    {
+      "module": "consensus-engine",
+      "path": "consensus/engine",
+      "responsibility": "The reference's verdict on the next header of a chain, from a ledger the caller gives, and which of two chains it prefers, with what this build could not decide kept apart from a refusal",
+      "entryPoints": [
+        "ConsensusContext",
+        "Selection",
+        "Candidate",
+        "LedgerAnchor",
+        "HeaderVerdict"
+      ],
+      "suites": [
+        "RecordedStatesSuite",
+        "RecordedHeadersSuite",
+        "RefusedHeadersSuite",
+        "ForecastSuite",
+        "NoVerdictSuite",
+        "OutcomesSuite",
+        "SelectionSuite",
+        "ContextSuite"
+      ],
+      "docs": [
+        "docs/design/consensus-engine.md"
       ]
     },
     {

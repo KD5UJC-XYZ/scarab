@@ -141,6 +141,7 @@ class DisallowedWartsSuite extends munit.FunSuite:
       List(
         "codec",
         "consensus",
+        "consensusEngine",
         "crypto",
         "ledger",
         "ledgerEngine",

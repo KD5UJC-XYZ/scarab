@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Consensus engine: header rules, forks and rollbacks outside the node
 
-**Status**: Proposal 2026-12-29, revised after two independent reviews. The corrections and the move of
-section 3 are done; the module is not implemented. Level 3: it moves header rules the
-node runs. Tracked in [#2024](https://github.com/KD5UJC-XYZ/scarab/issues/2024).
+**Status**: Proposal 2026-12-29, revised after two independent reviews. Stage 1 (Shelley to Conway) was built
+2026-12-30, after the corrections and the move of section 3; stages 2 and 3 are planned. Level 3: it moves header rules
+the node runs. Tracked in [#2024](https://github.com/KD5UJC-XYZ/scarab/issues/2024).
 **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: ouroboros-consensus 82ecba32 and cardano-ledger f649f975 (11.1); the 11.2 build's are 88ae3dbc and 29a7d656, where
@@ -36,7 +36,7 @@ publishing. The node does not use the module; what they share is in `consensus` 
 
 ## 2. Surface
 
-A sketch; names may change, the distinctions may not.
+The surface in outline; [As built](#as-built) says where stage 1 differs from the proposal.
 
 ```scala
 /** The configuration, each constant held once. */
@@ -139,11 +139,12 @@ The rules' error type also carries this build's own problems. One total match so
 | Block number, slot, previous hash, checkpoint, era, version and size limits | `Refused` |
 | Praos and TPraos failures of the certificate, KES, counter, VRF, registration, overlay and leader threshold | `Refused` |
 | The bytes do not decode as a header of the era | `Malformed` |
+| A limit of this build's reader stopped the decoding | No verdict: unreadable |
 | An era of a later stage, or one the context's build does not run | No verdict: unsupported yet, before decoding |
 | The slot is at or past the horizon | No verdict: beyond the forecast |
 | The anchor is not on the candidate, or does not fit it | No verdict: the anchor |
 | A crypto provider failed | No verdict: provider |
-| A 64-bit result the reference would wrap: the horizon, the header's slot plus the nonce window, the next epoch's first slot, twice the stability window | No verdict: out of range |
+| A 64-bit result the reference would wrap: the horizon, the header's slot plus the nonce window, the next epoch's first slot | No verdict: out of range |
 | The state is of another protocol, a word does not fit, a threshold's own input is malformed, or a case of Byron, Praos2 or the handover arrives | No verdict: defect |
 | An exception, exhausted stack included | No verdict: thrown |
 
@@ -153,19 +154,32 @@ The rules' error type also carries this build's own problems. One total match so
   constants from the globals. It refuses a globals value that contradicts the geometry; a rollback limit below 1; a
   Shelley k that does not fit in 32 bits, where the reference's voting threshold wraps
   (`Shelley/ShelleyHFC.hs`, `shelleyTransition`); the Leios and 12.0 builds, and a highest major version other than the
-  releases' 11, until stage 3. The version is the one the configuration advertises, before the node's own limit of 11 is
+  releases' 11, until stage 3. It also refuses twice a stability window that does not fit in 64 bits, which the reference
+  wraps, and epochs or KES periods of no slots. The version is the one the configuration advertises, before the node's own limit of 11 is
   applied to it: with experimental hard forks a TPraos header is judged differently.
 - `Selection.start` takes the checkpoint with the first Shelley epoch when the configuration leaves the Byron span to be
   learned, as mainnet's and preprod's do, and resolves with it both the geometry and the globals' first epoch. It refuses:
   a tip whose slot, number or hash does not fit its width (`BlockRef.point` saturates a slot); in stage 1 a tip in Byron's
-  slots or a boundary block; a protocol state whose last slot is not the tip's or whose epoch is not that slot's; one of
-  PBFT or Praos2. Origin has a rule of its own: no last slot, and the first epoch.
+  slots or a boundary block; a protocol state whose last slot is not the tip's; one of
+  PBFT or Praos2. Origin has a rule of its own: no last slot, and a chain that starts in Shelley.
 - `extend` refuses an anchor whose ledger epoch is after its tip's. It can be before: the first block after an epoch
   without blocks leaves the ledger behind (`Shelley/Rules/NewEpoch.hs:150-157`). The ledger's system start and the
   hard-fork combinator's can differ, and are not compared.
 - **It cannot check** that the anchor's ledger is the one that chain produces, that its pool distributions are whole, that
   `afterVoting` is right, that an anchor at Origin is of the same network, or that the checkpoint given to `start` is a
-  real one. `ProtocolState.initial` gives the state of a chain that has no block.
+  real one. `Checkpoint.origin` gives the state of a chain that has no block.
+
+### As built
+
+Stage 1 differs from the proposal in these points, none of which changes a verdict:
+
+- **A checkpoint holds the reference's chain-dependent state alone.** The node keeps two things beside it: the epoch it
+  was last ticked to, which the engine takes from the block's slot, and TPraos's previous epoch nonce, which no header
+  rule reads. So a caller can start from what `cardano-cli query protocol-state` answers, and there is no epoch to
+  check.
+- **Twice the stability window is checked once**, by the context: it is a constant of the configuration.
+- **A preference has its own reasons**, since a selection at Origin has no block number for `Longer`.
+- **A limit of this build's reader is no verdict**, as in `ledger-engine`.
 
 ## 3. What changes in `node` and `consensus` first
 
@@ -228,7 +242,7 @@ the node reads its own state.
 | A candidate whose fork has become immutable while a later block is shared; one forked from a branch the selection then left | Comparable, at the depth from the newest shared block | the source |
 | A fork abandoned and the other branch taken | The same header states; no longer comparable if the detour made a block after the shared one immutable | the engine |
 | A wrong number together with a stale slot, below the horizon and at it; a slot before the anchor's | The number's refusal; no verdict; a refusal | the source for the first two |
-| Every row of section 2's table | Its own result, never `Refused` for a problem of ours | the engine |
+| Every row of section 2's table; the row of defects by the match alone, since no input was found that reaches it | Its own result, never `Refused` for a problem of ours | the engine |
 | Class path | Only `codec`, `crypto`, `protocol`, `uplc`, `plutus`, `ledger`, `consensus` and the module, by a check shown to fail on a planted dependency | the build |
 
 **The first Shelley block is not covered in stage 1**: its parent and its ledger are Byron's. The altered headers are the

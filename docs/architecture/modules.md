@@ -21,6 +21,7 @@ a cycle does not load.
 | `ledger` | Blocks, headers, genesis files, transactions, scripts, the Shelley to Conway rules, the Byron ledger, `Verdicts`, `OCertRules`, the node error hierarchy, `Nonce`, `LedgerView` | Pure |
 | `ledger-engine` | The ledger's verdict on one transaction for programs that run no node (`Session`, `LedgerEngine.submit` and `inBlock`): a surface over `ledger`, which adds no rule ([design](../design/ledger-engine.md)) | Pure |
 | `consensus` | Praos, TPraos and PBFT, chain selection, the hard-fork combinator, header rules, `VolatileChain`, `MirrorState` and the mirror's types, `BlockRules`, `Scheduling` | Pure, `Compute[F]` in `Scheduling` |
+| `consensus-engine` | Header rules, forks and the comparison of chains for programs that run no node (`Selection`, `Candidate`): a surface over `consensus`, which adds no rule ([design](../design/consensus-engine.md)) | Pure |
 | `storage` | `ImmutableStore`, `VolatileStore`, `LedgerSnapshots`, `ChainStorage`, `UtxoStore` (memory, RocksDB), derived `Codec`s, format migrations, the Haskell ImmutableDB reader and the Haskell ledger-state codec | Algebras over `F[_]` |
 | `node` | Peer, follower, header gate, block rules (`MirrorRules`, with what they share in `NodeRules`), mempool, forging, relay, node-to-client, query server, `Main` | Algebras over `F[_]`; `IO` only in `Main` and the tools |
 | `models-gen`, `models` | CDDL parser and Scala generator; the generated models, their runtime and the equivalence tests. A spike: the node does not decode with the generated models, only `storage` uses the runtime (docs/models.md) | Build-time tool; pure |
@@ -30,7 +31,7 @@ a cycle does not load.
 
 The dependency graph, generated from `build.sbt`, is the first section of the [code map](../codemap.md).
 
-`plutus` depends on `uplc`, which depends on `crypto` and `codec` and never on `plutus`; `ledger` depends on `protocol` and `plutus`; `ledger-engine` on `ledger`, and no other module on it; `consensus` on `ledger`; `storage` on `consensus` and
+`plutus` depends on `uplc`, which depends on `crypto` and `codec` and never on `plutus`; `ledger` depends on `protocol` and `plutus`; `ledger-engine` on `ledger`, and no other module on it; `consensus` on `ledger`; `consensus-engine` on `consensus`, and no other module on it; `storage` on `consensus` and
 `models` (which stands on `codec` and `crypto`; the Haskell ledger-state codec reuses the models runtime; `models` itself sees `ledger` only in
 its tests); `node` on `storage` and `network`. The ledger cannot import the network runtime, and storage cannot
 import the node. Note that `protocol/Mux.scala` (the pure framing) and `network/Mux.scala` (the
@@ -39,7 +40,7 @@ effectful multiplexer) are different files. The pure `NetworkError` vocabulary l
 without making the ledger depend on the effectful network runtime.
 
 `tools` depends on the main and test code of the runtime modules and `models`, so programs can use
-their test kits. None of those modules depends on `tools`; the tests of `ledger-engine` do, for its fixture readers.
+their test kits. None of those modules depends on `tools`; the tests of `ledger-engine` and `consensus-engine` do, for its fixture readers and the node's replay of a chain.
 
 Cycles that the old layout hid, and how they were cut (types moved down, nothing redesigned):
 the header error enums (`HeaderError`, `EnvelopeError`, `TPraosError`, `OCertError`) and `Nonce`,

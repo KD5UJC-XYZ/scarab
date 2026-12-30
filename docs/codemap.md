@@ -26,6 +26,7 @@ models                   -> codec, crypto; test only: models-gen, protocol, ledg
 fuzz                     -> codec, protocol, node, models-gen
 tools                    -> codec, crypto, protocol, network, uplc, plutus, plutus-scalus, ledger, consensus, storage, node, models; test only: warts
 ledger-engine            -> ledger; test only: tools
+consensus-engine         -> consensus; test only: tools
 tools/scalus-ledger-eval -> ledger, storage, plutus-scalus, tools
 ```
 
@@ -252,6 +253,14 @@ The ledger's verdict on one transaction for programs that run no node: a surface
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
 | ledger/engine | The ledger's verdict on one transaction, submitted or in a block, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal | `Session`, `LedgerEngine`, `TxVerdict` | `LedgerEngineSuite`, `LedgerEngineDugiteSuite`, `LedgerEngineCorpusSuite`, `LedgerEngineReaderSuite`, `OutcomeMappingSuite`, `SessionSuite` | [design ledger-engine](design/ledger-engine.md) |
+
+## consensus-engine
+
+Header rules, forks and the comparison of chains for programs that run no node: a surface over `consensus`.
+
+| Package | Responsibility | Entry points | Suites | Decisions |
+|---|---|---|---|---|
+| consensus/engine | The reference's verdict on the next header of a chain, from a ledger the caller gives, and which of two chains it prefers, with what this build could not decide kept apart from a refusal | `ConsensusContext`, `Selection`, `Candidate`, `LedgerAnchor`, `HeaderVerdict` | `RecordedStatesSuite`, `RecordedHeadersSuite`, `RefusedHeadersSuite`, `ForecastSuite`, `NoVerdictSuite`, `OutcomesSuite`, `SelectionSuite`, `ContextSuite` | [design consensus-engine](design/consensus-engine.md) |
 
 ## tools/scalus-ledger-eval
 
