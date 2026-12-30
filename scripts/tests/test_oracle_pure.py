@@ -338,6 +338,18 @@ class ReferenceRunTest(unittest.TestCase):
                 self.run_reference()
         self.assertEqual(self.launched, [])
 
+    def test_a_genesis_file_an_envelope_names_is_part_of_the_configuration(self):
+        for section in ("Protocol", "Testing"):
+            envelope = {"Version": 2, "Configuration": {section: {"ShelleyGenesisFile": "shelley.json"}}}
+            self.configure(envelope, "{}")
+            before = reference.configuration_of(self.root)
+            self.assertEqual(reference.configuration_of(self.root), before)
+            self.configure(envelope, '{"k": 5}')
+            self.assertNotEqual(reference.configuration_of(self.root), before)
+            (self.root / "shelley.json").unlink()
+            with self.subTest(section), self.assertRaises(FileNotFoundError):
+                reference.configuration_of(self.root)
+
     def test_a_chunk_without_its_index_is_refused(self):
         (self.chunks("db", self.HELD, b"b") / "00001.secondary").unlink()
         with self.assertRaisesRegex(reference.UnsafeSource, "00001.chunk has no .secondary file"):

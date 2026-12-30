@@ -181,8 +181,16 @@ def blocks_of(immutable, chunks, size=None):
 def configuration_of(config_dir):
     """The SHA-256 of `config.json` in `config_dir` and of each genesis file it names: what db-analyser reads of it."""
     config = pathlib.Path(config_dir) / "config.json"
-    genesis = sorted((k, v) for k, v in json.loads(config.read_text()).items() if k.endswith("GenesisFile") and v)
-    digests = [hashlib.sha256(f.read_bytes()).hexdigest() for f in (config, *(config.parent / v for _, v in genesis))]
+
+    def genesis(value):
+        """The files under a `...GenesisFile` key at any depth: cardano-config's envelope has them in its sections."""
+        for key, inner in value.items() if isinstance(value, dict) else ():
+            if key.endswith("GenesisFile") and isinstance(inner, str):
+                yield inner
+            else:
+                yield from genesis(inner)
+    files = [config, *(config.parent / name for name in genesis(json.loads(config.read_text())))]
+    digests = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
     return hashlib.sha256("".join(digests).encode()).hexdigest()
 
 
