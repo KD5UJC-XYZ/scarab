@@ -775,6 +775,23 @@ lazy val tools = scarab("tools")
 // `consensus`, `storage`, `node` or `tools`, and none in a jar, whatever its name or place. Its tests take `tools`
 // for the readers of the recorded fixtures. The compile class path is checked before the module compiles. The
 // runtime one holds the module's own classes, so it is checked after, before the tests compile.
+// The class paths of a module for programs that run no node: `allowed` are the class directories its Scarab classes
+// may come from. A directory or a jar elsewhere that holds one is named in the error.
+def guardedClasspath(module: String, allowed: Set[File], config: Configuration, entries: Classpath): Unit = {
+  def names(entry: File): Seq[String] =
+    if (entry.isDirectory) (entry ** "*.class").get.flatMap(IO.relativize(entry, _))
+    else if (entry.isFile) {
+      val jar = new java.util.jar.JarFile(entry)
+      try scala.collection.JavaConverters.enumerationAsScalaIterator(jar.entries).map(_.getName).toVector
+      finally jar.close()
+    } else Nil
+  // a class at its package's path, or at its path for one version of Java in a multi-release jar
+  def holdsScarab(entry: File): Boolean =
+    names(entry).exists(_.matches("(META-INF/versions/[0-9]+/)?xyz/kd5ujc/scarab/.+\\.class"))
+  val found = entries.map(_.data).filter(entry => !allowed.contains(entry) && holdsScarab(entry))
+  if (found.nonEmpty) sys.error(s"$module: ${found.mkString(", ")} on the ${config.name} class path")
+}
+
 lazy val checkLedgerEngineClasspath =
   taskKey[Unit]("Fail if a module of the node reaches the ledger engine's class path")
 
@@ -787,8 +804,9 @@ lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
     name := "scarab-ledger-engine",
     libraryDependencies += Libraries.cats,
     Seq(Compile, Runtime).map(config =>
-      config / checkLedgerEngineClasspath := {
-        val allowed = Set(
+      config / checkLedgerEngineClasspath := guardedClasspath(
+        "ledger-engine",
+        Set(
           (codec / Compile / classDirectory).value,
           (crypto / Compile / classDirectory).value,
           (protocol / Compile / classDirectory).value,
@@ -796,26 +814,49 @@ lazy val ledgerEngine = scarab("ledgerEngine", "ledger-engine")
           (plutus / Compile / classDirectory).value,
           (ledger / Compile / classDirectory).value,
           (Compile / classDirectory).value
-        )
-        def names(entry: File): Seq[String] =
-          if (entry.isDirectory) (entry ** "*.class").get.flatMap(IO.relativize(entry, _))
-          else if (entry.isFile) {
-            val jar = new java.util.jar.JarFile(entry)
-            try scala.collection.JavaConverters.enumerationAsScalaIterator(jar.entries).map(_.getName).toVector
-            finally jar.close()
-          } else Nil
-        // a class at its package's path, or at its path for one version of Java in a multi-release jar
-        def holdsScarab(entry: File): Boolean =
-          names(entry).exists(_.matches("(META-INF/versions/[0-9]+/)?xyz/kd5ujc/scarab/.+\\.class"))
-        val found = (config / dependencyClasspath).value
-          .map(_.data)
-          .filter(entry => !allowed.contains(entry) && holdsScarab(entry))
-        if (found.nonEmpty)
-          sys.error(s"ledger-engine: ${found.mkString(", ")} on the ${config.name} class path")
-      }
+        ),
+        config,
+        (config / dependencyClasspath).value
+      )
     ),
     Compile / compile := (Compile / compile).dependsOn(Compile / checkLedgerEngineClasspath).value,
     Test / compile := (Test / compile).dependsOn(Runtime / checkLedgerEngineClasspath).value
+  )
+
+// Scarab's header rules and chain selection for programs that run no node (docs/design/consensus-engine.md): a
+// surface over `consensus` that adds no rule. Its class paths are guarded as the ledger engine's are, and admit
+// `consensus` too. Its tests take `tools` for the node's replay of the recorded chains, whose ledgers the headers
+// are judged from.
+lazy val checkConsensusEngineClasspath =
+  taskKey[Unit]("Fail if a module of the node reaches the consensus engine's class path")
+
+lazy val consensusEngine = scarab("consensusEngine", "consensus-engine")
+  .dependsOn(
+    consensus % "compile->compile;test->test",
+    tools % "test->compile;test->test"
+  )
+  .settings(
+    name := "scarab-consensus-engine",
+    libraryDependencies += Libraries.cats,
+    Seq(Compile, Runtime).map(config =>
+      config / checkConsensusEngineClasspath := guardedClasspath(
+        "consensus-engine",
+        Set(
+          (codec / Compile / classDirectory).value,
+          (crypto / Compile / classDirectory).value,
+          (protocol / Compile / classDirectory).value,
+          (uplc / Compile / classDirectory).value,
+          (plutus / Compile / classDirectory).value,
+          (ledger / Compile / classDirectory).value,
+          (consensus / Compile / classDirectory).value,
+          (Compile / classDirectory).value
+        ),
+        config,
+        (config / dependencyClasspath).value
+      )
+    ),
+    Compile / compile := (Compile / compile).dependsOn(Compile / checkConsensusEngineClasspath).value,
+    Test / compile := (Test / compile).dependsOn(Runtime / checkConsensusEngineClasspath).value
   )
 
 // Downstream evaluation-only cross-checks against `org.scalus:scalus-cardano-ledger_3` (Conway PV
@@ -872,11 +913,11 @@ lazy val scalusLedgerEval = scarab("scalusLedgerEval", "tools/scalus-ledger-eval
 
 // The modules whose main sources the design rules' own warts check, and for each the warts its compiler refuses
 // and the count of its StringControlFlow allowlist options, which DisallowedWartsSuite compares with the lists.
-// `ledgerEngine` is named by its id: its tests depend on `tools`, whose settings read this scope.
+// The two engines are named by their ids: their tests depend on `tools`, whose settings read this scope.
 lazy val ruleWartModules: ScopeFilter = ScopeFilter(
   inProjects(
     codec, crypto, protocol, network, uplc, plutus, plutusScalus, ledger, consensus, storage, node, modelsGen, models,
-    LocalProject("ledgerEngine")
+    LocalProject("ledgerEngine"), LocalProject("consensusEngine")
   )
 )
 lazy val ruleWartsInstalled: Def.Initialize[Task[Seq[String]]] = Def.task {
@@ -925,6 +966,7 @@ lazy val root = project
     fuzz,
     tools,
     ledgerEngine,
+    consensusEngine,
     scalusLedgerEval
   )
   .settings(
@@ -1032,6 +1074,7 @@ val modules = Seq(
   "fuzz",
   "tools",
   "ledgerEngine",
+  "consensusEngine",
   "scalusLedgerEval"
 )
 
