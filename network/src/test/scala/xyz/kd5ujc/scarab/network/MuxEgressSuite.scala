@@ -409,7 +409,7 @@ class MuxEgressSuite extends FailsOnUncaught:
 
   test("a run ends once its last fragment is taken under 11.2, and once it is written elsewhere") {
     // whether the run has ended while the write of its last message is held, and once it is not
-    def ended(build: ReferenceBuild): IO[(Boolean, Boolean)] =
+    def ended(build: ReferenceBuild, role: Mux.Role): IO[(Boolean, Boolean)] =
       for
         writing <- Deferred[IO, Unit]
         release <- Deferred[IO, Unit]
@@ -419,7 +419,7 @@ class MuxEgressSuite extends FailsOnUncaught:
             .resource(
               transport(_ => writing.complete(()) *> release.get),
               Set(Protocols.KeepAlive),
-              Mux.Config(ingress = IngressLimits.nodeToNode(build)),
+              Mux.Config(role = role, ingress = IngressLimits.nodeToNode(build)),
               Some(Mux.Unscheduled(Duration.Zero))
             )
             .use(mux =>
@@ -437,13 +437,14 @@ class MuxEgressSuite extends FailsOnUncaught:
         result <- finished(clock)
       yield
         assertEquals(result, Right(()))
-        assertEquals(written, Some(Right(())), build.name)
+        assertEquals(written, Some(Right(())), s"${build.name} $role")
         (held.isDefined, written.isDefined)
-    ReferenceBuild.values.toVector.traverse_(build =>
+    // an initiator starts eagerly and a responder on demand: their runs end alike
+    (ReferenceBuild.values.toVector, Mux.Role.values.toVector).tupled.traverse_((build, role) =>
       val taken = build match
         case ReferenceBuild.Release11_2                                                     => true
         case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => false
-      ended(build).map(assertEquals(_, (taken, true), build.name))
+      ended(build, role).map(assertEquals(_, (taken, true), s"${build.name} $role"))
     )
   }
 

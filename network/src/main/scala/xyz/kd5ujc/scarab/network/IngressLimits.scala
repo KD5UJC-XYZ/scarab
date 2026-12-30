@@ -125,9 +125,7 @@ object IngressLimits:
       */
     case Refused
 
-  /** When the run of an initiator whose last message is sent ends, read only under
-    * [[IdleInitiator.Refused]].
-    */
+  /** When the run of a mini-protocol, on either side, ends once it has sent its last message. */
   enum RunEnd:
     /** Once the last message is written: network-mux counts what a writer holds in a batch too
       * (`held`, `Network/Mux.hs:597-603`, ouroboros-network b658ab88).
@@ -143,7 +141,7 @@ object IngressLimits:
 
   /** The ingress limits of one connection: the most bytes a mini-protocol may have queued, by its
     * number and the side that receives them ([[Mux.Role]]), how they are counted, what an initiator
-    * that is not running does with data, and when its run ends.
+    * that is not running does with data, and when a run ends.
     */
   final case class Ingress(
       limit: (Int, Mux.Role) => Long,

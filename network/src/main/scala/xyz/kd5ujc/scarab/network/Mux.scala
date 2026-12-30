@@ -1489,21 +1489,24 @@ object Mux:
       val fail = closed.end(MuxCounters.End.MiniProtocol(id, role, unexpected)) *> closed.get
         .flatMap(_.raise[F, Unit])
       def buffered = F.delay(buffer.size.toLong)
+      // what the run waits for of its own last messages, given how it waits for them to be written:
+      // the reference's job waits the same whether it was started eagerly or on demand
+      // (`Network/Mux.hs:382-386`, f4bf3dd0)
+      def sent(written: => F[Unit]) = config.ingress.runEnd match
+        case IngressLimits.RunEnd.Written => written
+        case IngressLimits.RunEnd.Taken   => open(outbound.taken(MuxEgress.Lane(id, role)))
       ingress.idle match
-        case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary
+        case IngressLimits.IdleInitiator.Queued => sent(if batched then lane else ordinary)
         // as the reference's job ends (`Network/Mux.hs:366-387`, f4bf3dd0): bytes left unread
         // fail it at once, and bytes that arrive while its own last messages wait
         // ([[IngressLimits.RunEnd]]); after that the run goes idle in the step that finds nothing
         // unread
         case IngressLimits.IdleInitiator.Refused =>
-          val sent = config.ingress.runEnd match
-            case IngressLimits.RunEnd.Written => lane
-            case IngressLimits.RunEnd.Taken   => open(outbound.taken(MuxEgress.Lane(id, role)))
           buffered
             .flatMap(ingress.unread)
             .ifM(
               fail,
-              F.race(ingress.awaitQueued, sent).flatMap {
+              F.race(ingress.awaitQueued, sent(lane)).flatMap {
                 case Left(_) => fail
                 case Right(_) =>
                   buffered.flatMap(ingress.endRun).flatMap(idle => F.unlessA(idle)(fail))
