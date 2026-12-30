@@ -790,6 +790,14 @@ class LoadThreadEndingTest(unittest.TestCase):
             loader.run(compare)
         self.assertEqual(loader.abandoned, ["the batch of conway, epoch 10: TypeError('not subscriptable')"])
 
+    def test_a_case_left_out_for_want_of_funds_is_kept_for_the_verdict(self):
+        loader, logs = self.loader()
+        with patch.object(loader, "funds", return_value=[]):
+            for era, label in (("mary", "timelock-mint"), ("mary", "transfer"), ("conway", "xfund")):
+                self.assertIsNone(loader.act(era, label, loader.wallets[0]))
+        self.assertEqual([m["skipped"] for m in logs], ["timelock-mint", "transfer", "xfund"])
+        self.assertEqual(loader.abandoned, ["timelock-mint in mary: wallet has no ADA-only output"])
+
     def test_a_worker_asked_to_stop_is_not_an_ending(self):
         loader, _ = self.loader()
 

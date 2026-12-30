@@ -253,7 +253,7 @@ class EraLoad:
         self.last_verdict = None  # `Verdict` of the last `expect_rejected`
         self.must_reject_matches = []  # `ListMatch` (or None) of each `expect_reject` submission
         self.negative_matches = []  # `ListMatch` (or None) of each `expect_rejected` verdict
-        self.abandoned = []  # the batches and timed actions an error cut short, whose other steps never ran
+        self.abandoned = []  # the batches and timed actions an error cut short, and the cases left out (`skip`)
         self.ended = {}  # {thread: why} of the load threads that ended before `stop` was set (`guarded`)
 
     def guarded(self, thread, body):
@@ -379,6 +379,13 @@ class EraLoad:
         _, _, by_addr = self.snapshot()
         return sorted(by_addr.get(address, []), key=lambda i: -i[1])
 
+    def skip(self, era, label, reason):
+        """Leave a transaction out. Before Conway each case runs once, so one left out is kept in `abandoned` for the
+        verdict; a transfer or a withdrawal is no case of its own, and Conway's stages are tried again."""
+        self.log({"skipped": label, "reason": reason})
+        if era != "conway" and label not in ("transfer", "withdrawal"):
+            self.abandoned.append(f"{label} in {era}: {reason}")
+
     def act(self, era, label, wallet, outputs=(), certs=None, withdrawals=None, deposit=0, refund=0, mint=None,
             extra_signers=(), native_scripts=(), valid_from=None, ttl=None, spend_extra=(), metadata=None,
             aux_scripts=(), collateral=None, required_signers=None, reference_inputs=None, network_id=None,
@@ -393,7 +400,7 @@ class EraLoad:
             return None
         utxos = [u for u in self.funds(wallet.address) if not u[2] and u[0] not in avoid]
         if not utxos:
-            self.log({"skipped": label, "reason": "wallet has no ADA-only output"})
+            self.skip(era, label, "wallet has no ADA-only output")
             return None
         needed = fee + deposit + 3_000_000 + sum(o[1] for o in outputs) - sum((withdrawals or {}).values()) - refund
         chosen, total = [], 0
@@ -428,11 +435,11 @@ class EraLoad:
         assets = {p: {n: q for n, q in names.items() if q} for p, names in assets.items()}
         assets = {p: names for p, names in assets.items() if names}
         if any(q < 0 for names in assets.values() for q in names.values()):
-            self.log({"skipped": label, "reason": "not enough assets"})
+            self.skip(era, label, "not enough assets")
             return None
         change = coin_in - coin_out
         if change < 2_000_000:
-            self.log({"skipped": label, "reason": f"change {change} too small"})
+            self.skip(era, label, f"change {change} too small")
             return None
         tx_outputs.append(eratx.tx_out(written, wallet.address, change, assets or None))
         signers = [wallet.pay, *extra_signers]
@@ -1328,7 +1335,7 @@ class EraLoad:
                                 self.abandoned.append(f"{action} in {era}, epoch {epoch}: {repr(e)[:300]}")
                                 self.log({"actionFailed": action, "error": repr(e)})
                         else:
-                            self.log({"skipped": action, "reason": "window missed", "at": now.get("slotInEpoch")})
+                            self.skip(era, action, f"window missed at {now.get('slotInEpoch')}")
                 for label, at in self.POINTS:
                     if (key, "batch") in seen and (key, label) not in seen:
                         now = self.reading()
