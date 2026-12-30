@@ -92,6 +92,37 @@
     }
    ]
   },
+  "def network.MuxEgress.Outbox#taken": {
+   "class": "Mirror",
+   "digest": "106e5bc7f86af488",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "the job's wait for an empty Wanton, from which the muxer takes a fragment before it writes it; under 11.2",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      381,
+      385
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "miniProtocolJob"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      292,
+      316
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "processSingleWanton"
+    }
+   ]
+  },
   "def network.MuxEgress.Scheduled#drain": {
    "class": "Mirror",
    "digest": "33b75937a70a6270",
@@ -204,6 +235,13 @@
     "trait network.MuxEgress.Output"
    ],
    "reason": "Interface shared by the existing one-queue writer and the independently serviced W49 queues."
+  },
+  {
+   "definitions": [
+    "def network.MuxEgress.Output#taken",
+    "def network.MuxEgress.Scheduled#taken"
+   ],
+   "reason": "the wait of Outbox#taken as the interface names it and by the lane's own writer"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/MuxEgress.scala"

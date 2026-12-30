@@ -8,7 +8,7 @@ import fs2.{Chunk, Stream}
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.egress.{EgressGrants, EgressLane, NegotiatedEgress}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Mux as WireMux
+import xyz.kd5ujc.scarab.protocol.{Mux as WireMux, ReferenceBuild}
 
 class MuxEgressSuite extends FailsOnUncaught:
   private def hex(value: String): Bytes = Bytes.fromHex(value).fold(e => fail(e.message), identity)
@@ -404,6 +404,46 @@ class MuxEgressSuite extends FailsOnUncaught:
     (written(Some(Mux.Unscheduled(Duration.Zero))), written(None)).mapN((batched, ordinary) =>
       assertEquals(batched, Vector(9, 18))
       assertEquals(ordinary, Vector(9, 9, 9))
+    )
+  }
+
+  test("a run ends once its last fragment is taken under 11.2, and once it is written elsewhere") {
+    // whether the run has ended while the write of its last message is held, and once it is not
+    def ended(build: ReferenceBuild): IO[(Boolean, Boolean)] =
+      for
+        writing <- Deferred[IO, Unit]
+        release <- Deferred[IO, Unit]
+        settled <- Deferred[IO, Either[NetworkError, Unit]]
+        clock <- TestControl.execute(Peers.typed {
+          Mux
+            .resource(
+              transport(_ => writing.complete(()) *> release.get),
+              Set(Protocols.KeepAlive),
+              Mux.Config(ingress = IngressLimits.nodeToNode(build)),
+              Some(Mux.Unscheduled(Duration.Zero))
+            )
+            .use(mux =>
+              for
+                c <- mux.channel(Protocols.KeepAlive)
+                _ <- c.send(hex("01")) *> writing.get
+                _ <- Peers.typed(c.drain(c.flush)).flatMap(settled.complete)
+              yield ()
+            )
+        })
+        _ <- clock.tick
+        held <- settled.tryGet
+        _ <- release.complete(()) *> clock.tick
+        written <- settled.tryGet
+        result <- finished(clock)
+      yield
+        assertEquals(result, Right(()))
+        assertEquals(written, Some(Right(())), build.name)
+        (held.isDefined, written.isDefined)
+    ReferenceBuild.values.toVector.traverse_(build =>
+      val taken = build match
+        case ReferenceBuild.Release11_2 => true
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => false
+      ended(build).map(assertEquals(_, (taken, true), build.name))
     )
   }
 

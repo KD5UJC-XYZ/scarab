@@ -1481,9 +1481,9 @@ object Mux:
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void
     override def drain(ordinary: => F[Unit])(using Raise[F, NetworkError]): F[Unit] =
-      val lane = F
-        .race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
-        .flatMap(_.fold(_.raise[F, Unit], F.pure))
+      def open(wait: F[Unit]) =
+        F.race(closed.get, wait).flatMap(_.fold(_.raise[F, Unit], F.pure))
+      val lane = open(outbound.drain(MuxEgress.Lane(id, role)))
       val unexpected = NetworkError.UnexpectedIngress(id)
       // the cause the mux records, which is an earlier one when the connection had already ended
       val fail = closed.end(MuxCounters.End.MiniProtocol(id, role, unexpected)) *> closed.get
@@ -1492,14 +1492,18 @@ object Mux:
       ingress.idle match
         case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary
         // as the reference's job ends (`Network/Mux.hs:366-387`, f4bf3dd0): bytes left unread
-        // fail it at once, and bytes that arrive while its own last messages are written; once
-        // they are, the run goes idle in the step that finds nothing unread
+        // fail it at once, and bytes that arrive while its own last messages wait
+        // ([[IngressLimits.RunEnd]]); after that the run goes idle in the step that finds nothing
+        // unread
         case IngressLimits.IdleInitiator.Refused =>
+          val sent = config.ingress.runEnd match
+            case IngressLimits.RunEnd.Written => lane
+            case IngressLimits.RunEnd.Taken   => open(outbound.taken(MuxEgress.Lane(id, role)))
           buffered
             .flatMap(ingress.unread)
             .ifM(
               fail,
-              F.race(ingress.awaitQueued, lane).flatMap {
+              F.race(ingress.awaitQueued, sent).flatMap {
                 case Left(_) => fail
                 case Right(_) =>
                   buffered.flatMap(ingress.endRun).flatMap(idle => F.unlessA(idle)(fail))
