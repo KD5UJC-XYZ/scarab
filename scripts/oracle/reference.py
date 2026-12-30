@@ -190,7 +190,7 @@ def configuration_of(config_dir):
             else:
                 yield from genesis(inner)
     # the container has the directory as /config, so an absolute name is of a file there
-    files = [config, *(config.parent / name.removeprefix("/config/") for name in genesis(json.loads(config.read_text())))]
+    files = [config, *(config.parent / re.sub("^/config/+", "", name) for name in genesis(json.loads(config.read_text())))]
     # db-analyser says whether it needs a file that is not there: Dijkstra's only with ExperimentalHardForksEnabled
     digests = [hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else "missing" for f in files]
     return hashlib.sha256("".join(digests).encode()).hexdigest()
@@ -229,7 +229,7 @@ class Source:
             if configuration_of(self.config_dir) != self.own["configuration"]:
                 raise OtherSource(f"the configuration in {self.config_dir} changed during the run: run it again with an "
                                   "empty --out")
-        except OtherSource:
+        except Exception:  # also when the source cannot be read any more
             self.file.unlink()
             raise
 
@@ -379,11 +379,13 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
             shutil.rmtree(d, ignore_errors=True)
             shutil.rmtree(src, ignore_errors=True)
 
-    with ThreadPoolExecutor(max_workers=jobs + 1) as pool:
-        futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
-        for f in futures:
-            f.result()
-    source.require_unchanged()
+    try:
+        with ThreadPoolExecutor(max_workers=jobs + 1) as pool:
+            futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
+            for f in futures:
+                f.result()
+    finally:  # however the run ends, no later one takes up rows of a source that changed
+        source.require_unchanged()
     if failed:
         raise NotProjected(failed)
     return index.rows

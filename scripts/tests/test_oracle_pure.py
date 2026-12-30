@@ -340,20 +340,36 @@ class ReferenceRunTest(unittest.TestCase):
 
     def test_a_source_that_changes_before_a_run_fails_is_not_taken_up_again(self):
         self.chunks("db", self.HELD, b"b")
-        for change in (lambda: self.chunks("db", self.HELD, b"x"), lambda: self.configure({"a": 1}, "{}")):
+        for change, said in ((lambda: self.chunks("db", self.HELD, b"x"), "changed during the run"),
+                             (lambda: self.configure({"a": 1}, "{}"), "changed during the run"),
+                             (lambda: (self.root / "config.json").write_text("{"), "Expecting")):
             self.chunks("db", self.HELD, b"b")
             self.configure({"ShelleyGenesisFile": "shelley.json"}, "{}")
             shutil.rmtree(self.root / "out", ignore_errors=True)
             self.opened, self.broken = (lambda _, change=change: change()), True
-            with self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            with self.assertRaisesRegex(ValueError, said):
                 self.run_reference()
             self.assertFalse((self.root / "out" / "source.json").exists())
 
+    def test_a_source_that_changes_before_a_worker_dies_is_not_taken_up_again(self):
+        from unittest import mock
+        self.chunks("db", self.HELD, b"b")
+
+        def copy(*_, **options):
+            self.chunks("db", self.HELD, b"x")
+            raise OSError("no space left")
+        with mock.patch.object(reference.shutil, "copytree", side_effect=copy), \
+                self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            self.run_reference()
+        self.assertFalse((self.root / "out" / "source.json").exists())
+
     def test_a_genesis_file_named_by_its_path_in_the_container_is_found(self):
-        self.configure({"ShelleyGenesisFile": "/config/shelley.json"}, "{}")
-        before = reference.configuration_of(self.root)
-        (self.root / "shelley.json").write_text('{"k": 5}')
-        self.assertNotEqual(reference.configuration_of(self.root), before)
+        for name in ("/config/shelley.json", "/config//shelley.json"):
+            self.configure({"ShelleyGenesisFile": name}, "{}")
+            before = reference.configuration_of(self.root)
+            (self.root / "shelley.json").write_text('{"k": 5}')
+            with self.subTest(name):
+                self.assertNotEqual(reference.configuration_of(self.root), before)
 
     def test_a_genesis_file_an_envelope_names_is_part_of_the_configuration(self):
         for section in ("Protocol", "Testing"):
