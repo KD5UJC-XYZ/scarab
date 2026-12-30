@@ -899,9 +899,9 @@ def _drive(args, root, started, early, late):
                                     launches=args.launches)
     follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True, trust_node=True)
     log({"scarabStarted": {"pool": args.forger, "follows": 1}})
-    late = leios_follow.first_block(root, follower, severities, deadline)
-    if late:
-        raise SystemExit(f"INCOMPLETE: leios-regimes: {late}")
+    started_late = leios_follow.first_block(root, follower, severities, deadline)
+    if started_late:
+        raise SystemExit(f"INCOMPLETE: leios-regimes: {started_late}")
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)
     log({"dijkstra": entered})
     pparams = _json(args.name, f"{CLI} query protocol-parameters {net}")
