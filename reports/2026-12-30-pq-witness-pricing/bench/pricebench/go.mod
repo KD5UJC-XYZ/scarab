@@ -9,6 +9,7 @@ require (
 	github.com/blinklabs-io/plutigo v0.13.5
 	github.com/fxamacker/cbor/v2 v2.10.0
 	golang.org/x/crypto v0.62.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -28,7 +29,6 @@ require (
 	github.com/pornin/go-fn-dsa v0.3.0 // indirect
 	github.com/utxorpc/go-codegen v0.19.2 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

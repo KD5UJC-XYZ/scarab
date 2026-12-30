@@ -7,8 +7,10 @@
 //	    public keys, messages and signatures only, the seeds are not kept.
 //	pricebench bench -vec vectors.tsv -proc ID -warmup-s S -rounds R -sample-ms M -out rows.tsv
 //	    S seconds of warm-up, then R rounds; each round takes every (scheme, mode) once, in an order rotated
-//	    every round, and times one sample of k whole passes over that scheme's vectors (k fixed in warm-up so
-//	    that a sample lasts about M ms). Every call must verify; one that does not ends the run.
+//	    every round, and times one sample of k whole passes over that scheme's vectors (k fixed in warm-up to
+//	    target M ms a sample, with at least one pass). Every call must verify; one that does not ends the run.
+//	pricebench cpuinfo
+//	    the processor features the libraries can use, as the CPU reports them (cpuinfo.go).
 //
 // Modes: verify = the call the witness rule makes (pqcrypto.VerifyObject; for Ed25519 the node's
 // VerifyVKeySignature, and Go's crypto/ed25519.Verify as a separate scheme); witness = the rule's whole check
@@ -253,14 +255,16 @@ func bench(args []string) {
 
 func main() {
 	if len(os.Args) < 2 {
-		die("pricebench gen|bench ...")
+		die("pricebench gen|bench|cpuinfo ...")
 	}
 	switch os.Args[1] {
 	case "gen":
 		gen(os.Args[2:])
 	case "bench":
 		bench(os.Args[2:])
+	case "cpuinfo":
+		cpuinfo()
 	default:
-		die("pricebench gen|bench ...")
+		die("pricebench gen|bench|cpuinfo ...")
 	}
 }

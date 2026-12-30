@@ -5,7 +5,8 @@
   python3 recompute.py           recompute, print the tables, and compare them with the published TSVs and the README's tables
                                  (exit 1 on a difference)
   python3 recompute.py --markdown  print the README's tables
-  python3 recompute.py --write   recompute and (re)write timing-summary.tsv, witness-fees.tsv, joined.tsv and in-script-join.tsv
+  python3 recompute.py --write   recompute and (re)write timing-summary.tsv, witness-fees.tsv, joined.tsv, in-script-join.tsv and
+                                 hardware-summary.tsv
 
 Inputs, all in this directory:
   measurements/timing-samples.tsv    every timed sample: machine, implementation, process, round, scheme, mode, calls, ns
@@ -14,6 +15,10 @@ Inputs, all in this directory:
   measurements/lab-transactions.tsv  the local network's transactions (their fees are checked to be the minimum)
   measurements/in-script.tsv         used and declared units, reference-script bytes, size and fee of three script spends,
                                      as earlier reports published them
+  measurements/hardware-processes.tsv  the other machines' and the GitHub runners' processes: platform, job, variant, implementation,
+                                     process, scheme, mode, samples and the median per-call time of the samples, in ns to 0.001
+                                     (the first step of the timing rule, taken before publishing; those samples are not published)
+  measurements/hardware-jobs.tsv     each job's machine as the job saw it
   README.md                          its tables are checked against the values computed here
 
 Rules:
@@ -21,6 +26,9 @@ Rules:
   - a scheme's time is the median over processes, with the least and greatest process; its ratio to Ed25519 is taken per
     process, over that process's own Ed25519 (the implementation's witness verifier), then the median and range of those;
   - medians of an even count are the mean of the two middle values (statistics.median);
+  - hardware: a job's time and ratio are the median over its processes, as above; a row (one machine, or one runner label and
+    processor model) gives the median over its jobs, with the least and greatest job; A's and B's first runs are job 1, from
+    timing-samples.tsv; variant sha-off is the Go harness with Go's SHA-256 instructions turned off (GODEBUG), apart from the rest;
   - a witness's bytes are its [key object, signature object] item as encoded in the witness set; its fee is minFeeA times
     those bytes; Ed25519's is computed for a 32-byte key and a 64-byte signature (1 + 2 + 32 + 2 + 64 = 101 bytes);
   - lovelace per microsecond = witness fee / the scheme's verify time; relative to Ed25519 = (fee / Ed25519's fee) divided
@@ -223,6 +231,165 @@ def in_script(min_fee_a, min_fee_b):
     return rows
 
 
+# ---- hardware dependence
+
+PLATFORMS = ["A", "B", "C", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]
+
+
+def process_medians():
+    """(platform, job, variant, implementation, process, scheme, mode) -> µs"""
+    per = {}
+    for r in read_tsv(M / "timing-samples.tsv"):
+        key = (r["machine"], "1", "default", r["implementation"], r["process"], r["scheme"], r["mode"])
+        per.setdefault(key, []).append(int(r["ns"]) / int(r["calls"]) / 1000)
+    pm = {k: st.median(v) for k, v in per.items()}
+    for r in read_tsv(M / "hardware-processes.tsv"):
+        key = (r["platform"], r["job"], r["variant"], r["implementation"], r["process"], r["scheme"], r["mode"])
+        if key in pm:
+            raise SystemExit(f"process {key} twice")
+        pm[key] = float(r["median_ns_per_call"]) / 1000
+    return pm
+
+
+def hardware_jobs():
+    return {(r["platform"], r["job"]): r for r in read_tsv(M / "hardware-jobs.tsv")}
+
+
+def hardware(fees):
+    pm, jobs = process_medians(), hardware_jobs()
+    fee = {r["scheme"]: int(r["witness_fee"]) for r in fees}
+    per_job = {}
+    for (plat, job, var, impl, mode) in sorted({(k[0], k[1], k[2], k[3], k[6]) for k in pm}):
+        procs = sorted({k[4] for k in pm if (k[0], k[1], k[2], k[3], k[6]) == (plat, job, var, impl, mode)}, key=int)
+        for s in ["ed25519", "ed25519-go"] + SCHEMES[1:]:
+            if (plat, job, var, impl, procs[0], s, mode) not in pm:
+                continue
+            t = [pm[(plat, job, var, impl, p, s, mode)] for p in procs]
+            q = [pm[(plat, job, var, impl, p, s, mode)] / pm[(plat, job, var, impl, p, "ed25519", mode)] for p in procs]
+            per_job[(plat, job, var, impl, mode, s)] = (st.median(t), st.median(q), len(procs))
+    if {(k[0], k[1]) for k in per_job} != set(jobs):
+        raise SystemExit("hardware-jobs.tsv and the processes name different jobs")
+    rows = []
+    groups = sorted({(p, jobs[(p, j)]["cpu"]) for (p, j) in jobs}, key=lambda g: (PLATFORMS.index(g[0]), g[1]))
+    for plat, cpu in groups:
+        js = sorted((j for (p, j) in jobs if p == plat and jobs[(p, j)]["cpu"] == cpu), key=int)
+        for var, impl, mode, s in sorted({k[2:] for k in per_job if k[0] == plat and k[1] in js}):
+            got = [per_job[(plat, j, var, impl, mode, s)] for j in js if (plat, j, var, impl, mode, s) in per_job]
+            t, q = [g[0] for g in got], [g[1] for g in got]
+            us = st.median(t)
+            rows.append(dict(platform=plat, cpu=cpu, implementation=impl, variant=var, mode=mode, scheme=s, jobs=len(got),
+                             processes=sum(g[2] for g in got), median_us=us, least_us=min(t), greatest_us=max(t),
+                             ratio_to_ed25519=st.median(q), ratio_least=min(q), ratio_greatest=max(q),
+                             lovelace_per_us=fee[s] / us if s in fee else None))
+    return rows
+
+
+def hardware_tsv(rows):
+    f = {"median_us": "{:.2f}", "least_us": "{:.2f}", "greatest_us": "{:.2f}", "ratio_to_ed25519": "{:.3f}", "ratio_least": "{:.3f}",
+         "ratio_greatest": "{:.3f}", "lovelace_per_us": "{:.0f}"}
+    return [{k: ("-" if v is None else f[k].format(v)) if k in f else v for k, v in r.items()} for r in rows]
+
+
+def who(plat, cpu):
+    return f"{plat} | {cpu}"
+
+
+def span(xs, fmt):
+    lo, hi = fmt.format(min(xs)), fmt.format(max(xs))
+    return lo if lo == hi else f"{lo}–{hi}"
+
+
+def hardware_markdown(hw, fees):
+    out = {}
+    fee = {r["scheme"]: int(r["witness_fee"]) for r in fees}
+    jobs = hardware_jobs()
+    groups = []
+    for r in hw:
+        if (r["platform"], r["cpu"]) not in groups:
+            groups.append((r["platform"], r["cpu"]))
+    get = {(r["platform"], r["cpu"], r["implementation"], r["variant"], r["mode"], r["scheme"]): r for r in hw}
+    lines = []
+    for plat, cpu in groups:
+        js = [j for k, j in jobs.items() if k[0] == plat and j["cpu"] == cpu]
+        lo = [float(x) for j in js for x in j["load"].split("–") if x not in ("n/a", "")]
+        if all(j["runner"] == "our machine" for j in js):
+            load = "; ".join(span([float(x) for x in j["load"].split("–")], "{:.1f}") for j in sorted(js, key=lambda j: int(j["job"])))
+        else:
+            load = span(lo, "{:.1f}") if lo else "not read"
+        sha = [(float(j["sha256_ns"]), float(j["sha256_ns_shaoff"])) for j in js if j["sha256_ns"]]
+        shacell = f"{span([a for a, _ in sha], '{:.0f}')} ({span([b for _, b in sha], '{:.0f}')})" if sha else "not measured"
+        n_go = get[(plat, cpu, "dingo", "default", "verify", "ed25519")]["processes"]
+        n_jvm = get[(plat, cpu, "scarab", "default", "verify", "ed25519")]["processes"]
+        lines.append(f"| {who(plat, cpu)} | {span([int(j['logical_cpus']) for j in js], '{}')} | {' / '.join(sorted({j['flags'] for j in js}))} | "
+                     f"{' / '.join(sorted({j['os'] for j in js}))}; {' / '.join(sorted({j['virtualisation'] for j in js}))} | "
+                     f"{len(js)}; {n_go} + {n_jvm} | {load} | {shacell} |")
+    out["hardware platforms"] = lines
+    for impl in ("dingo", "scarab"):
+        lines = []
+        for plat, cpu in groups:
+            cells = []
+            for s in SCHEMES:
+                r = get[(plat, cpu, impl, "default", "verify", s)]
+                spread = f" [{r['least_us']:.1f}–{r['greatest_us']:.1f}]" if r["jobs"] > 1 else ""
+                cells.append(f"{r['median_us']:.1f}{spread}; {r['ratio_to_ed25519']:.2f}")
+            lines.append(f"| {who(plat, cpu)} | {get[(plat, cpu, impl, 'default', 'verify', 'ed25519')]['jobs']} | " + " | ".join(cells) + " |")
+        out[f"hardware {impl}"] = lines
+    lines = []
+    for plat, cpu in groups:
+        cells = [" / ".join(f"{get[(plat, cpu, impl, 'default', 'verify', s)]['lovelace_per_us']:,.0f}" for impl in ("dingo", "scarab")) for s in SCHEMES]
+        lines.append(f"| {who(plat, cpu)} | " + " | ".join(cells) + " |")
+    out["hardware lovelace"] = lines
+    lines = []
+    for s in SCHEMES:
+        cells = []
+        for impl in ("dingo", "scarab"):
+            rs = [r for r in hw if (r["implementation"], r["variant"], r["mode"], r["scheme"]) == (impl, "default", "verify", s)]
+            cells += [span([r["median_us"] for r in rs], "{:.1f}"), span([r["ratio_to_ed25519"] for r in rs], "{:.2f}"),
+                      span([r["lovelace_per_us"] for r in rs], "{:,.0f}"),
+                      span([fee[s] / fee["ed25519"] / r["ratio_to_ed25519"] for r in rs], "{:.1f}")]
+        lines.append(f"| {NAMES[s]} | " + " | ".join(cells) + " |")
+    out["hardware ranges"] = lines
+    lines = []
+    for plat, cpu in groups:
+        off = get.get((plat, cpu, "dingo", "sha-off", "verify", "slhdsa128s"))
+        if off is None:
+            continue
+        on = get[(plat, cpu, "dingo", "default", "verify", "slhdsa128s")]
+        others = [abs(get[(plat, cpu, "dingo", "sha-off", "verify", s)]["median_us"] / get[(plat, cpu, "dingo", "default", "verify", s)]["median_us"] - 1)
+                  for s in ["ed25519", "ed25519-go"] + SCHEMES[1:] if s != "slhdsa128s"]
+        js = [j for k, j in jobs.items() if k[0] == plat and j["cpu"] == cpu and j["sha256_ns"]]
+        sha = f"{st.median(float(j['sha256_ns']) for j in js):.0f} / {st.median(float(j['sha256_ns_shaoff']) for j in js):.0f}" if js else "not measured"
+        lines.append(f"| {who(plat, cpu)} | {sha} | {on['median_us']:.1f} / {off['median_us']:.1f} | {off['median_us'] / on['median_us']:.2f} | "
+                     f"{on['ratio_to_ed25519']:.2f} / {off['ratio_to_ed25519']:.2f} | {max(others) * 100:.1f}% |")
+    out["hardware sha-off"] = lines
+    return out
+
+
+def job_spreads(hw):
+    """the largest (greatest job / least job - 1) on one processor model, and per runner label across its jobs, verify mode"""
+    one = {}
+    for r in hw:
+        if r["variant"] == "default" and r["mode"] == "verify" and r["jobs"] > 1 and r["scheme"] in SCHEMES:
+            v = r["greatest_us"] / r["least_us"] - 1
+            k = (r["platform"], r["cpu"], r["implementation"])
+            if v > one.get(k, (-1,))[0]:
+                one[k] = (v, r["scheme"])
+    pm, jobs = process_medians(), hardware_jobs()
+    label = {}
+    for plat in {p for p, _ in jobs}:
+        js = [j for p, j in jobs if p == plat]
+        if len({jobs[(plat, j)]["cpu"] for j in js}) < 2:
+            continue
+        for impl in ("dingo", "scarab"):
+            for s in SCHEMES:
+                t = []
+                for j in js:
+                    procs = sorted({k[4] for k in pm if k[:4] == (plat, j, "default", impl) and k[5:] == (s, "verify")})
+                    t.append(st.median(pm[(plat, j, "default", impl, p, s, "verify")] for p in procs))
+                label[(plat, impl, s)] = (min(t), max(t))
+    return one, label
+
+
 # ---- the README's tables, from the same values
 
 def c(x):
@@ -287,6 +454,10 @@ def main():
         if int(r["fee"]) != int(r["min_fee_a"]) * int(r["size"]) + int(r["min_fee_b"]):
             raise SystemExit(f"lab {r['step']}: fee {r['fee']} is not the minimum")
     md = markdown(tim, fees, join, scr)
+    hw = hardware(fees)
+    md.update(hardware_markdown(hw, fees))
+    ht = hardware_tsv(hw)
+    tables["hardware-summary.tsv"] = (ht, list(ht[0]))
     if "--write" in sys.argv:
         for name, (rows, cols) in tables.items():
             write_tsv(D / name, rows, cols)
@@ -313,6 +484,12 @@ def main():
     print("verifyEd25519Signature on a 32-byte message: %d steps (%.2f notional us), %s lovelace for steps, %s for its 10 memory units"
           % (ed_steps, ed_steps / 1e6, float(PRICE_STEPS * ed_steps), float(PRICE_MEM * 10)))
     print("largest witness-mode over verify-mode median: " + ", ".join(f"{m} {i} {v * 100:.1f}%" for (m, i), v in sorted(overheads(tim).items())))
+    one, label = job_spreads(hw)
+    print("largest spread between jobs on one processor model (verify), greatest job over least:")
+    for (plat, cpu, impl), (v, w) in sorted(one.items()):
+        print(f"  {plat}, {cpu}, {impl}: {v * 100:.1f}% ({w})")
+    for (plat, impl, s), (lo, hi) in sorted(label.items()):
+        print(f"  {plat} {impl} {s}: jobs {lo:.1f} to {hi:.1f} us, greatest/least {hi / lo:.2f}")
     for rows in (jt, scr):
         print()
         print("\t".join(rows[0]))

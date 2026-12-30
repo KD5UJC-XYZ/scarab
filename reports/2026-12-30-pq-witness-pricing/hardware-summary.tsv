@@ -1,0 +1,425 @@
+platform	cpu	implementation	variant	mode	scheme	jobs	processes	median_us	least_us	greatest_us	ratio_to_ed25519	ratio_least	ratio_greatest	lovelace_per_us
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	ed25519	1	7	48.53	48.53	48.53	1.000	1.000	1.000	92
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	ed25519-go	1	7	38.58	38.58	38.58	0.785	0.785	0.785	-
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	fndsa512	1	7	30.96	30.96	30.96	0.630	0.630	0.630	2243
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	mldsa44	1	7	85.74	85.74	85.74	1.771	1.771	1.771	1923
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	mldsa65	1	7	135.77	135.77	135.77	2.795	2.795	2.795	1710
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	mldsa87	1	7	219.13	219.13	219.13	4.481	4.481	4.481	1453
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	verify	slhdsa128s	1	7	241.44	241.44	241.44	4.983	4.983	4.983	1440
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	ed25519	1	7	49.21	49.21	49.21	1.000	1.000	1.000	90
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	ed25519-go	1	7	38.47	38.47	38.47	0.783	0.783	0.783	-
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	fndsa512	1	7	31.63	31.63	31.63	0.649	0.649	0.649	2195
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	mldsa44	1	7	87.75	87.75	87.75	1.792	1.792	1.792	1879
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	mldsa65	1	7	137.04	137.04	137.04	2.801	2.801	2.801	1694
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	mldsa87	1	7	222.65	222.65	222.65	4.548	4.548	4.548	1430
+A	Intel(R) Core(TM) Ultra 5 135H	dingo	default	witness	slhdsa128s	1	7	240.29	240.29	240.29	4.950	4.950	4.950	1447
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	verify	ed25519	1	7	111.04	111.04	111.04	1.000	1.000	1.000	40
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	verify	fndsa512	1	7	35.89	35.89	35.89	0.324	0.324	0.324	1934
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	verify	mldsa44	1	7	73.50	73.50	73.50	0.662	0.662	0.662	2243
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	verify	mldsa65	1	7	115.59	115.59	115.59	1.044	1.044	1.044	2008
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	verify	mldsa87	1	7	186.88	186.88	186.88	1.693	1.693	1.693	1703
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	verify	slhdsa128s	1	7	558.27	558.27	558.27	5.046	5.046	5.046	623
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	witness	ed25519	1	7	110.52	110.52	110.52	1.000	1.000	1.000	40
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	witness	fndsa512	1	7	37.74	37.74	37.74	0.340	0.340	0.340	1840
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	witness	mldsa44	1	7	76.63	76.63	76.63	0.687	0.687	0.687	2151
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	witness	mldsa65	1	7	121.60	121.60	121.60	1.080	1.080	1.080	1909
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	witness	mldsa87	1	7	193.03	193.03	193.03	1.752	1.752	1.752	1649
+A	Intel(R) Core(TM) Ultra 5 135H	scarab	default	witness	slhdsa128s	1	7	554.28	554.28	554.28	5.009	5.009	5.009	627
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	ed25519	2	10	89.67	89.06	90.27	1.000	1.000	1.000	50
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	ed25519-go	2	10	69.64	69.10	70.17	0.777	0.776	0.778	-
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	fndsa512	2	10	48.42	48.13	48.72	0.542	0.540	0.544	1434
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	mldsa44	2	10	146.85	145.78	147.92	1.639	1.636	1.642	1123
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	mldsa65	2	10	231.46	229.19	233.73	2.586	2.576	2.596	1003
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	mldsa87	2	10	373.16	370.25	376.07	4.167	4.156	4.179	853
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	verify	slhdsa128s	2	10	936.97	929.40	944.54	10.520	10.502	10.537	371
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	ed25519	2	10	90.02	89.36	90.68	1.000	1.000	1.000	49
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	ed25519-go	2	10	70.32	69.76	70.88	0.782	0.781	0.782	-
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	fndsa512	2	10	49.85	49.40	50.30	0.553	0.551	0.555	1393
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	mldsa44	2	10	148.84	147.93	149.74	1.658	1.652	1.664	1108
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	mldsa65	2	10	233.52	231.89	235.15	2.599	2.597	2.601	994
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	mldsa87	2	10	376.88	374.63	379.14	4.182	4.171	4.192	845
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	default	witness	slhdsa128s	2	10	947.29	939.49	955.09	10.495	10.481	10.509	367
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	verify	ed25519	2	10	184.26	182.99	185.54	1.000	1.000	1.000	24
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	verify	fndsa512	2	10	57.28	56.65	57.90	0.310	0.310	0.311	1212
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	verify	mldsa44	2	10	120.91	119.73	122.09	0.655	0.654	0.656	1364
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	verify	mldsa65	2	10	192.07	190.71	193.43	1.039	1.038	1.041	1209
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	verify	mldsa87	2	10	311.16	308.32	314.00	1.688	1.684	1.692	1023
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	verify	slhdsa128s	2	10	1014.23	1001.78	1026.67	5.481	5.454	5.507	343
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	witness	ed25519	2	10	185.43	184.35	186.51	1.000	1.000	1.000	24
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	witness	fndsa512	2	10	60.80	60.16	61.43	0.330	0.329	0.331	1142
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	witness	mldsa44	2	10	126.00	125.28	126.73	0.678	0.677	0.680	1308
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	witness	mldsa65	2	10	199.52	197.34	201.70	1.072	1.070	1.074	1164
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	witness	mldsa87	2	10	319.68	316.96	322.39	1.732	1.729	1.734	996
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	scarab	default	witness	slhdsa128s	2	10	1016.74	1000.41	1033.07	5.457	5.427	5.488	342
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	ed25519	1	5	90.04	90.04	90.04	1.000	1.000	1.000	49
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	ed25519-go	1	5	70.18	70.18	70.18	0.779	0.779	0.779	-
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	fndsa512	1	5	49.16	49.16	49.16	0.544	0.544	0.544	1412
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	mldsa44	1	5	148.07	148.07	148.07	1.645	1.645	1.645	1113
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	mldsa65	1	5	232.04	232.04	232.04	2.571	2.571	2.571	1000
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	mldsa87	1	5	372.55	372.55	372.55	4.141	4.141	4.141	854
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	verify	slhdsa128s	1	5	948.95	948.95	948.95	10.442	10.442	10.442	366
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	ed25519	1	5	90.80	90.80	90.80	1.000	1.000	1.000	49
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	ed25519-go	1	5	70.68	70.68	70.68	0.784	0.784	0.784	-
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	fndsa512	1	5	50.27	50.27	50.27	0.554	0.554	0.554	1381
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	mldsa44	1	5	150.78	150.78	150.78	1.664	1.664	1.664	1093
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	mldsa65	1	5	234.85	234.85	234.85	2.603	2.603	2.603	988
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	mldsa87	1	5	378.56	378.56	378.56	4.184	4.184	4.184	841
+B	Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz	dingo	sha-off	witness	slhdsa128s	1	5	948.48	948.48	948.48	10.439	10.439	10.439	367
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	ed25519	1	5	41.27	41.27	41.27	1.000	1.000	1.000	108
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	ed25519-go	1	5	28.15	28.15	28.15	0.678	0.678	0.678	-
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	fndsa512	1	5	23.96	23.96	23.96	0.581	0.581	0.581	2897
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	mldsa44	1	5	71.02	71.02	71.02	1.721	1.721	1.721	2321
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	mldsa65	1	5	111.31	111.31	111.31	2.697	2.697	2.697	2085
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	mldsa87	1	5	176.59	176.59	176.59	4.279	4.279	4.279	1802
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	verify	slhdsa128s	1	5	167.34	167.34	167.34	4.055	4.055	4.055	2078
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	ed25519	1	5	41.57	41.57	41.57	1.000	1.000	1.000	107
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	ed25519-go	1	5	28.29	28.29	28.29	0.678	0.678	0.678	-
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	fndsa512	1	5	25.43	25.43	25.43	0.612	0.612	0.612	2730
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	mldsa44	1	5	73.20	73.20	73.20	1.761	1.761	1.761	2252
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	mldsa65	1	5	114.74	114.74	114.74	2.732	2.732	2.732	2023
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	mldsa87	1	5	182.29	182.29	182.29	4.342	4.342	4.342	1746
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	default	witness	slhdsa128s	1	5	167.56	167.56	167.56	4.031	4.031	4.031	2075
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	verify	ed25519	1	5	82.02	82.02	82.02	1.000	1.000	1.000	54
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	verify	fndsa512	1	5	32.57	32.57	32.57	0.380	0.380	0.380	2132
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	verify	mldsa44	1	5	64.05	64.05	64.05	0.768	0.768	0.768	2574
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	verify	mldsa65	1	5	100.92	100.92	100.92	1.230	1.230	1.230	2300
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	verify	mldsa87	1	5	167.56	167.56	167.56	1.967	1.967	1.967	1900
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	verify	slhdsa128s	1	5	446.85	446.85	446.85	5.301	5.301	5.301	778
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	witness	ed25519	1	5	86.06	86.06	86.06	1.000	1.000	1.000	52
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	witness	fndsa512	1	5	34.35	34.35	34.35	0.392	0.392	0.392	2021
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	witness	mldsa44	1	5	66.10	66.10	66.10	0.786	0.786	0.786	2494
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	witness	mldsa65	1	5	104.32	104.32	104.32	1.220	1.220	1.220	2225
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	witness	mldsa87	1	5	165.71	165.71	165.71	1.990	1.990	1.990	1921
+C	Intel(R) Core(TM) Ultra 9 285K	scarab	default	witness	slhdsa128s	1	5	444.27	444.27	444.27	5.162	5.162	5.162	783
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	ed25519	1	5	40.24	40.24	40.24	1.000	1.000	1.000	110
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	ed25519-go	1	5	28.05	28.05	28.05	0.702	0.702	0.702	-
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	fndsa512	1	5	23.93	23.93	23.93	0.595	0.595	0.595	2902
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	mldsa44	1	5	70.17	70.17	70.17	1.762	1.762	1.762	2349
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	mldsa65	1	5	109.54	109.54	109.54	2.775	2.775	2.775	2119
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	mldsa87	1	5	178.26	178.26	178.26	4.430	4.430	4.430	1786
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	verify	slhdsa128s	1	5	452.51	452.51	452.51	11.246	11.246	11.246	768
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	ed25519	1	5	40.14	40.14	40.14	1.000	1.000	1.000	111
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	ed25519-go	1	5	28.13	28.13	28.13	0.714	0.714	0.714	-
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	fndsa512	1	5	24.87	24.87	24.87	0.620	0.620	0.620	2792
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	mldsa44	1	5	71.18	71.18	71.18	1.796	1.796	1.796	2316
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	mldsa65	1	5	112.78	112.78	112.78	2.810	2.810	2.810	2058
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	mldsa87	1	5	177.43	177.43	177.43	4.435	4.435	4.435	1794
+C	Intel(R) Core(TM) Ultra 9 285K	dingo	sha-off	witness	slhdsa128s	1	5	450.99	450.99	450.99	11.205	11.205	11.205	771
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	ed25519	1	3	79.83	79.83	79.83	1.000	1.000	1.000	56
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	ed25519-go	1	3	60.30	60.30	60.30	0.755	0.755	0.755	-
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	fndsa512	1	3	47.16	47.16	47.16	0.591	0.591	0.591	1472
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	mldsa44	1	3	135.83	135.83	135.83	1.701	1.701	1.701	1214
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	mldsa65	1	3	214.71	214.71	214.71	2.690	2.690	2.690	1081
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	mldsa87	1	3	346.28	346.28	346.28	4.336	4.336	4.336	919
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	verify	slhdsa128s	1	3	326.98	326.98	326.98	4.094	4.094	4.094	1063
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	ed25519	1	3	79.79	79.79	79.79	1.000	1.000	1.000	56
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	ed25519-go	1	3	60.55	60.55	60.55	0.759	0.759	0.759	-
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	fndsa512	1	3	48.66	48.66	48.66	0.610	0.610	0.610	1427
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	mldsa44	1	3	137.64	137.64	137.64	1.725	1.725	1.725	1198
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	mldsa65	1	3	217.51	217.51	217.51	2.726	2.726	2.726	1067
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	mldsa87	1	3	349.82	349.82	349.82	4.384	4.384	4.384	910
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	default	witness	slhdsa128s	1	3	327.24	327.24	327.24	4.101	4.101	4.101	1062
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	verify	ed25519	1	3	169.24	169.24	169.24	1.000	1.000	1.000	26
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	verify	fndsa512	1	3	52.98	52.98	52.98	0.314	0.314	0.314	1311
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	verify	mldsa44	1	3	114.74	114.74	114.74	0.677	0.677	0.677	1437
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	verify	mldsa65	1	3	182.97	182.97	182.97	1.081	1.081	1.081	1269
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	verify	mldsa87	1	3	299.45	299.45	299.45	1.769	1.769	1.769	1063
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	verify	slhdsa128s	1	3	937.07	937.07	937.07	5.537	5.537	5.537	371
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	witness	ed25519	1	3	169.45	169.45	169.45	1.000	1.000	1.000	26
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	witness	fndsa512	1	3	56.41	56.41	56.41	0.334	0.334	0.334	1231
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	witness	mldsa44	1	3	119.13	119.13	119.13	0.702	0.702	0.702	1384
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	witness	mldsa65	1	3	189.64	189.64	189.64	1.119	1.119	1.119	1224
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	witness	mldsa87	1	3	308.00	308.00	308.00	1.818	1.818	1.818	1033
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	scarab	default	witness	slhdsa128s	1	3	937.82	937.82	937.82	5.535	5.535	5.535	371
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	ed25519	1	3	79.83	79.83	79.83	1.000	1.000	1.000	56
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	ed25519-go	1	3	60.34	60.34	60.34	0.756	0.756	0.756	-
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	fndsa512	1	3	47.23	47.23	47.23	0.591	0.591	0.591	1470
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	mldsa44	1	3	135.88	135.88	135.88	1.702	1.702	1.702	1213
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	mldsa65	1	3	214.70	214.70	214.70	2.690	2.690	2.690	1081
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	mldsa87	1	3	346.29	346.29	346.29	4.334	4.334	4.334	919
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	verify	slhdsa128s	1	3	819.39	819.39	819.39	10.265	10.265	10.265	424
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	ed25519	1	3	79.88	79.88	79.88	1.000	1.000	1.000	56
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	ed25519-go	1	3	60.59	60.59	60.59	0.758	0.758	0.758	-
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	fndsa512	1	3	48.65	48.65	48.65	0.609	0.609	0.609	1427
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	mldsa44	1	3	137.68	137.68	137.68	1.723	1.723	1.723	1198
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	mldsa65	1	3	217.56	217.56	217.56	2.724	2.724	2.724	1067
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	mldsa87	1	3	349.90	349.90	349.90	4.379	4.379	4.379	910
+ubuntu-24.04	AMD EPYC 7763 64-Core Processor	dingo	sha-off	witness	slhdsa128s	1	3	819.73	819.73	819.73	10.262	10.262	10.262	424
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	ed25519	2	6	66.76	66.76	66.76	1.000	1.000	1.000	67
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	ed25519-go	2	6	50.21	50.19	50.24	0.752	0.751	0.753	-
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	fndsa512	2	6	39.32	39.28	39.36	0.589	0.589	0.589	1766
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	mldsa44	2	6	116.16	116.13	116.18	1.740	1.740	1.740	1419
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	mldsa65	2	6	182.59	182.58	182.59	2.735	2.735	2.736	1271
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	mldsa87	2	6	292.77	292.77	292.78	4.386	4.386	4.387	1087
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	slhdsa128s	2	6	284.66	284.56	284.76	4.263	4.262	4.264	1221
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	ed25519	2	6	66.57	66.56	66.58	1.000	1.000	1.000	67
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	ed25519-go	2	6	50.52	50.50	50.55	0.759	0.759	0.759	-
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	fndsa512	2	6	40.57	40.53	40.61	0.609	0.609	0.610	1711
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	mldsa44	2	6	117.40	117.39	117.40	1.763	1.763	1.763	1404
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	mldsa65	2	6	184.89	184.84	184.93	2.779	2.778	2.779	1256
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	mldsa87	2	6	295.72	295.72	295.72	4.443	4.443	4.443	1076
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	slhdsa128s	2	6	284.40	284.28	284.52	4.271	4.270	4.271	1223
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	ed25519	2	6	149.72	149.69	149.75	1.000	1.000	1.000	30
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	fndsa512	2	6	45.22	45.02	45.41	0.302	0.301	0.303	1536
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	mldsa44	2	6	93.82	93.52	94.13	0.627	0.624	0.629	1757
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	mldsa65	2	6	150.63	150.30	150.95	1.006	1.004	1.008	1541
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	mldsa87	2	6	248.01	247.74	248.28	1.657	1.654	1.660	1283
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	slhdsa128s	2	6	743.64	742.37	744.91	4.971	4.957	4.985	468
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	ed25519	2	6	149.65	149.60	149.71	1.000	1.000	1.000	30
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	fndsa512	2	6	48.28	48.04	48.53	0.322	0.321	0.324	1438
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	mldsa44	2	6	97.71	97.40	98.02	0.653	0.651	0.654	1687
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	mldsa65	2	6	156.47	156.02	156.91	1.045	1.043	1.047	1484
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	mldsa87	2	6	255.38	254.96	255.79	1.706	1.704	1.708	1246
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	slhdsa128s	2	6	743.96	743.49	744.42	4.977	4.970	4.984	467
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	ed25519	2	6	66.77	66.76	66.78	1.000	1.000	1.000	67
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	ed25519-go	2	6	50.20	50.19	50.22	0.752	0.752	0.752	-
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	fndsa512	2	6	39.31	39.31	39.32	0.589	0.589	0.589	1766
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	mldsa44	2	6	116.13	116.04	116.23	1.739	1.738	1.741	1420
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	mldsa65	2	6	182.58	182.56	182.59	2.734	2.734	2.734	1271
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	mldsa87	2	6	292.86	292.81	292.91	4.386	4.386	4.386	1087
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	verify	slhdsa128s	2	6	696.14	695.84	696.44	10.423	10.416	10.430	499
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	ed25519	2	6	66.59	66.56	66.62	1.000	1.000	1.000	67
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	ed25519-go	2	6	50.51	50.50	50.52	0.758	0.758	0.758	-
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	fndsa512	2	6	40.58	40.56	40.60	0.609	0.609	0.610	1711
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	mldsa44	2	6	117.40	117.40	117.40	1.763	1.762	1.763	1404
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	mldsa65	2	6	184.91	184.84	184.98	2.778	2.777	2.778	1255
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	mldsa87	2	6	295.86	295.73	295.99	4.442	4.441	4.443	1076
+ubuntu-24.04	AMD EPYC 9V74 80-Core Processor	dingo	sha-off	witness	slhdsa128s	2	6	695.86	695.59	696.14	10.448	10.446	10.450	500
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	ed25519	1	3	51.58	51.58	51.58	1.000	1.000	1.000	86
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	ed25519-go	1	3	39.74	39.74	39.74	0.771	0.771	0.771	-
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	fndsa512	1	3	31.85	31.85	31.85	0.619	0.619	0.619	2180
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	mldsa44	1	3	90.94	90.94	90.94	1.767	1.767	1.767	1813
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	mldsa65	1	3	142.94	142.94	142.94	2.778	2.778	2.778	1624
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	mldsa87	1	3	230.50	230.50	230.50	4.475	4.475	4.475	1381
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	verify	slhdsa128s	1	3	259.33	259.33	259.33	5.031	5.031	5.031	1341
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	ed25519	1	3	51.60	51.60	51.60	1.000	1.000	1.000	86
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	ed25519-go	1	3	39.92	39.92	39.92	0.774	0.774	0.774	-
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	fndsa512	1	3	33.06	33.06	33.06	0.640	0.640	0.640	2100
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	mldsa44	1	3	92.25	92.25	92.25	1.788	1.788	1.788	1787
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	mldsa65	1	3	145.36	145.36	145.36	2.817	2.817	2.817	1597
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	mldsa87	1	3	233.43	233.43	233.43	4.525	4.525	4.525	1364
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	default	witness	slhdsa128s	1	3	258.45	258.45	258.45	5.010	5.010	5.010	1345
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	verify	ed25519	1	3	120.59	120.59	120.59	1.000	1.000	1.000	37
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	verify	fndsa512	1	3	35.43	35.43	35.43	0.294	0.294	0.294	1959
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	verify	mldsa44	1	3	74.24	74.24	74.24	0.617	0.617	0.617	2221
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	verify	mldsa65	1	3	117.68	117.68	117.68	0.978	0.978	0.978	1973
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	verify	mldsa87	1	3	191.83	191.83	191.83	1.591	1.591	1.591	1659
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	verify	slhdsa128s	1	3	590.30	590.30	590.30	4.904	4.904	4.904	589
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	witness	ed25519	1	3	120.43	120.43	120.43	1.000	1.000	1.000	37
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	witness	fndsa512	1	3	37.72	37.72	37.72	0.314	0.314	0.314	1841
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	witness	mldsa44	1	3	77.02	77.02	77.02	0.641	0.641	0.641	2141
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	witness	mldsa65	1	3	122.12	122.12	122.12	1.016	1.016	1.016	1901
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	witness	mldsa87	1	3	197.27	197.27	197.27	1.642	1.642	1.642	1613
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	scarab	default	witness	slhdsa128s	1	3	589.73	589.73	589.73	4.909	4.909	4.909	590
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	ed25519	1	3	51.58	51.58	51.58	1.000	1.000	1.000	86
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	ed25519-go	1	3	39.86	39.86	39.86	0.771	0.771	0.771	-
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	fndsa512	1	3	32.02	32.02	32.02	0.621	0.621	0.621	2168
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	mldsa44	1	3	91.25	91.25	91.25	1.769	1.769	1.769	1807
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	mldsa65	1	3	143.32	143.32	143.32	2.778	2.778	2.778	1620
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	mldsa87	1	3	230.99	230.99	230.99	4.483	4.483	4.483	1378
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	verify	slhdsa128s	1	3	648.38	648.38	648.38	12.576	12.576	12.576	536
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	ed25519	1	3	51.71	51.71	51.71	1.000	1.000	1.000	86
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	ed25519-go	1	3	40.05	40.05	40.05	0.774	0.774	0.774	-
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	fndsa512	1	3	33.07	33.07	33.07	0.640	0.640	0.640	2100
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	mldsa44	1	3	92.50	92.50	92.50	1.789	1.789	1.789	1782
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	mldsa65	1	3	145.58	145.58	145.58	2.816	2.816	2.816	1595
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	mldsa87	1	3	234.11	234.11	234.11	4.526	4.526	4.526	1360
+ubuntu-24.04	Intel(R) Xeon(R) 6975P-C	dingo	sha-off	witness	slhdsa128s	1	3	648.80	648.80	648.80	12.547	12.547	12.547	536
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	ed25519	2	6	67.22	67.17	67.27	1.000	1.000	1.000	66
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	ed25519-go	2	6	50.96	50.94	50.99	0.758	0.758	0.758	-
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	fndsa512	2	6	33.38	33.34	33.43	0.497	0.496	0.497	2080
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	mldsa44	2	6	108.03	107.84	108.22	1.607	1.605	1.608	1526
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	mldsa65	2	6	170.86	170.62	171.11	2.541	2.540	2.542	1359
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	mldsa87	2	6	275.35	275.05	275.64	4.096	4.095	4.097	1156
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	verify	slhdsa128s	2	6	270.95	270.55	271.35	4.030	4.028	4.032	1283
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	ed25519	2	6	67.42	67.36	67.48	1.000	1.000	1.000	66
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	ed25519-go	2	6	51.25	51.22	51.29	0.760	0.760	0.760	-
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	fndsa512	2	6	34.93	34.88	34.98	0.518	0.518	0.518	1988
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	mldsa44	2	6	109.35	109.12	109.58	1.622	1.620	1.624	1508
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	mldsa65	2	6	173.44	173.04	173.85	2.573	2.569	2.577	1338
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	mldsa87	2	6	278.89	278.43	279.34	4.137	4.134	4.140	1141
+ubuntu-24.04-arm	Neoverse-N2	dingo	default	witness	slhdsa128s	2	6	270.98	270.61	271.34	4.019	4.017	4.021	1283
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	verify	ed25519	2	6	110.76	110.72	110.80	1.000	1.000	1.000	40
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	verify	fndsa512	2	6	44.72	44.70	44.73	0.403	0.403	0.404	1553
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	verify	mldsa44	2	6	81.18	80.83	81.52	0.733	0.731	0.735	2031
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	verify	mldsa65	2	6	130.28	129.82	130.73	1.176	1.173	1.179	1782
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	verify	mldsa87	2	6	211.83	211.01	212.66	1.912	1.907	1.917	1503
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	verify	slhdsa128s	2	6	761.06	743.22	778.90	6.880	6.708	7.052	457
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	witness	ed25519	2	6	110.80	110.77	110.83	1.000	1.000	1.000	40
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	witness	fndsa512	2	6	47.69	47.59	47.78	0.430	0.430	0.431	1456
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	witness	mldsa44	2	6	85.35	84.92	85.78	0.771	0.768	0.774	1932
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	witness	mldsa65	2	6	136.62	135.97	137.27	1.233	1.229	1.238	1699
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	witness	mldsa87	2	6	219.93	219.00	220.86	1.986	1.979	1.992	1447
+ubuntu-24.04-arm	Neoverse-N2	scarab	default	witness	slhdsa128s	2	6	762.46	743.35	781.56	6.894	6.710	7.079	456
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	ed25519	2	6	67.24	67.18	67.29	1.000	1.000	1.000	66
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	ed25519-go	2	6	50.96	50.92	51.00	0.758	0.758	0.758	-
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	fndsa512	2	6	33.35	33.31	33.40	0.496	0.496	0.497	2082
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	mldsa44	2	6	108.02	107.82	108.21	1.607	1.605	1.609	1526
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	mldsa65	2	6	170.88	170.67	171.09	2.542	2.541	2.543	1359
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	mldsa87	2	6	275.32	275.06	275.58	4.095	4.094	4.095	1156
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	verify	slhdsa128s	2	6	1193.75	1192.62	1194.88	17.754	17.752	17.757	291
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	ed25519	2	6	67.41	67.36	67.46	1.000	1.000	1.000	66
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	ed25519-go	2	6	51.26	51.23	51.30	0.761	0.760	0.761	-
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	fndsa512	2	6	34.90	34.86	34.94	0.518	0.517	0.518	1990
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	mldsa44	2	6	109.44	109.19	109.68	1.623	1.621	1.626	1507
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	mldsa65	2	6	173.44	173.09	173.79	2.573	2.570	2.576	1338
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	mldsa87	2	6	278.85	278.44	279.25	4.137	4.134	4.139	1141
+ubuntu-24.04-arm	Neoverse-N2	dingo	sha-off	witness	slhdsa128s	2	6	1193.76	1192.56	1194.96	17.709	17.704	17.713	291
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	ed25519	2	6	61.62	61.59	61.65	1.000	1.000	1.000	72
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	ed25519-go	2	6	46.32	46.31	46.33	0.752	0.751	0.752	-
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	fndsa512	2	6	26.88	26.80	26.96	0.436	0.435	0.438	2583
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	mldsa44	2	6	77.57	77.51	77.64	1.259	1.257	1.261	2125
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	mldsa65	2	6	122.22	122.12	122.31	1.984	1.981	1.986	1899
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	mldsa87	2	6	197.76	197.64	197.89	3.209	3.206	3.212	1609
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	verify	slhdsa128s	2	6	221.29	220.69	221.88	3.592	3.581	3.602	1571
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	ed25519	2	6	61.71	61.71	61.71	1.000	1.000	1.000	72
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	ed25519-go	2	6	46.60	46.60	46.61	0.755	0.755	0.755	-
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	fndsa512	2	6	28.05	28.02	28.08	0.455	0.454	0.455	2475
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	mldsa44	2	6	78.90	78.85	78.95	1.278	1.278	1.279	2090
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	mldsa65	2	6	123.84	123.74	123.93	2.007	2.005	2.008	1875
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	mldsa87	2	6	199.48	199.35	199.61	3.232	3.230	3.234	1596
+ubuntu-24.04-arm	Neoverse-V3	dingo	default	witness	slhdsa128s	2	6	221.46	220.84	222.07	3.589	3.580	3.598	1570
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	verify	ed25519	2	6	81.53	81.44	81.62	1.000	1.000	1.000	55
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	verify	fndsa512	2	6	33.46	33.34	33.57	0.411	0.409	0.412	2075
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	verify	mldsa44	2	6	61.80	61.29	62.31	0.758	0.751	0.764	2668
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	verify	mldsa65	2	6	97.91	97.22	98.60	1.200	1.191	1.210	2371
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	verify	mldsa87	2	6	157.52	156.29	158.75	1.931	1.915	1.948	2021
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	verify	slhdsa128s	2	6	579.57	578.48	580.65	7.109	7.088	7.130	600
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	witness	ed25519	2	6	81.52	81.51	81.53	1.000	1.000	1.000	55
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	witness	fndsa512	2	6	36.04	35.69	36.39	0.442	0.437	0.447	1927
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	witness	mldsa44	2	6	65.32	64.65	65.99	0.801	0.793	0.809	2524
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	witness	mldsa65	2	6	103.25	102.27	104.24	1.266	1.254	1.278	2248
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	witness	mldsa87	2	6	164.38	163.00	165.76	2.016	1.999	2.032	1936
+ubuntu-24.04-arm	Neoverse-V3	scarab	default	witness	slhdsa128s	2	6	579.35	577.93	580.77	7.105	7.089	7.121	600
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	ed25519	2	6	61.59	61.58	61.59	1.000	1.000	1.000	72
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	ed25519-go	2	6	46.32	46.31	46.33	0.752	0.752	0.752	-
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	fndsa512	2	6	26.85	26.78	26.92	0.436	0.435	0.437	2586
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	mldsa44	2	6	77.58	77.53	77.63	1.260	1.259	1.261	2125
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	mldsa65	2	6	122.19	122.10	122.27	1.984	1.982	1.985	1900
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	mldsa87	2	6	197.72	197.57	197.87	3.210	3.207	3.213	1610
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	verify	slhdsa128s	2	6	927.46	925.21	929.70	15.061	15.026	15.097	375
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	ed25519	2	6	61.70	61.69	61.72	1.000	1.000	1.000	72
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	ed25519-go	2	6	46.60	46.60	46.61	0.755	0.755	0.755	-
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	fndsa512	2	6	28.06	28.02	28.10	0.455	0.454	0.455	2474
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	mldsa44	2	6	78.92	78.87	78.97	1.279	1.278	1.280	2089
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	mldsa65	2	6	123.81	123.73	123.89	2.007	2.006	2.008	1875
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	mldsa87	2	6	199.45	199.33	199.57	3.233	3.232	3.234	1596
+ubuntu-24.04-arm	Neoverse-V3	dingo	sha-off	witness	slhdsa128s	2	6	927.47	925.11	929.82	15.031	14.996	15.066	375
+macos-15	Apple M1 (Virtual)	dingo	default	verify	ed25519	3	9	68.86	68.26	79.73	1.000	1.000	1.000	65
+macos-15	Apple M1 (Virtual)	dingo	default	verify	ed25519-go	3	9	50.96	50.68	56.26	0.729	0.706	0.732	-
+macos-15	Apple M1 (Virtual)	dingo	default	verify	fndsa512	3	9	32.32	31.85	35.76	0.458	0.445	0.469	2148
+macos-15	Apple M1 (Virtual)	dingo	default	verify	mldsa44	3	9	90.41	87.94	104.15	1.299	1.279	1.303	1824
+macos-15	Apple M1 (Virtual)	dingo	default	verify	mldsa65	3	9	140.91	137.72	163.20	2.046	1.993	2.085	1647
+macos-15	Apple M1 (Virtual)	dingo	default	verify	mldsa87	3	9	222.09	214.40	266.93	3.187	3.141	3.225	1433
+macos-15	Apple M1 (Virtual)	dingo	default	verify	slhdsa128s	3	9	202.83	191.14	222.81	2.800	2.734	2.895	1714
+macos-15	Apple M1 (Virtual)	dingo	default	witness	ed25519	3	9	69.89	68.50	84.88	1.000	1.000	1.000	64
+macos-15	Apple M1 (Virtual)	dingo	default	witness	ed25519-go	3	9	50.90	50.47	60.60	0.736	0.722	0.754	-
+macos-15	Apple M1 (Virtual)	dingo	default	witness	fndsa512	3	9	34.23	34.19	38.94	0.490	0.469	0.499	2028
+macos-15	Apple M1 (Virtual)	dingo	default	witness	mldsa44	3	9	92.78	91.06	109.59	1.329	1.301	1.347	1777
+macos-15	Apple M1 (Virtual)	dingo	default	witness	mldsa65	3	9	145.04	139.11	165.84	2.042	2.019	2.075	1601
+macos-15	Apple M1 (Virtual)	dingo	default	witness	mldsa87	3	9	227.88	223.41	269.84	3.308	3.261	3.321	1397
+macos-15	Apple M1 (Virtual)	dingo	default	witness	slhdsa128s	3	9	199.59	190.68	229.11	2.802	2.749	2.804	1742
+macos-15	Apple M1 (Virtual)	scarab	default	verify	ed25519	3	9	129.19	124.62	146.67	1.000	1.000	1.000	34
+macos-15	Apple M1 (Virtual)	scarab	default	verify	fndsa512	3	9	44.55	42.49	57.44	0.348	0.341	0.362	1559
+macos-15	Apple M1 (Virtual)	scarab	default	verify	mldsa44	3	9	77.70	76.26	104.77	0.616	0.600	0.658	2122
+macos-15	Apple M1 (Virtual)	scarab	default	verify	mldsa65	3	9	123.22	116.72	162.69	0.961	0.941	1.027	1884
+macos-15	Apple M1 (Virtual)	scarab	default	verify	mldsa87	3	9	199.53	190.03	268.80	1.541	1.475	1.773	1595
+macos-15	Apple M1 (Virtual)	scarab	default	verify	slhdsa128s	3	9	775.38	754.23	877.50	5.987	5.961	6.882	448
+macos-15	Apple M1 (Virtual)	scarab	default	witness	ed25519	3	9	131.25	124.20	149.83	1.000	1.000	1.000	34
+macos-15	Apple M1 (Virtual)	scarab	default	witness	fndsa512	3	9	45.49	44.94	52.96	0.356	0.355	0.371	1526
+macos-15	Apple M1 (Virtual)	scarab	default	witness	mldsa44	3	9	80.80	76.14	93.75	0.616	0.613	0.636	2040
+macos-15	Apple M1 (Virtual)	scarab	default	witness	mldsa65	3	9	127.81	119.75	163.51	0.980	0.978	1.082	1816
+macos-15	Apple M1 (Virtual)	scarab	default	witness	mldsa87	3	9	206.02	196.06	270.09	1.581	1.570	1.803	1545
+macos-15	Apple M1 (Virtual)	scarab	default	witness	slhdsa128s	3	9	788.76	777.97	872.46	6.082	5.966	6.948	441
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	ed25519	3	9	68.77	66.73	75.70	1.000	1.000	1.000	65
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	ed25519-go	3	9	50.62	49.97	60.30	0.760	0.736	0.782	-
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	fndsa512	3	9	31.66	30.68	36.40	0.462	0.461	0.472	2193
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	mldsa44	3	9	90.48	89.80	102.68	1.331	1.307	1.356	1822
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	mldsa65	3	9	142.18	138.20	142.39	2.048	2.017	2.062	1633
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	mldsa87	3	9	220.05	217.38	240.86	3.259	3.182	3.304	1447
+macos-15	Apple M1 (Virtual)	dingo	sha-off	verify	slhdsa128s	3	9	1168.62	1128.45	1357.56	17.465	16.448	17.934	298
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	ed25519	3	9	69.05	67.85	78.04	1.000	1.000	1.000	64
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	ed25519-go	3	9	51.40	50.80	57.82	0.744	0.737	0.758	-
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	fndsa512	3	9	33.77	33.08	37.88	0.488	0.485	0.489	2056
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	mldsa44	3	9	93.80	91.01	110.36	1.345	1.339	1.358	1758
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	mldsa65	3	9	144.64	138.98	169.34	2.095	2.054	2.146	1605
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	mldsa87	3	9	226.28	225.23	248.31	3.287	3.144	3.330	1407
+macos-15	Apple M1 (Virtual)	dingo	sha-off	witness	slhdsa128s	3	9	1148.70	1096.24	1311.51	16.529	16.300	16.817	303
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	ed25519	2	6	81.37	81.34	81.40	1.000	1.000	1.000	55
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	ed25519-go	2	6	61.17	61.07	61.27	0.752	0.751	0.753	-
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	fndsa512	2	6	49.67	49.51	49.84	0.610	0.608	0.612	1398
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	mldsa44	2	6	138.34	138.33	138.35	1.696	1.692	1.701	1192
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	mldsa65	2	6	217.64	217.32	217.96	2.667	2.652	2.683	1067
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	mldsa87	2	6	350.57	350.35	350.78	4.308	4.307	4.309	908
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	verify	slhdsa128s	2	6	329.98	329.44	330.53	4.055	4.050	4.061	1054
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	ed25519	2	6	81.31	81.27	81.34	1.000	1.000	1.000	55
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	ed25519-go	2	6	61.51	61.46	61.57	0.756	0.755	0.758	-
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	fndsa512	2	6	50.97	50.78	51.15	0.627	0.625	0.629	1362
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	mldsa44	2	6	140.06	139.00	141.12	1.722	1.709	1.734	1177
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	mldsa65	2	6	218.83	217.53	220.12	2.693	2.677	2.708	1061
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	mldsa87	2	6	354.11	352.63	355.58	4.361	4.343	4.379	899
+windows-2025	AMD EPYC 7763 64-Core Processor	dingo	default	witness	slhdsa128s	2	6	330.19	329.44	330.93	4.058	4.049	4.066	1053
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	verify	ed25519	2	6	168.32	167.80	168.85	1.000	1.000	1.000	26
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	verify	fndsa512	2	6	53.20	53.19	53.21	0.317	0.316	0.317	1305
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	verify	mldsa44	2	6	115.80	115.36	116.23	0.688	0.683	0.693	1424
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	verify	mldsa65	2	6	185.06	184.48	185.63	1.099	1.093	1.106	1254
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	verify	mldsa87	2	6	302.45	301.49	303.42	1.797	1.786	1.808	1052
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	verify	slhdsa128s	2	6	1019.52	1018.57	1020.47	6.056	6.044	6.069	341
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	witness	ed25519	2	6	168.30	167.87	168.73	1.000	1.000	1.000	26
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	witness	fndsa512	2	6	56.82	56.76	56.87	0.337	0.336	0.338	1222
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	witness	mldsa44	2	6	120.55	120.24	120.86	0.717	0.713	0.720	1368
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	witness	mldsa65	2	6	192.05	191.41	192.70	1.141	1.134	1.148	1209
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	witness	mldsa87	2	6	312.05	311.12	312.98	1.854	1.844	1.864	1020
+windows-2025	AMD EPYC 7763 64-Core Processor	scarab	default	witness	slhdsa128s	2	6	1019.74	1018.50	1020.99	6.061	6.051	6.071	341
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	ed25519	1	3	67.97	67.97	67.97	1.000	1.000	1.000	65
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	ed25519-go	1	3	50.42	50.42	50.42	0.748	0.748	0.748	-
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	fndsa512	1	3	40.04	40.04	40.04	0.587	0.587	0.587	1734
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	mldsa44	1	3	117.88	117.88	117.88	1.723	1.723	1.723	1399
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	mldsa65	1	3	186.67	186.67	186.67	2.743	2.743	2.743	1244
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	mldsa87	1	3	297.53	297.53	297.53	4.391	4.391	4.391	1070
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	verify	slhdsa128s	1	3	288.49	288.49	288.49	4.244	4.244	4.244	1205
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	ed25519	1	3	67.63	67.63	67.63	1.000	1.000	1.000	66
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	ed25519-go	1	3	51.10	51.10	51.10	0.755	0.755	0.755	-
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	fndsa512	1	3	41.15	41.15	41.15	0.606	0.606	0.606	1687
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	mldsa44	1	3	120.08	120.08	120.08	1.772	1.772	1.772	1373
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	mldsa65	1	3	188.40	188.40	188.40	2.774	2.774	2.774	1232
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	mldsa87	1	3	304.70	304.70	304.70	4.505	4.505	4.505	1045
+windows-2025	AMD EPYC 9V74 80-Core Processor	dingo	default	witness	slhdsa128s	1	3	287.24	287.24	287.24	4.230	4.230	4.230	1210
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	ed25519	1	3	148.46	148.46	148.46	1.000	1.000	1.000	30
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	fndsa512	1	3	45.52	45.52	45.52	0.307	0.307	0.307	1525
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	mldsa44	1	3	95.07	95.07	95.07	0.640	0.640	0.640	1734
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	mldsa65	1	3	152.13	152.13	152.13	1.025	1.025	1.025	1526
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	mldsa87	1	3	250.83	250.83	250.83	1.690	1.690	1.690	1269
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	verify	slhdsa128s	1	3	811.44	811.44	811.44	5.465	5.465	5.465	428
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	ed25519	1	3	148.83	148.83	148.83	1.000	1.000	1.000	30
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	fndsa512	1	3	48.70	48.70	48.70	0.327	0.327	0.327	1426
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	mldsa44	1	3	99.04	99.04	99.04	0.665	0.665	0.665	1665
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	mldsa65	1	3	158.33	158.33	158.33	1.064	1.064	1.064	1466
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	mldsa87	1	3	258.66	258.66	258.66	1.738	1.738	1.738	1231
+windows-2025	AMD EPYC 9V74 80-Core Processor	scarab	default	witness	slhdsa128s	1	3	811.33	811.33	811.33	5.451	5.451	5.451	429
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	ed25519	1	3	66.82	66.82	66.82	1.000	1.000	1.000	67
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	ed25519-go	1	3	51.44	51.44	51.44	0.770	0.770	0.770	-
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	fndsa512	1	3	41.74	41.74	41.74	0.625	0.625	0.625	1663
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	mldsa44	1	3	118.55	118.55	118.55	1.761	1.761	1.761	1391
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	mldsa65	1	3	184.47	184.47	184.47	2.761	2.761	2.761	1258
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	mldsa87	1	3	299.90	299.90	299.90	4.514	4.514	4.514	1061
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	verify	slhdsa128s	1	3	329.89	329.89	329.89	4.937	4.937	4.937	1054
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	ed25519	1	3	66.99	66.99	66.99	1.000	1.000	1.000	66
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	ed25519-go	1	3	51.73	51.73	51.73	0.768	0.768	0.768	-
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	fndsa512	1	3	43.39	43.39	43.39	0.651	0.651	0.651	1600
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	mldsa44	1	3	120.49	120.49	120.49	1.787	1.787	1.787	1368
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	mldsa65	1	3	188.38	188.38	188.38	2.819	2.819	2.819	1232
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	mldsa87	1	3	305.55	305.55	305.55	4.561	4.561	4.561	1042
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	dingo	default	witness	slhdsa128s	1	3	331.21	331.21	331.21	4.969	4.969	4.969	1050
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	verify	ed25519	1	3	155.75	155.75	155.75	1.000	1.000	1.000	29
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	verify	fndsa512	1	3	47.20	47.20	47.20	0.303	0.303	0.303	1471
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	verify	mldsa44	1	3	94.94	94.94	94.94	0.610	0.610	0.610	1737
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	verify	mldsa65	1	3	150.18	150.18	150.18	0.964	0.964	0.964	1546
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	verify	mldsa87	1	3	245.36	245.36	245.36	1.575	1.575	1.575	1297
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	verify	slhdsa128s	1	3	768.41	768.41	768.41	4.934	4.934	4.934	452
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	witness	ed25519	1	3	155.65	155.65	155.65	1.000	1.000	1.000	29
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	witness	fndsa512	1	3	50.26	50.26	50.26	0.323	0.323	0.323	1382
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	witness	mldsa44	1	3	98.80	98.80	98.80	0.635	0.635	0.635	1669
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	witness	mldsa65	1	3	156.43	156.43	156.43	1.006	1.006	1.006	1484
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	witness	mldsa87	1	3	254.38	254.38	254.38	1.634	1.634	1.634	1251
+windows-2025	INTEL(R) XEON(R) PLATINUM 8573C	scarab	default	witness	slhdsa128s	1	3	770.07	770.07	770.07	4.944	4.944	4.944	452
