@@ -19,7 +19,7 @@ configured, is a `NetworkMismatch`. `verify` and the read-only preflight accept 
 adoption without writing. Under the `12.0` build the preflight refuses both in a database that holds data (a store
 of it, or what one links to, is not empty: `DatabasePlace`; a store that cannot be read is an error), without the operator's confirmation (`DijkstraBindingNeedsConfirmation`, #1979), for a start and for an import alike, and
 otherwise records the binding as the build is admitted (`AdmittedDatabase`), once the versions of the immutable
-store's files have been read and their indexes found whole, before any store opens. The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
+store's files have been read, their indexes found whole and the format of the endorser-block store checked, before any store opens. The rules are the owner's decisions OD-2 of #54 and its refinement of 2026-11-08
 ([decisions](../decisions.md)); the layout is in [persistence](../architecture/persistence.md).
 
 ## Evidence

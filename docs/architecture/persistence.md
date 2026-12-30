@@ -247,7 +247,10 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. One fiber writes to the volatile partition, from
+`leios/`. Marked staging directories earlier opens left are removed. If `leios` is a link, the store is the directory it
+names, and the staging and an import's directory are beside that one, on its file system; the link and the lock stay in the
+database's directory. As the store is put there by a rename, the link has to name a directory on the other disk and not
+the disk's mount point. A link to a directory that is not there is refused. One fiber writes to the volatile partition, from
 one queue that holds 29 jobs besides the one it serves, as the reference's writer does
 (`Impl/SQLite/WriteQueue.hs:105-180` and `Impl/SQLite.hs:237-351` at ouroboros-consensus ee9649b0): the writes of the fetch
 and the forge, the batches of a collection, a flush and the store's end are its jobs. A submission ends
@@ -299,11 +302,11 @@ between. An open takes the slot after the newest immutable point, and the chain 
 `truncateImmutable` with its immutable tip's slot, which deletes the immutable rows at or after that slot
 and sets the promoted slot to it.
 
-Under `--reference-build leios`, the node opens its persistent endorser-block store after
+Under `--reference-build leios` and `12.0`, the node opens its persistent endorser-block store after
 checking database ownership and network identity and releases it after the run. The pinned reference
 opens its two SQLite files directly (`Ouroboros/Consensus/Node.hs:1315-1321`, ouroboros-consensus
-d6856cd1). The former `LeiosDbConfig` selector has no effect. A release build opens no endorser-block
-store. Scarab's `follow` requires a database directory from `--db` or `DatabasePath` on W49 so it
+d6856cd1). The former `LeiosDbConfig` selector has no effect. `11.1` and `11.2` open no endorser-block
+store. Scarab's `follow` requires a database directory from `--db` or `DatabasePath` under these two builds so it
 can apply a certifying block from its stored closure (`LeiosStorage.follows`). A failed open stops the start with `StorageError.LeiosStore`
 and the store's typed cause.
 
@@ -479,7 +482,9 @@ accept that case without writing. The `12.0` build, which records its Dijkstra g
 it into a V6 file or a recorded `none` as it is admitted, before any store opens, and only in a database whose stores are all empty (`DatabasePlace` lists them; a linked one is looked into where it is), or with
 `--adopt-legacy-network-identity`; otherwise `AdmittedDatabase.check` refuses the start or the import before anything is written
 (`StorageError.DijkstraBindingNeedsConfirmation`), as another build wrote the database (#1979). Before it records the genesis, `12.0` also refuses
-a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later. A recorded binding is compared like every other field: one that
+a linked `utxo` or `utxo/live` (`StorageError.Io`), which the node's clean-up of the live store refuses later, and an endorser-block store its open would refuse
+(`StorageError.LeiosStore`). A request of `12.0` whose network names no Dijkstra genesis is refused
+(`StorageError.DijkstraGenesisNotConfigured`). A recorded binding is compared like every other field: one that
 differs from the configured one, or that the configuration no longer names (as a recorded Byron
 genesis), is a `NetworkMismatch`.
 

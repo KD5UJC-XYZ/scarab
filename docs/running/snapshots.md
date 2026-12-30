@@ -33,7 +33,9 @@ Caveats:
   legacy identity bytes are retained beside the new file, and the recorded operator confirmation is
   not historical proof. Before adoption, the node checks every known identity field, the first
   immutable block when available, all snapshot headers, and immutable format/index headers. Any
-  refusal happens before RocksDB, recovery or format migration. A pre-identity Shelley-start database
+  refusal happens before RocksDB, recovery or format migration. Under every build, any file in a directory without an
+  identity counts as data (`MissingIdentityNeedsConfirmation`), your own too, so keep `--log-file` out of a new
+  database directory; only `network-identity.tmp`, which an interrupted first start leaves, does not count. A pre-identity Shelley-start database
   cannot be historically distinguished from another network with the same first-block predecessor.
   The devnet rewrites its genesis at every cluster start, so a `--db` of an earlier cluster is refused too.
 - A database written before the rename (format 1: `cardano-scala-lab ...` identifiers, index magic
@@ -189,13 +191,13 @@ blocks and the number ignored is printed. `--stop-slot N` stops after the last b
 ledger snapshots are not read: the ledger state is rebuilt by the replay.
 
 `--reference-build` names the build that wrote the database (`11.1` without it; see [flags](flags.md)):
-the network setup is that build's. A Leios build can import Dijkstra ranking blocks from immutable
-chunks. A release build refuses them before storing them (`EraNotYet`).
+the network setup is that build's. The Leios build and `12.0` import Dijkstra ranking blocks from immutable
+chunks. `11.1` and `11.2` refuse them before storing them (`EraNotYet`).
 
 When both `leios.vol.db` and `leios.imm.db` are present, the command imports the endorser blocks
 before the ranking blocks. It reads only the W49 schema, one `ebs` table with a written marker per
 transaction (`txWritten`). A file without the markers, such as one of rc-2026w47's three-table schema,
-is refused (`UnsupportedSchema`) before anything is staged or imported: the destination's blocks and
+is refused (`UnsupportedSchema`) before anything is recorded, staged or imported: the destination's identity, blocks and
 endorser-block store stay as they were. With
 neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
 source or an atomic filesystem snapshot including its WALs. SQLite's immutable access mode
