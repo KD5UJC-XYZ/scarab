@@ -1,13 +1,11 @@
 {
  "entries": {
   "def consensus.MirrorForecast.genDelegsAt": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "26fa446d1f2cc65c",
-   "evidence": [
-    "MirrorForecastSuite"
-   ],
-   "note": "The delegations in force that adoptGenesisDelegs leaves: every change due at the slot, the latest of a genesis key, over the current ones. The changes are ordered by slot, so the last one applied is the latest",
-   "structure": "same",
+   "note": "The delegations in force that adoptGenesisDelegs leaves: every change due at the slot, the latest of a genesis key, over the current ones. It applies the changes in the order of their slots, where the reference keeps the greatest slot of each key; MirrorForecastSuite checks it against values written by hand, and no reference comparison covers it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Tick.hs",
