@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.protocol.{
   Handshake,
   LeiosNotify,
   NtnVersion,
+  ReferenceBuild,
   TxSubmission2,
   TxSubmission2Fixtures
 }
@@ -39,7 +40,25 @@ class LeiosVersionSuite extends FailsOnUncaught:
     assertEquals(LeiosProtocols.Absent.numbers, Set.empty[Int])
     assertEquals(LeiosProtocols.NotifyAndFetch.numbers, both)
     // the multiplexer has the channels before the version is known
-    assertEquals(HotBundle.values.toVector.map(_.protocols), Vector(Set.empty[Int], both, both))
+    assertEquals(
+      HotBundle.values.toVector.map(b => b -> b.protocols),
+      Vector(
+        HotBundle.Release -> Set.empty[Int],
+        HotBundle.Release11_2 -> Set.empty[Int],
+        HotBundle.Leios -> both,
+        HotBundle.Node12 -> both
+      )
+    )
+    // without an endorser-block store 11.2 keeps its own handshake
+    assertEquals(
+      ReferenceBuild.values.toVector.map(b => b -> HotBundle.withoutLeios(b)),
+      Vector(
+        ReferenceBuild.Release11_1 -> HotBundle.Release,
+        ReferenceBuild.Release11_2 -> HotBundle.Release11_2,
+        ReferenceBuild.Leios -> HotBundle.Release,
+        ReferenceBuild.Release12_0 -> HotBundle.Release
+      )
+    )
   }
 
   private val handlers: ServerHandlers[IO, Bytes] = ServerHandlers(

@@ -176,11 +176,15 @@ object NtcVersion:
   */
 enum NtcVersionTable(val oldest: NtcVersion, val latest: NtcVersion, val released: NtcVersion)
     derives CanEqual:
-  /** The release builds (11.1, 11.2): versions 16 to 23 (consensus 4.2.1.0 `Cardano/Node.hs` 444 to
-    * 454; ouroboros-consensus 88ae3dbc for 11.2.4). The Leios build ran this table until
-    * rc-2026w49.
+  /** The release builds, 11.1's name for them: versions 16 to 23 (consensus 4.2.1.0
+    * `Cardano/Node.hs` 444 to 454). The Leios build ran this table until rc-2026w49.
     */
   case Release extends NtcVersionTable(NtcVersion.V16, NtcVersion.V23, NtcVersion.V23)
+
+  /** 11.2: the versions of [[Release]] (ouroboros-consensus 88ae3dbc for 11.2.4), whose handshake
+    * words its refusals as its reference does ([[Handshake.Suite.refusalTexts]]).
+    */
+  case Release11_2 extends NtcVersionTable(NtcVersion.V16, NtcVersion.V23, NtcVersion.V23)
 
   /** The Leios build from rc-2026w50: version 24 beside 23, mapped to
     * `CardanoNodeToClientVersion20` (ouroboros-network b658ab88
@@ -223,8 +227,8 @@ enum NtcVersionTable(val oldest: NtcVersion, val latest: NtcVersion, val release
     * has no other sessions than those at 23 and 24.
     */
   def cborEncoding(session: NtcVersion): NtcVersion = this match
-    case Release => NtcVersion.V23
-    case Node12  => NtcVersion.V24
+    case Release | Release11_2 => NtcVersion.V23
+    case Node12                => NtcVersion.V24
     case Leios =>
       session match
         case NtcVersion.V23 | NtcVersion.V24 => NtcVersion.V24
@@ -252,9 +256,10 @@ final case class NtcVersionOffer private (table: NtcVersionTable, max: NtcVersio
 object NtcVersionTable:
   /** The table of `build`. */
   def of(build: ReferenceBuild): NtcVersionTable = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Release
-    case ReferenceBuild.Leios                                    => Leios
-    case ReferenceBuild.Release12_0                              => Node12
+    case ReferenceBuild.Release11_1 => Release
+    case ReferenceBuild.Release11_2 => Release11_2
+    case ReferenceBuild.Leios       => Leios
+    case ReferenceBuild.Release12_0 => Node12
 
 object NtcVersionOffer:
   /** The offer of a node of the build whose table is `table`. */

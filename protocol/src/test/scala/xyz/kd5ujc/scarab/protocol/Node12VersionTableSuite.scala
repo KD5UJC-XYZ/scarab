@@ -169,19 +169,18 @@ class Node12VersionTableSuite extends munit.FunSuite:
         reason
       case other => fail(other.toString)
 
-  // `acceptableVersion` and `decodeTerm` (ouroboros-network e1d9cb90
-  // `cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs:127-156`)
-  test("the 12.0 node refuses a client's version data in the reference's words") {
-    val suite = Suite.Node12NodeToClient
-    val ours = nodeToClientOffers(
-      NtcVersionOffer.of(NtcVersionTable.Node12, experimentalProtocols = false),
-      Data(1)
-    )
-    def refused(data: String) = refusal(suite, ours, "198018", data)
+  // `acceptableVersion` and `decodeTerm` (ouroboros-network f4bf3dd0
+  // `cardano-diffusion/api/lib/Cardano/Network/NodeToClient/Version.hs:123-152`; the same at
+  // e1d9cb90, 127-156)
+  private def refusesClients(table: NtcVersionTable): Unit =
+    val offer = NtcVersionOffer.of(table, experimentalProtocols = false)
+    val (suite, newest) = (Suite.nodeToClient(table), offer.max.number)
+    val ours = nodeToClientOffers(offer, Data(1))
+    def refused(data: String) = refusal(suite, ours, f"1980$newest%02x", data)
     assertEquals(
       refused("8202f4"),
       Reason.Refused(
-        24,
+        newest,
         "version data mismatch: " +
           "NodeToClientVersionData {networkMagic = NetworkMagic 1, query = False} /= " +
           "NodeToClientVersionData {networkMagic = NetworkMagic 2, query = False}"
@@ -189,39 +188,47 @@ class Node12VersionTableSuite extends munit.FunSuite:
     )
     assertEquals(
       refused("8102"),
-      Reason.DecodeError(24, "unknown encoding: TList [TInt 2]")
+      Reason.DecodeError(newest, "unknown encoding: TList [TInt 2]")
     )
     assertEquals(
       refused("821b0000000100000000f4"),
-      Reason.DecodeError(24, "networkMagic out of bound: 4294967296")
+      Reason.DecodeError(newest, "networkMagic out of bound: 4294967296")
     )
-    assertEquals(refused("8220f4"), Reason.DecodeError(24, "networkMagic out of bound: -1"))
+    assertEquals(refused("8220f4"), Reason.DecodeError(newest, "networkMagic out of bound: -1"))
     assertEquals(
       refused("821bfffffffffffffffff4"),
       Reason.DecodeError(
-        24,
+        newest,
         "unknown encoding: TList [TInteger 18446744073709551615,TBool False]"
       )
     )
+
+  test("the 11.2 and the 12.0 node refuse a client's version data in the reference's words") {
+    refusesClients(NtcVersionTable.Release11_2)
+    refusesClients(NtcVersionTable.Node12)
   }
 
-  // `acceptableVersion` of node-to-node (e1d9cb90 `NodeToNode/Version.hs:138-153`)
-  test("the 12.0 node refuses a peer of another network in the reference's words") {
-    assertEquals(
-      refusal(Suite.Node12NodeToNode, node12, "10", "8402f501f4"),
+  // `acceptableVersion` of node-to-node (f4bf3dd0 `NodeToNode/Version.hs:134-148`; the
+  // same at e1d9cb90, 138-153)
+  test("the 11.2 and the 12.0 node refuse a peer of another network in the reference's words") {
+    def refused(suite: Suite, ours: Vector[(Int, Data)], version: Int) = assertEquals(
+      refusal(suite, ours, f"$version%02x", "8402f501f4"),
       Reason.Refused(
-        16,
+        version,
         "version data mismatch: NodeToNodeVersionData {networkMagic = NetworkMagic 164, " +
           "diffusionMode = InitiatorAndResponderDiffusionMode, peerSharing = PeerSharingDisabled, " +
           "query = False, perasSupport = PerasUnsupported} /= " +
           "NodeToNodeVersionData {networkMagic = NetworkMagic 2, " +
           "diffusionMode = InitiatorOnlyDiffusionMode, peerSharing = PeerSharingEnabled, " +
           "query = False, perasSupport = PerasUnsupported}"
-      )
+      ),
+      suite
     )
+    refused(Suite.Release11_2NodeToNode, offers(NtnVersionTable.Release, false), 15)
+    refused(Suite.Node12NodeToNode, node12, 16)
   }
 
-  test("the builds before 12.0 word their refusals as they did") {
+  test("11.1 and the Leios build word their refusals as they did") {
     Vector(Suite.NodeToClient, Suite.LeiosNodeToClient).foreach { suite =>
       def refused(data: String) = refusal(suite, Vector(23 -> Data(1)), "198017", data)
       assertEquals(refused("8202f4"), Reason.Refused(23, "network magic mismatch"), suite)

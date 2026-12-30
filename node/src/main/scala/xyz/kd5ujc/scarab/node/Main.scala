@@ -3403,7 +3403,8 @@ object Main extends IOApp:
     val genesisGovernor = genesisRuntime.map(_.governor)
     // a build with Leios adds LeiosNotify and LeiosFetch to every connection's hot protocols, where
     // it has an endorser-block store; the other builds' connections are as they were
-    val bundle = leiosFetch.fold(HotBundle.Release)(_ => HotBundle.of(options.referenceBuild))
+    val bundle =
+      leiosFetch.fold(HotBundle.withoutLeios)(_ => HotBundle.of)(options.referenceBuild)
     val peerSharing = setup.config.settings.peerSharingEnabled(options.forge.isDefined)
     val responders = responderSettings(options, setup.config.settings, bundle)
     // the connection manager (G2): one connection per peer address, limits, accounting
