@@ -691,7 +691,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
       .replicateA_(20)
   }
 
-  test("a demotion cut at its time limit names the protocol that had not ended") {
+  test("a demotion cut at its time limit is reported as that, and names no protocol") {
     // the transaction client never gets the ids it was told are there, so it does not end
     val stuck = new TxSubmissionClient.Source[IO]:
       def reader = nothingToOffer.reader
@@ -708,7 +708,10 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 PeerActionError.ApplicationFailures(_)
               ) =>
           case other => fail(other.toString)
-        assertEquals(lost, Vector("unavailable: tx-submission-2 timed out in Deactivate"))
+        assertEquals(
+          lost,
+          Vector("unavailable: the hot mini-protocols did not end within the demotion's time limit")
+        )
       }
       .replicateA_(20)
   }

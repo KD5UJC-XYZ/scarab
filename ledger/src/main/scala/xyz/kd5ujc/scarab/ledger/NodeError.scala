@@ -325,8 +325,8 @@ object PeerError:
       case BlockCount(expected, actual) => s"expected $expected block, received $actual"
   enum Unavailability:
     case Network(
-        cause: NetworkError.Connect | NetworkError.Timeout | NetworkError.SduTimeout |
-          NetworkError.ProtocolIdleTimeout | NetworkError.BearerClosed
+        cause: NetworkError.Connect | NetworkError.Timeout | NetworkError.DeactivationTimeout |
+          NetworkError.SduTimeout | NetworkError.ProtocolIdleTimeout | NetworkError.BearerClosed
     )
     case Connection(cause: xyz.kd5ujc.scarab.protocol.ConnectionError)
     case Resolution(host: String, cause: java.io.IOException)
