@@ -24,9 +24,10 @@ reference to take each payment in a block, so that the load's next transactions 
 from functools import partial
 
 from . import compare, eratx
-from .ntcquery import decode, decode_all
+from .ntcqueries import eset
+from .ntcquery import acquired_shelley_era, decode, decode_all
 from .eraload import MAGIC
-from .ntclocal import Session, raw_tx_id, transactions_held
+from .ntclocal import Session, raw_tx_id
 
 ORDER = ["shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
 INDEX = {era: i + 1 for i, era in enumerate(ORDER)}
@@ -208,13 +209,14 @@ def exchange(scala_socket, reference_socket, name, index, tx, reference_first=Fa
 
 
 def has_on_chain(scala_socket, reference_socket, name, txid, node):
-    """Whether the chain of `node`, a name of `judge`'s, has the block in which the reference's has the payment."""
-    with Session(f"{name}-ref", reference_socket, MAGIC) as r:
-        block = transactions_held(r).get(txid)
-    if block is None or node == "reference":
-        return block is not None
-    with Session(None, scala_socket, MAGIC, host=True) as s:
-        return s.find_intersect([(block.slot, bytes.fromhex(block.hash))])[0] == 5
+    """Whether the chain of `node`, a name of `judge`'s, has the payment `txid`: its first output is in the UTxO at the
+    node's tip, as nothing spends it before the walk's next payment. (The follower keeps no chain database here and
+    serves the last `k` blocks alone, some seconds on this cluster: it cannot be asked for the block.)"""
+    container, socket = (None, scala_socket) if node == "Scala node" else (f"{name}-ref", reference_socket)
+    with Session(container, socket, MAGIC, host=container is None) as session:
+        session.acquire()
+        era = acquired_shelley_era(session)
+        return bool(session.ledger_query(era, [15, eset([[bytes.fromhex(txid), 0]], era)]))
 
 
 def walk(load, era, scala_socket, reference_socket=None, rereads=False):

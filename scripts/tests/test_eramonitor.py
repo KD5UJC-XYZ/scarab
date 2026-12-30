@@ -11,7 +11,6 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from devnet import eramonitor  # noqa: E402
 from devnet.cbor import Tag, enc  # noqa: E402
-from devnet.eracases import Held  # noqa: E402
 from devnet.ntcquery import decode_all  # noqa: E402
 
 SOURCE = b"\x51" * 32  # the transaction whose output the payment spends
@@ -102,12 +101,12 @@ class Judging(unittest.TestCase):
         row = eramonitor.judge("shelley", "tip", TXID, held, dict(held), spent, None, inputs=inputs)
         self.assertEqual(row["verdict"], "passed")
 
-    def test_the_block_of_the_reference_is_looked_for_on_the_refusing_nodes_chain(self):
+    def test_the_payment_is_looked_for_in_the_utxo_of_the_refusing_node(self):
         asked = []
 
         class Node:
-            def __init__(self, container, *_, **__):
-                self.container = container
+            def __init__(self, container, socket, *_, host=False):
+                self.where = container, socket, host
 
             def __enter__(self):
                 return self
@@ -115,17 +114,21 @@ class Judging(unittest.TestCase):
             def __exit__(self, *_):
                 return False
 
-            def find_intersect(self, points):
-                asked.append((self.container, points))
-                return [found]
-        block = Held("shelley", 90, "ab" * 32)
-        with mock.patch.object(eramonitor, "Session", Node), \
-                mock.patch.object(eramonitor, "transactions_held", lambda session: {TXID: block}):
-            for found, expected in ((5, True), (6, False)):
-                self.assertIs(eramonitor.has_on_chain("s", "r", "n", TXID, "Scala node"), expected)
-            self.assertFalse(eramonitor.has_on_chain("s", "r", "n", "00", "Scala node"))
-            self.assertTrue(eramonitor.has_on_chain("s", "r", "n", TXID, "reference"))
-        self.assertEqual(asked, [(None, [(90, b"\xab" * 32)])] * 2)
+            def acquire(self):
+                asked.append(self.where)
+
+            def ledger_query(self, era, query):
+                asked.append((era, enc(query)))
+                return held
+        for era, named in ((3, [[bytes.fromhex(TXID), 0]]), (6, Tag(258, [[bytes.fromhex(TXID), 0]]))):
+            for held in ({}, {(TXID, 0): "output"}):
+                asked.clear()
+                with mock.patch.object(eramonitor, "Session", Node), \
+                        mock.patch.object(eramonitor, "acquired_shelley_era", lambda _: era):
+                    for node, where in (("Scala node", (None, "s", True)), ("reference", ("n-ref", "r", False))):
+                        with self.subTest(node, era=era, held=held):
+                            self.assertIs(eramonitor.has_on_chain("s", "r", "n", TXID, node), bool(held))
+                            self.assertEqual(asked[-2:], [where, (era, enc([15, named]))])
 
     def test_a_later_era_transaction_must_be_refused_alike(self):
         mismatch = bytes.fromhex("8282066643") + b"onway" + bytes.fromhex("82056742") + b"abbage"
