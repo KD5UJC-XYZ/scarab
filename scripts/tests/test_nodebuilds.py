@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import prepare_reference_image  # noqa: E402
 from devnet import cluster, nodebuilds, ntceras, ntcqueries, ntcversions  # noqa: E402
 from devnet.nodebuilds import NodeBuild  # noqa: E402
-from devnet.scenarios import e2e  # noqa: E402
+from devnet.scenarios import e2e, pool  # noqa: E402
 from devnet.util import FollowerSite  # noqa: E402
 
 
@@ -118,6 +118,46 @@ class E2eImagesTest(unittest.TestCase):
             with self.subTest(build=build, images=images), self.assertRaisesRegex(SystemExit, "cannot judge a run"):
                 self.started(build, images, oracle=True)
         self.assertEqual(self.started(None, ["2=ref:11.2"], oracle=True)[0], {2: "ref:11.2"})
+
+
+class PoolSplitTest(unittest.TestCase):
+    """`pool` starts in Conway with stake in its genesis, on which 11.1 and 11.2 pay different rewards."""
+    OUTPUT = {pool.REFERENCE_IMAGE: NODE_11_1, "eleven-two": NODE_11_2, "twelve": NODE_12_0,
+              "other": version("0" * 40)}
+
+    def start(self, *node_image):
+        """The images `pool` asked for their version, up to where it claims its run directory (or refuses)."""
+        asked = []
+
+        def docker(*argv, **_):
+            asked.append(argv[-2])
+            return SimpleNamespace(stdout=self.OUTPUT[argv[-2]])
+
+        class Claimed(Exception):
+            pass
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(nodebuilds, "docker", docker), \
+                mock.patch.object(pool, "data_root", lambda name: pathlib.Path(d) / name), \
+                mock.patch.object(pool, "claim_run_dir", side_effect=Claimed):
+            with self.assertRaises(Claimed):
+                pool.pool(SimpleNamespace(name="t", pool=1, node_image=list(node_image) or None))
+        return asked
+
+    def test_11_1_and_11_2_are_refused_before_anything_starts(self):
+        for images in (["2=eleven-two"], ["3=eleven-two"]):
+            with self.subTest(images=images), self.assertRaisesRegex(SystemExit, "disagree on this cluster's genesis"):
+                self.start(*images)
+
+    def test_a_cluster_of_one_release_starts_without_being_asked(self):
+        self.assertEqual(self.start(), [])
+        self.assertEqual(self.start("eleven-two"), [])
+
+    def test_the_scala_nodes_own_pool_is_not_counted(self):
+        self.assertEqual(self.start("2=eleven-two", "3=eleven-two"), [])
+
+    def test_other_mixes_start_as_before(self):
+        for images in (["2=twelve"], ["2=eleven-two", "3=twelve"], ["2=other"]):
+            with self.subTest(images=images):
+                self.assertEqual(len(self.start(*images)), 2)
 
 
 class HeldLockTest(unittest.TestCase):

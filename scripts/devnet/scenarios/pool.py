@@ -13,7 +13,7 @@ import time
 import uuid
 from cleanup import LABEL, container_labels
 from .. import metrics as node_metrics
-from .. import eratx, ntcquery, observability, reference_tracing
+from .. import eratx, nodebuilds, ntcquery, observability, reference_tracing
 from . import dynamic_forging, kes_rotate, pool_plutus
 from ..cluster import (claim_run_dir, create_scala_container, database_mounts, for_node_images, freeze_classes,
                        freeze_classes_owned, install_node_images, node_images, node_path, open_owned_file, owns_run_dir,
@@ -22,7 +22,7 @@ from ..cluster import (claim_run_dir, create_scala_container, database_mounts, f
 from ..compare import Comparisons, compare_or_error, whole_failures, whole_state
 from ..scenarios.relay import SCALA_PORT, log_counts, tip_at
 from .. import util
-from ..util import CLI, ENTRY, ENV, MAGIC, QUERY_PORT, SINGLE_FOLLOWER, adapt_reference_config, data_root, docker, event_time, in_ref, put_file, read_json, read_log, ref, scheduling_summary, spread
+from ..util import CLI, ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, SINGLE_FOLLOWER, adapt_reference_config, data_root, docker, event_time, in_ref, put_file, read_json, read_log, ref, scheduling_summary, spread
 
 
 # ---------------------------------------------------------------- the Scala node as a block producer
@@ -678,6 +678,8 @@ def pool(args):
         images = node_images(getattr(args, "node_image", None), pools=tuple(others))
     except ValueError as error:
         raise SystemExit(str(error))
+    nodebuilds.refuse_split({n: images.get(n, REFERENCE_IMAGE) for n in others},
+                            lambda image: nodebuilds.image_build(args.name, image))
     ref_launch = claim_run_dir(
         args.name, root, exist_message=f"{root} exists; run `devnet.py --name {args.name} down` first",
         subdirs=("genesis", ("keys", 0o700)),

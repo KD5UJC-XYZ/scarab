@@ -83,3 +83,29 @@ def e2e_builds(images, own, reference_build, pools=(1, 2, 3)):
         raise SystemExit(f"pool 1 runs a cardano-node of {builds[1].value} and the Scala node mirrors {mirrored}: e2e "
                          f"compares the two, so give --reference-build {builds[1].value} or another --node-image 1=")
     return builds
+
+
+def refuse_split(images, build):
+    """SystemExit when pools of one cluster that starts in Conway with stake in its genesis run both 11.1 and 11.2.
+    `images` is {pool: image} for every Haskell pool, and `build(image)` gives an image's `NodeBuild`; it is asked only
+    when there is more than one image.
+
+    11.2's consensus copies the genesis stake into the set and go snapshots of an era that starts at epoch 0
+    (`seedInitialStakeSnapshots`, ouroboros-consensus 88ae3dbc `Cardano/Node.hs:398-411`) and 11.1's does not. So
+    11.2 pays rewards an epoch earlier, from then on its reserves and every later reward differ from 11.1's, and 11.1
+    refuses the first block that withdraws an account's whole balance as 11.2 has it.
+    An image of no prepared release is not judged."""
+    distinct = sorted(set(images.values()))
+    if len(distinct) < 2:
+        return
+    builds = set()
+    for image in distinct:
+        try:
+            builds.add(build(image))
+        except UnknownBuild:
+            continue
+    if {NodeBuild.RELEASE_11_1, NodeBuild.RELEASE_11_2} <= builds:
+        raise SystemExit("the Haskell pools run both cardano-node 11.1 and 11.2, and these two releases disagree on "
+                         "this cluster's genesis stake: 11.2 pays rewards on it an epoch earlier, every later reward "
+                         "differs, and the pools split when one is withdrawn; give every pool one release "
+                         "(--node-image IMAGE), or mix the releases in e2e, whose chain starts in Byron")
