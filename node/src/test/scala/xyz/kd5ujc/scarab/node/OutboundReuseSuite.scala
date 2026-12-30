@@ -42,12 +42,14 @@ class OutboundReuseSuite extends FailsOnUncaught:
   private def handlers(
       intersections: Ref[IO, Int],
       intersecting: Boolean = true,
-      moved: IO[Unit] = IO.never
+      moved: IO[Unit] = IO.never,
+      answering: IO[Unit] = IO.unit
   ): ServerHandlers[IO, NtNHeader] =
     val cursor = new ChainSyncServer.Source[IO, NtNHeader]:
       def intersect(points: Vector[ChainSync.Point]) =
         intersections
           .update(_ + 1)
+          .productR(answering)
           .as(
             if intersecting then Right((ChainSync.Point.Origin, ChainSync.Tip.Origin))
             else Left(ChainSync.Tip.Origin)
@@ -197,7 +199,8 @@ class OutboundReuseSuite extends FailsOnUncaught:
 
   /** The peer dials us offering duplex and stays connected until `during` is done (or it closes the
     * connection itself with `close`). It offers what `offering` says, its chain moves once `moved`
-    * returns, and `wrote` is told what our side writes.
+    * returns, and `wrote` is told what our side writes. It answers for an intersection once
+    * `answering` returns.
     */
   private def peerConnects[A](
       w: World,
@@ -205,7 +208,8 @@ class OutboundReuseSuite extends FailsOnUncaught:
       intersecting: Boolean = true,
       offering: NodeToNode.Settings = NodeToNode.Settings(),
       moved: IO[Unit] = IO.never,
-      wrote: Chunk[Byte] => IO[Unit] = _ => IO.unit
+      wrote: Chunk[Byte] => IO[Unit] = _ => IO.unit,
+      answering: IO[Unit] = IO.unit
   )(
       during: IO[Unit] => IO[A]
   ): IO[A] =
@@ -219,7 +223,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 magic,
                 NtNHeader.codec,
                 offering,
-                Some(handlers(served, intersecting, moved))
+                Some(handlers(served, intersecting, moved, answering))
               )
               .use(_ => during(theirs.close))
           }
@@ -635,6 +639,71 @@ class OutboundReuseSuite extends FailsOnUncaught:
           }
         }
       }
+    }
+  }
+
+  /** Demote the peer while it still owes the answer about the intersection, then let it answer: how
+    * the demotion ended, and how the peer was lost, if it was. Its chain never moves, so a request
+    * for a header would never be answered.
+    */
+  private def demotedWhileIntersecting(
+      transactions: TxSubmissionClient.Source[IO]
+  ): IO[(PeerStateActions.Result[PeerStateActions.Deactivation], Vector[String])] =
+    Settled.timed { settle =>
+      worldWith(transactions = Some(transactions)).use { w =>
+        (Ref.of[IO, Int](0), Deferred[IO, Unit]).flatMapN { (served, answer) =>
+          peerConnects(w, served, answering = answer.get) { _ =>
+            for
+              _ <- Settled.observed(settle, "the peer's connection is negotiated")(w.state)(
+                accepted
+              )
+              _ <- w.outbound.establish(
+                peer,
+                DiffusionMode.InitiatorAndResponder,
+                Provenance.Outbound
+              )
+              _ <- w.outbound.activate(peer)
+              _ <- Settled.observed(settle, "the intersection is asked for")(served.get)(_ == 1)
+              ended <- w.outbound
+                .deactivate(peer)
+                .background
+                .use(demoted => settle *> answer.complete(()) *> demoted.flatMap(_.embedNever))
+              _ <- settle
+              reports <- w.reports.get
+            yield (
+              ended,
+              reports.collect { case Event.Observed(_, Observation.Lost(_, _, false, why), _, _) =>
+                why
+              }
+            )
+          }
+        }
+      }
+    }
+
+  test("a stop told while the intersection is sought sends no request for a header") {
+    // over several schedules: a session that raced the stop with the next request sent it in some
+    demotedWhileIntersecting(nothingToOffer)
+      .map { (ended, lost) =>
+        assertEquals(ended, Right(PeerStateActions.Deactivation.Warm))
+        assertEquals(lost, Vector.empty)
+      }
+      .replicateA_(20)
+  }
+
+  test("a demotion cut at its time limit names the protocol that had not ended") {
+    // the transaction client never gets the ids it was told are there, so it does not end
+    val stuck = new TxSubmissionClient.Source[IO]:
+      def reader = nothingToOffer.reader
+      def after(ticket: Long, max: Int) = IO.never
+      def awaitAfter(ticket: Long) = IO.unit
+      def bodies(requests: Vector[(Bytes, Long)]) = nothingToOffer.bodies(requests)
+    demotedWhileIntersecting(stuck).map { (ended, lost) =>
+      assertEquals(
+        ended.leftMap(_.cause),
+        Left(PeerActionError.TimedOut(PeerOperation.Deactivate))
+      )
+      assertEquals(lost, Vector("unavailable: tx-submission-2 timed out in Deactivate"))
     }
   }
 

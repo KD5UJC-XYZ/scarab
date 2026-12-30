@@ -930,13 +930,21 @@ final class OutboundPeers[F[_]: Async, A] private (
           def intersect(candidates: Vector[xyz.kd5ujc.scarab.protocol.ChainSync.Point])(using
               Raise[F, PeerError]
           ) = over.intersect(candidates)
+          // the control message is read before the next action is chosen (`nextStep`,
+          // ouroboros-consensus 88ae3dbc `MiniProtocol/ChainSync/Client.hs` 1258-1261): a stop
+          // told while the intersection was sought sends no request
           def next(using Raise[F, PeerError]) =
-            F.race(
-              link.warm.applications.awaitTermination(ProtocolResults.Temperature.Hot),
-              Fault.fiber(over.next)
-            ).flatMap {
-              case Left(_)       => scope.raise[SessionEnd, SyncEvent](SessionEnd.Stopped(false))
-              case Right(result) => Fault.land(result)
+            def stopped = scope.raise[SessionEnd, SyncEvent](SessionEnd.Stopped(false))
+            link.warm.applications.control(ProtocolResults.Temperature.Hot).flatMap {
+              case ProtocolResults.Control.Terminate => stopped
+              case ProtocolResults.Control.Continue | ProtocolResults.Control.Quiesce =>
+                F.race(
+                  link.warm.applications.awaitTermination(ProtocolResults.Temperature.Hot),
+                  Fault.fiber(over.next)
+                ).flatMap {
+                  case Left(_)       => stopped
+                  case Right(result) => Fault.land(result)
+                }
             }
         hot
           .follow(gated, candidate => session.candidate.complete(candidate).void)
@@ -1141,28 +1149,43 @@ final class OutboundPeers[F[_]: Async, A] private (
   }
 
   /** Preserve all application failures at the action boundary. Today's mux abort accepts one cause;
-    * that projection is separate from the aggregate and every fatal cause reaches its sink.
+    * that projection is separate from the aggregate and every fatal cause reaches its sink. A time
+    * limit's cause names a hot protocol that had not ended: ChainSync while BlockFetch has not
+    * returned either, as the session ends the two in that order and publishes ChainSync's result
+    * last, and else the first of the others, by number.
     */
   private def abortAction(link: Link[F], error: PeerActionError): F[PeerStateActions.Failure] =
-    val failures = error match
-      case PeerActionError.ConnectionFailure(error)    => Vector(error)
-      case PeerActionError.ApplicationFailures(errors) => errors.toVector.map(_.error)
+    val causes = error match
+      case PeerActionError.ConnectionFailure(error)    => F.pure(Vector(error))
+      case PeerActionError.ApplicationFailures(errors) => F.pure(errors.toVector.map(_.error))
       case PeerActionError.TimedOut(operation) =>
-        Vector(NetworkError.Timeout(Protocols.ChainSync, operation.toString))
-      case PeerActionError.Inactive(_, _) => Vector.empty
-    val fatals = failures.flatMap {
-      case NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(problem: Fatal)) =>
-        Vector(problem)
-      case cause =>
-        Peer.networkFault(cause) match
-          case Fault.Defect(problem) => Vector(Fatal.Defect(problem))
-          case _                     => Vector.empty
+        link.warm.applications.snapshot.map { s =>
+          val running = s.entries.collect {
+            case (id, ProtocolResults.Entry(ProtocolResults.Temperature.Hot, _, result))
+                if result == ProtocolResults.Result.Running =>
+              id
+          }.toSet
+          val protocol =
+            if running(Protocols.BlockFetch) then Protocols.ChainSync
+            else (running - Protocols.ChainSync).minOption.getOrElse(Protocols.ChainSync)
+          Vector(NetworkError.Timeout(protocol, operation.toString))
+        }
+      case PeerActionError.Inactive(_, _) => F.pure(Vector.empty)
+    causes.flatMap { failures =>
+      val fatals = failures.flatMap {
+        case NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(problem: Fatal)) =>
+          Vector(problem)
+        case cause =>
+          Peer.networkFault(cause) match
+            case Fault.Defect(problem) => Vector(Fatal.Defect(problem))
+            case _                     => Vector.empty
+      }
+      fatals.traverse_(hot.fatal) *>
+        failures.headOption.traverse_(cause =>
+          link.warm.applications.abortRunning(cause) *> link.warm.mux.abort(cause)
+        ) *>
+        link.release.complete(()).void *> released(link).map(PeerStateActions.Failure(error, _))
     }
-    fatals.traverse_(hot.fatal) *>
-      failures.headOption.traverse_(cause =>
-        link.warm.applications.abortRunning(cause) *> link.warm.mux.abort(cause)
-      ) *>
-      link.release.complete(()).void *> released(link).map(PeerStateActions.Failure(error, _))
 
   private def deactivate(
       link: Link[F],
