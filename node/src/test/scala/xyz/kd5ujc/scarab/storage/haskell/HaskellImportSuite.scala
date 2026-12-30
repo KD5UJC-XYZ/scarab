@@ -780,6 +780,52 @@ class HaskellImportSuite extends FailsOnUncaught:
     }
   }
 
+  test("12.0 records nothing in a target whose source has no whole Leios database it can read") {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.body
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.open
+    val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
+    val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    def refused(change: JPath => Unit) = tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val identity = db.resolve(NetworkIdentityFile.FileName)
+      copyDir(previewRoot, haskell)
+      w49Db(haskell, body(2))
+      change(haskell.resolve("leios.imm.db"))
+      JFiles.createDirectories(db)
+      JFiles.writeString(identity, unbound.render)
+      attempt(
+        importing(
+          config(haskell, db, previewSetup, previewChunk)
+            .copy(identity = bound, build = ReferenceBuild.Release12_0),
+          _ => IO.unit
+        )
+      ).map { result =>
+        assertEquals(LeiosStoreSuite.listing(db), Vector(NetworkIdentityFile.FileName))
+        assertEquals(JFiles.readString(identity), unbound.render)
+        result
+      }
+    }
+    for
+      missing <- refused(JFiles.delete(_))
+      schema <- refused { file =>
+        JFiles.delete(file)
+        scala.util.Using.resource(open(fsPath(file)))(c =>
+          scala.util.Using.resource(c.createStatement())(s =>
+            val _ = s.executeUpdate("CREATE TABLE ebs (slot INTEGER)")
+          )
+        )
+      }
+    yield
+      missing match
+        case Left(HaskellImportError.Leios(LeiosReferenceDb.Error.PartitionMissing(_))) => ()
+        case other => fail(s"expected the missing partition to be refused, got $other")
+      schema match
+        case Left(HaskellImportError.Leios(_: LeiosReferenceDb.Error.UnsupportedSchema)) => ()
+        case other => fail(s"expected the schema to be refused, got $other")
+  }
+
   test("12.0 imports nothing into a database of another build's that is reached through a link") {
     val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
     val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
@@ -1239,7 +1285,12 @@ class HaskellImportSuite extends FailsOnUncaught:
       val haskell = dir.toNioPath.resolve("haskell")
       write(haskell, previewSetup.identity.magic, previewChunk, Vector(item))
       val base = config(haskell, dir.toNioPath.resolve("db-leios"), previewSetup, previewChunk)
-        .copy(identity = previewSetup.identity.copy(byronGenesis = original.prevHash))
+        .copy(identity =
+          previewSetup.identity.copy(
+            byronGenesis = original.prevHash,
+            dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7))))
+          )
+        )
       ReferenceBuild.values.toVector.traverse_ { build =>
         attempt(
           importing(
