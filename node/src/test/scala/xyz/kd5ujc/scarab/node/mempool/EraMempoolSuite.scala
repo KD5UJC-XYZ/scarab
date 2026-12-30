@@ -470,9 +470,10 @@ class EraMempoolSuite
 
   test("a peer's Dijkstra transactions the ledger refuses leave its connection open") {
     // the sink and the protocol the node runs, with a peer that sends the transactions and then one
-    // of Conway: it is held, and the session ends when the peer ends it
+    // of Conway with an input and so an id of its own: it is held, which only a session that went on
+    // does, and the session ends when the peer ends it
     val guarded = payment(Era.Dijkstra, extra = Vector(topLevelGuards))
-    val (last, lastParts) = payment(Era.Conway)
+    val (last, lastParts) = payment(Era.Conway, i = 2)
     val both = Vector(emptyGuards, repeatedRedeemer, guarded)
     Vector(
       (translating, TxKit.ledger(2), both),
@@ -486,7 +487,13 @@ class EraMempoolSuite
   test("a peer's registration with a pool's voting key ends the session under 11.1") {
     // `decodeStakePoolParamsFlat` of release 11.1 has no place for the key
     // (`State/StakePool.hs:578-589`, cardano-ledger f649f975)
-    peerSession(translating, TxKit.ledger(2), Vector(dijkstra(poolKey))).map((ended, held) =>
+    // so the payment after it, which the pool would hold, is never taken
+    val (last, lastParts) = payment(Era.Conway, i = 2)
+    peerSession(
+      translating,
+      TxKit.ledger(2),
+      Vector(dijkstra(poolKey), (Era.Conway, last, lastParts.id))
+    ).map((ended, held) =>
       ended match
         case Left(
               xyz.kd5ujc.scarab.network.NetworkError
