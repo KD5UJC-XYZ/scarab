@@ -9,7 +9,7 @@
   "decided_at": "2026-12-28T17:10:22Z",
   "decision": "The owner approved the two pull requests of #1016, one at a time after the 12.0 work: the first, merged as #2032, changed the check only; this second one adds tests that pin persisted layouts the check did not see, and compares the amounts of rewards in the tests of two migrations.",
   "question": "Do you approve a storage format change for #1016, in two pull requests, that changes only the storage format check, its records, tests and docs, with no change to any byte Scarab reads or writes?",
-  "surface_sha256": "567281a1c92056da9eecfc4a7fcb2c986350c535549320b143c2fe6a6f3bb216"
+  "surface_sha256": "777d162d2feda91682d0223f05cb9ae295b81778da441ce422cd306a66428b5b"
  },
  "surface": {
   "fixtures": {
@@ -526,7 +526,7 @@
     ]
    },
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/PersistedLayoutGoldenSuite.scala": {
-    "code_sha256": "9fc4793424ee6ccd3ef83f2a72b780c81b2b578dedbae02d46539cda0ee43e4c",
+    "code_sha256": "a8f0e72d236a5d0148c55701407280ff1f65f2f6ac9f632c3a2585cfd88577fe",
     "literals": [
      "",
      "%02x",
@@ -539,6 +539,7 @@
      "00000000000000140202020202020202020202020202020202020202020202020202020202020202",
      "000000000000001e0303030303030303030303030303030303030303030303030303030303030303",
      "0000000000001092",
+     "00000001",
      "00000001.log",
      "000004.sst",
      "00001.chunk",
@@ -562,6 +563,7 @@
      "78797a",
      "82581d61",
      "8401020304",
+     "8405",
      "9bd142f9010000000003000000000000545f00000000000000071111111111111111111111111111111111111111111111111111111111111111a102031cf8dfa20100000000020000000000005460000000000000000822222222222222222222222222222222222222222222222222222222222222220405",
      "CURRENT",
      "LOCK",
@@ -572,7 +574,7 @@
      "UTxO store: a database RocksDB wrote restores, and reads offline",
      "UTxO store: the families, keys and values of a checkpoint, as RocksDB reads them",
      "a10203",
-     "a15820ee97a73198145d2784785da42669fe519f74d972d00c6a19a7acacf274b8555f05",
+     "a25820ee97a73198145d2784785da42669fe519f74d972d00c6a19a7acacf274b8555f05582098fe8cc1ebfb708e96fdd9db27e0de429223523c6192a2ac4228e22a14f1809502",
      "b60246270e9c9cf334e4008fe47f1f5d525b078cb9f418bd10239447d3940231",
      "checkpoint digest of a hand-made directory",
      "cp",

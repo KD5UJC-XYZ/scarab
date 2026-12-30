@@ -70,7 +70,9 @@ path from V8 to its current version: deployed stores are V8 (FMT-1).
 The guard does not see a persisted byte that none of these pins: a layout written inline in the rest of a file it
 reads in part and in no golden (the RocksDB options in the store's class, the names `utxo`, `live`, `checkpoints`,
 `leios` and `gsm` that the node gives the directories of its stores, the marker `.plutus-vm-scalus` of an
-evaluation database), or an encoding defined in a file not listed
+evaluation database, the directories of an import of a Leios store that was interrupted, where a checkpoint is put
+under its root and which files it has, which of the two logs `received` and `volatile` each hold, and the names the
+immutable store's preflight looks for), or an encoding defined in a file not listed
 here. A golden is seen by the guard only through its suite: a code change that breaks one fails that suite, and the
 guard once the suite is changed to match. Of the Haskell state, it does not see the
 codecs no V10 snapshot reaches (`UtxoCodecs`, `DijkstraCodecs`, the tables, `meta` file and checksum of a Haskell

@@ -139,7 +139,7 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
       val found = Using.resource(RocksDB.openReadOnly(o, dir.toString)) { db =>
         Using.resource(db.newIterator()) { it =>
           it.seekToFirst()
-          Iterator
+          val found = Iterator
             .continually(it)
             .takeWhile(_.isValid)
             .map { i =>
@@ -148,6 +148,8 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
               kv
             }
             .toList
+          it.status() // an iterator that failed ends as one that has no more
+          found
         }
       }
       families -> found
@@ -184,10 +186,13 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
 
   test("Leios store: every family's rows after a promotion and the mark, as RocksDB reads them") {
     import LeiosStoreSuite.{allowing, ok as leiosOk, point, slot}
-    val tx = hex("8401020304")
+    val txs = cats.data.NonEmptyVector.of(hex("8401020304"), hex("8405"))
     val key = "00000000000000140202020202020202020202020202020202020202020202020202020202020202"
     val later = "000000000000001e0303030303030303030303030303030303030303030303030303030303030303"
-    val body = "a15820ee97a73198145d2784785da42669fe519f74d972d00c6a19a7acacf274b8555f05"
+    def closure(at: String) =
+      List((at + "00000000") -> "8401020304", (at + "00000001") -> "8405")
+    val body =
+      "a25820ee97a73198145d2784785da42669fe519f74d972d00c6a19a7acacf274b8555f05582098fe8cc1ebfb708e96fdd9db27e0de429223523c6192a2ac4228e22a14f1809502"
     tempDir.use { dir =>
       LeiosStoreLocks
         .resource[IO]
@@ -197,9 +202,9 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
             List(point(20, 1), point(30, 2)).traverse_(
               s.writeEbBody(
                 _,
-                LeiosEb.of(cats.data.NonEmptyVector.one(tx)),
+                LeiosEb.of(txs),
                 Vector.empty,
-                SortedMap(0 -> tx)
+                SortedMap.from(txs.toVector.zipWithIndex.map(_.swap))
               )
             ) *> s.flush *> s.promoteToImmutable(slot(21), Vector(point(20, 1))) *>
               s.markChain(LeiosStore.ChainMark.Checked)
@@ -214,9 +219,9 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
               "666f726d6174" -> "534352424c45494f00000002"
             ),
             "vol.ebs" -> List(key -> body, later -> body),
-            "vol.txs" -> List(key, later).map(k => (k + "00000000") -> "8401020304"),
+            "vol.txs" -> List(key, later).flatMap(closure),
             "imm.ebs" -> List(key -> body),
-            "imm.txs" -> List((key + "00000000") -> "8401020304")
+            "imm.txs" -> closure(key)
           )
         )
       )
@@ -240,7 +245,7 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
         val found = handles.asScala.toList.map { f =>
           val rows = Using.resource(db.newIterator(f)) { it =>
             it.seekToFirst()
-            Iterator
+            val found = Iterator
               .continually(it)
               .takeWhile(_.isValid)
               .map { i =>
@@ -249,6 +254,8 @@ class PersistedLayoutGoldenSuite extends CatsEffectSuite:
                 kv
               }
               .toList
+            it.status()
+            found
           }
           new String(f.getName, "US-ASCII") -> rows
         }.toMap
