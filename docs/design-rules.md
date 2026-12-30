@@ -1157,7 +1157,7 @@ them while the freeze holds. An approved change is level 3, and a new version fo
   suites hold whole directories of the immutable and volatile stores, the rows of the UTxO and endorser-block
   stores, the names in a database directory and the names files record their reference build by. The guard refuses
   a surface without the V8 reader or a migration path from V8, and checks the form of the approval entry only. It
-  runs no code: a code change that breaks a golden fails the golden's suite, not the guard. It does not see a
+  runs no code: a change outside the surface that breaks a golden fails the golden's suite, not the guard. It does not see a
   persisted byte that none of these pins, and its docstring names those known: there a change is review only.
   `scripts/pr_policy.py` refuses a pull request that changes the manifest, the guard or its tests unless its title,
   its paths, its level and its "Storage format change" section are as above, and one that changes the guard while
