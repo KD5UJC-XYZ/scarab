@@ -53,14 +53,16 @@ object TxSubmissionServer:
       bodiesPerRequest: Int = 8
   )
 
-  /** The most bodies the node asks a peer for in one request under `build`. Under 12.0 two, as the
-    * reference's first logic does (`defaultMaxNumTxsToRequest`,
-    * `TxSubmission/Inbound/V1.hs:74-76, 218-219, 488` at ouroboros-network e1d9cb90, which
-    * ouroboros-consensus ea09ca5b `Network/NodeToNode.hs:530-538` runs it with).
+  /** The most bodies the node asks a peer for in one request under `build`. Under 11.2 and 12.0
+    * two, as the reference's first logic does: 11.2's `maxTxToRequest`
+    * (`TxSubmission/Inbound/V1.hs:150, 418` at ouroboros-network f4bf3dd0, which
+    * ouroboros-consensus 88ae3dbc `Network/NodeToNode.hs:362-375` runs), and 12.0's
+    * `defaultMaxNumTxsToRequest` (`V1.hs:74-76, 218-219, 488` at e1d9cb90, ouroboros-consensus
+    * ea09ca5b `Network/NodeToNode.hs:530-538`).
     */
   def bodiesPerRequest(build: ReferenceBuild): Int = build match
-    case ReferenceBuild.Release12_0                                                     => 2
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => 8
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 => 2
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios       => 8
 
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
