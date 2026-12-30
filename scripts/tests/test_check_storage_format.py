@@ -232,12 +232,15 @@ class SurfaceTest(TreeTest):
 
     def test_what_no_snapshot_passes_through_is_left_out_of_a_pinned_definition(self):
         for path, old, new in [
-            (fmt.POOL_RELAYS, 'read(relays, limits, held.copy(dnsBytes = MaxDnsNameBytes))', 'read(relays, limits, held)'),
+            (fmt.POOL_RELAYS, 'decode(relays, Cbor.Limits.Unbounded)', 'decode(relays, Cbor.Limits.Default)'),
+            (fmt.POOL_RELAYS, '        ByteStrings.of(version),', '        ByteStrings.Definite,'),
+            (fmt.POOL_RELAYS, 'NonEmptyVector.fromVector(ledgerRelays(relays))',
+             'NonEmptyVector.fromVector(connectable(relays))'),
             (fmt.POOL_RELAYS, 'ledgerRelays(relays).filterNot(_.skipped)', 'ledgerRelays(relays).filter(_.skipped)'),
             (fmt.POOL_RELAYS, 'relays.flatMap(_.ledgerRelay)', 'relays.reverse.flatMap(_.ledgerRelay)'),
-            (fmt.POOL_RELAYS, 'read(relays, limits, held)', 'read(relays, limits, held.copy(dnsBytes = 64))'),
             (fmt.CONWAY_PARAM_UPDATE, 'p.copy(minFeeA = v.value)', 'p.copy(minFeeB = v.value)'),
             (fmt.CONWAY_PARAM_UPDATE, 'conway(Records.Body)', 'conway(Records.Stored)'),
+            (fmt.CONWAY_PARAM_UPDATE, 'shared(Records.at(version))', 'shared(Records.Body)'),
         ]:
             with self.subTest(new=new):
                 self.setUp()
@@ -248,6 +251,10 @@ class SurfaceTest(TreeTest):
         strings, costs = f'{fmt.LEDGER_MAIN}/ByteStrings.scala', f'{fmt.LEDGER_MAIN}/CostModelDecode.scala'
         era = f'{fmt.PROTOCOL_MAIN}/Era.scala'
         for path, old, new, key in [
+            # an SCLS file's relays, imported and exported
+            (fmt.POOL_RELAYS, 'held.copy(dnsBytes = MaxDnsNameBytes)', 'held.copy(dnsBytes = 1)', '#object PoolRelays'),
+            (fmt.POOL_RELAYS, 'read(relays, limits, held)', 'read(relays, limits, held.copy(dnsBytes = 64))',
+             '#object PoolRelays'),
             (fmt.POOL_RELAYS, 'held.copy(dnsText = DnsText.Chunked)', 'held', '#object PoolRelays'),
             (fmt.POOL_RELAYS, 'case StateLayout.Node11_2 if version.atLeast(12) => DnsText.Chunked',
              'case StateLayout.Node11_2 if version.atLeast(11) => DnsText.Chunked', '#object PoolRelays'),
@@ -258,6 +265,10 @@ class SurfaceTest(TreeTest):
              'conway(Records.at(version))', '#object ConwayParam'),
             (fmt.CONWAY_PARAM_UPDATE, 'read(n, ConwayParam.at(version))', 'read(n, ConwayParam.decoders)',
              '#ConwayParamUpdate.decode at a version'),
+            (fmt.CONWAY_PARAM_UPDATE, 'entries.map((k, e) => k -> e.param)', '(entries - 18).map((k, e) => k -> e.param)',
+             '#ConwayParamUpdate.byKey'),
+            (strings, 'case Definite => !n.isIndefinite', 'case Definite => true', '#ByteStrings.reads'),
+            (strings, 'forBuild(version, buildOf(layout))', 'of(version)', '#ByteStrings.forLayout'),
             (strings, 'case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Definite',
              'case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Chunked', '#ByteStrings.forBuild'),
             (strings, 'case StateLayout.Leios    => ReferenceBuild.Leios',
@@ -277,6 +288,10 @@ class SurfaceTest(TreeTest):
         self.setUp()
         self.edit(fmt.POOL_RELAYS, '  private def multi(', '  def connectable(n: Int): Int = n\n\n  private def multi(')
         self.assertLoud(self.check(), 'cannot be read', 'connectable')
+
+    def test_a_definition_left_out_hides_no_other_on_its_line(self):
+        self.edit(fmt.POOL_RELAYS, 'relays.flatMap(_.ledgerRelay)', 'relays.flatMap(_.ledgerRelay); def head(n: Int) = n')
+        self.assertLoud(self.check(), 'cannot be read', 'semicolon')
 
     def test_a_module_under_tools_is_read(self):
         source = 'tools/some-module/src/main/scala/xyz/kd5ujc/scarab/Some.scala'

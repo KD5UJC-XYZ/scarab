@@ -40,13 +40,13 @@ points to FMT-1 (docs/design-rules.md). The surface is:
   future parameters both ways (`Convert`) and the reading of their metadata at the state's decoder version
   (`PoolMetadata.read`, `PoolParams.metadataAt` and the URL's limit, the `CborRead` and `ByteStrings` readers they
   use, the hashes' sizes and the margin's bound), the keys and readers of a stored parameter update (`ConwayParam`,
-  `ConwayParamUpdate.decodeStored` and `decode` at a version, `CostModelDecode`), the orders its maps and sets are
-  written in (`Sorted`, the hash, coin, credential, `DRep`, `WithOrigin`, `Word64`, `Ptr` and
+  `ConwayParamUpdate.decodeStored`, `decode` at a version and `byKey`, `CostModelDecode`), the orders its maps and
+  sets are written in (`Sorted`, the hash, coin, credential, `DRep`, `WithOrigin`, `Word64`, `Ptr` and
   `Voter` orders, `Bytes.compareTo`), the era indices (`enum Era`), the layout of each reference build
   (`StateLayout.of`) and the CBOR decoder the body is read with (`Cbor`'s limits and decoder, the `Document` an
   item's value is read from). A definition is its header line and what follows while a bracket it opened is open or
   the lines are indented under it, less the definitions in it that `NOT_FORMAT` names, which no snapshot's body
-  passes through;
+  and no SCLS file passes through;
 - `frozen_schemas`: a code digest of each frozen schema (`SnapshotSidecarV<n>.scala`, `Frozen*.scala`);
 - `goldens`: for `CodecSuite`, `FormatGoldenSuite`, `SnapshotGoldenSuite`, and `V10BodyGoldenSuite` with its cases
   (`V10BodyCases`), every string literal (the golden bytes, fingerprints, magics and file hashes, and the test
@@ -65,14 +65,18 @@ smaller surface. Whatever the surface is, the snapshot kind must stay readable f
 path from V8 to its current version: deployed stores are V8 (FMT-1).
 
 The guard does not see a persisted byte that none of these pins: a layout written inline in the rest of a file it
-reads in part (the immutable store's chunk and index file names in its `open` and preflight code, the RocksDB
-options in the store's class), or an encoding defined in a file not listed here. Of the Haskell state, it does not
-see the codecs no V10 snapshot reaches (`UtxoCodecs`, `DijkstraCodecs`, the tables, `meta` file and checksum of a
-Haskell node's snapshot directory, the ancillary manifest), the definitions of other packages it does not list
-(the decoders the state codecs use for transactions and node-to-client answers, a script's kind and its tag, the
-ledger's types themselves) and the reference build's name in a V10 header (`ReferenceBuild`). The golden V10 bodies
-of `fixtures/snapshot-v10-bodies`, which `fixtures` pins and `V10BodyGoldenSuite` reads and writes again, catch a
-change of those bytes from code no definition here holds. Its docstring is the list of what it sees.
+reads in part (the immutable store's chunk and index file names in its `open` and preflight code, the RocksDB options
+in the store's class), or an encoding defined in a file not listed here. Of the Haskell state, it does not see the
+codecs no V10 snapshot reaches (`UtxoCodecs`, `DijkstraCodecs`, the tables, `meta` file and checksum of a Haskell
+node's snapshot directory, the ancillary manifest), the definitions of other packages it does not list (the decoders
+the state codecs use for transactions and node-to-client answers, a script's kind and its tag, the ledger's types
+themselves), what the pinned readers and writers call in turn (`Node.isIndefinite`, `DecoderVersion.atLeast`, the
+bounds of `Unsigned`, `CborRead.int`), a Dijkstra state's parameter updates and proposals (`DijkstraProposals`,
+`DijkstraParamUpdate`, `PParamsUpdate.encodePParamsUpdate`), the previous parameters of a restored sidecar
+(`RestoredParams`), the readers of a stored block and the reference build's name in a V10 header (`ReferenceBuild`).
+The golden V10 bodies of `fixtures/snapshot-v10-bodies`, which `fixtures` pins and `V10BodyGoldenSuite` reads and
+writes again, catch a change of those bytes from code no definition here holds. Its docstring is the list of what it
+sees.
 
 The manifest holds the surface and the record of the approval that admitted it. Its `approval` entry holds
 `question`, `asked_at`, `decision` and `decided_at` (UTC ISO 8601 with seconds and `Z`, decided after asked, not
@@ -236,6 +240,7 @@ FORMAT_MEMBERS = (
       for name, header in (('decodeStored', r'def decodeStored\('), ('read', r'private def read\('),
                            ('decode at a version', r'def decode\(n: Node, version'),
                            ('fromEncoded', r'def fromEncoded\('), ('add', r'extension \(u: ConwayParamUpdate\)'))),
+    ('ConwayParamUpdate.byKey', CONWAY_PARAM_UPDATE, r'final case class ConwayParamUpdate\b', r'def byKey\b'),
     # the cost models of a stored update, by the decoder version of the state
     ('object CostModelDecode', f'{LEDGER_MAIN}/CostModelDecode.scala', None, r'object CostModelDecode:'),
     # the orders the maps and sets of the state are written in
@@ -268,12 +273,14 @@ FORMAT_MEMBERS = (
                            ('decoded', r'private def decoded\('), ('Decoder', r'private final class Decoder\('))),
     ('Document', f'{CODEC_MAIN}/Document.scala', None, r'private\[codec\] final class Document\('),
 )
-# The definitions inside a pinned one that no snapshot's body passes through: they are left out of its digest. What is
-# not named here stays pinned, so that a new helper of the V10 path is seen without an entry.
+# The definitions inside a pinned one that no snapshot's body and no SCLS file passes through: they are left out of its
+# digest. What is not named here stays pinned, so that a new helper of the V10 path is seen without an entry. A reader
+# of a transaction body is among them: which stored blocks replay is a matter of the ledger's rules, none of which the
+# guard pins.
 NOT_FORMAT = {
-    # a relay as a transaction body, a held registration, an imported SCLS file and the ledger peers read it
-    'object PoolRelays': (r'def decode\(relays: Bytes\)', r'def decode\(relays: Bytes, limits', r'def decodeWire\(',
-                          r'def fromBody\(', r'def ledgerRelays\(', r'def connectable\(', r'def peerRelays\('),
+    # a relay as a transaction body, the failures sent to a client and the ledger peers read it
+    'object PoolRelays': (r'def decode\(relays: Bytes\)', r'def fromBody\(', r'def ledgerRelays\(',
+                          r'def connectable\(', r'def peerRelays\('),
     # an update applied to the parameters, and the readers of an update in a transaction body
     'enum ConwayParam': (r'def applyTo\(',),
     'object ConwayParam': (r'private\[ledger\] def everyEra\(', r'private\[ledger\] val decoders\b'),
@@ -844,8 +851,11 @@ def format_sources(root: Path) -> dict:
 
 
 def without(code: str, header: str, what: str) -> str:
-    """`code` less the definition of `header` in it, which is there once, as whole lines."""
+    """`code` less the definition of `header` in it, which is there once, as whole lines. One with a semicolon is
+    refused, as another definition could stand behind it."""
     inner = member(code, None, header, what).splitlines()
+    if any(';' in line for line in inner):
+        raise SurfaceError(f'{what}: a semicolon in a definition left out')
     lines = code.splitlines()
     at = [i for i in range(len(lines)) if lines[i:i + len(inner)] == inner]
     if len(at) != 1:

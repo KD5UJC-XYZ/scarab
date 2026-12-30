@@ -9,7 +9,7 @@
   "decided_at": "2026-12-28T17:10:22Z",
   "decision": "The owner approved the two pull requests of #1016, one at a time after the 12.0 work: this first one changes the check only (modules under tools/ are read, definitions no snapshot passes through are left out of the pins, the test suites of the Haskell state codecs may change in a storage format change), the second adds tests that pin persisted layouts the check does not see yet.",
   "question": "Do you approve a storage format change for #1016, in two pull requests, that changes only the storage format check, its records, tests and docs, with no change to any byte Scarab reads or writes?",
-  "surface_sha256": "755ed77e984fbc0b3c310d926ec9ae0284793592bf3955aa5d4b847e762cd467"
+  "surface_sha256": "670b5d788c723016c7dac1527f9ba6ac0489a8cc50ef1dbff8e7292991288a19"
  },
  "surface": {
   "fixtures": {
@@ -136,6 +136,7 @@
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/CborRead.scala#CborRead.indefinite": "ee88047a3b781d93a04ee0e49db718aec18d379feb4e7fd2b93c3d62deef48e5",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/CborRead.scala#CborRead.text": "e7a5dcc4fb87f2f9a37194b237f14313d43548c46868e9a1a3b3c373be112b22",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ConwayParamUpdate.scala#ConwayParamUpdate.add": "7064cdeae6f36cc198741ae245c4604a8ae005e01d031816350120dafa32d23d",
+   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ConwayParamUpdate.scala#ConwayParamUpdate.byKey": "82dcda2001d103fc3747e193cef00710f4212fa95ac517641c73e9caa6189e69",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ConwayParamUpdate.scala#ConwayParamUpdate.decode at a version": "187bdbb9b1689b8fd84e24e13dccc0c857a7b807dc691725384316a194ef32b6",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ConwayParamUpdate.scala#ConwayParamUpdate.decodeStored": "0a49b5162d9f1c07bd1d2fb48811fb9ef9a503fad5bcf273c5a5c589765728ca",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ConwayParamUpdate.scala#ConwayParamUpdate.fromEncoded": "218f75cfb8ff8fc7e2733734a7210d3f93d8e75e09e95bf91921060af298aee1",
@@ -151,7 +152,7 @@
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayIp.fromOctets": "e57d3eeb4bbc786609d3aee533572ab01b7515a342adf1a1328baa4a5ef8e737",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#RelayPort": "050121597e080a4e8e5e55b0ced6e52cfa88d7d8f8a390a21d228c184615cf50",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object Ipv6": "7a93d1fe6bc62cc613437a5bd7b3582e917145debecc062f4f0b8de447c54bfa",
-   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "13b9e19ca9d2579b735cc14dd1241c5ade1972b61554f13d785c10e300ebf7e1",
+   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala#object PoolRelays": "0ece38df7a4543d1c4f9fa9c9e83a031e4746b976e9de83ec0dc995db605f2e0",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadata": "7f0627ea5bf3aee19e6c1d2466d23f7c4d6d0cf9aef3aef171fb7c88af985bf0",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.metadataAt": "163d3e29e53ee1d86471d72789a8d936f803d114148f66a5cf732bc0a0cf1df0",
    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala#PoolParams.urlAt": "bef0e0e0bf7fac853f01f52689b4a04a8197fcf6108d2e0947bcd8f389af4211",
