@@ -12,5 +12,6 @@
 - `relay` fails when the Haskell relay's tip was not read, and counts a sample without its answer as behind.
 - `e2e` removes a container that an interrupted run was copying a node out of, and `e2e` and `relay` remove the copied
   binaries, `relay` also when its cluster did not start.
-- A LocalTxMonitor check of `e2e` fails when a node refuses its payment for anything but spent inputs.
+- A LocalTxMonitor check of `e2e` fails when a node refuses its payment, unless for spent inputs alone and with the
+  payment in its mempool or on its chain.
 - `relay --node-image` runs the pools and the Haskell relay on the `cardano-node` of another reference image.

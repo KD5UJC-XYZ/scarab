@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from devnet import eramonitor  # noqa: E402
 from devnet.cbor import Tag, enc  # noqa: E402
+from devnet.eracases import Held  # noqa: E402
 from devnet.ntcquery import decode_all  # noqa: E402
 
 SOURCE = b"\x51" * 32  # the transaction whose output the payment spends
@@ -80,6 +81,52 @@ class Judging(unittest.TestCase):
         self.assertFalse(row["scalaListed"])
         self.assertTrue(row["referenceListed"])
 
+    def test_a_payment_both_list_in_the_next_era_is_no_check_of_this_one(self):
+        """The chain left the era after it was read."""
+        for kind in ("tip", "earlier"):
+            listing = {TXID: item(5, tx())}
+            row = eramonitor.judge("alonzo", kind, TXID, listing, dict(listing))
+            self.assertEqual((row["verdict"], row["listedEra"]), ("notObserved", 5))
+            self.assertIn("under era 5", row["reason"])
+
+    def test_a_refusal_for_spent_inputs_needs_the_payment_at_the_node_that_gave_it(self):
+        spent, held = refused("shelley", [0, [4, [0, [[SOURCE, 0]]]]]), {TXID: item(1, tx(3))}
+        inputs = eramonitor.payment_inputs(tx())
+        for name, listings, replies in (("Scala node", ({}, held), (spent, None)),
+                                        ("reference", (held, {}), (None, spent))):
+            for on_chain, verdict in ((False, "failed"), (True, "notObserved")):
+                row = eramonitor.judge("shelley", "tip", TXID, *listings, *replies, inputs=inputs,
+                                       on_chain=lambda node: on_chain and node == name)
+                with self.subTest(name, on_chain=on_chain):
+                    self.assertEqual(row["verdict"], verdict)
+        row = eramonitor.judge("shelley", "tip", TXID, held, dict(held), spent, None, inputs=inputs)
+        self.assertEqual(row["verdict"], "passed")
+
+    def test_the_block_of_the_reference_is_looked_for_on_the_refusing_nodes_chain(self):
+        asked = []
+
+        class Node:
+            def __init__(self, container, *_, **__):
+                self.container = container
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def find_intersect(self, points):
+                asked.append((self.container, points))
+                return [found]
+        block = Held("shelley", 90, "ab" * 32)
+        with mock.patch.object(eramonitor, "Session", Node), \
+                mock.patch.object(eramonitor, "transactions_held", lambda session: {TXID: block}):
+            for found, expected in ((5, True), (6, False)):
+                self.assertIs(eramonitor.has_on_chain("s", "r", "n", TXID, "Scala node"), expected)
+            self.assertFalse(eramonitor.has_on_chain("s", "r", "n", "00", "Scala node"))
+            self.assertTrue(eramonitor.has_on_chain("s", "r", "n", TXID, "reference"))
+        self.assertEqual(asked, [(None, [(90, b"\xab" * 32)])] * 2)
+
     def test_a_later_era_transaction_must_be_refused_alike(self):
         mismatch = bytes.fromhex("8282066643") + b"onway" + bytes.fromhex("82056742") + b"abbage"
         self.assertEqual(eramonitor.judge("babbage", "later", TXID, {}, {}, mismatch, mismatch)["verdict"], "passed")
@@ -96,9 +143,10 @@ class LaterEraReread(unittest.TestCase):
     SPENT = bytes.fromhex("81820482820082008204820582001a85293d48820082008204820081825820") + SOURCE + b"\x00"
     HELD = {TXID: item(4, tx())}
 
-    def judge(self, scala, reference, reply_scala, reply_reference):
+    def judge(self, scala, reference, reply_scala, reply_reference, on_chain=False):
         return eramonitor.judge("alonzo", "later", TXID, scala, reference, reply_scala, reply_reference, rereads=True,
-                                inputs=eramonitor.payment_inputs(tx()))
+                                inputs=eramonitor.payment_inputs(tx()),
+                                on_chain=lambda node: on_chain and node == "Scala node")
 
     def test_taken_by_both_under_the_current_era_with_the_same_bytes_passes(self):
         row = self.judge(self.HELD, dict(self.HELD), None, None)
@@ -117,6 +165,7 @@ class LaterEraReread(unittest.TestCase):
                 "the Scala node refuses its era": (self.HELD, dict(self.HELD), self.MISMATCH, None),
                 "the Scala node lists other bytes": ({TXID: item(4, tx(3))}, self.HELD, self.SPENT, None),
                 "refused by both ledgers": ({}, {}, self.SPENT, self.SPENT),
+                "refused for its input by a Scala node that never had it": ({}, self.HELD, self.SPENT, None),
                 "other bytes": ({TXID: item(4, tx(3))}, self.HELD, None, None),
                 "listed under the later era": (later, dict(later), None, None)}.items():
             with self.subTest(name):
@@ -125,8 +174,8 @@ class LaterEraReread(unittest.TestCase):
     def test_a_payment_a_node_met_before_its_submission_is_not_observed(self):
         for name, outcome in {
                 "relayed to the Scala node first": (self.HELD, self.HELD, self.SPENT, None),
-                "in a block the Scala node has first": ({}, self.HELD, self.SPENT, None),
-                "in a block before the second submission": ({}, {}, self.SPENT, None),
+                "in a block the Scala node has first": ({}, self.HELD, self.SPENT, None, True),
+                "in a block before the second submission": ({}, {}, self.SPENT, None, True),
                 "in a block before the snapshots": ({}, {}, None, None)}.items():
             with self.subTest(name):
                 self.assertEqual(self.judge(*outcome)["verdict"], "notObserved")
@@ -142,7 +191,7 @@ class LaterEraReread(unittest.TestCase):
                             "another era's ledger": enc([[3, [[0, [4, [0, [[SOURCE, 0]]]]]]]])}.items():
             for listings in ((self.HELD, dict(self.HELD)), ({}, self.HELD), ({}, {})):
                 with self.subTest(name, listed=[bool(x) for x in listings]):
-                    row = self.judge(*listings, reply, None)
+                    row = self.judge(*listings, reply, None, on_chain=True)
                     self.assertEqual(row["verdict"], "failed")
                     self.assertIn("refused by the Scala node", row["problems"][0])
 
@@ -202,7 +251,7 @@ class LaterEraReread(unittest.TestCase):
 
 class RacedCheckTest(unittest.TestCase):
     """A check a block beat is made again at once with a new payment, a few times."""
-    def walk(self, unlisted, reply=None):
+    def walk(self, unlisted, reply=None, on_chain=False):
         """The first row of a walk in which the node does not list the first `unlisted` payments, and the payments
         that check took."""
         sent = []
@@ -218,7 +267,9 @@ class RacedCheckTest(unittest.TestCase):
         load = SimpleNamespace(wallets=[None], monitor_evidence=rows, name="n", log=lambda _: taken.append(len(sent)),
                                reading=lambda: {"era": "Shelley"}, confirm=lambda _: None)
         taken = []
-        with mock.patch.object(eramonitor, "payment", payment), mock.patch.object(eramonitor, "exchange", exchange):
+        with mock.patch.object(eramonitor, "payment", payment), mock.patch.object(eramonitor, "exchange", exchange), \
+                mock.patch.object(eramonitor, "has_on_chain", lambda s, r, name, txid, node: on_chain and (
+                    (s, r, name, txid, node) == ("s", "r", "n", f"{len(sent):02d}", "Scala node"))):
             eramonitor.walk(load, "shelley", "s", "r")
         return rows[0], taken[0]
 
@@ -233,7 +284,10 @@ class RacedCheckTest(unittest.TestCase):
         row, taken = self.walk(1, refused("shelley", [0, [1, [b"\x07" * 28]]]))
         self.assertEqual((row["verdict"], taken), ("failed", 1))
         self.assertIn("the Scala node refused the payment", eramonitor.failures([row])[0])
-        row, taken = self.walk(1, refused("shelley", [0, [4, [0, [[SOURCE, 0]]]]]))
+        spent = refused("shelley", [0, [4, [0, [[SOURCE, 0]]]]])
+        row, taken = self.walk(1, spent)
+        self.assertEqual((row["verdict"], taken), ("failed", 1))
+        row, taken = self.walk(1, spent, on_chain=True)
         self.assertEqual((row["verdict"], taken, len(row["raced"])), ("passed", 2, 1))
 
     def test_it_gives_up_after_the_last_payment(self):

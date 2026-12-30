@@ -17,14 +17,16 @@ Once per era, from a wallet of the load, on the Scala follower's local socket an
 Each snapshot is acquired right after its submission, before a block can take the transaction; a payment that a
 block or the relay brought to a node first shows nothing, and the check is made again with a new one, `ATTEMPTS` in
 all. The row then says why (`raced`). Such a node refuses the payment for its spent inputs and for nothing else
-(`only_spent`); any other refusal fails the check at once. A check none of the payments observed is `notObserved`:
-incomplete, never a pass (CNF-2). The walk waits for the reference to take each payment in a block, so that the load's
-next transactions see its output spent.
+(`only_spent`), and lists the payment or has it on its chain (`has_on_chain`); any other refusal fails the check at
+once. A check none of the payments observed is `notObserved`: incomplete, never a pass (CNF-2). The walk waits for the
+reference to take each payment in a block, so that the load's next transactions see its output spent.
 """
+from functools import partial
+
 from . import compare, eratx
 from .ntcquery import decode, decode_all
 from .eraload import MAGIC
-from .ntclocal import Session, raw_tx_id
+from .ntclocal import Session, raw_tx_id, transactions_held
 
 ORDER = ["shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
 INDEX = {era: i + 1 for i, era in enumerate(ORDER)}
@@ -100,10 +102,10 @@ def bytes_differ(scala, reference):
     return f"the listed bytes differ: Scala {scala.hex()[:200]}, reference {reference.hex()[:200]}"
 
 
-def judge_reread(era, scala, reference, reply_scala, reply_reference, inputs):
+def judge_reread(era, scala, reference, reply_scala, reply_reference, inputs, on_chain):
     """What became of a later era's payment, sent to a reference that reads it again in the ledger's era and then to
     the Scala node: (refused alike, why it was not observed or None, problems). `scala` and `reference` are the item
-    each lists for it, or None."""
+    each lists for it, or None, and `on_chain` as in `judge`."""
     if reply_reference is not None and reply_scala is not None:
         if reply_scala != reply_reference:
             return True, None, [f"the replies differ: Scala {reply_scala.hex()}, reference {reply_reference.hex()}"]
@@ -117,7 +119,7 @@ def judge_reread(era, scala, reference, reply_scala, reply_reference, inputs):
         # payment's own submission; the same reply to a payment it had not met shows nothing else, so this is no pass
         if scala is not None and reference is not None and scala != reference:
             return False, None, [bytes_differ(scala, reference)]
-        if not only_spent(reply_scala, era, inputs):
+        if not only_spent(reply_scala, era, inputs) or scala is None and not on_chain("Scala node"):
             return False, None, [f"accepted by the reference, refused by the Scala node: {reply_scala.hex()}"]
         return False, f"the Scala node's ledger refused the payment, which it had met before: {reply_scala.hex()}", []
     if scala is None or reference is None:
@@ -128,16 +130,19 @@ def judge_reread(era, scala, reference, reply_scala, reply_reference, inputs):
     return False, None, problems
 
 
-def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=None, rereads=False, inputs=frozenset()):
+def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=None, rereads=False, inputs=frozenset(),
+          on_chain=lambda node: False):
     """The verdict of one check (`tip`, `earlier` or `later`) as a dict: `passed`, `failed` with its problems, or
-    `notObserved` (a node did not list the transaction, and refused it, if it did, for spent inputs alone). `scala` and
-    `reference` are the items each listed by id; `rereads`: the reference reads a later era's transaction again in the
-    ledger's era; `inputs`: the payment's (`payment_inputs`)."""
+    `notObserved` (a node did not list the transaction, or both list it in another era than the check is about). A node
+    may refuse the payment for spent inputs alone, when it had met it before: when it lists it or has it `on_chain`.
+    `scala` and `reference` are the items each listed by id; `rereads`: the reference reads a later era's transaction
+    again in the ledger's era; `inputs`: the payment's (`payment_inputs`); `on_chain`: whether the chain of a node, by
+    its name here, has it."""
     row = {"era": era, "kind": kind, "tx": txid}
     problems = []
     if kind == "later" and rereads:
         ours, theirs = scala.get(txid), reference.get(txid)
-        refused, unobserved, problems = judge_reread(era, ours, theirs, reply_scala, reply_reference, inputs)
+        refused, unobserved, problems = judge_reread(era, ours, theirs, reply_scala, reply_reference, inputs, on_chain)
         row.update(accepted=not refused, reply=None if reply_reference is None else reply_reference.hex())
         if unobserved is not None:
             row.update(verdict="notObserved", reason=unobserved)
@@ -153,8 +158,10 @@ def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=N
     else:
         ours, theirs = scala.get(txid), reference.get(txid)
         replies = {"Scala node": reply_scala, "reference": reply_reference}
+        held = {"Scala node": ours, "reference": theirs}
         problems += [f"the {node} refused the payment: {reply.hex()}" for node, reply in replies.items()
-                     if reply is not None and not only_spent(reply, era, inputs)]
+                     if reply is not None and not (only_spent(reply, era, inputs)
+                                                   and (held[node] is not None or on_chain(node)))]
         if ours is None or theirs is None:
             row.update(scalaListed=ours is not None, referenceListed=theirs is not None)
             if not problems:
@@ -165,6 +172,10 @@ def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=N
             if ours != theirs:
                 problems.append(bytes_differ(ours, theirs))
             row["itemBytes"] = len(theirs)
+            if not problems and item_era(theirs) != INDEX[era]:  # the chain left the era before the snapshots
+                row.update(verdict="notObserved",
+                           reason=f"both nodes list it under era {item_era(theirs)}, not {era}'s")
+                return row
     row["verdict"] = "failed" if problems else "passed"
     if problems:
         row["problems"] = problems
@@ -196,6 +207,16 @@ def exchange(scala_socket, reference_socket, name, index, tx, reference_first=Fa
     return reply_scala, reply_reference, scala, reference
 
 
+def has_on_chain(scala_socket, reference_socket, name, txid, node):
+    """Whether the chain of `node`, a name of `judge`'s, has the block in which the reference's has the payment."""
+    with Session(f"{name}-ref", reference_socket, MAGIC) as r:
+        block = transactions_held(r).get(txid)
+    if block is None or node == "reference":
+        return block is not None
+    with Session(None, scala_socket, MAGIC, host=True) as s:
+        return s.find_intersect([(block.slot, bytes.fromhex(block.hash))])[0] == 5
+
+
 def walk(load, era, scala_socket, reference_socket=None, rereads=False):
     """The checks of `era` (a name of `ORDER`), appended to `load.monitor_evidence`; `rereads` as in `judge`."""
     reference_socket = reference_socket or compare.reference_socket()
@@ -222,7 +243,8 @@ def walk(load, era, scala_socket, reference_socket=None, rereads=False):
             reply_scala, reply_reference, scala, reference = exchange(
                 scala_socket, reference_socket, load.name, INDEX[written], tx, reference_first=reread)
             row = judge(era, kind, txid, scala, reference, reply_scala, reply_reference, rereads=reread,
-                        inputs=payment_inputs(tx))
+                        inputs=payment_inputs(tx),
+                        on_chain=partial(has_on_chain, scala_socket, reference_socket, load.name, txid))
             if kind != "later" or reread and row["accepted"]:
                 load.confirm(txid)
             if row["verdict"] != "notObserved":
