@@ -6,8 +6,8 @@ name: PQ witness verification timing
 # each so that the spread between virtual machines shows. One job compiles the ledger module (the JVM harness's
 # classpath) once; each bench job then builds the Go harness, makes its own vectors and runs both harnesses
 # (bench/runner-job.sh), and keeps what it measured and the machine as it saw it as a workflow artifact.
-# It runs on demand, and on a push to its own scratch branch only: never on main, on a pull request or on a merge
-# group, and it shares no concurrency group or cache with any other workflow. The JDK is Azul Zulu 25 from
+# Runs on manual dispatch or on pushes to ci/pq-witness-bench. Pushes to main, pull requests and merge groups do not
+# trigger it. It shares no concurrency group or cache with any other workflow. The JDK is Azul Zulu 25 from
 # setup-java, not the Temurin build the other workflows use.
 on:
   workflow_dispatch:

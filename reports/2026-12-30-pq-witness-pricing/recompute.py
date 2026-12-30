@@ -28,7 +28,8 @@ Rules:
   - medians of an even count are the mean of the two middle values (statistics.median);
   - hardware: a job's time and ratio are the median over its processes, as above; a row (one machine, or one runner label and
     processor model) gives the median over its jobs, with the least and greatest job; A's and B's first runs are job 1, from
-    timing-samples.tsv; variant sha-off is the Go harness with Go's SHA-256 instructions turned off (GODEBUG), apart from the rest;
+    timing-samples.tsv; variant sha-off is the Go harness with Go's SHA-256 instructions turned off (GODEBUG), apart from the rest,
+    and its table compares it with the default only over the jobs that ran both;
   - a witness's bytes are its [key object, signature object] item as encoded in the witness set; its fee is minFeeA times
     those bytes; Ed25519's is computed for a 32-byte key and a 64-byte signature (1 + 2 + 32 + 2 + 64 = 101 bytes);
   - lovelace per microsecond = witness fee / the scheme's verify time; relative to Ed25519 = (fee / Ed25519's fee) divided
@@ -255,9 +256,9 @@ def hardware_jobs():
     return {(r["platform"], r["job"]): r for r in read_tsv(M / "hardware-jobs.tsv")}
 
 
-def hardware(fees):
+def job_medians():
+    """(platform, job, variant, implementation, mode, scheme) -> (median over the job's processes, median ratio, processes)"""
     pm, jobs = process_medians(), hardware_jobs()
-    fee = {r["scheme"]: int(r["witness_fee"]) for r in fees}
     per_job = {}
     for (plat, job, var, impl, mode) in sorted({(k[0], k[1], k[2], k[3], k[6]) for k in pm}):
         procs = sorted({k[4] for k in pm if (k[0], k[1], k[2], k[3], k[6]) == (plat, job, var, impl, mode)}, key=int)
@@ -269,9 +270,18 @@ def hardware(fees):
             per_job[(plat, job, var, impl, mode, s)] = (st.median(t), st.median(q), len(procs))
     if {(k[0], k[1]) for k in per_job} != set(jobs):
         raise SystemExit("hardware-jobs.tsv and the processes name different jobs")
+    return per_job
+
+
+def groups_of(jobs):
+    return sorted({(p, jobs[(p, j)]["cpu"]) for (p, j) in jobs}, key=lambda g: (PLATFORMS.index(g[0]), g[1]))
+
+
+def hardware(fees):
+    jobs, per_job = hardware_jobs(), job_medians()
+    fee = {r["scheme"]: int(r["witness_fee"]) for r in fees}
     rows = []
-    groups = sorted({(p, jobs[(p, j)]["cpu"]) for (p, j) in jobs}, key=lambda g: (PLATFORMS.index(g[0]), g[1]))
-    for plat, cpu in groups:
+    for plat, cpu in groups_of(jobs):
         js = sorted((j for (p, j) in jobs if p == plat and jobs[(p, j)]["cpu"] == cpu), key=int)
         for var, impl, mode, s in sorted({k[2:] for k in per_job if k[0] == plat and k[1] in js}):
             got = [per_job[(plat, j, var, impl, mode, s)] for j in js if (plat, j, var, impl, mode, s) in per_job]
@@ -350,19 +360,33 @@ def hardware_markdown(hw, fees):
         lines.append(f"| {NAMES[s]} | " + " | ".join(cells) + " |")
     out["hardware ranges"] = lines
     lines = []
-    for plat, cpu in groups:
-        off = get.get((plat, cpu, "dingo", "sha-off", "verify", "slhdsa128s"))
-        if off is None:
-            continue
-        on = get[(plat, cpu, "dingo", "default", "verify", "slhdsa128s")]
-        others = [abs(get[(plat, cpu, "dingo", "sha-off", "verify", s)]["median_us"] / get[(plat, cpu, "dingo", "default", "verify", s)]["median_us"] - 1)
-                  for s in ["ed25519", "ed25519-go"] + SCHEMES[1:] if s != "slhdsa128s"]
-        js = [j for k, j in jobs.items() if k[0] == plat and j["cpu"] == cpu and j["sha256_ns"]]
-        sha = f"{st.median(float(j['sha256_ns']) for j in js):.0f} / {st.median(float(j['sha256_ns_shaoff']) for j in js):.0f}" if js else "not measured"
-        lines.append(f"| {who(plat, cpu)} | {sha} | {on['median_us']:.1f} / {off['median_us']:.1f} | {off['median_us'] / on['median_us']:.2f} | "
-                     f"{on['ratio_to_ed25519']:.2f} / {off['ratio_to_ed25519']:.2f} | {max(others) * 100:.1f}% |")
+    for r in sha_toggle():
+        lines.append(f"| {who(r['platform'], r['cpu'])} | {r['jobs']} | {r['sha']} | {r['on_us']:.1f} / {r['off_us']:.1f} | "
+                     f"{r['off_us'] / r['on_us']:.2f} | {r['on_ratio']:.2f} / {r['off_ratio']:.2f} | {r['others'] * 100:.1f}% |")
     out["hardware sha-off"] = lines
     return out
+
+
+def sha_toggle():
+    """per platform and processor, over the jobs that ran Go both by default and with its SHA-256 instructions off: Dingo's
+    SLH-DSA verify time and ratio to Ed25519 each way (medians over those jobs), the largest relative change of any other
+    scheme's verify time, and the SHA-256 probe each way"""
+    jobs, per_job = hardware_jobs(), job_medians()
+    rows = []
+    for plat, cpu in groups_of(jobs):
+        js = sorted((j for (p, j) in jobs if p == plat and jobs[(p, j)]["cpu"] == cpu
+                     and (p, j, "sha-off", "dingo", "verify", "slhdsa128s") in per_job), key=int)
+        if not js:
+            continue
+        med = lambda var, s, i: st.median(per_job[(plat, j, var, "dingo", "verify", s)][i] for j in js)
+        others = [abs(med("sha-off", s, 0) / med("default", s, 0) - 1) for s in ["ed25519", "ed25519-go"] + SCHEMES[1:] if s != "slhdsa128s"]
+        probes = [jobs[(plat, j)] for j in js if jobs[(plat, j)]["sha256_ns"]]
+        sha = (f"{st.median(float(j['sha256_ns']) for j in probes):.0f} / {st.median(float(j['sha256_ns_shaoff']) for j in probes):.0f}"
+               if probes else "not measured")
+        rows.append(dict(platform=plat, cpu=cpu, jobs=len(js), sha=sha, on_us=med("default", "slhdsa128s", 0),
+                         off_us=med("sha-off", "slhdsa128s", 0), on_ratio=med("default", "slhdsa128s", 1),
+                         off_ratio=med("sha-off", "slhdsa128s", 1), others=max(others)))
+    return rows
 
 
 def job_spreads(hw):
@@ -485,6 +509,9 @@ def main():
           % (ed_steps, ed_steps / 1e6, float(PRICE_STEPS * ed_steps), float(PRICE_MEM * 10)))
     print("largest witness-mode over verify-mode median: " + ", ".join(f"{m} {i} {v * 100:.1f}%" for (m, i), v in sorted(overheads(tim).items())))
     one, label = job_spreads(hw)
+    for r in sha_toggle():
+        print(f"SHA-256 instructions off, {r['platform']}, {r['cpu']}, over {r['jobs']} job(s): Dingo SLH-DSA {r['on_us']:.2f} -> "
+              f"{r['off_us']:.2f} us ({(r['off_us'] / r['on_us'] - 1) * 100:+.2f}%), other schemes at most {r['others'] * 100:.2f}%")
     print("largest spread between jobs on one processor model (verify), greatest job over least:")
     for (plat, cpu, impl), (v, w) in sorted(one.items()):
         print(f"  {plat}, {cpu}, {impl}: {v * 100:.1f}% ({w})")
