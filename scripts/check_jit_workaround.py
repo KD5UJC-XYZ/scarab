@@ -281,6 +281,13 @@ LAUNCHERS: dict[str, Launcher] = {
                                          "it times key code and gives no ledger result", exempt=1),
     "models/src/test/scala/xyz/kd5ujc/scarab/models/RuntimeCauseSuite.scala": Launcher(
         1, check_quoted_options, "the terminal-depth probe's JVM"),
+    "reports/2026-12-30-pq-witness-pricing/bench/runbench.sh": Launcher(
+        1, check_literal_launches, "the witness-pricing report's verification benchmark on our machines"),
+    "reports/2026-12-30-pq-witness-pricing/bench/runner-job.sh": Launcher(
+        2, None, "the witness-pricing report's verification benchmark on a GitHub-hosted runner, with the options; "
+                 "exempt: `java -version`, which runs no Scarab code", exempt=1),
+    ".github/workflows/pq-witness-bench.yml": Launcher(1, None, "exempt: the harness job's `java -version`, which runs "
+                                                                "no Scarab code", exempt=1),
 }
 # The Python launchers whose options come from jit_workaround, beyond those that start the JVM themselves.
 OPTION_SOURCES: dict[str, Callable[[str], list[str]]] = {"scripts/conformance/scenarios.py": check_python_launcher}
