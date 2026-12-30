@@ -63,6 +63,8 @@ def require_safe(db, work, out):
             raise UnsafeSource(f"{file} is not a plain file")
         if file.suffix == ".epoch":
             raise UnsafeSource(f"{file} is of an old database format, which db-analyser would convert")
+        if file.suffix == ".chunk" and file.stat().st_size and not file.with_suffix(".secondary").exists():
+            raise UnsafeSource(f"{file} has no .secondary file, which tells the chain: let a node open the database first")
     if within(work, db) or within(db, work) or within(out, db):
         raise UnsafeSource(f"--work {work} and --out {out} have to be outside --db {db}, and --db outside --work")
     if within(work, out) or within(out, work):
@@ -98,9 +100,9 @@ def lay_out(source, chunks, target):
 
 
 def sizes(immutable, chunks):
-    """{file name: bytes} of the `chunks` of `immutable`, without the `primary` files, which `db-analyser` may write
-    anew."""
-    files = [immutable / f"{c}.{ext}" for c in chunks for ext in ("chunk", "secondary")]
+    """{file name: bytes} of the `chunk` files of `chunks` in `immutable`: they have the blocks, and `db-analyser` may
+    write the index files anew from them."""
+    files = [immutable / f"{c}.chunk" for c in chunks]
     return {f.name: f.stat().st_size for f in files if f.exists()}
 
 
@@ -176,6 +178,14 @@ def blocks_of(immutable, chunks, size=None):
     return {"bytes": read, "sha256": digest.hexdigest()}
 
 
+def configuration_of(config_dir):
+    """The SHA-256 of `config.json` in `config_dir` and of each genesis file it names: what db-analyser reads of it."""
+    config = pathlib.Path(config_dir) / "config.json"
+    genesis = sorted((k, v) for k, v in json.loads(config.read_text()).items() if k.endswith("GenesisFile") and v)
+    digests = [hashlib.sha256(f.read_bytes()).hexdigest() for f in (config, *(config.parent / v for _, v in genesis))]
+    return hashlib.sha256("".join(digests).encode()).hexdigest()
+
+
 class Source:
     """What the rows of an output directory were made of: the blocks the run used (`blocks_of`) and every option that
     decides which rows there are and what the analyser checked. `<out>/source.json` has it from before the first row
@@ -201,9 +211,14 @@ class Source:
         write(self.file, self.own)
 
     def require_unchanged(self):
-        """OtherSource unless the database still has the blocks it had when the run began."""
-        self.require_blocks(self.own["blocks"], "the database changed during the run, and the epochs written may be of "
-                                                "two chains: run it again with an empty --out")
+        """OtherSource unless the database still has the blocks it had when the run began. The rows may then be of two
+        chains, so the directory no longer names a source and no later run takes them."""
+        try:
+            self.require_blocks(self.own["blocks"], "the database changed during the run, and the epochs written may be "
+                                                    "of two chains: run it again with an empty --out")
+        except OtherSource:
+            self.file.unlink()
+            raise
 
     def require_blocks(self, blocks, otherwise):
         if blocks_of(self.immutable, self.chunks, blocks["bytes"]) != blocks:
@@ -256,13 +271,14 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     index = Index(out)
     source = Source(out, immutable, chunks, {
         "analyser": release.version, "live": live, "fullLedgerValidation": full_ledger_validation, "threshold": threshold,
-        "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
+        "configuration": configuration_of(config_dir), "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
     source.claim(index.rows)
     for left in [d for d in work.iterdir() if re.fullmatch(r"seeds?|seg\d+", d.name)]:
         shutil.rmtree(left)  # an interrupted run's
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]
     if not todo:
+        source.require_unchanged()
         return index.rows
     segments = [todo[i:i + seed_every] for i in range(0, len(todo), seed_every)]
     seeds = [threading.Event() for _ in segments]

@@ -186,6 +186,11 @@ class ReferenceRunTest(unittest.TestCase):
         self.opened = lambda immutable: None  # what the analyser does to the database it opens
         self.said = lambda slot: f"Snapshot stored at SlotNo {slot}"
         self.source("db", self.HASHES)
+        self.configure({"ShelleyGenesisFile": "shelley.json"}, "{}")
+
+    def configure(self, settings, shelley):
+        (self.root / "config.json").write_text(json.dumps(settings))
+        (self.root / "shelley.json").write_text(shelley)
 
     def source(self, name, hashes):
         immutable = self.root / name / "immutable"
@@ -304,12 +309,49 @@ class ReferenceRunTest(unittest.TestCase):
         self.opened = lambda _: self.chunks("db", self.HELD, b"x")
         with self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
             self.run_reference()
-        with self.assertRaisesRegex(reference.OtherSource, "of another chain"):
+        self.opened = lambda _: None
+        self.chunks("db", self.HELD, b"b")
+        with self.assertRaisesRegex(reference.OtherSource, "source.json is missing"):
             self.run_reference()
+
+    def test_a_database_that_changes_while_nothing_is_to_do_is_noticed(self):
+        from unittest import mock
+        self.chunks("db", self.HELD, b"b")
+        self.run_reference()
+        (self.root / "work" / "seed").mkdir(exist_ok=True)
+        real = shutil.rmtree
+
+        def remove(directory, **options):
+            self.chunks("db", self.HELD, b"x")
+            real(directory, **options)
+        with mock.patch.object(reference.shutil, "rmtree", side_effect=remove), \
+                self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            self.run_reference()
+
+    def test_rows_of_another_configuration_or_genesis_are_refused(self):
+        self.run_reference()
+        self.launched.clear()
+        for settings, shelley in (({"ShelleyGenesisFile": "shelley.json", "TestConwayHardForkAtEpoch": 1}, "{}"),
+                                  ({"ShelleyGenesisFile": "shelley.json"}, '{"k": 5}')):
+            self.configure(settings, shelley)
+            with self.subTest(settings), self.assertRaisesRegex(reference.OtherSource, "of another run .configuration"):
+                self.run_reference()
+        self.assertEqual(self.launched, [])
+
+    def test_a_chunk_without_its_index_is_refused(self):
+        (self.chunks("db", self.HELD, b"b") / "00001.secondary").unlink()
+        with self.assertRaisesRegex(reference.UnsafeSource, "00001.chunk has no .secondary file"):
+            self.run_reference()
+        self.assertEqual(self.launched, [])
+
+    def test_an_index_the_analyser_writes_anew_is_no_damage(self):
+        self.chunks("db", self.HELD, b"bbbb")
+        self.opened = lambda copy: (copy / "00001.secondary").write_bytes(b"s")
+        self.assertEqual(len(self.run_reference()), 3)
 
     def test_a_chunk_the_analyser_cut_ends_the_run_with_an_error(self):
         self.chunks("db", self.HELD, b"bbbb")
-        for name, cut in (("00001.chunk", lambda f: f.write_bytes(b"chunk")), ("00001.secondary", lambda f: f.unlink())):
+        for name, cut in (("00001.chunk", lambda f: f.write_bytes(b"chunk")), ("00001.chunk", lambda f: f.unlink())):
             self.opened = lambda copy: cut(copy / name)
             shutil.rmtree(self.root / "out", ignore_errors=True)
             with self.subTest(name), self.assertRaisesRegex(reference.NotProjected, f"cut {name} from "):
