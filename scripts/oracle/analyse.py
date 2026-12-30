@@ -111,7 +111,8 @@ class Analyser:
         r = subprocess.run(self.launch(args), text=True, capture_output=True, timeout=timeout)
         self.last_seconds = time.monotonic() - started
         if r.returncode != 0:
-            raise AnalyserError(f"db-analyser failed ({r.returncode}): {(r.stdout + r.stderr)[-1500:]}")
+            said = (r.stdout + r.stderr).split("CallStack")[0]  # the reason; the Haskell call stack after it is longer
+            raise AnalyserError(f"db-analyser failed ({r.returncode}): {said[-1000:]}")
         text = r.stdout + r.stderr
         tip = TIP.search(text)
         if tip:

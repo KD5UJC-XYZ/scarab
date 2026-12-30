@@ -204,7 +204,7 @@ class ReferenceRunTest(unittest.TestCase):
             (ledger_dir / f"{slot}_db-analyser").mkdir()
             self.opened(ledger_dir.parent / "immutable")
             if self.broken:
-                return subprocess.CompletedProcess(argv, 1, "", "cannot read the chain")
+                return subprocess.CompletedProcess(argv, 1, "", f"cannot read the chain, CallStack{'x' * 5000}")
             return subprocess.CompletedProcess(argv, 0, f"Snapshot stored at SlotNo {slot}", "")
 
         def reduced(snapshot, **_):
