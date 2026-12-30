@@ -108,7 +108,8 @@ def start_reference(name, node_bin=None, root=None, launch_id=None, expect_launc
 
 def node_images(values, pools=POOLS):
     """`up --node-image` values as {pool: image}: `IMAGE` names every pool, `N=IMAGE` pool N; a later value for a
-    pool replaces an earlier one. Raises ValueError for a pool outside `pools` or an empty image."""
+    pool replaces an earlier one. REFERENCE_IMAGE is no other image: its pools run the reference container's own node,
+    as those not named do. Raises ValueError for a pool outside `pools` or an empty image."""
     chosen = {}
     for value in values or ():
         pool, named, image = value.partition("=")
@@ -117,7 +118,7 @@ def node_images(values, pools=POOLS):
         if not image or (named and pool not in {str(p) for p in pools}):
             raise ValueError(f"--node-image {value!r}: expected IMAGE or N=IMAGE with N one of {list(pools)}")
         chosen.update({p: image for p in pools} if not named else {int(pool): image})
-    return chosen
+    return {pool: image for pool, image in chosen.items() if image != REFERENCE_IMAGE}
 
 
 def node_path(pool, images):
@@ -246,9 +247,49 @@ def created_container(name, image, pool, out=None, root=None, expected_launch=No
                     remove_container(each, image, name, out)
 
 
+# The genesis file of `up --node-image`'s pools that the reference image's `cardano-testnet` cannot write for them.
+DIJKSTRA_GENESIS = "dijkstra-genesis.json"
+# Prints the Dijkstra genesis `create-env` of the image's own release writes, and nothing for a release before 12.0.
+DIJKSTRA_GENESIS_SCRIPT = f"""set -e
+version=$({OWN_NODE} --version)
+version=${{version#cardano-node }}
+major=${{version%%.*}}
+[ "$major" -ge 12 ] || exit 0
+CARDANO_CLI={OWN_CLI} CARDANO_NODE={OWN_NODE} /opt/reference/bin/cardano-testnet create-env --output /tmp/env >&2
+cat /tmp/env/{DIJKSTRA_GENESIS}"""
+
+
+def dijkstra_genesis(name, image):
+    """The Dijkstra genesis a node of `image` needs, or None where it needs none. cardano-node 12.0.0 always reads the
+    file its configuration names (cardano-node d9ee5c7a `Cardano/Node/Protocol/Cardano.hs:135-138`), in a form that
+    11.1.3's `cardano-testnet` does not write (it lacks `minPoolMargin`, cardano-ledger 89d02d31
+    `Cardano/Ledger/Dijkstra/PParams.hs:450`), so it comes from the image's own `create-env`. The 11.x releases read it only with `ExperimentalHardForksEnabled`, which the devnet's configuration does not set."""
+    written = docker("run", "--rm", "--pull=never", "--network=none", *container_labels("devnet", name), "--user", USER,
+                     "-e", "HOME=/tmp", "--entrypoint", "/bin/sh", image, "-c", DIJKSTRA_GENESIS_SCRIPT).stdout
+    return written if written.strip() else None
+
+
+def for_node_images(name, container=None):
+    """Fit the environment `create-env` wrote to the releases of `--node-image`, and return the names of the genesis
+    files the Scala node then needs beside the four every release reads. With a pool of 12.0 or later: that release's
+    Dijkstra genesis (`dijkstra_genesis`), and no `ExperimentalProtocolsEnabled`. 11.1.3's `create-env` sets that key,
+    and under it an 11.x node offers version 16 with a Peras flag, which 12.0.0 reads without one, so the two refuse
+    each other (ouroboros-network e1d9cb90 `Cardano/Network/NodeToNode/Version.hs:86-117, 158-234`); the released
+    configurations do not set it."""
+    written = in_ref(name, f"cat {NODE_BIN}/{DIJKSTRA_GENESIS}", check=False, container=container)
+    if written.returncode != 0:
+        return ()
+    put_file(name, f"{ENV}/{DIJKSTRA_GENESIS}", written.stdout, container=container)
+    path = f"{ENV}/configuration.yaml"
+    config = {k: v for k, v in read_json(name, path, container=container).items() if k != "ExperimentalProtocolsEnabled"}
+    put_file(name, path, json.dumps(config, indent=2), container=container)
+    return (DIJKSTRA_GENESIS,)
+
+
 def install_node_images(name, root, images, expected_launch=None):
     """Copy the `cardano-node` and `cardano-cli` of each image in `images` ({pool: image}) to `root/node-bin/<pool>/`,
-    beside the dispatchers, and return that directory, to mount at NODE_BIN."""
+    beside the dispatchers and the Dijkstra genesis one of them needs, and return that directory, to mount at
+    NODE_BIN."""
     target = root / "node-bin"
     for pool, image in images.items():
         if expected_launch is not None:
@@ -268,8 +309,11 @@ def install_node_images(name, root, images, expected_launch=None):
             else:
                 docker("cp", f"{created}:{OWN_NODE}", str(target / str(pool) / "cardano-node"))
                 docker("cp", f"{created}:{OWN_CLI}", str(target / str(pool) / "cardano-cli"))
-    for tool, script in (("cardano-node", node_dispatcher(images)), ("cardano-cli", cli_dispatcher(images))):
-        put = target / tool
+    genesis = next(filter(None, (dijkstra_genesis(name, image) for image in sorted(set(images.values())))), None)
+    texts = [("cardano-node", node_dispatcher(images)), ("cardano-cli", cli_dispatcher(images)),
+             *([] if genesis is None else [(DIJKSTRA_GENESIS, genesis)])]
+    for file, script in texts:
+        put = target / file
         if expected_launch is not None:
             with teardown_lock(name, root):
                 if not owns_run_dir(root, "ref.launch", expected_launch):
@@ -307,6 +351,7 @@ def up(args, launch_id=None):
     in_ref(args.name, f"cardano-testnet create-env --num-pool-nodes 3 --testnet-magic {MAGIC} "
                       f"--output {ENV} > /work/create-env.log 2>&1", container=ref_target)
     adapt_reference_config(args.name, f"{ENV}/configuration.yaml", container=ref_target)
+    further = for_node_images(args.name, container=ref_target) if images else ()
     logic = getattr(args, "tx_submission_logic", None)
     if logic:
         from .reference_tracing import with_tx_submission_logic
@@ -328,7 +373,7 @@ def up(args, launch_id=None):
                 # exact because the initial Praos nonce is the hash of the Shelley genesis file.
                 genesis_bytes = {}
                 for f in ["shelley-genesis.json", "byron-genesis.json", "alonzo-genesis.json",
-                          "conway-genesis.json", "configuration.yaml"]:
+                          "conway-genesis.json", "configuration.yaml", *further]:
                     genesis_bytes[f] = subprocess.run(["docker", "exec", ref_target, "cat", f"{ENV}/{f}"],
                                                       capture_output=True, check=True).stdout
                 nodes = {n: in_ref(args.name, f"{node_path(n, images)} --version", container=ref_target).stdout.splitlines()[0]

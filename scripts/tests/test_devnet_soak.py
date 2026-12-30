@@ -3,6 +3,7 @@
 import io
 import json
 import pathlib
+import signal
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,16 @@ from devnet.scenarios import soak
 class SoakTranscriptTests(unittest.TestCase):
     MATCHED = {"slot": 1, "answers": {"DebugNewEpochState": {"matched": True}, "GetUTxOWhole": {"matched": True}}}
 
-    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None):
+    @staticmethod
+    def process(ended, stopped):
+        """A load process that has ended with `ended` when it is asked, or ends with `stopped` when it is stopped."""
+        process = Mock()
+        process.poll.return_value = ended
+        process.wait.return_value = stopped if ended is None else ended
+        return process
+
+    def run_gate(self, diagnostics, comparison=None, comparisons=None, whole=None, exits=None, stopped=None,
+                 stages=({"stage": "greg", "ok": True, "try": 1},), load=({"submitted": 1},)):
         with tempfile.TemporaryDirectory(prefix="scarab-soak-transcript-") as temporary:
             root = pathlib.Path(temporary)
             transcript = root / "follower.jsonl"
@@ -26,15 +36,14 @@ class SoakTranscriptTests(unittest.TestCase):
             transcript.write_text(original)
             streams = []
 
-            def launch(_command, stdout=None, **_kwargs):
+            def launch(command, stdout=None, **_kwargs):
+                kind = next((k for k in ("load", "govload") if k in command), None)
                 if hasattr(stdout, "write"):
                     streams.append(stdout)
-                    stdout.write(json.dumps({"submitted": 1}) + "\n")
+                    for line in stages if kind == "govload" else load:
+                        stdout.write(json.dumps(line) + "\n")
                     stdout.flush()
-                process = Mock()
-                process.poll.return_value = None
-                process.wait.return_value = 0
-                return process
+                return self.process((exits or {}).get(kind), (stopped or {}).get(kind, -signal.SIGTERM))
 
             output = io.StringIO()
             try:
@@ -91,6 +100,48 @@ class SoakTranscriptTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(summary["wholeState"]["GetUTxOWhole"]["mismatched"], 1)
         self.assertIn("conway: 1 same-point GetUTxOWhole answers differ", output)
+
+    def test_a_load_process_that_ended_before_the_run_fails_the_gate(self):
+        for kind, key in (("load", "loadExit"), ("govload", "governanceLoadExit")):
+            for status in (1, 0):
+                # it had ended when the run looked, or between that look and the signal
+                for ended in ({"exits": {kind: status}}, {"stopped": {kind: status}}):
+                    with self.subTest(kind=kind, **ended):
+                        code, summary, output = self.run_gate([], **ended)
+                        self.assertEqual((code, summary[key]), (1, status))
+                        self.assertIn(f"the {kind} process ended with {status} before the run did", output)
+
+    def test_the_load_processes_the_run_stops_are_no_failure(self):
+        code, summary, _ = self.run_gate([])
+        self.assertEqual((code, summary["loadExit"], summary["governanceLoadExit"]), (0, None, None))
+
+    def test_a_load_that_submitted_nothing_fails_the_gate(self):
+        refused = {"rejected": "transfers", "error": "refused"}
+        for load in ((), (refused,), (refused, {"submitted": 0, "rejected": 20})):
+            with self.subTest(load):
+                code, summary, output = self.run_gate([], load=load)
+                self.assertEqual((code, summary["loadSubmitted"]), (1, 0))
+                self.assertIn("the load submitted no transaction", output)
+        code, summary, _ = self.run_gate([], load=({"submitted": 1, "rejected": 0}, refused))
+        self.assertEqual((code, summary["loadSubmitted"]), (0, 1))
+
+    def test_a_governance_load_without_a_successful_stage_fails_the_gate(self):
+        failed = {"govloadFailed": "RuntimeError('no protocol parameters')"}
+        # the wallets' funding, which submits nothing of governance
+        funded = {"stage": "gfund", "ok": True, "try": 1}
+        for stages, done in (((), []), ((failed, failed), []), (({"stage": "greg", "ok": False, "try": 1},), []),
+                             ((funded, {"stage": "greg", "ok": False, "try": 1}), ["gfund"])):
+            with self.subTest(stages):
+                code, summary, output = self.run_gate([], stages=stages)
+                self.assertEqual((code, summary["governanceStagesDone"]), (1, done))
+                self.assertIn("the governance load submitted no registration or proposal", output)
+        code, summary, _ = self.run_gate([], stages=(failed, funded, {"stage": "greg", "ok": True, "try": 2}))
+        self.assertEqual((code, summary["governanceStagesDone"]), (0, ["gfund", "greg"]))
+
+    def test_an_oracle_run_of_another_build_is_refused_before_its_cluster_starts(self):
+        with patch.object(soak, "up", side_effect=AssertionError("the cluster started")), \
+                self.assertRaisesRegex(SystemExit, "db-analyser of 11.1.3"):
+            soak.soak(SimpleNamespace(name="test", oracle=True, reference_build="12.0", node_image=None))
 
     def test_no_complete_comparison_fails_the_gate(self):
         code, summary, output = self.run_gate([], whole={"skipped": "the Scala node has no node-to-client socket"})

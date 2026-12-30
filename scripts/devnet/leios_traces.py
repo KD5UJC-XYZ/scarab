@@ -55,6 +55,8 @@ TRANSLATED = {
     "2d43d1c55d653dcdea665f638d24bc5a5349391a": False,
     "abef1282d116c90edf22b16b859412eb19dc345d": True,
     "644be6202a64dda12d2d622b90a712af0aeccc6d": True,
+    # cardano-node 12.0.0: the same namespaces (`Tracers.hs:386-406`), their leaves of ouroboros-consensus ea09ca5b
+    "d9ee5c7aae585c611c1f16111da100955451b998": True,
 }
 
 

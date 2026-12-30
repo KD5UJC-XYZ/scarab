@@ -17,6 +17,8 @@ from .util import ENTRY, FollowerSite, SINGLE_FOLLOWER, data_root, docker, is_do
 
 STOP_SECONDS = 30  # `docker stop -t`: SIGTERM, a kill after this long; the node ends far sooner (issue 89)
 LAUNCH_ID_ENV = "SCARAB_FOLLOW_LAUNCH_ID"
+# the launch token of a standalone `follow`, for a caller that finds the container by it; `follow` makes one otherwise
+STANDALONE_TOKEN_ENV = "SCARAB_FOLLOW_TOKEN"
 RUN_ID_ENV = "SCARAB_FOLLOW_RUN_ID"
 
 
@@ -155,7 +157,7 @@ def follow(args):
                                   mounts=mounts, name=site.container(args.name), classes=classes)
         effective_launch_id = launch_id
         if effective_launch_id is None:
-            effective_launch_id = uuid.uuid4().hex
+            effective_launch_id = os.environ.get(STANDALONE_TOKEN_ENV) or uuid.uuid4().hex
             write_whole(standalone_record, effective_launch_id + "\n")
         token_labels = [
             "--label", f"{LABEL}.launch={effective_launch_id}",

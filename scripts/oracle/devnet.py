@@ -12,13 +12,54 @@ import json
 import subprocess
 import time
 
-from devnet.util import ENV, SINGLE_FOLLOWER, docker, is_starvation_warning, ref
+from devnet.cluster import NODE_BIN, node_images
+from devnet.util import ENV, REFERENCE_IMAGE, SINGLE_FOLLOWER, docker, is_starvation_warning, read_log, ref
 from . import compare, finality, ledger
 from .analyse import Analyser, AnalyserError
 
 WORK = "/work/oracle"
 DB = f"{WORK}/db"
+# the build whose rules the reference container's db-analyser applies
+ANALYSER_BUILD = "11.1"
 NODE_DB = f"{ENV}/node-data/node1/db"
+
+
+def require_analyser(args):
+    """Refuse a run whose Scala node mirrors a build other than 11.1, or whose pool 1 runs another image's node: the
+    `db-analyser` of every prepared reference image is 11.1.3's (docs/reference-image.md: an image of a later release
+    replaces the node, the CLI and `cardano-testnet` alone), so it would judge that build by another one's rules."""
+    build = getattr(args, "reference_build", None)
+    if build not in (None, ANALYSER_BUILD) or 1 in node_images(getattr(args, "node_image", None)):
+        raise SystemExit(f"--oracle runs the db-analyser of 11.1.3, the only one a reference image has: it cannot judge "
+                         f"a run of --reference-build {build or ANALYSER_BUILD} with --node-image "
+                         f"{getattr(args, 'node_image', None) or 'none'}")
+
+
+def own_analyser(name, container=None):
+    """Whether pool 1, whose ImmutableDB the analyser reads, runs the node of the reference container's own image."""
+    return docker("exec", container or ref(name), "/bin/sh", "-c",
+                  f"test -e {NODE_BIN}/1/cardano-node && echo other || echo own").stdout.strip() == "own"
+
+
+def mirrored_builds(root, site=SINGLE_FOLLOWER):
+    """The builds each start of the follower mirrored, by its own log: one set for each `started` line, of the
+    `referenceBuild` lines the same start wrote before it. A start writes `plutusVm`, `referenceBuild` and `started`
+    in that order (`Main.scala`), so the lines of a start that got no further than its build are no later one's: they
+    are an entry of their own, as such a process may have followed blocks and lost its `started` line.
+    The run's flags are not at hand for a cluster that was left up."""
+    sessions, builds = [], set()
+    for e in read_log(site.log(root))[0]:
+        kind = e.get("event")
+        if kind == "plutusVm":
+            if builds:
+                sessions.append(builds)
+            builds = set()
+        elif kind == "referenceBuild":
+            builds.add(e.get("build"))
+        elif kind == "started":
+            sessions.append(builds)
+            builds = set()
+    return [*sessions, builds] if builds else sessions
 
 
 def in_ref(name, script, timeout=300, container=None):
@@ -233,6 +274,15 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
         follower = follower_chain(root)
     except (finality.ChainRebuildError, OSError, ValueError) as e:
         return {"digests": len(dumps)}, [f"oracle: the follower's final chain cannot be rebuilt from its log: {e}"]
+    if not own_analyser(name, ref_container):
+        return {"digests": len(dumps)}, ["oracle: pool 1 runs another image's node, and the reference container's "
+                                         "db-analyser is 11.1.3's: it judges no run of another release"]
+    builds = mirrored_builds(root)
+    if not builds or any(session != {ANALYSER_BUILD} for session in builds):
+        named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
+        return {"digests": len(dumps)}, [f"oracle: the follower's log names {named} as what each of its starts "
+                                         f"mirrored, and the reference container's db-analyser judges "
+                                         f"{ANALYSER_BUILD} alone"]
     k = security_param(root)
     newest = max(d.slot for d in dumps)
     deadline = time.monotonic() + wait_seconds

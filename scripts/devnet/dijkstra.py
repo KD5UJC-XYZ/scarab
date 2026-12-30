@@ -36,6 +36,9 @@ LEIOS_DIGEST = "sha256:2123455446621cab3b2f2bbfc73b4234c8915f3a8c236643565a0d71d
 LEIOS_IMAGE = f"{LEIOS_TAG.rsplit(':', 1)[0]}@{LEIOS_DIGEST}"
 LEIOS_NODE_REVISION = "644be6202a64dda12d2d622b90a712af0aeccc6d"
 IMAGE_CONFIG = "/app/config"
+# The `--reference-build` of the Scala node beside a release run with `--node-image`, by the git revision its
+# `cardano-node --version` reports; the image's own node is the Leios build's
+RELEASE_BUILDS = {"d9ee5c7aae585c611c1f16111da100955451b998": "12.0"}
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")
 SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "dijkstra")
@@ -145,14 +148,26 @@ def verify_reference_image():
         raise SystemExit(f"{LEIOS_IMAGE} is not present; `docker pull {LEIOS_IMAGE}`")
 
 
-def start_reference(name, cpus=3, memory="6g", work="2g", launch_id=None, expect_launch=False):
+def node_image_options(name, root, image, expected_launch):
+    """The `docker run` options under which `cardano-node` and `cardano-cli` in the reference container are those of
+    the reference image `image` (`scripts/prepare_reference_image.py`): copied out and put first on the PATH. The
+    testnet's genesis files and configuration, the network's specification, stay the Leios image's."""
+    from .cluster import NODE_BIN, install_node_images
+    listed = docker("image", "inspect", "--format", "{{json .Config.Env}}", LEIOS_IMAGE).stdout
+    path = next(entry.removeprefix("PATH=") for entry in json.loads(listed) if entry.startswith("PATH="))
+    copied = install_node_images(name, root, {1: image}, expected_launch=expected_launch)
+    return ["-v", f"{copied}:{NODE_BIN}:ro", "-e", f"PATH={NODE_BIN}/1:{path}"]
+
+
+def start_reference(name, cpus=3, memory="6g", work="2g", launch_id=None, expect_launch=False, node_image=None):
     """The reference container, from the pinned digest; the nodes and the CLI run inside it, their files in a
-    `work`-sized tmpfs."""
+    `work`-sized tmpfs. With `node_image` they are that image's (`node_image_options`)."""
     # the digest-qualified reference: the one the recovery command pulls and the container runs, which a pull by
     # digest makes present without the tag
     verify_reference_image()
     from .cluster import owns_run_dir, teardown_lock
     target_root = data_root(name)
+    release = node_image_options(name, target_root, node_image, launch_id) if node_image else []
     with teardown_lock(name, target_root) as lock_fd:
         if expect_launch:
             if not launch_id or not owns_run_dir(target_root, "ref.launch", launch_id):
@@ -165,7 +180,8 @@ def start_reference(name, cpus=3, memory="6g", work="2g", launch_id=None, expect
                         "--label", f"{LABEL}.launch={launch_id}",
                         f"--cpus={cpus}", f"--memory={memory}", "--user", USER, "-e", "HOME=/work",
                         "--tmpfs", f"/work:rw,exec,size={work},uid={os.getuid()},gid={os.getgid()}",
-                        "--entrypoint", "/bin/sh", LEIOS_IMAGE, "-c", "sleep infinity", pass_fds=(lock_fd,))
+                        *release, "--entrypoint", "/bin/sh", LEIOS_IMAGE, "-c", "sleep infinity",
+                        pass_fds=(lock_fd,))
         cid = (result.stdout or "").strip() if result is not None else ""
         if cid:
             (target_root / "ref.cid").write_text(cid + "\n")

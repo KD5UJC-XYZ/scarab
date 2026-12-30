@@ -389,6 +389,68 @@ class RunTest(unittest.TestCase):
         self.assertIn("cannot be rebuilt from its log", failures[0])
 
 
+class AnalyserTest(unittest.TestCase):
+    """The db-analyser of the reference container is 11.1.3's, whichever node the pools run."""
+
+    def test_a_run_of_another_build_or_node_is_refused(self):
+        from types import SimpleNamespace
+        from oracle import devnet
+        other = "cardano-reference-12.0.0:local"
+        own = devnet.REFERENCE_IMAGE
+        for build, images in ((None, None), ("11.1", None), ("11.1", [f"2={other}"]), ("11.1", [own]),
+                              (None, [f"1={own}"]), (None, [other, f"1={own}"])):
+            devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
+        devnet.require_analyser(SimpleNamespace())
+        for build, images in (("12.0", [other]), ("12.0", None), ("11.2", None), (None, [other]),
+                              (None, [f"1={other}"])):
+            with self.subTest(build=build, images=images), \
+                    self.assertRaisesRegex(SystemExit, "cannot judge a run of --reference-build"):
+                devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
+
+    @staticmethod
+    def start(*builds, reached=True):
+        """The log of one start of the follower that names `builds`; `reached`: it got to its `started` line."""
+        return [{"event": "plutusVm", "vm": "scarab"}, *({"event": "referenceBuild", "build": b} for b in builds),
+                *([started()] if reached else [])]
+
+    def refused_run(self, log, node):
+        """`run` over a follower whose log is `log`, beside a pool 1 whose node is `node`; its failure."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from oracle import devnet
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            (root / "dump").mkdir()
+            (root / "dump" / f"{10:012d}-{h(1)}.json").write_text("{}")
+            (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in log))
+            with patch.object(devnet, "follower_chain", return_value=None), \
+                    patch.object(devnet, "security_param", return_value=K), \
+                    patch.object(devnet, "copy_db", side_effect=AssertionError("the analyser was used")), \
+                    patch.object(devnet, "docker", return_value=SimpleNamespace(stdout=f"{node}\n")):
+                summary, failures = devnet.run("pw-test", root)
+        self.assertEqual((summary, len(failures)), ({"digests": 1}, 1))
+        return failures[0]
+
+    def test_a_follower_that_mirrored_another_build_is_not_compared(self):
+        # a mixed cluster, whose pool 1 runs the container's own node
+        own, start = self.start("11.1"), self.start
+        for name, log in {
+                "12.0": start("12.0"), "11.2": start("11.2"), "no session": [], "no build": start(),
+                "a second start of 12.0": [*own, *start("12.0")], "a first one": [*start("12.0"), *own],
+                "a second start that names none": [*own, *start()], "a first one that names none": [*start(), *own],
+                "the build of a start that failed": [*start("11.1", reached=False), *start()],
+                "a start of 12.0 that lost its line": [*own, *start("12.0", reached=False)],
+                "a failed one of 12.0": [*start("12.0", reached=False), *own]}.items():
+            with self.subTest(name):
+                self.assertIn("the follower's log names", self.refused_run(log, "own"))
+        for log in (own, [*own, *own], [*start("11.1", reached=False), *own]):
+            with self.assertRaisesRegex(AssertionError, "the analyser was used"):
+                self.refused_run(log, "own")
+
+    def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
+        self.assertIn("pool 1 runs another image's node", self.refused_run(self.start("11.1"), "other"))
+
+
 class StopFollowerTest(unittest.TestCase):
     """`stop_follower` against a scripted docker: SIGCONT and the follower's removal in every outcome."""
     TIP = {"point": {"slot": 40, "hash": h(4)}}

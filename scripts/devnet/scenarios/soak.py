@@ -3,13 +3,14 @@
 same-point ledger state (`compare.whole_state`)."""
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
 from .. import metrics as node_metrics
 from ..cluster import up
 from ..compare import WHOLE_STATE_RESELECTIONS, Comparisons, compare_or_error, whole_failures, whole_state
-from ..consensus import arguments
+from ..consensus import arguments, needs_database
 from ..follower import own_build
 from ..util import ENTRY, QUERY_PORT, data_root, docker, read_log
 
@@ -19,16 +20,27 @@ EXTENDED_STAGES = ["xfund", "xrewards", "xscriptreg", "xpc1", "xscriptvote", "xs
                    "xstuck"]
 
 
-def extended_summary(root):
-    """What the extended governance scenarios did, from govload.log: stages completed, transactions the
-    reference refused as expected (and any it did not), and what its ratification enacted per epoch."""
+def log_events(path):
+    """The JSON lines of a load process's log."""
     events = []
-    for line in (root / "govload.log").read_text().splitlines():
+    for line in path.read_text().splitlines():
         if line.startswith("{"):
             try:
                 events.append(json.loads(line))
             except json.JSONDecodeError:
                 pass
+    return events
+
+
+def governance_events(root):
+    """The JSON lines of govload.log."""
+    return log_events(root / "govload.log")
+
+
+def extended_summary(root):
+    """What the extended governance scenarios did, from govload.log: stages completed, transactions the
+    reference refused as expected (and any it did not), and what its ratification enacted per epoch."""
+    events = governance_events(root)
     done = [e["stage"] for e in events if e.get("extended") and e.get("ok")]
     negatives = [e for e in events if "refusedAsExpected" in e]
     return {
@@ -58,12 +70,27 @@ def scrape_metrics(name, root):
     return out
 
 
+def stop_load(process):
+    """Stop a load process, which runs until then; its exit status if it had ended before, else None. One that ends
+    between the look and the signal keeps its own status, which is not the signal's."""
+    ended = process.poll()
+    if ended is None:
+        process.terminate()
+        status = process.wait()
+        ended = None if status == -signal.SIGTERM else status
+    return ended
+
+
 def soak(args):
     """Fresh cluster, Scala follower, transaction load and periodic comparison."""
     root = data_root(args.name)
+    if getattr(args, "oracle", False):
+        from oracle import devnet as oracle_devnet
+        oracle_devnet.require_analyser(args)
     up(args)
     follower = subprocess.Popen([sys.executable, str(ENTRY), "--name", args.name, "follow",
                                  *arguments(args), "--local-socket",
+                                 *(["--db"] if needs_database(getattr(args, "reference_build", None)) else []),
                                  *(["--dump-state"] if getattr(args, "oracle", False) else [])],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     loader = subprocess.Popen([sys.executable, str(ENTRY), "--name", args.name, "load", "--seed", str(args.seed)],
@@ -73,7 +100,7 @@ def soak(args):
                                   stdout=(root / "govload.log").open("w"), stderr=subprocess.STDOUT)
     results = []
     whole = Comparisons(root)
-    scraped = {}
+    scraped, load_exit, governance_exit = {}, None, None
     deadline = time.monotonic() + args.seconds
     try:
         while time.monotonic() < deadline:
@@ -91,10 +118,7 @@ def soak(args):
             same_point = whole_state(args.name, "conway", reselections=WHOLE_STATE_RESELECTIONS)
             whole.record_whole("conway", f"sample {len(results)}", same_point)
     finally:
-        loader.terminate()
-        loader.wait()
-        governance.terminate()
-        governance.wait()
+        load_exit, governance_exit = stop_load(loader), stop_load(governance)
         follower_alive = follower.poll() is None
         if follower_alive and own_build(args):
             scraped = scrape_metrics(args.name, root)
@@ -118,7 +142,14 @@ def soak(args):
         "reconnects": sum(1 for e in log if e.get("event") == "reconnecting"),
         "errors": [e for e in log if e.get("event") == "error"],
         "unparsedFollowerOutput": other[:10],
+        "loadExit": load_exit,
+        "governanceLoadExit": governance_exit,
+        # `EraLoad.stage`: a stage that failed, or a pass that raised, is logged and does not end the process
+        "governanceStagesDone": [e["stage"] for e in governance_events(root) if "stage" in e and e.get("ok")],
+        # the counts `load` logs with its first submission and then regularly
+        "loadSubmitted": max((e["submitted"] for e in log_events(root / "load.log") if "submitted" in e), default=0),
         "load": (root / "load.log").read_text().strip().splitlines()[-1:],
+        "governanceLoad": (root / "govload.log").read_text().strip().splitlines()[-1:],
     }
     if scraped:
         summary["metrics"] = scraped
@@ -148,6 +179,15 @@ def soak(args):
     if scraped:
         for label in ("queryServer", "listener"):
             failures += [f"metrics ({label}): {f}" for f in scraped.get(label, {}).get("failures", ["not scraped"])]
+    for process, status, last in (("load", load_exit, summary["load"]),
+                                  ("govload", governance_exit, summary["governanceLoad"])):
+        if status is not None:
+            failures.append(f"the {process} process ended with {status} before the run did: {last}")
+    if not summary["loadSubmitted"]:
+        failures.append(f"the load submitted no transaction: {summary['load']}")
+    # `gfund` only pays the governance wallets, and the Plutus stages submit no governance either
+    if not any(stage == "greg" or stage.startswith("gproposals") for stage in summary["governanceStagesDone"]):
+        failures.append(f"the governance load submitted no registration or proposal: {summary['governanceLoad']}")
     if not follower_alive:
         failures.append("follower exited before the end")
     if extended is not None:

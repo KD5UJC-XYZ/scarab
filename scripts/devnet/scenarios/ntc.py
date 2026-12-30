@@ -48,7 +48,7 @@ import uuid
 from cleanup import LABEL, container_labels
 from .. import cborspan, ledgercompare, ntccli, ntcquery, ntcsafety
 from ..ntclocal import (Session, backlog_follow, compare_follow, first_instruction, live_follow, monitor_rounds,
-                        await_wakes, tx_id, has_tx_ids, submission_prefixes, submission_answers,
+                        await_wakes, reads_chunked_ids, tx_id, has_tx_ids, submission_prefixes, submission_answers,
                         byron_submissions)
 from ..eraload import names_constructor
 from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
@@ -712,11 +712,12 @@ def monitor_comparison(args, root, out):
     bursts = [chains[n][0] for n in (1, 2, 3)]
     stats = {"rounds": 0, "comparable": 0, "nonEmpty": 0, "differences": [], "maxTxs": 0}
     clis = []
+    chunked = reads_chunked_ids(args.reference_build)
 
     extra = extra_bursts(builder, chains, args.monitor_burst,
                          lambda: any(c.get("bracketed") and c.get("nonEmpty") for c in clis))
     with open_h(args) as h, open_s(root) as s:
-        monitor_rounds(h, s, time.monotonic() + 4, stats=stats)
+        monitor_rounds(h, s, time.monotonic() + 4, stats=stats, reads_chunked=chunked)
         out["quiet"] = {"comparable": stats["comparable"], "rounds": stats["rounds"]}
         clis.append({"state": "quiet", **cli_mempool(args, "0" * 64)})
         for number, burst in enumerate(itertools.chain(bursts, extra), 1):
@@ -731,12 +732,13 @@ def monitor_comparison(args, root, out):
             # `info` before and after can agree. They run while the monitor keeps polling; a block may
             # still empty the pools first.
             submitted = time.monotonic()
-            monitor_rounds(h, s, submitted + 10, stats=stats, stop=lambda: stats["last"][0] == len(burst))
+            monitor_rounds(h, s, submitted + 10, stats=stats, reads_chunked=chunked,
+                           stop=lambda: stats["last"][0] == len(burst))
             settle = time.monotonic() - submitted
             attempt = {}
             cli_thread = threading.Thread(target=lambda: attempt.update(cli_mempool(args, ids[0])))
             cli_thread.start()
-            monitor_rounds(h, s, deadline, stats=stats,
+            monitor_rounds(h, s, deadline, stats=stats, reads_chunked=chunked,
                            stop=lambda: stats["nonEmpty"] > before + 2 and stats["last"] == (0, 0))
             cli_thread.join()
             clis.append({"state": f"burst {number}", "secondsToFill": round(settle, 2), **attempt})
@@ -755,7 +757,8 @@ def monitor_comparison(args, root, out):
         first, answers = await_wakes(h2, s2, trigger)
     out["awaitAcquire"] = {"slotsHeld": list(first), "answers": {k: v for k, v in answers.items()}}
     # transaction ids each era's decoder refuses, each on a connection of its own (#924)
-    out["hasTxIds"], out["hasTxFailures"] = has_tx_ids(lambda: bounded(open_h(args)), lambda: bounded(open_s(root)))
+    out["hasTxIds"], out["hasTxFailures"] = has_tx_ids(
+        lambda: bounded(open_h(args)), lambda: bounded(open_s(root)), reads_chunked=chunked)
     print(json.dumps({"monitor": out}, default=str), flush=True)
 
 
@@ -812,7 +815,7 @@ def ntc(args):
         genesis = json.loads(in_ref(args.name, f"cat {ENV}/shelley-genesis.json").stdout)
         versions = compare_versions(args.name, f"{ENV}/socket/node1/sock",
                                    str(root / "scala-sock" / "node.socket"), root, genesis["securityParam"],
-                                   retired=drops_retired(args.reference_build))
+                                   reference_build=args.reference_build)
         print(json.dumps({"queryVersions": versions}), flush=True)
         if versions["matched"] != versions["compared"] or not all(versions["boundary"].values()):
             failures.append("node-to-client answers at the negotiated versions differ")

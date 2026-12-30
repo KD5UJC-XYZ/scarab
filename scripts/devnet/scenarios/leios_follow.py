@@ -38,17 +38,20 @@ does not hold. Each such refusal of a request of the follower's is read from the
 and judged (`refused_verdict`): one for what nothing offered the follower on that connection fails the run.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from .. import compare, ledgercompare, leios_traces, ntclocal, ntcquery, refusalcorpus
 from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
-from ..follower import given_classes
-from ..dijkstra import socket as reference_socket
+from ..follower import STANDALONE_TOKEN_ENV, given_classes
+from ..dijkstra import RELEASE_BUILDS, running_reference, socket as reference_socket
 from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
+from cleanup import LABEL
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
 # alias, so they get the build's own name, `refusalcorpus.LEIOS`
@@ -152,11 +155,13 @@ def selected_chain(events):
     return follower_chain(events)[0]
 
 
-def follower_command(name, node, scala_cpus, voter=None, forges=False, *, trust_node=False, own_classes=True):
+def follower_command(name, node, scala_cpus, voter=None, forges=False, *, trust_node=False, own_classes=True,
+                     release=None):
     """The `devnet.py follow` process of the follower of the Leios cluster; with `voter` (its listening address and
     the directory of a pool's keys) it listens and votes, and with `forges` it also forges. The checkout's classes
-    (`own_classes`) are given the alias `leios`, another build's the Leios build's own name, which it knows."""
-    build = BUILD if own_classes else refusalcorpus.LEIOS
+    (`own_classes`) are given the alias `leios`, another build's the Leios build's own name, which it knows; with
+    `release`, the build of the release the cluster runs (`dijkstra.RELEASE_BUILDS`), both are given that."""
+    build = release or (BUILD if own_classes else refusalcorpus.LEIOS)
     extra = [] if voter is None else ["--listen", voter[0], "--voter-keys", str(voter[1])]
     extra += ["--voter-forges"] if voter is not None and forges else []
     if trust_node:
@@ -172,7 +177,8 @@ def tip_block(events):
 
 
 def store_lines(text):
-    """{(slot, hash): {"body", "closureTxs"}} of `LeiosStoreCheckMain`'s JSON lines, and its error lines."""
+    """{(slot, hash): {"body", "closureTxs", "closureDigest"}} of `LeiosStoreCheckMain`'s JSON lines, and its error
+    lines."""
     found, errors = {}, []
     for line in text.splitlines():
         try:
@@ -182,7 +188,7 @@ def store_lines(text):
                 errors.append(line)
             continue
         if isinstance(row, dict) and "slot" in row and "hash" in row:
-            found[(row["slot"], row["hash"])] = {"body": row.get("body"), "closureTxs": row.get("closureTxs")}
+            found[(row["slot"], row["hash"])] = {k: row.get(k) for k in ("body", "closureTxs", "closureDigest")}
         else:
             errors.append(line)
     return found, errors
@@ -587,11 +593,17 @@ def require_classes(args, store_check=True):
 
 
 def start(args, voter=None, forges=False, *, trust_node=False):
-    """Start the follower; returns its `devnet.py follow` process. Its output goes to its own log in the run
+    """Start the follower; returns its `devnet.py follow` process, which `args.launches` keeps with the launch token
+    of its container, so that the run stops and removes that one only. Its output goes to its own log in the run
     directory (`follower.jsonl`), which `follow` writes."""
+    token = uuid.uuid4().hex
     command = follower_command(args.name, args.follow_node, args.scala_cpus, voter, forges, trust_node=trust_node,
-                               own_classes=not given_classes(args))
-    return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               own_classes=not given_classes(args),
+                               release=RELEASE_BUILDS.get(running_reference(args.name)[1]))
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               env={**os.environ, STANDALONE_TOKEN_ENV: token})
+    args.launches.append((token, process))
+    return process
 
 
 def problem(root, process, kinds):
@@ -743,15 +755,17 @@ QUERY_VERSIONS = (24, 23)
 def version_query_set(era, pools):
     """{label: block query} that `version_queries` asks in era `era`: the Leios build's `GetStakePoolState` (40, every
     pool, without and with delegators) and `GetLeiosCommittee` (41), the pool queries `GetStakePoolParams` (17) of
-    `pools` (pool key hashes, bytes) and `GetPoolState` (19, every pool), and `GetGenesisConfig` (11), plain and
-    inside `GetCBOR` (9), whose form the version selects (ouroboros-consensus ee9649b0
-    `Shelley/Ledger/Query.hs:370-375, 1004-1024`)."""
+    `pools` (pool key hashes, bytes), `GetPoolState` (19, every pool), `GetPoolDistr2` (36, every pool) and
+    `GetStakeDistribution2` (37), and `GetGenesisConfig` (11), plain and inside `GetCBOR` (9), whose form the version
+    selects (ouroboros-consensus ee9649b0 `Shelley/Ledger/Query.hs:370-375, 1004-1024`)."""
     block = {
         "GetStakePoolState": [40, [], False],
         "GetStakePoolStateDelegators": [40, [], True],
         "GetLeiosCommittee": [41],
         "GetStakePoolParams": [17, Tag(258, sorted(pools))],
         "GetPoolState": [19, []],
+        "GetPoolDistr2": [36, []],
+        "GetStakeDistribution2": [37],
         "GetGenesisConfig": [11],
         "GetCBOR(GetGenesisConfig)": [9, [11]],
     }
@@ -836,20 +850,41 @@ def version_queries(name, root, relay="perl", site=SINGLE_FOLLOWER, attempts=5):
     return result
 
 
+def containers(args, check=True):
+    """The ids of the containers of the followers the run started (`args.launches`), running or not, by the launch
+    token of each. A container of the same name that the run did not start is not among them."""
+    return [cid for token, _ in args.launches
+            for cid in docker("ps", "-aq", "--no-trunc", "--filter", f"label={LABEL}.launch={token}",
+                              check=check).stdout.split()]
+
+
 def stop(args, process):
     """Stop the follower with SIGTERM (`docker stop`), so it ends its log and releases its store; returns the exit
     status of its `follow` process (None if it did not end)."""
-    docker("stop", "-t", str(STOP_SECONDS), SINGLE_FOLLOWER.container(args.name), check=False,
-           timeout=STOP_SECONDS + 60)
+    started = containers(args, check=False)
+    if started:
+        docker("stop", "-t", str(STOP_SECONDS), *started, check=False, timeout=STOP_SECONDS + 60)
     try:
         return process.wait(timeout=60)
     except subprocess.TimeoutExpired:
         return None
 
 
-def remove(name):
-    """The follower's container, removed (it lives in the reference container's network namespace)."""
-    subprocess.run(["docker", "rm", "-f", SINGLE_FOLLOWER.container(name)], capture_output=True)
+def remove(args):
+    """The followers the run started, removed: each `follow` process is ended first, so that one still starting makes
+    no container afterwards (it defers the signal while docker creates one, which it then removes itself), then the
+    containers (they live in the reference container's network namespace)."""
+    for _, process in args.launches:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+    started = containers(args, check=False)
+    if started:
+        docker("rm", "-f", *started, check=False)
 
 
 STORE_CHECK_SECONDS = 600

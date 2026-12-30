@@ -226,8 +226,15 @@ def main():
     lt = sub.add_parser("leios-traffic",
                         help="a Leios-build cluster whose BLS-registered pools announce, vote on and certify endorser "
                              "blocks under a load past the ranking block; reference only unless --follow")
+    lt.add_argument("--node-image", metavar="IMAGE",
+                    help="every pool runs the cardano-node, and the scenario the cardano-cli, of IMAGE, a reference image "
+                         "of scripts/prepare_reference_image.py for a release that knows Leios (12.0.0); the genesis "
+                         "files and configuration stay the Leios image's, and --follow mirrors that release's build")
     lt.add_argument("--pools", type=int, default=5, help="block-producing reference pools, each with a BLS key "
                     "(any four of five equal pools reach the 0.75 quorum)")
+    lt.add_argument("--undelegated-pool", action="store_true",
+                    help="also register a pool with a BLS key that nobody delegates to and no node runs: the Leios build "
+                         "seats it on the committee, cardano-node 12.0.0 does not (GetLeiosCommittee, with --follow)")
     lt.add_argument("--epoch-length", type=int, default=800, help="slots per epoch (twice 4k/f)")
     lt.add_argument("--slot-length", type=float, default=0.1,
                     help="slot length in seconds; the Leios periods are the testnet's scaled by it")
@@ -272,6 +279,11 @@ def main():
                          "keys of the run (`--forge --shelley-bls-key`), and pool POOL's reference node is not "
                          "started; the reference nodes dial it, and the judge requires its ranking blocks, endorser "
                          "blocks, votes and certifying blocks on every reference node's chain")
+    lt.add_argument("--forge-seconds", type=float,
+                    help="with --follow-forge: the longest the load runs, in seconds and within --timeout, for the "
+                         "follower's chain to keep a certifying block it forged and one that certifies an endorser "
+                         "block of its own (default: until --timeout, which leaves the judge no time, so the run "
+                         "is incomplete); the judge then decides on what there is")
     lt.add_argument("--follow-restart", action="store_true",
                     help="with --follow: once a certifying block a reference node forged is on the follower's chain "
                          "within k blocks of its tip, stop the follower, remove its endorser-block store and start it "
@@ -279,10 +291,20 @@ def main():
                          "not hold (#1566); the judge then also requires the start to have parked it (volatileResumed "
                          "dropped), forgotten the certifying blocks it did not select (forgotLeiosCertBlocks) and "
                          "fetched the closures of those blocks again, and the follower to reach the cluster's chain")
+    lt.add_argument("--snapshot-restart", action="store_true",
+                    help="with --follow, also with --follow-vote or --follow-forge: during the load, stop the follower "
+                         "and start it again on its database, its endorser-block store included, once it holds the closure "
+                         "of an endorser block its chain certifies; a forging one is stopped once its chain has also "
+                         "kept an announcing and a certifying block it forged, and the load runs until it forges again; "
+                         "the judge then requires a snapshot of a Dijkstra state restored, the chain resumed whole, "
+                         "the endorser blocks kept and not fetched again, and blocks followed, and forged, after the "
+                         "restart")
+    lt.add_argument("--egress-poll-interval", type=float, metavar="SECONDS",
+                    help="EgressPollInterval of every node's configuration (absent by default, which is 0)")
     lt.add_argument("--keep", action="store_true",
                     help="keep the reference container and its nodes' databases (in its tmpfs) after the run, for a "
                          "later step such as a snapshot export or import against them; the run still stops every "
-                         "node before it ends, so start a node again to query it; with --follow the follower's "
+                         "node, however it ends, so start a node again to query it; with --follow the follower's "
                          "database stays in the run directory; `devnet.py --name <name> down` removes them (the "
                          "default name is scarab-leios)")
     lt.set_defaults(run=leios_traffic)
@@ -395,7 +417,8 @@ def main():
                     help="matched ledger comparisons required in each Shelley-based era")
     e2.add_argument("--oracle", action="store_true",
                     help="the follower writes a state digest at every epoch boundary; afterwards db-analyser "
-                         "states of the reference node are compared with them (needs a reference container still up)")
+                         "states of the reference node are compared with them (needs a reference container still up); "
+                         "refused for a --reference-build other than 11.1, whose analyser no reference image has")
     e2.add_argument("--plutus-vm", action="append", choices=PLUTUS_VMS, dest="plutus_vms",
                     help="Plutus evaluator to run (`--plutus-vm` of the node); repeatable to run one follower per "
                          "evaluator in the same cluster and cross-check them against each other")
@@ -469,7 +492,10 @@ def main():
     sk.add_argument("--governance-extended", action="store_true",
                     help="the governance load also runs the extended scenarios (about 16 epochs of 500 slots; use --seconds 900)")
     sk.add_argument("--oracle", action="store_true",
-                    help="follower writes epoch-boundary state digests; compared with db-analyser at the end")
+                    help="follower writes epoch-boundary state digests; compared with db-analyser at the end; refused for a "
+                         "--reference-build other than 11.1, and when pool 1 runs another --node-image")
+    sk.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image")
     sk.set_defaults(run=soak)
     rl = sub.add_parser("relay", parents=[scala_options], help="Scala node as a relay serving a Haskell relay; load through the relay")
     rl.add_argument("--seconds", type=int, default=300, help="load phase length")

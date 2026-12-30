@@ -166,9 +166,10 @@ class VersionMatrixTest(unittest.TestCase):
         self.assertFalse(ntcversions.row("q", b"\x01", b"\x01", refused=True)["matched"])
         self.assertFalse(ntcversions.row("q", None, b"\x01", refused=True)["matched"])
 
-    def test_a_release_that_dropped_the_retired_queries_defines_version_23_alone(self):
-        self.assertEqual(list(ntcversions.versions_of(False)), list(range(16, 24)))
-        self.assertEqual(list(ntcversions.versions_of(True)), [23])
+    def test_each_build_is_compared_at_every_version_it_offers(self):
+        for build, versions in {None: range(16, 24), "11.1": range(16, 24), "11.2": [23], "12.0": [23, 24]}.items():
+            with self.subTest(build):
+                self.assertEqual(list(ntcversions.versions_of(build)), list(versions))
 
     def test_every_form_is_a_block_query_envelope(self):
         self.assertTrue(all(q[0] == 0 and q[1][0] == 0 for _, q in ntcversions.CASES))

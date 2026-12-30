@@ -183,9 +183,9 @@ def chain_from_origin(session):
 # ------------------------------------------------------------------ LocalTxMonitor comparison
 
 
-def snapshot_transcript(session):
+def snapshot_transcript(session, reads_chunked=True):
     """Acquire a snapshot and walk it: the slot, then the raw answers of a fixed sequence of
-    requests. `txs` are the raw next-tx replies (the transactions, in order)."""
+    requests, a chunked id among them only if the reference `reads_chunked` ones. `txs` are the raw next-tx replies (the transactions, in order)."""
     slot = session.acquire_snapshot()
     out = {"slot": slot, "steps": []}
 
@@ -215,7 +215,8 @@ def snapshot_transcript(session):
         step(f"has {i} in Babbage", session.has_tx(ident, era=5))
     if ids:
         step("has 0 as a Byron transaction id", session.request(MONITOR, [7, [0, [0, ids[0]]]])[1])
-        step("has 0 chunked in Dijkstra", session.has_item(b"\x82\x07" + chunked(ids[0])))
+        if reads_chunked:
+            step("has 0 chunked in Dijkstra", session.has_item(b"\x82\x07" + chunked(ids[0])))
     step("sizes after the walk", session.sizes())
     step("measures after the walk", session.measures())
     session.release_snapshot()
@@ -253,13 +254,23 @@ REFUSED_IDS = {
     "byron-constructor-4-prefix": b"\x82\x00\x82\x04",
 }
 # Ids in forms both decoders read, compared byte for byte: cborg reads an integer and a list length at
-# any width of their head, and Dijkstra a chunked string.
+# any width of their head.
 ACCEPTED_IDS = {
-    "dijkstra-chunked-id": b"\x82\x07" + chunked(ABSENT_ID),
     "wide-era-index": b"\x82\x18\x06\x58\x20" + ABSENT_ID,
     "wide-list-length": b"\x98\x02\x06\x58\x20" + ABSENT_ID,
     "byron-update-vote-id": b"\x82\x00\x82\x03\x58\x20" + ABSENT_ID,
 }
+# A chunked id under Dijkstra's tag: read by the releases whose `decodeBytes` takes one from decoder version 12, and
+# refused by those whose `decodeBytes` is definite (`reads_chunked_ids`).
+CHUNKED_ID = {"dijkstra-chunked-id": b"\x82\x07" + chunked(ABSENT_ID)}
+
+
+def reads_chunked_ids(reference_build):
+    """Whether the reference of `--reference-build` `reference_build` (None: the node's default, 11.1) reads a chunked
+    id in Dijkstra: `decodeBytes` takes a chunked string from decoder version 12 in cardano-node 11.1.3 and 11.2.4
+    (cardano-ledger f649f975 and 29a7d656 `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs`,
+    :355-373 and :358-363), and is `decodeBytesDefinite` in the builds after them (89d02d31, the same file, :358-359)."""
+    return reference_build in (None, "11.1", "11.2")
 
 
 def _has_closes(opener, item):
@@ -286,21 +297,24 @@ def _has_closes(opener, item):
         return {"closed": False, "stage": stage, "error": repr(e)}
 
 
-def has_tx_ids(open_h, open_s):
+def has_tx_ids(open_h, open_s, reads_chunked=True):
     """(report, failures): the ids of `ACCEPTED_IDS` get equal answers from both nodes, each of
-    `REFUSED_IDS` ends a connection of its own on both, and the Scala node answers afterwards."""
+    `REFUSED_IDS` ends a connection of its own on both, and the Scala node answers afterwards. `CHUNKED_ID` is
+    among the accepted if the reference `reads_chunked` ids, and among the refused if not."""
+    accepted = {**ACCEPTED_IDS, **(CHUNKED_ID if reads_chunked else {})}
+    refused = {**REFUSED_IDS, **({} if reads_chunked else CHUNKED_ID)}
     report, failures = {"accepted": {}, "refused": {}}, []
     with open_h() as h, open_s() as s:
         h.acquire_snapshot()
         s.acquire_snapshot()
-        for label, item in ACCEPTED_IDS.items():
+        for label, item in accepted.items():
             rh, rs = h.has_item(item), s.has_item(item)
             report["accepted"][label] = {"reference": rh.hex(), "scala": rs.hex()}
             if rh != rs:
                 failures.append(f"HasTx {label}: reference {rh.hex()}, scala {rs.hex()}")
         h.release_snapshot()
         s.release_snapshot()
-    for label, item in REFUSED_IDS.items():
+    for label, item in refused.items():
         row = {"reference": _has_closes(open_h, item), "scala": _has_closes(open_s, item)}
         report["refused"][label] = row
         if not all(result["closed"] for result in row.values()):
@@ -464,14 +478,14 @@ def compare_snapshots(h, s):
     return True, diffs
 
 
-def monitor_rounds(h_session, s_session, until, every=0.02, stats=None, stop=None):
+def monitor_rounds(h_session, s_session, until, every=0.02, stats=None, stop=None, reads_chunked=True):
     """Compare snapshots of both nodes, back to back, until `until` (monotonic) or `stop()`."""
     stats = stats if stats is not None else {"rounds": 0, "comparable": 0, "nonEmpty": 0, "differences": [],
                                             "maxTxs": 0}
     stats.setdefault("last", (0, 0))
     while time.monotonic() < until and not (stop and stop()):
-        h = snapshot_transcript(h_session)
-        s = snapshot_transcript(s_session)
+        h = snapshot_transcript(h_session, reads_chunked)
+        s = snapshot_transcript(s_session, reads_chunked)
         stats["rounds"] += 1
         stats["last"] = (len(h["txs"]), len(s["txs"]))
         comparable, diffs = compare_snapshots(h, s)

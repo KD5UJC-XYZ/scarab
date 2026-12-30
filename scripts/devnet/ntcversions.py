@@ -4,8 +4,8 @@
 The reference answers every block query it decodes at every negotiated version: its decoder ignores the
 version (`decodeNodeToClient _ _ = decodeShelleyQuery`, Shelley/Node/Serialisation.hs:372, ouroboros-consensus
 82ecba32), and the supported-version table binds its client encoder only. The version selects the encoding of
-some answers. Every form below is asked of both nodes at every version the reference defines, 16 to 23 for 11.1.3
-and 23 alone for the releases after it (`ntcqueries.drops_retired`), and compared byte for byte; a form either node
+some answers. Every form below is asked of both nodes at every version the reference defines, 16 to 23 for 11.1.3,
+23 for 11.2 and 23 and 24 for 12.0 (`versions_of`), and compared byte for byte; a form either node
 does not answer fails the comparison, and the rows say which side closed. The forms the later releases no longer read
 are the exception: both nodes have to end the connection on them.
 """
@@ -14,7 +14,7 @@ import json
 
 from . import ntcquery
 from .eraview import ERA_INDEX
-from .ntcqueries import Unread, Unsent, ask, hfc, inner_of, refused_at_decode, sset, tip_point
+from .ntcqueries import Unread, Unsent, ask, drops_retired, hfc, inner_of, refused_at_decode, sset, tip_point
 from .util import MAGIC
 
 
@@ -154,10 +154,14 @@ def explained(refusal, point, side, other, security_param):
     return on_top <= 0 or other.refuses(point)
 
 
-def versions_of(retired):
-    """The node-to-client versions the reference defines: 16 to 23, or, for a release that dropped the retired
-    queries (`retired`), 23 alone."""
-    return range(23, 24) if retired else range(16, 24)
+def versions_of(reference_build):
+    """The node-to-client versions the reference of `--reference-build` `reference_build` (None: the node's default,
+    11.1) defines and offers without experimental protocols: 16 to 23; 23 alone for the builds after it, which dropped
+    the retired queries (`drops_retired`); and for 12.0 also 24, its latest released (ouroboros-consensus ea09ca5b
+    `Ouroboros/Consensus/Cardano/Node.hs:365`)."""
+    if reference_build == "12.0":
+        return range(23, 25)
+    return range(23, 24) if drops_retired(reference_build) else range(16, 24)
 
 
 def row(label, expected, got, refused=False):
@@ -185,7 +189,8 @@ def boundary(pparams, genesis, wrapped):
             "wrappedGenesisEqual": answered(wrapped) and wrapped[0] == wrapped[1]}
 
 
-def compare_versions(name, ref_socket, scala_socket, dump_dir, security_param, retired=False):
+def compare_versions(name, ref_socket, scala_socket, dump_dir, security_param, reference_build=None):
+    retired = drops_retired(reference_build)
     def reference(version):
         return lambda: ntcquery.LocalStateQuery(f"{name}-ref", ref_socket, MAGIC, version=version)
 
@@ -200,7 +205,7 @@ def compare_versions(name, ref_socket, scala_socket, dump_dir, security_param, r
     queries = [query for _, query in CASES]
     results = {"points": {}, "compared": 0, "matched": 0,
                "referenceUnanswered": 0, "scalaUnanswered": 0, "perVersion": {}}
-    for version in versions_of(retired):
+    for version in versions_of(reference_build):
         asked, points = ask_both(Side(reference(version)), Side(scala(version)), fresh_point, security_param,
                                  queries)
         results["points"][str(version)] = [[slot, block.hex(), number] for slot, block, number in points]
