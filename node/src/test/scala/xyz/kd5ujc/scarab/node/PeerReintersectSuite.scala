@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Deferred, IO, Ref}
-import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import cats.syntax.all.*
 import com.comcast.ip4s.*
@@ -21,8 +20,20 @@ class PeerReintersectSuite extends FailsOnUncaught:
   private final case class Run(
       offered: Vector[Vector[ChainSync.Point]],
       outstandingAtReintersection: Option[Int],
-      events: Either[Fault, Vector[SyncEvent]]
+      events: Either[Fault, Vector[SyncEvent]],
+      stopped: Option[AfterStop] = None
   )
+
+  /** What the session did once it was told to stop: how many headers it asked for, and how many
+    * replies the peer still owed, before the session was drained.
+    */
+  private final case class AfterStop(requested: Int, outstanding: Int)
+
+  /** When the governor tells the session to stop, if it does. */
+  private enum Stop:
+    case Never
+    case WithIntersection
+    case WithHeader
 
   private val chain = ForgedChain.forge(5000 until 5020).map { c =>
     assert(c.headers.size >= 3, s"forged ${c.headers.size} headers")
@@ -33,9 +44,14 @@ class PeerReintersectSuite extends FailsOnUncaught:
 
   /** The peer's first header detaches the candidate from our chain. The second FindIntersect finds
     * `headers(i)` when `reintersection` is `Some(i)`, after which the peer serves `headers(i + 1)`.
+    * With a `stop`, the follower is busy when it comes: it takes the events before it and no more.
     */
-  private def session(headers: Vector[Header.Shelley], reintersection: Option[Int]): IO[Run] =
-    TestControl.executeEmbed {
+  private def session(
+      headers: Vector[Header.Shelley],
+      reintersection: Option[Int],
+      stop: Stop = Stop.Never
+  ): IO[Run] =
+    Settled.timed { settle =>
       val tip =
         ChainSync.Tip(headers.last.point, ChainSync.UInt64.saturating(headers.last.blockNo))
       val ours = Vector(headers(0).point, ChainSync.Point.Origin)
@@ -48,17 +64,22 @@ class PeerReintersectSuite extends FailsOnUncaught:
         )
         inFlight <- Ref.of[IO, Int](0)
         atReintersection <- Ref.of[IO, Option[Int]](None)
+        control <- Ref.of[IO, ProtocolResults.Control](ProtocolResults.Control.Continue)
+        requested <- Ref.of[IO, Int](0)
+        told = (at: Stop) =>
+          (requested.set(0) *> control.set(ProtocolResults.Control.Terminate)).whenA(at == stop)
         pipeline = new ChainSyncClient.Pipeline[IO, NtNHeader]:
           def findIntersect(points: Vector[ChainSync.Point])(using Raise[IO, NetworkError]) =
             offered.updateAndGet(_ :+ points).flatMap { calls =>
               if calls.size == 1 then IO.pure(Some(ChainSync.Point.Origin -> tip))
               else
-                inFlight.get.flatMap(n => atReintersection.set(Some(n))) *> reintersection
-                  .traverse { i =>
-                    pending
-                      .set(Vector(ChainSyncClient.Update.RollForward(wire(headers(i + 1)), tip)))
-                      .as(headers(i).point -> tip)
-                  }
+                inFlight.get.flatMap(n => atReintersection.set(Some(n))) *>
+                  told(Stop.WithIntersection) *> reintersection
+                    .traverse { i =>
+                      pending
+                        .set(Vector(ChainSyncClient.Update.RollForward(wire(headers(i + 1)), tip)))
+                        .as(headers(i).point -> tip)
+                    }
             }
           def findIntersectResult(points: Vector[ChainSync.Point])(using
               Raise[IO, NetworkError]
@@ -67,13 +88,15 @@ class PeerReintersectSuite extends FailsOnUncaught:
             IO(fail("production submits a captured receiver hook"))
           def submitObserved(hook: ChainSyncClient.ReceiverHook[IO])(using
               Raise[IO, NetworkError]
-          ) = inFlight.update(_ + 1)
+          ) = requested.update(_ + 1) *> inFlight.update(_ + 1)
           def tryCollect(onAwait: Raise[IO, NetworkError] ?=> IO[Unit])(using
               Raise[IO, NetworkError]
           ) =
             (inFlight.get, pending.get).tupled.flatMap {
               case (n, next +: rest) if n > 0 =>
-                pending.set(rest) *> inFlight.update(_ - 1).as(Some(next))
+                pending.set(rest) *> inFlight.update(_ - 1) *>
+                  offered.get.flatMap(calls => told(Stop.WithHeader).whenA(calls.size > 1)) *>
+                  IO.pure(Some(next))
               case _ => IO.pure(None)
             }
           def collect(onAwait: Raise[IO, NetworkError] ?=> IO[Unit])(using
@@ -156,19 +179,43 @@ class PeerReintersectSuite extends FailsOnUncaught:
                 ChainSyncPipelineDecision.Window.checked(2, 4).fold(e => fail(e.toString), identity)
             ),
             heightSnapshot = ChainSyncHeights.origin,
-            chain = Peer.Chain.Praos(Some(check))
+            chain = Peer.Chain.Praos(Some(check)),
+            control = Some(control.get)
           )
           .use { peer =>
+            val events = stop match
+              case Stop.WithIntersection        => 1
+              case Stop.Never | Stop.WithHeader => 2
             Fault
               .fiber(
                 peer.intersect(Vector(ChainSync.Point.Origin)) *>
-                  peer.next.flatMap(first => peer.next.map(second => Vector(first, second)))
+                  Vector.fill(events)(()).traverse(_ => peer.next)
               )
               .timeout(1.minute)
+              .product(
+                Option
+                  .when(stop != Stop.Never)(
+                    settle *> (requested.get, inFlight.get)
+                      .mapN(AfterStop(_, _))
+                      // at rest, it ends once it is drained; the block of a header is never sent,
+                      // so there only its ChainSync does, which a new intersection waits for
+                      .flatTap(after =>
+                        (stop match
+                          case Stop.WithHeader =>
+                            Fault
+                              .fiber(peer.intersect(Vector(ChainSync.Point.Origin)))
+                              .map(ended => assert(ended.isRight, ended.toString))
+                          case Stop.WithIntersection | Stop.Never => peer.quiesce
+                        ).whenA(after == AfterStop(0, 0))
+                      )
+                  )
+                  .sequence
+              )
           }
         calls <- offered.get
         drained <- atReintersection.get
-      yield Run(calls, drained, events)
+        (taken, stopped) = events
+      yield Run(calls, drained, taken, stopped)
     }
 
   test("a detached candidate re-intersects with our chain and the session continues") {
@@ -198,4 +245,20 @@ class PeerReintersectSuite extends FailsOnUncaught:
         case Left(Fault.Failed(PeerError.NoIntersection)) => ()
         case other => fail(s"expected NoIntersection, got $other")
     }
+  }
+
+  test("a session told to stop asks for no header, whatever the follower is busy with") {
+    // the control message is read before every next action (`nextStep`, Client.hs:1258-1265,
+    // ouroboros-consensus 88ae3dbc): after a new intersection, and after a header, whose other
+    // outstanding replies are collected
+    chain.flatMap(headers =>
+      List(Stop.WithIntersection -> 1, Stop.WithHeader -> 2).traverse_((stop, events) =>
+        session(headers, Some(0), stop)
+          .map { run =>
+            assertEquals(run.events.map(_.size), Right(events), stop.toString)
+            assertEquals(run.stopped, Some(AfterStop(0, 0)), stop.toString)
+          }
+          .replicateA_(20)
+      )
+    )
   }

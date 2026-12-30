@@ -31,6 +31,7 @@ import xyz.kd5ujc.scarab.network.{
   NodeToNode,
   NodeToNodeConnection,
   OrderedSupervisor,
+  ProtocolResults,
   TxSubmissionClient
 }
 import xyz.kd5ujc.scarab.network.selection.{ChainSyncJumping, FetchGsv, Time}
@@ -590,6 +591,10 @@ object Peer:
     *   session has a pool of its own, which decides under the peer's build ([[ownPool]]).
     * @param invalidCachedBlock
     *   Report against the source peer independently of this session's lifetime or error scope.
+    * @param control
+    *   What the governor asks of the hot protocols, where one runs them. The streaming producer
+    *   reads it whenever it chooses its next action, and once it is `Terminate` asks the peer for
+    *   nothing more: it collects what is outstanding and rests until the session is drained.
     */
   def over[F[_]: Async](
       connection: NodeToNodeConnection[F, NtNHeader],
@@ -607,9 +612,14 @@ object Peer:
       retainedHeaders: Int = BlockPool.Retained,
       fetchSession: Option[FetchCoordinator.Session[F]] = None,
       selectionWork: Option[SelectionWork.Session[F]] = None,
-      diffusion: BlockPool.Diffusion = BlockPool.Diffusion.On
+      diffusion: BlockPool.Diffusion = BlockPool.Diffusion.On,
+      control: Option[F[ProtocolResults.Control]] = None
   ): Resource[F, Controlled[F]] =
     val F = Async[F]
+    // `controlMessageSTM` of `nextStep`, read before every next action of the client
+    // (ouroboros-consensus 88ae3dbc `MiniProtocol/ChainSync/Client.hs` 1258-1265)
+    val stopTold: F[Boolean] =
+      control.existsM(_.map(_ == ProtocolResults.Control.Terminate))
     val workSession = selectionWork
     val connectionId = connection.mux.connectionId.flatMap(_.toOption)
     val genesis: Option[GenesisPeer[F]] = chain match
@@ -1106,7 +1116,7 @@ object Peer:
                     }
                   )
                 F.tailRecM(ChainSyncPipelineDecision.Policy(settings.pipelineWindow)) { policy =>
-                  stopping.flatMap {
+                  (stopping, stopTold).mapN(_ || _).flatMap {
                     case true =>
                       pipeline.drain(onAwait)(_ => headerReceived *> pop) *> finishPendingEnd.as(
                         Right(())
@@ -1180,14 +1190,17 @@ object Peer:
           def afterReply: F[Unit] =
             genesis.traverse_ { control =>
               F.tailRecM(()) { _ =>
-                F.race(drainRequested.get.flatMap(_.get), control.nextAfterReply).flatMap {
-                  case Left(_)                                         => F.pure(Right(()))
-                  case Right(ChainSyncJumping.Instruction.RunNormally) => F.pure(Right(()))
-                  case Right(ChainSyncJumping.Instruction.Wait)        => F.cede.as(Left(()))
-                  case Right(ChainSyncJumping.Instruction.Failed(problem)) =>
-                    control.failed[Either[Unit, Unit]](problem)
-                  case Right(instruction) => pendingJump.set(Some(instruction)).as(Right(()))
-                }
+                stopTold.ifM(
+                  F.pure(Right(())),
+                  F.race(drainRequested.get.flatMap(_.get), control.nextAfterReply).flatMap {
+                    case Left(_)                                         => F.pure(Right(()))
+                    case Right(ChainSyncJumping.Instruction.RunNormally) => F.pure(Right(()))
+                    case Right(ChainSyncJumping.Instruction.Wait)        => F.cede.as(Left(()))
+                    case Right(ChainSyncJumping.Instruction.Failed(problem)) =>
+                      control.failed[Either[Unit, Unit]](problem)
+                    case Right(instruction) => pendingJump.set(Some(instruction)).as(Right(()))
+                  }
+                )
               }
             }
 
@@ -1747,9 +1760,17 @@ object Peer:
                         }
                     }
                   }
+                // Told to stop, it rests until the drain that ends the session: its end is that
+                // drain's, so the session never sees it stop by itself. No reply is due then.
+                def rest: F[Unit] =
+                  patience.traverse_(
+                    _.setPaused(LimitOnPatience.PauseReason.LocalCapacity, true)
+                  ) *> drainRequested.get.flatMap(_.get)
                 F.tailRecM(()) { _ =>
-                  drainCompletion.get.flatMap {
-                    case None =>
+                  (drainCompletion.get, stopTold).tupled.flatMap {
+                    case (Some(_), _)  => change(_.ended).as(Right(()))
+                    case (None, true)  => rest.as(Left(()))
+                    case (None, false) =>
                       Fault.fiber(request).flatMap {
                         case Left(
                               Fault.Failed(
@@ -1760,7 +1781,6 @@ object Peer:
                           intersectionEnded.set(Some(error)) *> change(_.ended).as(Right(()))
                         case other => Fault.land(other).as(Left(()))
                       }
-                    case Some(_) => change(_.ended).as(Right(()))
                   }
                 }
               }

@@ -930,21 +930,13 @@ final class OutboundPeers[F[_]: Async, A] private (
           def intersect(candidates: Vector[xyz.kd5ujc.scarab.protocol.ChainSync.Point])(using
               Raise[F, PeerError]
           ) = over.intersect(candidates)
-          // the control message is read before the next action is chosen (`nextStep`,
-          // ouroboros-consensus 88ae3dbc `MiniProtocol/ChainSync/Client.hs` 1258-1261): a stop
-          // told while the intersection was sought sends no request
           def next(using Raise[F, PeerError]) =
-            def stopped = scope.raise[SessionEnd, SyncEvent](SessionEnd.Stopped(false))
-            link.warm.applications.control(ProtocolResults.Temperature.Hot).flatMap {
-              case ProtocolResults.Control.Terminate => stopped
-              case ProtocolResults.Control.Continue | ProtocolResults.Control.Quiesce =>
-                F.race(
-                  link.warm.applications.awaitTermination(ProtocolResults.Temperature.Hot),
-                  Fault.fiber(over.next)
-                ).flatMap {
-                  case Left(_)       => stopped
-                  case Right(result) => Fault.land(result)
-                }
+            F.race(
+              link.warm.applications.awaitTermination(ProtocolResults.Temperature.Hot),
+              Fault.fiber(over.next)
+            ).flatMap {
+              case Left(_)       => scope.raise[SessionEnd, SyncEvent](SessionEnd.Stopped(false))
+              case Right(result) => Fault.land(result)
             }
         hot
           .follow(gated, candidate => session.candidate.complete(candidate).void)
@@ -1039,7 +1031,10 @@ final class OutboundPeers[F[_]: Async, A] private (
                           chainSyncObserver = genesis.map(_.observer),
                           fetchSession = fetching,
                           retainedHeaders = genesis.fold(BlockPool.Retained)(_.retainedHeaders),
-                          selectionWork = genesis.map(_.work)
+                          selectionWork = genesis.map(_.work),
+                          control = Some(
+                            link.warm.applications.control(ProtocolResults.Temperature.Hot)
+                          )
                         )
                         .use { over =>
                           session.connection.complete(connection) *> started.complete(Right(())) *>
