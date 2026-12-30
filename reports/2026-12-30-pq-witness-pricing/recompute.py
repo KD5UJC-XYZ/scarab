@@ -234,7 +234,7 @@ def in_script(min_fee_a, min_fee_b):
 
 # ---- hardware dependence
 
-PLATFORMS = ["A", "B", "C", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]
+PLATFORMS = ["A", "B", "C", "D", "ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]
 
 
 def process_medians():
