@@ -67,7 +67,8 @@ def reference_rows(args, release):
                          memory=args.memory, live=args.live, log=lambda m: print(json.dumps(m), flush=True),
                          network_none=args.network_none, full_ledger_validation=args.full_ledger_validation,
                          byron_epochs=args.byron_epochs, byron_epoch_slots=args.byron_epoch_slots,
-                         release=release, analyser=args.analyser and pathlib.Path(args.analyser).resolve())
+                         release=release, analyser=args.analyser and pathlib.Path(args.analyser).resolve(),
+                         threshold=args.threshold)
 
 
 def export_cmd(args):
@@ -127,6 +128,8 @@ def main():
     rf.add_argument("--network-none", action="store_true", help="run db-analyser with Docker networking disabled")
     rf.add_argument("--full-ledger-validation", action="store_true",
                     help="db-analyser applies every block with the full ledger rules instead of reapplying it")
+    rf.add_argument("--threshold", type=float, help="db-analyser's --threshold, the share of a window's blocks one "
+                                                    "Byron delegate may sign (default: db-analyser's own)")
     rf.add_argument("--analyser", metavar="FILE", help="the db-analyser of --reference-build, when it is not the image's")
     rf.set_defaults(run=reference_cmd)
     for command in (pr, c, rf):

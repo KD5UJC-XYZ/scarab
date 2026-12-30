@@ -23,7 +23,8 @@ REFERENCE_IMAGE = "cardano-reference-11.1.3:local"
 IN_IMAGE = "db-analyser"  # the one every prepared reference image has: the base image's, of 11.1.3
 GIVEN = "/opt/db-analyser"  # where a container has the one given as a file
 STORED = re.compile(r"Snapshot stored at SlotNo (\d+)")
-TIP = re.compile(r"ImmutableDB tip: Point \(At \(Block \{blockPointSlot = SlotNo (\d+)")
+TIP = re.compile(r"ImmutableDB tip: Point (?:Origin|\(At \(Block \{blockPointSlot = SlotNo (\d+))")
+REJECTED = re.compile(r"Applying block at .* failed: .*", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -102,7 +103,9 @@ class Analyser:
 
     def store(self, target_slot, analyse_from=None, timeout=3 * 3600):
         """Store the state at the first block at or after `target_slot`; returns that block's slot, or None
-        when the ImmutableDB ends before `target_slot`."""
+        when the ImmutableDB ends before `target_slot`. AnalyserError when the run ended otherwise: at a block the
+        ledger rejects, db-analyser says so, stores the state before that block, if there is one, and exits 0
+        (ouroboros-consensus 88ae3dbc, `DBAnalyser/Analysis.hs:470-473`)."""
         args = ["--db", self.db, "--config", self.config, "--in-mem", "--store-ledger", str(target_slot),
                 "--db-validation", self.validation, *self.extra]
         if analyse_from is not None:
@@ -114,8 +117,17 @@ class Analyser:
             said = (r.stdout + r.stderr).split("CallStack")[0]  # the reason; the Haskell call stack after it is longer
             raise AnalyserError(f"db-analyser failed ({r.returncode}): {said[-1000:]}")
         text = r.stdout + r.stderr
+        rejected = REJECTED.search(text)
+        if rejected:
+            raise AnalyserError(f"db-analyser stopped before slot {target_slot}: {rejected[0][:1000]}")
         tip = TIP.search(text)
-        if tip:
-            self.tip = int(tip.group(1))
-        stored = STORED.findall(text)
-        return int(stored[-1]) if stored else None
+        if tip and tip[1]:
+            self.tip = int(tip[1])
+        slots = STORED.findall(text)
+        stored = int(slots[-1]) if slots else None
+        if stored is not None and stored < target_slot:
+            raise AnalyserError(f"db-analyser stored the state at slot {stored}, before slot {target_slot}")
+        if stored is None and not (tip and (tip[1] is None or int(tip[1]) < target_slot)):
+            raise AnalyserError(f"db-analyser stored no state for slot {target_slot}, and its chain does not end before: "
+                                f"{tip[0] if tip else text[-1000:]}")
+        return stored

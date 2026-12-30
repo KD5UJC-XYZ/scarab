@@ -13,9 +13,11 @@ runs `db-analyser --store-ledger <slot> --analyse-from <previous slot>` once per
 epoch of blocks, one snapshot write), keeps only the newest snapshot and writes the projection. Everything is
 resumable: epochs already in the index are skipped.
 """
+import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import threading
 import time
@@ -23,7 +25,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ledger
-from .analyse import ANALYSERS, GIVEN, Analyser, NodeBuild, REFERENCE_IMAGE
+from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NodeBuild, REFERENCE_IMAGE
 
 OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
@@ -42,13 +44,16 @@ def plain(path, is_kind):
 
 def within(path, directory):
     """Whether `path` is `directory` or in it, by whatever name either is given; neither need exist yet."""
-    path = path.resolve()
-    return directory.exists() and any(p.exists() and p.samefile(directory) for p in (path, *path.parents))
+    path, directory = path.resolve(), directory.resolve()
+    return path.is_relative_to(directory) or directory.exists() and any(
+        p.exists() and p.samefile(directory) for p in (path, *path.parents))
 
 
 def require_safe(db, work, out):
-    """UnsafeSource unless the database `db` is a directory of plain files the analyser can be given, and the run writes
-    nowhere in it. db-analyser renames the `.epoch` files of old databases to `.chunk` (ouroboros-consensus 88ae3dbc,
+    """UnsafeSource unless the database `db` is a directory of plain files the analyser can be given, the run writes
+    nowhere in it, and `work` and `out` are apart and have no link where the run makes its own files and directories.
+    (Hard links and mounts in them are not looked for: both have to be the command's own.)
+    db-analyser renames the `.epoch` files of old databases to `.chunk` (ouroboros-consensus 88ae3dbc,
     `Storage/ImmutableDB/Impl/Validation.hs`, `migrate`)."""
     immutable, magic = db / "immutable", db / "protocolMagicId"
     if not plain(immutable, pathlib.Path.is_dir):
@@ -60,6 +65,10 @@ def require_safe(db, work, out):
             raise UnsafeSource(f"{file} is of an old database format, which db-analyser would convert")
     if within(work, db) or within(db, work) or within(out, db):
         raise UnsafeSource(f"--work {work} and --out {out} have to be outside --db {db}, and --db outside --work")
+    if within(work, out) or within(out, work):
+        raise UnsafeSource(f"--work {work} and --out {out} have to be apart: the command empties the one")
+    for link in (f for d in (work, out) if d.is_dir() for f in d.iterdir() if f.is_symlink()):
+        raise UnsafeSource(f"{link} is a link: --work and --out have to be directories of the command's own")
 
 
 def chunks_of(immutable):
@@ -86,6 +95,26 @@ def lay_out(source, chunks, target):
                     (target / file.name).symlink_to(f"{INPUT}/{file.name}")
         chunk = target / f"{c}.chunk"
         own = own and not (chunk.exists() and chunk.stat().st_size)
+
+
+def sizes(immutable, chunks):
+    """{file name: bytes} of the `chunks` of `immutable`, without the `primary` files, which `db-analyser` may write
+    anew."""
+    files = [immutable / f"{c}.{ext}" for c in chunks for ext in ("chunk", "secondary")]
+    return {f.name: f.stat().st_size for f in files if f.exists()}
+
+
+def require_whole(target, listed):
+    """AnalyserError when a file `lay_out` copied into `target` has fewer bytes than in `listed` (`sizes` of the source):
+    at a damaged block `db-analyser` cuts the chunk, exits 0, and its chain ends there."""
+    for name, size in listed.items():
+        file = target / name
+        if file.is_symlink():
+            continue  # read-only
+        now = file.stat().st_size if file.exists() else 0
+        if now < size:
+            raise AnalyserError(f"db-analyser cut {name} from {size} to {now} bytes: the database is damaged there, "
+                                "let a node open it first")
 
 
 def docker_launch(config_dir, db, source, cpus, memory, name, network_none=False, full_ledger_validation=False,
@@ -133,23 +162,59 @@ class NotProjected(RuntimeError):
 
 
 class OtherSource(ValueError):
-    """The output directory holds the work of another analyser or of another chain."""
+    """The output directory holds rows of another source (`Source`), or the database changed during the run."""
 
 
-def require_same_source(rows, immutable, release):
-    """OtherSource unless `rows`, the ones already in the output directory, are `release`'s and of the chain in
-    `immutable`. A row that names no analyser was written when 11.1.3's was the only one. A block's hash commits to the
-    chain before it, so the newest row's block speaks for the rows before it; the hashes of an ImmutableDB's blocks are
-    in its `secondary` files."""
-    others = {r.get("analyser", OWN.version) for r in rows} - {release.version}
-    if others:
-        raise OtherSource(f"the output directory holds rows of the db-analyser of {', '.join(sorted(others))}, not of "
-                          f"{release.version}: give another --out")
-    newest = max(rows, key=lambda r: r["slot"], default=None)
-    if newest is not None and not any(bytes.fromhex(newest["hash"]) in f.read_bytes()
-                                      for f in sorted(immutable.glob("*.secondary"), reverse=True)):
-        raise OtherSource(f"the output directory holds epochs of another chain: block {newest['hash']} at slot "
-                          f"{newest['slot']} is not in {immutable}; give another --out")
+def blocks_of(immutable, chunks, size=None):
+    """{"bytes", "sha256"} of the `secondary` files of `chunks` in `immutable`, one after the other, or of their first
+    `size` bytes. They have the hash of every block, and a chain that grows only adds to them."""
+    digest, read = hashlib.sha256(), 0
+    for file in (immutable / f"{c}.secondary" for c in chunks):
+        content = file.read_bytes()[:None if size is None else size - read] if file.exists() else b""
+        digest.update(content)
+        read += len(content)
+    return {"bytes": read, "sha256": digest.hexdigest()}
+
+
+class Source:
+    """What the rows of an output directory were made of: the blocks the run used (`blocks_of`) and every option that
+    decides which rows there are and what the analyser checked. `<out>/source.json` has it from before the first row
+    (the readers of `index.jsonl` take every line there for a row), and a run whose own differs is refused."""
+
+    def __init__(self, out, immutable, chunks, options):
+        self.file, self.immutable, self.chunks = out / "source.json", immutable, chunks
+        self.own = {**options, "blocks": blocks_of(immutable, chunks)}
+
+    def claim(self, rows):
+        """OtherSource unless the `rows` in the directory are of this source, whose chain may have grown since. Then the
+        directory is this source's."""
+        if rows:
+            if not self.file.exists():
+                raise OtherSource(f"{self.file} is missing, so nothing tells which chain and which analyser the "
+                                  f"{len(rows)} epochs there are of: give another --out")
+            theirs = json.loads(self.file.read_text())
+            differ = [f"{k} {theirs.get(k)}, not {v}" for k, v in self.own.items() if k != "blocks" and theirs.get(k) != v]
+            if differ:
+                raise OtherSource(f"the output directory holds epochs of another run ({'; '.join(differ)}): "
+                                  "give another --out")
+            self.require_blocks(theirs["blocks"], "the output directory holds epochs of another chain: give another --out")
+        write(self.file, self.own)
+
+    def require_unchanged(self):
+        """OtherSource unless the database still has the blocks it had when the run began."""
+        self.require_blocks(self.own["blocks"], "the database changed during the run, and the epochs written may be of "
+                                                "two chains: run it again with an empty --out")
+
+    def require_blocks(self, blocks, otherwise):
+        if blocks_of(self.immutable, self.chunks, blocks["bytes"]) != blocks:
+            raise OtherSource(f"{self.immutable} does not have the blocks it had: {otherwise}")
+
+
+def write(file, value):
+    """Write `value` as JSON; `file` is never there in part."""
+    temporary = file.with_name(file.name + ".tmp")
+    temporary.write_text(json.dumps(value))
+    os.replace(temporary, file)
 
 
 def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN.layout):
@@ -157,8 +222,7 @@ def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN
     t = time.monotonic()
     reference = ledger.reduced(snapshot, workers=utxo_workers, layout=layout)
     name = f"{reference['point']['slot']:012d}-{reference['point']['hash']}.json"
-    (pathlib.Path(out) / (name + ".tmp")).write_text(json.dumps(reference))
-    os.replace(pathlib.Path(out) / (name + ".tmp"), pathlib.Path(out) / name)
+    write(pathlib.Path(out) / name, reference)
     return {"epoch": epoch, "target": target, "slot": reference["point"]["slot"], "hash": reference["point"]["hash"],
             "era": reference["era"], "ledgerEpoch": reference["epoch"], "utxoSize": reference["utxo"]["count"],
             "projectSeconds": round(time.monotonic() - t, 1), "totalSeconds": round(time.monotonic() - started, 1)}
@@ -175,23 +239,27 @@ def epoch_start(epoch, epoch_slots, byron_epochs=0, byron_epoch_slots=0):
 
 def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4, seed_every=50, cpus=2,
         memory="16g", utxo_workers=2, live=False, log=print, network_none=False, full_ledger_validation=False,
-        byron_epochs=0, byron_epoch_slots=0, release=OWN, analyser=None):
+        byron_epochs=0, byron_epoch_slots=0, release=OWN, analyser=None, threshold=None):
     """Project the Haskell ledger state at the start of epochs `first_epoch..last_epoch` (all the chain has).
     `network_none` and `full_ledger_validation` are passed to every db-analyser run (`docker_launch`);
     `byron_epochs` and `byron_epoch_slots` place the epochs after a Byron prefix (`epoch_start`);
-    `release` and `analyser` are the analyser's (`analyse.release_for`). `db` is only read: `live` leaves out the
-    newest chunk of a running node's, and the source has to stay in place until the run ends."""
+    `release` and `analyser` are the analyser's (`analyse.release_for`); `threshold` is its `--threshold`.
+    `db` is only read: `live` leaves out the newest chunk of a running node's, and the source has to stay in place until
+    the run ends."""
     db, work, out = pathlib.Path(db).resolve(), pathlib.Path(work).resolve(), pathlib.Path(out).resolve()
     require_safe(db, work, out)
     immutable = db / "immutable"
     # every chain of the run is of the same chunks; a running node still appends to its newest one
     chunks = chunks_of(immutable)[:-1 if live else None]
+    listed = sizes(immutable, chunks)
     work.mkdir(parents=True, exist_ok=True)
     index = Index(out)
-    unnamed = sum(1 for r in index.rows.values() if "analyser" not in r)
-    if unnamed:
-        log({"assumed": f"{unnamed} epochs in the output directory name no analyser: taken as {OWN.version}'s"})
-    require_same_source(index.rows.values(), immutable, release)
+    source = Source(out, immutable, chunks, {
+        "analyser": release.version, "live": live, "fullLedgerValidation": full_ledger_validation, "threshold": threshold,
+        "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
+    source.claim(index.rows)
+    for left in [d for d in work.iterdir() if re.fullmatch(r"seeds?|seg\d+", d.name)]:
+        shutil.rmtree(left)  # an interrupted run's
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]
     if not todo:
@@ -199,14 +267,12 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     segments = [todo[i:i + seed_every] for i in range(0, len(todo), seed_every)]
     seeds = [threading.Event() for _ in segments]
     seed_dir = work / "seeds"
-    shutil.rmtree(seed_dir, ignore_errors=True)  # an interrupted run's are of its own segments
     seed_dir.mkdir()
     failed = []
 
     def chain_dir(name):
         d = work / name
-        shutil.rmtree(d, ignore_errors=True)
-        d.mkdir()  # a link of this name is not removed above, and must not be written through
+        d.mkdir()
         (d / "ledger").mkdir()
         (d / "volatile").mkdir()
         lay_out(immutable, chunks, d / "immutable")
@@ -218,6 +284,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         """Store the state of one epoch start and project it; returns (slot, row) or None at the chain's end."""
         started = time.monotonic()
         stored = chain.store(target, analyse_from=previous)
+        require_whole(d / "immutable", listed)
         if stored is None:
             return None
         row = project_into(d / "ledger" / f"{stored}_db-analyser", out, epoch, target, started, utxo_workers,
@@ -230,7 +297,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
 
     def analyser_over(d, container):
         return Analyser(docker_launch(config_dir, d, immutable, cpus, memory, container, network_none,
-                                      full_ledger_validation, release, analyser), "/db", "/config/config.json")
+                                      full_ledger_validation, release, analyser), "/db", "/config/config.json", threshold)
 
     def seed_chain():
         d = work / "seed"
@@ -289,4 +356,5 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
             f.result()
     if failed:
         raise NotProjected(failed)
+    source.require_unchanged()
     return index.rows

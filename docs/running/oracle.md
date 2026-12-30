@@ -60,17 +60,21 @@ python3 scripts/oracle_compare.py diff --reference "$D/preview-ref" --dump "$D/p
 segment of that many epochs then continues from its seed in a worker of its own. Each epoch costs one
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
-`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. An `--out`
-that holds another analyser's rows, or another chain's, is refused. A row
-that names no analyser, as written before the rows named one, is taken as 11.1.3's, and the command prints that it
-assumed so (`assumed`). A failed `db-analyser` ends the command with an error.
+`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index.
+`<out>/source.json` has what the rows were made of: a hash of the database's `secondary` files, the analyser's release,
+`--live`, `--full-ledger-validation`, `--threshold` and the epoch lengths. An `--out` whose rows are of another source,
+or which has rows and no `source.json`, is refused; a chain that has only grown since is the same one. The command
+checks the hash again at its end. It ends with an error when `db-analyser` fails, rejects a block, or stores no state for an epoch its
+chain reaches.
 `db-analyser` needs a ChainDB of its own, which it may repair: it opens the newest chunk for writing, and rewrites that
 chunk's index when it finds the chunk finished. The one it gets, in `--work`, holds copies of the chunks from the newest
 back to the first with a block in it, and symbolic links to the older ones, which its container has read-only. When it
 wants to repair an older one too, as when the newest was cut inside its first block, it fails, and so does the command:
-let a node open the database first. `--db` is never written to and has to stay in place until the command ends. It is
+let a node open the database first. The command also fails when `db-analyser` cut a copy at a damaged block, as its chain
+would end there. `--db` is never written to and has to stay in place until the command ends. It is
 refused when its `immutable` directory or a file in it is a link, or when it has `.epoch` files, which `db-analyser`
-would convert; `--work` and `--out` have to be outside it. `--work` keeps nothing for the next run.
+would convert; `--work` and `--out` have to be outside it and apart from each other, and must be directories of the
+command's own: it refuses a symbolic link directly in either, but does not look for hard links or mounts there. `--work` keeps nothing for the next run.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`
 has it apply every block with the full ledger rules instead of reapplying it, as the reference-loading
 acceptance does ([haskell-snapshots.md](../design/haskell-snapshots.md) section 12).

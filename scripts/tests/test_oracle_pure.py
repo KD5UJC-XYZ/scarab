@@ -184,6 +184,7 @@ class ReferenceRunTest(unittest.TestCase):
         self.root = pathlib.Path(directory.name)
         self.launched, self.logged, self.broken = [], [], False
         self.opened = lambda immutable: None  # what the analyser does to the database it opens
+        self.said = lambda slot: f"Snapshot stored at SlotNo {slot}"
         self.source("db", self.HASHES)
 
     def source(self, name, hashes):
@@ -191,8 +192,12 @@ class ReferenceRunTest(unittest.TestCase):
         immutable.mkdir(parents=True)
         (immutable / "00000.secondary").write_bytes(b"\0" * 16 + b"".join(hashes.values()))
 
+    @staticmethod
+    def tip(slot):
+        return f"Point (At (Block {{blockPointSlot = SlotNo {slot}, blockPointHash = ab}}))"
+
     def run_reference(self, release=reference.OWN, db="db", work="work", analyser=None, seed_every=2, hashes=None,
-                      live=False, out="out"):
+                      live=False, out="out", **options):
         """`run` on a daemon thread, as a run that waits for ever must fail its test and not hold it."""
         import threading
         from unittest import mock
@@ -205,7 +210,7 @@ class ReferenceRunTest(unittest.TestCase):
             self.opened(ledger_dir.parent / "immutable")
             if self.broken:
                 return subprocess.CompletedProcess(argv, 1, "", f"cannot read the chain, CallStack{'x' * 5000}")
-            return subprocess.CompletedProcess(argv, 0, f"Snapshot stored at SlotNo {slot}", "")
+            return subprocess.CompletedProcess(argv, 0, self.said(int(slot)), "")
 
         def reduced(snapshot, **_):
             slot = int(snapshot.name.split("_")[0])
@@ -217,7 +222,7 @@ class ReferenceRunTest(unittest.TestCase):
             try:
                 ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / out, 100, 1, 3,
                                            jobs=2, seed_every=seed_every, log=self.logged.append, release=release,
-                                           analyser=analyser, live=live))
+                                           analyser=analyser, live=live, **options))
             except BaseException as error:
                 ended.append(error)
         real = subprocess.run
@@ -258,21 +263,89 @@ class ReferenceRunTest(unittest.TestCase):
 
     def test_the_rows_of_another_analyser_are_not_returned(self):
         self.run_reference()
-        with self.assertRaisesRegex(reference.OtherSource, "of 11.1.3, not of 11.2.4"):
+        with self.assertRaisesRegex(reference.OtherSource, "analyser 11.1.3, not 11.2.4"):
             self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
         self.launched.clear()
         self.assertEqual((len(self.run_reference()), self.launched), (3, []))
 
-    def test_a_row_of_before_names_no_analyser_and_is_11_1_3s(self):
+    def test_rows_that_name_no_source_are_refused(self):
         self.run_reference()
-        index = self.root / "out" / "index.jsonl"
-        index.write_text("".join(json.dumps({k: v for k, v in json.loads(line).items() if k != "analyser"}) + "\n"
-                                 for line in index.read_text().splitlines()))
-        self.logged.clear()
+        (self.root / "out" / "source.json").unlink()
+        self.launched.clear()
+        with self.assertRaisesRegex(reference.OtherSource, "source.json is missing.* give another --out"):
+            self.run_reference()
+        self.assertEqual(self.launched, [])
+
+    def test_rows_made_with_other_options_are_refused(self):
+        self.chunks("db", self.HELD, b"b")
+        self.run_reference()
+        self.launched.clear()
+        for option in ({"live": True}, {"full_ledger_validation": True}, {"threshold": 1.0}, {"byron_epochs": 1}):
+            with self.subTest(option), self.assertRaisesRegex(reference.OtherSource, "of another run"):
+                self.run_reference(**option)
+        self.assertEqual(self.launched, [])
         self.assertEqual(len(self.run_reference()), 3)
-        self.assertEqual(self.logged, [{"assumed": "3 epochs in the output directory name no analyser: taken as 11.1.3's"}])
-        with self.assertRaises(reference.OtherSource):
-            self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
+
+    def test_the_threshold_reaches_the_analyser(self):
+        self.run_reference(threshold=1.0)
+        self.assertEqual([argv[argv.index("--threshold") + 1] for argv in self.launched], ["1.0"] * 3)
+
+    def test_a_chain_that_has_grown_is_the_same_and_a_shorter_one_is_not(self):
+        self.chunks("db", self.HELD, b"b")
+        self.run_reference()
+        self.chunks("db", self.HELD, b"b and more", b"c")
+        self.assertEqual(len(self.run_reference()), 3)
+        self.chunks("db", self.HELD, b"b and more", b"")
+        with self.assertRaisesRegex(reference.OtherSource, "of another chain"):
+            self.run_reference()
+
+    def test_a_database_that_changes_during_the_run_fails_it_and_the_next(self):
+        self.chunks("db", self.HELD, b"b")
+        self.opened = lambda _: self.chunks("db", self.HELD, b"x")
+        with self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            self.run_reference()
+        with self.assertRaisesRegex(reference.OtherSource, "of another chain"):
+            self.run_reference()
+
+    def test_a_chunk_the_analyser_cut_ends_the_run_with_an_error(self):
+        self.chunks("db", self.HELD, b"bbbb")
+        for name, cut in (("00001.chunk", lambda f: f.write_bytes(b"chunk")), ("00001.secondary", lambda f: f.unlink())):
+            self.opened = lambda copy: cut(copy / name)
+            shutil.rmtree(self.root / "out", ignore_errors=True)
+            with self.subTest(name), self.assertRaisesRegex(reference.NotProjected, f"cut {name} from "):
+                self.run_reference()
+            self.assertFalse((self.root / "out" / "index.jsonl").exists())
+
+    def test_a_run_ends_without_a_state_only_where_the_chain_does(self):
+        self.said = lambda slot: f"ImmutableDB tip: {self.tip(250)}\n" + (
+            f"Snapshot stored at SlotNo {slot}" if slot <= 250 else "Done")
+        self.assertEqual(sorted(self.run_reference()), [1, 2])
+        self.said = lambda slot: f"ImmutableDB tip: {self.tip(350)}\n" + (
+            f"Snapshot stored at SlotNo {slot}" if slot < 300 else "Applying block at 260 failed: bad\n"
+                                                                    "Snapshot stored at SlotNo 259")
+        shutil.rmtree(self.root / "out")
+        with self.assertRaisesRegex(reference.NotProjected, "Applying block at 260 failed: bad"):
+            self.run_reference()
+
+    def test_directories_of_the_command_that_overlap_are_refused(self):
+        for work, out in (("work", "work"), ("work", "work/seed"), ("o/work", "o")):
+            for exist in (False, True):
+                if exist:
+                    (self.root / work).mkdir(parents=True, exist_ok=True)
+                    (self.root / out).mkdir(parents=True, exist_ok=True)
+                with self.subTest(work=work, out=out, exist=exist), \
+                        self.assertRaisesRegex(reference.UnsafeSource, "have to be apart"):
+                    self.run_reference(work=work, out=out)
+        self.assertEqual(self.launched, [])
+
+    def test_what_an_interrupted_run_left_is_removed_even_when_nothing_is_to_do(self):
+        self.run_reference()
+        for left in ("seed", "seeds", "seg0", "seg17"):
+            (self.root / "work" / left / "ledger").mkdir(parents=True, exist_ok=True)
+        (self.root / "work" / "segment").mkdir()
+        self.launched.clear()
+        self.run_reference()
+        self.assertEqual((self.launched, [d.name for d in (self.root / "work").iterdir()]), ([], ["segment"]))
 
     def chunks(self, name, *contents, magic="1"):
         """A database `name` of the chunks `contents`: the bytes of each one's three files, the hashes in the index."""
@@ -309,7 +382,7 @@ class ReferenceRunTest(unittest.TestCase):
             def opened(copy):
                 found.append(self.in_container(copy, source))
                 for name in found[-1][1]:
-                    (copy / name).write_bytes(b"!")
+                    (copy / name).write_bytes(b"!" * max(1, (copy / name).stat().st_size))
             self.opened = opened
             shutil.rmtree(self.root / "out", ignore_errors=True)
             self.launched.clear()
@@ -360,13 +433,15 @@ class ReferenceRunTest(unittest.TestCase):
         self.assertEqual({f.name for f in (self.root / "data/base").iterdir()}, {"immutable", "protocolMagicId"})
         self.assertEqual(len(self.run_reference(db="name")), 3)
 
-    def test_a_link_in_the_working_directory_is_not_written_through(self):
+    def test_a_link_in_a_directory_of_the_command_is_refused(self):
         source = self.chunks("db", self.HELD, b"b")
-        for name in ("seed", "seeds"):
-            (self.root / name).mkdir()
-            (self.root / name / name).symlink_to(self.root / "db")
-            with self.subTest(name), self.assertRaises(FileExistsError):
-                self.run_reference(work=name)
+        for option, name, to in (("work", "seed", "db"), ("work", "seeds", "db"), ("work", "seg0", "db"),
+                                 ("out", "index.jsonl", "db/immutable/00000.chunk"), ("out", "x.json.tmp", "nowhere")):
+            directory = f"{option}-{name}"
+            (self.root / directory).mkdir()
+            (self.root / directory / name).symlink_to(self.root / to)
+            with self.subTest(name), self.assertRaisesRegex(reference.UnsafeSource, f"{name} is a link"):
+                self.run_reference(**{option: directory})
         self.assertEqual({f.name for f in (self.root / "db").iterdir()}, {"immutable", "protocolMagicId"})
         self.assertEqual(len(self.content(source)), 6)
 
@@ -438,6 +513,25 @@ class LedgerPiecesTest(unittest.TestCase):
         self.assertNotIn("costModels", out)
         with self.assertRaises(ValueError):
             ledger.params(6, pp)
+
+    def test_an_analyser_run_that_ends_early_is_an_error(self):
+        from unittest import mock
+        at = "ImmutableDB tip: " + ReferenceRunTest.tip(90) + "\n"
+        rejected = "Applying block at (99) failed: ExtValidationErrorLedger\nSnapshot stored at SlotNo 99\nDone"
+        for said, ended in ((at + "Snapshot stored at SlotNo 104", 104), (at + "Done", None),
+                            ("ImmutableDB tip: Point Origin\nDone", None), (at + rejected, "ExtValidationErrorLedger"),
+                            (at + "Applying block at (3) failed: x\nDone", "Applying"),
+                            (at + "Snapshot stored at SlotNo 99", "before slot 100"),
+                            ("Done", "does not end before"),
+                            ("ImmutableDB tip: " + ReferenceRunTest.tip(100) + "\nDone", "does not end before")):
+            a = analyse.Analyser(lambda args: args, "/db", "/c")
+            with self.subTest(said), mock.patch.object(analyse.subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], 0, said, "")):
+                if isinstance(ended, str):
+                    with self.assertRaisesRegex(analyse.AnalyserError, ended):
+                        a.store(100)
+                else:
+                    self.assertEqual(a.store(100), ended)
 
     def test_the_analyser_output_is_parsed(self):
         self.assertEqual(analyse.STORED.findall("[1.5s] Snapshot stored at SlotNo 4600\n")[-1], "4600")
@@ -623,13 +717,15 @@ class DockerLaunchTest(unittest.TestCase):
         saved_run, saved_argv = oracle_compare.reference.run, sys.argv
         oracle_compare.reference.run = run
         try:
-            for extra, expected in (([], False), (["--network-none", "--full-ledger-validation"], True)):
+            for extra, expected in (([], False),
+                                    (["--network-none", "--full-ledger-validation", "--threshold", "1"], True)):
                 with self.subTest(extra=extra):
                     seen.clear()
                     sys.argv = command + extra
                     with contextlib.redirect_stdout(io.StringIO()):
                         oracle_compare.main()
                     self.assertEqual((seen["network_none"], seen["full_ledger_validation"]), (expected, expected))
+                    self.assertEqual(seen["threshold"], 1.0 if expected else None)
         finally:
             oracle_compare.reference.run, sys.argv = saved_run, saved_argv
 
