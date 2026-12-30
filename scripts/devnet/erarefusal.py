@@ -27,7 +27,7 @@ def provenance():
     def git(*args):
         return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True).stdout.strip()
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--", "scripts")),
-            "image": REFERENCE_IMAGE}
+            "image": REFERENCE_IMAGE}  # `run_context` puts the image of pool 1's node in its place
 
 
 def rendering(load, era, tx, label):
@@ -40,7 +40,9 @@ def rendering(load, era, tx, label):
 
 def run_context(load, era):
     """The node, the protocol in force and the provenance of the run, kept with each recorded verdict."""
-    node = load.sh("cardano-node --version").stdout.strip().splitlines()
+    # pool 1's node, whose verdicts these are: the run names it when `--node-image` chose another image's
+    known = getattr(load, "reference_node", None)
+    node = [known["node"]] if known else load.sh("cardano-node --version").stdout.strip().splitlines()
     protocol = None
     try:
         from .eraplutus import reference_observation
@@ -48,7 +50,8 @@ def run_context(load, era):
     except Exception as e:
         protocol = {"error": repr(e)}
     return {"node": node[0] if node else "", "protocol": protocol,
-            "command": f"python3 scripts/devnet.py --name {load.name} e2e", **provenance()}
+            "command": f"python3 scripts/devnet.py --name {load.name} e2e", **provenance(),
+            **({"image": known["image"]} if known else {})}
 
 
 def record(load, era, tx, label):

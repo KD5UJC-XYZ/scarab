@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The builds of `cardano-node` that the reference images hold, as a closed type, and what `e2e` asks of each.
+
+An image's build is the one its own binary reports: the git revision of `cardano-node --version`, never the image's
+name or its version text."""
+import dataclasses
+import enum
+import re
+
+from cleanup import container_labels
+from .cluster import OWN_NODE
+from .util import docker
+
+
+class NodeBuild(enum.Enum):
+    """A build, by the `--reference-build` name with which the Scala node mirrors it (`ReferenceBuild.scala`)."""
+    RELEASE_11_1 = "11.1"
+    RELEASE_11_2 = "11.2"
+    RELEASE_12_0 = "12.0"
+
+
+DEFAULT = NodeBuild.RELEASE_11_1  # the Scala node's build without `--reference-build` (`ReferenceBuild.Default`)
+
+# The build of each release `scripts/prepare_reference_image.py` prepares, by the revision its binary reports.
+REVISIONS = {
+    "938cba990357ae7c4b7f95c8f75dd9d31174bbeb": NodeBuild.RELEASE_11_1,  # 11.1.3
+    "90bc1cd9380a78a63091ff673f8c5693152c8f60": NodeBuild.RELEASE_11_2,  # 11.2.1
+    "206291115de9cc2c6661827e60748468062f421b": NodeBuild.RELEASE_11_2,  # 11.2.4
+    "d9ee5c7aae585c611c1f16111da100955451b998": NodeBuild.RELEASE_12_0,  # 12.0.0
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class EraQueries:
+    """How the `e2e` battery (`ntceras`) asks a build. `drops_retired`: its decoder no longer reads the retired
+    queries (`ntcqueries.RETIRED_TAGS`), which are still asked: both nodes have to refuse them. `offers_legacy`: it
+    offers `ntcqueries.LEGACY_VERSION`, so the forms whose encoding that version changes are asked there too."""
+    drops_retired: bool
+    offers_legacy: bool
+
+
+# The builds `e2e` runs. 12.0 is not among them: its nodes need a genesis file and a configuration that `e2e`'s
+# environment does not write (`cluster.for_node_images` does it for the scenarios that start in Conway).
+ERA_QUERIES = {
+    NodeBuild.RELEASE_11_1: EraQueries(drops_retired=False, offers_legacy=True),
+    NodeBuild.RELEASE_11_2: EraQueries(drops_retired=True, offers_legacy=False),
+}
+
+
+class UnknownBuild(ValueError):
+    """An image whose node's revision is no prepared release's."""
+
+
+def build_of(version_output):
+    """The `NodeBuild` of a `cardano-node --version` output, by its `git rev` line."""
+    revision = re.search(r"^git rev ([0-9a-f]{40})$", version_output, re.MULTILINE)
+    if revision is None or revision[1] not in REVISIONS:
+        raise UnknownBuild(f"not a release of scripts/prepare_reference_image.py: {version_output.strip()[:200]!r}")
+    return REVISIONS[revision[1]]
+
+
+def image_build(name, image):
+    """The `NodeBuild` of the reference image `image`, asked of its own node, in a container of devnet `name`."""
+    out = docker("run", "--rm", "--pull=never", "--network=none", *container_labels("devnet", name),
+                 "--entrypoint", OWN_NODE, image, "--version").stdout
+    try:
+        return build_of(out)
+    except UnknownBuild as error:
+        raise UnknownBuild(f"{image}: {error}") from error
+
+
+def e2e_builds(images, own, reference_build, pools=(1, 2, 3)):
+    """{pool: NodeBuild} of an `e2e` whose pools in `images` ({pool: NodeBuild}) run another image's node and the
+    others the reference image's, `own`. SystemExit for a build `e2e` does not run, and when pool 1, the node the
+    Scala node follows and is compared with, is not the build it mirrors (`reference_build`, None: the default)."""
+    builds = {pool: images.get(pool, own) for pool in pools}
+    unsupported = sorted({b.value for b in builds.values() if b not in ERA_QUERIES})
+    if unsupported:
+        raise SystemExit(f"e2e does not run a cardano-node of {', '.join(unsupported)}: its cluster from Byron does "
+                         f"not write the genesis file and configuration that release needs; use up, soak, ntc or pool")
+    mirrored = DEFAULT.value if reference_build is None else reference_build
+    if builds[1].value != mirrored:
+        raise SystemExit(f"pool 1 runs a cardano-node of {builds[1].value} and the Scala node mirrors {mirrored}: e2e "
+                         f"compares the two, so give --reference-build {builds[1].value} or another --node-image 1=")
+    return builds

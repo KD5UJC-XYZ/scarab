@@ -422,6 +422,10 @@ def main():
     e2.add_argument("--plutus-vm", action="append", choices=PLUTUS_VMS, dest="plutus_vms",
                     help="Plutus evaluator to run (`--plutus-vm` of the node); repeatable to run one follower per "
                          "evaluator in the same cluster and cross-check them against each other")
+    e2.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image; pool 1, "
+                         "which the Scala node follows, has to run the build of --reference-build; 11.1.3 and the 11.2 "
+                         "releases only")
     e2.set_defaults(run=e2e, shelley_epochs=3, min_utxo_value=1_000_000, pool_margin="0.1", cross_rewards=True)
     t = sub.add_parser("tip", help="print the reference tip as JSON")
     t.add_argument("--node", type=int, default=1, help="reference node 1..3")

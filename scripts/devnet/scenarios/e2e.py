@@ -17,15 +17,15 @@ import time
 import traceback
 import uuid
 from cleanup import LABEL
-from .. import eraload, eramonitor, govextra, ntceras, protocolversions, protocolwalk
-from ..cluster import (acquire_database_leases, down, find_overlapping_mounts, freeze_classes, keep_native_evidence,
-                       reference_args, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container, teardown_lock,
-                       up_eras)
+from .. import eraload, eramonitor, govextra, nodebuilds, ntceras, protocolversions, protocolwalk
+from ..cluster import (POOLS, acquire_database_leases, down, find_overlapping_mounts, freeze_classes, install_node_images,
+                       keep_native_evidence, node_images, node_path, reference_args, remove_by_cid_or_launch,
+                       safe_rmtree_subdir, scala_container, teardown_lock, up_eras)
 from ..compare import (PROJECTION_SCOPE, Comparisons, FollowerAgreement, agreement_failures, compare_era,
                        comparison_table, judge_comparisons, lsq)
 from ..follower import follower_problem, start_follower, stop_failures, stop_followers
 from ..load import start_conway_load
-from ..util import (ALL_FOLLOWERS, ERAS, MAGIC, SINGLE_FOLLOWER, TAG_ERA, data_root, docker, follower_plan,
+from ..util import (ALL_FOLLOWERS, ERAS, MAGIC, REFERENCE_IMAGE, SINGLE_FOLLOWER, TAG_ERA, data_root, docker, follower_plan,
                     is_docker_absent, read_final_log, read_log, ref, stall_evidence, starvation_warnings)
 
 
@@ -918,6 +918,14 @@ def e2e(args):
     if args.oracle:
         from oracle import devnet as oracle_devnet
         oracle_devnet.require_analyser(args)
+    try:
+        images = node_images(getattr(args, "node_image", None))
+        builds = nodebuilds.e2e_builds({pool: nodebuilds.image_build(args.name, image) for pool, image in images.items()},
+                                       nodebuilds.image_build(args.name, REFERENCE_IMAGE) if images
+                                       else nodebuilds.DEFAULT,
+                                       getattr(args, "reference_build", None))
+    except ValueError as error:
+        raise SystemExit(str(error))
     root.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(e2e_lock_file(root), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -926,12 +934,17 @@ def e2e(args):
         os.close(lock_fd)
         raise SystemExit(f"another e2e run already owns {args.name}")
     try:
-        _run_e2e(args, root, plan, sites, keyed, lock_fd=lock_fd)
+        _run_e2e(args, root, plan, sites, keyed, lock_fd=lock_fd, images=images, builds=builds)
     finally:
         os.close(lock_fd)
 
 
-def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
+def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=None):
+    """The run itself. `images` ({pool: image}) are the pools that run another image's node, `builds`
+    ({pool: NodeBuild}) what each pool runs."""
+    images = images or {}
+    asked_build = (builds or {}).get(1, nodebuilds.DEFAULT)
+    nodes = {}  # the first line of each pool's `cardano-node --version`, once the reference container runs
     if root.is_symlink():
         raise SystemExit(f"refusing symlinked devnet run directory: {root}")
     if root.exists():
@@ -986,6 +999,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             if args.no_load:
                 return
             loader = eraload.EraLoad(args.name, lambda: lsq(args.name), log=lambda m: print(json.dumps(m), flush=True))
+            loader.reference_node = {"node": nodes.get(1, ""), "image": images.get(1, REFERENCE_IMAGE)}
             loader.dynamic_forks = True  # the protocol walk drives the Conway versions
             # LocalTxMonitor once per era on the primary follower's local socket and the reference's (#934)
             scala_socket = str(sites[0].directory(root, "scala-sock") / "node.socket")
@@ -993,7 +1007,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             loader.ready.set()
             if not args.no_compare:
                 battery = ntceras.EraBattery(args.name, root, sites, loader.stop,
-                                             log=lambda m: print(json.dumps(m), flush=True))
+                                             log=lambda m: print(json.dumps(m), flush=True), build=asked_build)
                 battery.thread.start()
 
             def compare_and_ask(era, label):
@@ -1028,12 +1042,16 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             genesis_dir.mkdir(parents=True, exist_ok=False)
             create_kwargs = {"pass_fds": (lock_fd,)} if lock_fd is not None else {}
             ref_attempted = True
-            created = docker("create", "--label", f"{LABEL}.run={run_id}", *reference_args(name),
+            node_bin = install_node_images(name, path, images, held_lock=lock_fd) if images else None
+            created = docker("create", "--label", f"{LABEL}.run={run_id}", *reference_args(name, node_bin),
                              **create_kwargs).stdout.strip()
             if created:
                 ref_id = created
                 (path / "ref.cid").write_text(ref_id + "\n")
             docker("start", ref_id)
+            for n in POOLS:
+                nodes[n] = docker("exec", ref_id, node_path(n, images), "--version").stdout.partition("\n")[0]
+            print(json.dumps({"nodes": nodes}), flush=True)
             return ref_id, ""
 
         up_eras(args, on_nodes_up=nodes_up, on_pools_ready=pools_ready, on_tick=on_tick, acquire=acquire)
@@ -1238,6 +1256,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             # whether each expected refusal was exactly the expected failure list, or held others too
             summary["refusalMatches"] = {"mustReject": eraload.match_counts(loader.must_reject_matches),
                                          "expectRejected": eraload.match_counts(loader.negative_matches)}
+        summary["nodes"] = nodes
         # each follower's stall evidence (state events, fiber dumps) stays with the run's summary
         for site in sites:
             evidence = stall_evidence(root, site) if root.exists() else None

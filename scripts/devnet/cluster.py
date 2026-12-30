@@ -209,19 +209,21 @@ def remove_container(container, image, name, out=None):
 
 
 @contextlib.contextmanager
-def created_container(name, image, pool, out=None, root=None, expected_launch=None):
+def created_container(name, image, pool, out=None, root=None, expected_launch=None, held_lock=None):
     """A container of `image` that never runs, named `extraction_container(name, pool)` and labelled as devnet
     `name`'s and with an id of this call's own. It is created inside the guarded block, and the block's end removes
     the containers that carry that id, so an interruption at any point (before `docker create` returns included) or a
     SIGTERM still removes it, and a `create` refused because another run holds the name (the same devnet name under
-    another data directory) removes nothing of that run's; `down` removes one that a SIGKILL left."""
+    another data directory) removes nothing of that run's; `down` removes one that a SIGKILL left. A caller that holds
+    `teardown_lock`'s file itself, as `e2e` does for its whole run, gives its descriptor as `held_lock`."""
     container = extraction_container(name, pool)
     invocation_id = uuid.uuid4().hex
     own = f"{LABEL}.invocation={invocation_id}"
     target_root = root if root is not None else data_root(name)
     with terminated_as_exit():
         try:
-            with teardown_lock(name, target_root) as lock_fd:
+            with (teardown_lock(name, target_root) if held_lock is None
+                  else contextlib.nullcontext(held_lock)) as lock_fd:
                 if expected_launch is not None and not owns_run_dir(target_root, "ref.launch", expected_launch):
                     raise SystemExit(f"{target_root} is no longer owned by launch {expected_launch}")
                 if target_root.is_dir():
@@ -286,10 +288,10 @@ def for_node_images(name, container=None):
     return (DIJKSTRA_GENESIS,)
 
 
-def install_node_images(name, root, images, expected_launch=None):
+def install_node_images(name, root, images, expected_launch=None, held_lock=None):
     """Copy the `cardano-node` and `cardano-cli` of each image in `images` ({pool: image}) to `root/node-bin/<pool>/`,
     beside the dispatchers and the Dijkstra genesis one of them needs, and return that directory, to mount at
-    NODE_BIN."""
+    NODE_BIN. `held_lock` as in `created_container`."""
     target = root / "node-bin"
     for pool, image in images.items():
         if expected_launch is not None:
@@ -299,7 +301,8 @@ def install_node_images(name, root, images, expected_launch=None):
                 (target / str(pool)).mkdir(parents=True, exist_ok=True)
         else:
             (target / str(pool)).mkdir(parents=True)
-        with created_container(name, image, pool, root=root, expected_launch=expected_launch) as created:
+        with created_container(name, image, pool, root=root, expected_launch=expected_launch,
+                               held_lock=held_lock) as created:
             if expected_launch is not None:
                 with teardown_lock(name, root):
                     if not owns_run_dir(root, "ref.launch", expected_launch):

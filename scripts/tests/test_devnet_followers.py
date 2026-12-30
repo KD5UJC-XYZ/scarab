@@ -2974,7 +2974,7 @@ class GreenRunTest(unittest.TestCase):
     SINGLE_SUMMARY = {"transitions", "expectedTransitions", "blocksPerEra", "blocksApplied", "lastEpoch",
                       "validationErrors", "fatalErrors", "unparsedOutput", "rollbacks", "reconnects", "followerExit",
                       "ledgerComparison", "blockedThreads", "endedThreads", "stoppedBecause", "cpuStarvationWarnings",
-                      "targetConwayEpoch", "failures", "incomplete", "verdict", "passed"}
+                      "targetConwayEpoch", "failures", "incomplete", "verdict", "passed", "nodes"}
 
     def test_the_mocked_run_is_green(self):
         summary, code = self.run_e2e()
