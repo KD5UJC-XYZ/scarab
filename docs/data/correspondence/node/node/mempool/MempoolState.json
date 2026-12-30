@@ -455,12 +455,6 @@
  "glue": [
   {
    "definitions": [
-    "def node.mempool.MempoolState.Measured#transaction"
-   ],
-   "reason": "Accessor of the node's measured submission: the transaction whose inputs Mempool.add reads from the store after the first measure."
-  },
-  {
-   "definitions": [
     "object node.mempool.Held"
    ],
    "reason": "Namespace for the node representation of a validated transaction’s table writes."

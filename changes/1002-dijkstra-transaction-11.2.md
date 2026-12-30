@@ -16,5 +16,6 @@
 
 ### Changed (mempool, #1002)
 
-- The mempool reads a transaction's inputs from the UTxO store only after the transaction is read in the ledger's era
-  and its size is accepted, as the reference does, so one refused before that costs no read of the store.
+- The mempool reads a transaction's inputs from the UTxO store only after its size is accepted and, except under the
+  default build (`11.1`), after it is read in the ledger's era, as the reference does. One refused before that costs no
+  read of the store.

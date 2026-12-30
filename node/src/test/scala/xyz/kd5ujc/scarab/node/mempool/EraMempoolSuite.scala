@@ -3,10 +3,11 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
+import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.node.EraDefaultNode
-import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError}
+import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError, UtxoStoreClosure}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
@@ -504,10 +505,11 @@ class EraMempoolSuite
     )
   }
 
-  /** `store`, each read of entries written to `reads`. */
-  private def recording(
-      store: UtxoStore[IO],
-      reads: Ref[IO, Vector[Vector[TxIn]]]
+  /** `store`, whose reads of entries are `reading`'s. */
+  private def readBy(store: UtxoStore[IO])(
+      reading: Vector[TxIn] => cats.mtl.Raise[IO, StorageError] ?=> IO[
+        Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut]
+      ]
   ): UtxoStore[IO] =
     new UtxoStore[IO]:
       export store.{
@@ -530,7 +532,7 @@ class EraMempoolSuite
       def read(keys: Iterable[TxIn])(using
           cats.mtl.Raise[IO, StorageError]
       ): IO[Map[TxIn, xyz.kd5ujc.scarab.ledger.TxOut]] =
-        reads.update(_ :+ keys.toVector) *> store.read(keys)
+        reading(keys.toVector)
 
   // `roforkerReadTables` runs after `txMeasurePhase1`, in which `matchTx` decodes again
   // (`Mempool/Update.hs:207-248`, ouroboros-consensus 88ae3dbc)
@@ -538,7 +540,7 @@ class EraMempoolSuite
     "a transaction refused before the rules run reads no UTxO entry, one they judge its inputs"
   ) {
     val full = conway11_2
-    def admitted(submission: Submission, env: MempoolEnv, ledger: ConwayPoolLedger) =
+    def admitted(submission: Submission, env: MempoolEnv, ledger: PoolLedger) =
       for
         memory <- MemoryUtxoStore[IO]
         _ <- memory.write(full.utxo.toVector.map((i, o) => i -> Some(o)), 0L)
@@ -549,7 +551,9 @@ class EraMempoolSuite
           env,
           None,
           MempoolEvents.none[IO],
-          utxoStore = Some(recording(memory, reads))
+          utxoStore = Some(
+            readBy(memory)(keys => reads.update(_ :+ keys) *> memory.read(keys))
+          )
         )
         _ <- reads.set(Vector.empty)
         out <- pool.submit(submission, Source.Local)
@@ -569,6 +573,15 @@ class EraMempoolSuite
       )
       own <- admitted(Submission(Era.Conway.index, conway), release11_2, full)
       decodedAgain <- admitted(Submission(Era.Dijkstra.index, again), release11_2, full)
+      // 11.1 measures a transaction of a later era as nothing and reads the submitted
+      // transaction's inputs before the rules refuse it (`HardFork/Combinator/Mempool.hs:371-377`,
+      // `Mempool/Update.hs:237-238`, ouroboros-consensus 82ecba32)
+      late11_1 <- admitted(Submission(Era.Conway.index, conway), translating, ledger(Era.Babbage))
+      large11_1 <- admitted(
+        Submission(Era.Conway.index, conway),
+        translating,
+        TxKit.ledger(2).withParams(_.copy(maxTxSize = 50))
+      )
     yield
       assert(late._1.isLeft)
       assert(early._1.isLeft)
@@ -576,6 +589,42 @@ class EraMempoolSuite
       assertEquals(Vector(late, early, large).map(_._2), Vector.fill(3)(Vector.empty))
       assertEquals(own, (Right(conwayParts.id), Vector(Vector(txIn(1)))))
       assertEquals(decodedAgain, (Right(againParts.id), Vector(Vector(txIn(1)))))
+      assertEquals(
+        late11_1.leftMap(_.leftMap(_.rejection)),
+        (Left(Rejection.WrongEra(Era.Conway.index, Era.Babbage)), Vector(Vector(txIn(1))))
+      )
+      assert(large11_1._1.isLeft)
+      assertEquals(large11_1._2, Vector.empty)
+  }
+
+  test("a read of the store that fails surfaces for a later-era transaction under 11.1 only") {
+    // with a donation, key 22, which Babbage's body has no place for
+    val (raw, _) = payment(Era.Conway, extra = Vector(22 -> head(0, 1)))
+    val closed = StorageError.UtxoStoreClosed("utxo", UtxoStoreClosure.Released)
+    def submitted(env: MempoolEnv): IO[Either[StorageError, Either[Rejection, Bytes]]] =
+      for
+        memory <- MemoryUtxoStore[IO]
+        pool <- Mempool.create[IO](
+          Right(ledger(Era.Babbage).withUtxo(Utxo.empty)),
+          1000,
+          env,
+          None,
+          MempoolEvents.none[IO],
+          utxoStore = Some(readBy(memory)(_ => closed.raise))
+        )
+        out <- Handle
+          .allow[StorageError](
+            pool.submit(Submission(Era.Conway.index, raw), Source.Local).map(_.asRight)
+          )
+          .rescue(error => IO.pure(error.asLeft))
+      yield out.map(_.leftMap(_.rejection))
+    val refused = Rejection.WrongEra(Era.Conway.index, Era.Babbage)
+    for
+      translated <- submitted(translating)
+      decodedAgain <- submitted(release11_2)
+    yield
+      assertEquals(translated, Left(closed))
+      assertEquals(decodedAgain, Right(Left(refused)))
   }
 
   test("a Dijkstra transaction is read by the ledger of each build: a chunked address") {

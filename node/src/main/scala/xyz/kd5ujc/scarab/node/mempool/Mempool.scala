@@ -508,18 +508,22 @@ object Mempool:
           held <- state.get
           // the submission as read in the era it names: its id and inputs, whatever its era
           submission = of(held)
-          id = submission.toOption.collect { case MempoolState.Read.Decoded(transaction) =>
-            transaction.id
+          submitted = submission.toOption.collect { case MempoolState.Read.Decoded(transaction) =>
+            transaction
           }
           activeEnv <- readEnv
-          // the first measure reads no UTxO entry, so a transaction it refuses (of an era the
-          // ledger's does not read, too large) costs no read of the store under the lock
+          // the first measure reads no UTxO entry, so a transaction it refuses costs no read of the
+          // store under the lock. After it the inputs read are the submitted transaction's
+          // (`getTransactionKeySets`), so 11.1, whose measure passes a transaction of an era the
+          // ledger's does not read, reads them before its rules refuse it
+          // (`HardFork/Combinator/Mempool.hs:371-377`, `Mempool/Update.hs:237-238`,
+          // ouroboros-consensus 82ecba32)
           measured <- F.blocking(submission.flatMap(held.measure(_, activeEnv)))
           out <- measured.fold(
-            answer(held, id, _),
+            answer(held, submitted.map(_.id), _),
             first =>
               UtxoStore
-                .complete(utxoStore, first.ledger.utxo, MempoolState.readSet(first.transaction))
+                .complete(utxoStore, first.ledger.utxo, MempoolState.readSet(submitted))
                 .map(first.ledger.withUtxo)
                 .flatMap(ledger =>
                   validated(
