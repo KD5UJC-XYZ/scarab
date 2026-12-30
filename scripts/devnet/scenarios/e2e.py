@@ -24,6 +24,7 @@ from ..cluster import (POOLS, acquire_database_leases, down, find_overlapping_mo
 from ..compare import (PROJECTION_SCOPE, Comparisons, FollowerAgreement, agreement_failures, compare_era,
                        comparison_table, epoch_coverage, judge_comparisons, lsq,
                        uncovered_failures)
+from ..epochs import of_run
 from ..follower import follower_problem, start_follower, stop_failures, stop_followers
 from ..load import start_conway_load
 from ..util import (ALL_FOLLOWERS, ERAS, MAGIC, REFERENCE_IMAGE, SINGLE_FOLLOWER, TAG_ERA, data_root, docker, follower_plan,
@@ -251,6 +252,20 @@ def run_verdict(failed, incomplete):
     """The run's verdict: `failed` when anything failed, else `incomplete` when a gate is incomplete (CNF-2: a
     missing implementation is not a pass), else `passed`."""
     return "failed" if failed else "incomplete" if incomplete else "passed"
+
+
+def exit_status(failures, left_out):
+    """0 also for a run whose only outcome is the battery's incomplete rows: its ratchet makes a failure of a set that
+    grows and of a row treated as answered that falls back (`ntceras.ratchet`). No ratchet holds what the load left
+    out, so that exits 1."""
+    return 1 if failures or left_out else 0
+
+
+def eras_run_through(eras, target):
+    """The names of the eras whose cases (`eracases`) a run to epoch `target` has to have: each of `eras`
+    ([{"era", "epoch"}] in order) that ended before it, and Conway when it ran for `CONWAY_EPOCHS`."""
+    ends = [e["epoch"] for e in eras[1:]] + [eras[-1]["epoch"] + CONWAY_EPOCHS]
+    return [e["era"] for e, end in zip(eras, ends) if end <= target]
 
 
 def reached(events, target):
@@ -733,6 +748,13 @@ def _clean_current_run_containers(root, run_id, seen_cids, problems, docker_fn=N
     after verifying full CID format and expected run/launch labels. Returns True if at least one
     follower or run-labelled container was removed."""
     stopped_any = False
+    for pool in POOLS:  # a container an image's node was being copied out of (`cluster.created_container`)
+        token = recorded_token(root / f"extract-{pool}.invocation")
+        if token is None:
+            continue
+        found, err = _containers_by_label(f"{LABEL}.invocation={token}", docker_fn=docker_fn, deadline=deadline)
+        problems.extend(e for e in (err, *(_remove_and_confirm(cid, docker_fn=docker_fn, deadline=deadline)
+                                           for cid in found)) if e is not None)
     for path in sorted(root.glob("follower*.*.cid")):
         parsed_cid = _parse_cid_file(path)
         if parsed_cid is None:
@@ -971,7 +993,9 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
     late = []  # load threads that did not end within LOAD_JOIN_SECONDS of the request to stop
     tallies, agreement = {}, None
     summary, failures = {}, []
-    incomplete = []  # the incomplete gates (CNF-2): no failure, and not a pass
+    # the incomplete gates (CNF-2), no failure and not a pass: the queries the Scala node does not answer yet, which the
+    # battery's ratchet holds, and what the load left out, which nothing else does
+    incomplete, left_out = [], []
     state = {"last_check": 0.0}
 
     def tagged(site, items):
@@ -1182,7 +1206,9 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             for site, tally in tallies.items():
                 failures += tagged(site, judge_comparisons(tally, args.min_comparisons, loader is not None))
                 if loader is not None:
-                    covered = entry(site)["wholeStateEpochs"] = epoch_coverage(tally, read_log(site.log(root))[0])
+                    applied = [e["block"]["slot"] for e in read_log(site.log(root))[0] if e["event"] == "extended"]
+                    covered = entry(site)["wholeStateEpochs"] = epoch_coverage(
+                        tally, of_run(root), target if reason == "reached" else 0, max(applied, default=0))
                     failures += tagged(site, uncovered_failures(covered))
             if battery is not None:
                 for site in sites:
@@ -1203,10 +1229,12 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         if loader is not None:
             from ..eraplutus import coverage_failures
             failures += coverage_failures(loader.plutus_evidence)
-            incomplete += [f"the load gave up {what}" for what in loader.abandoned]
+            cases_left_out, decided_otherwise = loader.cases.judge(eras_run_through(expected, target))
+            failures += decided_otherwise
+            left_out += [f"the load gave up {what}" for what in loader.abandoned] + cases_left_out
             failures += eramonitor.failures(loader.monitor_evidence)
-            incomplete += eramonitor.incomplete(loader.monitor_evidence,
-                                                [e["era"] for e in expected if e["era"] in eramonitor.ORDER])
+            left_out += eramonitor.incomplete(loader.monitor_evidence,
+                                              [e["era"] for e in expected if e["era"] in eramonitor.ORDER])
             from ..eraauxiliary import coverage_failures as auxiliary_coverage_failures
             failures += auxiliary_coverage_failures(loader.auxiliary_evidence)
         if loader is not None and loader.ext is not None:
@@ -1256,6 +1284,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         if loader is not None:
             summary["load"] = loader.stats
             summary["loadEvidence"] = loader.evidence
+            summary["cases"] = loader.cases.report()
+            summary["leftOut"] = left_out
             summary["legacyPlutus"] = loader.plutus_evidence
             summary["auxiliaryPlutus"] = loader.auxiliary_evidence
             summary["refusals"] = loader.refusal_evidence
@@ -1297,6 +1327,9 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
                     rm_err = _remove_and_confirm(cid, docker_fn=docker, deadline=ref_deadline)
                     if rm_err is not None:
                         unresolved.append({"cid": cid, "error": rm_err})
+            if images and not unresolved:  # the pools' own binaries, which only that container used
+                for problem in safe_rmtree_subdir(root / "node-bin", docker_fn=docker):
+                    print(f"warning: {problem}", file=sys.stderr, flush=True)
         if unresolved:
             summary["unresolvedContainers"] = unresolved
             for item in unresolved:
@@ -1306,8 +1339,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         failed = bool(failures) or sys.exc_info()[0] is not None
         summary["failures"] = failures
         # an incomplete gate is not a pass (CNF-2): the run's verdict says so, and so does `passed`
-        summary["incomplete"] = incomplete
-        summary["verdict"] = run_verdict(failed, incomplete)
+        summary["incomplete"] = incomplete + left_out
+        summary["verdict"] = run_verdict(failed, summary["incomplete"])
         summary["passed"] = summary["verdict"] == "passed"
         root.mkdir(parents=True, exist_ok=True)
         (root / "e2e-summary.json").write_text(json.dumps(summary, indent=2))
@@ -1319,8 +1352,5 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             if battery is not None:
                 print(ntceras.table(battery.report(site)))
         if summary["verdict"] == "incomplete":
-            print(f"INCOMPLETE: no failure, and not a pass: {'; '.join(incomplete)}", flush=True)
-    # a run whose only outcome is an incomplete gate exits 0, held by the battery's ratchet: an incomplete set that
-    # grows, or a row treated as answered that falls back, is a failure (`ntceras.ratchet`), so only the expected
-    # incomplete rows exit 0
-    sys.exit(0 if not failures else 1)
+            print(f"INCOMPLETE: no failure, and not a pass: {'; '.join(incomplete + left_out)}", flush=True)
+    sys.exit(exit_status(failures, left_out))

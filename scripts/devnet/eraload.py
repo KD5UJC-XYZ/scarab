@@ -45,6 +45,7 @@ import time
 import traceback
 
 from . import eratx, util
+from .eracases import Cases, Ending
 from .eratx import Key
 
 FEE = 250_000
@@ -253,7 +254,8 @@ class EraLoad:
         self.last_verdict = None  # `Verdict` of the last `expect_rejected`
         self.must_reject_matches = []  # `ListMatch` (or None) of each `expect_reject` submission
         self.negative_matches = []  # `ListMatch` (or None) of each `expect_rejected` verdict
-        self.abandoned = []  # the batches and timed actions an error cut short, and the cases left out (`skip`)
+        self.abandoned = []  # the batches and timed actions an error cut short
+        self.cases = Cases()  # what became of each case the eras have to run
         self.ended = {}  # {thread: why} of the load threads that ended before `stop` was set (`guarded`)
 
     def guarded(self, thread, body):
@@ -315,7 +317,8 @@ class EraLoad:
         except (Exception, SystemExit):
             return {}
 
-    def submit(self, era, tx, label, expect=None):
+    def submit(self, era, tx, label, expect=None, case=None):
+        """Submit `tx`; `case` is the label of its case (`eracases`), without the transaction's id."""
         env = eratx.envelope(era, tx)
         r = self.sh(f"mkdir -p /work/tx && cat > /work/tx/{label}.tx && cardano-cli conway transaction submit --testnet-magic {MAGIC} "
                     f"--socket-path {SOCKET} --tx-file /work/tx/{label}.tx", stdin=env)
@@ -335,6 +338,8 @@ class EraLoad:
             self.evidence.append({"era": era, "label": label, "mustReject": expect, "verdict": verdict,
                                   "match": match.value if match else None, "failures": count,
                                   "error": "" if ok else text[:400]})
+            self.cases.record(era, case, Ending.ACCEPTED if ok else Ending.REFUSED if expected
+                              else Ending.OTHER_REFUSAL, "" if ok else text)
             if not ok:
                 self.keep_raw_reason(era, tx, label, expect)
             key = "expectedRejected" if verdict == "expected" else "unexpected"
@@ -346,6 +351,7 @@ class EraLoad:
         if not ok:
             self.stats["rejected"] = self.stats.get("rejected", 0) + 1
             self.log({"rejected": label, "error": text[:900]})
+            self.cases.record(era, case, Ending.OTHER_REFUSAL, text)
         return ok
 
     ERA_INDEX = {"shelley": 1, "allegra": 2, "mary": 3, "alonzo": 4, "babbage": 5, "conway": 6}
@@ -380,11 +386,9 @@ class EraLoad:
         return sorted(by_addr.get(address, []), key=lambda i: -i[1])
 
     def skip(self, era, label, reason):
-        """Leave a transaction out. Before Conway each case runs once, so one left out is kept in `abandoned` for the
-        verdict; a transfer or a withdrawal is no case of its own, and Conway's stages are tried again."""
+        """Leave a transaction out."""
         self.log({"skipped": label, "reason": reason})
-        if era != "conway" and label not in ("transfer", "withdrawal"):
-            self.abandoned.append(f"{label} in {era}: {reason}")
+        self.cases.record(era, label, Ending.LEFT_OUT, reason)
 
     def act(self, era, label, wallet, outputs=(), certs=None, withdrawals=None, deposit=0, refund=0, mint=None,
             extra_signers=(), native_scripts=(), valid_from=None, ttl=None, spend_extra=(), metadata=None,
@@ -458,6 +462,7 @@ class EraLoad:
                 total_collateral=total_collateral, **build)
         except Exception as e:  # a bug in a scenario must not stop the cluster walk
             self.log({"buildFailed": label, "error": repr(e)})
+            self.cases.record(era, label, Ending.NOT_BUILT, repr(e))
             return None
         if self.stop.is_set():
             return None
@@ -466,16 +471,20 @@ class EraLoad:
         if refusal is not None:
             # the reference's raw refusal is kept for the failure encodings; nothing is expected of its text
             from .erarefusal import record as record_refusal
-            record_refusal(self, era, tx, label)
+            record_refusal(self, era, tx, txid, label)
             return None
         if expect_reject is not None and not isinstance(expect_reject, str):
             # governance scenarios: a list of predicate-failure names, the refused bytes are kept for replay
             return self.expect_rejected(era, tx, f"{label}-{txid[:8]}", expect_reject, record)
-        if not self.submit(era, tx, f"{label}-{txid[:8]}", expect=expect_reject):
+        if not self.submit(era, tx, f"{label}-{txid[:8]}", expect=expect_reject, case=label):
             return None
         if record:
             self.keep_tx(record, {"label": label, "era": era, "outcome": "accepted", "tx": tx.hex()})
-        return txid if self.confirm(txid) else None
+        confirmed = self.confirm(txid)
+        if not confirmed:
+            self.log({"unconfirmed": label, "tx": txid})
+        self.cases.record(era, label, Ending.ON_CHAIN if confirmed else Ending.UNCONFIRMED, txid)
+        return txid if confirmed else None
 
     def keep_tx(self, file, entry):
         """Append one JSON line to `file` in the run directory (transactions kept for replay in unit tests)."""
@@ -706,12 +715,11 @@ class EraLoad:
             self.script = eratx.all_script(eratx.sig_script(w[4].pay.hash), eratx.after_script(self.lock_slot))
             self.script_address = eratx.enterprise_address(eratx.script_hash(self.script), script=True)
             self.act(era, "timelock-fund", w[4], [(self.script_address, 20_000_000, None, {})], ttl=slot + 2000)
-        if self.script_address and self.tip["slot"] > self.lock_slot + 5 and self.once("timelock-spend"):
-            self.spend_script(era)
         if self.once("retire-pool"):
             self.retire_extra_pool(era)
 
     def spend_script(self, era):
+        """Spend the time-locked output, once its lock is over: later in the epoch than the batch that funded it."""
         _, _, by_addr = self.snapshot()
         locked = by_addr.get(self.script_address, [])
         if not locked:
@@ -793,12 +801,11 @@ class EraLoad:
             self.value_size_case(era, "value-5000", 5000, 40_000_000)
             self.value_size_case(era, "value-5001", 5001, 40_000_000, expect="OutputTooBigUTxO")
         if self.once("collateral"):
-            utxos = [u for u in self.funds(w[1].address) if not u[2]]
-            if len(utxos) >= 2:
-                # one input to spend, another named as collateral (checked only when scripts run)
-                coll = utxos[1][0]
-                self.act(era, "collateral", w[1], [(w[2].address, 6_000_000, None, {})], collateral=[coll],
-                         avoid=[coll], ttl=slot + 2000)
+            # one input to spend, another named as collateral (checked only when scripts run)
+            coll = self.collateral_output(era, w[1])
+            if coll:
+                self.act(era, "collateral", w[1], [(w[2].address, 6_000_000, None, {})], collateral=[coll[0]],
+                         avoid=[coll[0]], ttl=slot + 2000)
         if self.once("datum-hash"):
             datum_hash = eratx.blake2b(eratx.enc([1, 2, 3]))
             self.act(era, "datum-hash", w[4], [(w[2].address, 5_000_000, None, {"datum_hash": datum_hash})],
@@ -821,12 +828,22 @@ class EraLoad:
                 self.act(era, "ref-input", w[4], [(w[1].address, 4_000_000, None, {})], reference_inputs=[refs[0][0]],
                          ttl=slot + 2000)
         if self.once("collateral-return"):
-            utxos = [u for u in self.funds(w[1].address) if not u[2]]
-            if len(utxos) >= 2:
-                coll = utxos[1]
+            coll = self.collateral_output(era, w[1])
+            if coll:
                 ret = eratx.tx_out(era, w[1].address, coll[1] - 1_500_000)
                 self.act(era, "collateral-return", w[1], [(w[3].address, 6_000_000, None, {})], collateral=[coll[0]],
                          avoid=[coll[0]], collateral_return=ret, total_collateral=1_500_000, ttl=slot + 2000)
+
+    def collateral_output(self, era, wallet):
+        """An ada-only output of `wallet` to name as collateral while its largest is spent, or None. A wallet with one
+        output alone is split first."""
+        for split in (True, False):
+            utxos = [u for u in self.funds(wallet.address) if not u[2]]
+            if len(utxos) >= 2:
+                return utxos[1]
+            if split:
+                self.act(era, "split-for-collateral", wallet, [(wallet.address, 10_000_000, None, {})])
+        return None
 
     # ------------------------------------------------------------ Conway governance and Plutus
     def protocol_params(self):
@@ -1235,6 +1252,7 @@ class EraLoad:
         ("shelley", 1, 385, 420, "mir_before_cutoff"),
         ("shelley", 1, 432, 480, "mir_after_cutoff"),
         ("shelley", 2, 60, 380, "mir_unregistered"),
+        ("allegra", 0, 150, 400, "spend_script"),
         ("allegra", 0, 150, 400, "dereg_after_start"),
     ]
 

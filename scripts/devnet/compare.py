@@ -936,14 +936,14 @@ def whole_failures(comparisons, era, minimum):
     return failures
 
 
-def epoch_coverage(comparisons, events):
-    """The epochs after Byron in which a complete same-point state matched, and those in which none did, by the blocks
-    of the follower's log `events`. The last epoch is left out unless it was compared: the run ends inside it."""
-    after_byron = [(e["block"]["slot"], e["epoch"]) for e in events if e["event"] == "extended" and e["era"] != "Byron"]
-    epoch_of = dict(after_byron)
-    compared = {epoch_of[slot] for slot in comparisons.whole_slots if slot in epoch_of}
-    last = max(epoch_of.values(), default=None)
-    return {"compared": sorted(compared), "notCompared": sorted({*epoch_of.values()} - compared - {last})}
+def epoch_coverage(comparisons, epochs, target, tip):
+    """The epochs after Byron in which a complete same-point state matched, and those in which none did, of all the
+    epochs the run went through: up to `target`, the one it had to reach, or further, up to the follower's last block
+    (its slot is `tip`). `epochs` (`epochs.Epochs`) places the slots. The last epoch is left out unless it was
+    compared: the run ends inside it."""
+    compared = {epochs.of(slot) for slot in comparisons.whole_slots}
+    last = max(target, epochs.of(tip))
+    return {"compared": sorted(compared), "notCompared": sorted({*range(epochs.byron, last)} - compared)}
 
 
 def uncovered_failures(coverage):

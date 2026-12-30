@@ -118,10 +118,10 @@ class Load(eraload.EraLoad):
         self.out.write(json.dumps(message) + "\n")
         self.out.flush()
 
-    def submit(self, era, tx, label, expect=None):
+    def submit(self, era, tx, label, expect=None, case=None):
         if ntclocal.has_redeemers(tx):
             self.plutus_txids.add(ntclocal.raw_tx_id(tx).hex())
-        return super().submit(era, tx, label, expect)
+        return super().submit(era, tx, label, expect, case)
 
     def expect_rejected(self, era, tx, label, expected, record=None, attempts=eraload.NO_VERDICT_ATTEMPTS):
         refused = super().expect_rejected(era, tx, label, expected, record, attempts)

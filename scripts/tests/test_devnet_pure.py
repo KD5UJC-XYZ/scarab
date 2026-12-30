@@ -790,14 +790,6 @@ class LoadThreadEndingTest(unittest.TestCase):
             loader.run(compare)
         self.assertEqual(loader.abandoned, ["the batch of conway, epoch 10: TypeError('not subscriptable')"])
 
-    def test_a_case_left_out_for_want_of_funds_is_kept_for_the_verdict(self):
-        loader, logs = self.loader()
-        with patch.object(loader, "funds", return_value=[]):
-            for era, label in (("mary", "timelock-mint"), ("mary", "transfer"), ("conway", "xfund")):
-                self.assertIsNone(loader.act(era, label, loader.wallets[0]))
-        self.assertEqual([m["skipped"] for m in logs], ["timelock-mint", "transfer", "xfund"])
-        self.assertEqual(loader.abandoned, ["timelock-mint in mary: wallet has no ADA-only output"])
-
     def test_a_worker_asked_to_stop_is_not_an_ending(self):
         loader, _ = self.loader()
 
@@ -1261,6 +1253,23 @@ class ReleaseVerificationTest(unittest.TestCase):
             other = dict(binaries, **{"cardano-cli": b"cli B"})
             with self.assertRaisesRegex(ValueError, "unexpected official binary: cardano-cli"):
                 pri.extract_binaries(archive, self.release("2.0.0", b"", other).binary_hashes, root)
+
+    def test_a_link_at_the_target_is_replaced_and_a_failed_write_leaves_the_old_file(self):
+        import prepare_reference_image as pri
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            out, other, archive = root / "bin", root / "other", root / "a.tar.gz"
+            out.mkdir()
+            other.write_bytes(b"someone's file")
+            (out / "db-analyser").symlink_to(other)
+            self.tarball(archive, {"db-analyser": b"analyser"})
+            hashes = self.release("1.0.0", b"", {"db-analyser": b"analyser"}).binary_hashes
+            with patch.object(pathlib.Path, "replace", side_effect=OSError("full")), self.assertRaises(OSError):
+                pri.extract_binaries(archive, hashes, out)
+            self.assertEqual([p.name for p in out.iterdir()], ["db-analyser"])
+            pri.extract_binaries(archive, hashes, out)
+            self.assertEqual((other.read_bytes(), (out / "db-analyser").read_bytes()), (b"someone's file", b"analyser"))
+            self.assertFalse((out / "db-analyser").is_symlink())
 
     def test_an_archive_supplies_only_an_analyser_no_image_has(self):
         import prepare_reference_image as pri
@@ -1942,6 +1951,7 @@ class RedeemerIndexTest(unittest.TestCase):
             self.stop, self.tip, self.name = types.SimpleNamespace(is_set=lambda: False), {"slot": 1}, "t"
             self.utxo, self.submitted, self.kept, self.logs, self.confirmed = utxo, [], [], [], []
             self.refusal_evidence = []
+            self.cases = eraload.Cases()
 
         def snapshot(self):
             by = {}
