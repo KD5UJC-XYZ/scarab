@@ -679,6 +679,12 @@ object BuiltinBudgetShapes:
       Shape(Bls12_381_G1_hashToGroup, "1 byte", Vector.empty, Vector(bs("00"), bs("00"))),
       Shape(
         Bls12_381_G1_hashToGroup,
+        "1 byte, a tag of 255 bytes",
+        Vector.empty,
+        Vector(bs("00"), bs("00" * 255))
+      ),
+      Shape(
+        Bls12_381_G1_hashToGroup,
         "65,536 bytes",
         byteString("x", 65536, 1),
         Vector("x", bs("00"))
@@ -696,6 +702,12 @@ object BuiltinBudgetShapes:
       Shape(Bls12_381_G2_scalarMul, "255 bits", points, Vector(scalar, "p2")),
       Shape(Bls12_381_G2_scalarMul, "4,095 bits", points, Vector(wide, "p2")),
       Shape(Bls12_381_G2_hashToGroup, "1 byte", Vector.empty, Vector(bs("00"), bs("00"))),
+      Shape(
+        Bls12_381_G2_hashToGroup,
+        "1 byte, a tag of 255 bytes",
+        Vector.empty,
+        Vector(bs("00"), bs("00" * 255))
+      ),
       Shape(
         Bls12_381_G2_hashToGroup,
         "65,536 bytes",

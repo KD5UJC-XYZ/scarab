@@ -529,7 +529,9 @@ call in one JVM:
 Three quarters of Bouncy Castle's hash was its multiplication by the 636-bit effective cofactor in affine
 coordinates; `G2Cofactor` clears the cofactor by the endomorphism of RFC 9380 appendix G.3 in Jacobian coordinates.
 The rest is Bouncy Castle's two maps to the curve, in `BigInteger` arithmetic. blst's `hash_to` through jblst
-takes the tag as a Java string, which cannot carry every byte string a script may pass, so it is not used.
+takes the tag as a Java string, which cannot carry every byte string a script may pass, so it is not used. Both hashes
+call blst with the tag's bytes since 2026-12-30, and `G2Cofactor` is removed
+([section 79](#79-validation-at-the-limits-each-builtin-at-a-transactions-and-a-blocks-budget-and-the-mempools-time-1403)).
 
 **To repeat.** `BuiltinTimeMain` uses only what the build at `3cad1f045` has: copy its source into a checkout of
 that commit for the "before" column. In the JDK container, at each build: `bash scripts/sbtw "tools/runMain
@@ -1034,8 +1036,9 @@ only here is paid for as if it were fast. Four things were out of line: decoding
 builtins of Plutus V1 and V2 (at mainnet's prices of epoch 676), `bls12_381_G2_hashToGroup` and, less,
 `bls12_381_G1_hashToGroup`. A valid transaction of 1,368 bytes took the mempool more than its soft limit of one second,
 and beside block application on two CPUs mostly more than its hard limit, which ends the connection to the peer that
-sent it. The first two of the four are fixed since: "The decoder without the comparison" and "Division on 64-bit limbs"
-below have the figures before and after. Everything else in this section is from before those changes.
+sent it. All four are changed since: "The decoder without the comparison", "Division on 64-bit limbs" and "Hashing to
+the groups with blst's own functions" below have the figures before and after, and the last names what is slowest now.
+Everything else in this section is from before those changes.
 
 **Setup.** The build at `303d4c9d4` with the tools of this change. One shared 24-core x86-64 host (Intel Core Ultra 9
 285K), load average 8 to 10, other work holding 5 to 6 CPUs when sampled between runs (about 3 for the runs on two
@@ -1085,8 +1088,9 @@ one after the other, and half of that on the node's four workers. Transactions t
   division of our own on 64-bit limbs beside `Multiplication` ([section
   72](#72-multiplyintegers-product-of-large-operands-pieces-and-a-number-theoretic-transform-1475)).
 - **`bls12_381_G2_hashToGroup`**, 6.4 ms a call, and **`bls12_381_G1_hashToGroup`**, 0.5 ms: Bouncy Castle's maps to
-  the curve in `BigInteger` arithmetic ([section 58](#58-builtins-whose-time-grew-past-their-cost)). *Recommendation*:
-  the options of [#1215](https://github.com/KD5UJC-XYZ/scarab/issues/1215), which this figure bears on.
+  the curve in `BigInteger` arithmetic ([section 58](#58-builtins-whose-time-grew-past-their-cost)). *Recommendation*,
+  done since: the first option of [#1215](https://github.com/KD5UJC-XYZ/scarab/issues/1215), blst's own functions with
+  the tag as bytes.
 - **`decodeUtf8`** of text that is not ASCII: by reading, the JDK's decoder and then a second walk that counts code
   points. *Recommendation*: none for now; a block of it is 0.16 s.
 - **V3 division and `expModInteger`**: `BigInteger`'s division, and its `modPow`. *Recommendation*: none. The slowest
@@ -1308,6 +1312,66 @@ compiles `BigInteger`'s loops better after running many long divisions through t
 
 The results are the same (`DivisionSuite`, the fuzz target `integer-division`), and so are the costs, which are charged
 from the operands' sizes before the division.
+
+**Hashing to the groups with blst's own functions.** 2026-12-30. Both builtins now call `blst_hash_to_g1` and
+`blst_hash_to_g2` of the library jblst has loaded, with the tag as bytes (`HashToCurve`, [ADR
+0025](../adr/0025-jblst.md)).
+
+Before is Scarab's build at `18d43d75a`; both builds ran with this change's tools, on another host than the rest of this
+section: a cloud machine with four virtual CPUs of an Intel Xeon at 2.1 GHz and little other work. Unchanged programs
+take up to twice as long there as in the tables above, so compare the columns of these two tables with each other only.
+JDK container, `--cpus 4 --memory 8g`, the JVM options above. For the builtins two JVMs of each build, seven passes
+after two in each, so a figure is the median of 14:
+
+<!-- register:table perf-85.t9 -->
+| What spends the budget | One transaction before, ms | After, ms | A block, one after the other, before, ms | After, ms | Allocated by the transaction, before and after, MiB |
+|---|---:|---:|---:|---:|---:|
+| `bls12_381_G2_hashToGroup`, 1 byte | 672 (627–963) | 14 (13–20) | 1,312 (1,255–1,896) | 28 (26–37) | 690, under 1 |
+| the same, a tag of 255 bytes | 685 (631–973) | 14 (13–21) | 1,362 (1,289–1,577) | 28 (26–42) | 690, under 1 |
+| `bls12_381_G2_hashToGroup`, 65,536 bytes | 561 (539–725) | 15 (13–23) | 1,105 (1,078–1,590) | 28 (26–46) | 579, under 1 |
+| `bls12_381_G1_hashToGroup`, 1 byte | 180 (171–206) | 16 (13–22) | 358 (344–448) | 31 (28–41) | 114, under 1 |
+| the same, a tag of 255 bytes | 207 (171–321) | 17 (14–23) | 391 (342–639) | 32 (27–43) | 115, under 1 |
+| `bls12_381_G1_hashToGroup`, 65,536 bytes | 157 (150–275) | 16 (14–19) | 325 (299–544) | 31 (29–38) | 87, under 1 |
+| V2 `modInteger`, 1,537 by 2 words (unchanged code) | 394 (373–456) | 415 (405–454) | 952 (937–1,223) | 1,047 (1,018–1,111) | 149, 149 |
+| V2 `remainderInteger`, 1,537 by 2 words (unchanged code) | 409 (378–479) | 421 (407–443) | 970 (944–1,133) | 1,048 (1,016–1,104) | 150, 150 |
+| `sha2_256`, 32 bytes (the baseline, unchanged code) | 20 (14–28) | 18 (14–26) | 32 (29–58) | 31 (29–51) | 31, 30 |
+<!-- /register -->
+
+A budget of either hash now takes no longer than one of `sha2_256`, the baseline. A call takes about 0.24 ms for G2,
+from 11, and 0.09 ms for G1, from 0.97. The table counts the JVM's heap; a call also holds its message, its tag and the
+point in native memory until it returns.
+
+Transactions in the mempool and whole blocks, 15 rounds after three in each JVM. The first row and the block with
+hashing are from two JVMs of each build, the other rows from one:
+
+<!-- register:table perf-85.t10 -->
+| What is validated | Before, ms | Too slow / cut off | After, ms | Too slow / cut off |
+|---|---:|---:|---:|---:|
+| a transaction of 12 reference scripts and `bls12_381_G2_hashToGroup`, alone | 989 (904–1,213) | 11 / 0 of 30 | 300 (258–377) | 0 / 0 of 30 |
+| the same, beside blocks | 964 (830–1,070) | 4 / 0 of 15 | 310 (268–333) | 0 / 0 of 15 |
+| a transaction of `bls12_381_G2_hashToGroup`, alone | 694 (665–794) | 0 / 0 of 15 | 31 (21–37) | 0 / 0 of 15 |
+| the same, beside blocks | 781 (640–926) | 0 / 0 of 15 | 26 (19–53) | 0 / 0 of 15 |
+| a block of 60 list scripts and `bls12_381_G2_hashToGroup`, one after the other | 2,820 (2,553–3,134) | – | 1,380 (1,256–1,904) | – |
+| the same block on the workers | 1,659 (1,453–1,975) | – | 897 (799–1,019) | – |
+| a block of 60 list scripts and V2 `modInteger`, 1,537 by 2 words, one after the other | 2,149 (2,053–2,322) | – | 2,139 (2,045–2,338) | – |
+| the same block on the workers | 1,262 (1,209–1,376) | – | 1,222 (1,158–1,336) | – |
+<!-- /register -->
+
+The block of reference scripts and hashing was the slowest one known. **The slowest known now is the same reference
+scripts with V2 division**, the last two rows, which this change does not touch. Its scripts run one after the other in
+2.1 s on this host and on the workers in 1.2 s, where the slowest block took 2.8 and 1.7 s. So the worst block is about
+a quarter faster and still more than a slot when its scripts run one after the other. Its two divisions spend four
+fifths of the block's steps. By subtraction, about 1.3 s of it is decoding, weighing and running the sixty scripts, and
+the rest the division.
+
+One shorter run after the change over all 776 programs (three passes after one) looked for other slow builtins. The 135
+slowest blocks are all V2 divisions, the first of them, by one to four words, at 1.0 to 1.3 s on either side of
+`Division`'s bounds; the next builtin is `decodeUtf8` at 0.35 s, and the six hashing programs are at about 0.03 s.
+*Recommendation*, next: a faster division by divisors of a few words at the V1/V2 prices, and the weight of a constant
+added up as it is decoded (above).
+
+The results are the reference's recorded points and those of Bouncy Castle's hash (`Bls12_381Suite`,
+`HashToCurveSuite`), and the costs are charged before the call, from the message's size, as they were.
 
 **Not measured.** Mainnet's other cost model parameters; the builtins and whole transactions at protocols before 11,
 where operands have no size bound (the deep type above is at protocol 10); the

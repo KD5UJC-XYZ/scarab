@@ -47,8 +47,8 @@ import xyz.kd5ujc.scarab.uplc.text.UplcParser
   * Each builtin shape ([[xyz.kd5ujc.scarab.uplc.BuiltinBudgetShapes]]) adds a transaction whose
   * script spends the whole budget on it. A round offers every transaction once.
   *
-  * With no load, also a block of five transactions that reference nearly 1 MiB of distinct scripts
-  * and spend the block's units.
+  * With no load, also two blocks that reference nearly 1 MiB of distinct scripts and spend the
+  * block's units: on hashing to G2, and on the division of Plutus V2 (#1215).
   *
   * One JSON object a line: for each transaction its size, the bytes of the scripts it references
   * and, per round, the time the mempool counts against its limits (`took`) and what it is made of:
@@ -198,15 +198,17 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
 
   private val token = Bytes.fromArray("t".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
 
-  /** A mint whose policy is `script`, declaring a transaction's units. */
+  /** The `n` th mint whose policy is `script`, declaring `units`, a transaction's by default. */
   private def minting(
       name: String,
       script: Bytes,
-      language: PlutusLanguage
+      language: PlutusLanguage,
+      n: Int = 0,
+      units: ExUnits = txUnits
   ): Case =
     val policy = B.scriptHash(ConwayImp.tagOf(language), script)
     val assets = B.cmap(B.bytes(token) -> B.uint(1))
-    val in = input(2, 0)
+    val in = input(2, n)
     scripted(
       name,
       Spec(
@@ -214,7 +216,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
         outputs = Vector(pays(Ada * 90).copy(assets = Some(B.cmap(B.bytes(policy) -> assets)))),
         fee = Ada * 10,
         mint = Some(policy -> assets),
-        redeemers = Map(Purpose.Minting(policy) -> (B.uint(0), txUnits)),
+        redeemers = Map(Purpose.Minting(policy) -> (B.uint(0), units)),
         plutusScripts = Map(policy -> TestScript(language, script, B.uint(0), None))
       ),
       Vector(in -> pays(Ada * 100)),
@@ -285,14 +287,24 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
     */
   private def referencing(name: String, group: Int, more: Option[Bytes]): Case =
     val scripts = Vector.tabulate(Large)(i => amplifying(group * Large + i)) ++ more
-    val rest =
-      ExUnits(txUnits.mem - small.mem * Large * 3, txUnits.steps - small.steps * Large * 3)
     spending(name, group, scripts.size, scripts, i => if i < Large then small else rest)
 
   private val Large = 12
 
-  /** A V3 script that spends the units on the most expensive builtin. */
+  /** What two transactions of a block may each spend when sixty small scripts run beside them. */
+  private lazy val rest: ExUnits =
+    ExUnits(txUnits.mem - small.mem * Large * 3, txUnits.steps - small.steps * Large * 3)
+
+  /** A V3 script that spends the units on hashing to G2, the slowest builtin for its price until
+    * #1215.
+    */
   private lazy val hashing: Bytes = BuiltinBudget.policy("bls12_381_G2_hashToGroup 1 byte")._2
+
+  /** A V2 script that spends the units on the slowest division for its price (performance section
+    * 79). Its memory is a transaction's whole limit, its steps four fifths of one.
+    */
+  private lazy val dividing: Bytes =
+    BuiltinBudget.policy("modInteger 1537 words by 2 words [V2]")._2
 
   private def cases(shapes: List[String]): Vector[Case] =
     val succeeds = script("(program 1.0.0 (lam c (con unit ())))")
@@ -429,18 +441,33 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
   private[mempool] def beside[A](load: IO[Nothing])(rounds: IO[A]): IO[A] =
     load.race(rounds).map(_.merge)
 
-  /** The transactions of a block near two of its limits, 1 MiB of reference scripts and its units.
+  /** The transactions of a block near two of its limits, 1 MiB of reference scripts and its units,
+    * which [[hashing]] spends.
     */
   private lazy val referencingBlockTxs: Vector[Case] =
     Vector.tabulate(5)(i => referencing(s"$i", 20 + i, Option.when(i < 2)(hashing)))
 
-  /** The block of [[referencingBlockTxs]], run by the era's rules with a backend whose caches are
-    * empty: the time of the whole body, its scripts one after the other, as the node runs a block
-    * whose transactions depend on each other or declare few steps (`Phase2.pays`), and on the
-    * node's workers.
+  /** The same reference scripts and two mints of [[dividing]]. */
+  private lazy val dividingBlockTxs: Vector[Case] =
+    Vector.tabulate(5)(i => referencing(s"$i", 30 + i, None)) ++
+      Vector.tabulate(2)(i =>
+        minting(
+          s"division $i",
+          dividing,
+          PlutusLanguage.V2,
+          1 + i,
+          rest.copy(mem = txUnits.mem)
+        )
+      )
+
+  /** The block of `txs`, run by the era's rules with a backend whose caches are empty: the time of
+    * the whole body, its scripts one after the other, as the node runs a block whose transactions
+    * depend on each other or declare few steps (`Phase2.pays`), and on the node's workers.
     */
-  private def referencingBlock(rounds: Int): IO[(Vector[Long], Vector[Long])] =
-    val txs = referencingBlockTxs
+  private def referencingBlock(
+      txs: Vector[Case],
+      rounds: Int
+  ): IO[(Vector[Long], Vector[Long])] =
     val state = Build.funded[Conway](
       Build.nes[Conway](0L, stored),
       txs.map(c => ConwayImp.outputs(c.funds*)).reduce(_ ++ _)
@@ -523,7 +550,11 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
         rows <- beside(load)(rounds)
         (elapsed, samples, collected, blocks) = rows
         large <- o.load match
-          case Load.Idle   => referencingBlock(o.rounds).map(Some(_))
+          case Load.Idle =>
+            (
+              referencingBlock(referencingBlockTxs, o.rounds),
+              referencingBlock(dividingBlockTxs, o.rounds)
+            ).tupled.map(Some(_))
           case Load.Blocks => IO.none
         _ <- all.zipWithIndex
           .traverse_((c, i) => IO.println(row(c, o.load, first(i), samples.map(_(i))).noSpaces))
@@ -538,8 +569,12 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
               "blockNanos" -> blocks.asJson,
               "referencingBlockScriptBytes" ->
                 large.map(_ => referencingBlockTxs.map(_.referenced).sum).asJson,
-              "referencingBlockSerial" -> large.map(_._1).asJson,
-              "referencingBlockParallel" -> large.map(_._2).asJson
+              "referencingBlockSerial" -> large.map(_._1._1).asJson,
+              "referencingBlockParallel" -> large.map(_._1._2).asJson,
+              "dividingBlockScriptBytes" ->
+                large.map(_ => dividingBlockTxs.map(_.referenced).sum).asJson,
+              "dividingBlockSerial" -> large.map(_._2._1).asJson,
+              "dividingBlockParallel" -> large.map(_._2._2).asJson
             )
             .noSpaces
         )
