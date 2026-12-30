@@ -122,8 +122,8 @@ object LedgerSnapshotExport:
         .flatMap(exists => F.whenA(exists)(Error.Collision(path).raise[F, Unit]))
 
     /** Resolve existing ancestors before creating anything, including a not-yet-existing output. */
-    def separate: F[Unit] = guard(config.out.toString) {
-      val db = config.db.toNioPath.toRealPath()
+    def separate(owned: Path): F[Unit] = guard(config.out.toString) {
+      val db = owned.toNioPath.toRealPath()
       @annotation.tailrec
       def canonical(
           at: java.nio.file.Path,
@@ -134,8 +134,8 @@ object LedgerSnapshotExport:
       canonical(config.out.toNioPath.toAbsolutePath.normalize(), Nil).startsWith(db)
     }.flatMap(inside => F.whenA(inside)(Error.OutputWithinSource(config.out).raise[F, Unit]))
 
-    def select: F[Path] =
-      val snapshots = config.db / "snapshots"
+    def select(owned: Path): F[Path] =
+      val snapshots = owned / "snapshots"
       val prefix = config.slot.map { slot =>
         val number = slot.toBigInt
         s"snapshot-${FileNumber.padded(number, 20)}-"
@@ -202,7 +202,7 @@ object LedgerSnapshotExport:
         }
       else SnapshotV10.sections(content, config.layout)
 
-    def writeSnapshot(snapshot: Path, stage: Path): F[Report] =
+    def writeSnapshot(owned: Path, snapshot: Path, stage: Path): F[Report] =
       for
         fileBytes <- files.readAll(snapshot).compile.to(Chunk).map(_.toArray)
         content <- lift(FileLedgerSnapshots.verified(fileBytes).leftMap(Error.Storage(_)))
@@ -251,7 +251,7 @@ object LedgerSnapshotExport:
             Error.Unsettled(utxo.stamp, utxo.flushed, utxo.diff.size)
           )
         )
-        checkpointDir = config.db / "utxo" / "checkpoints" / StateBacking.stem(anchor)
+        checkpointDir = owned / "utxo" / "checkpoints" / StateBacking.stem(anchor)
         admitted <- AtomicFile.guard[F, Either[StorageError, Unit]](checkpointDir.toString)(
           CheckpointDigest.admit(checkpointDir.toNioPath, binding)
         )
@@ -304,20 +304,21 @@ object LedgerSnapshotExport:
         Path.fromNioPath(JFiles.createTempDirectory(config.out.toNioPath, ".scarab-export-"))
       }
     )(dir => guard(dir.toString)(RocksUtxoStore.deleteTree(dir.toNioPath)))
-    guard(config.db.toString)(JFiles.isDirectory(config.db.toNioPath)).flatMap {
-      case false => Error.MissingSource(config.db).raise[F, Report]
-      case true =>
-        DatabaseOwnership.resource[F](config.db).use { _ =>
-          (PlutusVmDatabase.isScalusMarked[F](config.db.toNioPath).flatMap { marked =>
-            F.whenA(marked)(Error.EvaluationDatabase(config.db).raise[F, Unit])
-          } *> separate *> select.flatMap { snapshot =>
-            files.createDirectories(config.out) *> stage.use(writeSnapshot(snapshot, _))
-          }).handleErrorWith {
-            case error: java.io.IOException =>
-              errors.raise(Error.Storage(StorageError.Io(config.db.toString, error)))
-            case error => F.raiseError(error)
-          }
-        }
+    def present(db: Path): F[Unit] =
+      guard(config.db.toString)(JFiles.isDirectory(db.toNioPath))
+        .flatMap(F.unlessA(_)(Error.MissingSource(config.db).raise[F, Unit]))
+    // `config.db` is looked at before the lease, which makes its file beside the directory. All
+    // that is read is read where the lease is: `config.db` may name another directory by then.
+    present(config.db) *> DatabaseOwnership.resourceResolved[F](config.db).use { owned =>
+      (present(owned) *> PlutusVmDatabase.isScalusMarked[F](owned.toNioPath).flatMap { marked =>
+        F.whenA(marked)(Error.EvaluationDatabase(config.db).raise[F, Unit])
+      } *> separate(owned) *> select(owned).flatMap { snapshot =>
+        files.createDirectories(config.out) *> stage.use(writeSnapshot(owned, snapshot, _))
+      }).handleErrorWith {
+        case error: java.io.IOException =>
+          errors.raise(Error.Storage(StorageError.Io(config.db.toString, error)))
+        case error => F.raiseError(error)
+      }
     }
 
   /** Caller-scoped persistence capability. Native I/O failures stay in the typed error channel,

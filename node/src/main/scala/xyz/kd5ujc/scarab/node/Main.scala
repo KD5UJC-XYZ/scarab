@@ -1996,42 +1996,31 @@ object Main extends IOApp:
   /** The database ownership lock, Scalus VM admission check, the admission of the build to the
     * database ([[AdmittedDatabase]], what every store of it is opened with) and durable Scalus VM
     * marker that every node startup opens before touching storage (ADR 0027, amendment of
-    * 2026-12-14); none without a database directory.
+    * 2026-12-14), all of the directory the lock is on; none without a database directory.
     */
   private[node] def databaseResources(options: Options, setup: NodeSetup)(using
       Handle[IO, NodeError],
       xyz.kd5ujc.scarab.storage.DatabaseOwnership.Locks[IO]
   ): Resource[IO, Option[AdmittedDatabase]] =
-    val resolvedDb = Resource.eval(
-      options.db.traverse(db =>
-        xyz.kd5ujc.scarab.storage.DatabaseOwnership.resolve[IO](fs2.io.file.Path.fromNioPath(db))
+    options.db
+      .traverse(db =>
+        xyz.kd5ujc.scarab.storage.DatabaseOwnership
+          .resourceResolved[IO](fs2.io.file.Path.fromNioPath(db))
       )
-    )
-    resolvedDb.flatMap { dbOpt =>
-      val ownership = dbOpt.fold(Resource.unit[IO])(db =>
-        xyz.kd5ujc.scarab.storage.DatabaseOwnership.resource[IO](db)
-      )
-      val admitVm = Resource.eval(
-        dbOpt.traverse_(db => PlutusVmDatabase.admit[IO](db.toNioPath, options.plutusVm))
-      )
-      val admitted = Resource.eval(
-        dbOpt.traverse(
-          AdmittedDatabase.admit[IO](
-            _,
-            AdmittedDatabase.Request(
-              Some(setup.identity),
-              setup.genesis.geometry.byron.epochSlots,
-              options.referenceBuild,
-              options.adoptLegacyNetworkIdentity
-            )
-          )
+      .evalMap(
+        _.traverse(owned =>
+          PlutusVmDatabase.admit[IO](owned.toNioPath, options.plutusVm) *>
+            AdmittedDatabase.admit[IO](
+              owned,
+              AdmittedDatabase.Request(
+                Some(setup.identity),
+                setup.genesis.geometry.byron.epochSlots,
+                options.referenceBuild,
+                options.adoptLegacyNetworkIdentity
+              )
+            ) <* PlutusVmDatabase.mark[IO](owned.toNioPath, options.plutusVm)
         )
       )
-      val markVm = Resource.eval(
-        dbOpt.traverse_(db => PlutusVmDatabase.mark[IO](db.toNioPath, options.plutusVm))
-      )
-      ownership *> admitVm *> admitted <* markVm
-    }
 
   /** The node from its completed options on: the database, the stores and the run. */
   private def started(
@@ -3423,7 +3412,9 @@ object Main extends IOApp:
         def tip = ref.get.map(c => c.tipRef.map(t => (t.slot, t.hash.hashCode.toLong)))
         def geometry = ref.get.map(_.state.geometry(genesis.geometry))
       val marker =
-        options.db.fold(GsmRunner.Marker.none[IO])(d => GsmRunner.Marker.file[IO](d.resolve("gsm")))
+        run.database.fold(GsmRunner.Marker.none[IO])(db =>
+          GsmRunner.Marker.file[IO](db.dir.toNioPath.resolve("gsm"))
+        )
       // the inbound governor runs beside the server, so dialled duplex connections are registered
       // with it only when the node listens (responder mode)
       val inboundGovernor =

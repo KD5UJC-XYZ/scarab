@@ -3,7 +3,8 @@ package xyz.kd5ujc.scarab.storage
 
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import cats.effect.{IO, Outcome, Resource}
+import cats.effect.testkit.TestControl
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.Path
@@ -585,5 +586,49 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
           assertEquals(fingerprint(db), before)
         }
       yield ()
+    }
+  }
+
+  // The export is held where it takes the lease, its path resolved: a tick runs it until nothing
+  // else can go on. The link then names another directory.
+  test("an export reads the database it owns, whatever the link it was given names later") {
+    tempDir.use { root =>
+      for
+        input <- fixture(root, "conway-4593")
+        (db, sidecar, _) = input
+        (link, other, out) = (root / "current", root / "other", root / "out")
+        // another database, which the export would refuse
+        _ <- IO.blocking {
+          JFiles.createDirectory(other.toNioPath)
+          JFiles.writeString(PlutusVmDatabase.markerPath(other.toNioPath), "scalus\n")
+          JFiles.createSymbolicLink(link.toNioPath, db.toNioPath)
+        }
+        go <- Deferred[IO, Unit]
+        held <- Deferred[IO, Unit]
+        control <- TestControl.execute(
+          for
+            holding <- dbLocks
+              .serialized(active => held.complete(()) *> go.get.as((active, ())))
+              .start
+            _ <- held.get
+            result <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(link, out)))
+            _ <- holding.joinWithNever
+          yield result
+        )
+        _ <- control.tick
+        waiting <- control.results
+        _ <- IO.blocking {
+          JFiles.delete(link.toNioPath)
+          JFiles.createSymbolicLink(link.toNioPath, other.toNioPath)
+        }
+        _ <- go.complete(())
+        _ <- control.tickAll
+        results <- control.results
+      yield
+        assert(waiting.isEmpty, waiting.toString)
+        results match
+          case Some(Outcome.Succeeded(Right(report))) =>
+            assertEquals(Option(report.anchor), sidecar.anchor)
+          case other => fail(s"the export did not read the database it owns: $other")
     }
   }
