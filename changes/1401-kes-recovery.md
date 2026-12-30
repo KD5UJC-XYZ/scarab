@@ -16,7 +16,7 @@
   file holds the key, on disk, with nothing at `kes.skey.next`. A SIGHUP whose recovery of the key file fails on
   a file operation is logged and counted the same way and refused, with the credentials in force kept; before, it
   stopped the node. The line's new field `retry` says whether the node tries again (`node`) or another SIGHUP is needed
-  (`sighup`), and so does the `PoolKesPersistFailed` alert.
+  (`sighup`); the `PoolKesPersistFailed` alert says to read it there.
 - Another key at `kes.skey.next`, a KES key or another file of the pool (a VRF key, a certificate, a file of voting
   keys), is no longer erased, by a write-back, a start or a SIGHUP; every write-back that meets it fails until it is
   moved away, with that cause or another met first. Nor does a write-back replace such a file at `kes.skey`. Another KES

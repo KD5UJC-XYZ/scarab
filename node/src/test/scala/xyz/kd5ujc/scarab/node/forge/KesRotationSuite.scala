@@ -1134,10 +1134,15 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
       assertEquals(Path.of(n).getFileName, file.getFileName)
     case other => fail(s"expected the refusal of the link $file, found $other")
 
+  /** A named pipe made at `file`: opening it to read waits for a writer. */
+  private def pipe(file: Path)(using munit.Location): Path =
+    assertEquals(new ProcessBuilder("mkfifo", file.toString).start().waitFor(), 0, "mkfifo")
+    file
+
   test(
     "a stage that is a link or cannot be read refuses a start and a SIGHUP, which keeps the credentials"
   ) {
-    // a link to itself, and a directory, which no user can read as a file
+    // a link to itself, a directory, which no user can read as a file, and a pipe nobody writes to
     Vector[(Files3 => Path, (ForgeError, Path) => Unit, Path => Unit)](
       (
         f => Files.createSymbolicLink(f.next, f.next.getFileName),
@@ -1148,6 +1153,16 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
         f => Files.createDirectory(f.next),
         unreadableStage(_, _),
         next => assert(Files.isDirectory(next, LinkOption.NOFOLLOW_LINKS))
+      ),
+      (
+        f => pipe(f.next),
+        unreadableStage(_, _),
+        next =>
+          assert(
+            Files
+              .readAttributes(next, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
+              .isOther
+          )
       )
     ).traverse_ { (put, refused, stays) =>
       val p = pool(kesStart = 50, seed = 15)

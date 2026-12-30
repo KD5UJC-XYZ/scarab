@@ -357,20 +357,29 @@ object KesFiles:
     * way says nothing of the file, and is the failure of its read, where `Files.exists` would
     * answer false. A symbolic link is refused, wherever it leads: the path of the key file was
     * [[resolved]] and the node makes only regular files, so one at either name was put there from
-    * outside, and through it a key somewhere else would be read, or erased.
+    * outside, and through it a key somewhere else would be read, or erased. So is what is no file,
+    * a pipe, a socket or a device: the opening of a pipe that nobody writes to does not return, and
+    * the write-back holds the key's lock.
     */
   private def there(file: Path, ops: FileOps): Either[ForgeError, Boolean] =
-    io(file)(Either.catchOnly[NoSuchFileException](ops.lookUp(file)).toOption).flatMap(found =>
-      Either.cond(
-        !found.exists(_.isSymbolicLink),
-        found.isDefined,
-        ForgeError.KesFileFailure(
-          file.toString,
-          KesFileOperation.LookUp,
-          KesFileFailureCause.SymbolicLink
+    io(file)(Either.catchOnly[NoSuchFileException](ops.lookUp(file)).toOption).flatMap {
+      case Some(found) if found.isSymbolicLink =>
+        Left(
+          ForgeError.KesFileFailure(
+            file.toString,
+            KesFileOperation.LookUp,
+            KesFileFailureCause.SymbolicLink
+          )
         )
-      )
-    )
+      case Some(found) if found.isOther =>
+        Left(
+          ForgeError.KeyFile(
+            file.toString,
+            ForgeKeyProblem.Io(new IOException("not a regular file"))
+          )
+        )
+      case found => Right(found.isDefined)
+    }
 
   /** What `file` holds: none if it is not there, also one that went between the check and the read
     * (#918). A file that could not be looked up or read, or whose reader met a defect, is not

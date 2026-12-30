@@ -262,7 +262,9 @@ Three rules are not part of that decision but follow from how decision 1 treats 
   is followed once, when it is read; after that the node makes only regular files at the two names, and looks them up
   and opens them for writing without following links. A link is therefore from outside, and through it a key somewhere
   else would be read or erased. One at the stage's name refuses a start or a reload and fails a write-back; one put at
-  the key file later fails the write-backs, until a reload follows the path again. Nothing is changed or removed.
+  the key file later fails the write-backs, until a reload follows the path again. Nothing is changed or removed. A
+  pipe, a socket or a device at either name is refused in the same way, before it is opened: the opening of a pipe
+  that nobody writes to does not return.
 
 **Three limits remain**, beside those of the [two rules](#two-rules-for-both-files) below.
 
@@ -429,4 +431,4 @@ files it refused before, and one that cannot erase the old key; a key file moved
 (`kesFileAbsent`); an evolution that is interrupted or fails, and a defect while the key is in use, prevent signing;
 and an I/O error on the VRF key or the certificate at a reload stops the node.
 
-The write-back holds the key's lock and has no time limit. While a file operation does not return, nothing signs.
+The write-back holds the key's lock and has no time limit. While a file operation does not return, no block is signed (the Leios voting thread, which has copies of its keys, goes on).

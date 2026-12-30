@@ -296,7 +296,8 @@ implementation unavailability, internal failures and unexpected defects terminat
 existing fatal policy. Candidate transaction selection propagates evaluator unavailability rather
 than silently omitting transactions. Reload treats a missing replacement file (`NoSuchFileException`)
 and malformed replacement credentials as operator refusals, and so an I/O failure on the KES key file
-or its stage; other I/O failures are terminal. A failure to write the evolved KES key back emits its
+or its stage. One on the BLS key file disables forging and leaves the node running, as a missing file does; other I/O
+failures are terminal. A failure to write the evolved KES key back emits its
 typed event and metric and does not stop the forger (ADR 0015, amended 2026-12-28). A terminal key state
 prevents another run/reload fiber from signing while shutdown is being reported; repair requires a
 restart. The pure on-disk KES replacement/recovery protocol is unchanged.

@@ -406,7 +406,7 @@ disables forging, as in the reference.)
 
 **No symbolic link may be at `kes.skey.next`, nor at the file that `--kes-skey` led to when the node read it.** The
 node makes only regular files there. It refuses a link wherever it leads, and neither follows nor removes it
-(`SymbolicLink`; the message names the file): one at `kes.skey.next` refuses a start or a SIGHUP and fails a
+(`SymbolicLink`; the message names the file; a pipe, a socket or a device at either name is refused too): one at `kes.skey.next` refuses a start or a SIGHUP and fails a
 write-back, and one put at the key file later fails the write-backs until the next SIGHUP. Remove the link, or put the
 file itself there. The path you give with `--kes-skey` may lead through links, which are followed when the key is
 read.
@@ -473,7 +473,8 @@ Four limits remain:
 ### Keys in memory
 
 A forging node holds its VRF signing key, its current KES key and any BLS voting keys (`--shelley-bls-key`) in the
-JVM heap for as long as it runs; so does a node started with `--start-as-non-producing-node`, which reads its key files at start. Whatever writes the process's
+JVM heap for as long as it runs. A node started with `--start-as-non-producing-node` reads its key files at start too,
+and erases its VRF and KES keys once the start is done; the Leios voting thread keeps its copies of the BLS keys. Whatever writes the process's
 memory to disk can write the keys with it: a core file or a heap dump holds the whole heap, and a crash report, a
 swapped-out page or a hibernation image holds whatever was in the memory it covers. (The KES key file is on disk by
 design, see "Rotating the KES key" above; this section is about the copies in memory.) The node does not lock the heap
