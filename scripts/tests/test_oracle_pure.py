@@ -134,6 +134,37 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(len(compare.diff({"d": 0.3}, {"d": 0.31})), 1)
 
 
+class LayoutTest(unittest.TestCase):
+    """The records 11.2.4 writes differently (`ledger.Layout`), as cardano-ledger 95b36905 encodes them."""
+    OLD, NEW = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2
+    SNAPSHOT = [{(0, b"a"): [5, b"p"]}, {b"p": []}]
+    POOL = [b"vrf", 1, 2, Fraction(1, 2), [0, b"r"], [], [], None, 500, []]
+
+    def test_each_layout_reads_its_own_snapshots_and_pools(self):
+        plain, committee = [self.SNAPSHOT] * 3, []
+        self.assertEqual(self.OLD.snapshots([*plain, 7]), plain)
+        self.assertEqual(self.NEW.snapshots([[self.SNAPSHOT, 4, 0], [self.SNAPSHOT, committee], [self.SNAPSHOT], 7]), plain)
+        self.assertEqual(self.OLD.pool_state(self.POOL), self.POOL)
+        self.assertEqual(self.NEW.pool_state([self.POOL[0], [], *self.POOL[1:]]), self.POOL)
+
+    def test_a_layout_refuses_the_other_ones_records(self):
+        wrapped = [[self.SNAPSHOT, 4, 0], [self.SNAPSHOT, []], [self.SNAPSHOT], 7]
+        for layout, snapshots, pool in ((self.OLD, wrapped, [b"vrf", [], *self.POOL[1:]]),
+                                        (self.NEW, [self.SNAPSHOT] * 3 + [7], self.POOL)):
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "expected"):
+                layout.snapshots(snapshots)
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "expected"):
+                layout.pool_state(pool)
+
+    def test_what_the_projection_would_lose_is_refused(self):
+        snapshot = self.SNAPSHOT
+        for snapshots in ([[snapshot, 4, 9], [snapshot, []], [snapshot], 7], [[snapshot, 4, 0], [snapshot, [[1, []]]], [snapshot], 7]):
+            with self.assertRaisesRegex(ValueError, "Leios committee"):
+                self.NEW.snapshots(snapshots)
+        with self.assertRaisesRegex(ValueError, "BLS key"):
+            self.NEW.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]])
+
+
 class LedgerPiecesTest(unittest.TestCase):
     def test_credentials_dreps_and_reward_accounts(self):
         h = bytes(range(28))
@@ -329,6 +360,14 @@ class DockerLaunchTest(unittest.TestCase):
         self.assertLess(network, image, "--network is an option of `docker run`")
         self.assertEqual(argv[network + 1], "none")
         self.assertEqual(argv[image + 1:], self.ARGS + ["--full-ledger-validation"])
+
+    def test_a_given_analyser_is_mounted_and_run_instead_of_the_images(self):
+        release = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
+        own = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba")(self.ARGS)
+        argv = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba", release=release, analyser="/a/db")(self.ARGS)
+        self.assertEqual(own[own.index("--entrypoint") + 1], "db-analyser")
+        self.assertEqual(argv[argv.index("--entrypoint") + 1], analyse.GIVEN)
+        self.assertIn(f"/a/db:{analyse.GIVEN}:ro", argv)
 
     def test_the_reference_command_passes_both_options_on(self):
         import contextlib

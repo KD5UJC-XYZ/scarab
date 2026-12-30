@@ -5,18 +5,76 @@
 stores the ledger state after that block as `ledger/<slot of that block>_db-analyser/`. Chaining runs with
 `--analyse-from <previous snapshot slot>` makes each run replay only the blocks in between, so the states at
 every epoch boundary of a long chain cost one snapshot load, one epoch of blocks and one snapshot write each.
+
+A `db-analyser` applies the ledger rules of its own release and writes that release's `state` layout, so it judges
+only a run of that release: `ANALYSERS` has the ones this comparison can use, by the build they judge.
 """
+from dataclasses import dataclass
+import hashlib
+import pathlib
 import re
 import subprocess
 import time
 
+from devnet.nodebuilds import NodeBuild
+from .ledger import Layout
+
 REFERENCE_IMAGE = "cardano-reference-11.1.3:local"
+IN_IMAGE = "db-analyser"  # the one every prepared reference image has: the base image's, of 11.1.3
+GIVEN = "/opt/db-analyser"  # where a container has the one given as a file
 STORED = re.compile(r"Snapshot stored at SlotNo (\d+)")
 TIP = re.compile(r"ImmutableDB tip: Point \(At \(Block \{blockPointSlot = SlotNo (\d+)")
 
 
+@dataclass(frozen=True)
+class Release:
+    """The `db-analyser` of a cardano-node release: its SHA-256, the layout of the `state` files it writes, and the
+    program a container runs, `IN_IMAGE` or `GIVEN`. The latter is statically linked and is taken out of the pinned
+    release archive by `prepare_reference_image.py --release <version> --analyser <directory>`."""
+    version: str
+    sha256: str
+    layout: Layout
+    program: str
+
+
+ANALYSERS = {
+    NodeBuild.RELEASE_11_1: Release(
+        "11.1.3", "c1b81d4fdaabe49db6b1fc95df54426ec97939649d075fd0b5d03db772737e3a", Layout.NODE_11_1, IN_IMAGE),
+    NodeBuild.RELEASE_11_2: Release(
+        "11.2.4", "1b9d2446c4f0184d5a8d5bae8985d19a623f6eb48f642c35421e72aaaa045447", Layout.NODE_11_2, GIVEN),
+}
+
+
 class AnalyserError(RuntimeError):
     pass
+
+
+class NoAnalyser(ValueError):
+    """No analyser judges the build, or the file given is not the one that does."""
+
+
+def release_for(build, file):
+    """The `Release` that judges the build named `build`, whose analyser is `file` (None: the image's own).
+    Raises NoAnalyser for a build without one, a missing or unwanted file, and a file that is not the pinned one."""
+    release = next((r for b, r in ANALYSERS.items() if b.value == build), None)
+    if release is None:
+        raise NoAnalyser(f"no db-analyser is known for {build}; there is one for "
+                         f"{', '.join(b.value for b in ANALYSERS)}")
+    if release.program == IN_IMAGE:
+        if file is not None:
+            raise NoAnalyser(f"{build} is judged by the reference image's own db-analyser: give no --analyser")
+        return release
+    if file is None:
+        raise NoAnalyser(f"a reference image has only the db-analyser of {ANALYSERS[NodeBuild.RELEASE_11_1].version}: "
+                         f"for {build} give --analyser, the one of {release.version} "
+                         f"(prepare_reference_image.py --release {release.version} --analyser <directory>)")
+    try:
+        found = hashlib.sha256(pathlib.Path(file).read_bytes()).hexdigest()
+    except OSError as error:
+        raise NoAnalyser(f"--analyser {file}: {error}") from error
+    if found != release.sha256:
+        raise NoAnalyser(f"--analyser {file} is not the db-analyser of {release.version}: its SHA-256 is {found}")
+    return release
 
 
 class Analyser:

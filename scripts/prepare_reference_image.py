@@ -5,6 +5,7 @@
     prepare_reference_image.py /abs/path/cardano-node-11.1.3-linux-amd64.tar.gz
     prepare_reference_image.py --download [--download-dir DIR] [--pull-base]
     prepare_reference_image.py --release 11.2.1 /abs/path/cardano-node-11.2.1-linux-amd64.tar.gz
+    prepare_reference_image.py --release 11.2.4 --download --analyser DIR
 
 --release picks one of the pinned releases (RELEASES): 11.1.3 by default, the release of the default
 reference build, 11.2.1, 11.2.4, the pinned release of the `11.2` build, or 12.0.0, the release the planned `12.0`
@@ -14,6 +15,9 @@ exact release URL is fetched (HTTPS only, to DIR/<file>.part), the size and SHA-
 before the file is renamed into place or used, and an already present verified file is reused.
 The archive's three executables are checked against pinned SHA-256 values again before they are
 copied into an image built FROM the digest-pinned official base image with no network access.
+--analyser builds no image: it writes the release's own db-analyser to DIR/db-analyser, checked against
+its pinned SHA-256 (`oracle.analyse.ANALYSERS`), for `--analyser` of the ledger state comparison. An image
+keeps the base image's db-analyser, 11.1.3's, whatever its release.
 """
 import argparse
 from dataclasses import dataclass
@@ -28,6 +32,7 @@ import tempfile
 import urllib.request
 
 from devnet.util import data_dir
+from oracle.analyse import ANALYSERS, GIVEN
 
 BINARY_HASHES = {
     "cardano-node": "ee396604345cc07c7169391ef3f5364886d4b7fe0d539aff6919b470e7a336c3",
@@ -99,15 +104,23 @@ def verify_archive(path, release=RELEASES[DEFAULT_RELEASE]):
             raise ValueError("official archive checksum mismatch")
 
 
-def extract_binaries(archive_path, release, directory):
-    """Write the executables of `release` from the archive into `directory`, each checked against its pinned SHA-256.
+def analyser_hashes(release):
+    """{file name: SHA-256} of the db-analyser that the archive of `release` supplies, for `extract_binaries`."""
+    for analyser in ANALYSERS.values():
+        if analyser.version == release.version and analyser.program == GIVEN:
+            return {"db-analyser": analyser.sha256}
+    raise ValueError(f"no db-analyser is pinned for the archive of {release.version}")
+
+
+def extract_binaries(archive_path, hashes, directory):
+    """Write the executables named in `hashes` from the archive into `directory`, each checked against its SHA-256.
     Raise ValueError on an unsafe member path, a missing or duplicated executable, or an unexpected one."""
     with tarfile.open(archive_path) as archive:
         members = archive.getmembers()
         if any(PurePosixPath(m.name).is_absolute() or ".." in PurePosixPath(m.name).parts
                or "\\" in m.name for m in members):
             raise ValueError("unsafe archive path")
-        for name, expected in release.binary_hashes.items():
+        for name, expected in hashes.items():
             selected = [m for m in members if PurePosixPath(m.name).name == name and m.isfile()]
             if len(selected) != 1:
                 raise ValueError("missing/duplicate binary: " + name)
@@ -157,10 +170,20 @@ def main():
                         default=data_dir() / "release",
                         help="where --download stores the archive (default ${SCARAB_DATA_DIR:-/tmp/scarab}/release)")
     parser.add_argument("--pull-base", action="store_true", help="docker pull the digest-pinned base image first")
+    parser.add_argument("--analyser", type=Path, metavar="DIR",
+                        help="write the release's db-analyser to DIR and build no image")
     args = parser.parse_args()
     if args.download == (args.archive is not None):
         parser.error("give either an archive path or --download")
     release = RELEASES[args.release]
+    if args.analyser is not None:
+        hashes = analyser_hashes(release)
+        archive_path = download_archive(args.download_dir, release) if args.download else args.archive
+        verify_archive(archive_path, release)
+        args.analyser.mkdir(parents=True, exist_ok=True)
+        extract_binaries(archive_path, hashes, args.analyser)
+        print(args.analyser / "db-analyser")
+        return
     tag = args.tag or release.tag
     context = json.loads(subprocess.check_output(["docker", "context", "inspect"], text=True))[0]
     if os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT") or context["Endpoints"]["docker"]["Host"] not in (
@@ -176,7 +199,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cardano-reference-build-") as work:
         root = Path(work)
         (root / "bin").mkdir()
-        extract_binaries(archive_path, release, root / "bin")
+        extract_binaries(archive_path, release.binary_hashes, root / "bin")
         (root / "Dockerfile").write_text("FROM " + BASE +
             '\nCOPY bin/ /opt/reference/bin/\nENV PATH="/opt/reference/bin:${PATH}"\nENTRYPOINT []\n')
         subprocess.run(["docker", "build", "--pull=false", "--network=none", "-t", tag, work], check=True)

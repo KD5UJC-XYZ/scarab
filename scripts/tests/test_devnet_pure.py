@@ -1221,13 +1221,22 @@ class ReleaseVerificationTest(unittest.TestCase):
             self.tarball(archive, binaries)
             out = root / "bin"
             out.mkdir()
-            pri.extract_binaries(archive, self.release("1.0.0", b"", binaries), out)
+            pri.extract_binaries(archive, self.release("1.0.0", b"", binaries).binary_hashes, out)
             for name, data in binaries.items():
                 self.assertEqual((out / name).read_bytes(), data, name)
                 self.assertEqual((out / name).stat().st_mode & 0o777, 0o755, name)
             other = dict(binaries, **{"cardano-cli": b"cli B"})
             with self.assertRaisesRegex(ValueError, "unexpected official binary: cardano-cli"):
-                pri.extract_binaries(archive, self.release("2.0.0", b"", other), root)
+                pri.extract_binaries(archive, self.release("2.0.0", b"", other).binary_hashes, root)
+
+    def test_an_archive_supplies_only_an_analyser_no_image_has(self):
+        import prepare_reference_image as pri
+        from oracle.analyse import ANALYSERS
+        pinned = {a.version: a.sha256 for a in ANALYSERS.values()}
+        self.assertEqual(pri.analyser_hashes(pri.RELEASES["11.2.4"]), {"db-analyser": pinned["11.2.4"]})
+        for version in sorted(set(pri.RELEASES) - {"11.2.4"}):
+            with self.subTest(version), self.assertRaisesRegex(ValueError, f"for the archive of {version}"):
+                pri.analyser_hashes(pri.RELEASES[version])
 
     def test_a_missing_executable_is_refused(self):
         import prepare_reference_image as pri
@@ -1237,7 +1246,7 @@ class ReleaseVerificationTest(unittest.TestCase):
             self.tarball(archive, {"cardano-node": b"node A"})
             wanted = self.release("1.0.0", b"", {"cardano-node": b"node A", "cardano-cli": b"cli A"})
             with self.assertRaisesRegex(ValueError, "missing/duplicate binary: cardano-cli"):
-                pri.extract_binaries(archive, wanted, root)
+                pri.extract_binaries(archive, wanted.binary_hashes, root)
 
 
 class ExtractionContainerTest(unittest.TestCase):

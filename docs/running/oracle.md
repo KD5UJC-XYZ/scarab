@@ -85,8 +85,28 @@ both sides while the other is also syncing.
 
 On a devnet cluster: `python3 scripts/devnet.py e2e --oracle` (or `soak --oracle`, or `follow --dump-state`
 then `oracle`) runs `db-analyser` inside the reference container on a copy of node 1's ImmutableDB and
-compares at every epoch boundary the follower digested (`scripts/oracle/devnet.py`), only for a follower whose log names the `11.1` build for each of its sessions and no other build anywhere, beside the image's own node, as that `db-analyser` is 11.1.3's; the summary is in
+compares at every epoch boundary the follower digested (`scripts/oracle/devnet.py`); the summary is in
 `oracle-summary.json` of the run directory and in the `oracle` block of `e2e-summary.json`.
+An analyser applies its own release's rules and writes that release's `state` layout, so each build is judged by
+one of its own (`ANALYSERS`, [`scripts/oracle/analyse.py`](../../scripts/oracle/analyse.py)): the `11.1` build by the
+one every reference image has, 11.1.3's, and the `11.2` build by 11.2.4's, which no image has. Take that one out of
+the pinned release archive once and name it in the run:
+
+```sh
+python3 scripts/prepare_reference_image.py --release 11.2.4 --download --analyser "$D/analyser-11.2.4"
+python3 scripts/devnet.py e2e --node-image cardano-reference-11.2.4:local --reference-build 11.2 \
+  --oracle --analyser "$D/analyser-11.2.4/db-analyser"
+```
+
+The comparison checks the SHA-256 of the program the container runs and records it under `analyser` in the summary.
+11.2.4's refuses a node configuration that names a genesis file without its hash, and `cardano-testnet` writes none, so
+on a devnet it reads a copy of the configuration with the hashes filled in.
+It compares nothing when pool 1's node and every start in the follower's log are not of the analyser's build. A
+build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
+`--reference-build 11.2` too, `reference` with the same `--analyser`. What the projection has no field for is
+not compared: the Peras state, the epoch and committee size of the mark snapshot, and a pool's BLS key; a committee
+or a key, which no era before Dijkstra has, stops the comparison with an error.
+
 The first epoch of a chain the follower started in Byron has no digest (the follower digests an epoch
 when it sees the epoch number change in Shelley-based blocks).
 

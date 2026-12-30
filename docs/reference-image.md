@@ -58,6 +58,9 @@ one.
 - Component versions: node 11.2.4, CLI 11.7.0.0, testnet 11.4.0 (its version output calls itself
   `cardano-node` and has a zero git stamp; it links API 11.12.0.0).
 - The pinned base image is the same as 11.1.3's, and the same checks apply.
+- The image's `db-analyser` is therefore 11.1.3's. `--release 11.2.4 --analyser <directory>` builds no image and
+  writes the one of the 11.2.4 archive to `<directory>/db-analyser`, for
+  [the ledger state comparison](running/oracle.md).
 
 ```sh
 python3 scripts/prepare_reference_image.py --release 11.2.4 /absolute/path/cardano-node-11.2.4-linux-amd64.tar.gz

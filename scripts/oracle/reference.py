@@ -24,7 +24,9 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ledger
-from .analyse import Analyser, REFERENCE_IMAGE
+from .analyse import ANALYSERS, GIVEN, Analyser, NodeBuild, REFERENCE_IMAGE
+
+OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
 
 def link_tree(src, dst):
@@ -49,17 +51,19 @@ def sync_immutable(source, target):
     return max(len(chunks) - 1, 0)
 
 
-def docker_launch(config_dir, db, cpus, memory, name, network_none=False, full_ledger_validation=False):
+def docker_launch(config_dir, db, cpus, memory, name, network_none=False, full_ledger_validation=False,
+                  release=OWN, analyser=None):
     """`launch(args)` for an `Analyser`: db-analyser in a one-shot reference container. `network_none` runs it with
     Docker networking disabled (`--network none`); `full_ledger_validation` applies every block with the full ledger
     rules, signatures and scripts included, instead of reapplying it (db-analyser's `--full-ledger-validation`, an
-    option of `--store-ledger`)."""
+    option of `--store-ledger`). `release` is the analyser's, and `analyser` its file when the image has no such one."""
     def launch(args):
         network = ["--network", "none"] if network_none else []
+        given = ["-v", f"{analyser}:{GIVEN}:ro"] if release.program == GIVEN else []
         validation = ["--full-ledger-validation"] if full_ledger_validation else []
         return ["docker", "run", "--rm", "--name", name, *network, f"--cpus={cpus}", f"--memory={memory}",
                 "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{config_dir}:/config:ro", "-v", f"{db}:/db",
-                "--entrypoint", "db-analyser", REFERENCE_IMAGE, *args, *validation]
+                *given, "--entrypoint", release.program, REFERENCE_IMAGE, *args, *validation]
     return launch
 
 
@@ -84,10 +88,10 @@ class Index:
                 f.write(json.dumps(row) + "\n")
 
 
-def project_into(snapshot, out, epoch, target, started, utxo_workers):
+def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN.layout):
     """Project one snapshot into the output directory; returns its index row."""
     t = time.monotonic()
-    reference = ledger.reduced(snapshot, workers=utxo_workers)
+    reference = ledger.reduced(snapshot, workers=utxo_workers, layout=layout)
     name = f"{reference['point']['slot']:012d}-{reference['point']['hash']}.json"
     (pathlib.Path(out) / (name + ".tmp")).write_text(json.dumps(reference))
     os.replace(pathlib.Path(out) / (name + ".tmp"), pathlib.Path(out) / name)
@@ -107,10 +111,11 @@ def epoch_start(epoch, epoch_slots, byron_epochs=0, byron_epoch_slots=0):
 
 def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4, seed_every=50, cpus=2,
         memory="16g", utxo_workers=2, live=False, log=print, network_none=False, full_ledger_validation=False,
-        byron_epochs=0, byron_epoch_slots=0):
+        byron_epochs=0, byron_epoch_slots=0, release=OWN, analyser=None):
     """Project the Haskell ledger state at the start of epochs `first_epoch..last_epoch` (all the chain has).
     `network_none` and `full_ledger_validation` are passed to every db-analyser run (`docker_launch`);
-    `byron_epochs` and `byron_epoch_slots` place the epochs after a Byron prefix (`epoch_start`)."""
+    `byron_epochs` and `byron_epoch_slots` place the epochs after a Byron prefix (`epoch_start`);
+    `release` and `analyser` are the analyser's (`analyse.release_for`)."""
     work = pathlib.Path(work)
     work.mkdir(parents=True, exist_ok=True)
     base = work / "base"
@@ -149,7 +154,8 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         stored = analyser.store(target, analyse_from=previous)
         if stored is None:
             return None
-        row = project_into(d / "ledger" / f"{stored}_db-analyser", out, epoch, target, started, utxo_workers)
+        row = project_into(d / "ledger" / f"{stored}_db-analyser", out, epoch, target, started, utxo_workers,
+                           release.layout)
         row["analyserSeconds"] = round(analyser.last_seconds, 1)
         index.add(row)
         log({k: row[k] for k in ("epoch", "slot", "era", "utxoSize", "analyserSeconds", "projectSeconds")})
@@ -158,7 +164,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     def seed_chain():
         d = chain_dir("seed")
         analyser = Analyser(docker_launch(config_dir, d, cpus, memory, "scarab-k1-seed", network_none,
-                                          full_ledger_validation), "/db", "/config/config.json")
+                                          full_ledger_validation, release, analyser), "/db", "/config/config.json")
         previous = None
         try:
             for i, segment in enumerate(segments):
@@ -191,7 +197,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         shutil.copytree(src, d / "ledger", dirs_exist_ok=True)
         previous = int(next(src.iterdir()).name.split("_")[0])
         analyser = Analyser(docker_launch(config_dir, d, cpus, memory, f"scarab-k1-seg{i}", network_none,
-                                          full_ledger_validation), "/db", "/config/config.json")
+                                          full_ledger_validation, release, analyser), "/db", "/config/config.json")
         try:
             for epoch, target in segments[i][1:]:
                 try:

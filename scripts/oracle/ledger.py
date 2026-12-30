@@ -3,11 +3,13 @@
 
 A snapshot directory holds `state` (the CBOR `ExtLedgerState` without the UTxO), `tables` (the UTxO,
 see `mempack`) and `meta`. The ledger part follows the encodings of cardano-ledger (`EncCBOR` of
-`NewEpochState` and below) as shipped in cardano-node 11.1.3; the pre-Conway layouts are the ones
-`devnet/eraview.py` reads from LocalStateQuery, which this module reuses for the pieces they share.
+`NewEpochState` and below) as shipped in cardano-node 11.1.3 and in 11.2.4 (`Layout`); the pre-Conway
+layouts are the ones `devnet/eraview.py` reads from LocalStateQuery, which this module reuses for the
+pieces they share.
 Large maps are reduced to digests (`digest.reduce`) by the caller, the UTxO is streamed.
 """
 import concurrent.futures
+import enum
 import json
 import pathlib
 import sys
@@ -116,6 +118,46 @@ def params(era, pp):
         else:
             out[name] = v
     return out
+
+
+# ---------------------------------------------------------------- the releases' layouts
+
+class Layout(enum.Enum):
+    """The release whose `state` files are read, with the parts its `ExtLedgerState` has. 11.2.4 adds the Peras state
+    as a third (ouroboros-consensus `88ae3dbc`, `Ouroboros/Consensus/Ledger/Extended.hs:411-433`). Its ledger
+    records are cardano-ledger `95b36905`'s, in `libs/cardano-ledger-core/src/Cardano/Ledger/State/`."""
+    NODE_11_1 = 2
+    NODE_11_2 = 3
+
+    def snapshots(self, snaps):
+        """The plain mark, set and go snapshots of a `SnapShots`. 11.2.4 wraps each: `[mark, epoch, committee size]`,
+        `[set, committee]` and `[go]` (`SnapShots.hs`, `EncCBOR` of `MarkSnapShot`, `SetSnapShot`, `GoSnapShot`)."""
+        fields(snaps, 4, "SnapShots")
+        if self is Layout.NODE_11_1:
+            for part in snaps[:3]:
+                fields(part, 2, "a stake snapshot")
+            return snaps[:3]
+        for part, size in zip(snaps, (3, 2, 1)):
+            fields(part, size, "a stake snapshot's record")
+        if snaps[0][2] != 0 or len(snaps[1][1]) != 0:
+            raise ValueError("a Leios committee, which no era before Dijkstra has")
+        return [part[0] for part in snaps[:3]]
+
+    def pool_state(self, p):
+        """A `StakePoolState` in 11.1.3's fields. 11.2.4's has the pool's BLS key second (`StakePool.hs`, `EncCBOR
+        StakePoolState`), which only a registration at protocol version 12 sets: a key is refused, not dropped."""
+        if self is Layout.NODE_11_1:
+            return fields(p, 10, "a pool state")
+        fields(p, 11, "a pool state")
+        if len(p[1]) != 0:
+            raise ValueError("a pool with a BLS key, which no era before Dijkstra registers")
+        return [p[0], *p[2:]]
+
+
+def fields(record, size, what):
+    if len(record) != size:
+        raise ValueError(f"{what} has {len(record)} fields, expected {size}")
+    return record
 
 
 # ---------------------------------------------------------------- pieces shared by all eras
@@ -313,13 +355,14 @@ def gov(govs, vstate, donation):
 class Snapshot:
     """A db-analyser snapshot directory, decoded."""
 
-    def __init__(self, path):
+    def __init__(self, path, layout=Layout.NODE_11_1):
+        self.layout = layout
         self.path = pathlib.Path(path)
         self.meta = json.loads((self.path / "meta").read_text())
         decoded, _ = ntcquery.decode((self.path / "state").read_bytes())
         if decoded[0] != 1:
             raise ValueError(f"unsupported ExtLedgerState version {decoded[0]}")
-        ledger, header = decoded[1]
+        ledger, header = fields(decoded[1], layout.value, f"ExtLedgerState of {layout.name}")[:2]
         self.era = len(ledger) - 1  # telescope: the past eras, then the current one
         self.state = ledger[-1][1][1]  # [tip, NewEpochState, transition, ...]
         self.dep = header[1][-1][1][1]
@@ -356,13 +399,14 @@ class Snapshot:
         (treasury, reserves), ls, snaps = es[0], es[1], es[2]
         cert, ust = ls[0], ls[1]
         govs = ust[3]
+        mark, set_, go = self.layout.snapshots(snaps)
         view = {
             "point": {"slot": tip[0][0], "hash": tip[0][2].hex()},
             "epoch": epoch,
             "fees": ust[2], "deposited": ust[1], "treasury": treasury, "reserves": reserves,
             "blocksCurrent": {p.hex(): n for p, n in current.items()},
             "blocksBefore": {p.hex(): n for p, n in before.items()},
-            "snapshots": {"mark": snapshot(snaps[0]), "set": snapshot(snaps[1]), "go": snapshot(snaps[2]),
+            "snapshots": {"mark": snapshot(mark), "set": snapshot(set_), "go": snapshot(go),
                           "fee": snaps[3]},
             "rewardUpdate": reward_update(ru, govs, era),
             "stakeDistrib": {"total": distr[1], "pools": {p.hex(): v[1] for p, v in distr[0].items()}},
@@ -397,7 +441,7 @@ class Snapshot:
             ({"slot": k[0], "genesisKey": k[1].hex(), "delegate": v[0].hex(), "vrf": v[1].hex()} for k, v in fgen.items()),
             key=lambda f: (f["slot"], f["genesisKey"]))
         pools_index = 1  # PState: [vrf key hashes, stake pools, future pool parameters, retiring]
-        pools = pstate[pools_index]
+        pools = {p: self.layout.pool_state(v) for p, v in pstate[pools_index].items()}
         view["pools"] = {p.hex(): {"deposit": v[8], "vrf": v[0].hex()} for p, v in pools.items()}
         view["poolParams"] = {p.hex(): pool_params(v) for p, v in pools.items()}
         view["futurePools"] = {p.hex(): pool_params(v) for p, v in pstate[pools_index + 1].items()}
@@ -421,9 +465,9 @@ def _digest_range(path, era, start, end):
     return d.state()
 
 
-def reduced(snapshot_dir, workers=1):
+def reduced(snapshot_dir, workers=1, layout=Layout.NODE_11_1):
     """The projection of a snapshot with its large maps reduced to digests (the UTxO already is one)."""
-    s = Snapshot(snapshot_dir)
+    s = Snapshot(snapshot_dir, layout)
     view = s.projection(workers=workers)
     utxo = view.pop("utxo")
     out = digest.reduce(view)

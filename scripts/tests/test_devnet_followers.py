@@ -2919,7 +2919,7 @@ class GreenRunTest(unittest.TestCase):
             def oracle_stop(name, root_, container=None, ref_container=None):
                 self.order.append(("stop", container, ref_container))
 
-            def oracle_run(name, root_, log, ref_container=None):
+            def oracle_run(name, root_, log, ref_container=None, analyser=None):
                 self.order.append(("run", site.log(root).read_text().count('"event": "error"'), ref_container))
                 return json.loads(json.dumps(oracle[0])), list(oracle[1])
             green_ref_cid = fake_cid("cid-n-ref")

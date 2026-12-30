@@ -1191,7 +1191,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             failures += cross_failures
         if args.oracle:
             summary["oracle"], oracle_failures = oracle_devnet.run(
-                args.name, root, log=lambda m: print(json.dumps(m), flush=True), ref_container=ref_id)
+                args.name, root, log=lambda m: print(json.dumps(m), flush=True), ref_container=ref_id,
+                analyser=getattr(args, "analyser", None))
             summary["oracle"].pop("results", None)  # the per-epoch rows are in oracle-summary.json
             failures += oracle_failures
         if loader is not None:

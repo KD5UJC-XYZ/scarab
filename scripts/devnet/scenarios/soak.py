@@ -160,7 +160,7 @@ def soak(args):
     if getattr(args, "oracle", False):
         from oracle import devnet as oracle_devnet
         summary["oracle"], oracle_failures = oracle_devnet.run(
-            args.name, root, log=lambda m: print(json.dumps(m), flush=True))
+            args.name, root, log=lambda m: print(json.dumps(m), flush=True), analyser=getattr(args, "analyser", None))
         summary["oracle"].pop("results", None)  # the per-epoch rows are in oracle-summary.json
         failures += oracle_failures
     (root / "summary.json").write_text(json.dumps(summary, indent=2))
