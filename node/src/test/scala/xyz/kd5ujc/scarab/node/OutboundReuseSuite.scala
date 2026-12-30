@@ -36,22 +36,22 @@ class OutboundReuseSuite extends FailsOnUncaught:
   private val remote: SocketAddress[IpAddress] = SocketAddress(ip"10.1.2.3", port"3001")
   private val limits = ConnectionManager.Limits(timeWait = Duration.Zero)
 
-  /** What a side serves: an empty chain whose intersections are counted, and which rolls back to
-    * its origin once `moved` returns.
+  /** What a side serves: an empty chain, which rolls back to its origin once `moved` returns. Its
+    * intersections are counted, and `intersecting` says of each, from 1, whether it is found, once
+    * it returns.
     */
   private def handlers(
       intersections: Ref[IO, Int],
-      intersecting: Boolean = true,
-      moved: IO[Unit] = IO.never,
-      answering: IO[Unit] = IO.unit
+      intersecting: Int => IO[Boolean] = _ => IO.pure(true),
+      moved: IO[Unit] = IO.never
   ): ServerHandlers[IO, NtNHeader] =
     val cursor = new ChainSyncServer.Source[IO, NtNHeader]:
       def intersect(points: Vector[ChainSync.Point]) =
         intersections
-          .update(_ + 1)
-          .productR(answering)
-          .as(
-            if intersecting then Right((ChainSync.Point.Origin, ChainSync.Tip.Origin))
+          .updateAndGet(_ + 1)
+          .flatMap(intersecting)
+          .map(found =>
+            if found then Right((ChainSync.Point.Origin, ChainSync.Tip.Origin))
             else Left(ChainSync.Tip.Origin)
           )
       def poll = IO.pure(None)
@@ -124,7 +124,8 @@ class OutboundReuseSuite extends FailsOnUncaught:
       transactions: Option[TxSubmissionClient.Source[IO]] = None,
       deactivateTimeout: FiniteDuration = 2.seconds,
       supervising: Supervisor[IO] => IO[Supervisor[IO]] = IO.pure,
-      offering: Offering = Offering()
+      offering: Offering = Offering(),
+      headers: Option[HeaderCheck[IO]] = None
   ): Resource[IO, World] =
     for
       node <- NodeScope.resource
@@ -166,7 +167,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 case Some(_) => intersected.complete(()) *> over.next.foreverM
               },
             ChainSyncHeights.origin,
-            None,
+            headers,
             transactions,
             None,
             pool,
@@ -199,17 +200,16 @@ class OutboundReuseSuite extends FailsOnUncaught:
 
   /** The peer dials us offering duplex and stays connected until `during` is done (or it closes the
     * connection itself with `close`). It offers what `offering` says, its chain moves once `moved`
-    * returns, and `wrote` is told what our side writes. It answers for an intersection once
-    * `answering` returns.
+    * returns, and `wrote` is told what our side writes. `intersecting` answers for its
+    * intersections, as in [[handlers]].
     */
   private def peerConnects[A](
       w: World,
       served: Ref[IO, Int],
-      intersecting: Boolean = true,
+      intersecting: Int => IO[Boolean] = _ => IO.pure(true),
       offering: NodeToNode.Settings = NodeToNode.Settings(),
       moved: IO[Unit] = IO.never,
-      wrote: Chunk[Byte] => IO[Unit] = _ => IO.unit,
-      answering: IO[Unit] = IO.unit
+      wrote: Chunk[Byte] => IO[Unit] = _ => IO.unit
   )(
       during: IO[Unit] => IO[A]
   ): IO[A] =
@@ -223,7 +223,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
                 magic,
                 NtNHeader.codec,
                 offering,
-                Some(handlers(served, intersecting, moved, answering))
+                Some(handlers(served, intersecting, moved))
               )
               .use(_ => during(theirs.close))
           }
@@ -430,9 +430,12 @@ class OutboundReuseSuite extends FailsOnUncaught:
   // `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1714`)
 
   /** The mini-protocols of the SDUs in `bytes`, all that one side wrote. */
-  private def protocolsOf(bytes: Chunk[Byte]): Set[Int] =
+  private def protocolsOf(bytes: Chunk[Byte]): Set[Int] = sdusOf(bytes).map(_.protocol).toSet
+
+  /** The SDUs in `bytes`, all that one side wrote. */
+  private def sdusOf(bytes: Chunk[Byte]): Vector[WireMux.Sdu] =
     @scala.annotation.tailrec
-    def loop(rest: Bytes, seen: Set[Int]): Set[Int] =
+    def loop(rest: Bytes, seen: Vector[WireMux.Sdu]): Vector[WireMux.Sdu] =
       if rest.size == 0 then seen
       else
         WireMux.decodeHeader(rest.take(WireMux.HeaderBytes)) match
@@ -440,9 +443,25 @@ class OutboundReuseSuite extends FailsOnUncaught:
           case Right(header) =>
             loop(
               rest.drop(WireMux.HeaderBytes + header.payloadLength),
-              seen + header.protocol
+              seen :+ WireMux.Sdu(
+                header.timestamp,
+                header.protocol,
+                header.direction,
+                rest.drop(WireMux.HeaderBytes).take(header.payloadLength)
+              )
             )
-    loop(Bytes.wrap(bytes.toArray), Set.empty)
+    loop(Bytes.wrap(bytes.toArray), Vector.empty)
+
+  /** How often our clients sent `message`, alone in its SDU, on `protocol`. */
+  private def sent(bytes: Chunk[Byte], protocol: Int, message: Bytes): Int =
+    sdusOf(bytes).count(sdu =>
+      sdu.protocol == protocol && sdu.direction == WireMux.Direction.Initiator &&
+        sdu.payload == message
+    )
+
+  // the CDDL of the network specification: `[7]` and `[1]`
+  private val chainSyncDone = Bytes.wrap(Array(0x81, 0x07).map(_.toByte))
+  private val blockFetchDone = Bytes.wrap(Array(0x81, 0x01).map(_.toByte))
 
   private val leiosProtocols = Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
 
@@ -611,7 +630,7 @@ class OutboundReuseSuite extends FailsOnUncaught:
     Settled.timed { settle =>
       worldWith(transactions = Some(nothingToOffer), deactivateTimeout = 60.seconds).use { w =>
         Ref.of[IO, Int](0).flatMap { served =>
-          peerConnects(w, served, intersecting = false) { _ =>
+          peerConnects(w, served, intersecting = _ => IO.pure(false)) { _ =>
             for
               _ <- Settled.observed(settle, "the peer's connection is negotiated")(w.state)(
                 accepted
@@ -642,41 +661,66 @@ class OutboundReuseSuite extends FailsOnUncaught:
     }
   }
 
-  /** Demote the peer while it still owes the answer about the intersection, then let it answer: how
-    * the demotion ended, and how the peer was lost, if it was. Its chain never moves, so a request
-    * for a header would never be answered.
+  /** How a demotion ended, how the peer was lost, if it was, and how often our side ended ChainSync
+    * and BlockFetch on the wire.
+    */
+  private final case class Demoted(
+      result: PeerStateActions.Result[PeerStateActions.Deactivation],
+      lost: Vector[String],
+      chainSyncDone: Int,
+      blockFetchDone: Int
+  )
+
+  /** Demote the peer while it still owes the answer about the intersection `nth`, then let it
+    * answer whether it is `found`. Its chain moves only if `moved` returns: a request for a header
+    * would otherwise never be answered.
     */
   private def demotedWhileIntersecting(
-      transactions: TxSubmissionClient.Source[IO]
-  ): IO[(PeerStateActions.Result[PeerStateActions.Deactivation], Vector[String])] =
+      transactions: TxSubmissionClient.Source[IO],
+      nth: Int = 1,
+      found: Boolean = true,
+      moved: IO[Unit] = IO.never,
+      headers: Option[HeaderCheck[IO]] = None
+  ): IO[Demoted] =
     Settled.timed { settle =>
-      worldWith(transactions = Some(transactions)).use { w =>
-        (Ref.of[IO, Int](0), Deferred[IO, Unit]).flatMapN { (served, answer) =>
-          peerConnects(w, served, answering = answer.get) { _ =>
-            for
-              _ <- Settled.observed(settle, "the peer's connection is negotiated")(w.state)(
-                accepted
+      worldWith(transactions = Some(transactions), headers = headers).use { w =>
+        (Ref.of[IO, Int](0), Deferred[IO, Unit], Ref.of[IO, Chunk[Byte]](Chunk.empty)).flatMapN {
+          (served, answer, written) =>
+            peerConnects(
+              w,
+              served,
+              intersecting = n => if n == nth then answer.get.as(found) else IO.pure(true),
+              moved = moved,
+              wrote = bytes => written.update(_ ++ bytes)
+            ) { _ =>
+              for
+                _ <- Settled.observed(settle, "the peer's connection is negotiated")(w.state)(
+                  accepted
+                )
+                _ <- w.outbound.establish(
+                  peer,
+                  DiffusionMode.InitiatorAndResponder,
+                  Provenance.Outbound
+                )
+                _ <- w.outbound.activate(peer)
+                _ <- Settled.observed(settle, "the intersection is asked for")(served.get)(_ == nth)
+                ended <- w.outbound
+                  .deactivate(peer)
+                  .background
+                  .use(demoted => settle *> answer.complete(()) *> demoted.flatMap(_.embedNever))
+                _ <- settle
+                reports <- w.reports.get
+                bytes <- written.get
+              yield Demoted(
+                ended,
+                reports.collect {
+                  case Event.Observed(_, Observation.Lost(_, _, false, why), _, _) =>
+                    why
+                },
+                sent(bytes, Protocols.ChainSync, chainSyncDone),
+                sent(bytes, Protocols.BlockFetch, blockFetchDone)
               )
-              _ <- w.outbound.establish(
-                peer,
-                DiffusionMode.InitiatorAndResponder,
-                Provenance.Outbound
-              )
-              _ <- w.outbound.activate(peer)
-              _ <- Settled.observed(settle, "the intersection is asked for")(served.get)(_ == 1)
-              ended <- w.outbound
-                .deactivate(peer)
-                .background
-                .use(demoted => settle *> answer.complete(()) *> demoted.flatMap(_.embedNever))
-              _ <- settle
-              reports <- w.reports.get
-            yield (
-              ended,
-              reports.collect { case Event.Observed(_, Observation.Lost(_, _, false, why), _, _) =>
-                why
-              }
-            )
-          }
+            }
         }
       }
     }
@@ -684,10 +728,51 @@ class OutboundReuseSuite extends FailsOnUncaught:
   test("a stop told while the intersection is sought sends no request for a header") {
     // over several schedules: a session that raced the stop with the next request sent it in some
     demotedWhileIntersecting(nothingToOffer)
-      .map { (ended, lost) =>
-        assertEquals(ended, Right(PeerStateActions.Deactivation.Warm))
-        assertEquals(lost, Vector.empty)
+      .map(
+        assertEquals(_, Demoted(Right(PeerStateActions.Deactivation.Warm), Vector.empty, 1, 1))
+      )
+      .replicateA_(20)
+  }
+
+  test("a stop told while a new intersection is sought that is not found ends ChainSync once") {
+    // the client's own end, `NoMoreIntersection`, is its result also after the stop
+    // (`MiniProtocol/ChainSync/Client.hs` 1073-1082, ouroboros-consensus 88ae3dbc)
+    Ref
+      .of[IO, Int](0)
+      .flatMap { gates =>
+        // the first update finds the candidate detached from our chain
+        def gate(point: ChainSync.Point): IO[HeaderGate[IO]] = gates.getAndUpdate(_ + 1).map { n =>
+          new HeaderGate[IO]:
+            def counts = IO.pure(HeaderGate.Counts(0, 0, 0))
+            def accept(batch: Vector[SyncEvent])(using Raise[IO, PeerError]) = IO.unit
+            override def acceptOrRestart(batch: Vector[SyncEvent])(using
+                Raise[IO, PeerError],
+                cats.Functor[IO]
+            ) = IO.pure(
+              if n == 0 then HeaderGate.Acceptance.Restart(point)
+              else HeaderGate.Acceptance.Accepted
+            )
+        }
+        val check = new HeaderCheck[IO]:
+          def withLeios(leios: LeiosChainSync[IO]): HeaderCheck[IO] = this
+          def start(point: ChainSync.Point) = gate(point)
+          override def capture(using cats.Applicative[IO]) = IO.pure(
+            Some(
+              HeaderCheck
+                .Captured(Vector(ChainSync.Point.Origin), gate, Map(ChainSync.Point.Origin -> None))
+            )
+          )
+        demotedWhileIntersecting(
+          nothingToOffer,
+          nth = 2,
+          found = false,
+          moved = IO.unit,
+          headers = Some(check)
+        )
       }
+      .map(
+        assertEquals(_, Demoted(Right(PeerStateActions.Deactivation.Warm), Vector.empty, 1, 1))
+      )
       .replicateA_(20)
   }
 
@@ -701,15 +786,17 @@ class OutboundReuseSuite extends FailsOnUncaught:
     // over several schedules: the connection's monitor demotes the peer too once BlockFetch has
     // returned, and where its limit passes first our call ends with the failures it recorded
     demotedWhileIntersecting(stuck)
-      .map { (ended, lost) =>
-        ended.leftMap(_.cause) match
+      .map { demoted =>
+        demoted.result.leftMap(_.cause) match
           case Left(
                 PeerActionError.TimedOut(PeerOperation.Deactivate) |
                 PeerActionError.ApplicationFailures(_)
               ) =>
           case other => fail(other.toString)
+        // the transaction client alone is stuck: the two others have ended on the wire
+        assertEquals((demoted.chainSyncDone, demoted.blockFetchDone), (1, 1))
         assertEquals(
-          lost,
+          demoted.lost,
           Vector("unavailable: the hot mini-protocols did not end within the demotion's time limit")
         )
       }

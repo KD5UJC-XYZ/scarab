@@ -191,6 +191,20 @@ object Peer:
         heights: Map[ChainSync.Point, Option[BigInt]]
     )
 
+  /** The intersection with which the session itself ended ChainSync, its `MsgDone` sent: the
+    * results of the reference's client but `AskedToTerminate` (`ChainSyncClientResult`,
+    * ouroboros-consensus 88ae3dbc `MiniProtocol/ChainSync/Client.hs` 2202-2230). `ForkTooDeep`,
+    * that of the session's first intersection, is `NoMoreIntersection` here. It is the client's
+    * result also where a stop came before the peer's answer (1073-1082).
+    */
+  enum ChainSyncEnd:
+    case NoMoreIntersection
+    case RolledBackPastIntersection(point: ChainSync.Point)
+
+    def error: PeerError = this match
+      case NoMoreIntersection                => PeerError.NoIntersection
+      case RolledBackPastIntersection(point) => PeerError.RolledBackPastIntersection(point)
+
   /** A peer whose request pipeline can be brought to rest between two batches. */
   trait Controlled[F[_]] extends Peer[F]:
     /** Stop requesting headers and wait until the pipeline is idle: no request outstanding on
@@ -198,8 +212,11 @@ object Peer:
       * the connection's hot protocols can be ended on the wire ([[NodeToNodeConnection.finish]]).
       * It waits for the peer to answer the request that is in flight, which at the peer's tip is
       * the next block; the caller bounds the wait.
+      *
+      * It returns how the session itself ended ChainSync, whose `MsgDone` is then sent, or `None`
+      * where that is left to the caller.
       */
-    def quiesce: F[Unit]
+    def quiesce: F[Option[ChainSyncEnd]]
 
     /** Raw node-to-node block bytes for a header announced by `next`, once the session's fetch
       * client has delivered it to the pool. For tools that read what a session fetched (the capture
@@ -732,8 +749,8 @@ object Peer:
         Ref.of[F, Boolean](false),
         Deferred[F, Unit].flatMap(signal => Ref.of[F, Deferred[F, Unit]](signal)),
         Ref.of[F, Option[ChainSync.Point]](None),
-        Ref.of[F, Option[PeerError.RolledBackPastIntersection]](None),
-        Ref.of[F, Boolean](false),
+        Ref.of[F, Option[ChainSyncEnd]](None),
+        Ref.of[F, Option[ChainSyncEnd]](None),
         Ref.of[F, Option[ChainSyncJumping.Instruction[GenesisPeer.Checkpoint]]](None),
         Ref.of[F, Peer.Replies](Peer.Replies()),
         // the session's ChainSync as the writer of its candidate's announcements
@@ -752,13 +769,16 @@ object Peer:
             drainRequested,
             pendingRestart,
             pendingEnd,
-            chainSyncFinished,
+            chainSyncEnded,
             pendingJump,
             replies,
             writer
         ) =>
-          def finishChainSync(using Raise[F, PeerError]): F[Unit] =
-            connection.chainSync.done *> chainSyncFinished.set(true)
+          /** The one place where the session ends ChainSync: `MsgDone`, and the result that says it
+            * was sent ([[Controlled.quiesce]]).
+            */
+          def finishChainSync(end: ChainSyncEnd)(using Raise[F, PeerError]): F[Unit] =
+            F.uncancelable(poll => poll(connection.chainSync.done) *> chainSyncEnded.set(Some(end)))
 
           /** A Genesis session's own header state: the gate that grafts, from its first
             * intersection on, as the reference's client holds its `KnownIntersectionState` once it
@@ -824,8 +844,8 @@ object Peer:
           def invalidBlockRejector(using Raise[F, PeerError]): F[Unit] =
             F.tailRecM[BigInt, Unit](-1) { revision =>
               claims.invalidBlocks.awaitChange(revision).flatMap { invalid =>
-                chainSyncFinished.get.flatMap { done =>
-                  if done then F.never
+                chainSyncEnded.get.flatMap { ended =>
+                  if ended.nonEmpty then F.never
                   else
                     candidateHeaders.get.flatMap { candidate =>
                       val checked = diffusion match
@@ -1011,7 +1031,7 @@ object Peer:
           def finishPendingEnd(using Raise[F, PeerError]): F[Unit] =
             pendingEnd
               .getAndSet(None)
-              .flatMap(_.traverse_(error => finishChainSync *> error.raise[F, Unit]))
+              .flatMap(_.traverse_(end => finishChainSync(end) *> end.error.raise[F, Unit]))
 
           def capturedHeight(point: ChainSync.Point): F[Option[ChainSync.UInt64]] =
             gate.get
@@ -1229,21 +1249,25 @@ object Peer:
                 }
                 n = requestDepth(ahead, settings.readAhead)
                 began <- F.monotonic
+                // the stop was read after a reply: the rest of the batch is discarded
+                told <- Ref.of[F, Boolean](false)
                 updates <- connection.chainSync.requestNextBatchObserved(n) { update =>
                   (
                     drainCompletion.get,
                     pendingRestart.get,
                     pendingEnd.get,
-                    pendingJump.get
-                  ).tupled
+                    pendingJump.get,
+                    told.get
+                  )
+                    .mapN { (drain, restart, end, jump, stop) =>
+                      drain.nonEmpty || restart.nonEmpty || end.nonEmpty || jump.nonEmpty || stop
+                    }
                     .flatMap {
                       // Once draining starts every remaining wire reply is discarded. Racing a
                       // pre-completed drain signal would still start validation on a fragment whose
                       // preceding validation was cancelled (native drainThePipe discard handlers).
-                      case (Some(_), _, _, _) | (_, Some(_), _, _) | (_, _, Some(_), _) |
-                          (_, _, _, Some(_)) =>
-                        F.unit
-                      case (None, None, None, None) =>
+                      case true => F.unit
+                      case false =>
                         F.realTimeInstant
                           .flatMap(at =>
                             F.race(
@@ -1256,7 +1280,7 @@ object Peer:
                             case Right(batch) =>
                               publish(batch) *>
                                 (pendingRestart.get, pendingEnd.get).tupled.flatMap {
-                                  case (None, None) => stopTold.ifM(F.unit, afterReply)
+                                  case (None, None) => stopTold.ifM(told.set(true), afterReply)
                                   case _            => F.unit
                                 }
                           }
@@ -1329,7 +1353,7 @@ object Peer:
                         checked.fold(
                           point =>
                             pendingEnd
-                              .set(Some(PeerError.RolledBackPastIntersection(point)))
+                              .set(Some(ChainSyncEnd.RolledBackPastIntersection(point)))
                               .as(Vector.empty[SyncEvent]),
                           _ => recordUpdates(batch, None)
                         )
@@ -1337,7 +1361,7 @@ object Peer:
                   }
                 case HeaderGate.Acceptance.End(point) =>
                   pendingEnd
-                    .set(Some(PeerError.RolledBackPastIntersection(point)))
+                    .set(Some(ChainSyncEnd.RolledBackPastIntersection(point)))
                     .as(Vector.empty[SyncEvent])
                 case HeaderGate.Acceptance.Restart(point) =>
                   // NoLongerIntersects: drain the pipeline and find a new intersection with our
@@ -1687,7 +1711,8 @@ object Peer:
                     found <- connection.chainSync.findIntersect(intersectionPoints(points))
                     _ <- found match
                       case None =>
-                        finishChainSync *> PeerError.NoIntersection.raise[F, Unit]
+                        finishChainSync(ChainSyncEnd.NoMoreIntersection) *>
+                          PeerError.NoIntersection.raise[F, Unit]
                       case Some((point, tip)) =>
                         val candidate = ChainSelection.Candidate(point, Vector.empty)
                         startAt(point) *> remember(candidate, tip) *>
@@ -1698,6 +1723,48 @@ object Peer:
                   yield ()
                 def restartWith(control: GenesisPeer[F])(using Raise[F, PeerError]): F[Unit] =
                   restart(control.restartCandidates)
+                def perform(
+                    control: GenesisPeer[F],
+                    instruction: ChainSyncJumping.Instruction[GenesisPeer.Checkpoint]
+                )(using Raise[F, PeerError]): F[Unit] =
+                  import xyz.kd5ujc.scarab.network.selection.ChainSyncJumping.Instruction
+                  instruction match
+                    case Instruction.RunNormally =>
+                      requestHeadersStreaming(publish, capacity)
+                    case Instruction.Restart         => restartWith(control)
+                    case Instruction.Wait            => F.cede
+                    case Instruction.Failed(problem) => control.failed[Unit](problem)
+                    case Instruction.Jump(info, goodPoint) =>
+                      connection.chainSync.findIntersectResult(Vector(info.tip)).flatMap { result =>
+                        candidateHeaders.get.flatMap(candidate =>
+                          capturedHeight(candidate.tip).flatMap(height =>
+                            progress
+                              .set(Some(result.tip -> height.fold(BigInt(0))(_.value)))
+                          )
+                        ) *>
+                          ownGate
+                            .flatMap(
+                              control.processJump(
+                                _,
+                                info,
+                                goodPoint,
+                                result.toOption.map(_._1)
+                              )
+                            )
+                            .flatMap {
+                              case GenesisPeer.Applied.Retained => F.unit
+                              case GenesisPeer.Applied.Restart  => restartWith(control)
+                              case GenesisPeer.Applied.Grafted(candidate) =>
+                                remember(candidate, result.tip) *>
+                                  capturedHeight(candidate.tip).flatMap(height =>
+                                    progress.set(
+                                      Some(
+                                        result.tip -> height.fold(BigInt(0))(_.value)
+                                      )
+                                    )
+                                  )
+                            }
+                      }
                 def request(using Raise[F, PeerError]): F[Unit] =
                   genesis.fold(
                     pendingRestart.getAndSet(None).flatMap {
@@ -1711,60 +1778,20 @@ object Peer:
                       case None => requestHeadersStreaming(publish, capacity)
                     }
                   ) { control =>
-                    import xyz.kd5ujc.scarab.network.selection.ChainSyncJumping.Instruction
                     pendingRestart.getAndSet(None).flatMap {
                       case Some(_) => restartWith(control)
-                      case None    =>
-                        // The ownGate branch: instructions are taken only once the session holds
-                        // its gate, as the reference's client loop exists only with its
-                        // KnownIntersectionState
-                        F.race(
-                          drainRequested.get.flatMap(_.get),
-                          ownGate *> pendingJump
-                            .getAndSet(None)
-                            .flatMap(_.fold(control.next)(F.pure))
-                        ).flatMap {
-                          case Left(_) => F.unit
-                          case Right(instruction) =>
-                            instruction match {
-                              case Instruction.RunNormally =>
-                                requestHeadersStreaming(publish, capacity)
-                              case Instruction.Restart         => restartWith(control)
-                              case Instruction.Wait            => F.cede
-                              case Instruction.Failed(problem) => control.failed[Unit](problem)
-                              case Instruction.Jump(info, goodPoint) =>
-                                connection.chainSync.findIntersectResult(Vector(info.tip)).flatMap {
-                                  result =>
-                                    candidateHeaders.get.flatMap(candidate =>
-                                      capturedHeight(candidate.tip).flatMap(height =>
-                                        progress
-                                          .set(Some(result.tip -> height.fold(BigInt(0))(_.value)))
-                                      )
-                                    ) *>
-                                      ownGate
-                                        .flatMap(
-                                          control.processJump(
-                                            _,
-                                            info,
-                                            goodPoint,
-                                            result.toOption.map(_._1)
-                                          )
-                                        )
-                                        .flatMap {
-                                          case GenesisPeer.Applied.Retained => F.unit
-                                          case GenesisPeer.Applied.Restart  => restartWith(control)
-                                          case GenesisPeer.Applied.Grafted(candidate) =>
-                                            remember(candidate, result.tip) *>
-                                              capturedHeight(candidate.tip).flatMap(height =>
-                                                progress.set(
-                                                  Some(
-                                                    result.tip -> height.fold(BigInt(0))(_.value)
-                                                  )
-                                                )
-                                              )
-                                        }
-                                }
-                            }
+                      case None =>
+                        pendingJump.getAndSet(None).flatMap {
+                          case Some(instruction) => perform(control, instruction)
+                          case None              =>
+                            // The ownGate branch: instructions are taken only once the session
+                            // holds its gate, as the reference's client loop exists only with its
+                            // KnownIntersectionState
+                            F.race(drainRequested.get.flatMap(_.get), ownGate *> control.next)
+                              .flatMap {
+                                case Left(_)            => F.unit
+                                case Right(instruction) => perform(control, instruction)
+                              }
                         }
                     }
                   }
@@ -1774,16 +1801,18 @@ object Peer:
                   patience.traverse_(
                     _.setPaused(LimitOnPatience.PauseReason.LocalCapacity, true)
                   ) *> drainRequested.get.flatMap(_.get)
-                // a new intersection or a jump taken as the last step's action is made first
-                def stops: F[Boolean] = (pendingRestart.get, pendingJump.get).tupled.flatMap {
-                  case (None, None) => stopTold
-                  case _            => F.pure(false)
-                }
+                // a new intersection or a jump that the last step chose follows its drain whatever
+                // came meanwhile (`drainThePipe n $ findIntersectionTop`, `$ offerJump`,
+                // ouroboros-consensus 88ae3dbc `MiniProtocol/ChainSync/Client.hs` 1272-1290,
+                // 1506-1514)
+                def chosen: F[Boolean] =
+                  (pendingRestart.get, pendingJump.get)
+                    .mapN((restart, jump) => restart.nonEmpty || jump.nonEmpty)
                 F.tailRecM(()) { _ =>
-                  (drainCompletion.get, stops).tupled.flatMap {
-                    case (Some(_), _) => change(_.ended).as(Right(()))
-                    case (None, true) => rest.as(Left(()))
-                    case (None, false) =>
+                  (chosen, drainCompletion.get, stopTold).tupled.flatMap {
+                    case (false, Some(_), _) => change(_.ended).as(Right(()))
+                    case (false, None, true) => rest.as(Left(()))
+                    case (true, _, _) | (false, None, false) =>
                       Fault.fiber(request).flatMap {
                         case Left(
                               Fault.Failed(
@@ -1940,11 +1969,11 @@ object Peer:
           new Controlled[F]:
             override def headerCandidate = Some(candidateHeaders)
             override def selectionWork: Option[SelectionWork.Session[F]] = workSession
-            def quiesce: F[Unit] =
+            def quiesce: F[Option[ChainSyncEnd]] =
               // Quiescing ends this hot session; a pending fault is of no further interest. Its
               // fetch client takes no further request and collects the ranges it sent
               // (`senderTerminate`, Client.hs:182–190).
-              Fault.fiber(drain).void *> fetcher.terminate *> fetcher.settled
+              Fault.fiber(drain).void *> fetcher.terminate *> fetcher.settled *> chainSyncEnded.get
 
             def intersect(candidates: Vector[ChainSync.Point])(using Raise[F, PeerError]) =
               for
@@ -1975,7 +2004,7 @@ object Peer:
                 found <- connection.chainSync.findIntersect(
                   intersectionPoints(offeredPoints)
                 )
-                _ <- finishChainSync.whenA(found.isEmpty)
+                _ <- finishChainSync(ChainSyncEnd.NoMoreIntersection).whenA(found.isEmpty)
                 _ <- found.traverse_ { (point, tip) =>
                   change(_.reset(ChainSelection.Candidate(point, Vector.empty))) *>
                     startAt(point) *>
