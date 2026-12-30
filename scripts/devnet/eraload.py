@@ -212,6 +212,18 @@ class Wallet:
         self.registered = False
 
 
+POOL_STATE = ("vrf", "pledge", "cost", "margin", "account", "owners", "relays", "metadata", "deposit", "delegators")
+
+
+def pool_state(fields):
+    """A pool of the ledger state by field name. The ledger of cardano-node 11.2.4 writes the pool's BLS key second
+    (`StakePoolState`, cardano-ledger 95b36905 `Cardano/Ledger/State/StakePool.hs:220-234`); 11.1.3's has none."""
+    names = {len(POOL_STATE): POOL_STATE, len(POOL_STATE) + 1: ("vrf", "blsKey", *POOL_STATE[1:])}.get(len(fields))
+    if names is None:
+        raise ValueError(f"a pool's state of {len(fields)} fields")
+    return dict(zip(names, fields))
+
+
 class EraLoad:
     """One instance per cluster; `run` is the worker-thread body, `stats` its running totals."""
 
@@ -241,6 +253,7 @@ class EraLoad:
         self.last_verdict = None  # `Verdict` of the last `expect_rejected`
         self.must_reject_matches = []  # `ListMatch` (or None) of each `expect_reject` submission
         self.negative_matches = []  # `ListMatch` (or None) of each `expect_rejected` verdict
+        self.abandoned = []  # the batches and timed actions an error cut short, whose other steps never ran
         self.ended = {}  # {thread: why} of the load threads that ended before `stop` was set (`guarded`)
 
     def guarded(self, thread, body):
@@ -646,9 +659,10 @@ class EraLoad:
             s.acquire()
             index = self.current_era(s)
             nes = s.ledger_query(index, [12])
-        p = nes[3][1][0][0][1][cold.hash]
-        params = {"operator": cold.hash, "vrf": p[0], "pledge": p[1], "cost": 1_000_000 + n, "margin": [3, 100],
-                  "reward_account": eratx.reward_address(p[4][1]), "owners": [o for o in p[5]]}
+        p = pool_state(nes[3][1][0][0][1][cold.hash])
+        params = {"operator": cold.hash, "vrf": p["vrf"], "pledge": p["pledge"], "cost": 1_000_000 + n,
+                  "margin": [3, 100], "reward_account": eratx.reward_address(p["account"][1]),
+                  "owners": list(p["owners"])}
         self.act(era, "repool", self.wallets[5], [], certs=[eratx.pool_registration_cert(params)],
                  extra_signers=[cold, owner])
 
@@ -1296,6 +1310,7 @@ class EraLoad:
                         try:
                             self.epoch_batch(era, epoch)
                         except (Exception, SystemExit) as e:
+                            self.abandoned.append(f"the batch of {era}, epoch {epoch}: {repr(e)[:300]}")
                             self.log({"batchFailed": era, "error": repr(e)})
                         compare(era, "after-batch")
                 self.era_first.setdefault(era, epoch)
@@ -1310,6 +1325,7 @@ class EraLoad:
                             try:
                                 getattr(self, action)(era)
                             except (Exception, SystemExit) as e:
+                                self.abandoned.append(f"{action} in {era}, epoch {epoch}: {repr(e)[:300]}")
                                 self.log({"actionFailed": action, "error": repr(e)})
                         else:
                             self.log({"skipped": action, "reason": "window missed", "at": now.get("slotInEpoch")})

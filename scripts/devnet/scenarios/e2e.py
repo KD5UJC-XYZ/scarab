@@ -1203,6 +1203,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         if loader is not None:
             from ..eraplutus import coverage_failures
             failures += coverage_failures(loader.plutus_evidence)
+            incomplete += [f"the load gave up {what}" for what in loader.abandoned]
             failures += eramonitor.failures(loader.monitor_evidence)
             incomplete += eramonitor.incomplete(loader.monitor_evidence,
                                                 [e["era"] for e in expected if e["era"] in eramonitor.ORDER])

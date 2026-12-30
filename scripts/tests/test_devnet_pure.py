@@ -735,6 +735,20 @@ class SessionDeadlineTest(unittest.TestCase):
         self.assertEqual([f["query"] for f in failures], ["GetUTxOWhole/GetGovState"] * 2)
 
 
+class PoolStateTest(unittest.TestCase):
+    """The load re-registers a running pool from its ledger state, which 11.1.3 and 11.2.4 lay out differently."""
+    NODE_11_1 = ["vrf", 5, 340, "margin", [0, "reward"], ["owner"], [], None, 500, []]
+
+    def test_both_layouts_give_the_same_fields(self):
+        with_bls = [*self.NODE_11_1[:1], [], *self.NODE_11_1[1:]]
+        for fields in (self.NODE_11_1, with_bls):
+            with self.subTest(len(fields)):
+                pool = eraload.pool_state(fields)
+                self.assertEqual([pool[k] for k in ("vrf", "pledge", "account", "owners")],
+                                 ["vrf", 5, [0, "reward"], ["owner"]])
+        self.assertRaises(ValueError, eraload.pool_state, self.NODE_11_1[:-1])
+
+
 class LoadThreadEndingTest(unittest.TestCase):
     """A load thread that ends before the run asks it to stop is recorded and reported, never silent (#591)."""
     CONWAY = {"era": "Conway", "epoch": 10, "slot": 4928, "slotInEpoch": 428}
@@ -764,6 +778,17 @@ class LoadThreadEndingTest(unittest.TestCase):
         self.assertIn("SystemExit", loader.ended["worker"]["error"])
         self.assertEqual(loader.ended["worker"]["tip"]["slot"], 4928)
         self.assertEqual([m["loadThreadEnded"] for m in logs if "loadThreadEnded" in m], ["worker"])
+
+    def test_a_batch_an_error_cut_short_is_kept_for_the_verdict(self):
+        loader, _ = self.loader()
+
+        def compare(era, label):
+            if label == "after-batch":
+                loader.stop.set()
+        with patch.object(loader, "epoch_info", return_value=dict(self.CONWAY)), \
+                patch.object(loader, "epoch_batch", side_effect=TypeError("not subscriptable")):
+            loader.run(compare)
+        self.assertEqual(loader.abandoned, ["the batch of conway, epoch 10: TypeError('not subscriptable')"])
 
     def test_a_worker_asked_to_stop_is_not_an_ending(self):
         loader, _ = self.loader()
