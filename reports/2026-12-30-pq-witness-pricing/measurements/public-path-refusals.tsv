@@ -1,0 +1,9 @@
+case	result	message
+public profile, lab magic	refused	txlab: public price is for magic 165, or 42 with --rehearse
+public profile, the lab keys (not pinned)	refused	txlab: key pw-mldsa44 8788e0f38752e09d83b245bf0e04aa55ef95b2ab115bd35a1df642fd is not pinned
+rehearsal profile, magic 165	refused	txlab: public price is for magic 165, or 42 with --rehearse
+a changed funding spec (6 ada to one key)	refused	txlab: spec pp-fund: sha256 b6745ffd411dc3c6885560eb3353e287c28366efdc13fb7a41f97010860941e8 is not the pinned f1800310f8f0c9689519a503d1d8e5c45ff5a8513e8353ae7660f0e6d8a1b855
+an unpinned spec name	refused	txlab: spec "pp-pay-other" is not one of the pinned specs
+a second funding of keys that hold outputs	refused	txlab: key pw-mldsa65 holds outputs already: not fresh
+a payment without --fund	refused	txlab: a payment needs --fund TXID
+a payment from a key that spent its funding output	refused	txlab: key pw-mldsa44 does not hold exactly its one funding output of a4725b7277c3ad48a61d3811f26703896153d42babc7972150862718313ae0fc

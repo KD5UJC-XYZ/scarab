@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Recomputes this report's tables from its published files. Python 3.10+, standard library only.
+
+  python3 recompute.py           recompute, print the tables, and compare them with the published TSVs (exit 1 on a difference)
+  python3 recompute.py --write   recompute and (re)write timing-summary.tsv, witness-fees.tsv and joined.tsv
+
+Inputs, all in this directory:
+  measurements/timing-samples.tsv    every timed sample: machine, implementation, process, round, scheme, mode, calls, ns
+  measurements/public-transactions.tsv and transactions/*.cbor
+                                     the quantum-dingo transactions; their witness and size figures are read again from the CBOR
+  measurements/lab-transactions.tsv  the local network's transactions (their fees are checked to be the minimum)
+  measurements/in-script.tsv         units, size and fee of three script spends, as earlier reports published them
+
+Rules:
+  - a process's time for (scheme, mode) is the median of its samples' per-call times (ns / calls);
+  - a scheme's time is the median over processes, with the least and greatest process; its ratio to Ed25519 is taken per
+    process, over that process's own Ed25519 (the implementation's witness verifier), then the median and range of those;
+  - medians of an even count are the mean of the two middle values (statistics.median);
+  - a witness's bytes are its [key object, signature object] item as encoded in the witness set; its fee is minFeeA times
+    those bytes; Ed25519's is computed for a 32-byte key and a 64-byte signature (1 + 2 + 32 + 2 + 64 = 101 bytes);
+  - lovelace per microsecond = witness fee / the scheme's verify time; relative to Ed25519 = (fee / Ed25519's fee) divided
+    by the median in-process ratio;
+  - the script comparator: priceSteps = 721/10,000,000 lovelace a step; at the cost model's notional picosecond per step,
+    10^6 steps are one microsecond, so 72.1 lovelace; times_script_step_price = lovelace per microsecond / 72.1;
+  - an in-script spend's execution fee is priced at the units it used (the spends paid for their declared units, a few per
+    cent more), and its notional microseconds are its steps / 10^6.
+"""
+import csv
+import statistics as st
+import sys
+from fractions import Fraction
+from pathlib import Path
+
+D = Path(__file__).resolve().parent
+M = D / "measurements"
+PRICE_STEPS = Fraction(721, 10_000_000)
+PRICE_MEM = Fraction(577, 10_000)
+SCHEMES = ["ed25519", "mldsa44", "mldsa65", "mldsa87", "slhdsa128s", "fndsa512"]
+NAMES = {"ed25519": "Ed25519", "ed25519-go": "Ed25519 (Go crypto/ed25519)", "mldsa44": "ML-DSA-44", "mldsa65": "ML-DSA-65",
+         "mldsa87": "ML-DSA-87", "slhdsa128s": "SLH-DSA-SHA2-128s", "fndsa512": "FN-DSA-512"}
+ALG_IDS = {0x0001: "mldsa44", 0x0002: "mldsa65", 0x0003: "mldsa87", 0x0004: "slhdsa128s", 0xF001: "fndsa512"}
+
+
+def read_tsv(path):
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t"))
+
+
+def write_tsv(path, rows, cols):
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f, delimiter="\t", lineterminator="\n")
+        w.writerow(cols)
+        for r in rows:
+            w.writerow([r[c] for c in cols])
+
+
+# ---- CBOR, just enough to measure a transaction: definite lengths, as these transactions are written
+
+def head(b, i):
+    ai, mt = b[i] & 31, b[i] >> 5
+    if ai < 24:
+        return mt, ai, i + 1
+    if ai > 27:
+        raise ValueError("indefinite or reserved length")
+    w = 1 << (ai - 24)
+    return mt, int.from_bytes(b[i + 1:i + 1 + w], "big"), i + 1 + w
+
+
+def end(b, i):
+    mt, v, j = head(b, i)
+    if mt in (0, 1, 7):
+        return j
+    if mt in (2, 3):
+        return j + v
+    if mt == 6:
+        return end(b, j)
+    for _ in range(v * (2 if mt == 5 else 1)):
+        j = end(b, j)
+    return j
+
+
+def items(b, i):
+    """the spans of an array's (or a map's keys and values in turn) items"""
+    mt, v, j = head(b, i)
+    out = []
+    for _ in range(v * (2 if mt == 5 else 1)):
+        k = end(b, j)
+        out.append((j, k))
+        j = k
+    return out
+
+
+def measure(tx):
+    """sizeTxF, the fee, and each vkey witness: (scheme, encoded bytes, key object bytes, signature object bytes)"""
+    top = items(tx, 0)
+    if end(tx, 0) != len(tx) or len(top) not in (3, 4):
+        raise ValueError("not a transaction")
+    body, wits, aux = top[0], top[1], top[-1]
+    size = 1 + (body[1] - body[0]) + (wits[1] - wits[0]) + (aux[1] - aux[0])
+    fee = None
+    kv = items(tx, body[0])
+    for k in range(0, len(kv), 2):
+        mt, key, _ = head(tx, kv[k][0])
+        if mt == 0 and key == 2:
+            fee = head(tx, kv[k + 1][0])[1]
+    out = []
+    kv = items(tx, wits[0])
+    for k in range(0, len(kv), 2):
+        if head(tx, kv[k][0])[1] != 0:
+            continue
+        i = kv[k + 1][0]
+        mt, tag, j = head(tx, i)
+        if mt == 6:
+            i = j
+        for s, e in items(tx, i):
+            (ks, ke), (ss, se) = items(tx, s)
+            _, kn, kb = head(tx, ks)
+            _, sn, sb = head(tx, ss)
+            alg = ALG_IDS[int.from_bytes(tx[kb + 1:kb + 3], "big")]
+            out.append((alg, e - s, kn, sn))
+    return size, fee, out
+
+
+# ---- the tables
+
+def timing():
+    per = {}
+    for r in read_tsv(M / "timing-samples.tsv"):
+        key = (r["machine"], r["implementation"], r["process"], r["scheme"], r["mode"])
+        per.setdefault(key, []).append(int(r["ns"]) / int(r["calls"]) / 1000)
+    pm = {k: st.median(v) for k, v in per.items()}
+    rows = []
+    for (mach, impl, mode) in sorted({(k[0], k[1], k[4]) for k in pm}):
+        procs = sorted({k[2] for k in pm if k[:2] == (mach, impl)}, key=int)
+        for s in [x for x in ["ed25519", "ed25519-go"] + SCHEMES[1:] if (mach, impl, procs[0], x, mode) in pm]:
+            t = [pm[(mach, impl, p, s, mode)] for p in procs]
+            q = [pm[(mach, impl, p, s, mode)] / pm[(mach, impl, p, "ed25519", mode)] for p in procs]
+            n = sum(len(per[(mach, impl, p, s, mode)]) for p in procs)
+            rows.append(dict(machine=mach, implementation=impl, mode=mode, scheme=s, processes=len(procs), samples=n,
+                             median_us=f"{st.median(t):.2f}", least_us=f"{min(t):.2f}", greatest_us=f"{max(t):.2f}",
+                             ratio_to_ed25519=f"{st.median(q):.3f}", ratio_least=f"{min(q):.3f}", ratio_greatest=f"{max(q):.3f}"))
+    return rows
+
+
+def witness_fees():
+    pub = read_tsv(M / "public-transactions.tsv")
+    rows, a_fee = [], None
+    for r in pub:
+        size, fee, ws = measure((D / "transactions" / f"{r['step']}.cbor").read_bytes())
+        if (size, fee) != (int(r["size"]), int(r["fee"])) or len(ws) != 1:
+            raise SystemExit(f"{r['step']}: the CBOR gives size {size}, fee {fee}, {len(ws)} witnesses; the TSV {r['size']}, {r['fee']}")
+        alg, wb, kn, sn = ws[0]
+        if (alg, wb) != (r["witness_scheme"], int(r["witness_bytes"])):
+            raise SystemExit(f"{r['step']}: the CBOR gives a {alg} witness of {wb} B; the TSV {r['witness_scheme']} {r['witness_bytes']}")
+        a, b = int(r["min_fee_a"]), int(r["min_fee_b"])
+        if fee != a * size + b:
+            raise SystemExit(f"{r['step']}: fee {fee} is not {a} x {size} + {b}")
+        a_fee = a if a_fee is None else a_fee
+        if r["step"].startswith("pp-pay-"):
+            rows.append(dict(scheme=alg, source=r["txid"], key_object=kn, signature_object=sn, witness_bytes=wb,
+                             min_fee_a=a, witness_fee=a * wb, tx_size=size, tx_fee=fee, tx_without_witness=size - wb))
+    rows.sort(key=lambda r: SCHEMES.index(r["scheme"]))
+    ed = dict(scheme="ed25519", source="computed", key_object=32, signature_object=64, witness_bytes=1 + 2 + 32 + 2 + 64,
+              min_fee_a=a_fee, witness_fee=a_fee * 101, tx_size="", tx_fee="", tx_without_witness="")
+    return [ed] + rows
+
+
+def joined(tim, fees):
+    f = {r["scheme"]: int(r["witness_fee"]) for r in fees}
+    rows = []
+    for t in tim:
+        if t["mode"] != "verify" or t["scheme"] not in f:
+            continue
+        us, q = float(t["median_us"]), float(t["ratio_to_ed25519"])
+        rows.append(dict(machine=t["machine"], implementation=t["implementation"], scheme=t["scheme"], verify_us=t["median_us"],
+                         ratio_to_ed25519=t["ratio_to_ed25519"], witness_fee=f[t["scheme"]], lovelace_per_us=f"{f[t['scheme']] / us:.0f}",
+                         relative_to_ed25519=f"{f[t['scheme']] / f['ed25519'] / q:.1f}",
+                         times_script_step_price=f"{f[t['scheme']] / us / float(PRICE_STEPS * 10**6):.1f}"))
+    return rows
+
+
+def in_script():
+    rows = []
+    for r in read_tsv(M / "in-script.tsv"):
+        mem, steps = int(r["mem"]), int(r["steps"])
+        sf, mf = PRICE_STEPS * steps, PRICE_MEM * mem
+        rows.append(dict(scheme=r["scheme"], report=r["report"], mem=mem, steps=steps, notional_us=f"{steps / 1e6:.1f}",
+                         step_fee=f"{float(sf):.0f}", memory_fee=f"{float(mf):.0f}",
+                         execution_lovelace_per_notional_us=f"{float((sf + mf) / steps * 10**6):.1f}",
+                         tx_size=r["tx_size"], tx_fee=r["tx_fee"]))
+    return rows
+
+
+def main():
+    tim, fees = timing(), witness_fees()
+    join, scr = joined(tim, fees), in_script()
+    tables = {"timing-summary.tsv": (tim, list(tim[0])), "witness-fees.tsv": (fees, list(fees[0])), "joined.tsv": (join, list(join[0])),
+              "in-script-join.tsv": (scr, list(scr[0]))}
+    lab = read_tsv(M / "lab-transactions.tsv")
+    for r in lab:
+        if int(r["fee"]) != int(r["min_fee_a"]) * int(r["size"]) + int(r["min_fee_b"]):
+            raise SystemExit(f"lab {r['step']}: fee {r['fee']} is not the minimum")
+    if "--write" in sys.argv:
+        for name, (rows, cols) in tables.items():
+            write_tsv(D / name, rows, cols)
+    bad = 0
+    for name, (rows, cols) in tables.items():
+        pub = read_tsv(D / name)
+        got = [{c: str(r[c]) for c in cols} for r in rows]
+        if pub != got:
+            print(f"DIFFERS: {name}")
+            bad += 1
+    print("Script CPU at quantum-dingo's priceSteps: %s lovelace per 10^9 steps; %s lovelace per notional microsecond (10^6 steps)"
+          % (float(PRICE_STEPS * 10**9), float(PRICE_STEPS * 10**6)))
+    ed_steps = 53_384_111 + 14_333 * 4
+    print("verifyEd25519Signature on a 32-byte message: %d steps (%.2f notional us), %s lovelace for steps, %s for its 10 memory units"
+          % (ed_steps, ed_steps / 1e6, float(PRICE_STEPS * ed_steps), float(PRICE_MEM * 10)))
+    print()
+    for rows in (join, scr):
+        print()
+        print("\t".join(rows[0]))
+        for r in rows:
+            print("\t".join(str(v) for v in r.values()))
+    if bad:
+        sys.exit(1)
+    print("\nall tables match the published TSVs")
+
+
+if __name__ == "__main__":
+    main()
