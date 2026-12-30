@@ -50,7 +50,7 @@ from .. import cborspan, ledgercompare, ntccli, ntcquery, ntcsafety
 from ..ntclocal import (Session, backlog_follow, compare_follow, first_instruction, live_follow, monitor_rounds,
                         await_wakes, reads_chunked_ids, tx_id, has_tx_ids, submission_prefixes, submission_answers,
                         byron_submissions)
-from ..eraload import names_constructor
+from ..refusaltext import names_constructor
 from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
                        log_copy_script, node_images, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
                        teardown_lock, up)

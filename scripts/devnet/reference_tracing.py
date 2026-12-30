@@ -18,7 +18,7 @@ import datetime
 import json
 import re
 
-from .eraload import _split_top
+from .refusaltext import split_top
 
 REFERENCE_VERSION = "11.1.3"
 
@@ -185,13 +185,13 @@ def single_hash(text):
 def blamed_by_exception(exception):
     """The hash of the block a ChainSync client exception (its `show`) blames, read from the argument that holds it
     (`BLAMED_ARGUMENT`, `CLOCK_SKEW`), or None for an exception that blames none or whose argument cannot be read."""
-    parts = _split_top(exception.strip(), " ")
+    parts = split_top(exception.strip(), " ")
     constructor = parts[0]
     if constructor in BLAMED_ARGUMENT and len(parts) > BLAMED_ARGUMENT[constructor]:
         return single_hash(parts[BLAMED_ARGUMENT[constructor]])
     if constructor == CLOCK_SKEW and len(parts) > 1:
         at = parts[1].find("arrivedPoint = ")
-        return None if at < 0 else single_hash(_split_top(parts[1][at:], ",")[0])
+        return None if at < 0 else single_hash(split_top(parts[1][at:], ",")[0])
     return None
 
 

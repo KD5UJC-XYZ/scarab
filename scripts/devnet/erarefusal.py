@@ -6,8 +6,8 @@ with which failure the others are refused. A refusal's raw `ApplyTxErr` over Loc
 with the transaction and the provenance of the run in `refused-raw-plutus.jsonl` of the run directory, and
 `refused_fixture.py raw-plutus` assembles `fixtures/devnet/refused-raw-plutus.jsonl` from it. The Scala suite
 `PlutusFailureReferenceSuite` checks that `LedgerFailureCbor` / `ConwayFailureCbor` write those bytes.
-Of the reference's text only that failure's name is checked: the bytes are the evidence, and a list the Scala model
-cannot rebuild shows up when the suite is run on the recording.
+Of the reference's text the failures' names are checked, and that the list holds no other: the bytes are the evidence,
+and a list the Scala model cannot rebuild shows up when the suite is run on the recording.
 
 The redeemer-index cases (`redeemer_index`) keep every verdict, accepted or refused, in `redeemer-index.jsonl`
 of the run directory, with the outputs each transaction spends and the Plutus V1 cost model in force, so that
@@ -18,8 +18,8 @@ import random
 import subprocess
 
 from . import eratx
-from .eracases import CASES, REFERENCE_SCRIPT_SHOWN, Ending
-from .eraload import ENV, MAGIC, SOCKET, names_constructor
+from .eracases import CASES, ON_CHAIN, REFERENCE_SCRIPT_SHOWN, Ending
+from .eraload import ENV, MAGIC, SOCKET
 from .ntcquery import decode_all
 from .eraplutus import COLLATERAL, DATUM, FEE, FUND, OK, UNITS
 from .util import REFERENCE_IMAGE, REPO
@@ -84,17 +84,13 @@ def judge(load, era, txid, label, text):
     """Record what became of the case `label` (`eracases`), from the CLI's rendering `text` of its refusal, None when
     the reference accepted it: such a transaction is waited for, as the next case spends the outputs it left. Returns
     whether that was seen."""
-    expected = CASES[era][label]
     if text is None:
         confirmed = load.confirm(txid)
-        ending = Ending.ACCEPTED if expected is not None else Ending.ON_CHAIN if confirmed else Ending.UNCONFIRMED
-        load.cases.record(era, label, ending, txid)
+        ending = (Ending.ACCEPTED if CASES[era][label] is not ON_CHAIN else Ending.SEEN if confirmed
+                  else Ending.UNCONFIRMED)
+        load.cases.record(era, label, ending, tx=txid)
         return confirmed
-    if not text:
-        load.cases.record(era, label, Ending.LEFT_OUT, "refused, and the refusal's text could not be read")
-    else:
-        named = expected is not None and names_constructor(text, expected)
-        load.cases.record(era, label, Ending.REFUSED if named else Ending.OTHER_REFUSAL, text)
+    load.cases.refused(era, label, text)
     return False
 
 
@@ -132,14 +128,15 @@ def keep_verdict(load, era, tx, txid, label, spent, models):
         load.log({"redeemerIndexCaptureFailed": label, "error": repr(e)})
         load.cases.record(era, label, Ending.NOT_BUILT, repr(e))
         return None
+    text = None if reason is None else rendering(load, era, tx, label)
     entry = {"label": label, "era": era, "tx": tx.hex(), "verdict": "refused" if reason is not None else "accepted",
              "spent": spent, "costModelPlutusV1": models[1]}
     if reason is not None:
-        entry.update(reason=reason.hex(), cli=rendering(load, era, tx, label)[:3000])
+        entry.update(reason=reason.hex(), cli=text[:3000])
     load.keep_tx(REDEEMER_INDEX, {**entry, **run_context(load, era)})
     load.refusal_evidence.append({"label": label, "era": era, "refused": reason is not None})
     load.log({"redeemerIndex": label, "verdict": entry["verdict"], "reasonHex": entry.get("reason", "")[:400]})
-    if not judge(load, era, txid, label, entry.get("cli")) and reason is None:
+    if not judge(load, era, txid, label, text) and reason is None:
         load.log({"redeemerIndexUnconfirmed": label})
     return entry["verdict"]
 

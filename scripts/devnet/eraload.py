@@ -38,21 +38,22 @@ whether the reference's failure list is exactly those failures (`ListMatch.EXACT
 import enum
 import json
 import random
-import re
 import subprocess
 import threading
 import time
 import traceback
 
-from . import eratx, util
+from . import eratx, ntclocal, util
 from .eracases import Cases, Ending
 from .eratx import Key
+from .refusaltext import failure_list, names_constructor
 
 FEE = 250_000
 MIN_UTXO_ASSET_NAME = b"minb"
 MAGIC = 1082026
 ENV = "/work/env"
 SOCKET = f"{ENV}/socket/node1/sock"
+CHAIN_SECONDS = 300  # for reading the reference's whole chain at the end of the load
 ERAS = ["shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
 
 
@@ -81,71 +82,6 @@ def value_bytes(coin, assets):
 
 NO_VERDICT_ATTEMPTS = 3  # submissions of a transaction the reference must refuse, when none returns a verdict
 NO_VERDICT_PAUSE = 3  # seconds between them
-
-
-def _spans(text, start=0):
-    """Yield (index, character, depth) of `text` outside Haskell string literals, with the bracket depth
-    before the character; brackets are (), [] and {}."""
-    depth, quoted, escaped = 0, False, False
-    for i in range(start, len(text)):
-        c = text[i]
-        if quoted:
-            if escaped:
-                escaped = False
-            elif c == "\\":
-                escaped = True
-            elif c == '"':
-                quoted = False
-            continue
-        if c == '"':
-            quoted = True
-            continue
-        if c in ")]}":
-            depth -= 1
-        yield i, c, depth
-        if c in "([{":
-            depth += 1
-
-
-def _split_top(text, separator):
-    """`text` split at every `separator` outside brackets and strings."""
-    parts, last = [], 0
-    for i, _, depth in _spans(text):
-        if depth == 0 and i >= last and text.startswith(separator, i):
-            parts.append(text[last:i])
-            last = i + len(separator)
-    return parts + [text[last:]]
-
-
-def failure_list(text):
-    """The predicate failures of the `ApplyTxError (f :| [g,h])` that `cardano-cli transaction submit` prints
-    (the `Show` of the ledger's `NonEmpty` failure list), as their Haskell texts in order. Pure. None when the
-    text holds no complete such list."""
-    at = text.find("ApplyTxError (")
-    if at < 0:
-        return None
-    start = at + len("ApplyTxError (")
-    # the parenthesis that closes the one after `ApplyTxError` takes the depth below zero
-    end = next((i for i, c, depth in _spans(text, start) if c == ")" and depth < 0), None)
-    if end is None:
-        return None
-    parts = _split_top(text[start:end], " :| ")
-    if len(parts) != 2 or not parts[1].startswith("[") or not parts[1].endswith("]"):
-        return None
-    rest = parts[1][1:-1]
-    return [parts[0].strip()] + ([p.strip() for p in _split_top(rest, ",")] if rest.strip() else [])
-
-
-# Constructors the cases name as cardano-node 11.1.3 does (cardano-ledger f649f975) and 11.2.4 prints under another
-# name (29a7d656, `Conway/Rules/Deleg.hs:108`, for `:107` at f649f975): the same failure at the same tag.
-RENAMED = {"StakeKeyRegisteredDELEG": "DelegAccountAlreadyRegistered"}
-
-
-def names_constructor(text, name):
-    """`name`, or what a later release renamed it to (`RENAMED`), occurs in `text` as a whole Haskell identifier (not
-    as part of a longer constructor)."""
-    names = "|".join(re.escape(n) for n in (name, RENAMED.get(name)) if n is not None)
-    return re.search(rf"(?<![A-Za-z0-9_'])(?:{names})(?![A-Za-z0-9_'])", text) is not None
 
 
 class ListMatch(enum.Enum):
@@ -338,9 +274,10 @@ class EraLoad:
             self.evidence.append({"era": era, "label": label, "mustReject": expect, "verdict": verdict,
                                   "match": match.value if match else None, "failures": count,
                                   "error": "" if ok else text[:400]})
-            self.cases.record(era, case, Ending.ACCEPTED if ok else Ending.REFUSED if expected
-                              else Ending.OTHER_REFUSAL, "" if ok else text)
-            if not ok:
+            if ok:
+                self.cases.record(era, case, Ending.ACCEPTED)
+            else:
+                self.cases.refused(era, case, text)
                 self.keep_raw_reason(era, tx, label, expect)
             key = "expectedRejected" if verdict == "expected" else "unexpected"
             self.stats[key] = self.stats.get(key, 0) + 1
@@ -351,7 +288,7 @@ class EraLoad:
         if not ok:
             self.stats["rejected"] = self.stats.get("rejected", 0) + 1
             self.log({"rejected": label, "error": text[:900]})
-            self.cases.record(era, case, Ending.OTHER_REFUSAL, text)
+            self.cases.refused(era, case, text)
         return ok
 
     ERA_INDEX = {"shelley": 1, "allegra": 2, "mary": 3, "alonzo": 4, "babbage": 5, "conway": 6}
@@ -379,6 +316,11 @@ class EraLoad:
                 return True
             time.sleep(0.4)
         return False
+
+    def settle_cases(self):
+        """Judge the accepted cases by the blocks of the reference's chain that hold them, once the load has ended."""
+        with ntclocal.Session(f"{self.name}-ref", SOCKET, MAGIC, deadline=CHAIN_SECONDS) as session:
+            self.cases.settle(ntclocal.transactions_held(session))
 
     # ------------------------------------------------------------ transaction helpers
     def funds(self, address):
@@ -483,7 +425,7 @@ class EraLoad:
         confirmed = self.confirm(txid)
         if not confirmed:
             self.log({"unconfirmed": label, "tx": txid})
-        self.cases.record(era, label, Ending.ON_CHAIN if confirmed else Ending.UNCONFIRMED, txid)
+        self.cases.record(era, label, Ending.SEEN if confirmed else Ending.UNCONFIRMED, tx=txid)
         return txid if confirmed else None
 
     def keep_tx(self, file, entry):

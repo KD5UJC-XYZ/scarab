@@ -22,6 +22,7 @@ import time
 
 from . import cborspan, ntcquery
 from .cbor import enc
+from .eracases import Held
 from .ntcquery import decode
 from .util import REPO
 
@@ -120,11 +121,24 @@ def tx_id(item):
     return raw_tx_id(value[1].value)
 
 
+# the era a block's tag names (`encodeDisk` of `CardanoBlock`): Byron's epoch boundary blocks have a tag of their own
+BLOCK_ERAS = ("byron", "byron", "shelley", "allegra", "mary", "alonzo", "babbage", "conway", "dijkstra")
+
+
+def block_era(item):
+    """The era of a block item `#6.24(bytes)` of `[tag, [header, ...]]`."""
+    value, _ = decode(item, 0)
+    return BLOCK_ERAS[decode(value.value, 1)[0]]
+
+
 def block_point(item):
-    """(slot, header hash) of a block item `#6.24(bytes)` of `[era, [header, ...]]`."""
+    """(slot, header hash) of a block item `#6.24(bytes)` of `[era, [header, ...]]`. A Byron header's hash is that of
+    `[tag, header]`; it writes its slot within its epoch, which is not read here (None)."""
     value, _ = decode(item, 0)
     inner = value.value
     header, end = decode(inner, 3)
+    if block_era(item) == "byron":
+        return None, blake(inner[:2] + inner[3:end])
     return header[0][1], blake(inner[3:end])
 
 
@@ -178,6 +192,13 @@ def chain_from_origin(session):
         blocks.append((slot, ident, item))
         if ident == reply[2][0][1]:
             return blocks
+
+
+def transactions_held(session):
+    """{transaction id: `Held`} of the chain of an open `Session`, each with the block that holds it. A transaction its
+    block lists as invalid has none of its effects and is left out, and so are Byron's, which no case sends."""
+    return {txid: Held(block_era(item), slot, ident.hex()) for slot, ident, item in chain_from_origin(session)
+            if slot is not None for txid, valid, _ in block_transactions(item) if valid}
 
 
 # ------------------------------------------------------------------ LocalTxMonitor comparison

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """What `e2e` requires of its load in each era (`eracases`), and how the load records it, without a devnet."""
+import json
 import pathlib
 import subprocess
 import sys
@@ -7,9 +8,11 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
 from devnet import eracases, eraload, erarefusal  # noqa: E402
-from devnet.eracases import CASES, ON_CHAIN, Cases, Ending  # noqa: E402
+from devnet.eracases import CASES, ON_CHAIN, Cases, Ending, Held  # noqa: E402
+from devnet.refusaltext import failure_list  # noqa: E402
 from devnet.scenarios import e2e  # noqa: E402
 
 ERAS = [{"era": era, "epoch": epoch} for era, epoch in
@@ -52,11 +55,27 @@ class JudgeTest(unittest.TestCase):
 
     def test_a_case_tried_again_keeps_the_ending_it_needed(self):
         cases = Cases()
-        for ending in (Ending.LEFT_OUT, Ending.ON_CHAIN, Ending.LEFT_OUT):
-            cases.record("conway", "gfund", ending)
+        for ending in (Ending.LEFT_OUT, Ending.SEEN, Ending.LEFT_OUT):
+            cases.record("conway", "gfund", ending, tx="t1")
+        cases.settle({"t1": Held("conway", 5300, "h1")})
         self.assertTrue(cases.as_expected("conway", "gfund"))
         cases.record("conway", "transfer", Ending.LEFT_OUT)
         self.assertEqual(len(cases.report()), 1)
+
+    def test_the_governance_rounds_no_other_judge_covers_are_cases(self):
+        for label in ("gdonate", "gmore", "gvotes9", "gproposals2-votes"):
+            cases = complete()
+            del cases.seen["conway", label]
+            with self.subTest(label):
+                self.assertEqual(cases.judge(list(CASES)), ([f"{label} in conway: never sent"], []))
+
+    def test_a_run_owes_the_eras_its_chain_went_through_whatever_epoch_it_was_asked_for(self):
+        def log(*epochs):
+            return [{"event": "started"}, *({"event": "extended", "epoch": e} for e in epochs)]
+        # `--until-epoch 6` waits for a Conway block all the same, and that is in epoch 10 at the earliest
+        self.assertEqual(e2e.last_epoch([log(0, 5, 10)], {"epoch": 10}), 10)
+        self.assertEqual([e2e.last_epoch([log(0, 5), log(0, 7)], None), e2e.last_epoch([log(3)], {"epoch": 8})], [7, 8])
+        self.assertEqual(e2e.eras_run_through(ERAS, 10), ["byron", *list(CASES)[:-1]])
 
     def test_a_shorter_run_owes_only_the_eras_it_went_through(self):
         for target, eras in ((17, list(CASES)), (16, list(CASES)[:-1]), (6, ["shelley", "allegra", "mary"])):
@@ -70,9 +89,98 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([e2e.exit_status([], []), e2e.exit_status([], ["x"]), e2e.exit_status(["x"], [])], [0, 1, 1])
 
 
+class SettleTest(unittest.TestCase):
+    """An accepted case is judged by the block that holds its transaction on the final chain."""
+    def ending(self, held, seen=Ending.SEEN):
+        cases = Cases()
+        cases.record("allegra", "timelock-spend", seen, tx="t1")
+        cases.settle(held)
+        return cases.seen["allegra", "timelock-spend"], cases.judge(["allegra"])[0]
+
+    def test_a_block_of_the_cases_era_passes(self):
+        case, left_out = self.ending({"t1": Held("allegra", 1900, "h1")})
+        self.assertEqual((case.ending, case.block.slot), (Ending.ON_CHAIN, 1900))
+        self.assertFalse([x for x in left_out if x.startswith("timelock-spend")])
+        self.assertIs(self.ending({"t1": Held("allegra", 1900, "h1")}, Ending.UNCONFIRMED)[0].ending, Ending.ON_CHAIN)
+
+    def test_a_block_of_the_next_era_does_not(self):
+        case, left_out = self.ending({"t1": Held("mary", 2051, "h1")})
+        self.assertIs(case.ending, Ending.OTHER_ERA)
+        self.assertIn("timelock-spend in allegra: otherEra in mary at slot 2051, block h1", left_out)
+
+    def test_an_output_seen_in_a_block_that_was_rolled_back_does_not(self):
+        self.assertIs(self.ending({"t2": Held("allegra", 1900, "h1")})[0].ending, Ending.UNCONFIRMED)
+
+    def test_the_load_looks_its_cases_up_on_the_chain_of_the_node_it_sends_to(self):
+        load, asked = eraload.EraLoad("n", lambda: None, log=lambda _: None), []
+        load.cases.record("allegra", "timelock-spend", Ending.SEEN, tx="t1")
+
+        def session(*args, **_):
+            asked.append(args)
+            return mock.MagicMock()
+        with mock.patch.object(eraload.ntclocal, "Session", session), \
+                mock.patch.object(eraload.ntclocal, "transactions_held", lambda _: {"t1": Held("allegra", 1900, "h1")}):
+            load.settle_cases()
+        self.assertEqual(asked, [("n-ref", eraload.SOCKET, eraload.MAGIC)])
+        self.assertTrue(load.cases.as_expected("allegra", "timelock-spend"))
+
+    def test_a_case_whose_block_was_never_looked_up_is_left_out(self):
+        cases = Cases()
+        cases.record("allegra", "timelock-spend", Ending.SEEN, tx="t1")
+        self.assertIn("timelock-spend in allegra: seen", cases.judge(["allegra"])[0])
+
+
+class RefusalListTest(unittest.TestCase):
+    """The table's expected failures against the refusals cardano-node 11.1.3 gave (the fixtures of the Scala suites)."""
+    @staticmethod
+    def recorded():
+        for file in ("refused-raw-plutus.jsonl", "redeemer-index.jsonl"):
+            for line in (REPO / "fixtures" / "devnet" / file).read_text().splitlines():
+                row = json.loads(line)
+                if "cli" in row and row["label"] in CASES[row["era"]]:
+                    yield row["era"], row["label"], row["cli"]
+
+    def ending(self, era, label, text):
+        cases = Cases()
+        cases.refused(era, label, text)
+        return cases.seen[era, label].ending
+
+    def test_every_expected_list_is_the_recorded_one(self):
+        recorded = {label for _, label, _ in self.recorded()}
+        self.assertEqual({label for era in ("alonzo", "babbage", "conway")
+                          for label, expected in eracases.refusals(era).items() if expected is not ON_CHAIN}, recorded)
+        for era, label, text in self.recorded():
+            with self.subTest(label):
+                self.assertIs(self.ending(era, label, text), Ending.REFUSED)
+
+    def test_a_list_that_lacks_a_failure_or_has_another_is_another_refusal(self):
+        for era, label, text in self.recorded():
+            failures = failure_list(text)
+            shorter = [failures[:i] + failures[i + 1:] for i in range(len(failures))] if len(failures) > 1 else []
+            for changed in (*shorter, [*failures, "ConwayUtxowFailure InputSetEmptyUTxO"]):
+                printed = (f"TxValidationError ShelleyBasedEra{era.capitalize()} "
+                           f"(ApplyTxError ({changed[0]} :| [{','.join(changed[1:])}]))")
+                with self.subTest(label=label, failures=len(changed)):
+                    self.assertIs(self.ending(era, label, printed), Ending.OTHER_REFUSAL)
+
+    def test_the_redeemers_named_are_part_of_the_case(self):
+        texts = {label: (era, text) for era, label, text in self.recorded()}
+        for label, had, now in (("alonzo-missing-redeemers-every-purpose", "AlonzoMinting", "AlonzoSpending"),
+                                ("babbage-repeated-certificate-redeemers-0-1", "unAsIx = 1", "unAsIx = 0")):
+            era, text = texts[label]
+            with self.subTest(label):
+                self.assertIs(self.ending(era, label, text.replace(had, now)), Ending.OTHER_REFUSAL)
+
+    def test_a_refusal_by_another_eras_ledger_is_no_case_of_this_one(self):
+        era, label, text = next(self.recorded())
+        self.assertEqual(era, "alonzo")
+        self.assertIs(self.ending(era, label, text.replace("ShelleyBasedEraAlonzo", "ShelleyBasedEraBabbage")),
+                      Ending.OTHER_ERA)
+
+
 class RecordTest(unittest.TestCase):
     """`EraLoad.act` and the refusals of `erarefusal`, beside a reference that answers as told."""
-    RENDERED = "Command failed: (ApplyTxError ({} (Coin 1) :| []))"
+    RENDERED = "Command failed: TxValidationError ShelleyBasedEra{} (ApplyTxError ({} :| []))"
 
     def load(self, returncode=0, stderr="", confirmed=True):
         load = eraload.EraLoad("n", lambda: None, log=lambda _: None)
@@ -87,9 +195,9 @@ class RecordTest(unittest.TestCase):
         return load.cases.seen[era, label].ending
 
     def test_each_way_a_transaction_ends_is_recorded(self):
-        too_small = self.RENDERED.format("OutputTooSmallUTxO")
+        too_small = self.RENDERED.format("Shelley", "OutputTooSmallUTxO")
         for label, expect, node, ending in (
-                ("fund", None, {}, Ending.ON_CHAIN), ("fund", None, {"confirmed": False}, Ending.UNCONFIRMED),
+                ("fund", None, {}, Ending.SEEN), ("fund", None, {"confirmed": False}, Ending.UNCONFIRMED),
                 ("fund", None, {"returncode": 1, "stderr": too_small}, Ending.OTHER_REFUSAL),
                 ("min-low", "OutputTooSmallUTxO", {}, Ending.ACCEPTED),
                 ("min-low", "OutputTooSmallUTxO", {"returncode": 1, "stderr": too_small}, Ending.REFUSED),
@@ -110,15 +218,15 @@ class RecordTest(unittest.TestCase):
 
     def test_a_refusal_is_judged_by_the_failure_its_case_is_about(self):
         shown = "conway-" + eracases.REFERENCE_SCRIPT_SHOWN
+        script = self.RENDERED.format("Babbage", "ReferenceScriptsNotSupported")
         for era, label, reason, text, confirmed, ending in (
-                ("babbage", "babbage-bad-translation-reference-script", b"\x81", "ReferenceScriptsNotSupported", True,
-                 Ending.REFUSED),
-                ("babbage", "babbage-bad-translation-reference-script", b"\x81", "BadInputsUTxO", True,
-                 Ending.OTHER_REFUSAL),
+                ("babbage", "babbage-bad-translation-reference-script", b"\x81", script, True, Ending.REFUSED),
+                ("babbage", "babbage-bad-translation-reference-script", b"\x81",
+                 self.RENDERED.format("Babbage", "BadInputsUTxO"), True, Ending.OTHER_REFUSAL),
                 ("babbage", "babbage-bad-translation-reference-script", None, "", True, Ending.ACCEPTED),
                 ("babbage", "babbage-bad-translation-reference-script", b"\x81", "", True, Ending.LEFT_OUT),
-                ("conway", shown, None, "", True, Ending.ON_CHAIN), ("conway", shown, None, "", False, Ending.UNCONFIRMED),
-                ("conway", shown, b"\x81", "ReferenceScriptsNotSupported", True, Ending.OTHER_REFUSAL)):
+                ("conway", shown, None, "", True, Ending.SEEN), ("conway", shown, None, "", False, Ending.UNCONFIRMED),
+                ("conway", shown, b"\x81", script, True, Ending.OTHER_REFUSAL)):
             load = self.load(confirmed=confirmed)
             session = mock.MagicMock()
             session.__enter__.return_value.submit.return_value = reason

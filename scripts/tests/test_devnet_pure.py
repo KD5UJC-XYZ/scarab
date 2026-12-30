@@ -21,7 +21,7 @@ from fractions import Fraction
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from devnet import load as load_tool  # noqa: E402
-from devnet import cbor, cluster, compare, encoding, eraload, eratx, eraview, follower, govextra, govview, ntccases, ntccli, ntclocal, ntcqueries, ntcquery, refused_fixture, util  # noqa: E402
+from devnet import cbor, cluster, compare, encoding, eraload, eratx, eraview, follower, govextra, govview, ntccases, ntccli, ntclocal, ntcqueries, ntcquery, refused_fixture, refusaltext, util  # noqa: E402
 from devnet.scenarios import e2e as e2e_scenario  # noqa: E402
 from devnet.scenarios import peercut
 from devnet.scenarios import ntc  # noqa: E402
@@ -2121,9 +2121,9 @@ class SubmissionVerdictTest(unittest.TestCase):
 
     def test_the_failure_list_ignores_separators_in_strings_and_brackets(self):
         text = 'Error: (ConwayApplyTxError (A "a)\\" :| [" (b c) :| [B [1,2], C {x = 1, y = 2}]))'
-        self.assertEqual(eraload.failure_list(text), ['A "a)\\" :| [" (b c)', "B [1,2]", "C {x = 1, y = 2}"])
-        self.assertIsNone(eraload.failure_list("Error: (ConwayApplyTxError (A :| [B]"))
-        self.assertIsNone(eraload.failure_list("Network.Socket.connect: does not exist"))
+        self.assertEqual(refusaltext.failure_list(text), ['A "a)\\" :| [" (b c)', "B [1,2]", "C {x = 1, y = 2}"])
+        self.assertIsNone(refusaltext.failure_list("Error: (ConwayApplyTxError (A :| [B]"))
+        self.assertIsNone(refusaltext.failure_list("Network.Socket.connect: does not exist"))
 
     def test_a_ledger_refusal_for_another_reason_is_wrong_reason(self):
         other = self.LEDGER.replace("VRFKeyHashAlreadyRegistered", "StakePoolCostTooLow")

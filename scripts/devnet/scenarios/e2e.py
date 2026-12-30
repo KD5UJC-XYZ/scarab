@@ -261,11 +261,19 @@ def exit_status(failures, left_out):
     return 1 if failures or left_out else 0
 
 
-def eras_run_through(eras, target):
-    """The names of the eras whose cases (`eracases`) a run to epoch `target` has to have: each of `eras`
-    ([{"era", "epoch"}] in order) that ended before it, and Conway when it ran for `CONWAY_EPOCHS`."""
+def eras_run_through(eras, last):
+    """The names of the eras whose cases (`eracases`) a run has to have when its chain got to epoch `last`, whatever
+    epoch it was asked for: each of `eras` ([{"era", "epoch"}] in order) that ended before it, and Conway when it ran for
+    `CONWAY_EPOCHS`."""
     ends = [e["epoch"] for e in eras[1:]] + [eras[-1]["epoch"] + CONWAY_EPOCHS]
-    return [e["era"] for e, end in zip(eras, ends) if end <= target]
+    return [e["era"] for e, end in zip(eras, ends) if end <= last]
+
+
+def last_epoch(logs, tip):
+    """The last epoch the chain of a run was seen in: by the blocks the followers applied (`logs`, the events of each)
+    and by `tip`, the load's last reading of the reference's, or None."""
+    applied = [e["epoch"] for events in logs for e in events if e["event"] == "extended"]
+    return max([*applied, (tip or {}).get("epoch") or 0])
 
 
 def not_held_line(eras):
@@ -1236,7 +1244,11 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
         if loader is not None:
             from ..eraplutus import coverage_failures
             failures += coverage_failures(loader.plutus_evidence)
-            held = eras_run_through(expected, target)
+            try:
+                loader.settle_cases()
+            except Exception as e:  # the cases then stay unjudged, and are left out
+                failures.append(f"the blocks that hold the load's cases could not be read: {e!r}")
+            held = eras_run_through(expected, last_epoch([read_log(site.log(root))[0] for site in sites], loader.tip))
             not_held = [e["era"] for e in expected if e["era"] not in held]
             cases_left_out, decided_otherwise = loader.cases.judge(held)
             failures += decided_otherwise
