@@ -243,11 +243,60 @@ private[storage] object StaleStageCleanup:
     * and deferring any `deferRootFile` (`.scarab-stage-lock`) until all other entries in
     * `rootStream` have been deleted.
     *
+    * The entries are listed through a fresh descriptor of the same directory, since `rootStream`
+    * may have been opened before they were created ([[leasedStage]] opens it on the empty stage).
+    *
     * When `removeRoot` is provided, it runs after draining `rootStream` while `rootStream` is STILL
     * open, and `rootStream` is closed immediately after. Ownership of `rootStream` is always
     * transferred to this method (it always closes `rootStream`).
     */
-  private def drainAndRemoveSecureDirectory(
+  private[storage] def drainAndRemoveSecureDirectory(
+      rootStream: SecureDirectoryStream[JPath],
+      deferRootFile: Option[String],
+      removeRoot: () => Either[Throwable, Boolean]
+  ): Either[Throwable, Boolean] =
+    val drained =
+      reopenDirectory(rootStream).flatMap(drainListing(_, deferRootFile, removeRoot))
+    val closed = Either.catchNonFatal(rootStream.close())
+    drained.flatMap(res => closed.as(res))
+
+  /** Open the directory of `held` again, relative to `held` and so whatever its name is by now,
+    * verified to be the same inode. Whether a listing shows the entries created after its
+    * descriptor was opened is up to the file system: btrfs shows none of them (#1990).
+    */
+  private def reopenDirectory(
+      held: SecureDirectoryStream[JPath]
+  ): Either[Throwable, SecureDirectoryStream[JPath]] =
+    def keyOf(stream: SecureDirectoryStream[JPath]): Either[Throwable, Object] =
+      Either
+        .catchNonFatal(
+          stream
+            .getFileAttributeView(classOf[BasicFileAttributeView])
+            .readAttributes()
+            .fileKey()
+        )
+        .flatMap(requireKey(_, "held directory"))
+    keyOf(held).flatMap { heldKey =>
+      Either
+        .catchNonFatal(held.newDirectoryStream(JPath.of("."), LinkOption.NOFOLLOW_LINKS))
+        .flatMap { fresh =>
+          keyOf(fresh)
+            .flatMap(key =>
+              Either.cond(
+                key == heldKey,
+                fresh,
+                new IOException("held directory reopened as a different directory")
+              )
+            )
+            .leftMap { err =>
+              val _ = Either.catchNonFatal(fresh.close())
+              err
+            }
+        }
+    }
+
+  /** The drain of [[drainAndRemoveSecureDirectory]] over `rootStream`, a stream opened for it. */
+  private def drainListing(
       rootStream: SecureDirectoryStream[JPath],
       deferRootFile: Option[String],
       removeRoot: () => Either[Throwable, Boolean]
