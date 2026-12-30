@@ -17,7 +17,6 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
 import threading
 import time
 import traceback
@@ -30,60 +29,69 @@ OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
 
 EXTENSIONS = ("chunk", "primary", "secondary")  # the files of one chunk of an ImmutableDB
+INPUT = "/input"  # where a db-analyser container has the source's ImmutableDB, read-only
+
+
+class UnsafeSource(ValueError):
+    """The source database is not laid out as the run needs it, or a directory the run writes in overlaps it."""
+
+
+def plain(path, is_kind):
+    return is_kind(path) and not path.is_symlink()
+
+
+def within(path, directory):
+    """Whether `path` is `directory` or in it, by whatever name either is given; neither need exist yet."""
+    path = path.resolve()
+    return directory.exists() and any(p.exists() and p.samefile(directory) for p in (path, *path.parents))
+
+
+def require_safe(db, work, out):
+    """UnsafeSource unless the database `db` is a directory of plain files the analyser can be given, and the run writes
+    nowhere in it. db-analyser renames the `.epoch` files of old databases to `.chunk` (ouroboros-consensus 88ae3dbc,
+    `Storage/ImmutableDB/Impl/Validation.hs`, `migrate`)."""
+    immutable, magic = db / "immutable", db / "protocolMagicId"
+    if not plain(immutable, pathlib.Path.is_dir):
+        raise UnsafeSource(f"{immutable} is not a directory, or is a link to one")
+    for file in (*immutable.iterdir(), *([magic] if magic.exists() or magic.is_symlink() else [])):
+        if not plain(file, pathlib.Path.is_file):
+            raise UnsafeSource(f"{file} is not a plain file")
+        if file.suffix == ".epoch":
+            raise UnsafeSource(f"{file} is of an old database format, which db-analyser would convert")
+    if within(work, db) or within(db, work) or within(out, db):
+        raise UnsafeSource(f"--work {work} and --out {out} have to be outside --db {db}, and --db outside --work")
 
 
 def chunks_of(immutable):
     """The chunk numbers of an ImmutableDB directory, as its file names write them, in order."""
-    return sorted({f.name.split(".")[0] for f in immutable.iterdir() if f.name[:5].isdigit()}) if immutable.exists() else []
+    return sorted({f.name.split(".")[0] for f in immutable.iterdir() if f.name[:5].isdigit()})
 
 
-def put_copy(source, target):
-    """Make `target` a file of its own with `source`'s content. It is written aside and renamed into place: `target`
-    may be a hard link, and writing into it would write into every file it is linked to."""
-    aside = target.parent.parent / f"{target.name}.copying"
-    aside.unlink(missing_ok=True)
-    shutil.copyfile(source, aside)
-    os.replace(aside, target)
-
-
-def link_tree(src, dst):
-    """A copy of the ImmutableDB made of hard links, but for the files `db-analyser` may write into when it opens the
-    copy: it validates the newest chunk with a block in it and rewrites that chunk's index when it finds the chunk
-    finished or damaged (ouroboros-consensus 88ae3dbc, `Storage/ImmutableDB/Impl/Validation.hs`,
-    `validateMostRecentChunk`). Those are files of their own, from the newest chunk back to that one."""
-    subprocess.run(["cp", "-al", str(src), str(dst)], check=True)
-    for c in reversed(chunks_of(dst)):
+def lay_out(source, chunks, target):
+    """Make `target` the ImmutableDB of the `chunks` of `source`: symbolic links to `INPUT`, where the container has
+    `source` read-only, but for the files `db-analyser` may write into when it opens the database. It validates the
+    newest chunk with a block in it and rewrites that chunk's index when it finds the chunk finished or damaged
+    (ouroboros-consensus 88ae3dbc, `Storage/ImmutableDB/Impl/Validation.hs`, `validateMostRecentChunk`): from the newest
+    chunk back to that one, `target` has copies. Should it go back further, as for a chunk cut inside its first block,
+    it fails on the read-only files."""
+    target.mkdir()
+    own = True
+    for c in reversed(chunks):
         for ext in EXTENSIONS:
-            if (src / f"{c}.{ext}").exists():
-                put_copy(src / f"{c}.{ext}", dst / f"{c}.{ext}")
-        if (src / f"{c}.chunk").exists() and (src / f"{c}.chunk").stat().st_size:
-            break
+            file = source / f"{c}.{ext}"
+            if file.exists():
+                if own:
+                    shutil.copyfile(file, target / file.name)
+                else:
+                    (target / file.name).symlink_to(f"{INPUT}/{file.name}")
+        chunk = target / f"{c}.chunk"
+        own = own and not (chunk.exists() and chunk.stat().st_size)
 
 
-def sync_immutable(source, target):
-    """Copy the finished chunks of a live node's `source/immutable` to `target/immutable` (all but the newest
-    chunk, which the node is still appending to, and which is taken away if an offline run linked it). `target` has to
-    hold the same chain (`require_same_source`). Returns the number of chunks copied."""
-    src, dst = pathlib.Path(source) / "immutable", pathlib.Path(target) / "immutable"
-    dst.mkdir(parents=True, exist_ok=True)
-    chunks = chunks_of(src)
-    for c in chunks[-1:]:
-        for ext in EXTENSIONS:
-            (dst / f"{c}.{ext}").unlink(missing_ok=True)
-    for c in chunks[:-1]:
-        for ext in EXTENSIONS:
-            s, d = src / f"{c}.{ext}", dst / f"{c}.{ext}"
-            if s.exists() and (not d.exists() or d.stat().st_size != s.stat().st_size):
-                put_copy(s, d)
-    magic = pathlib.Path(source) / "protocolMagicId"
-    if magic.exists():
-        put_copy(magic, dst.parent / "protocolMagicId")
-    return max(len(chunks) - 1, 0)
-
-
-def docker_launch(config_dir, db, cpus, memory, name, network_none=False, full_ledger_validation=False,
+def docker_launch(config_dir, db, source, cpus, memory, name, network_none=False, full_ledger_validation=False,
                   release=OWN, analyser=None):
-    """`launch(args)` for an `Analyser`: db-analyser in a one-shot reference container. `network_none` runs it with
+    """`launch(args)` for an `Analyser`: db-analyser in a one-shot reference container, over the directory `db`, whose
+    chunks may be links to those of the ImmutableDB `source` (`lay_out`). `network_none` runs it with
     Docker networking disabled (`--network none`); `full_ledger_validation` applies every block with the full ledger
     rules, signatures and scripts included, instead of reapplying it (db-analyser's `--full-ledger-validation`, an
     option of `--store-ledger`). `release` is the analyser's, and `analyser` its file when the image has no such one."""
@@ -93,7 +101,8 @@ def docker_launch(config_dir, db, cpus, memory, name, network_none=False, full_l
         validation = ["--full-ledger-validation"] if full_ledger_validation else []
         return ["docker", "run", "--rm", "--name", name, *network, f"--cpus={cpus}", f"--memory={memory}",
                 "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{config_dir}:/config:ro", "-v", f"{db}:/db",
-                *given, "--entrypoint", release.program, REFERENCE_IMAGE, *args, *validation]
+                "-v", f"{source}:{INPUT}:ro", *given, "--entrypoint", release.program, REFERENCE_IMAGE, *args,
+                *validation]
     return launch
 
 
@@ -124,44 +133,14 @@ class NotProjected(RuntimeError):
 
 
 class OtherSource(ValueError):
-    """The output or working directory holds the work of another analyser or of another chain."""
+    """The output directory holds the work of another analyser or of another chain."""
 
 
-def starts_with(whole, part, block=1 << 20):
-    """Whether the file `whole` starts with the bytes of the file `part`."""
-    if whole.samefile(part):
-        return True
-    if whole.stat().st_size < part.stat().st_size:
-        return False
-    with whole.open("rb") as a, part.open("rb") as b:
-        while piece := b.read(block):
-            if a.read(len(piece)) != piece:
-                return False
-    return True
-
-
-def foreign_file(base, db):
-    """The first file of the working copy `base` that is not `db`'s, by its content, or None. The source may have
-    grown since: the copy's newest chunk is then the start of the source's, and the source has chunks after it. Every
-    chunk before that one is finished and stays as it is."""
-    ours, theirs = base / "immutable", pathlib.Path(db) / "immutable"
-    copied = chunks_of(ours)
-    files = [(ours / f"{c}.{ext}", theirs / f"{c}.{ext}", c == copied[-1]) for c in copied for ext in EXTENSIONS]
-    files.append((base / "protocolMagicId", pathlib.Path(db) / "protocolMagicId", False))
-    for copy, source, growing in files:
-        if copy.exists() and not (source.exists() and starts_with(source, copy)
-                                  and (growing or source.stat().st_size == copy.stat().st_size)):
-            return copy
-    return None
-
-
-def require_same_source(rows, base, db, release):
-    """OtherSource unless `rows`, the ones already in the output directory, are `release`'s and of the chain in `db`,
-    and `base`, the working copy that is read, is a copy of that chain, every file of it (`foreign_file`). Nothing is
-    written before this. A row that names no analyser was written when 11.1.3's was the only one. A block's hash commits
-    to the chain before it, so the newest row's block speaks for the rows before it; the hashes of an ImmutableDB's
-    blocks are in its `secondary` files."""
-    immutable = pathlib.Path(db) / "immutable"
+def require_same_source(rows, immutable, release):
+    """OtherSource unless `rows`, the ones already in the output directory, are `release`'s and of the chain in
+    `immutable`. A row that names no analyser was written when 11.1.3's was the only one. A block's hash commits to the
+    chain before it, so the newest row's block speaks for the rows before it; the hashes of an ImmutableDB's blocks are
+    in its `secondary` files."""
     others = {r.get("analyser", OWN.version) for r in rows} - {release.version}
     if others:
         raise OtherSource(f"the output directory holds rows of the db-analyser of {', '.join(sorted(others))}, not of "
@@ -171,9 +150,6 @@ def require_same_source(rows, base, db, release):
                                       for f in sorted(immutable.glob("*.secondary"), reverse=True)):
         raise OtherSource(f"the output directory holds epochs of another chain: block {newest['hash']} at slot "
                           f"{newest['slot']} is not in {immutable}; give another --out")
-    foreign = foreign_file(base, db)
-    if foreign is not None:
-        raise OtherSource(f"{base} is a copy of another chain than {db} ({foreign.name} differs): give another --work")
 
 
 def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN.layout):
@@ -203,27 +179,19 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     """Project the Haskell ledger state at the start of epochs `first_epoch..last_epoch` (all the chain has).
     `network_none` and `full_ledger_validation` are passed to every db-analyser run (`docker_launch`);
     `byron_epochs` and `byron_epoch_slots` place the epochs after a Byron prefix (`epoch_start`);
-    `release` and `analyser` are the analyser's (`analyse.release_for`)."""
-    work = pathlib.Path(work)
+    `release` and `analyser` are the analyser's (`analyse.release_for`). `db` is only read: `live` leaves out the
+    newest chunk of a running node's, and the source has to stay in place until the run ends."""
+    db, work, out = pathlib.Path(db).resolve(), pathlib.Path(work).resolve(), pathlib.Path(out).resolve()
+    require_safe(db, work, out)
+    immutable = db / "immutable"
+    # every chain of the run is of the same chunks; a running node still appends to its newest one
+    chunks = chunks_of(immutable)[:-1 if live else None]
     work.mkdir(parents=True, exist_ok=True)
-    base = work / "base"
     index = Index(out)
     unnamed = sum(1 for r in index.rows.values() if "analyser" not in r)
     if unnamed:
         log({"assumed": f"{unnamed} epochs in the output directory name no analyser: taken as {OWN.version}'s"})
-    require_same_source(index.rows.values(), base, db, release)
-    if live:
-        sync_immutable(db, base)
-    elif not base.exists():
-        # put in place whole: a copy that was cut short would pass for one of a shorter chain
-        making = work / "base.making"
-        shutil.rmtree(making, ignore_errors=True)
-        making.mkdir()
-        link_tree(pathlib.Path(db) / "immutable", making / "immutable")
-        magic = pathlib.Path(db) / "protocolMagicId"
-        if magic.exists():
-            shutil.copyfile(magic, making / "protocolMagicId")
-        making.rename(base)
+    require_same_source(index.rows.values(), immutable, release)
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]
     if not todo:
@@ -238,11 +206,12 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     def chain_dir(name):
         d = work / name
         shutil.rmtree(d, ignore_errors=True)
-        (d / "ledger").mkdir(parents=True)
+        d.mkdir()  # a link of this name is not removed above, and must not be written through
+        (d / "ledger").mkdir()
         (d / "volatile").mkdir()
-        link_tree(base / "immutable", d / "immutable")
-        if (base / "protocolMagicId").exists():
-            shutil.copyfile(base / "protocolMagicId", d / "protocolMagicId")
+        lay_out(immutable, chunks, d / "immutable")
+        if (db / "protocolMagicId").exists():
+            shutil.copyfile(db / "protocolMagicId", d / "protocolMagicId")
         return d
 
     def step(chain, d, epoch, target, previous):
@@ -260,8 +229,8 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         return stored
 
     def analyser_over(d, container):
-        return Analyser(docker_launch(config_dir, d, cpus, memory, container, network_none, full_ledger_validation,
-                                      release, analyser), "/db", "/config/config.json")
+        return Analyser(docker_launch(config_dir, d, immutable, cpus, memory, container, network_none,
+                                      full_ledger_validation, release, analyser), "/db", "/config/config.json")
 
     def seed_chain():
         d = work / "seed"

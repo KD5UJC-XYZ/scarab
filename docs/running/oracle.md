@@ -45,8 +45,8 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -Xmx3g -cp "$(ca
   --dump-state "$D/preview-dump" --dump-state-at epoch-boundaries
 
 # 3. The Haskell side: db-analyser over the node's ChainDB, one projection per epoch (Docker, parallel
-#    segments; 86400 slots per epoch on Preview). It works on hard-linked copies; --live first copies the
-#    finished chunks of a node that is still running. A chain that begins with Byron epochs names them:
+#    segments; 86400 slots per epoch on Preview). It reads the ChainDB in place, read-only; --live leaves
+#    out the chunk a running node still appends to. A chain that begins with Byron epochs names them:
 #    preprod --epoch-slots 432000 --byron-epochs 4 --byron-epoch-slots 21600 (mainnet: --byron-epochs 208).
 python3 scripts/oracle_compare.py reference --config "$D/haskell-preview-config" --db "$D/haskell-preview-db" --live \
   --work "$D/preview-ref-work" --out "$D/preview-ref" --epoch-slots 86400 --jobs 5 --seed-every 60
@@ -60,15 +60,17 @@ python3 scripts/oracle_compare.py diff --reference "$D/preview-ref" --dump "$D/p
 segment of that many epochs then continues from its seed in a worker of its own. Each epoch costs one
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
-`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. A directory
-that holds another analyser's rows, or another chain's, is refused, `--out` and `--work` alike, before anything is
-copied. For `--work` every file of every chunk it holds is compared with the source's, byte by byte unless the two are
-one file by a hard link, so a `--live` restart reads both copies once; a source that has grown since is accepted. A row
+`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. An `--out`
+that holds another analyser's rows, or another chain's, is refused. A row
 that names no analyser, as written before the rows named one, is taken as 11.1.3's, and the command prints that it
 assumed so (`assumed`). A failed `db-analyser` ends the command with an error.
-`db-analyser` needs a ChainDB of its own, which `--work` holds: it opens the newest chunk for writing, and rewrites that
-chunk's index when it finds the chunk finished, so the chunks from the newest back to the first with a block in it are
-copies there and only the older ones hard links.
+`db-analyser` needs a ChainDB of its own, which it may repair: it opens the newest chunk for writing, and rewrites that
+chunk's index when it finds the chunk finished. The one it gets, in `--work`, holds copies of the chunks from the newest
+back to the first with a block in it, and symbolic links to the older ones, which its container has read-only. When it
+wants to repair an older one too, as when the newest was cut inside its first block, it fails, and so does the command:
+let a node open the database first. `--db` is never written to and has to stay in place until the command ends. It is
+refused when its `immutable` directory or a file in it is a link, or when it has `.epoch` files, which `db-analyser`
+would convert; `--work` and `--out` have to be outside it. `--work` keeps nothing for the next run.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`
 has it apply every block with the full ledger rules instead of reapplying it, as the reference-loading
 acceptance does ([haskell-snapshots.md](../design/haskell-snapshots.md) section 12).

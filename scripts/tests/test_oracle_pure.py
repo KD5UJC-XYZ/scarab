@@ -192,7 +192,7 @@ class ReferenceRunTest(unittest.TestCase):
         (immutable / "00000.secondary").write_bytes(b"\0" * 16 + b"".join(hashes.values()))
 
     def run_reference(self, release=reference.OWN, db="db", work="work", analyser=None, seed_every=2, hashes=None,
-                      live=False):
+                      live=False, out="out"):
         """`run` on a daemon thread, as a run that waits for ever must fail its test and not hold it."""
         import threading
         from unittest import mock
@@ -215,7 +215,7 @@ class ReferenceRunTest(unittest.TestCase):
 
         def body():
             try:
-                ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / "out", 100, 1, 3,
+                ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / out, 100, 1, 3,
                                            jobs=2, seed_every=seed_every, log=self.logged.append, release=release,
                                            analyser=analyser, live=live))
             except BaseException as error:
@@ -290,93 +290,118 @@ class ReferenceRunTest(unittest.TestCase):
 
     HELD = b"".join(HASHES.values())
 
-    def test_a_live_run_over_another_database_leaves_the_first_ones_files_alone(self):
-        """The offline run's working copy is hard links to `first`; the refusal comes before anything is copied."""
-        first = self.chunks("first", b"a" + self.HELD, b"b", b"c")
-        self.chunks("other", b"a" + self.HELD, b"another and longer", b"c", b"d")
-        before = self.content(first)
-        self.run_reference(db="first")
-        self.assertTrue((self.root / "work/base/immutable/00001.chunk").samefile(first / "00001.chunk"))
-        with self.assertRaisesRegex(reference.OtherSource, "give another --work"):
-            self.run_reference(db="other", live=True)
-        self.assertEqual(self.content(first), before)
+    def in_container(self, immutable, source):
+        """What the analyser finds in `immutable`: (the content of every file, the files it can write)."""
+        links = [f for f in immutable.iterdir() if f.is_symlink()]
+        self.assertLessEqual({str(f.readlink().parent) for f in links}, {reference.INPUT})
+        return ({f.name: (source / f.name if f.is_symlink() else f).read_bytes() for f in immutable.iterdir()},
+                {f.name for f in immutable.iterdir() if not f.is_symlink()})
 
-    def test_no_copy_is_written_into_a_file_with_another_link(self):
-        first = self.chunks("first", b"a", b"b", b"c")
-        linked = self.root / "target" / "immutable"
-        linked.mkdir(parents=True)
-        for file in first.iterdir():
-            (linked / file.name).hardlink_to(file)
-        before = self.content(first)
-        self.chunks("other", b"a", b"another and longer", b"c", b"d")
-        self.assertEqual(reference.sync_immutable(self.root / "other", self.root / "target"), 3)
-        self.assertEqual(self.content(first), before)
-        self.assertEqual((linked / "00001.chunk").read_bytes(), b"chunkanother and longer")
+    def test_the_analyser_can_write_into_no_file_of_the_database(self):
+        """It gets copies of the files of the newest chunk with a block in it (the fourth is empty, so the third's) and
+        of the later ones; the others are links to a read-only mount."""
+        source = self.chunks("db", b"a" + self.HELD, b"b", b"c", b"d")
+        (source / "00003.chunk").write_bytes(b"")
+        before = self.content(source)
+        for live, own in ((False, ("00002", "00003")), (True, ("00002",))):
+            found = []
 
-    def test_the_analyser_writes_into_no_file_of_the_database(self):
-        """It may rewrite the files of the newest chunk with a block in it when it opens the copy: here the third is
-        empty, so the second's."""
-        for live in (False, True):
-            name, work = f"db-{live}", f"work-{live}"
-            immutable = self.chunks(name, b"a" + self.HELD, b"b", b"c")
-            (immutable / "00002.chunk").write_bytes(b"")
-            before = self.content(immutable)
-            self.opened = lambda copy: [f.open("ab").write(b"!") for n in ("00001", "00002")
-                                        for f in copy.glob(f"{n}.*")]
+            def opened(copy):
+                found.append(self.in_container(copy, source))
+                for name in found[-1][1]:
+                    (copy / name).write_bytes(b"!")
+            self.opened = opened
             shutil.rmtree(self.root / "out", ignore_errors=True)
+            self.launched.clear()
             with self.subTest(live=live):
-                self.run_reference(db=name, work=work, live=live)
-                self.assertEqual(self.content(immutable), before)
-                self.assertEqual({k: v for k, v in before.items() if not (live and k.startswith("00002"))},
-                                 self.content(self.root / work / "base" / "immutable"))
+                self.run_reference(live=live)
+                self.assertEqual(self.content(source), before)
+                self.assertEqual(found[0][1], {f"{c}.{ext}" for c in own for ext in reference.EXTENSIONS})
+                self.assertEqual(found[0][0], {k: v for k, v in before.items() if not (live and k.startswith("00003"))})
+                for argv in self.launched:
+                    mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+                    self.assertEqual([m for m in mounts if m.startswith(str(self.root / "db"))],
+                                     [f"{source}:{reference.INPUT}:ro"])
 
-    def test_every_copied_chunk_is_the_sources(self):
-        """The working copy's last chunk is of a fork; the chunks before it are the same."""
-        self.chunks("db", b"a" + self.HELD, b"b", b"c")
-        self.run_reference()
-        shutil.rmtree(self.root / "out")
-        for n, name in enumerate(f"0000{c}.{ext}" for c in range(3) for ext in reference.EXTENSIONS):
-            fork = self.chunks(f"fork{n}", b"a" + self.HELD, b"b", b"c")
-            (fork / name).write_bytes((fork / name).read_bytes()[:-1] + b"?")
-            with self.subTest(name), self.assertRaisesRegex(reference.OtherSource, f"{name} differs.*another --work"):
-                self.run_reference(db=f"fork{n}")
-        self.chunks("elsewhere", b"a" + self.HELD, b"b", b"c", magic="2")
-        with self.assertRaisesRegex(reference.OtherSource, "protocolMagicId differs"):
-            self.run_reference(db="elsewhere")
-        self.chunks("shorter", b"a" + self.HELD, b"b")
-        with self.assertRaisesRegex(reference.OtherSource, "00002.chunk differs"):
-            self.run_reference(db="shorter")
+    def test_a_database_that_is_not_plain_files_is_refused(self):
+        def link_directory(db):
+            (db / "immutable").rename(db / "elsewhere")
+            (db / "immutable").symlink_to(db / "elsewhere")
 
-    def test_a_source_that_has_grown_is_the_same_chain(self):
-        for live in (False, True):
-            name, work = f"db-{live}", f"work-{live}"
-            self.chunks(name, b"a" + self.HELD, b"b", b"c")
-            shutil.rmtree(self.root / "out", ignore_errors=True)
-            self.run_reference(db=name, work=work, live=live)
-            shutil.rmtree(self.root / name)
-            self.chunks(name, b"a" + self.HELD, b"b", b"c and more", b"d")
-            with self.subTest(live=live):
-                self.assertEqual(len(self.run_reference(db=name, work=work, live=live)), 3)
-                newest = self.root / work / "base" / "immutable" / "00002.chunk"
-                self.assertEqual(newest.read_bytes(), b"chunkc and more" if live else b"chunkc")
+        def link_file(name):
+            def change(db):
+                (db / name).rename(db / "elsewhere")
+                (db / name).symlink_to(db / "elsewhere")
+            return change
+        cases = {"a link to one": link_directory, "not a directory": lambda db: shutil.rmtree(db / "immutable"),
+                 "00000.primary is not a plain": link_file("immutable/00000.primary"),
+                 "protocolMagicId is not a plain": link_file("protocolMagicId"),
+                 "00001.d is not a plain": lambda db: (db / "immutable" / "00001.d").mkdir(),
+                 "old database format": lambda db: (db / "immutable" / "00001.epoch").write_bytes(b"")}
+        for n, (message, change) in enumerate(cases.items()):
+            self.chunks(f"db{n}", self.HELD, b"b")
+            change(self.root / f"db{n}")
+            with self.subTest(message), self.assertRaisesRegex(reference.UnsafeSource, message):
+                self.run_reference(db=f"db{n}")
+        self.assertEqual(self.launched, [])
+        self.assertFalse((self.root / "work").exists() or (self.root / "out").exists())
 
-    def test_what_an_interrupted_run_left_is_not_taken_up(self):
-        """A copy that was cut short, and a seed of other segments than this run's."""
-        self.chunks("db", b"a" + self.HELD, b"b", b"c")
-        (self.root / "work" / "base.making" / "immutable").mkdir(parents=True)
+    def test_directories_that_overlap_the_database_are_refused(self):
+        source = self.chunks("data/base", self.HELD, b"b")
+        before = self.content(source)
+        (self.root / "name").symlink_to(self.root / "data" / "base")
+        for db, work, out in (("data/base", "data/base", "out"), ("data/base", "data", "out"),
+                              ("data/base", "data/base/immutable/work", "out"), ("data/base", "name", "out"),
+                              ("name", "data", "out"), ("data/base", "work", "data/base/out")):
+            with self.subTest(db=db, work=work, out=out), \
+                    self.assertRaisesRegex(reference.UnsafeSource, "have to be outside"):
+                self.run_reference(db=db, work=work, out=out)
+        self.assertEqual((self.content(source), self.launched), (before, []))
+        self.assertEqual({f.name for f in (self.root / "data/base").iterdir()}, {"immutable", "protocolMagicId"})
+        self.assertEqual(len(self.run_reference(db="name")), 3)
+
+    def test_a_link_in_the_working_directory_is_not_written_through(self):
+        source = self.chunks("db", self.HELD, b"b")
+        for name in ("seed", "seeds"):
+            (self.root / name).mkdir()
+            (self.root / name / name).symlink_to(self.root / "db")
+            with self.subTest(name), self.assertRaises(FileExistsError):
+                self.run_reference(work=name)
+        self.assertEqual({f.name for f in (self.root / "db").iterdir()}, {"immutable", "protocolMagicId"})
+        self.assertEqual(len(self.content(source)), 6)
+
+    def test_an_offline_run_after_an_interrupted_live_one_reads_the_whole_chain(self):
+        """The working directory of an earlier version, and what a run cut short left, hold a shorter chain."""
+        source = self.chunks("db", self.HELD, b"b", b"c")
+        for left in ("base", "seed", "seg0"):
+            (self.root / "work" / left / "immutable").mkdir(parents=True)
+            (self.root / "work" / left / "immutable" / "00000.chunk").write_bytes(b"chunk")
         (self.root / "work" / "seeds" / "0" / "7_db-analyser").mkdir(parents=True)
+        found = []
+        self.opened = lambda copy: found.append(self.in_container(copy, source)[0])
         self.assertEqual(len(self.run_reference()), 3)
-        self.assertEqual(len(list((self.root / "work" / "base" / "immutable").iterdir())), 9)
+        self.assertEqual(found, [self.content(source)] * 3)
         self.assertFalse((self.root / "work" / "seeds" / "0" / "7_db-analyser").exists())
 
-    def test_another_chain_needs_its_own_directories(self):
+    def test_every_chain_of_a_run_has_the_chunks_it_started_with(self):
+        source = self.chunks("db", self.HELD, b"b", b"c")
+        found = []
+
+        def opened(copy):
+            found.append({f.name for f in copy.iterdir()})
+            self.chunks("db", self.HELD, b"b", b"c", b"d", b"e")
+        self.opened = opened
+        self.run_reference(live=True)
+        self.assertEqual(found, [{f"0000{c}.{ext}" for c in (0, 1) for ext in reference.EXTENSIONS}] * 3)
+        self.assertTrue((source / "00004.chunk").exists())
+
+    def test_another_chain_needs_its_own_output_directory(self):
         self.run_reference()
         self.source("fork", {**self.HASHES, 3: b"\x09" * 32})
         with self.assertRaisesRegex(reference.OtherSource, "give another --out"):
-            self.run_reference(db="fork", work="work-of-its-own")
-        shutil.rmtree(self.root / "out")
-        with self.assertRaisesRegex(reference.OtherSource, "give another --work"):
             self.run_reference(db="fork")
+        shutil.rmtree(self.root / "out")
+        self.assertEqual(len(self.run_reference(db="fork")), 3)
 
 
 class LedgerPiecesTest(unittest.TestCase):
@@ -561,13 +586,13 @@ class DockerLaunchTest(unittest.TestCase):
     ARGS = ["--db", "/db", "--store-ledger", "302"]
 
     def test_the_default_adds_neither_option(self):
-        argv = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba")(self.ARGS)
+        argv = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba")(self.ARGS)
         self.assertNotIn("--network", argv)
         self.assertNotIn("--full-ledger-validation", argv)
         self.assertEqual(argv[argv.index(reference.REFERENCE_IMAGE) + 1:], self.ARGS)
 
     def test_network_none_goes_to_docker_and_full_validation_to_db_analyser(self):
-        argv = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba", network_none=True,
+        argv = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba", network_none=True,
                                        full_ledger_validation=True)(self.ARGS)
         image = argv.index(reference.REFERENCE_IMAGE)
         network = argv.index("--network")
@@ -577,8 +602,9 @@ class DockerLaunchTest(unittest.TestCase):
 
     def test_a_given_analyser_is_mounted_and_run_instead_of_the_images(self):
         release = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
-        own = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba")(self.ARGS)
-        argv = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba", release=release, analyser="/a/db")(self.ARGS)
+        own = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba")(self.ARGS)
+        argv = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba", release=release,
+                                       analyser="/a/db")(self.ARGS)
         self.assertEqual(own[own.index("--entrypoint") + 1], "db-analyser")
         self.assertEqual(argv[argv.index("--entrypoint") + 1], analyse.GIVEN)
         self.assertIn(f"/a/db:{analyse.GIVEN}:ro", argv)

@@ -53,7 +53,7 @@ def reference_cmd(args):
         raise SystemExit(str(error)) from error
     try:
         rows = reference_rows(args, release)
-    except reference.OtherSource as error:
+    except (reference.OtherSource, reference.UnsafeSource) as error:
         raise SystemExit(str(error)) from error
     except reference.NotProjected as error:
         print(json.dumps({"failed": error.args[0]}), flush=True)
@@ -109,7 +109,7 @@ def main():
                                           "(db-analyser, in Docker) into --out")
     rf.add_argument("--config", required=True, help="node configuration directory (config.json and genesis files)")
     rf.add_argument("--db", required=True, help="ChainDB directory holding immutable/ (a node's, or an export)")
-    rf.add_argument("--work", required=True, help="working directory (hard-linked ChainDB copies, snapshots)")
+    rf.add_argument("--work", required=True, help="working directory (ChainDBs of links to --db, snapshots); outside --db")
     rf.add_argument("--out", required=True, help="output directory of the projections and index.jsonl")
     rf.add_argument("--epoch-slots", type=int, required=True,
                     help="slots per epoch after the Byron epochs (Preview 86400, preprod and mainnet 432000)")
@@ -123,7 +123,7 @@ def main():
     rf.add_argument("--seed-every", type=int, default=50, help="epochs per segment")
     rf.add_argument("--cpus", type=int, default=2, help="CPUs per db-analyser")
     rf.add_argument("--memory", default="16g", help="memory per db-analyser")
-    rf.add_argument("--live", action="store_true", help="--db is a running node's: copy its finished chunks first")
+    rf.add_argument("--live", action="store_true", help="--db is a running node's: leave out its newest chunk, which it appends to")
     rf.add_argument("--network-none", action="store_true", help="run db-analyser with Docker networking disabled")
     rf.add_argument("--full-ledger-validation", action="store_true",
                     help="db-analyser applies every block with the full ledger rules instead of reapplying it")
