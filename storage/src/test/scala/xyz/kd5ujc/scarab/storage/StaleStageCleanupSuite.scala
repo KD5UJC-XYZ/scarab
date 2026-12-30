@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.effect.IO
+import java.io.IOException
 import java.nio.channels.SeekableByteChannel
 import java.nio.file.attribute.{BasicFileAttributeView, FileAttribute, FileAttributeView}
 import java.nio.file.{Files, LinkOption, OpenOption, Path as JPath, SecureDirectoryStream}
@@ -14,23 +15,27 @@ import xyz.kd5ujc.scarab.network.FailsOnUncaught
   */
 class StaleStageCleanupSuite extends FailsOnUncaught:
 
-  /** `under`, whose own listing shows none of its entries, and whose directory, opened again, is
-    * what `reopened` gives.
+  /** `under`, but listing `listed`, giving `reopened` for its directory opened again, and running
+    * `beforeDelete` with the name of each file it is asked to delete.
     */
-  private final class HeldSinceEmpty(
+  private final class Listing(
       under: SecureDirectoryStream[JPath],
-      reopened: (JPath, Seq[LinkOption]) => SecureDirectoryStream[JPath]
+      listed: Vector[JPath],
+      reopened: () => SecureDirectoryStream[JPath],
+      beforeDelete: JPath => Unit = _ => ()
   ) extends SecureDirectoryStream[JPath]:
-    def iterator(): java.util.Iterator[JPath] = java.util.Collections.emptyIterator[JPath]()
+    def iterator(): java.util.Iterator[JPath] = listed.iterator.asJava
     def close(): Unit = under.close()
     def newDirectoryStream(path: JPath, options: LinkOption*): SecureDirectoryStream[JPath] =
-      reopened(path, options)
+      if path == JPath.of(".") then reopened() else under.newDirectoryStream(path, options*)
     def newByteChannel(
         path: JPath,
         options: java.util.Set[? <: OpenOption],
         attrs: FileAttribute[?]*
     ): SeekableByteChannel = under.newByteChannel(path, options, attrs*)
-    def deleteFile(path: JPath): Unit = under.deleteFile(path)
+    def deleteFile(path: JPath): Unit =
+      beforeDelete(path)
+      under.deleteFile(path)
     def deleteDirectory(path: JPath): Unit = under.deleteDirectory(path)
     def move(from: JPath, target: SecureDirectoryStream[JPath], to: JPath): Unit =
       under.move(from, target, to)
@@ -57,7 +62,12 @@ class StaleStageCleanupSuite extends FailsOnUncaught:
   private def fill(stage: JPath): Unit =
     Files.createDirectories(stage.resolve("live").resolve("nested"))
     Files.writeString(stage.resolve("live").resolve("nested").resolve("000001.sst"), "table")
-    Files.writeString(stage.resolve("state"), "state")
+    val _ = Files.writeString(stage.resolve("state"), "state")
+
+  /** A lock file no process holds. Never call it on a leased stage: closing a second descriptor of
+    * the file ends the process's POSIX lock on it.
+    */
+  private def mark(stage: JPath): Unit =
     val _ = Files.writeString(stage.resolve(StaleStageCleanup.StageLockFile), "")
 
   private def names(dir: JPath): Set[String] =
@@ -65,16 +75,27 @@ class StaleStageCleanupSuite extends FailsOnUncaught:
       _.iterator.asScala.map(_.getFileName.toString).toSet
     )
 
+  private val lockFile = JPath.of(StaleStageCleanup.StageLockFile)
+
   test("a stage filled after its descriptor was opened is drained, its lock file last") {
     StorageTestKit.tempDir.use { root =>
       IO.blocking {
         val stage = Files.createDirectory(root.toNioPath.resolve("stage"))
         val under = secure(stage)
-        val held =
-          new HeldSinceEmpty(under, (path, options) => under.newDirectoryStream(path, options*))
         fill(stage)
+        mark(stage)
+        val again = secure(stage)
+        // the lock file is listed first, so that only its deferral keeps it to the end
+        val fresh = new Listing(
+          again,
+          Vector(lockFile, JPath.of("live"), JPath.of("state")),
+          () => fail("the fresh descriptor is not opened again"),
+          name =>
+            if name == lockFile then
+              assertEquals(names(stage), Set(StaleStageCleanup.StageLockFile), "only it is left")
+        )
         val removed = StaleStageCleanup.drainAndRemoveSecureDirectory(
-          held,
+          new Listing(under, Vector.empty, () => fresh),
           Some(StaleStageCleanup.StageLockFile),
           () =>
             assertEquals(names(stage), Set.empty[String], "drained before its removal")
@@ -85,6 +106,7 @@ class StaleStageCleanupSuite extends FailsOnUncaught:
         assertEquals(removed, Right(true))
         assert(!Files.exists(stage), "the stage is removed")
         assert(!isOpen(under), "the held descriptor is closed")
+        assert(!isOpen(again), "the fresh descriptor is closed")
       }
     }
   }
@@ -96,19 +118,40 @@ class StaleStageCleanupSuite extends FailsOnUncaught:
         val other = Files.createDirectory(root.toNioPath.resolve("other"))
         val under = secure(stage)
         val wrong = secure(other)
-        val held = new HeldSinceEmpty(under, (_, _) => wrong)
-        fill(stage)
-        fill(other)
+        Vector(stage, other).foreach { dir =>
+          fill(dir)
+          mark(dir)
+        }
         val before = (names(stage), names(other))
-        val removed = StaleStageCleanup.drainAndRemoveSecureDirectory(
-          held,
+        StaleStageCleanup.drainAndRemoveSecureDirectory(
+          new Listing(under, Vector.empty, () => wrong),
           Some(StaleStageCleanup.StageLockFile),
           () => fail("the directory must not be removed")
-        )
-        assert(removed.isLeft, s"refused, got $removed")
+        ) match
+          case Left(_: StaleStageCleanup.HeldDirectoryReplaced) => ()
+          case unexpected => fail(s"expected the refusal of another directory, got $unexpected")
         assertEquals((names(stage), names(other)), before, "both directories keep their entries")
         assert(!isOpen(under), "the held descriptor is closed")
         assert(!isOpen(wrong), "the other descriptor is closed")
+      }
+    }
+  }
+
+  test("a removal that throws is the result, and both descriptors are closed") {
+    StorageTestKit.tempDir.use { root =>
+      IO.blocking {
+        val stage = Files.createDirectory(root.toNioPath.resolve("stage"))
+        val under = secure(stage)
+        val again = secure(stage)
+        val thrown = new IOException("removal")
+        val removed = StaleStageCleanup.drainAndRemoveSecureDirectory(
+          new Listing(under, Vector.empty, () => again),
+          None,
+          () => throw thrown
+        )
+        assertEquals(removed, Left(thrown))
+        assert(!isOpen(under), "the held descriptor is closed")
+        assert(!isOpen(again), "the fresh descriptor is closed")
       }
     }
   }
