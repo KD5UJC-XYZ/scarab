@@ -6,7 +6,7 @@ import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.Path
-import java.nio.file.Files
+import java.nio.file.{Files, LinkOption}
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
@@ -42,10 +42,14 @@ final class AdmittedDatabase private (
 )
 
 object AdmittedDatabase:
+  /** The file that a first record of the identity fills before it is renamed ([[AtomicFile]]). */
+  private val UnfinishedIdentity: String = s"${NetworkIdentityFile.FileName}.tmp"
+
   /** Who asks for the database.
     *
     * @param identity
-    *   The network the database must belong to; none: not recorded or checked (tests).
+    *   The network the database must belong to; none: not recorded or checked (tests). 12.0 is
+    *   admitted to none whose Dijkstra genesis is not configured.
     * @param byronEpochSlots
     *   10k of the Byron genesis, to place Byron blocks on the slot axis when blocks are decoded.
     * @param confirmLegacy
@@ -115,12 +119,29 @@ object AdmittedDatabase:
   ): F[Checked] =
     import request.{byronEpochSlots, chunkSlots, confirmLegacy, identity, referenceBuild}
     val F = Async[F]
+    // a first record of the identity that was cut short leaves its temporary file, which is no data
     def populated: F[Boolean] =
       AtomicFile.guard[F, Boolean](dir.toString) {
         val root = dir.toNioPath
+        val unfinished = root.resolve(UnfinishedIdentity)
         if !Files.exists(root) then false
-        else Using.resource(Files.walk(root))(_.skip(1).findAny().isPresent)
+        else
+          Using.resource(Files.walk(root))(
+            _.skip(1)
+              .filter(path =>
+                path != unfinished || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+              )
+              .findAny()
+              .isPresent
+          )
       }
+    // 12.0 tells its databases by the Dijkstra genesis they record, so it makes none without one
+    def bindable: F[Unit] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
+      case ReferenceBuild.Release12_0 =>
+        F.whenA(identity.exists(_.dijkstraGenesis.isEmpty))(
+          StorageError.DijkstraGenesisNotConfigured(referenceBuild).raise[F, Unit]
+        )
     // 12.0 records its Dijkstra genesis before it opens a store, so a store beside an identity
     // without one is another build's, which the binding would lock out of its own database. The
     // stores are looked into on the operator's confirmation too: none that cannot be read is opened.
@@ -171,7 +192,16 @@ object AdmittedDatabase:
         F.whenA(recording)(
           F.blocking(DatabasePlace.liveUtxo(dir)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
         )
+    // the node and the import refuse a store of another format as they open it, which is later too
+    def endorserBlocks(recording: Boolean): F[Unit] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
+      case ReferenceBuild.Release12_0 =>
+        F.whenA(recording)(
+          RocksLeiosStore
+            .admissible[F](DatabasePlace.Leios.in(dir))(using F, LeiosBackground.lifted[F])
+        )
     for
+      _ <- bindable
       hasData <- populated
       admission <- identity.fold(F.pure(NetworkIdentityFile.Admission.Unchanged))(
         NetworkIdentityFile.preflight[F](dir, _, hasData, confirmLegacy)
@@ -188,6 +218,7 @@ object AdmittedDatabase:
       recording = adopts || admission != NetworkIdentityFile.Admission.Unchanged
       _ <- immutableFormats(recording)
       _ <- utxoToClear(recording)
+      _ <- endorserBlocks(recording)
     yield new Checked(dir, request, admission)
 
   /** [[check]], then [[Checked.record]], for a caller that has nothing to refuse in between. */

@@ -9,6 +9,9 @@ import fs2.io.file.Path
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files as JFiles
 import munit.CatsEffectSuite
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.node.NodeSetup
 
@@ -178,6 +181,110 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
             case other => fail(s"admitted, or refused otherwise: $other")
           assertEquals(others, others.as(admitted))
           assertEquals(bound, admitted)
+      }
+    }
+  }
+
+  /** Every regular file under `dir` and its bytes. */
+  private def tree(dir: Path): IO[Map[String, Vector[Byte]]] = IO.blocking(
+    Using.resource(JFiles.walk(dir.toNioPath))(
+      _.iterator.asScala
+        .filter(JFiles.isRegularFile(_))
+        .map(p => dir.toNioPath.relativize(p).toString -> JFiles.readAllBytes(p).toVector)
+        .toMap
+    )
+  )
+
+  // the store's open refuses it, which is after 12.0 records its genesis
+  test("12.0 refuses an endorser-block store it cannot open before it binds the database") {
+    val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 1))
+    def another(leios: Path): IO[Unit] =
+      LeiosStoreLocks
+        .resource[IO]
+        .flatMap(locks => LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](leios, locks)))
+        .use_ *> IO.blocking(LeiosStoreSuite.rewriteFormat(leios, record))
+    // an import cut short as it put its store in place
+    def cutShort(leios: Path): IO[Unit] = IO.blocking {
+      val _ = JFiles.createDirectories(
+        RocksLeiosStore.importRoot(leios.toNioPath).resolve("previous")
+      )
+    }
+    val occupied = (leios: Path) =>
+      LeiosStoreError.StageOccupied(
+        Path.fromNioPath(RocksLeiosStore.importRoot(leios.toNioPath))
+      )
+    // in the database, and where a link in it leads
+    List(false, true).traverse_ { behindLink =>
+      List[(Path => IO[Unit], Path => LeiosStoreError)](
+        (another, _ => LeiosStoreError.UnknownFormat(record)),
+        (cutShort, occupied)
+      ).traverse_ { (make, refusal) =>
+        tempDir.use { dir =>
+          val at = if behindLink then dir / "disk" else dir / "db" / "leios"
+          for
+            db <- unboundWith(dir)(db =>
+              if behindLink then
+                JFiles.createDirectory(at.toNioPath)
+                linked(db / "leios", at)
+            )
+            _ <- make(at)
+            before <- tree(dir)
+            alone <- judged(db, ReferenceBuild.Release12_0, confirm = true)
+            others <- ReferenceBuild.values.toList
+              .filterNot(_ == ReferenceBuild.Release12_0)
+              .traverse(judged(db, _))
+            after <- tree(dir)
+          yield
+            assertEquals(alone, Left(StorageError.LeiosStore(refusal(at))))
+            assertEquals(others, others.as(admitted))
+            assertEquals(after, before)
+        }
+      }
+    }
+  }
+
+  test("what an interrupted first record of the identity leaves is no data; a log's file is") {
+    ReferenceBuild.values.toList.traverse_ { build =>
+      tempDir.use { dir =>
+        for
+          // the record cut short as it writes its file
+          _ <- attempt(
+            AtomicFile.replaceStreaming[IO](dir / NetworkIdentityFile.FileName)(out =>
+              IO.blocking(out.write(1)) *> IO.raiseError(new java.io.IOException("cut short"))
+            )
+          )
+          left <- tree(dir)
+          interrupted <- judged(dir, build)
+          _ <- IO.blocking(JFiles.writeString((dir / "node.log").toNioPath, "a line"))
+          logged <- judged(dir, build)
+        yield
+          assertEquals(left.size, 1, left.keySet.toString)
+          assertEquals(interrupted, Right(NetworkIdentityFile.Admission.WriteFresh), build.name)
+          assertEquals(
+            logged,
+            Left(StorageError.MissingIdentityNeedsConfirmation(dir.toString)),
+            build.name
+          )
+      }
+    }
+  }
+
+  test("12.0 is admitted to no database without a Dijkstra genesis configured, the others are") {
+    val none = Some(setup.identity.copy(dijkstraGenesis = None))
+    ReferenceBuild.values.toList.traverse_ { build =>
+      tempDir.use { dir =>
+        for
+          result <- attempt(StorageTestKit.checked(dir, none, referenceBuild = build))
+          left <- tree(dir)
+        yield
+          assertEquals(
+            result,
+            if build == ReferenceBuild.Release12_0 then
+              Left(StorageError.DijkstraGenesisNotConfigured(build))
+            else Right(NetworkIdentityFile.Admission.WriteFresh),
+            build.name
+          )
+          assertEquals(left, Map.empty)
       }
     }
   }

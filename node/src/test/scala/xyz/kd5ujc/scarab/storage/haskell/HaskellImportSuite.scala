@@ -826,6 +826,28 @@ class HaskellImportSuite extends FailsOnUncaught:
         case other => fail(s"expected the schema to be refused, got $other")
   }
 
+  // the node's configuration always names one under 12.0; a caller of the import need not
+  test("12.0 without a Dijkstra genesis imports nothing, as it would not open the result") {
+    tempDir.use { dir =>
+      val db = dir.toNioPath.resolve("scala-db")
+      val request = config(previewRoot, db, previewSetup, previewChunk).copy(
+        identity = previewSetup.identity.copy(dijkstraGenesis = None),
+        build = ReferenceBuild.Release12_0
+      )
+      attempt(importing(request, _ => IO.unit)).map { result =>
+        assertEquals(
+          result.leftMap(_.message),
+          Left(
+            HaskellImportError
+              .Target(StorageError.DijkstraGenesisNotConfigured(ReferenceBuild.Release12_0))
+              .message
+          )
+        )
+        assert(!JFiles.exists(db), "the target was made")
+      }
+    }
+  }
+
   test("12.0 imports nothing into a database of another build's that is reached through a link") {
     val unbound = previewSetup.identity.copy(dijkstraGenesis = None)
     val bound = unbound.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))

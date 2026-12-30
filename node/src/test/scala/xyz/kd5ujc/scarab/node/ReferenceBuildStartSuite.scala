@@ -7,13 +7,17 @@ import java.nio.file.{Files, Path}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.FormatVersion
 import xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.{
   DatabasePlace,
   FileImmutableStore,
+  LeiosStoreLocks,
+  LeiosStoreSuite,
   NetworkIdentityFile,
+  RocksLeiosStore,
   StorageTestKit
 }
 
@@ -228,6 +232,86 @@ class ReferenceBuildStartSuite extends CatsEffectSuite:
       yield
         assertEquals((first, code), (ExitCode.Success, ExitCode(1)))
         assertEquals(after, before)
+    }
+  }
+
+  // the node opens the store once the binding is recorded
+  test("12.0 records nothing in a database whose endorser-block store is of another version") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      val leios = db / "leios"
+      val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 1))
+      for
+        genesis <- withDijkstra(dir)
+        first <- Main.run(follow(db.toString, "11.1"))
+        _ <- LeiosStoreLocks
+          .resource[IO]
+          .flatMap(locks => LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](leios, locks)))
+          .use_
+        _ <- IO.blocking(LeiosStoreSuite.rewriteFormat(leios, record))
+        before <- tree(db.toNioPath)
+        code <- Main.run(
+          follow(db.toString, "12.0", genesis.toString) :+ "--adopt-legacy-network-identity"
+        )
+        after <- tree(db.toNioPath)
+        reopened <- Main.run(follow(db.toString, "11.1"))
+      yield
+        assertEquals((first, code), (ExitCode.Success, ExitCode(1)))
+        assertEquals(after, before)
+        assertEquals(reopened, ExitCode.Success)
+    }
+  }
+
+  test("12.0 starts again after a first start that ended as it recorded the identity") {
+    StorageTestKit.tempDir.use { dir =>
+      val db = dir / "db"
+      for
+        genesis <- withDijkstra(dir)
+        _ <- IO.blocking {
+          Files.createDirectory(db.toNioPath)
+          Files.writeString((db / s"${NetworkIdentityFile.FileName}.tmp").toNioPath, "SCRB")
+        }
+        code <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        left <- fs2.io.file.Files[IO].exists(db / s"${NetworkIdentityFile.FileName}.tmp")
+      yield
+        assertEquals(code, ExitCode.Success)
+        assert(!left)
+    }
+  }
+
+  // as before 12.0: the log's file is data of nobody's in a directory without an identity
+  test("a new database directory that holds the node's log is refused, under every build") {
+    StorageTestKit.tempDir.use { dir =>
+      for
+        genesis <- withDijkstra(dir)
+        codes <- ReferenceBuild.values.toList.traverse { build =>
+          val db = dir / build.name
+          Main.run(
+            follow(db.toString, build.name, genesis.toString) ++
+              List("--log-file", (db / "node.log").toString)
+          ) <* IO.blocking(
+            assert(!Files.exists((db / NetworkIdentityFile.FileName).toNioPath), build.name)
+          )
+        }
+      yield assertEquals(codes, ReferenceBuild.values.toList.as(ExitCode(1)))
+    }
+  }
+
+  test("12.0 makes its endorser-block store where an empty linked directory is") {
+    StorageTestKit.tempDir.use { dir =>
+      val (db, disk) = (dir / "db", dir / "disk")
+      for
+        genesis <- withDijkstra(dir)
+        _ <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        _ <- fs2.io.file.Files[IO].deleteRecursively(db / "leios")
+        _ <- IO.blocking {
+          Files.createDirectory(disk.toNioPath)
+          Files.createSymbolicLink((db / "leios").toNioPath, disk.toNioPath)
+        }
+        code <- Main.run(follow(db.toString, "12.0", genesis.toString))
+        linked <- IO.blocking(Files.isSymbolicLink((db / "leios").toNioPath))
+        made <- IO.blocking(Files.exists((disk / "CURRENT").toNioPath))
+      yield assertEquals((code, linked, made), (ExitCode.Success, true, true))
     }
   }
 

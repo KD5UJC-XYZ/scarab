@@ -865,6 +865,11 @@ enum StorageError extends NodeError:
     */
   case DijkstraBindingNeedsConfirmation(database: String, configured: ReferenceBuild)
 
+  /** The network the database is asked for names no Dijkstra genesis, which a node of the
+    * `configured` build records in every database it makes and tells its databases by.
+    */
+  case DijkstraGenesisNotConfigured(configured: ReferenceBuild)
+
   /** Populated data has no identity; associating it with a network needs explicit confirmation. */
   case MissingIdentityNeedsConfirmation(database: String)
 
@@ -930,6 +935,8 @@ enum StorageError extends NodeError:
       s"the database identity format ${FileKind.IdentityFile.identifier(version)} has no Dijkstra genesis binding, which its first open with the node's configuration records"
     case DijkstraBindingNeedsConfirmation(database, configured) =>
       s"the database $database holds data and records no Dijkstra genesis, which ${configured.describe} records in every database it makes, so another reference build wrote it; nothing was changed: to keep it, start with the --reference-build it was written under; to follow the chain under ${configured.describe}, sync a new database, or change the build of this one on purpose, after which its former configuration no longer opens it: remove <db>/snapshots and <db>/utxo if they are there and start the node once with --adopt-legacy-network-identity, which records the configured Dijkstra genesis and replays the stored blocks under the new build"
+    case DijkstraGenesisNotConfigured(configured) =>
+      s"${configured.describe} opens no database without a Dijkstra genesis, and the configuration names none; nothing was changed"
     case MissingIdentityNeedsConfirmation(database) =>
       s"database $database contains data but has no network identity; rerun with --adopt-legacy-network-identity only after verifying its origin (this acknowledgement is not historical proof)"
     case IdentityBackupConflict(path) =>
