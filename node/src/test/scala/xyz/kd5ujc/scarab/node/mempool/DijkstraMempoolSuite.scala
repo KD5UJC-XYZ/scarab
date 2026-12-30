@@ -497,6 +497,85 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
+  /** `submitted` with `extra` more key witnesses over its body, by keys of the test's own, `wide`
+    * of them with their key's length written in two bytes where one would do: the same body, so the
+    * wallet's witness stands, at a size chosen to the byte. The mempool form, of three parts.
+    */
+  private def witnessedBy(extra: Int, wide: Int): Bytes =
+    import xyz.kd5ujc.scarab.ledger.TestLedger
+    val parts = Cbor.decode(submitted).fold(e => fail(e.message), _.value) match
+      case Value.Arr(items) => items.map(_.original)
+      case other            => fail(s"not a transaction: $other")
+    val (body, wits, aux) = (parts(0), parts(1), parts(2))
+    // `{0: 258([witness])}`, the wallet's one witness after the six bytes that frame it
+    assertEquals(wits.take(6), hex("a100d9010281"))
+    val id = Blake2b.hash256.hash(body)
+    val more = Vector.tabulate(extra) { n =>
+      val (vkey, signature) = TestLedger.key().witness(id)
+      hex(if n < wide then "82590020" else "825820") ++ vkey ++ hex("5840") ++ signature
+    }
+    val count =
+      Bytes.fromArray(java.nio.ByteBuffer.allocate(2).putShort((extra + 1).toShort).array())
+    val witnesses =
+      more.foldLeft(hex("a100d9010299") ++ count ++ wits.drop(6))(_ ++ _)
+    hex("83") ++ body ++ witnesses ++ aux
+
+  /** A transaction of the mempool form in the form with its validity flag, `[body, witnesses, true,
+    * auxiliary data]`, which the reference's mempool decoder also reads
+    * (`decodeDijkstraTopTxInMempool`, `Dijkstra/Tx.hs:241-265`, cardano-ledger df9c5805): a byte
+    * longer on the wire, and of the same size to the ledger, which counts the three parts and one
+    * byte for the list (`sizeTxForFeeCalculation`, `Core.hs:201-208`).
+    */
+  private def flagged(tx: Bytes): Bytes =
+    hex("84") ++ tx.slice(1, tx.size - 1) ++ hex("f5") ++ tx.drop(tx.size - 1)
+
+  test("a relayed transaction of the largest size the parameters allow is read and admitted") {
+    import xyz.kd5ujc.scarab.protocol.ChainSync.{DecodeResult, Role}
+    import xyz.kd5ujc.scarab.protocol.{TxSubmission2, TxSubmission2Engine}
+    states.map { s =>
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val limit = BigInt(65536)
+      def at(max: BigInt, tx: Bytes) =
+        withParams(s(40), tip, ReferenceBuild.Leios)(_.copy(maxTxSize = max, minFeeA = 0)) match
+          case Right(Right(l)) => pool(l, tip).add(dijkstra(tx), env, Source.Remote)
+          case other           => fail(s"no ledger: $other")
+      val codec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Leios))
+      // the transaction as a peer's reply carries it
+      def relayed(tx: Bytes): Bytes =
+        val size = Bytes.fromArray(java.nio.ByteBuffer.allocate(4).putInt(tx.size).array())
+        val reply =
+          hex("82039f82") ++ Bytes(Vector(Era.Dijkstra.index.toByte)) ++ hex("d8185a") ++ size ++
+            tx ++ hex("ff")
+        codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, reply) match
+          case DecodeResult.Decoded(
+                TxSubmission2Engine.Message.ReplyTxs(
+                  Vector(TxSubmission2.EraTx(Era.Dijkstra, original))
+                ),
+                consumed
+              ) =>
+            assertEquals(consumed, reply.size)
+            original
+          case other => fail(s"the reply is not read: ${other.toString.take(200)}")
+      def tooLarge(size: BigInt, max: BigInt) = Vector(
+        InjectMempoolFailureOf.utxo(
+          DijkstraUtxoPredFailure.MaxTxSizeUTxO[Dijkstra](Mismatch(size, max))
+        )
+      )
+      // 65,536 bytes to the ledger, 65,537 on the wire
+      val largest = flagged(witnessedBy(646, 51))
+      assertEquals(largest.size, 65537)
+      val read = relayed(largest)
+      assertEquals(read, largest)
+      assert(at(limit, read).isRight, s"${at(limit, read).left.map(_.toString.take(400))}")
+      assertEquals(refusals(at(limit - 1, read)), tooLarge(limit, limit - 1))
+      // a byte more is read too, and is the ledger's to refuse, for its size alone
+      val over = relayed(flagged(witnessedBy(646, 52)))
+      assertEquals(over.size, 65538)
+      assertEquals(refusals(at(limit, over)), tooLarge(limit + 1, limit))
+    }
+  }
+
   /** The public testnet's chain transactions with the outputs their inputs spend
     * (`fixtures/reference/leios-testnet-chain-contexts`): each in its mempool form, its block
     * form's parts with the flag left out, and those outputs in the node's record.
