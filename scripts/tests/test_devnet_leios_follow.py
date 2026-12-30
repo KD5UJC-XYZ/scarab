@@ -895,9 +895,9 @@ class CliTest(unittest.TestCase):
             (root / "genesis" / "shelley-genesis.json").write_text('{"systemStart": "1970-01-01T00:01:40Z"}')
             for name, process, logs, now, late in (
                     ("in time", running, [[], [started("00:48.194249")]], 49, False),
-                    ("in time, its line read after the clock's start", running, [[], [started("01:39.9")]], 109, False),
-                    ("in time, then an error", running, [[started("00:48.1"), {"event": "noLedgerView"}]], 130, False),
-                    ("started after the clock", running, [[started("01:40.5")]], 101, True),
+                    ("in time, its line read after the clock's start", running, [[], [started("01:39.900")]], 109, False),
+                    ("in time, then an error", running, [[started("00:48.100"), {"event": "noLedgerView"}]], 130, False),
+                    ("started after the clock", running, [[started("01:40.500")]], 101, True),
                     ("not started", running, [[]], 110, True),
                     ("an error before it started", running, [[error]], 130, False),
                     ("the follower ended", ended, [[]], 130, False),

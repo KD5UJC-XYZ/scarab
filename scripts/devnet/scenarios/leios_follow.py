@@ -7,7 +7,7 @@ under which the Leios build keeps its endorser-block store, `LeiosStorage.follow
 (`--local-socket`). It reads the genesis directory `start_nodes` writes, whose `config.json` is the cluster's own,
 `LeiosMinOfferLead` included. Its container joins the reference container's network namespace
 (`cluster.scala_container`), so it reaches reference node `--follow-node` at `127.0.0.1:<port>` of `ports.json`,
-started at once in the `CLOCK_LEAD` seconds before the network's clock; a forging one that is not running by then
+started at once in the `CLOCK_LEAD` seconds before the network's clock; a forging one that is not ready by then
 makes the run incomplete (`late_start`).
 
 The end of the run is ordered so that the whole chain the Scala node selected lies in the reference nodes'
@@ -628,7 +628,7 @@ def late_start(root, process, kinds, deadline):
     is the follower's own; so is a failure before it, and the end of the run's time: the run's next check of each
     reports it."""
     start = genesis_start(root)
-    late = "the follower was not running when the network's clock started: too late to be judged"
+    late = "the follower was not ready when the network's clock started: too late to be judged"
     while True:
         over = time.time() >= start + LOG_DELAY
         events, _ = read_log(SINGLE_FOLLOWER.log(root))
