@@ -540,9 +540,115 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     assertEquals(TxSubmissionPolicy.replyWithin(Vector(2499996L)), 1)
     assertEquals(TxSubmissionPolicy.replyWithin(Vector(2499997L)), 0)
     assertEquals(TxSubmissionPolicy.replyWithin(Vector(1L, 2499996L, 1L)), 1)
-    // the largest reply the window allows: ten bodies of 65,536 bytes
-    assertEquals(TxSubmissionPolicy.replyWithin(Vector.fill(10)(65545L)), 10)
-    assertEquals(TxSubmission2.advertisedSize(TxSubmission2.MaxOriginalBytes), Right(65545L))
+    // the largest reply the window allows: ten bodies of 65,540 bytes
+    assertEquals(TxSubmissionPolicy.replyWithin(Vector.fill(10)(65549L)), 10)
+    assertEquals(TxSubmission2.advertisedSize(TxSubmission2.MaxOriginalBytes), Right(65549L))
+
+  /** What the inbound side does when a peer offers one transaction of `size` bytes and delivers it:
+    * the sizes of the transactions it submitted once it asks for more ids, or the error its
+    * connection ends with. The transaction is one the structural reader frames,
+    * `[{0: bytes}, {}, true, null]`, in Conway's `GenTx`.
+    */
+  private def delivered(size: Int): IO[Either[NetworkError, Either[NetworkError, Vector[Int]]]] =
+    import xyz.kd5ujc.scarab.crypto.Blake2b
+    import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError}
+    def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    def word32(n: Int): Bytes = Bytes.fromArray(java.nio.ByteBuffer.allocate(4).putInt(n).array())
+    val body = hex("a1005a") ++ word32(size - 11) ++ Bytes(Vector.fill(size - 11)(0.toByte))
+    val tx = hex("84") ++ body ++ hex("a0f5f6")
+    assertEquals(tx.size, size)
+    val offer =
+      hex("82019f8282065820") ++ Blake2b.hash256.hash(body) ++ hex("1a") ++ word32(size + 9) ++
+        hex("ff")
+    val reply = hex("82039f8206d8185a") ++ word32(size) ++ tx ++ hex("ff")
+    assertEquals(reply.size, size + 13)
+    val eraCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val idle = eraCodec.muxIncremental(State.Idle, Role.Server)
+    typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535, maxMessageBytes = 3000000),
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 65535,
+          ingress = IngressLimits.Ingress.symmetric(_ => 3000000L)
+        )
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          submitted <- Ref.of[IO, Vector[Int]](Vector.empty)
+          sink = new TxSubmission2Runtime.Sink[IO, TxSubmission2.EraTxId, TxSubmission2.EraTx]:
+            def known(tid: TxSubmission2.EraTxId): IO[Boolean] = IO.pure(false)
+            def submit(reply: TxSubmission2Runtime.Reply[TxSubmission2.EraTx])(using
+                cats.mtl.Raise[IO, NetworkError]
+            ): IO[Unit] =
+              submitted.update(_ ++ reply.ready.collect {
+                case TxSubmission2.EraTx(Era.Conway, original) => original.size
+              })
+          result <- Resource
+            .make(
+              typed(
+                TxSubmission2Runtime.server(
+                  s,
+                  sink,
+                  eraCodec,
+                  TxSubmission2Runtime.eraRules,
+                  TxSubmission2Runtime.ServerSettings(),
+                  _ => ProtocolError.UnknownTxSubmission2TagStateArity
+                )
+              ).start
+            )(_.cancel)
+            .use { running =>
+              val peer = typed {
+                for
+                  _ <- c.send(hex("8106"))
+                  _ <- c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle)
+                  _ <- c.send(offer)
+                  asked <- c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle)
+                  _ = assertEquals(
+                    asked,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(TxSubmission2.EraTxId(Era.Conway, Blake2b.hash256.hash(body)))
+                    )
+                  )
+                  _ <- c.send(reply)
+                  _ <- c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle)
+                  sizes <- submitted.get
+                yield sizes
+              }
+              IO.race(running.joinWithNever, peer).map {
+                case Left(ended)        => ended.flatMap(_ => fail("the inbound side ended"))
+                case Right(Right(took)) => Right(took)
+                case Right(Left(error)) => fail(s"the peer's side failed: $error")
+              }
+            }
+        yield result
+      }
+    }
+
+  // A transaction of 65,536 bytes to the ledger is 65,537 on the wire in its form with the
+  // validity flag, and is carried; the bound is `TxSubmission2.MaxOriginalBytes`.
+  test("a delivered transaction a byte over 65,536 is read and submitted"):
+    delivered(65537).map(got => assertEquals(got, Right(Right(Vector(65537)))))
+
+  test("a delivered transaction of the codec's bound is read and submitted"):
+    delivered(65540).map(got => assertEquals(got, Right(Right(Vector(65540)))))
+
+  test("a delivered transaction a byte past the codec's bound ends the connection"):
+    delivered(65541).map(got =>
+      assertEquals(
+        got,
+        Right(
+          Left(
+            NetworkError.Decode(
+              TxSubmission2.MiniProtocolId,
+              xyz.kd5ujc.scarab.protocol.ProtocolError.StringLimitExceeded
+            )
+          )
+        )
+      )
+    )
 
   test("credit is checked before any body is looked up; invalid numeric callers stay typed"):
     assertEquals(

@@ -289,8 +289,8 @@ object TxSubmissionPolicy:
     *
     * The bound cannot be reached today and is kept as defence in depth. The bodies of one reply are
     * those of distinct ids of the unacknowledged window, so at most [[MaxUnacknowledged]] (10),
-    * each at most `TxSubmission2.MaxOriginalBytes` (65,536) bytes, 65,545 encoded (a held
-    * transaction is also no larger than the protocol's maximum transaction size): 655,454 bytes at
+    * each at most `TxSubmission2.MaxOriginalBytes` (65,540) bytes, 65,549 encoded (a held
+    * transaction is also no larger than the protocol's maximum transaction size): 655,494 bytes at
     * most.
     */
   def replyWithin(sizes: Vector[Long]): Int =
