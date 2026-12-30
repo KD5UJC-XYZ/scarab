@@ -13,6 +13,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   FuturePParams,
   ShelleyBasedEra
 }
+import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** How far a ledger reaches, what comes first at its edges, and which era it forecasts. */
@@ -115,28 +116,52 @@ class ForecastSuite extends FunSuite:
     )
   }
 
-  test("a ledger whose forecast is in an era before the parent's gives no verdict") {
-    // Allegra from epoch 1 and Mary from epoch 2, of 10 slots: a forecast reaches 15 slots
-    val forks =
-      HardForkConfig.fromEpochs(Map(Era.Allegra -> BigInt(1), Era.Mary -> BigInt(2)))
+  /** On epochs of 10 slots, where a forecast reaches 15: the era of `next` from epoch 1 and `third`
+    * from epoch 2, a block of each, and the first era's ledger, which still reaches slot 23 and
+    * forecasts the second era there.
+    */
+  private def behind[A <: EraTag, B <: EraTag](
+      first: ShelleyBasedEra[A],
+      next: ShelleyBasedEra[B],
+      third: Era
+  ): Unit =
+    val second = EraNes.eraOf(next)
+    val earlier =
+      Era.values.filter(e => e != Era.Byron && e != Era.Shelley && e.ordinal < second.ordinal)
+    val forks = HardForkConfig.fromEpochs(
+      earlier.map(_ -> BigInt(0)).toMap ++ Map(second -> BigInt(1), third -> BigInt(2))
+    )
     val short = geometry().copy(epochLength = TestGeometry.slots(10))
-    val shelley = Net(ShelleyBasedEra.SShelley, short, forks = Some(forks))
-    val allegra = Net(ShelleyBasedEra.SAllegra, short, forks = Some(forks))
-    def judged(chain: Candidate, anchor: LedgerAnchor, era: Era, slot: Int) =
-      chain.extend(anchor, one.signed(era, shelley.fields(chain, slot, in = era)))
-    val first = shelley.grow(shelley.origin, one, 8)
-    val old = shelley.anchor(after(first))
-    val second = valid(judged(first, old, Era.Allegra, 10))
-    val third = valid(judged(second, allegra.anchor(after(second)), Era.Mary, 20))
-    // the old ledger still reaches slot 23, and forecasts Allegra there
-    assertEquals(
-      noVerdict(judged(third, old, Era.Allegra, 21)),
-      NoVerdict.Anchor(AnchorError.BehindParent(Era.Allegra, Era.Mary))
+    val net = Net(first, short, forks = Some(forks))
+    val later = Net(next, short, forks = Some(forks))
+    val origin = net.grow(net.origin, one, 8)
+    val old = net.anchor(after(origin))
+    val entered =
+      valid(origin.extend(old, one.signed(second, net.fields(origin, 10, in = second))))
+    val further = valid(
+      entered.extend(
+        later.anchor(after(entered)),
+        one.signed(third, net.fields(entered, 20, in = third))
+      )
     )
     // the reference checks the envelope before it reads the state
-    refusal(judged(third, old, Era.Mary, 21)) match
-      case HeaderRefusal.Envelope(EnvelopeError.WrongEra(Era.Mary, Era.Allegra, _, _)) => ()
-      case other => fail(s"$other")
+    refusal(further.extend(old, one.signed(third, net.fields(further, 21, in = third)))) match
+      case HeaderRefusal.Envelope(EnvelopeError.WrongEra(_, _, _, _)) => ()
+      case other                                                      => fail(s"$other")
+    // proved with the nonce after `entered`: a state cannot be taken back to the second era
+    val tip = after(further).getOrElse(fail("no block"))
+    val fields = net
+      .fields(entered, 21, in = second)
+      .copy(blockNo = tip.blockNo + 1, prevHash = Some(tip.hash))
+    assertEquals(
+      noVerdict(further.extend(old, one.signed(second, fields))),
+      NoVerdict.Anchor(AnchorError.BehindParent(second, third))
+    )
+
+  test("a ledger whose forecast is in an era before the parent's gives no verdict") {
+    behind(ShelleyBasedEra.SShelley, ShelleyBasedEra.SAllegra, Era.Mary)
+    // the parent's state is Praos's and the forecast's era runs TPraos
+    behind(ShelleyBasedEra.SMary, ShelleyBasedEra.SAlonzo, Era.Babbage)
   }
 
   /** `chain` in the last slot of epoch 0, whose definite update is to `major`. */

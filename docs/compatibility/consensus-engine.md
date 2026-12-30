@@ -19,6 +19,6 @@ implemented: `Candidate.extend` runs the header rules the node runs, on the head
 - Byron, the handover to Shelley and Dijkstra are not covered yet: a header of either era gets no verdict, and a selection does not start in them ([#2024](https://github.com/KD5UJC-XYZ/scarab/issues/2024)). The first Shelley block after a Byron span is therefore not judged.
 - No reference verdict is recorded for an altered header. One would need a program linked against ouroboros-consensus.
 - No recorded chain has a fork, so the preference between two chains rests on the reference's source.
-- A header whose slot is before the ledger's block is refused by the envelope alone. The reference has no forecast there, and its client asks for none.
+- A header whose slot is before the ledger's block is refused by the envelope alone, unless the parent's number or slot is the last of 64 bits, which gives no verdict. The reference has no forecast there, and its client asks for none.
 - The engine cannot tell that a ledger is the one its chain produces, that its pools' shares and keys and its genesis delegations could come from a chain, that its count of blocks after the voting deadline is right, or that a checkpoint is a real one.
 - It judges headers only: a body's hash and size, and the clock, are the caller's.

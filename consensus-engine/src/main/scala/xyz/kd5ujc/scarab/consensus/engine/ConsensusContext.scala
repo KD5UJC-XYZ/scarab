@@ -33,6 +33,12 @@ enum ContextError extends WordedError:
   /** An epoch of no slots. */
   case EmptyEpochs
 
+  /** An epoch of 2^63 slots or more. The reference computes a slot's place in TPraos's overlay
+    * schedule in a signed 64-bit number (`Overlay.hs:259-267`, cardano-ledger f649f975), which
+    * wraps there.
+    */
+  case LongEpochs(slots: BigInt)
+
   /** A KES period of no slots. */
   case EmptyKesPeriods
 
@@ -59,6 +65,7 @@ enum ContextError extends WordedError:
     case RollbackLimit(blocks)   => s"a rollback limit of $blocks blocks is below 1"
     case SecurityParameter(k)    => s"the security parameter $k does not fit in 32 bits"
     case EmptyEpochs             => "an epoch has no slots"
+    case LongEpochs(slots)       => s"an epoch of $slots slots exceeds a signed 64-bit number"
     case EmptyKesPeriods         => "a KES period has no slots"
     case ActiveSlots(cause)      => cause.message
     case StabilityWindow(window) => s"twice the stability window of $window slots exceeds 64 bits"
@@ -146,6 +153,11 @@ object ConsensusContext:
         ContextError.SecurityParameter(geometry.k)
       )
       _ <- Either.cond(geometry.epochSize > 0, (), ContextError.EmptyEpochs)
+      _ <- Either.cond(
+        geometry.epochSize <= Long.MaxValue,
+        (),
+        ContextError.LongEpochs(geometry.epochSize)
+      )
       _ <- Either.cond(!globals.kes.slotsPerPeriod.isZero, (), ContextError.EmptyKesPeriods)
       active <- Leader.Fraction
         .checked(coefficient.numerator, coefficient.denominator)

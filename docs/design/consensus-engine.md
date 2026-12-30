@@ -95,7 +95,8 @@ immutable tip, so no switch can roll back more.
 `adopt` does not ask which chain is preferred: the caller decides, after its own check of the bodies. It joins the
 selection's blocks up to the shared one with the candidate's after it, moves the immutable tip forward for good, and names
 the blocks that became immutable by it. Two chains whose states differ at the newest shared block are not comparable:
-their selections were started from checkpoints that disagree, and joined they would hold states no one chain has. After a detour that made a block of one branch immutable, the other branch is no
+joined, they would hold states no one chain has. Their selections were started from checkpoints that disagree, or a shared
+header was judged from different ledgers or as of different eras. After a detour that made a block of one branch immutable, the other branch is no
 longer comparable. A candidate belongs to the context of its selection; one of another context is not comparable, since
 two contexts can hold different header checkpoints.
 
@@ -146,7 +147,7 @@ The rules' error type also carries this build's own problems. One total match so
 | The anchor is not on the candidate, or does not fit it; its forecast is in an era before the parent's, and the envelope holds | No verdict: the anchor |
 | The ledger has a pool's stake without its VRF key or the key without the stake, or no genesis delegation for an active overlay slot, and that is why the rules refuse | No verdict: the anchor |
 | A crypto provider failed | No verdict: provider |
-| A 64-bit result the reference would wrap: the horizon, the header's slot plus the nonce window, the next epoch's first slot, the number and the slot after the parent's | No verdict: out of range |
+| A 64-bit result that does not fit, which the reference would wrap or, for a successor, not have: the horizon, the header's slot plus the nonce window, the next epoch's first slot, the number and the slot after the parent's | No verdict: out of range |
 | The state is of another protocol, a word does not fit, a threshold's own input is malformed, or a case of Byron, Praos2 or the handover arrives | No verdict: defect |
 | An exception, exhausted stack included | No verdict: thrown |
 
@@ -157,7 +158,7 @@ The rules' error type also carries this build's own problems. One total match so
   Shelley k that does not fit in 32 bits, where the reference's voting threshold wraps
   (`Shelley/ShelleyHFC.hs`, `shelleyTransition`); the Leios and 12.0 builds, and a highest major version other than the
   releases' 11, until stage 3. It also refuses twice a stability window that does not fit in 64 bits, which the reference
-  wraps, epochs or KES periods of no slots, and a configured checkpoint whose hash is not of 32 bytes. The version is the one the configuration advertises, before the node's own limit of 11 is
+  wraps, epochs or KES periods of no slots, epochs of 2^63 slots or more, where the overlay schedule wraps, and a configured checkpoint whose hash is not of 32 bytes. The version is the one the configuration advertises, before the node's own limit of 11 is
   applied to it: with experimental hard forks a TPraos header is judged differently.
 - `Selection.start` takes the checkpoint with the first Shelley epoch when the configuration leaves the Byron span to be
   learned, as mainnet's and preprod's do, and resolves with it both the geometry and the globals' first epoch. It refuses:

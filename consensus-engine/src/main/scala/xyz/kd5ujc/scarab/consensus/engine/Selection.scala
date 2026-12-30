@@ -20,8 +20,8 @@ enum NotComparable:
   /** They share no block at or after the selection's immutable tip. */
   case NoSharedBlock
 
-  /** Their states after the newest block they share differ, or their origins' do: they were started
-    * from checkpoints that disagree.
+  /** Their states at the newest place they share differ. They were started from checkpoints that
+    * disagree, or a shared header was judged from different ledgers or as of different eras.
     */
   case OtherState(shared: Point)
 

@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.ledger.{
   EpochGeometry,
   GenDelegPair,
   PoolDistribution,
+  PraosError,
   ProtocolParams,
   ProviderDefect,
   TPraosError,
@@ -111,6 +112,21 @@ class NoVerdictSuite extends FunSuite:
       )
     check(Net(ShelleyBasedEra.SMary))
     check(net)
+    // Praos looks for the counter first, which an issuer has after its first block
+    val chain = net.grow(net.origin, one, 1)
+    def later(change: PoolDistribution => PoolDistribution) =
+      chain.extend(
+        net.anchor(chain.tip, l => l.copy(pools = change(l.pools))),
+        one.signed(net.era, net.fields(chain, 2))
+      )
+    assertEquals(
+      noVerdict(later(p => p.copy(stake = p.stake - one.id))),
+      NoVerdict.Anchor(AnchorError.IncompletePool(one.id))
+    )
+    assertEquals(
+      refusal(later(p => p.copy(stake = p.stake - one.id, vrf = p.vrf - one.id))),
+      HeaderRefusal.Praos(PraosError.IssuerWithoutStake(one.id))
+    )
   }
 
   test("an active overlay slot of a ledger without genesis delegations") {
@@ -177,11 +193,17 @@ class NoVerdictSuite extends FunSuite:
       noVerdict(late(near, last - 16, last - 15)),
       NoVerdict.OutOfRange(WideQuantity.NonceWindow, last + 5)
     )
-    val half = BigInt(2).pow(63)
-    val long = near.copy(epochLength = TestGeometry.slots(half.toLong))
+    // the third epoch of three eighths of the range ends past it
+    val eighth = BigInt(2).pow(61)
+    val long = near.copy(epochLength = TestGeometry.slots((eighth * 3).toLong))
     assertEquals(
-      noVerdict(late(long, half + 1, half + 2)),
-      NoVerdict.OutOfRange(WideQuantity.NextEpoch, last + 1)
+      noVerdict(late(long, eighth * 6 + 1, eighth * 6 + 2)),
+      NoVerdict.OutOfRange(WideQuantity.NextEpoch, eighth * 9)
+    )
+    // a slot before the ledger's, whose parent has the last slot
+    assertEquals(
+      noVerdict(late(near, last, last - 1)),
+      NoVerdict.OutOfRange(WideQuantity.NextSlot, last + 1)
     )
     assertEquals(
       noVerdict(late(near, 100, 101, number = last)),
