@@ -698,13 +698,19 @@ class OutboundReuseSuite extends FailsOnUncaught:
       def after(ticket: Long, max: Int) = IO.never
       def awaitAfter(ticket: Long) = IO.unit
       def bodies(requests: Vector[(Bytes, Long)]) = nothingToOffer.bodies(requests)
-    demotedWhileIntersecting(stuck).map { (ended, lost) =>
-      assertEquals(
-        ended.leftMap(_.cause),
-        Left(PeerActionError.TimedOut(PeerOperation.Deactivate))
-      )
-      assertEquals(lost, Vector("unavailable: tx-submission-2 timed out in Deactivate"))
-    }
+    // over several schedules: the connection's monitor demotes the peer too once BlockFetch has
+    // returned, and where its limit passes first our call ends with the failures it recorded
+    demotedWhileIntersecting(stuck)
+      .map { (ended, lost) =>
+        ended.leftMap(_.cause) match
+          case Left(
+                PeerActionError.TimedOut(PeerOperation.Deactivate) |
+                PeerActionError.ApplicationFailures(_)
+              ) =>
+          case other => fail(other.toString)
+        assertEquals(lost, Vector("unavailable: tx-submission-2 timed out in Deactivate"))
+      }
+      .replicateA_(20)
   }
 
   // a replacement's report is its own: what an earlier session saw, or reports late, is never

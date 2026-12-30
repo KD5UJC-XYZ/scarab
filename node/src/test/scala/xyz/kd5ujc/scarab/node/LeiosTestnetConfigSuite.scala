@@ -206,9 +206,12 @@ class LeiosTestnetConfigSuite extends FunSuite:
         .copy(experimentalProtocolsEnabled = false)
         .ntcVersionOffer(ReferenceBuild.Leios)
     assertEquals((withoutKey.table, withoutKey.max), (NtcVersionTable.Leios, NtcVersion.V23))
-    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+    Vector(
+      ReferenceBuild.Release11_1 -> NtcVersionTable.Release,
+      ReferenceBuild.Release11_2 -> NtcVersionTable.Release11_2
+    ).foreach { (build, table) =>
       val release = config.settings.ntcVersionOffer(build)
-      assertEquals((release.table, release.max), (NtcVersionTable.Release, NtcVersion.V23), build)
+      assertEquals((release.table, release.max), (table, NtcVersion.V23), build)
     }
   }
 
