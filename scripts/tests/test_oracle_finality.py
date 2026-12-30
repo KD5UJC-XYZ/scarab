@@ -389,23 +389,155 @@ class RunTest(unittest.TestCase):
         self.assertIn("cannot be rebuilt from its log", failures[0])
 
 
+class BoundaryCoverageTest(unittest.TestCase):
+    """The boundaries owed are the follower's own chain's, whether or not a digest was written of them."""
+    def coverage(self, compared=(), **rows):
+        from devnet.epochs import Epochs
+        slots = (5, 20, 130, 160, 210, 330)
+        blocks = [finality.Block(slot, h(n), n) for n, slot in enumerate(slots)]
+        named = [{"hash": h(int(n[1:])), "slot": slots[int(n[1:])], **row} for n, row in rows.items()]
+        return finality.boundary_coverage(named, blocks, Epochs(1, 10, 100), compared)
+
+    def test_a_boundary_without_a_digest_fails(self):
+        matched = {"verdict": finality.Verdict.COMPARE, "matched": True}
+        self.assertEqual(self.coverage(b2=matched, b4=matched, b5=matched)[1], [])
+        summary, failures = self.coverage(b2=matched, b5=matched)
+        self.assertEqual(summary, {"matched": [2, 4], "notMatched": {3: "noDigest"}})
+        self.assertIn("epochs [3] was not compared", failures[0])
+
+    def test_a_boundary_not_yet_final_on_the_reference_is_named_and_no_failure(self):
+        matched = {"verdict": finality.Verdict.COMPARE, "matched": True}
+        waiting = {"verdict": finality.Verdict.NOT_YET_IMMUTABLE}
+        self.assertEqual(self.coverage(b2=matched, b4=matched, b5=waiting),
+                         ({"matched": [2, 3], "notMatched": {4: "notYetImmutable"}}, []))
+        self.assertEqual(len(self.coverage(b2=matched, b4=matched, b5={"verdict": finality.Verdict.COMPARE})[1]), 1)
+
+
+    def test_a_boundary_the_follower_may_still_roll_back_needs_another_matched_state_of_its_epoch(self):
+        """Epoch 4's first block, at slot 330, is a volatile fork: neither a failure nor a match."""
+        matched = {"verdict": finality.Verdict.COMPARE, "matched": True}
+        volatile = {"verdict": finality.Verdict.NOT_FINAL_ON_FOLLOWER}
+        rows = {"b2": matched, "b4": matched, "b5": volatile}
+        summary = {"matched": [2, 3], "notMatched": {4: "notFinalOnFollower"}}
+        self.assertEqual(self.coverage(compared=[340], **rows), (summary, []))
+        for elsewhere in ((), [250]):  # epoch 3's
+            with self.subTest(elsewhere=elsewhere):
+                became, failures = self.coverage(compared=elsewhere, **rows)
+                self.assertEqual((became, len(failures)), (summary, 1))
+                self.assertIn("epochs [4] is not final on the follower", failures[0])
+
+    def test_the_matched_states_of_a_run_are_read_from_its_comparisons(self):
+        from devnet.compare import matched_slots
+        answers = {"DebugNewEpochState": {"matched": True}, "GetUTxOWhole": {"matched": True}}
+        rows = [{"era": "conway", "wholeState": {"slot": 340, "answers": answers}},
+                {"era": "conway", "wholeState": {"slot": 350, "answers": {**answers, "GetUTxOWhole": {"matched": False}}}},
+                {"era": "conway", "wholeState": {"slot": 355, "answers": {"DebugNewEpochState": {"matched": True}}}},
+                {"era": "conway", "wholeState": {"skipped": "no common point"}}, {"tip": {"slot": 360}, "matched": True}]
+        with tempfile.TemporaryDirectory() as t:
+            file = pathlib.Path(t) / "compare.jsonl"
+            self.assertEqual(matched_slots(file), set())
+            file.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            self.assertEqual(matched_slots(file), {340})
+
+
 class AnalyserTest(unittest.TestCase):
-    """The db-analyser of the reference container is 11.1.3's, whichever node the pools run."""
+    """A db-analyser judges only a run of its own release: the follower's build and pool 1's node have to be it."""
+    REVISION = {"11.1": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb", "11.2": "206291115de9cc2c6661827e60748468062f421b",
+                "12.0": "d9ee5c7aae585c611c1f16111da100955451b998",
+                "11.2.1": "90bc1cd9380a78a63091ff673f8c5693152c8f60"}
+
+    def analyser(self, content=b"the analyser of 11.2.4"):
+        """A file for `--analyser`, and the table with that content's hash as 11.2.4's."""
+        import dataclasses
+        import hashlib
+        from unittest.mock import patch
+        from devnet.nodebuilds import NodeBuild
+        from oracle import analyse
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        file = pathlib.Path(directory.name) / "db-analyser"
+        file.write_bytes(content)
+        entry = dataclasses.replace(analyse.ANALYSERS[NodeBuild.RELEASE_11_2],
+                                    sha256=hashlib.sha256(b"the analyser of 11.2.4").hexdigest())
+        table = patch.dict(analyse.ANALYSERS, {NodeBuild.RELEASE_11_2: entry})
+        table.start()
+        self.addCleanup(table.stop)
+        return str(file)
+
+    def require(self, build, images, analyser=None):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from oracle import devnet
+        from devnet.nodebuilds import release_of
+        with patch.object(devnet, "image_release",
+                          side_effect=lambda name, image: release_of(f"git rev {self.REVISION[image[4:]]}\n")):
+            devnet.require_analyser(SimpleNamespace(name="n", reference_build=build, node_image=images,
+                                                    analyser=analyser))
 
     def test_a_run_of_another_build_or_node_is_refused(self):
-        from types import SimpleNamespace
-        from oracle import devnet
-        other = "cardano-reference-12.0.0:local"
-        own = devnet.REFERENCE_IMAGE
-        for build, images in ((None, None), ("11.1", None), ("11.1", [f"2={other}"]), ("11.1", [own]),
-                              (None, [f"1={own}"]), (None, [other, f"1={own}"])):
-            devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
-        devnet.require_analyser(SimpleNamespace())
-        for build, images in (("12.0", [other]), ("12.0", None), ("11.2", None), (None, [other]),
-                              (None, [f"1={other}"])):
-            with self.subTest(build=build, images=images), \
+        from oracle.analyse import REFERENCE_IMAGE as own
+        given = self.analyser()
+        for build, images in ((None, None), ("11.1", None), ("11.1", ["2=ref:12.0"]), ("11.1", [own]),
+                              (None, [f"1={own}"]), (None, ["ref:12.0", f"1={own}"])):
+            self.require(build, images)
+        self.require("11.2", ["ref:11.2"], given)
+        for build, images, analyser in (
+                ("12.0", ["ref:12.0"], None), ("12.0", ["ref:12.0"], given), ("12.0", None, None),
+                ("leios-rc-2026w47", ["ref:11.2"], given), (None, ["ref:12.0"], None), (None, ["1=ref:12.0"], None),
+                ("11.2", ["ref:11.2"], None), ("11.2", None, given), ("11.2", ["2=ref:11.2"], given),
+                ("11.2", ["ref:12.0"], given), ("11.1", None, given), ("11.2", ["ref:11.2"], given + "-absent")):
+            with self.subTest(build=build, images=images, analyser=analyser), \
                     self.assertRaisesRegex(SystemExit, "cannot judge a run of --reference-build"):
-                devnet.require_analyser(SimpleNamespace(reference_build=build, node_image=images))
+                self.require(build, images, analyser)
+
+    def test_another_release_of_the_same_build_is_refused(self):
+        given = self.analyser()
+        with self.assertRaisesRegex(SystemExit, "pool 1 runs cardano-node 11.2.1, and the db-analyser is of 11.2.4"):
+            self.require("11.2", ["ref:11.2.1"], given)
+        self.assertIn("pool 1 runs cardano-node 11.2.1", self.refused_run(self.start("11.2"), "11.2.1", given))
+
+    def test_a_comparison_that_cannot_be_made_leaves_the_follower_running(self):
+        """`devnet.py oracle` beside an 11.2.4 pool 1 and a running follower, but for what each case names."""
+        import hashlib
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from devnet import oracle_cmd
+        from oracle import devnet
+        given = self.analyser()
+        pinned = hashlib.sha256(b"the analyser of 11.2.4").hexdigest()
+
+        def ask(analyser=given, mirrored="11.2", digests=1, in_container=pinned):
+            def docker(*args, **_):
+                return SimpleNamespace(stdout=f"{in_container}  db-analyser\n" if "sha256sum" in args
+                                       else f"git rev {self.REVISION['11.2']}\n")
+            with tempfile.TemporaryDirectory() as t, \
+                    patch.object(oracle_cmd, "data_root", return_value=pathlib.Path(t)), \
+                    patch.object(devnet, "docker", side_effect=docker), \
+                    patch.object(oracle_cmd, "docker", return_value=SimpleNamespace(stdout="running\n")), \
+                    patch.object(devnet, "stop_follower", side_effect=AssertionError("stopped")):
+                (pathlib.Path(t) / "follower.jsonl").write_text(
+                    "".join(json.dumps(e) + "\n" for e in self.start(mirrored)))
+                (pathlib.Path(t) / "dump").mkdir()
+                for n in range(digests):
+                    (pathlib.Path(t) / "dump" / f"{n}-{n:064x}.json").write_text("{}")
+                oracle_cmd.oracle(SimpleNamespace(name="n", analyser=analyser))
+        with self.assertRaisesRegex(AssertionError, "stopped"):  # nothing in its way
+            ask()
+        for name, case, why in (("no file", {"analyser": None}, "give --analyser"),
+                                ("another file", {"analyser": __file__}, "is not the db-analyser"),
+                                ("a follower of another build", {"mirrored": "11.1"}, "names \\['11.1'\\] as what"),
+                                ("no digests", {"digests": 0}, "wrote no state digests"),
+                                ("another program in the container", {"in_container": "00"}, "SHA-256 is 00")):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, f"{why}.*the follower was left as it is"):
+                ask(**case)
+
+    def test_a_node_of_no_known_release_is_a_failure_of_the_comparison(self):
+        self.REVISION = {**self.REVISION, "unknown": "ab" * 20}
+        self.assertIn("oracle: ", self.refused_run(self.start("11.2"), "unknown", self.analyser(), in_container="00"))
+
+    def test_another_file_is_not_the_analyser(self):
+        with self.assertRaisesRegex(SystemExit, "is not the db-analyser of 11.2.4"):
+            self.require("11.2", ["ref:11.2"], self.analyser(b"the one of 11.1.3"))
 
     @staticmethod
     def start(*builds, reached=True):
@@ -413,11 +545,26 @@ class AnalyserTest(unittest.TestCase):
         return [{"event": "plutusVm", "vm": "scarab"}, *({"event": "referenceBuild", "build": b} for b in builds),
                 *([started()] if reached else [])]
 
-    def refused_run(self, log, node):
-        """`run` over a follower whose log is `log`, beside a pool 1 whose node is `node`; its failure."""
+    def refused_run(self, log, node, analyser=None, in_container=None):
+        """`run` over a follower whose log is `log`, beside a pool 1 whose node is of the build `node`, where the
+        analyser in the container has the SHA-256 `in_container` (None: the pinned one of `node`); its failure."""
         from types import SimpleNamespace
         from unittest.mock import patch
-        from oracle import devnet
+        from oracle import analyse, devnet
+        pinned = {b.value: r.sha256 for b, r in analyse.ANALYSERS.items()}
+
+        def docker(*args, **_):
+            asked = args[-1]
+            if "--version" in asked:
+                return SimpleNamespace(stdout=f"cardano-node\ngit rev {self.REVISION[node]}\n")
+            if args[2] == "mkdir" or "mkdir" in asked:
+                raise AssertionError("the container's user may not write there")
+            if args[2] == "cat":
+                return SimpleNamespace(stdout="{}")
+            if args[2] == "sha256sum":
+                return SimpleNamespace(stdout=f"{in_container or pinned[node]}  {asked}\n")
+            return SimpleNamespace(stdout="/bin/db-analyser\n")
+
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
             (root / "dump").mkdir()
@@ -426,8 +573,9 @@ class AnalyserTest(unittest.TestCase):
             with patch.object(devnet, "follower_chain", return_value=None), \
                     patch.object(devnet, "security_param", return_value=K), \
                     patch.object(devnet, "copy_db", side_effect=AssertionError("the analyser was used")), \
-                    patch.object(devnet, "docker", return_value=SimpleNamespace(stdout=f"{node}\n")):
-                summary, failures = devnet.run("pw-test", root)
+                    patch.object(devnet, "put_file"), \
+                    patch.object(devnet, "docker", side_effect=docker):
+                summary, failures = devnet.run("pw-test", root, log=lambda _: None, analyser=analyser)
         self.assertEqual((summary, len(failures)), ({"digests": 1}, 1))
         return failures[0]
 
@@ -442,13 +590,99 @@ class AnalyserTest(unittest.TestCase):
                 "a start of 12.0 that lost its line": [*own, *start("12.0", reached=False)],
                 "a failed one of 12.0": [*start("12.0", reached=False), *own]}.items():
             with self.subTest(name):
-                self.assertIn("the follower's log names", self.refused_run(log, "own"))
+                self.assertIn("the follower's log names", self.refused_run(log, "11.1"))
         for log in (own, [*own, *own], [*start("11.1", reached=False), *own]):
             with self.assertRaisesRegex(AssertionError, "the analyser was used"):
-                self.refused_run(log, "own")
+                self.refused_run(log, "11.1")
 
     def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
-        self.assertIn("pool 1 runs another image's node", self.refused_run(self.start("11.1"), "other"))
+        self.assertIn("give --analyser", self.refused_run(self.start("11.1"), "11.2"))
+        self.assertIn("no db-analyser is known for 12.0", self.refused_run(self.start("12.0"), "12.0"))
+        self.assertIn("the follower's log names", self.refused_run(self.start("11.1"), "11.2", self.analyser()))
+
+    def compared_run(self, build, analyser):
+        """`run` over one digest of a chain of two epochs: (summary, failures, the programs the container ran, the
+        layout its states were read in)."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from oracle import analyse, compare, devnet
+        pinned = {b.value: r.sha256 for b, r in analyse.ANALYSERS.items()}
+        chain = [finality.Block(slot, h(n), n) for n, slot in enumerate((90, 110, 120, 130, 140, 150))]
+        ran, layouts = [], []
+
+        def docker(*args, **_):
+            if args[2] in ("cat", "sha256sum"):
+                return SimpleNamespace(stdout="{}" if args[2] == "cat" else f"{pinned[build]}  x\n")
+            if "--version" in args[-1]:
+                return SimpleNamespace(stdout=f"git rev {self.REVISION[build]}\n")
+            if "--db" not in args:
+                return SimpleNamespace(stdout="/bin/db-analyser\n")
+            ran.append(args[2])
+            blocks = "".join(f"BlockNo {b.block_no}\tSlotNo {b.slot}\t{b.hash}\n" for b in chain)
+            return SimpleNamespace(returncode=0, stderr="", stdout=blocks + "ImmutableDB tip: Point (SlotNo 150, x)\n")
+
+        def process(argv, **_):
+            ran.append(argv[3])
+            return SimpleNamespace(returncode=0, stderr="", stdout="Snapshot stored at SlotNo 110")
+
+        def reduced(_, layout):
+            layouts.append(layout)
+            return {"point": {"hash": h(1)}, "era": "Conway", "epoch": 1, "utxo": {"count": 1}}
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            for directory in ("dump", "genesis"):
+                (root / directory).mkdir()
+            (root / "genesis" / "shelley-genesis.json").write_text(json.dumps({"epochLength": 100}))
+            (root / "dump" / f"{110:012d}-{h(1)}.json").write_text(json.dumps({"epoch": 1}))
+            (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in self.start(build)))
+            follower = finality.FollowerChain(chain, {b.hash for b in chain})
+            with patch.object(devnet, "follower_chain", return_value=follower), \
+                    patch.object(devnet, "security_param", return_value=K), patch.object(devnet, "copy_db"), \
+                    patch.object(devnet, "put_file"), patch.object(devnet, "export_snapshot"), \
+                    patch.object(devnet, "docker", side_effect=docker), \
+                    patch.object(analyse.subprocess, "run", side_effect=process), \
+                    patch.object(devnet.ledger, "reduced", side_effect=reduced), \
+                    patch.object(compare, "compare_files", return_value=[]):
+                summary, failures = devnet.run("n", root, log=lambda _: None, analyser=analyser, wait_seconds=0)
+        return summary, failures, set(ran), layouts
+
+    def test_a_run_is_compared_with_the_analyser_of_its_own_release(self):
+        from oracle.analyse import GIVEN, IN_IMAGE
+        from oracle.ledger import Layout
+        given = self.analyser()
+        for build, analyser, version, program, layout in (
+                ("11.1", None, "11.1.3", IN_IMAGE, Layout.NODE_11_1), ("11.2", given, "11.2.4", GIVEN, Layout.NODE_11_2)):
+            summary, failures, ran, layouts = self.compared_run(build, analyser)
+            with self.subTest(build):
+                self.assertEqual((failures, summary["matched"], summary["analyser"]["version"]), ([], 1, version))
+                self.assertEqual((ran, layouts), ({program}, [layout]))
+                self.assertEqual(summary["boundaries"], {"matched": [1], "notMatched": {}})
+
+    def test_the_analyser_of_11_2_reads_a_configuration_with_every_genesis_hash(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from devnet.nodebuilds import NodeBuild
+        from oracle import analyse, devnet
+        node = {"ByronGenesisFile": "byron-genesis.json", "ShelleyGenesisFile": "shelley-genesis.json",
+                "ConwayGenesisFile": "conway-genesis.json", "ConwayGenesisHash": "kept", "PeerSharing": False}
+
+        def docker(*args, **_):
+            return SimpleNamespace(stdout=json.dumps(node) if args[2] == "cat" else f"{args[3]}:{args[-1]}\n")
+        with patch.object(devnet, "docker", side_effect=docker), patch.object(devnet, "put_file") as written:
+            self.assertEqual(devnet.analyser_config("n", analyse.ANALYSERS[NodeBuild.RELEASE_11_1]), devnet.CONFIG)
+            written.assert_not_called()
+            path = devnet.analyser_config("n", analyse.ANALYSERS[NodeBuild.RELEASE_11_2])
+        self.assertNotEqual(path, devnet.CONFIG)
+        self.assertEqual((written.call_args.args[1], json.loads(written.call_args.args[2])), (path, {
+            **node, "ByronGenesisHash": f"byron:{devnet.ENV}/byron-genesis.json",
+            "ShelleyGenesisHash": f"hash:{devnet.ENV}/shelley-genesis.json"}))
+
+    def test_another_program_in_the_container_judges_nothing(self):
+        given = self.analyser()
+        for build, analyser in (("11.1", None), ("11.2", given)):
+            with self.subTest(build):
+                self.assertIn("the container's /bin/db-analyser is not the db-analyser of",
+                              self.refused_run(self.start(build), build, analyser, in_container=h(5)))
 
 
 class StopFollowerTest(unittest.TestCase):

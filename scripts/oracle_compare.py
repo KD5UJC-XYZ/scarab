@@ -10,7 +10,8 @@
     oracle_compare.py export ...             write the Scala node's immutable store as a Haskell ImmutableDB
 
 For a devnet cluster use `devnet.py e2e --oracle` / `devnet.py oracle`. The Haskell side is the reference
-image's db-analyser (`cardano-reference-11.1.3:local`), run in Docker; everything else is standard library.
+image's db-analyser (`cardano-reference-11.1.3:local`), run in Docker, or with `--reference-build 11.2` the one
+of 11.2.4, given with `--analyser`; everything else is standard library.
 """
 import argparse
 import json
@@ -19,19 +20,25 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from oracle import compare, export, ledger, reference  # noqa: E402
+from devnet.nodebuilds import DEFAULT  # noqa: E402
+from oracle import analyse, compare, export, ledger, reference  # noqa: E402
+
+
+def layout_of(args):
+    """The layout of the `state` files of `--reference-build`."""
+    return next(release.layout for build, release in analyse.ANALYSERS.items() if build.value == args.reference_build)
 
 
 def project(args):
     if args.full:
-        s = ledger.Snapshot(args.snapshot)
+        s = ledger.Snapshot(args.snapshot, layout_of(args))
         print(json.dumps(s.projection(with_utxo=False), indent=1))
     else:
-        print(json.dumps(ledger.reduced(args.snapshot), indent=1))
+        print(json.dumps(ledger.reduced(args.snapshot, layout=layout_of(args)), indent=1))
 
 
 def compare_cmd(args):
-    reference = ledger.reduced(args.snapshot)
+    reference = ledger.reduced(args.snapshot, layout=layout_of(args))
     differences = compare.compare_files(reference, args.digest)
     print(json.dumps({"matched": not differences, "differenceCount": len(differences),
                       "differences": [{"path": p, "reference": str(a)[:400], "scala": str(b)[:400]}
@@ -40,12 +47,28 @@ def compare_cmd(args):
 
 
 def reference_cmd(args):
-    rows = reference.run(args.config, args.db, args.work, args.out, args.epoch_slots, args.first_epoch,
+    try:
+        release = analyse.release_for(args.reference_build, args.analyser)
+    except analyse.NoAnalyser as error:
+        raise SystemExit(str(error)) from error
+    try:
+        rows = reference_rows(args, release)
+    except (reference.OtherSource, reference.UnsafeSource) as error:
+        raise SystemExit(str(error)) from error
+    except reference.NotProjected as error:
+        print(json.dumps({"failed": error.args[0]}), flush=True)
+        raise SystemExit("the reference's states were not all projected") from error
+    print(json.dumps({"epochsProjected": len(rows)}))
+
+
+def reference_rows(args, release):
+    return reference.run(args.config, args.db, args.work, args.out, args.epoch_slots, args.first_epoch,
                          args.last_epoch, jobs=args.jobs, seed_every=args.seed_every, cpus=args.cpus,
                          memory=args.memory, live=args.live, log=lambda m: print(json.dumps(m), flush=True),
                          network_none=args.network_none, full_ledger_validation=args.full_ledger_validation,
-                         byron_epochs=args.byron_epochs, byron_epoch_slots=args.byron_epoch_slots)
-    print(json.dumps({"epochsProjected": len(rows)}))
+                         byron_epochs=args.byron_epochs, byron_epoch_slots=args.byron_epoch_slots,
+                         release=release, analyser=args.analyser and pathlib.Path(args.analyser).resolve(),
+                         threshold=args.threshold)
 
 
 def export_cmd(args):
@@ -87,7 +110,7 @@ def main():
                                           "(db-analyser, in Docker) into --out")
     rf.add_argument("--config", required=True, help="node configuration directory (config.json and genesis files)")
     rf.add_argument("--db", required=True, help="ChainDB directory holding immutable/ (a node's, or an export)")
-    rf.add_argument("--work", required=True, help="working directory (hard-linked ChainDB copies, snapshots)")
+    rf.add_argument("--work", required=True, help="working directory (ChainDBs of links to --db, snapshots); outside --db")
     rf.add_argument("--out", required=True, help="output directory of the projections and index.jsonl")
     rf.add_argument("--epoch-slots", type=int, required=True,
                     help="slots per epoch after the Byron epochs (Preview 86400, preprod and mainnet 432000)")
@@ -101,11 +124,17 @@ def main():
     rf.add_argument("--seed-every", type=int, default=50, help="epochs per segment")
     rf.add_argument("--cpus", type=int, default=2, help="CPUs per db-analyser")
     rf.add_argument("--memory", default="16g", help="memory per db-analyser")
-    rf.add_argument("--live", action="store_true", help="--db is a running node's: copy its finished chunks first")
+    rf.add_argument("--live", action="store_true", help="--db is a running node's: leave out its newest chunk, which it appends to")
     rf.add_argument("--network-none", action="store_true", help="run db-analyser with Docker networking disabled")
     rf.add_argument("--full-ledger-validation", action="store_true",
                     help="db-analyser applies every block with the full ledger rules instead of reapplying it")
+    rf.add_argument("--threshold", type=float, help="db-analyser's --threshold, the share of a window's blocks one "
+                                                    "Byron delegate may sign (default: db-analyser's own)")
+    rf.add_argument("--analyser", metavar="FILE", help="the db-analyser of --reference-build, when it is not the image's")
     rf.set_defaults(run=reference_cmd)
+    for command in (pr, c, rf):
+        command.add_argument("--reference-build", choices=[b.value for b in analyse.ANALYSERS], default=DEFAULT.value,
+                             help="the build whose db-analyser wrote, or is to write, the states (default 11.1)")
     ex = sub.add_parser("export", help="write the Scala node's immutable store (--db <dir>/immutable) as a Haskell "
                                        "ImmutableDB")
     ex.add_argument("--scala-immutable", required=True, help="the immutable/ directory of the Scala node's --db")

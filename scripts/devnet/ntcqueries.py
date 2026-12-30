@@ -238,12 +238,11 @@ def battery(u, era=ERA_CONWAY):
     add("GetSPOStakeDistr/all", [30, eset([], era)])
     add("GetSPOStakeDistr/some", [30, eset(u.pools[:1], era)])
     add("GetProposals/all", [31, eset([], era)])
-    if u.actions:
-        add("GetProposals/some", [31, eset(u.actions[:1], era)])
+    # one no chain has when there is none to name: the decoders are asked all the same
+    add("GetProposals/some", [31, eset(u.actions[:1] or [[bytes(32), 0]], era)])
     add("GetRatifyState", [32])
     add("GetFuturePParams", [33])
-    if u.pools:
-        add("QueryStakePoolDefaultVote", [35, u.pools[0]])
+    add("QueryStakePoolDefaultVote", [35, (u.pools or [bytes(28)])[0]])
     add("GetPoolDistr2/all", [36, []])
     add("GetPoolDistr2/some", [36, [sset(some_pools)]])
     add("GetStakeDistribution2", [37])

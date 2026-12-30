@@ -954,6 +954,24 @@ class PlutusVmOptionsTest(unittest.TestCase):
             finally:
                 os.close(busy_fd)
 
+    def test_clean_e2e_leftover_removes_the_container_an_image_was_being_copied_out_of(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d) / "leftover"
+            root.mkdir()
+            (root / "e2e-summary.json").write_text("{}\n")
+            (root / "e2e-run-id").write_text("run-123\n")
+            (root / "extract-2.invocation").write_text("a" * 32 + "\n")
+            left, removed = fake_cid("extraction"), []
+
+            def docker(*args, **_):
+                if args[0] == "rm":
+                    removed.append(args[-1])
+                listed = args[0] == "ps" and any(f"invocation={'a' * 32}" in str(a) for a in args) and not removed
+                return subprocess.CompletedProcess(args, 0, left + "\n" if listed else "", "")
+            with patch.object(e2e_scenario, "docker", side_effect=docker):
+                e2e_scenario.clean_e2e_leftover("n", root)
+            self.assertEqual((set(removed), root.exists()), ({left}, False))
+
     def test_clean_e2e_leftover_holds_outside_site_locks_through_rmtree(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d) / "leftover"
@@ -2919,7 +2937,7 @@ class GreenRunTest(unittest.TestCase):
             def oracle_stop(name, root_, container=None, ref_container=None):
                 self.order.append(("stop", container, ref_container))
 
-            def oracle_run(name, root_, log, ref_container=None):
+            def oracle_run(name, root_, log, ref_container=None, analyser=None):
                 self.order.append(("run", site.log(root).read_text().count('"event": "error"'), ref_container))
                 return json.loads(json.dumps(oracle[0])), list(oracle[1])
             green_ref_cid = fake_cid("cid-n-ref")
@@ -2974,7 +2992,7 @@ class GreenRunTest(unittest.TestCase):
     SINGLE_SUMMARY = {"transitions", "expectedTransitions", "blocksPerEra", "blocksApplied", "lastEpoch",
                       "validationErrors", "fatalErrors", "unparsedOutput", "rollbacks", "reconnects", "followerExit",
                       "ledgerComparison", "blockedThreads", "endedThreads", "stoppedBecause", "cpuStarvationWarnings",
-                      "targetConwayEpoch", "failures", "incomplete", "verdict", "passed"}
+                      "targetConwayEpoch", "failures", "incomplete", "verdict", "passed", "nodes"}
 
     def test_the_mocked_run_is_green(self):
         summary, code = self.run_e2e()

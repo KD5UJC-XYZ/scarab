@@ -8,8 +8,10 @@ import subprocess
 import sys
 import time
 import uuid
-from ..cluster import (database_mounts, freeze_classes, freeze_classes_owned, owns_run_dir, remove_by_cid_or_launch,
-                       safe_rmtree_subdir, scala_container, start_scala_container, teardown_lock, up)
+from .. import nodebuilds
+from ..cluster import (POOLS, database_mounts, freeze_classes, freeze_classes_owned, node_images, node_path,
+                       owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
+                       start_scala_container, teardown_lock, up)
 from ..consensus import trusted_pools
 from ..util import (CLI, ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, put_file,
                     read_json, read_log, ref)
@@ -89,7 +91,7 @@ def start_scala_relay(args, root, peers, launch_id=None, ref_target=None, expect
 
 
 def start_haskell_relay(args, advertise=None, container=None):
-    """A non-producing reference node whose topology names only the Scala node."""
+    """A non-producing reference node whose topology names only the Scala node; it runs pool 1's `cardano-node`."""
     target = container or ref(args.name)
     in_ref(args.name, f"mkdir -p {RELAY_DIR}/db", container=target)
     topology = {"bootstrapPeers": None,
@@ -112,8 +114,9 @@ def start_haskell_relay(args, advertise=None, container=None):
     # the governor's peer-sharing traces, to see when the relay asks us (after `policyPeerShareActivationDelay`, 300 s)
     config.setdefault("TraceOptions", {}).setdefault("Net.PeerSelection", {})["severity"] = "Debug"
     put_file(args.name, f"{ENV}/relay-configuration.yaml", json.dumps(config, indent=2), container=target)
+    node = node_path(1, node_images(getattr(args, "node_image", None)))
     docker("exec", "-d", target, "/bin/sh", "-c",
-           f"cd {ENV} && cardano-node run --config {ENV}/relay-configuration.yaml --topology {RELAY_DIR}/topology.json "
+           f"cd {ENV} && {node} run --config {ENV}/relay-configuration.yaml --topology {RELAY_DIR}/topology.json "
            f"--database-path {RELAY_DIR}/db --socket-path {RELAY_SOCKET} --port {RELAY_PORT} "
            f"--host-addr 127.0.0.1 > {RELAY_DIR}/node.log 2>&1")
 
@@ -306,12 +309,40 @@ def relay_handshakes(log_text):
     return {"proposed": proposed, "accepted": accepted}
 
 
+def lags(samples):
+    """The blocks the relay was behind pool 1, of each sample that read both tips."""
+    return [p["pool1"]["block"] - p["relay"]["block"] for p in samples if p["relay"] and p["pool1"]]
+
+
+def unread_relay(samples):
+    """The samples in which pool 1 answered and the relay did not."""
+    return sum(1 for p in samples if p["pool1"] and not p["relay"])
+
+
+def lag_failures(samples):
+    """What fails a `relay` run of its `samples`: the relay within a block of pool 1 in under 90% of those in which
+    pool 1 answered (one in which the relay did not answer is not within), or none to judge by."""
+    lag = lags(samples)
+    judged = len(lag) + unread_relay(samples)
+    if not lag:
+        return [f"the Haskell relay's tip was read beside pool 1's in none of {len(samples)} samples"]
+    if sum(1 for x in lag if x <= 1) < 0.9 * judged:
+        return ["the Haskell relay was more than one block behind, or did not answer, in over 10% of samples"]
+    return []
+
+
 def relay(args):
     """Fresh 3-pool cluster, the Scala node as a relay in front of a Haskell relay, and a load
     generator that submits through the Haskell relay.
 
     Transactions travel: Haskell relay -> (TxSubmission2) -> Scala mempool -> (TxSubmission2) -> pools
     -> blocks -> Scala node (ChainSync/BlockFetch from the pools) -> Haskell relay (from the Scala node)."""
+    try:
+        images = node_images(getattr(args, "node_image", None))
+    except ValueError as error:
+        raise SystemExit(str(error))
+    nodebuilds.refuse_split({n: images.get(n, REFERENCE_IMAGE) for n in POOLS},
+                            lambda image: nodebuilds.image_build(args.name, image))
     root = data_root(args.name)
     ref_launch = uuid.uuid4().hex
     ref_cid, ref_attempted = "", False
@@ -420,7 +451,7 @@ def relay(args):
         scala_blocks = [e for e in events if e["event"] == "extended"]
         scala_tip = scala_blocks[-1]["block"]["hash"] if scala_blocks else None
         agree = len({v[1] for v in final_hashes.values() if v}) == 1 and all(final_hashes.values())
-        lag = [p["pool1"]["block"] - p["relay"]["block"] for p in samples if p["relay"] and p["pool1"]]
+        lag = lags(samples)
         load_lines = (root / "load.log").read_text().strip().splitlines()
         load_stats = next((json.loads(l) for l in reversed(load_lines) if l.startswith("{") and "submitted" in l), {})
         epochs = sorted({p["pool1"]["epoch"] for p in samples if p["pool1"]})
@@ -445,7 +476,8 @@ def relay(args):
             "upstreamPeers": len(peers),
             "samples": len(samples),
             "epochsObserved": epochs,
-            "relayLagBlocks": {"max": max(lag, default=None), "atTip": sum(1 for x in lag if x <= 1), "of": len(lag)},
+            "relayLagBlocks": {"max": max(lag, default=None), "atTip": sum(1 for x in lag if x <= 1), "of": len(lag),
+                               "relayUnread": unread_relay(samples)},
             "finalTips": final_hashes,
             "scalaTip": scala_tip,
             "allTipsEqual": agree,
@@ -480,8 +512,7 @@ def relay(args):
         later = tip_at(args.name, reference) if scala_tip and final.get("pool1") else None
         if scala_tip and final.get("pool1") and scala_tip not in (final["pool1"]["hash"], later and later["hash"]):
             failures.append(f"the Scala node's last block {scala_tip[:12]} is not the final tip")
-        if lag and sum(1 for x in lag if x <= 1) < 0.9 * len(lag):
-            failures.append("the Haskell relay was more than one block behind in over 10% of samples")
+        failures += lag_failures(samples)
         if len(epochs) < args.min_epochs:
             failures.append(f"only {len(epochs)} epochs observed")
         if not load_stats.get("submitted"):
@@ -547,9 +578,12 @@ def relay(args):
                 with teardown_lock(args.name, root):
                     if owns_run_dir(root, "ref.launch", ref_launch):
                         (root / "relay-summary.json").write_text(json.dumps(summary, indent=2))
-                        if not args.keep and not unconfirmed and scala_attempt["token"]:
-                            for problem in safe_rmtree_subdir(root / f"classes-{scala_attempt['token']}", docker_fn=docker):
-                                print(f"warning: {problem}", file=sys.stderr, flush=True)
+                        if not args.keep and not unconfirmed:
+                            # the binaries are copied before the Scala node's attempt has a token
+                            classes = [f"classes-{scala_attempt['token']}"] if scala_attempt["token"] else []
+                            for left in (*classes, "node-bin"):
+                                for problem in safe_rmtree_subdir(root / left, docker_fn=docker):
+                                    print(f"warning: {problem}", file=sys.stderr, flush=True)
         except (Exception, SystemExit) as e:
             print(f"summary/cleanup write skipped: {e}", file=sys.stderr, flush=True)
         print(json.dumps(summary, indent=2))

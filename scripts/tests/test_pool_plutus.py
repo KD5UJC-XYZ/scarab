@@ -90,6 +90,32 @@ class ChainFromOriginTest(unittest.TestCase):
             ntclocal.chain_from_origin(Session())
 
 
+class TransactionsHeldTest(unittest.TestCase):
+    def test_each_transaction_with_the_era_and_point_of_its_block(self):
+        """A Byron block, then one transaction in Allegra's last block and one in Mary's first, with an invalid one."""
+        header = [764824073, b"\x01" * 32, [], [[0, 5], b"", [1], []], []]
+        byron = enc(Tag(24, enc([1, [header, [], []]])))
+        self.assertEqual(ntclocal.block_point(byron), (None, blake(enc([1, header]))))
+        first, second, invalid = ({0: [[bytes([n]) * 32, 0]], 1: [], 2: 0} for n in (1, 2, 3))
+
+        def block(tag, slot, bodies, bad=()):
+            return enc(Tag(24, enc([tag, [[[1, slot], b""], bodies, [{}] * len(bodies), {}, list(bad)]])))
+        items = [byron, block(3, 2049, [first]), block(4, 2051, [second, invalid], [1])]
+        tip = [[2051, header_hash(items[-1])], 3]
+        replies = [enc([2, Raw(i), tip]) for i in items]
+
+        class Session:
+            def find_intersect(self, points):
+                return [5, [], tip]
+
+            def request_next(self):
+                raw = replies.pop(0)
+                return ntcquery.decode(raw, 0)[0], raw
+        self.assertEqual(ntclocal.transactions_held(Session()), {
+            blake(enc(first)).hex(): ("allegra", 2049, header_hash(items[1]).hex()),
+            blake(enc(second)).hex(): ("mary", 2051, header_hash(items[2]).hex())})
+
+
 class FailurePathTest(unittest.TestCase):
     def test_the_constructors_down_to_validation_tag_mismatch(self):
         mismatch = enc([[6, [[1, [0, [0, [0, True, [1, ["the script failed"]]]]]]]]])

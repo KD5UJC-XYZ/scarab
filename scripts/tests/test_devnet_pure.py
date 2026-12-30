@@ -21,7 +21,7 @@ from fractions import Fraction
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from devnet import load as load_tool  # noqa: E402
-from devnet import cbor, cluster, compare, encoding, eraload, eratx, eraview, follower, govextra, govview, ntccases, ntccli, ntclocal, ntcqueries, ntcquery, refused_fixture, util  # noqa: E402
+from devnet import cbor, cluster, compare, encoding, eraload, eratx, eraview, follower, govextra, govview, ntccases, ntccli, ntclocal, ntcqueries, ntcquery, refused_fixture, refusaltext, util  # noqa: E402
 from devnet.scenarios import e2e as e2e_scenario  # noqa: E402
 from devnet.scenarios import peercut
 from devnet.scenarios import ntc  # noqa: E402
@@ -735,6 +735,20 @@ class SessionDeadlineTest(unittest.TestCase):
         self.assertEqual([f["query"] for f in failures], ["GetUTxOWhole/GetGovState"] * 2)
 
 
+class PoolStateTest(unittest.TestCase):
+    """The load re-registers a running pool from its ledger state, which 11.1.3 and 11.2.4 lay out differently."""
+    NODE_11_1 = ["vrf", 5, 340, "margin", [0, "reward"], ["owner"], [], None, 500, []]
+
+    def test_both_layouts_give_the_same_fields(self):
+        with_bls = [*self.NODE_11_1[:1], [], *self.NODE_11_1[1:]]
+        for fields in (self.NODE_11_1, with_bls):
+            with self.subTest(len(fields)):
+                pool = eraload.pool_state(fields)
+                self.assertEqual([pool[k] for k in ("vrf", "pledge", "account", "owners")],
+                                 ["vrf", 5, [0, "reward"], ["owner"]])
+        self.assertRaises(ValueError, eraload.pool_state, self.NODE_11_1[:-1])
+
+
 class LoadThreadEndingTest(unittest.TestCase):
     """A load thread that ends before the run asks it to stop is recorded and reported, never silent (#591)."""
     CONWAY = {"era": "Conway", "epoch": 10, "slot": 4928, "slotInEpoch": 428}
@@ -764,6 +778,17 @@ class LoadThreadEndingTest(unittest.TestCase):
         self.assertIn("SystemExit", loader.ended["worker"]["error"])
         self.assertEqual(loader.ended["worker"]["tip"]["slot"], 4928)
         self.assertEqual([m["loadThreadEnded"] for m in logs if "loadThreadEnded" in m], ["worker"])
+
+    def test_a_batch_an_error_cut_short_is_kept_for_the_verdict(self):
+        loader, _ = self.loader()
+
+        def compare(era, label):
+            if label == "after-batch":
+                loader.stop.set()
+        with patch.object(loader, "epoch_info", return_value=dict(self.CONWAY)), \
+                patch.object(loader, "epoch_batch", side_effect=TypeError("not subscriptable")):
+            loader.run(compare)
+        self.assertEqual(loader.abandoned, ["the batch of conway, epoch 10: TypeError('not subscriptable')"])
 
     def test_a_worker_asked_to_stop_is_not_an_ending(self):
         loader, _ = self.loader()
@@ -1221,13 +1246,39 @@ class ReleaseVerificationTest(unittest.TestCase):
             self.tarball(archive, binaries)
             out = root / "bin"
             out.mkdir()
-            pri.extract_binaries(archive, self.release("1.0.0", b"", binaries), out)
+            pri.extract_binaries(archive, self.release("1.0.0", b"", binaries).binary_hashes, out)
             for name, data in binaries.items():
                 self.assertEqual((out / name).read_bytes(), data, name)
                 self.assertEqual((out / name).stat().st_mode & 0o777, 0o755, name)
             other = dict(binaries, **{"cardano-cli": b"cli B"})
             with self.assertRaisesRegex(ValueError, "unexpected official binary: cardano-cli"):
-                pri.extract_binaries(archive, self.release("2.0.0", b"", other), root)
+                pri.extract_binaries(archive, self.release("2.0.0", b"", other).binary_hashes, root)
+
+    def test_a_link_at_the_target_is_replaced_and_a_failed_write_leaves_the_old_file(self):
+        import prepare_reference_image as pri
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            out, other, archive = root / "bin", root / "other", root / "a.tar.gz"
+            out.mkdir()
+            other.write_bytes(b"someone's file")
+            (out / "db-analyser").symlink_to(other)
+            self.tarball(archive, {"db-analyser": b"analyser"})
+            hashes = self.release("1.0.0", b"", {"db-analyser": b"analyser"}).binary_hashes
+            with patch.object(pathlib.Path, "replace", side_effect=OSError("full")), self.assertRaises(OSError):
+                pri.extract_binaries(archive, hashes, out)
+            self.assertEqual([p.name for p in out.iterdir()], ["db-analyser"])
+            pri.extract_binaries(archive, hashes, out)
+            self.assertEqual((other.read_bytes(), (out / "db-analyser").read_bytes()), (b"someone's file", b"analyser"))
+            self.assertFalse((out / "db-analyser").is_symlink())
+
+    def test_an_archive_supplies_only_an_analyser_no_image_has(self):
+        import prepare_reference_image as pri
+        from oracle.analyse import ANALYSERS
+        pinned = {a.version: a.sha256 for a in ANALYSERS.values()}
+        self.assertEqual(pri.analyser_hashes(pri.RELEASES["11.2.4"]), {"db-analyser": pinned["11.2.4"]})
+        for version in sorted(set(pri.RELEASES) - {"11.2.4"}):
+            with self.subTest(version), self.assertRaisesRegex(ValueError, f"for the archive of {version}"):
+                pri.analyser_hashes(pri.RELEASES[version])
 
     def test_a_missing_executable_is_refused(self):
         import prepare_reference_image as pri
@@ -1237,7 +1288,7 @@ class ReleaseVerificationTest(unittest.TestCase):
             self.tarball(archive, {"cardano-node": b"node A"})
             wanted = self.release("1.0.0", b"", {"cardano-node": b"node A", "cardano-cli": b"cli A"})
             with self.assertRaisesRegex(ValueError, "missing/duplicate binary: cardano-cli"):
-                pri.extract_binaries(archive, wanted, root)
+                pri.extract_binaries(archive, wanted.binary_hashes, root)
 
 
 class ExtractionContainerTest(unittest.TestCase):
@@ -1900,6 +1951,7 @@ class RedeemerIndexTest(unittest.TestCase):
             self.stop, self.tip, self.name = types.SimpleNamespace(is_set=lambda: False), {"slot": 1}, "t"
             self.utxo, self.submitted, self.kept, self.logs, self.confirmed = utxo, [], [], [], []
             self.refusal_evidence = []
+            self.cases = eraload.Cases()
 
         def snapshot(self):
             by = {}
@@ -2069,9 +2121,9 @@ class SubmissionVerdictTest(unittest.TestCase):
 
     def test_the_failure_list_ignores_separators_in_strings_and_brackets(self):
         text = 'Error: (ConwayApplyTxError (A "a)\\" :| [" (b c) :| [B [1,2], C {x = 1, y = 2}]))'
-        self.assertEqual(eraload.failure_list(text), ['A "a)\\" :| [" (b c)', "B [1,2]", "C {x = 1, y = 2}"])
-        self.assertIsNone(eraload.failure_list("Error: (ConwayApplyTxError (A :| [B]"))
-        self.assertIsNone(eraload.failure_list("Network.Socket.connect: does not exist"))
+        self.assertEqual(refusaltext.failure_list(text), ['A "a)\\" :| [" (b c)', "B [1,2]", "C {x = 1, y = 2}"])
+        self.assertIsNone(refusaltext.failure_list("Error: (ConwayApplyTxError (A :| [B]"))
+        self.assertIsNone(refusaltext.failure_list("Network.Socket.connect: does not exist"))
 
     def test_a_ledger_refusal_for_another_reason_is_wrong_reason(self):
         other = self.LEDGER.replace("VRFKeyHashAlreadyRegistered", "StakePoolCostTooLow")

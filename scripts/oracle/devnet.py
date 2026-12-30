@@ -12,33 +12,86 @@ import json
 import subprocess
 import time
 
-from devnet.cluster import NODE_BIN, node_images
-from devnet.util import ENV, REFERENCE_IMAGE, SINGLE_FOLLOWER, docker, is_starvation_warning, read_log, ref
+from devnet.cluster import NODE_BIN, OWN_NODE, node_images
+from devnet.compare import matched_slots
+from devnet.epochs import of_run
+from devnet.nodebuilds import DEFAULT, REFERENCE_RELEASE, UnknownBuild, image_release, release_of
+from devnet.util import ENV, SINGLE_FOLLOWER, docker, is_starvation_warning, put_file, read_log, ref
 from . import compare, finality, ledger
-from .analyse import Analyser, AnalyserError
+from .analyse import GIVEN, IN_IMAGE, Analyser, AnalyserError, NoAnalyser, release_for, require_node
 
 WORK = "/work/oracle"
 DB = f"{WORK}/db"
-# the build whose rules the reference container's db-analyser applies
-ANALYSER_BUILD = "11.1"
 NODE_DB = f"{ENV}/node-data/node1/db"
+CONFIG = f"{ENV}/configuration.yaml"
+HASHED_CONFIG = f"{ENV}/configuration.oracle.yaml"
 
 
 def require_analyser(args):
-    """Refuse a run whose Scala node mirrors a build other than 11.1, or whose pool 1 runs another image's node: the
-    `db-analyser` of every prepared reference image is 11.1.3's (docs/reference-image.md: an image of a later release
-    replaces the node, the CLI and `cardano-testnet` alone), so it would judge that build by another one's rules."""
-    build = getattr(args, "reference_build", None)
-    if build not in (None, ANALYSER_BUILD) or 1 in node_images(getattr(args, "node_image", None)):
-        raise SystemExit(f"--oracle runs the db-analyser of 11.1.3, the only one a reference image has: it cannot judge "
-                         f"a run of --reference-build {build or ANALYSER_BUILD} with --node-image "
-                         f"{getattr(args, 'node_image', None) or 'none'}")
+    """Refuse a run no `db-analyser` can judge: an analyser applies the rules of its own release alone, so there has to
+    be one for the build the Scala node mirrors (`analyse.ANALYSERS`), and pool 1, whose blocks it reads, has to run a
+    node of that build."""
+    build = getattr(args, "reference_build", None) or DEFAULT.value
+    try:
+        release = release_for(build, getattr(args, "analyser", None))
+        image = node_images(getattr(args, "node_image", None)).get(1)
+        require_node(release, REFERENCE_RELEASE if image is None else image_release(args.name, image))
+    except (NoAnalyser, UnknownBuild) as error:
+        raise SystemExit(f"--oracle cannot judge a run of --reference-build {build}: {error}") from error
 
 
-def own_analyser(name, container=None):
-    """Whether pool 1, whose ImmutableDB the analyser reads, runs the node of the reference container's own image."""
-    return docker("exec", container or ref(name), "/bin/sh", "-c",
-                  f"test -e {NODE_BIN}/1/cardano-node && echo other || echo own").stdout.strip() == "own"
+def first_pool_release(name, container=None):
+    """The `NodeRelease` of the node pool 1 runs, whose ImmutableDB the analyser reads, as that node reports it."""
+    chosen = f"{NODE_BIN}/1/cardano-node"
+    return release_of(docker("exec", container or ref(name), "/bin/sh", "-c",
+                           f"if test -e {chosen}; then {chosen} --version; else {OWN_NODE} --version; fi").stdout)
+
+
+def judge_of(name, root, analyser, container=None):
+    """(the `NodeRelease` of pool 1, the analyser's `Release` that judges it and the follower), `analyser` as in `run`.
+    Raises NoAnalyser or UnknownBuild when none does. The follower's builds are read from its log, which names them at
+    each start, so this can be asked while it runs."""
+    node = first_pool_release(name, container)
+    release = release_for(node.build.value, analyser)
+    require_node(release, node)
+    builds = mirrored_builds(root)
+    if not builds or any(session != {node.build.value} for session in builds):
+        named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
+        raise NoAnalyser(f"the follower's log names {named} as what each of its starts mirrored, and pool 1 and its "
+                         f"db-analyser are of {node.build.value} alone")
+    return node, release
+
+
+def provide_analyser(name, release, file, container=None):
+    """Put `file`, the analyser of `release`, into the reference container unless its image has it, and check that what
+    the container will run is the pinned one. Returns what the summary records of it."""
+    target = container or ref(name)
+    if release.program == GIVEN:
+        docker("cp", str(file), f"{target}:{GIVEN}")
+    path = docker("exec", target, "/bin/sh", "-c", f"command -v {release.program}").stdout.strip()
+    found = docker("exec", target, "sha256sum", path).stdout.split()[0]
+    if found != release.sha256:
+        raise NoAnalyser(f"the container's {path} is not the db-analyser of {release.version}: its SHA-256 is {found}")
+    return {"version": release.version, "path": path, "sha256": found, "layout": release.layout.name}
+
+
+def analyser_config(name, release, container=None):
+    """The node configuration the analyser of `release` reads. 11.2.4's refuses one that names a genesis file without
+    its hash (`key "ByronGenesisHash" not found`), and cardano-testnet writes none, so it gets a copy of the cluster's
+    with the hash of each genesis file filled in; the nodes' own file is left as it is."""
+    if release.program == IN_IMAGE:
+        return CONFIG
+    target = container or ref(name)
+    settings = json.loads(docker("exec", target, "cat", CONFIG).stdout)
+    for era in ("Byron", "Shelley", "Alonzo", "Conway", "Dijkstra"):
+        file = settings.get(f"{era}GenesisFile")
+        if file is not None and f"{era}GenesisHash" not in settings:
+            hashed = (["byron", "genesis", "print-genesis-hash", "--genesis-json"] if era == "Byron"
+                      else ["hash", "genesis-file", "--genesis"])
+            settings[f"{era}GenesisHash"] = docker("exec", target, "cardano-cli", *hashed,
+                                                   f"{ENV}/{file}").stdout.strip()
+    put_file(name, HASHED_CONFIG, json.dumps(settings), container=target)
+    return HASHED_CONFIG
 
 
 def mirrored_builds(root, site=SINGLE_FOLLOWER):
@@ -75,9 +128,9 @@ def copy_db(name, container=None):
         in_ref(name, script, container=container)
 
 
-def immutable_tip_slot(name, container=None):
+def immutable_tip_slot(name, container=None, program=IN_IMAGE, config=CONFIG):
     """Slot of the last block in the copied ImmutableDB (db-analyser --show-slot-block-no prints every block)."""
-    r = docker("exec", container or ref(name), "db-analyser", "--db", DB, "--config", f"{ENV}/configuration.yaml",
+    r = docker("exec", container or ref(name), program, "--db", DB, "--config", config,
                "--in-mem", "--count-blocks", "--threshold", "1", check=False, timeout=300)
     for line in (r.stdout + r.stderr).splitlines():
         if line.startswith("ImmutableDB tip"):
@@ -94,9 +147,9 @@ def export_snapshot(name, slot, out, container=None):
         (out / f).write_bytes(data)
 
 
-def reference_blocks(name, container=None):
+def reference_blocks(name, container=None, program=IN_IMAGE, config=CONFIG):
     """The blocks of the copied ImmutableDB of reference node 1: the reference's final chain."""
-    r = docker("exec", container or ref(name), "db-analyser", "--db", DB, "--config", f"{ENV}/configuration.yaml",
+    r = docker("exec", container or ref(name), program, "--db", DB, "--config", config,
                "--in-mem", "--show-slot-block-no", "--threshold", "1", check=False, timeout=300)
     if r.returncode != 0:
         raise AnalyserError(f"db-analyser --show-slot-block-no failed ({r.returncode}): {(r.stdout + r.stderr)[-1500:]}")
@@ -263,36 +316,47 @@ def stop_follower(name, root, settle_seconds=2, attempts=15, node=1, remove_time
         recorded.write_text(json.dumps(tip))
 
 
-def run(name, root, log=print, wait_seconds=240, ref_container=None):
+NO_DIGESTS = "the follower wrote no state digests (was it started with --dump-state?)"
+
+
+def require_judgeable(name, root, analyser):
+    """NoAnalyser or UnknownBuild unless `run` can compare the follower's digests, as far as can be told while it still
+    runs: there are some, an analyser judges both nodes (`judge_of`), and the container runs the pinned one."""
+    if not finality.load(root / "dump"):
+        raise NoAnalyser(NO_DIGESTS)
+    _, release = judge_of(name, root, analyser)
+    provide_analyser(name, release, analyser)
+
+
+def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=None):
     """Compare every digest in `root/dump` whose block is on both final chains (`finality`); returns (summary
     dict, failures list). The summary counts the compared, matched and excluded digests and names the reason
-    for each exclusion; `results` holds one row per digest."""
+    for each exclusion; `results` holds one row per digest. `analyser` is the file of the `db-analyser` for a build
+    the reference image's own does not judge (`analyse.release_for`)."""
     dumps = finality.load(root / "dump")
     if not dumps:
-        return {"digests": 0}, ["the follower wrote no state digests (was it started with --dump-state?)"]
+        return {"digests": 0}, [NO_DIGESTS]
     try:
         follower = follower_chain(root)
     except (finality.ChainRebuildError, OSError, ValueError) as e:
         return {"digests": len(dumps)}, [f"oracle: the follower's final chain cannot be rebuilt from its log: {e}"]
-    if not own_analyser(name, ref_container):
-        return {"digests": len(dumps)}, ["oracle: pool 1 runs another image's node, and the reference container's "
-                                         "db-analyser is 11.1.3's: it judges no run of another release"]
-    builds = mirrored_builds(root)
-    if not builds or any(session != {ANALYSER_BUILD} for session in builds):
-        named = [", ".join(sorted(map(str, session))) or "no build" for session in builds] or "no session"
-        return {"digests": len(dumps)}, [f"oracle: the follower's log names {named} as what each of its starts "
-                                         f"mirrored, and the reference container's db-analyser judges "
-                                         f"{ANALYSER_BUILD} alone"]
+    try:
+        _, release = judge_of(name, root, analyser, ref_container)
+        used = provide_analyser(name, release, analyser, ref_container)
+        config = analyser_config(name, release, ref_container)
+    except (NoAnalyser, UnknownBuild) as e:
+        return {"digests": len(dumps)}, [f"oracle: {e}"]
+    log({"oracle": "analyser", **used})
     k = security_param(root)
     newest = max(d.slot for d in dumps)
     deadline = time.monotonic() + wait_seconds
     while True:
         if ref_container is None:
             copy_db(name)
-            tip = immutable_tip_slot(name)
+            tip = immutable_tip_slot(name, program=release.program, config=config)
         else:
             copy_db(name, container=ref_container)
-            tip = immutable_tip_slot(name, container=ref_container)
+            tip = immutable_tip_slot(name, container=ref_container, program=release.program, config=config)
         if tip is not None and tip >= newest:
             break
         if time.monotonic() > deadline:
@@ -300,7 +364,7 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
             break
         time.sleep(10)
     try:
-        chain = reference_blocks(name) if ref_container is None else reference_blocks(name, container=ref_container)
+        chain = reference_blocks(name, container=ref_container, program=release.program, config=config)
     except (AnalyserError, subprocess.SubprocessError) as e:
         return {"digests": len(dumps)}, [f"oracle: the reference's final chain cannot be listed: {e!r}"]
     try:
@@ -310,8 +374,8 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
     reference = {b.hash: b for b in chain}
     agree = finality.final_chains_agree(chain, follower, k)
     ref_target = ref_container or ref(name)
-    analyser = Analyser(lambda args: ["docker", "exec", ref_target, "db-analyser", *args], DB,
-                        f"{ENV}/configuration.yaml", threshold=1)
+    analyser = Analyser(lambda args: ["docker", "exec", ref_target, release.program, *args], DB,
+                        config, threshold=1)
     scratch = root / "oracle"
     results = []
     previous = None
@@ -321,21 +385,23 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None):
                  "followerDepth": follower.depth(dump.hash),
                  "referenceBlock": finality.first_reference_block(chain, dump.slot)}
         if verdict is finality.Verdict.COMPARE:
-            if ref_container is None:
-                entry.update(compare_one(analyser, name, dump, previous, scratch))
-            else:
-                entry.update(compare_one(analyser, name, dump, previous, scratch, ref_container=ref_container))
+            entry.update(compare_one(analyser, name, dump, previous, scratch, ref_container=ref_container,
+                                     layout=release.layout))
             previous = entry.get("stored", previous)
         results.append(entry)
         log({"oracle": dump.slot, "hash": dump.hash[:16], "verdict": verdict.value, "epoch": entry.get("epoch"),
              "era": entry.get("era"), "matched": entry.get("matched"), "differences": entry.get("differenceCount"),
              "error": entry.get("error")})
     summary, failures = finality.summarize(results, len(dumps), k, tip, follower.tip, agree)
+    summary["boundaries"], missing = finality.boundary_coverage(results, follower.blocks, of_run(root),
+                                                                matched_slots(root / "compare.jsonl"))
+    failures += missing
+    summary["analyser"] = used
     (root / "oracle-summary.json").write_text(json.dumps(summary, indent=2))
     return summary, failures
 
 
-def compare_one(analyser, name, dump, previous, scratch, ref_container=None):
+def compare_one(analyser, name, dump, previous, scratch, ref_container=None, layout=ledger.Layout.NODE_11_1):
     """Store the reference state after the digest's block, project it and compare; returns the row's fields."""
     entry = {}
     try:
@@ -351,7 +417,7 @@ def compare_one(analyser, name, dump, previous, scratch, ref_container=None):
             export_snapshot(name, dump.slot, out)
         else:
             export_snapshot(name, dump.slot, out, container=ref_container)
-        reference = ledger.reduced(out)
+        reference = ledger.reduced(out, layout=layout)
         if reference["point"]["hash"] != dump.hash:
             entry["error"] = f"the reference state at slot {dump.slot} is after block {reference['point']['hash']}"
         differences = compare.compare_files(reference, dump.path)

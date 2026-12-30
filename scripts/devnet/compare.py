@@ -752,6 +752,7 @@ class Comparisons:
         # counts the answers taken at a point after the other node had refused one (#785)
         self.whole = {q: {e: {"matched": 0, "mismatched": 0, "errors": 0, "skipped": 0, "afterRefusal": 0}
                           for e in ERAS if e != "byron"} for q in WHOLE_QUERIES}
+        self.whole_slots = set()  # of the states whose every answer matched, for `epoch_coverage`
 
     def record_whole(self, era, label, result):
         """Tally one `whole_state` result: each query's answer, or its skip or error for every query. An error keeps
@@ -760,6 +761,8 @@ class Comparisons:
         era = result.get("era", era)
         refused = any(a.get("outcome") == "refused" for a in result.get("acquisitions", []))
         with self.lock:
+            if whole_state_matched(result):
+                self.whole_slots.add(result["slot"])
             for query, answer in answers.items():
                 row = self.whole[query][era]
                 outcome = ("skipped" if answer.get("skipped") else "errors" if "matched" not in answer
@@ -931,6 +934,35 @@ def whole_failures(comparisons, era, minimum):
         if whole["matched"] < minimum:
             failures.append(f"{era}: only {whole['matched']} matched same-point {query} answers (need {minimum})")
     return failures
+
+
+def whole_state_matched(result):
+    """Whether a `whole_state` result has a matched answer to every one of `WHOLE_QUERIES`."""
+    answers = result.get("answers") or {}
+    return "slot" in result and all(answers.get(label, {}).get("matched") for label in WHOLE_QUERIES)
+
+
+def matched_slots(file):
+    """The slots of a run's complete same-point states whose every answer matched, by its `compare.jsonl`."""
+    lines = file.read_text().splitlines() if file.exists() else []
+    return {row["wholeState"]["slot"] for row in map(json.loads, lines)
+            if whole_state_matched(row.get("wholeState") or {})}
+
+
+def epoch_coverage(comparisons, epochs, target, tip):
+    """The epochs after Byron in which a complete same-point state matched, and those in which none did, of all the
+    epochs the run went through: up to `target`, the one it had to reach, or further, up to the follower's last block
+    (its slot is `tip`). `epochs` (`epochs.Epochs`) places the slots. The last epoch is left out unless it was
+    compared: the run ends inside it."""
+    compared = {epochs.of(slot) for slot in comparisons.whole_slots}
+    last = max(target, epochs.of(tip))
+    return {"compared": sorted(compared), "notCompared": sorted({*range(epochs.byron, last)} - compared)}
+
+
+def uncovered_failures(coverage):
+    """Failures from an `epoch_coverage`: any epoch in which no complete same-point state matched."""
+    missed = coverage["notCompared"]
+    return [f"no complete same-point state matched in epochs {missed}"] if missed else []
 
 
 def comparison_table(comparisons):

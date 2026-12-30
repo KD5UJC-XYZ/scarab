@@ -45,8 +45,8 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -Xmx3g -cp "$(ca
   --dump-state "$D/preview-dump" --dump-state-at epoch-boundaries
 
 # 3. The Haskell side: db-analyser over the node's ChainDB, one projection per epoch (Docker, parallel
-#    segments; 86400 slots per epoch on Preview). It works on hard-linked copies; --live first copies the
-#    finished chunks of a node that is still running. A chain that begins with Byron epochs names them:
+#    segments; 86400 slots per epoch on Preview). It reads the ChainDB in place, read-only; --live leaves
+#    out the chunk a running node still appends to. A chain that begins with Byron epochs names them:
 #    preprod --epoch-slots 432000 --byron-epochs 4 --byron-epoch-slots 21600 (mainnet: --byron-epochs 208).
 python3 scripts/oracle_compare.py reference --config "$D/haskell-preview-config" --db "$D/haskell-preview-db" --live \
   --work "$D/preview-ref-work" --out "$D/preview-ref" --epoch-slots 86400 --jobs 5 --seed-every 60
@@ -61,7 +61,21 @@ segment of that many epochs then continues from its seed in a worker of its own.
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
 `<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index.
-`db-analyser` needs a ChainDB of its own (it opens the newest chunk for writing), which `--work` holds.
+`<out>/source.json` has what the rows were made of: a hash of the database's `secondary` files, one of `config.json`
+and the genesis files it names, the analyser's release,
+`--live`, `--full-ledger-validation`, `--threshold` and the epoch lengths. An `--out` whose rows are of another source,
+or which has rows and no `source.json`, is refused; a chain that has only grown since is the same one. The command
+checks both hashes again at its end. It ends with an error when `db-analyser` fails, rejects a block, or stores no state for an epoch its
+chain reaches.
+`db-analyser` needs a ChainDB of its own, which it may repair: it opens the newest chunk for writing, and rewrites that
+chunk's index when it finds the chunk finished. The one it gets, in `--work`, holds copies of the chunks from the newest
+back to the first with a block in it, and symbolic links to the older ones, which its container has read-only. When it
+wants to repair an older one too, as when the newest was cut inside its first block, it fails, and so does the command:
+let a node open the database first. The command also fails when `db-analyser` cut a copy at a damaged block, as its chain
+would end there. `--db` is never written to and has to stay in place until the command ends. It is
+refused when its `immutable` directory or a file in it is a link, or when it has `.epoch` files, which `db-analyser`
+would convert, or a chunk with blocks but without its `secondary` file; `--work` and `--out` have to be outside it and apart from each other, and must be directories of the
+command's own: it refuses a symbolic link directly in either, but does not look for hard links or mounts there. `--work` keeps nothing for the next run.
 `--network-none` runs each `db-analyser` with Docker networking disabled, and `--full-ledger-validation`
 has it apply every block with the full ledger rules instead of reapplying it, as the reference-loading
 acceptance does ([haskell-snapshots.md](../design/haskell-snapshots.md) section 12).
@@ -85,8 +99,29 @@ both sides while the other is also syncing.
 
 On a devnet cluster: `python3 scripts/devnet.py e2e --oracle` (or `soak --oracle`, or `follow --dump-state`
 then `oracle`) runs `db-analyser` inside the reference container on a copy of node 1's ImmutableDB and
-compares at every epoch boundary the follower digested (`scripts/oracle/devnet.py`), only for a follower whose log names the `11.1` build for each of its sessions and no other build anywhere, beside the image's own node, as that `db-analyser` is 11.1.3's; the summary is in
+compares at every epoch boundary the follower digested (`scripts/oracle/devnet.py`); the summary is in
 `oracle-summary.json` of the run directory and in the `oracle` block of `e2e-summary.json`.
+An analyser applies its own release's rules and writes that release's `state` layout, so each build is judged by
+one of its own (`ANALYSERS`, [`scripts/oracle/analyse.py`](../../scripts/oracle/analyse.py)): the `11.1` build by the
+one every reference image has, 11.1.3's, and the `11.2` build by 11.2.4's, which no image has. Take that one out of
+the pinned release archive once and name it in the run:
+
+```sh
+python3 scripts/prepare_reference_image.py --release 11.2.4 --download --analyser "$D/analyser-11.2.4"
+python3 scripts/devnet.py e2e --node-image cardano-reference-11.2.4:local --reference-build 11.2 \
+  --oracle --analyser "$D/analyser-11.2.4/db-analyser"
+```
+
+The comparison checks the SHA-256 of the program the container runs and records it under `analyser` in the summary.
+11.2.4's refuses a node configuration that names a genesis file without its hash, and `cardano-testnet` writes none, so
+on a devnet it reads a copy of the configuration with the hashes filled in.
+It compares nothing when pool 1's node is not of the analyser's own release (11.2.1's is not 11.2.4's, although both
+are build 11.2) or a start in the follower's log is not of its build; `devnet.py oracle` finds that out before it stops
+the follower. A build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
+`--reference-build 11.2` too, `reference` with the same `--analyser`. What the projection has no field for is
+not compared: the Peras state, the epoch and committee size of the mark snapshot, and a pool's BLS key; a committee
+or a key, which no era before Dijkstra has, stops the comparison with an error.
+
 The first epoch of a chain the follower started in Byron has no digest (the follower digests an epoch
 when it sees the epoch number change in Shelley-based blocks).
 
@@ -115,14 +150,18 @@ Any other digest is excluded with its reason, and the summary counts both kinds 
 | `notYetImmutable` | The block is after the reference's immutable tip when the comparison ran. |
 | `rolledBackOnFollower` | Immutable on the reference; the follower rolled it back within its volatile part (after its immutable tip), so it can still adopt it. |
 
-The comparison fails in four cases:
+The comparison fails in five cases:
 - on any difference or error in a compared digest;
 - when the final chains disagree: the follower's immutable tip, the block with `k` blocks after it as in the
   reference's ChainDB, is not on the reference's chain, and the reference's immutable tip is not on the
   follower's (`diverged`);
 - on a digest of a block the follower's log never extended (`unlogged`);
+- when the first block of an epoch on the follower's final chain has no digest that was compared and matched
+  (`boundaries`; the epochs are counted from the genesis files). A block after the reference's immutable tip is named
+  there and does not fail, and neither does one that is `notFinalOnFollower`, provided another whole state of its epoch
+  matched, a digest's or one of the run's own comparisons (`compare.jsonl`);
 - when no digest was compared and matched.
 
-An excluded digest is not evidence of agreement: `epochsWithoutMatch` lists the boundaries left unchecked. The
-follower digests an epoch once, at the first block it applies in that epoch, so an epoch whose boundary block
-was rolled back has no digest of the replacement block (#442).
+An excluded digest is not evidence of agreement: `epochsWithoutMatch` lists the epochs that have only such
+digests, and `boundaries` every epoch without a match. When a boundary block is rolled back, the follower digests its
+replacement too.

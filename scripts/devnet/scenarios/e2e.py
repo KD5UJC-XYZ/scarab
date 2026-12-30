@@ -17,15 +17,17 @@ import time
 import traceback
 import uuid
 from cleanup import LABEL
-from .. import eraload, eramonitor, govextra, ntceras, protocolversions, protocolwalk
-from ..cluster import (acquire_database_leases, down, find_overlapping_mounts, freeze_classes, keep_native_evidence,
-                       reference_args, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container, teardown_lock,
-                       up_eras)
+from .. import eraload, eramonitor, govextra, nodebuilds, ntceras, protocolversions, protocolwalk
+from ..cluster import (POOLS, acquire_database_leases, down, find_overlapping_mounts, freeze_classes, install_node_images,
+                       keep_native_evidence, node_images, node_path, reference_args, remove_by_cid_or_launch,
+                       safe_rmtree_subdir, scala_container, teardown_lock, up_eras)
 from ..compare import (PROJECTION_SCOPE, Comparisons, FollowerAgreement, agreement_failures, compare_era,
-                       comparison_table, judge_comparisons, lsq)
+                       comparison_table, epoch_coverage, judge_comparisons, lsq,
+                       uncovered_failures)
+from ..epochs import of_run
 from ..follower import follower_problem, start_follower, stop_failures, stop_followers
 from ..load import start_conway_load
-from ..util import (ALL_FOLLOWERS, ERAS, MAGIC, SINGLE_FOLLOWER, TAG_ERA, data_root, docker, follower_plan,
+from ..util import (ALL_FOLLOWERS, ERAS, MAGIC, REFERENCE_IMAGE, SINGLE_FOLLOWER, TAG_ERA, data_root, docker, follower_plan,
                     is_docker_absent, read_final_log, read_log, ref, stall_evidence, starvation_warnings)
 
 
@@ -250,6 +252,41 @@ def run_verdict(failed, incomplete):
     """The run's verdict: `failed` when anything failed, else `incomplete` when a gate is incomplete (CNF-2: a
     missing implementation is not a pass), else `passed`."""
     return "failed" if failed else "incomplete" if incomplete else "passed"
+
+
+def exit_status(failures, left_out):
+    """0 also for a run whose only outcome is the battery's incomplete rows: its ratchet makes a failure of a set that
+    grows and of a row treated as answered that falls back (`ntceras.ratchet`). No ratchet holds what the load left
+    out, so that exits 1."""
+    return 1 if failures or left_out else 0
+
+
+def eras_run_through(eras, last):
+    """The names of the eras whose cases (`eracases`) a run has to have when its chain got to epoch `last`, whatever
+    epoch it was asked for: each of `eras` ([{"era", "epoch"}] in order) that ended before it, and Conway when it ran for
+    `CONWAY_EPOCHS`."""
+    ends = [e["epoch"] for e in eras[1:]] + [eras[-1]["epoch"] + CONWAY_EPOCHS]
+    return [e["era"] for e, end in zip(eras, ends) if end <= last]
+
+
+def last_epoch(logs, tip):
+    """The last epoch the chain of a run was seen in: by the blocks the followers applied (`logs`, the events of each)
+    and by `tip`, the load's last reading of the reference's, or None."""
+    applied = [e["epoch"] for events in logs for e in events if e["event"] == "extended"]
+    return max([*applied, (tip or {}).get("epoch") or 0])
+
+
+def judge_cases(cases, eras, logs, tip):
+    """What a run is held to by its cases, a `eracases.Cases`: (the eras it was not held to, the cases left out, the ones
+    the reference decided otherwise), over the eras its chain went through (`last_epoch`)."""
+    held = eras_run_through(eras, last_epoch(logs, tip))
+    return [e["era"] for e in eras if e["era"] not in held], *cases.judge(held)
+
+
+def not_held_line(eras):
+    """What a run that was not held to the cases of `eras` prints beside its verdict, or None."""
+    return (f"NOT HELD: the run was too short to owe the cases of {', '.join(eras)}; it is no full coverage"
+            if eras else None)
 
 
 def reached(events, target):
@@ -732,6 +769,13 @@ def _clean_current_run_containers(root, run_id, seen_cids, problems, docker_fn=N
     after verifying full CID format and expected run/launch labels. Returns True if at least one
     follower or run-labelled container was removed."""
     stopped_any = False
+    for pool in POOLS:  # a container an image's node was being copied out of (`cluster.created_container`)
+        token = recorded_token(root / f"extract-{pool}.invocation")
+        if token is None:
+            continue
+        found, err = _containers_by_label(f"{LABEL}.invocation={token}", docker_fn=docker_fn, deadline=deadline)
+        problems.extend(e for e in (err, *(_remove_and_confirm(cid, docker_fn=docker_fn, deadline=deadline)
+                                           for cid in found)) if e is not None)
     for path in sorted(root.glob("follower*.*.cid")):
         parsed_cid = _parse_cid_file(path)
         if parsed_cid is None:
@@ -918,6 +962,14 @@ def e2e(args):
     if args.oracle:
         from oracle import devnet as oracle_devnet
         oracle_devnet.require_analyser(args)
+    try:
+        images = node_images(getattr(args, "node_image", None))
+        builds = nodebuilds.e2e_builds({pool: nodebuilds.image_build(args.name, image) for pool, image in images.items()},
+                                       nodebuilds.image_build(args.name, REFERENCE_IMAGE) if images
+                                       else nodebuilds.DEFAULT,
+                                       getattr(args, "reference_build", None))
+    except ValueError as error:
+        raise SystemExit(str(error))
     root.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(e2e_lock_file(root), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -926,12 +978,17 @@ def e2e(args):
         os.close(lock_fd)
         raise SystemExit(f"another e2e run already owns {args.name}")
     try:
-        _run_e2e(args, root, plan, sites, keyed, lock_fd=lock_fd)
+        _run_e2e(args, root, plan, sites, keyed, lock_fd=lock_fd, images=images, builds=builds)
     finally:
         os.close(lock_fd)
 
 
-def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
+def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=None):
+    """The run itself. `images` ({pool: image}) are the pools that run another image's node, `builds`
+    ({pool: NodeBuild}) what each pool runs."""
+    images = images or {}
+    asked_build = (builds or {}).get(1, nodebuilds.DEFAULT)
+    nodes = {}  # the first line of each pool's `cardano-node --version`, once the reference container runs
     if root.is_symlink():
         raise SystemExit(f"refusing symlinked devnet run directory: {root}")
     if root.exists():
@@ -957,7 +1014,10 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
     late = []  # load threads that did not end within LOAD_JOIN_SECONDS of the request to stop
     tallies, agreement = {}, None
     summary, failures = {}, []
-    incomplete = []  # the incomplete gates (CNF-2): no failure, and not a pass
+    # the incomplete gates (CNF-2), no failure and not a pass: the queries the Scala node does not answer yet, which the
+    # battery's ratchet holds, and what the load left out, which nothing else does
+    incomplete, left_out = [], []
+    not_held = []  # the eras a shorter run was not held to the cases of
     state = {"last_check": 0.0}
 
     def tagged(site, items):
@@ -986,14 +1046,16 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             if args.no_load:
                 return
             loader = eraload.EraLoad(args.name, lambda: lsq(args.name), log=lambda m: print(json.dumps(m), flush=True))
+            loader.reference_node = {"node": nodes.get(1, ""), "image": images.get(1, REFERENCE_IMAGE)}
             loader.dynamic_forks = True  # the protocol walk drives the Conway versions
             # LocalTxMonitor once per era on the primary follower's local socket and the reference's (#934)
             scala_socket = str(sites[0].directory(root, "scala-sock") / "node.socket")
-            loader.monitor = lambda era: eramonitor.walk(loader, era, scala_socket)
+            loader.monitor = lambda era: eramonitor.walk(
+                loader, era, scala_socket, rereads=nodebuilds.ERA_QUERIES[asked_build].rereads_later)
             loader.ready.set()
             if not args.no_compare:
                 battery = ntceras.EraBattery(args.name, root, sites, loader.stop,
-                                             log=lambda m: print(json.dumps(m), flush=True))
+                                             log=lambda m: print(json.dumps(m), flush=True), build=asked_build)
                 battery.thread.start()
 
             def compare_and_ask(era, label):
@@ -1028,12 +1090,16 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             genesis_dir.mkdir(parents=True, exist_ok=False)
             create_kwargs = {"pass_fds": (lock_fd,)} if lock_fd is not None else {}
             ref_attempted = True
-            created = docker("create", "--label", f"{LABEL}.run={run_id}", *reference_args(name),
+            node_bin = install_node_images(name, path, images, held_lock=lock_fd) if images else None
+            created = docker("create", "--label", f"{LABEL}.run={run_id}", *reference_args(name, node_bin),
                              **create_kwargs).stdout.strip()
             if created:
                 ref_id = created
                 (path / "ref.cid").write_text(ref_id + "\n")
             docker("start", ref_id)
+            for n in POOLS:
+                nodes[n] = docker("exec", ref_id, node_path(n, images), "--version").stdout.partition("\n")[0]
+            print(json.dumps({"nodes": nodes}), flush=True)
             return ref_id, ""
 
         up_eras(args, on_nodes_up=nodes_up, on_pools_ready=pools_ready, on_tick=on_tick, acquire=acquire)
@@ -1161,6 +1227,11 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
         if not args.no_compare:
             for site, tally in tallies.items():
                 failures += tagged(site, judge_comparisons(tally, args.min_comparisons, loader is not None))
+                if loader is not None:
+                    applied = [e["block"]["slot"] for e in read_log(site.log(root))[0] if e["event"] == "extended"]
+                    covered = entry(site)["wholeStateEpochs"] = epoch_coverage(
+                        tally, of_run(root), target if reason == "reached" else 0, max(applied, default=0))
+                    failures += tagged(site, uncovered_failures(covered))
             if battery is not None:
                 for site in sites:
                     failures += tagged(site, battery.failures(site))
@@ -1173,15 +1244,24 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             failures += cross_failures
         if args.oracle:
             summary["oracle"], oracle_failures = oracle_devnet.run(
-                args.name, root, log=lambda m: print(json.dumps(m), flush=True), ref_container=ref_id)
+                args.name, root, log=lambda m: print(json.dumps(m), flush=True), ref_container=ref_id,
+                analyser=getattr(args, "analyser", None))
             summary["oracle"].pop("results", None)  # the per-epoch rows are in oracle-summary.json
             failures += oracle_failures
         if loader is not None:
             from ..eraplutus import coverage_failures
             failures += coverage_failures(loader.plutus_evidence)
+            try:
+                loader.settle_cases()
+            except Exception as e:  # the cases then stay unjudged, and are left out
+                failures.append(f"the blocks that hold the load's cases could not be read: {e!r}")
+            not_held, cases_left_out, decided_otherwise = judge_cases(
+                loader.cases, expected, [read_log(site.log(root))[0] for site in sites], loader.tip)
+            failures += decided_otherwise
+            left_out += [f"the load gave up {what}" for what in loader.abandoned] + cases_left_out
             failures += eramonitor.failures(loader.monitor_evidence)
-            incomplete += eramonitor.incomplete(loader.monitor_evidence,
-                                                [e["era"] for e in expected if e["era"] in eramonitor.ORDER])
+            left_out += eramonitor.incomplete(loader.monitor_evidence,
+                                              [e["era"] for e in expected if e["era"] in eramonitor.ORDER])
             from ..eraauxiliary import coverage_failures as auxiliary_coverage_failures
             failures += auxiliary_coverage_failures(loader.auxiliary_evidence)
         if loader is not None and loader.ext is not None:
@@ -1231,6 +1311,10 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
         if loader is not None:
             summary["load"] = loader.stats
             summary["loadEvidence"] = loader.evidence
+            summary["cases"] = loader.cases.report()
+            summary["leftOut"] = left_out
+            summary["casesNotHeld"] = not_held
+            summary["casesNotJudged"] = loader.cases.not_judged()
             summary["legacyPlutus"] = loader.plutus_evidence
             summary["auxiliaryPlutus"] = loader.auxiliary_evidence
             summary["refusals"] = loader.refusal_evidence
@@ -1238,6 +1322,7 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             # whether each expected refusal was exactly the expected failure list, or held others too
             summary["refusalMatches"] = {"mustReject": eraload.match_counts(loader.must_reject_matches),
                                          "expectRejected": eraload.match_counts(loader.negative_matches)}
+        summary["nodes"] = nodes
         # each follower's stall evidence (state events, fiber dumps) stays with the run's summary
         for site in sites:
             evidence = stall_evidence(root, site) if root.exists() else None
@@ -1271,6 +1356,9 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
                     rm_err = _remove_and_confirm(cid, docker_fn=docker, deadline=ref_deadline)
                     if rm_err is not None:
                         unresolved.append({"cid": cid, "error": rm_err})
+            if images and not unresolved:  # the pools' own binaries, which only that container used
+                for problem in safe_rmtree_subdir(root / "node-bin", docker_fn=docker):
+                    print(f"warning: {problem}", file=sys.stderr, flush=True)
         if unresolved:
             summary["unresolvedContainers"] = unresolved
             for item in unresolved:
@@ -1280,8 +1368,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
         failed = bool(failures) or sys.exc_info()[0] is not None
         summary["failures"] = failures
         # an incomplete gate is not a pass (CNF-2): the run's verdict says so, and so does `passed`
-        summary["incomplete"] = incomplete
-        summary["verdict"] = run_verdict(failed, incomplete)
+        summary["incomplete"] = incomplete + left_out
+        summary["verdict"] = run_verdict(failed, summary["incomplete"])
         summary["passed"] = summary["verdict"] == "passed"
         root.mkdir(parents=True, exist_ok=True)
         (root / "e2e-summary.json").write_text(json.dumps(summary, indent=2))
@@ -1292,9 +1380,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None):
             print(comparison_table(tally))
             if battery is not None:
                 print(ntceras.table(battery.report(site)))
+        if not_held:
+            print(not_held_line(not_held), flush=True)
         if summary["verdict"] == "incomplete":
-            print(f"INCOMPLETE: no failure, and not a pass: {'; '.join(incomplete)}", flush=True)
-    # a run whose only outcome is an incomplete gate exits 0, held by the battery's ratchet: an incomplete set that
-    # grows, or a row treated as answered that falls back, is a failure (`ntceras.ratchet`), so only the expected
-    # incomplete rows exit 0
-    sys.exit(0 if not failures else 1)
+            print(f"INCOMPLETE: no failure, and not a pass: {'; '.join(incomplete + left_out)}", flush=True)
+    sys.exit(exit_status(failures, left_out))

@@ -142,6 +142,13 @@ class BatteryTest(unittest.TestCase):
                              for _, q, _ in ntcqueries.battery(universe(), 6)))
         self.assertFalse(ntcqueries.conway_only(ntcqueries.inner_of([1]), 2))
 
+    def test_a_chain_without_actions_or_pools_is_asked_the_same_rows(self):
+        full, bare = universe(), universe()
+        bare.pools, bare.actions = [], []
+        for era in (3, 6):
+            self.assertEqual([label for label, _, _ in ntcqueries.battery(bare, era)],
+                             [label for label, _, _ in ntcqueries.battery(full, era)])
+
     def test_the_queries_the_newer_releases_no_longer_read(self):
         refused = {label for label, query, _ in ntcqueries.battery(universe(), 6)
                    if ntcqueries.refused_at_decode(ntcqueries.inner_of(query), 6, retired=True)}

@@ -3,8 +3,11 @@
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import contextlib
+import io
 import pathlib
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -210,6 +213,63 @@ class WholeStateComparisonTest(unittest.TestCase):
         none = {q: {"conway": {"matched": 0, "mismatched": 0, "errors": 0, "skipped": 0}}
                 for q in self.compare.WHOLE_QUERIES}
         self.assertEqual(len(self.compare.whole_failures(SimpleNamespace(whole=none), "conway", 0)), 2)
+
+
+class EpochCoverageTest(unittest.TestCase):
+    """Which epochs after Byron had a complete same-point state that matched (`compare.epoch_coverage`), of the ones
+    the run went through, whatever the follower's log says of them."""
+
+    def coverage(self, *results, target=4, tip=420):
+        from devnet import compare
+        from devnet.epochs import Epochs
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            tally = compare.Comparisons(pathlib.Path(d))
+            for result in results:
+                tally.record_whole("shelley", "test", result)
+            return compare.epoch_coverage(tally, Epochs(1, 100, 100), target, tip)
+
+    @staticmethod
+    def result(slot, **changed):
+        from devnet import compare
+        answers = {query: {"matched": True} for query in compare.WHOLE_QUERIES}
+        return {"slot": slot, "era": "shelley", "answers": {**answers, **changed}}
+
+    def test_an_epoch_without_a_matched_state_is_named(self):
+        from devnet import compare
+        covered = self.coverage(self.result(110), self.result(300))
+        self.assertEqual(covered, {"compared": [1, 3], "notCompared": [2]})
+        self.assertEqual(compare.uncovered_failures(covered),
+                         ["no complete same-point state matched in epochs [2]"])
+
+    def test_every_epoch_but_the_unfinished_last_one_has_to_match(self):
+        from devnet import compare
+        covered = self.coverage(*(self.result(slot) for slot in (100, 200, 300)))
+        self.assertEqual(covered, {"compared": [1, 2, 3], "notCompared": []})
+        self.assertEqual(compare.uncovered_failures(covered), [])
+
+    def test_the_epochs_owed_are_those_of_the_target_or_of_a_run_that_went_further(self):
+        for target, tip, missed in ((4, 0, [2, 3]), (4, 420, [2, 3]), (4, 610, [2, 3, 4, 5]), (0, 330, [2])):
+            with self.subTest(target=target, tip=tip):
+                self.assertEqual(self.coverage(self.result(150), target=target, tip=tip)["notCompared"], missed)
+
+    def test_a_state_that_differs_or_was_not_read_covers_nothing(self):
+        from devnet import compare
+        query = next(iter(compare.WHOLE_QUERIES))
+        covered = self.coverage(self.result(100, **{query: {"matched": False}}),
+                                {"slot": 200, "error": "no answer"}, {"skipped": "no socket"}, self.result(300))
+        self.assertEqual(covered, {"compared": [3], "notCompared": [1, 2]})
+
+    def test_the_genesis_files_place_the_epochs(self):
+        import json
+        from devnet.epochs import of_run
+        with tempfile.TemporaryDirectory() as d:
+            genesis = pathlib.Path(d) / "genesis"
+            genesis.mkdir()
+            (genesis / "byron-genesis.json").write_text(json.dumps({"protocolConsts": {"k": 5}}))
+            (genesis / "shelley-genesis.json").write_text(json.dumps({"epochLength": 500}))
+            for first, epochs in ((0, [0, 0, 0, 1]), (1, [0, 1, 1, 1])):
+                (genesis / "configuration.yaml").write_text(json.dumps({"TestShelleyHardForkAtEpoch": first}))
+                self.assertEqual([of_run(pathlib.Path(d)).of(slot) for slot in (49, 50, 499, 549)], epochs)
 
 
 class WholeStateAnchorTest(unittest.TestCase):

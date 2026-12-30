@@ -28,6 +28,7 @@ import time
 import traceback
 
 from . import compare, ntcqueries
+from .nodebuilds import DEFAULT, ERA_QUERIES
 from .ntcqueries import Outcome
 
 ERA_NAMES = {1: "shelley", 2: "allegra", 3: "mary", 4: "alonzo", 5: "babbage", 6: "conway"}
@@ -101,8 +102,9 @@ class EraBattery:
     before and not judged yet is cancelled, so that every request taken ends judged, without a complete round, or
     cancelled, for each follower. The reports only grow: a later round never replaces an earlier one."""
 
-    def __init__(self, name, root, sites, stop, log=lambda m: None, rounds=ntcqueries.same_point):
+    def __init__(self, name, root, sites, stop, log=lambda m: None, rounds=ntcqueries.same_point, build=DEFAULT):
         self.name, self.root, self.sites, self.stop, self.log = name, root, sites, stop, log
+        self.build = build  # of the reference node asked (`nodebuilds.NodeBuild`)
         self.rounds = rounds
         self.requests = queue.Queue()
         self.requested = 0
@@ -167,7 +169,7 @@ class EraBattery:
                 time.sleep(RETRY_PAUSE)
             try:
                 report = round_report(self.rounds(self.name, compare.reference_socket(), socket,
-                                                  legacy=ntcqueries.legacy_battery), dump)
+                                                  **round_options(self.build)), dump)
             except ntcqueries.Incomparable as e:
                 errors.append({"attempt": attempt, "error": repr(e)[:300], "kind": "incomparable"})
                 break
@@ -216,7 +218,7 @@ class EraBattery:
         complete = sum(1 for r in reports if not r["partial"])
         out = {"requested": requested, "cancelled": cancelled, "unaccounted": requested - complete - len(unjudged)
                - len(cancelled), "perEra": per_era, "ratchet": ratchet(reports), "notJudged": unjudged,
-               "rounds": reports}
+               "rounds": reports, "build": self.build.value, "notAsked": not_asked(self.build)}
         out["verdict"] = self.verdict_of(out)
         return out
 
@@ -260,6 +262,21 @@ class EraBattery:
         if cls.failures_of(report):
             return "failed"
         return "incomplete" if cls.incomplete_of(report) else "passed"
+
+
+def round_options(build):
+    """The options of `ntcqueries.same_point` for a reference node of `build` (`nodebuilds.ERA_QUERIES`)."""
+    asked = ERA_QUERIES[build]
+    return {"legacy": ntcqueries.legacy_battery if asked.offers_legacy else None, "retired": asked.drops_retired}
+
+
+def not_asked(build):
+    """{era: rows} of the battery that a reference node of `build` is not asked, because it does not offer their
+    node-to-client version. The queries a build no longer reads are asked, and both nodes have to refuse them."""
+    if ERA_QUERIES[build].offers_legacy:
+        return {}
+    return {name: [f"{label}@v{ntcqueries.LEGACY_VERSION}" for label, _, _ in ntcqueries.legacy_battery(era)]
+            for era, name in ERA_NAMES.items()}
 
 
 def ratchet(rounds):
@@ -310,6 +327,9 @@ def table(report):
         lines.append(f"{era:<9} {versions:>8}  {row['rounds']:>6}  {row['compared']:>8}  {row['matched']:>7}  "
                      f"{row['differs']:>7}  {row['incomplete']:>10}  {row['refusedByBoth']:>13}  "
                      f"{row['unexpected']:>10}")
+    skipped = sorted({row for rows in report["notAsked"].values() for row in rows})
+    if skipped:
+        lines.append(f"NOT ASKED of a {report['build']} node, which does not offer their version: {skipped}")
     if report["ratchet"]["shrinks"]:
         lines.append(f"RATCHET: compared and matched, so ntcqueries.INCOMPLETE_BEFORE_CONWAY can lose the queries "
                      f"{report['ratchet']['shrinkTags']}: {report['ratchet']['shrinks'][:20]}")

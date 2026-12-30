@@ -418,10 +418,14 @@ def main():
     e2.add_argument("--oracle", action="store_true",
                     help="the follower writes a state digest at every epoch boundary; afterwards db-analyser "
                          "states of the reference node are compared with them (needs a reference container still up); "
-                         "refused for a --reference-build other than 11.1, whose analyser no reference image has")
+                         "a --reference-build 11.2 needs --analyser, and any other than 11.1 is refused")
     e2.add_argument("--plutus-vm", action="append", choices=PLUTUS_VMS, dest="plutus_vms",
                     help="Plutus evaluator to run (`--plutus-vm` of the node); repeatable to run one follower per "
                          "evaluator in the same cluster and cross-check them against each other")
+    e2.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image; pool 1, "
+                         "which the Scala node follows, has to run the build of --reference-build; 11.1.3 and the 11.2 "
+                         "releases only")
     e2.set_defaults(run=e2e, shelley_epochs=3, min_utxo_value=1_000_000, pool_margin="0.1", cross_rewards=True)
     t = sub.add_parser("tip", help="print the reference tip as JSON")
     t.add_argument("--node", type=int, default=1, help="reference node 1..3")
@@ -492,8 +496,9 @@ def main():
     sk.add_argument("--governance-extended", action="store_true",
                     help="the governance load also runs the extended scenarios (about 16 epochs of 500 slots; use --seconds 900)")
     sk.add_argument("--oracle", action="store_true",
-                    help="follower writes epoch-boundary state digests; compared with db-analyser at the end; refused for a "
-                         "--reference-build other than 11.1, and when pool 1 runs another --node-image")
+                    help="follower writes epoch-boundary state digests; compared with db-analyser at the end; needs "
+                         "--analyser with --reference-build 11.2, is refused for any other than 11.1, and when pool 1 "
+                         "does not run a node of that build")
     sk.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
                     help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image")
     sk.set_defaults(run=soak)
@@ -518,6 +523,9 @@ def main():
     rl.add_argument("--tx-submission-logic", choices=["V1", "V2"], default=None,
                     help="TxSubmissionLogicVersion of every reference node (the pools and the Haskell relay), with their "
                          "inbound TxSubmission2 traces at Debug; unset leaves the cluster's configuration as written")
+    rl.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image; the "
+                         "Haskell relay runs pool 1's")
     rl.add_argument("--keep", action="store_true", help="leave the cluster running")
     rl.add_argument("--keep-data", action="store_true", help="keep the run directory")
     rl.set_defaults(run=relay)
@@ -703,8 +711,12 @@ def main():
                                ("--pool-margin", "0", "margin of the three pools")):
         vc.add_argument(opt, type=type(default), default=default, help=f"with --eras: {text}")
     vc.set_defaults(run=v1_context)
-    sub.add_parser("oracle", help="compare Scala state digests with db-analyser states of the reference node"
-                   ).set_defaults(run=oracle)
+    oc = sub.add_parser("oracle", help="compare Scala state digests with db-analyser states of the reference node")
+    oc.set_defaults(run=oracle)
+    for judged in (sk, e2, oc):
+        judged.add_argument("--analyser", metavar="FILE",
+                            help="for the oracle: the db-analyser of 11.2.4, which no reference image has "
+                                 "(`prepare_reference_image.py --release 11.2.4 --analyser <directory>`)")
     sub.add_parser("down", help="remove the containers and the run directory").set_defaults(run=down)
     for scenario in (f, sk, rl, e2, sub.choices["restart"]):
         scenario.add_argument("--consensus-mode", choices=["PraosMode", "GenesisMode"],

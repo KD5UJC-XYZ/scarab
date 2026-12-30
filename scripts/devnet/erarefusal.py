@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Refusals of Plutus and witness rules in Alonzo, Babbage and Conway, with the reference's raw reasons.
 
-Each case is a transaction the Haskell node must refuse; its raw `ApplyTxErr` over LocalTxSubmission is kept
+Each case is a transaction the Haskell node must refuse, but for the few it accepts; `eracases.refusals` says which, and
+with which failure the others are refused. A refusal's raw `ApplyTxErr` over LocalTxSubmission is kept
 with the transaction and the provenance of the run in `refused-raw-plutus.jsonl` of the run directory, and
 `refused_fixture.py raw-plutus` assembles `fixtures/devnet/refused-raw-plutus.jsonl` from it. The Scala suite
 `PlutusFailureReferenceSuite` checks that `LedgerFailureCbor` / `ConwayFailureCbor` write those bytes.
-Nothing is asserted about the reference's text here: the bytes are the evidence, and a case the reference
-accepts or refuses with a list the Scala model cannot rebuild shows up when the suite is run on the recording.
+Of the reference's text the failures' names are checked, and that the list holds no other: the bytes are the evidence,
+and a list the Scala model cannot rebuild shows up when the suite is run on the recording.
 
 The redeemer-index cases (`redeemer_index`) keep every verdict, accepted or refused, in `redeemer-index.jsonl`
 of the run directory, with the outputs each transaction spends and the Plutus V1 cost model in force, so that
@@ -17,6 +18,7 @@ import random
 import subprocess
 
 from . import eratx
+from .eracases import CASES, MISSING_INPUT, ON_CHAIN, REFERENCE_SCRIPT_SHOWN, Ending
 from .eraload import ENV, MAGIC, SOCKET
 from .ntcquery import decode_all
 from .eraplutus import COLLATERAL, DATUM, FEE, FUND, OK, UNITS
@@ -27,7 +29,7 @@ def provenance():
     def git(*args):
         return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True).stdout.strip()
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--", "scripts")),
-            "image": REFERENCE_IMAGE}
+            "image": REFERENCE_IMAGE}  # `run_context` puts the image of pool 1's node in its place
 
 
 def rendering(load, era, tx, label):
@@ -40,7 +42,9 @@ def rendering(load, era, tx, label):
 
 def run_context(load, era):
     """The node, the protocol in force and the provenance of the run, kept with each recorded verdict."""
-    node = load.sh("cardano-node --version").stdout.strip().splitlines()
+    # pool 1's node, whose verdicts these are: the run names it when `--node-image` chose another image's
+    known = getattr(load, "reference_node", None)
+    node = [known["node"]] if known else load.sh("cardano-node --version").stdout.strip().splitlines()
     protocol = None
     try:
         from .eraplutus import reference_observation
@@ -48,21 +52,24 @@ def run_context(load, era):
     except Exception as e:
         protocol = {"error": repr(e)}
     return {"node": node[0] if node else "", "protocol": protocol,
-            "command": f"python3 scripts/devnet.py --name {load.name} e2e", **provenance()}
+            "command": f"python3 scripts/devnet.py --name {load.name} e2e", **provenance(),
+            **({"image": known["image"]} if known else {})}
 
 
-def record(load, era, tx, label):
+def record(load, era, tx, txid, label):
     """Submit `tx` over LocalTxSubmission, keep the raw reason, and the CLI's rendering next to it."""
     try:
         with load.lsq_factory() as session:
             reason = session.submit(tx, load.ERA_INDEX[era])
     except Exception as e:
         load.log({"refusalCaptureFailed": label, "error": repr(e)})
+        load.cases.record(era, label, Ending.NOT_BUILT, repr(e))
         return
     row = {"label": label, "era": era, "refused": reason is not None}
     if reason is None:
         load.refusal_evidence.append(row)
         load.log({"refusalAccepted": label})
+        judge(load, era, txid, label, None)
         return
     text = rendering(load, era, tx, label)
     entry = {"label": label, "era": era, "tx": tx.hex(), "reason": reason.hex(), "cli": text[:3000],
@@ -70,6 +77,21 @@ def record(load, era, tx, label):
     load.keep_tx("refused-raw-plutus.jsonl", entry)
     load.refusal_evidence.append({**row, "reasonBytes": len(reason), "cli": text[:300]})
     load.log({"refusal": label, "reasonHex": reason.hex()[:400], "cli": text[:600]})
+    judge(load, era, txid, label, text)
+
+
+def judge(load, era, txid, label, text):
+    """Record what became of the case `label` (`eracases`), from the CLI's rendering `text` of its refusal, None when
+    the reference accepted it: such a transaction is waited for, as the next case spends the outputs it left. Returns
+    whether that was seen."""
+    if text is None:
+        confirmed = load.confirm(txid)
+        ending = (Ending.ACCEPTED if CASES[era][label] is not ON_CHAIN else Ending.SEEN if confirmed
+                  else Ending.UNCONFIRMED)
+        load.cases.record(era, label, ending, tx=txid)
+        return confirmed
+    load.cases.refused(era, label, text)
+    return False
 
 
 REDEEMER_INDEX = "redeemer-index.jsonl"
@@ -104,15 +126,17 @@ def keep_verdict(load, era, tx, txid, label, spent, models):
             reason = session.submit(tx, load.ERA_INDEX[era])
     except Exception as e:
         load.log({"redeemerIndexCaptureFailed": label, "error": repr(e)})
+        load.cases.record(era, label, Ending.NOT_BUILT, repr(e))
         return None
+    text = None if reason is None else rendering(load, era, tx, label)
     entry = {"label": label, "era": era, "tx": tx.hex(), "verdict": "refused" if reason is not None else "accepted",
              "spent": spent, "costModelPlutusV1": models[1]}
     if reason is not None:
-        entry.update(reason=reason.hex(), cli=rendering(load, era, tx, label)[:3000])
+        entry.update(reason=reason.hex(), cli=text[:3000])
     load.keep_tx(REDEEMER_INDEX, {**entry, **run_context(load, era)})
     load.refusal_evidence.append({"label": label, "era": era, "refused": reason is not None})
     load.log({"redeemerIndex": label, "verdict": entry["verdict"], "reasonHex": entry.get("reason", "")[:400]})
-    if reason is None and not load.confirm(txid):
+    if not judge(load, era, txid, label, text) and reason is None:
         load.log({"redeemerIndexUnconfirmed": label})
     return entry["verdict"]
 
@@ -273,7 +297,7 @@ def exercise(load, era):
     attempt(f"{era}-no-witness-spend-plain", spend_extra=[spend], datums=[DATUM], collateral=collateral,
             redeemers=spend_redeemers, script_data=with_redeemers({}), fee=FEE)
     # a script spent next to an input the UTxO does not have: the translation cannot resolve it
-    missing = (("ab" * 32, 0), 0, {})
+    missing = (MISSING_INPUT, 0, {})
     attempt(f"{era}-bad-translation-missing-input", spend_extra=[spend, missing], plutus={1: [OK]}, datums=[DATUM],
             collateral=collateral, script_data=with_redeemers(v1), redeemers=spend_redeemers, fee=FEE)
     # (3) a Plutus V1 script cannot see what Babbage added
@@ -281,9 +305,10 @@ def exercise(load, era):
         translate = dict(plutus={1: [OK]}, datums=[DATUM], collateral=collateral, script_data=with_redeemers(v1),
                          redeemers=spend_redeemers, fee=FEE)
         attempt(f"{era}-bad-translation-inline-datum", spend_extra=[spend, ((setup, 4), 4_000_000, {})], **translate)
-        attempt(f"{era}-bad-translation-reference-script", spend_extra=[spend, ((setup, 5), 8_000_000, {})],
-                **translate)
-        if era == "babbage":  # Conway shows a V1 script no reference input and accepts this one, spending the inputs
+        # Conway accepts this one, spending the inputs, and shows a V1 script no reference input (`eracases.refusals`)
+        shown = "bad-translation-reference-script" if era == "babbage" else REFERENCE_SCRIPT_SHOWN
+        attempt(f"{era}-{shown}", spend_extra=[spend, ((setup, 5), 8_000_000, {})], **translate)
+        if era == "babbage":
             attempt(f"{era}-bad-translation-reference-input", spend_extra=[spend], reference_inputs=[(setup, 2)],
                     **translate)
     # (4) plain refusals: a key witness that is missing (a set), an output below the minimum

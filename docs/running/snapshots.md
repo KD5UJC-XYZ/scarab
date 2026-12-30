@@ -18,8 +18,10 @@ Caveats:
     -v "$DB":/db -v "$LEASE":/.db.scarab-lock ... follow --db /db ...
   ```
 
-  Mounting a writable parent instead (for example `/data` with `--db /data/db`) also works. Keep the
-  lease file in place after the process exits: unlinking it can split ownership between two inodes.
+  Mounting a writable parent instead (for example `/data` with `--db /data/db`) also works, and
+  `import-ledger-snapshot` and `import-mithril` need it: they build their result in a staging directory
+  beside the database. Keep the lease file in place after the process exits: unlinking it can split
+  ownership between two inodes.
   This coordinates new Scarab followers and import commands, not older Scarab or Haskell writers.
 
 - A `--db` records the network it was created for (`<db>/network-identity`). Format V9 binds the
@@ -296,7 +298,12 @@ executable provenance, typed refusals and acceptance evidence.
 ## `import-ledger-snapshot`: start from a reference ledger snapshot
 
 Run offline in the JDK container, with the extracted ancillary archive and configuration mounted
-read-only, and the destination database and its sibling ownership lease mounted writable (as above):
+read-only, and the destination database's parent mounted writable (for example `/data` with
+`--db /data/db`). The command creates its staging directory `.<database name>.import-<digits>` in that
+parent and renames the finished `utxo/` and `snapshots/` from it into the database, so the database must
+be inside that mount, not a mount of its own. With only the database and its lease file mounted, as the
+Docker lease example above does for `follow`, a non-root container is refused with an `error` that names
+`AccessDeniedException` and `.scarab-init-`, and the database is unchanged:
 
 ```sh
 java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat node/target/runtime-classpath.txt)" xyz.kd5ujc.scarab.node.Main import-ledger-snapshot \

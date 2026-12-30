@@ -134,6 +134,438 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(len(compare.diff({"d": 0.3}, {"d": 0.31})), 1)
 
 
+class LayoutTest(unittest.TestCase):
+    """The records 11.2.4 writes differently (`ledger.Layout`), as cardano-ledger 95b36905 encodes them."""
+    OLD, NEW = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2
+    SNAPSHOT = [{(0, b"a"): [5, b"p"]}, {b"p": []}]
+    SNAPSHOT_NEW = [SNAPSHOT[0], {b"p": [5, 1, [], 0, b"vrf", [], 1, 2, 3, 1, b"r"]}]
+    POOL = [b"vrf", 1, 2, Fraction(1, 2), [0, b"r"], [], [], None, 500, []]
+
+    def test_each_layout_reads_its_own_snapshots_and_pools(self):
+        plain, committee = [self.SNAPSHOT] * 3, []
+        self.assertEqual(self.OLD.snapshots([*plain, 7]), plain)
+        new = self.SNAPSHOT_NEW
+        self.assertEqual(self.NEW.snapshots([[new, 4, 0], [new, committee], [new], 7]), [new] * 3)
+        self.assertEqual(self.OLD.pool_state(self.POOL), self.POOL)
+        self.assertEqual(self.NEW.pool_state([self.POOL[0], [], *self.POOL[1:]]), self.POOL)
+
+    def test_a_layout_refuses_the_other_ones_records(self):
+        wrapped = [[self.SNAPSHOT, 4, 0], [self.SNAPSHOT, []], [self.SNAPSHOT], 7]
+        for layout, snapshots, pool in ((self.OLD, wrapped, [b"vrf", [], *self.POOL[1:]]),
+                                        (self.NEW, [self.SNAPSHOT] * 3 + [7], self.POOL)):
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "expected"):
+                layout.snapshots(snapshots)
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "expected"):
+                layout.pool_state(pool)
+
+    def test_what_the_projection_would_lose_is_refused(self):
+        snapshot = self.SNAPSHOT
+        for snapshots in ([[snapshot, 4, 9], [snapshot, []], [snapshot], 7], [[snapshot, 4, 0], [snapshot, [[1, []]]], [snapshot], 7]):
+            with self.assertRaisesRegex(ValueError, "Leios committee"):
+                self.NEW.snapshots(snapshots)
+        new = self.SNAPSHOT_NEW
+        keyed = [new[0], {b"p": [*new[1][b"p"][:5], [b"k"], *new[1][b"p"][6:]]}]
+        for mark, set_, go in ((keyed, new, new), (new, keyed, new), (new, new, keyed)):
+            with self.assertRaisesRegex(ValueError, "BLS key"):
+                self.NEW.snapshots([[mark, 4, 0], [set_, []], [go], 7])
+        with self.assertRaisesRegex(ValueError, "expected 11"):
+            self.NEW.snapshots([[self.SNAPSHOT, 4, 0], [new, []], [new], 7])
+        with self.assertRaisesRegex(ValueError, "BLS key"):
+            self.NEW.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]])
+
+
+class ReferenceRunTest(unittest.TestCase):
+    """`reference.run` over a chain of three epochs, with the analyser's process and the projection faked."""
+    HASHES = {epoch: bytes([epoch]) * 32 for epoch in (1, 2, 3)}
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        self.launched, self.logged, self.broken = [], [], False
+        self.opened = lambda immutable: None  # what the analyser does to the database it opens
+        self.said = lambda slot: f"Snapshot stored at SlotNo {slot}"
+        self.source("db", self.HASHES)
+        self.configure({"ShelleyGenesisFile": "shelley.json"}, "{}")
+
+    def configure(self, settings, shelley):
+        (self.root / "config.json").write_text(json.dumps(settings))
+        (self.root / "shelley.json").write_text(shelley)
+
+    def source(self, name, hashes):
+        immutable = self.root / name / "immutable"
+        immutable.mkdir(parents=True)
+        (immutable / "00000.secondary").write_bytes(b"\0" * 16 + b"".join(hashes.values()))
+
+    @staticmethod
+    def tip(slot):
+        return f"Point (At (Block {{blockPointSlot = SlotNo {slot}, blockPointHash = ab}}))"
+
+    def run_reference(self, release=reference.OWN, db="db", work="work", analyser=None, seed_every=2, hashes=None,
+                      live=False, out="out", **options):
+        """`run` on a daemon thread, as a run that waits for ever must fail its test and not hold it."""
+        import threading
+        from unittest import mock
+
+        def process(argv, **_):
+            self.launched.append(argv)
+            slot = argv[argv.index("--store-ledger") + 1]
+            ledger_dir = pathlib.Path(next(a for a in argv if a.endswith(":/db"))[:-4]) / "ledger"
+            (ledger_dir / f"{slot}_db-analyser").mkdir()
+            self.opened(ledger_dir.parent / "immutable")
+            if self.broken:
+                return subprocess.CompletedProcess(argv, 1, "", f"cannot read the chain, CallStack{'x' * 5000}")
+            return subprocess.CompletedProcess(argv, 0, self.said(int(slot)), "")
+
+        def reduced(snapshot, **_):
+            slot = int(snapshot.name.split("_")[0])
+            return {"point": {"slot": slot, "hash": (hashes or self.HASHES)[slot // 100].hex()}, "era": "Conway",
+                    "epoch": slot // 100, "utxo": {"count": 1}}
+        ended = []
+
+        def body():
+            try:
+                ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / out, 100, 1, 3,
+                                           jobs=2, seed_every=seed_every, log=self.logged.append, release=release,
+                                           analyser=analyser, live=live, **options))
+            except BaseException as error:
+                ended.append(error)
+        real = subprocess.run
+        with mock.patch.object(analyse.subprocess, "run",
+                               side_effect=lambda argv, **kw: process(argv) if argv[0] == "docker" else real(argv, **kw)), \
+                mock.patch.object(ledger, "reduced", side_effect=reduced):
+            thread = threading.Thread(target=body, daemon=True)
+            thread.start()
+            thread.join(20)
+        self.assertFalse(thread.is_alive(), "the run waits for ever")
+        if isinstance(ended[0], BaseException):
+            raise ended[0]
+        return ended[0]
+
+    def test_a_fresh_run_projects_every_epoch_with_the_analyser_of_its_release(self):
+        given = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
+        for release, analyser in ((reference.OWN, None), (given, "/files/db-analyser")):
+            with self.subTest(release.version):
+                self.launched.clear()
+                shutil.rmtree(self.root / "out", ignore_errors=True)
+                rows = self.run_reference(release, analyser=analyser)
+                self.assertEqual({e: r["analyser"] for e, r in rows.items()}, dict.fromkeys((1, 2, 3), release.version))
+                self.assertEqual(len(self.launched), 3)
+                for argv in self.launched:
+                    self.assertEqual(argv[argv.index("--entrypoint") + 1], release.program)
+                    self.assertEqual(f"/files/db-analyser:{analyse.GIVEN}:ro" in argv, analyser is not None)
+
+    def test_an_analyser_that_cannot_be_started_ends_the_run(self):
+        from unittest import mock
+        with mock.patch.object(reference, "docker_launch", side_effect=OSError("no docker")), \
+                self.assertRaisesRegex(OSError, "no docker"):
+            self.run_reference()
+
+    def test_an_analyser_that_fails_is_no_finished_run(self):
+        self.broken = True
+        with self.assertRaisesRegex(reference.NotProjected, "cannot read the chain"):
+            self.run_reference()
+
+    def test_the_rows_of_another_analyser_are_not_returned(self):
+        self.run_reference()
+        with self.assertRaisesRegex(reference.OtherSource, "analyser 11.1.3, not 11.2.4"):
+            self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
+        self.launched.clear()
+        self.assertEqual((len(self.run_reference()), self.launched), (3, []))
+
+    def test_rows_that_name_no_source_are_refused(self):
+        self.run_reference()
+        (self.root / "out" / "source.json").unlink()
+        self.launched.clear()
+        with self.assertRaisesRegex(reference.OtherSource, "source.json is missing.* give another --out"):
+            self.run_reference()
+        self.assertEqual(self.launched, [])
+
+    def test_rows_made_with_other_options_are_refused(self):
+        self.chunks("db", self.HELD, b"b")
+        self.run_reference()
+        self.launched.clear()
+        for option in ({"live": True}, {"full_ledger_validation": True}, {"threshold": 1.0}, {"byron_epochs": 1}):
+            with self.subTest(option), self.assertRaisesRegex(reference.OtherSource, "of another run"):
+                self.run_reference(**option)
+        self.assertEqual(self.launched, [])
+        self.assertEqual(len(self.run_reference()), 3)
+
+    def test_the_threshold_reaches_the_analyser(self):
+        self.run_reference(threshold=1.0)
+        self.assertEqual([argv[argv.index("--threshold") + 1] for argv in self.launched], ["1.0"] * 3)
+
+    def test_a_chain_that_has_grown_is_the_same_and_a_shorter_one_is_not(self):
+        self.chunks("db", self.HELD, b"b")
+        self.run_reference()
+        self.chunks("db", self.HELD, b"b and more", b"c")
+        self.assertEqual(len(self.run_reference()), 3)
+        self.chunks("db", self.HELD, b"b and more", b"")
+        with self.assertRaisesRegex(reference.OtherSource, "of another chain"):
+            self.run_reference()
+
+    def test_a_database_that_changes_during_the_run_fails_it_and_the_next(self):
+        self.chunks("db", self.HELD, b"b")
+        self.opened = lambda _: self.chunks("db", self.HELD, b"x")
+        with self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            self.run_reference()
+        self.opened = lambda _: None
+        self.chunks("db", self.HELD, b"b")
+        with self.assertRaisesRegex(reference.OtherSource, "source.json is missing"):
+            self.run_reference()
+
+    def test_a_database_that_changes_while_nothing_is_to_do_is_noticed(self):
+        from unittest import mock
+        self.chunks("db", self.HELD, b"b")
+        self.run_reference()
+        (self.root / "work" / "seed").mkdir(exist_ok=True)
+        real = shutil.rmtree
+
+        def remove(directory, **options):
+            self.chunks("db", self.HELD, b"x")
+            real(directory, **options)
+        with mock.patch.object(reference.shutil, "rmtree", side_effect=remove), \
+                self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            self.run_reference()
+
+    def test_rows_of_another_configuration_or_genesis_are_refused(self):
+        self.run_reference()
+        self.launched.clear()
+        for settings, shelley in (({"ShelleyGenesisFile": "shelley.json", "TestConwayHardForkAtEpoch": 1}, "{}"),
+                                  ({"ShelleyGenesisFile": "shelley.json"}, '{"k": 5}')):
+            self.configure(settings, shelley)
+            with self.subTest(settings), self.assertRaisesRegex(reference.OtherSource, "of another run .configuration"):
+                self.run_reference()
+        self.assertEqual(self.launched, [])
+
+    def test_a_source_that_changes_before_a_run_fails_is_not_taken_up_again(self):
+        self.chunks("db", self.HELD, b"b")
+        for change, said in ((lambda: self.chunks("db", self.HELD, b"x"), "changed during the run"),
+                             (lambda: self.configure({"a": 1}, "{}"), "changed during the run"),
+                             (lambda: (self.root / "config.json").write_text("{"), "Expecting")):
+            self.chunks("db", self.HELD, b"b")
+            self.configure({"ShelleyGenesisFile": "shelley.json"}, "{}")
+            shutil.rmtree(self.root / "out", ignore_errors=True)
+            self.opened, self.broken = (lambda _, change=change: change()), True
+            with self.assertRaisesRegex(ValueError, said):
+                self.run_reference()
+            self.assertFalse((self.root / "out" / "source.json").exists())
+
+    def test_a_source_that_changes_before_a_worker_dies_is_not_taken_up_again(self):
+        from unittest import mock
+        self.chunks("db", self.HELD, b"b")
+
+        def copy(*_, **options):
+            self.chunks("db", self.HELD, b"x")
+            raise OSError("no space left")
+        with mock.patch.object(reference.shutil, "copytree", side_effect=copy), \
+                self.assertRaisesRegex(reference.OtherSource, "changed during the run"):
+            self.run_reference()
+        self.assertFalse((self.root / "out" / "source.json").exists())
+
+    def test_a_genesis_file_named_by_its_path_in_the_container_is_found(self):
+        for name in ("/config/shelley.json", "/config//shelley.json"):
+            self.configure({"ShelleyGenesisFile": name}, "{}")
+            before = reference.configuration_of(self.root)
+            (self.root / "shelley.json").write_text('{"k": 5}')
+            with self.subTest(name):
+                self.assertNotEqual(reference.configuration_of(self.root), before)
+
+    def test_a_genesis_file_an_envelope_names_is_part_of_the_configuration(self):
+        for section in ("Protocol", "Testing"):
+            envelope = {"Version": 2, "Configuration": {section: {"ShelleyGenesisFile": "shelley.json"}}}
+            self.configure(envelope, "{}")
+            before = reference.configuration_of(self.root)
+            self.assertEqual(reference.configuration_of(self.root), before)
+            self.configure(envelope, '{"k": 5}')
+            self.assertNotEqual(reference.configuration_of(self.root), before)
+            (self.root / "shelley.json").unlink()
+            with self.subTest(section):
+                self.assertNotEqual(reference.configuration_of(self.root), before)
+
+    def test_a_chunk_without_its_index_is_refused(self):
+        (self.chunks("db", self.HELD, b"b") / "00001.secondary").unlink()
+        with self.assertRaisesRegex(reference.UnsafeSource, "00001.chunk has no .secondary file"):
+            self.run_reference()
+        self.assertEqual(self.launched, [])
+
+    def test_an_index_the_analyser_writes_anew_is_no_damage(self):
+        self.chunks("db", self.HELD, b"bbbb")
+        self.opened = lambda copy: (copy / "00001.secondary").write_bytes(b"s")
+        self.assertEqual(len(self.run_reference()), 3)
+
+    def test_a_chunk_the_analyser_cut_ends_the_run_with_an_error(self):
+        self.chunks("db", self.HELD, b"bbbb")
+        for name, cut in (("00001.chunk", lambda f: f.write_bytes(b"chunk")), ("00001.chunk", lambda f: f.unlink())):
+            self.opened = lambda copy: cut(copy / name)
+            shutil.rmtree(self.root / "out", ignore_errors=True)
+            with self.subTest(name), self.assertRaisesRegex(reference.NotProjected, f"cut {name} from "):
+                self.run_reference()
+            self.assertFalse((self.root / "out" / "index.jsonl").exists())
+
+    def test_a_run_ends_without_a_state_only_where_the_chain_does(self):
+        self.said = lambda slot: f"ImmutableDB tip: {self.tip(250)}\n" + (
+            f"Snapshot stored at SlotNo {slot}" if slot <= 250 else "Done")
+        self.assertEqual(sorted(self.run_reference()), [1, 2])
+        self.said = lambda slot: f"ImmutableDB tip: {self.tip(350)}\n" + (
+            f"Snapshot stored at SlotNo {slot}" if slot < 300 else "Applying block at 260 failed: bad\n"
+                                                                    "Snapshot stored at SlotNo 259")
+        shutil.rmtree(self.root / "out")
+        with self.assertRaisesRegex(reference.NotProjected, "Applying block at 260 failed: bad"):
+            self.run_reference()
+
+    def test_directories_of_the_command_that_overlap_are_refused(self):
+        for work, out in (("work", "work"), ("work", "work/seed"), ("o/work", "o")):
+            for exist in (False, True):
+                if exist:
+                    (self.root / work).mkdir(parents=True, exist_ok=True)
+                    (self.root / out).mkdir(parents=True, exist_ok=True)
+                with self.subTest(work=work, out=out, exist=exist), \
+                        self.assertRaisesRegex(reference.UnsafeSource, "have to be apart"):
+                    self.run_reference(work=work, out=out)
+        self.assertEqual(self.launched, [])
+
+    def test_what_an_interrupted_run_left_is_removed_even_when_nothing_is_to_do(self):
+        self.run_reference()
+        for left in ("seed", "seeds", "seg0", "seg17"):
+            (self.root / "work" / left / "ledger").mkdir(parents=True, exist_ok=True)
+        (self.root / "work" / "segment").mkdir()
+        self.launched.clear()
+        self.run_reference()
+        self.assertEqual((self.launched, [d.name for d in (self.root / "work").iterdir()]), ([], ["segment"]))
+
+    def chunks(self, name, *contents, magic="1"):
+        """A database `name` of the chunks `contents`: the bytes of each one's three files, the hashes in the index."""
+        immutable = self.root / name / "immutable"
+        immutable.mkdir(parents=True, exist_ok=True)
+        (self.root / name / "protocolMagicId").write_text(magic)
+        for n, content in enumerate(contents):
+            for ext in reference.EXTENSIONS:
+                (immutable / f"{n:05d}.{ext}").write_bytes(ext.encode() + content)
+        return immutable
+
+    @staticmethod
+    def content(immutable):
+        return {f.name: f.read_bytes() for f in immutable.iterdir()}
+
+    HELD = b"".join(HASHES.values())
+
+    def in_container(self, immutable, source):
+        """What the analyser finds in `immutable`: (the content of every file, the files it can write)."""
+        links = [f for f in immutable.iterdir() if f.is_symlink()]
+        self.assertLessEqual({str(f.readlink().parent) for f in links}, {reference.INPUT})
+        return ({f.name: (source / f.name if f.is_symlink() else f).read_bytes() for f in immutable.iterdir()},
+                {f.name for f in immutable.iterdir() if not f.is_symlink()})
+
+    def test_the_analyser_can_write_into_no_file_of_the_database(self):
+        """It gets copies of the files of the newest chunk with a block in it (the fourth is empty, so the third's) and
+        of the later ones; the others are links to a read-only mount."""
+        source = self.chunks("db", b"a" + self.HELD, b"b", b"c", b"d")
+        (source / "00003.chunk").write_bytes(b"")
+        before = self.content(source)
+        for live, own in ((False, ("00002", "00003")), (True, ("00002",))):
+            found = []
+
+            def opened(copy):
+                found.append(self.in_container(copy, source))
+                for name in found[-1][1]:
+                    (copy / name).write_bytes(b"!" * max(1, (copy / name).stat().st_size))
+            self.opened = opened
+            shutil.rmtree(self.root / "out", ignore_errors=True)
+            self.launched.clear()
+            with self.subTest(live=live):
+                self.run_reference(live=live)
+                self.assertEqual(self.content(source), before)
+                self.assertEqual(found[0][1], {f"{c}.{ext}" for c in own for ext in reference.EXTENSIONS})
+                self.assertEqual(found[0][0], {k: v for k, v in before.items() if not (live and k.startswith("00003"))})
+                for argv in self.launched:
+                    mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+                    self.assertEqual([m for m in mounts if m.startswith(str(self.root / "db"))],
+                                     [f"{source}:{reference.INPUT}:ro"])
+
+    def test_a_database_that_is_not_plain_files_is_refused(self):
+        def link_directory(db):
+            (db / "immutable").rename(db / "elsewhere")
+            (db / "immutable").symlink_to(db / "elsewhere")
+
+        def link_file(name):
+            def change(db):
+                (db / name).rename(db / "elsewhere")
+                (db / name).symlink_to(db / "elsewhere")
+            return change
+        cases = {"a link to one": link_directory, "not a directory": lambda db: shutil.rmtree(db / "immutable"),
+                 "00000.primary is not a plain": link_file("immutable/00000.primary"),
+                 "protocolMagicId is not a plain": link_file("protocolMagicId"),
+                 "00001.d is not a plain": lambda db: (db / "immutable" / "00001.d").mkdir(),
+                 "old database format": lambda db: (db / "immutable" / "00001.epoch").write_bytes(b"")}
+        for n, (message, change) in enumerate(cases.items()):
+            self.chunks(f"db{n}", self.HELD, b"b")
+            change(self.root / f"db{n}")
+            with self.subTest(message), self.assertRaisesRegex(reference.UnsafeSource, message):
+                self.run_reference(db=f"db{n}")
+        self.assertEqual(self.launched, [])
+        self.assertFalse((self.root / "work").exists() or (self.root / "out").exists())
+
+    def test_directories_that_overlap_the_database_are_refused(self):
+        source = self.chunks("data/base", self.HELD, b"b")
+        before = self.content(source)
+        (self.root / "name").symlink_to(self.root / "data" / "base")
+        for db, work, out in (("data/base", "data/base", "out"), ("data/base", "data", "out"),
+                              ("data/base", "data/base/immutable/work", "out"), ("data/base", "name", "out"),
+                              ("name", "data", "out"), ("data/base", "work", "data/base/out")):
+            with self.subTest(db=db, work=work, out=out), \
+                    self.assertRaisesRegex(reference.UnsafeSource, "have to be outside"):
+                self.run_reference(db=db, work=work, out=out)
+        self.assertEqual((self.content(source), self.launched), (before, []))
+        self.assertEqual({f.name for f in (self.root / "data/base").iterdir()}, {"immutable", "protocolMagicId"})
+        self.assertEqual(len(self.run_reference(db="name")), 3)
+
+    def test_a_link_in_a_directory_of_the_command_is_refused(self):
+        source = self.chunks("db", self.HELD, b"b")
+        for option, name, to in (("work", "seed", "db"), ("work", "seeds", "db"), ("work", "seg0", "db"),
+                                 ("out", "index.jsonl", "db/immutable/00000.chunk"), ("out", "x.json.tmp", "nowhere")):
+            directory = f"{option}-{name}"
+            (self.root / directory).mkdir()
+            (self.root / directory / name).symlink_to(self.root / to)
+            with self.subTest(name), self.assertRaisesRegex(reference.UnsafeSource, f"{name} is a link"):
+                self.run_reference(**{option: directory})
+        self.assertEqual({f.name for f in (self.root / "db").iterdir()}, {"immutable", "protocolMagicId"})
+        self.assertEqual(len(self.content(source)), 6)
+
+    def test_an_offline_run_after_an_interrupted_live_one_reads_the_whole_chain(self):
+        """The working directory of an earlier version, and what a run cut short left, hold a shorter chain."""
+        source = self.chunks("db", self.HELD, b"b", b"c")
+        for left in ("base", "seed", "seg0"):
+            (self.root / "work" / left / "immutable").mkdir(parents=True)
+            (self.root / "work" / left / "immutable" / "00000.chunk").write_bytes(b"chunk")
+        (self.root / "work" / "seeds" / "0" / "7_db-analyser").mkdir(parents=True)
+        found = []
+        self.opened = lambda copy: found.append(self.in_container(copy, source)[0])
+        self.assertEqual(len(self.run_reference()), 3)
+        self.assertEqual(found, [self.content(source)] * 3)
+        self.assertFalse((self.root / "work" / "seeds" / "0" / "7_db-analyser").exists())
+
+    def test_every_chain_of_a_run_has_the_chunks_it_started_with(self):
+        source = self.chunks("db", self.HELD, b"b", b"c")
+        found = []
+
+        def opened(copy):
+            found.append({f.name for f in copy.iterdir()})
+            self.chunks("db", self.HELD, b"b", b"c", b"d", b"e")
+        self.opened = opened
+        self.run_reference(live=True)
+        self.assertEqual(found, [{f"0000{c}.{ext}" for c in (0, 1) for ext in reference.EXTENSIONS}] * 3)
+        self.assertTrue((source / "00004.chunk").exists())
+
+    def test_another_chain_needs_its_own_output_directory(self):
+        self.run_reference()
+        self.source("fork", {**self.HASHES, 3: b"\x09" * 32})
+        with self.assertRaisesRegex(reference.OtherSource, "give another --out"):
+            self.run_reference(db="fork")
+        shutil.rmtree(self.root / "out")
+        self.assertEqual(len(self.run_reference(db="fork")), 3)
+
+
 class LedgerPiecesTest(unittest.TestCase):
     def test_credentials_dreps_and_reward_accounts(self):
         h = bytes(range(28))
@@ -168,6 +600,25 @@ class LedgerPiecesTest(unittest.TestCase):
         self.assertNotIn("costModels", out)
         with self.assertRaises(ValueError):
             ledger.params(6, pp)
+
+    def test_an_analyser_run_that_ends_early_is_an_error(self):
+        from unittest import mock
+        at = "ImmutableDB tip: " + ReferenceRunTest.tip(90) + "\n"
+        rejected = "Applying block at (99) failed: ExtValidationErrorLedger\nSnapshot stored at SlotNo 99\nDone"
+        for said, ended in ((at + "Snapshot stored at SlotNo 104", 104), (at + "Done", None),
+                            ("ImmutableDB tip: Point Origin\nDone", None), (at + rejected, "ExtValidationErrorLedger"),
+                            (at + "Applying block at (3) failed: x\nDone", "Applying"),
+                            (at + "Snapshot stored at SlotNo 99", "before slot 100"),
+                            ("Done", "does not end before"),
+                            ("ImmutableDB tip: " + ReferenceRunTest.tip(100) + "\nDone", "does not end before")):
+            a = analyse.Analyser(lambda args: args, "/db", "/c")
+            with self.subTest(said), mock.patch.object(analyse.subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], 0, said, "")):
+                if isinstance(ended, str):
+                    with self.assertRaisesRegex(analyse.AnalyserError, ended):
+                        a.store(100)
+                else:
+                    self.assertEqual(a.store(100), ended)
 
     def test_the_analyser_output_is_parsed(self):
         self.assertEqual(analyse.STORED.findall("[1.5s] Snapshot stored at SlotNo 4600\n")[-1], "4600")
@@ -316,19 +767,28 @@ class DockerLaunchTest(unittest.TestCase):
     ARGS = ["--db", "/db", "--store-ledger", "302"]
 
     def test_the_default_adds_neither_option(self):
-        argv = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba")(self.ARGS)
+        argv = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba")(self.ARGS)
         self.assertNotIn("--network", argv)
         self.assertNotIn("--full-ledger-validation", argv)
         self.assertEqual(argv[argv.index(reference.REFERENCE_IMAGE) + 1:], self.ARGS)
 
     def test_network_none_goes_to_docker_and_full_validation_to_db_analyser(self):
-        argv = reference.docker_launch("/cfg", "/chain", 2, "4g", "dba", network_none=True,
+        argv = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba", network_none=True,
                                        full_ledger_validation=True)(self.ARGS)
         image = argv.index(reference.REFERENCE_IMAGE)
         network = argv.index("--network")
         self.assertLess(network, image, "--network is an option of `docker run`")
         self.assertEqual(argv[network + 1], "none")
         self.assertEqual(argv[image + 1:], self.ARGS + ["--full-ledger-validation"])
+
+    def test_a_given_analyser_is_mounted_and_run_instead_of_the_images(self):
+        release = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
+        own = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba")(self.ARGS)
+        argv = reference.docker_launch("/cfg", "/chain", "/source", 2, "4g", "dba", release=release,
+                                       analyser="/a/db")(self.ARGS)
+        self.assertEqual(own[own.index("--entrypoint") + 1], "db-analyser")
+        self.assertEqual(argv[argv.index("--entrypoint") + 1], analyse.GIVEN)
+        self.assertIn(f"/a/db:{analyse.GIVEN}:ro", argv)
 
     def test_the_reference_command_passes_both_options_on(self):
         import contextlib
@@ -344,13 +804,15 @@ class DockerLaunchTest(unittest.TestCase):
         saved_run, saved_argv = oracle_compare.reference.run, sys.argv
         oracle_compare.reference.run = run
         try:
-            for extra, expected in (([], False), (["--network-none", "--full-ledger-validation"], True)):
+            for extra, expected in (([], False),
+                                    (["--network-none", "--full-ledger-validation", "--threshold", "1"], True)):
                 with self.subTest(extra=extra):
                     seen.clear()
                     sys.argv = command + extra
                     with contextlib.redirect_stdout(io.StringIO()):
                         oracle_compare.main()
                     self.assertEqual((seen["network_none"], seen["full_ledger_validation"]), (expected, expected))
+                    self.assertEqual(seen["threshold"], 1.0 if expected else None)
         finally:
             oracle_compare.reference.run, sys.argv = saved_run, saved_argv
 

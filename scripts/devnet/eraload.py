@@ -38,20 +38,22 @@ whether the reference's failure list is exactly those failures (`ListMatch.EXACT
 import enum
 import json
 import random
-import re
 import subprocess
 import threading
 import time
 import traceback
 
-from . import eratx, util
+from . import eratx, ntclocal, util
+from .eracases import Cases, Ending
 from .eratx import Key
+from .refusaltext import failure_list, names_constructor
 
 FEE = 250_000
 MIN_UTXO_ASSET_NAME = b"minb"
 MAGIC = 1082026
 ENV = "/work/env"
 SOCKET = f"{ENV}/socket/node1/sock"
+CHAIN_SECONDS = 300  # for reading the reference's whole chain at the end of the load
 ERAS = ["shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
 
 
@@ -80,71 +82,6 @@ def value_bytes(coin, assets):
 
 NO_VERDICT_ATTEMPTS = 3  # submissions of a transaction the reference must refuse, when none returns a verdict
 NO_VERDICT_PAUSE = 3  # seconds between them
-
-
-def _spans(text, start=0):
-    """Yield (index, character, depth) of `text` outside Haskell string literals, with the bracket depth
-    before the character; brackets are (), [] and {}."""
-    depth, quoted, escaped = 0, False, False
-    for i in range(start, len(text)):
-        c = text[i]
-        if quoted:
-            if escaped:
-                escaped = False
-            elif c == "\\":
-                escaped = True
-            elif c == '"':
-                quoted = False
-            continue
-        if c == '"':
-            quoted = True
-            continue
-        if c in ")]}":
-            depth -= 1
-        yield i, c, depth
-        if c in "([{":
-            depth += 1
-
-
-def _split_top(text, separator):
-    """`text` split at every `separator` outside brackets and strings."""
-    parts, last = [], 0
-    for i, _, depth in _spans(text):
-        if depth == 0 and i >= last and text.startswith(separator, i):
-            parts.append(text[last:i])
-            last = i + len(separator)
-    return parts + [text[last:]]
-
-
-def failure_list(text):
-    """The predicate failures of the `ApplyTxError (f :| [g,h])` that `cardano-cli transaction submit` prints
-    (the `Show` of the ledger's `NonEmpty` failure list), as their Haskell texts in order. Pure. None when the
-    text holds no complete such list."""
-    at = text.find("ApplyTxError (")
-    if at < 0:
-        return None
-    start = at + len("ApplyTxError (")
-    # the parenthesis that closes the one after `ApplyTxError` takes the depth below zero
-    end = next((i for i, c, depth in _spans(text, start) if c == ")" and depth < 0), None)
-    if end is None:
-        return None
-    parts = _split_top(text[start:end], " :| ")
-    if len(parts) != 2 or not parts[1].startswith("[") or not parts[1].endswith("]"):
-        return None
-    rest = parts[1][1:-1]
-    return [parts[0].strip()] + ([p.strip() for p in _split_top(rest, ",")] if rest.strip() else [])
-
-
-# Constructors the cases name as cardano-node 11.1.3 does (cardano-ledger f649f975) and 11.2.4 prints under another
-# name (29a7d656, `Conway/Rules/Deleg.hs:108`, for `:107` at f649f975): the same failure at the same tag.
-RENAMED = {"StakeKeyRegisteredDELEG": "DelegAccountAlreadyRegistered"}
-
-
-def names_constructor(text, name):
-    """`name`, or what a later release renamed it to (`RENAMED`), occurs in `text` as a whole Haskell identifier (not
-    as part of a longer constructor)."""
-    names = "|".join(re.escape(n) for n in (name, RENAMED.get(name)) if n is not None)
-    return re.search(rf"(?<![A-Za-z0-9_'])(?:{names})(?![A-Za-z0-9_'])", text) is not None
 
 
 class ListMatch(enum.Enum):
@@ -212,6 +149,18 @@ class Wallet:
         self.registered = False
 
 
+POOL_STATE = ("vrf", "pledge", "cost", "margin", "account", "owners", "relays", "metadata", "deposit", "delegators")
+
+
+def pool_state(fields):
+    """A pool of the ledger state by field name. The ledger of cardano-node 11.2.4 writes the pool's BLS key second
+    (`StakePoolState`, cardano-ledger 95b36905 `Cardano/Ledger/State/StakePool.hs:220-234`); 11.1.3's has none."""
+    names = {len(POOL_STATE): POOL_STATE, len(POOL_STATE) + 1: ("vrf", "blsKey", *POOL_STATE[1:])}.get(len(fields))
+    if names is None:
+        raise ValueError(f"a pool's state of {len(fields)} fields")
+    return dict(zip(names, fields))
+
+
 class EraLoad:
     """One instance per cluster; `run` is the worker-thread body, `stats` its running totals."""
 
@@ -241,6 +190,8 @@ class EraLoad:
         self.last_verdict = None  # `Verdict` of the last `expect_rejected`
         self.must_reject_matches = []  # `ListMatch` (or None) of each `expect_reject` submission
         self.negative_matches = []  # `ListMatch` (or None) of each `expect_rejected` verdict
+        self.abandoned = []  # the batches and timed actions an error cut short
+        self.cases = Cases()  # what became of each case the eras have to run
         self.ended = {}  # {thread: why} of the load threads that ended before `stop` was set (`guarded`)
 
     def guarded(self, thread, body):
@@ -302,7 +253,8 @@ class EraLoad:
         except (Exception, SystemExit):
             return {}
 
-    def submit(self, era, tx, label, expect=None):
+    def submit(self, era, tx, label, expect=None, case=None):
+        """Submit `tx`; `case` is the label of its case (`eracases`), without the transaction's id."""
         env = eratx.envelope(era, tx)
         r = self.sh(f"mkdir -p /work/tx && cat > /work/tx/{label}.tx && cardano-cli conway transaction submit --testnet-magic {MAGIC} "
                     f"--socket-path {SOCKET} --tx-file /work/tx/{label}.tx", stdin=env)
@@ -322,7 +274,10 @@ class EraLoad:
             self.evidence.append({"era": era, "label": label, "mustReject": expect, "verdict": verdict,
                                   "match": match.value if match else None, "failures": count,
                                   "error": "" if ok else text[:400]})
-            if not ok:
+            if ok:
+                self.cases.record(era, case, Ending.ACCEPTED)
+            else:
+                self.cases.refused(era, case, text)
                 self.keep_raw_reason(era, tx, label, expect)
             key = "expectedRejected" if verdict == "expected" else "unexpected"
             self.stats[key] = self.stats.get(key, 0) + 1
@@ -333,6 +288,7 @@ class EraLoad:
         if not ok:
             self.stats["rejected"] = self.stats.get("rejected", 0) + 1
             self.log({"rejected": label, "error": text[:900]})
+            self.cases.refused(era, case, text)
         return ok
 
     ERA_INDEX = {"shelley": 1, "allegra": 2, "mary": 3, "alonzo": 4, "babbage": 5, "conway": 6}
@@ -361,10 +317,20 @@ class EraLoad:
             time.sleep(0.4)
         return False
 
+    def settle_cases(self):
+        """Judge the accepted cases by the blocks of the reference's chain that hold them, once the load has ended."""
+        with ntclocal.Session(f"{self.name}-ref", SOCKET, MAGIC, deadline=CHAIN_SECONDS) as session:
+            self.cases.settle(ntclocal.transactions_held(session))
+
     # ------------------------------------------------------------ transaction helpers
     def funds(self, address):
         _, _, by_addr = self.snapshot()
         return sorted(by_addr.get(address, []), key=lambda i: -i[1])
+
+    def skip(self, era, label, reason):
+        """Leave a transaction out."""
+        self.log({"skipped": label, "reason": reason})
+        self.cases.record(era, label, Ending.LEFT_OUT, reason)
 
     def act(self, era, label, wallet, outputs=(), certs=None, withdrawals=None, deposit=0, refund=0, mint=None,
             extra_signers=(), native_scripts=(), valid_from=None, ttl=None, spend_extra=(), metadata=None,
@@ -380,7 +346,7 @@ class EraLoad:
             return None
         utxos = [u for u in self.funds(wallet.address) if not u[2] and u[0] not in avoid]
         if not utxos:
-            self.log({"skipped": label, "reason": "wallet has no ADA-only output"})
+            self.skip(era, label, "wallet has no ADA-only output")
             return None
         needed = fee + deposit + 3_000_000 + sum(o[1] for o in outputs) - sum((withdrawals or {}).values()) - refund
         chosen, total = [], 0
@@ -415,11 +381,11 @@ class EraLoad:
         assets = {p: {n: q for n, q in names.items() if q} for p, names in assets.items()}
         assets = {p: names for p, names in assets.items() if names}
         if any(q < 0 for names in assets.values() for q in names.values()):
-            self.log({"skipped": label, "reason": "not enough assets"})
+            self.skip(era, label, "not enough assets")
             return None
         change = coin_in - coin_out
         if change < 2_000_000:
-            self.log({"skipped": label, "reason": f"change {change} too small"})
+            self.skip(era, label, f"change {change} too small")
             return None
         tx_outputs.append(eratx.tx_out(written, wallet.address, change, assets or None))
         signers = [wallet.pay, *extra_signers]
@@ -438,6 +404,7 @@ class EraLoad:
                 total_collateral=total_collateral, **build)
         except Exception as e:  # a bug in a scenario must not stop the cluster walk
             self.log({"buildFailed": label, "error": repr(e)})
+            self.cases.record(era, label, Ending.NOT_BUILT, repr(e))
             return None
         if self.stop.is_set():
             return None
@@ -446,16 +413,20 @@ class EraLoad:
         if refusal is not None:
             # the reference's raw refusal is kept for the failure encodings; nothing is expected of its text
             from .erarefusal import record as record_refusal
-            record_refusal(self, era, tx, label)
+            record_refusal(self, era, tx, txid, label)
             return None
         if expect_reject is not None and not isinstance(expect_reject, str):
             # governance scenarios: a list of predicate-failure names, the refused bytes are kept for replay
             return self.expect_rejected(era, tx, f"{label}-{txid[:8]}", expect_reject, record)
-        if not self.submit(era, tx, f"{label}-{txid[:8]}", expect=expect_reject):
+        if not self.submit(era, tx, f"{label}-{txid[:8]}", expect=expect_reject, case=label):
             return None
         if record:
             self.keep_tx(record, {"label": label, "era": era, "outcome": "accepted", "tx": tx.hex()})
-        return txid if self.confirm(txid) else None
+        confirmed = self.confirm(txid)
+        if not confirmed:
+            self.log({"unconfirmed": label, "tx": txid})
+        self.cases.record(era, label, Ending.SEEN if confirmed else Ending.UNCONFIRMED, tx=txid)
+        return txid if confirmed else None
 
     def keep_tx(self, file, entry):
         """Append one JSON line to `file` in the run directory (transactions kept for replay in unit tests)."""
@@ -646,9 +617,10 @@ class EraLoad:
             s.acquire()
             index = self.current_era(s)
             nes = s.ledger_query(index, [12])
-        p = nes[3][1][0][0][1][cold.hash]
-        params = {"operator": cold.hash, "vrf": p[0], "pledge": p[1], "cost": 1_000_000 + n, "margin": [3, 100],
-                  "reward_account": eratx.reward_address(p[4][1]), "owners": [o for o in p[5]]}
+        p = pool_state(nes[3][1][0][0][1][cold.hash])
+        params = {"operator": cold.hash, "vrf": p["vrf"], "pledge": p["pledge"], "cost": 1_000_000 + n,
+                  "margin": [3, 100], "reward_account": eratx.reward_address(p["account"][1]),
+                  "owners": list(p["owners"])}
         self.act(era, "repool", self.wallets[5], [], certs=[eratx.pool_registration_cert(params)],
                  extra_signers=[cold, owner])
 
@@ -685,12 +657,11 @@ class EraLoad:
             self.script = eratx.all_script(eratx.sig_script(w[4].pay.hash), eratx.after_script(self.lock_slot))
             self.script_address = eratx.enterprise_address(eratx.script_hash(self.script), script=True)
             self.act(era, "timelock-fund", w[4], [(self.script_address, 20_000_000, None, {})], ttl=slot + 2000)
-        if self.script_address and self.tip["slot"] > self.lock_slot + 5 and self.once("timelock-spend"):
-            self.spend_script(era)
         if self.once("retire-pool"):
             self.retire_extra_pool(era)
 
     def spend_script(self, era):
+        """Spend the time-locked output, once its lock is over: later in the epoch than the batch that funded it."""
         _, _, by_addr = self.snapshot()
         locked = by_addr.get(self.script_address, [])
         if not locked:
@@ -772,12 +743,11 @@ class EraLoad:
             self.value_size_case(era, "value-5000", 5000, 40_000_000)
             self.value_size_case(era, "value-5001", 5001, 40_000_000, expect="OutputTooBigUTxO")
         if self.once("collateral"):
-            utxos = [u for u in self.funds(w[1].address) if not u[2]]
-            if len(utxos) >= 2:
-                # one input to spend, another named as collateral (checked only when scripts run)
-                coll = utxos[1][0]
-                self.act(era, "collateral", w[1], [(w[2].address, 6_000_000, None, {})], collateral=[coll],
-                         avoid=[coll], ttl=slot + 2000)
+            # one input to spend, another named as collateral (checked only when scripts run)
+            coll = self.collateral_output(era, w[1])
+            if coll:
+                self.act(era, "collateral", w[1], [(w[2].address, 6_000_000, None, {})], collateral=[coll[0]],
+                         avoid=[coll[0]], ttl=slot + 2000)
         if self.once("datum-hash"):
             datum_hash = eratx.blake2b(eratx.enc([1, 2, 3]))
             self.act(era, "datum-hash", w[4], [(w[2].address, 5_000_000, None, {"datum_hash": datum_hash})],
@@ -800,12 +770,22 @@ class EraLoad:
                 self.act(era, "ref-input", w[4], [(w[1].address, 4_000_000, None, {})], reference_inputs=[refs[0][0]],
                          ttl=slot + 2000)
         if self.once("collateral-return"):
-            utxos = [u for u in self.funds(w[1].address) if not u[2]]
-            if len(utxos) >= 2:
-                coll = utxos[1]
+            coll = self.collateral_output(era, w[1])
+            if coll:
                 ret = eratx.tx_out(era, w[1].address, coll[1] - 1_500_000)
                 self.act(era, "collateral-return", w[1], [(w[3].address, 6_000_000, None, {})], collateral=[coll[0]],
                          avoid=[coll[0]], collateral_return=ret, total_collateral=1_500_000, ttl=slot + 2000)
+
+    def collateral_output(self, era, wallet):
+        """An ada-only output of `wallet` to name as collateral while its largest is spent, or None. A wallet with one
+        output alone is split first."""
+        for split in (True, False):
+            utxos = [u for u in self.funds(wallet.address) if not u[2]]
+            if len(utxos) >= 2:
+                return utxos[1]
+            if split:
+                self.act(era, "split-for-collateral", wallet, [(wallet.address, 10_000_000, None, {})])
+        return None
 
     # ------------------------------------------------------------ Conway governance and Plutus
     def protocol_params(self):
@@ -1214,6 +1194,7 @@ class EraLoad:
         ("shelley", 1, 385, 420, "mir_before_cutoff"),
         ("shelley", 1, 432, 480, "mir_after_cutoff"),
         ("shelley", 2, 60, 380, "mir_unregistered"),
+        ("allegra", 0, 150, 400, "spend_script"),
         ("allegra", 0, 150, 400, "dereg_after_start"),
     ]
 
@@ -1296,6 +1277,7 @@ class EraLoad:
                         try:
                             self.epoch_batch(era, epoch)
                         except (Exception, SystemExit) as e:
+                            self.abandoned.append(f"the batch of {era}, epoch {epoch}: {repr(e)[:300]}")
                             self.log({"batchFailed": era, "error": repr(e)})
                         compare(era, "after-batch")
                 self.era_first.setdefault(era, epoch)
@@ -1310,9 +1292,10 @@ class EraLoad:
                             try:
                                 getattr(self, action)(era)
                             except (Exception, SystemExit) as e:
+                                self.abandoned.append(f"{action} in {era}, epoch {epoch}: {repr(e)[:300]}")
                                 self.log({"actionFailed": action, "error": repr(e)})
                         else:
-                            self.log({"skipped": action, "reason": "window missed", "at": now.get("slotInEpoch")})
+                            self.skip(era, action, f"window missed at {now.get('slotInEpoch')}")
                 for label, at in self.POINTS:
                     if (key, "batch") in seen and (key, label) not in seen:
                         now = self.reading()
