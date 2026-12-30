@@ -41,14 +41,13 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * `nodeProtocolConfigurationFromCardanoConfig`
   * (`Cardano/Node/Configuration/CardanoConfigAdapter.hs` at 206291115): a resolved cardano-config
   * 2.2.3.0 configuration as the node's own, which the node then runs on as it runs on a flat one.
-  * The settings the node's flat reader does not read either are left at what it leaves them: the
-  * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
-  * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
-  * is enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config
-  * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits,
-  * `EgressPollInterval`, the timeouts and `TxSubmissionInitDelay`, which the node takes under the
-  * `12.0` build, and the settings of the second `TxSubmission` logic and the core affinity, which
-  * it does not use; it leaves `PerasEnabled` at the node's default.
+  * The network's timeouts, `EgressPollInterval` and `TxSubmissionInitDelay` (`:155-160`) are taken
+  * as the flat reader takes them. What the node has no use for, it leaves: the responder's core
+  * affinity, the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server is
+  * enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config 5.0.0.0
+  * configuration, also sets `PreparedForging` and the Leios announcement age limits, which the node
+  * takes under the `12.0` build, and the window of the second `TxSubmission` logic, which it does
+  * not use; it leaves `PerasEnabled` at the node's default.
   */
 object Adapter:
 
