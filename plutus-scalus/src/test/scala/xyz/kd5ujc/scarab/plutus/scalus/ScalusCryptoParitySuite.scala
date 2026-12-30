@@ -15,6 +15,7 @@ import scala.util.{Try, Using}
 import scalus.uplc.builtin.{ByteString, JVMPlatformSpecific}
 import supranational.blst.P1
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.bls.HashToCurve
 import xyz.kd5ujc.scarab.crypto.witness.{StrictEd25519, VerificationResult}
 import xyz.kd5ujc.scarab.uplc.{Constant as UplcConst, DefaultFun as UplcFun}
 import xyz.kd5ujc.scarab.uplc.bls.Bls12_381
@@ -53,22 +54,30 @@ final class ScalusCryptoParitySuite extends FunSuite:
     val _ = new P1()
     val mapped = Files.readAllLines(maps, StandardCharsets.UTF_8).asScala.toVector
     assert(mapped.exists(_.contains("scalus_crypto")), "Scalus' library is not loaded")
-    val libraries = SymbolLookup.loaderLookup()
-    def fileOf(function: String): String =
-      val address = libraries
-        .find(function)
-        .toScala
-        .fold(fail(s"no library exports $function"))(_.address())
+    def fileOf(function: String, address: Long): String =
       mapped
         .map(_.split("\\s+", 6))
         .collectFirst {
           case Array(range, _, _, _, _, file) if within(range, address) => file
         }
         .getOrElse(fail(s"$function is in no mapped file"))
-    val jblst = fileOf("Java_supranational_blst_blstJNI_new_1P1_1_1SWIG_10")
-    assert(!jblst.contains("scalus"), jblst)
-    Vector("blst_hash_to_g1", "blst_hash_to_g2", "blst_p1_serialize", "blst_p2_serialize")
-      .foreach(function => assertEquals(fileOf(function), jblst, function))
+    // only jblst's library has the native methods of blstJNI
+    val method = "Java_supranational_blst_blstJNI_new_1P1_1_1SWIG_10"
+    val jblst = fileOf(
+      method,
+      SymbolLookup
+        .loaderLookup()
+        .find(method)
+        .toScala
+        .fold(fail(s"no library exports $method"))(_.address())
+    )
+    // the addresses of the handles the builtins call, not of a lookup made here
+    val called = HashToCurve.addresses.fold(m => fail(m.toString), identity)
+    assertEquals(
+      called.map(_._1),
+      Vector("blst_hash_to_g1", "blst_p1_serialize", "blst_hash_to_g2", "blst_p2_serialize")
+    )
+    called.foreach((function, address) => assertEquals(fileOf(function, address), jblst, function))
   }
 
   private def within(range: String, address: Long): Boolean =

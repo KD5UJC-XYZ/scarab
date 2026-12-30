@@ -30,6 +30,27 @@ class BlstSuite extends CatsEffectSuite:
     checked.map(r => assert(r.isRight, r.toString))
   }
 
+  test("the start-up check names a function the library lacks, and tells it from a wrong point") {
+    def problem(check: Handle[IO, BlstProblem] ?=> IO[BlstReport]): IO[Option[BlstProblem]] =
+      Handle.allow[BlstProblem](check.as(Option.empty)).rescue(p => IO.pure(Some(p)))
+    val missing = MissingBlstFunction("blst_p2_serialize")
+    for
+      lacking <- problem(Blst.verifyWith[IO](HashToCurve.g1, (_, _) => Left(missing)))
+      wrong <- problem(Blst.verifyWith[IO]((m, _) => HashToCurve.g1(m, m), HashToCurve.g2))
+    yield
+      assertEquals(
+        lacking,
+        Some(
+          BlstProblem.Unusable(KnownAnswer.G2Hash, KnownAnswerFailure.MissingFunction(missing))
+        )
+      )
+      assert(lacking.exists(_.message.contains("no function blst_p2_serialize")), lacking.toString)
+      assertEquals(
+        wrong,
+        Some(BlstProblem.Unusable(KnownAnswer.G1Hash, KnownAnswerFailure.WrongResult))
+      )
+  }
+
   test("the resource name is the one blstJNI builds") {
     val props = Map("os.name" -> "Linux", "os.arch" -> "amd64")
     assertEquals(Blst.resourceName(props.get), "Linux/amd64/libblst.so")

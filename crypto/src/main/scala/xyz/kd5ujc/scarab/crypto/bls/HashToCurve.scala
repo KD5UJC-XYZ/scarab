@@ -19,6 +19,10 @@ import xyz.kd5ujc.scarab.codec.Bytes
 /** The libblst in use exports no function of this name. */
 final case class MissingBlstFunction(name: String)
 
+/** A function of the libblst in use: where it lies in this process, and the handle that calls it.
+  */
+final private[bls] case class BlstFunction(name: String, address: Long, call: MethodHandle)
+
 /** blst's `blst_hash_to_g1` and `blst_hash_to_g2` (RFC 9380, the suites
   * `BLS12381G1_XMD:SHA-256_SSWU_RO_` and `BLS12381G2_XMD:SHA-256_SSWU_RO_`), with the domain
   * separation tag as bytes and a length, as the reference calls them (`blsHash`,
@@ -40,12 +44,19 @@ object HashToCurve:
 
     // void blst_hash_to_g1(blst_p1 *out, const byte *msg, size_t msg_len,
     //                      const byte *DST, size_t DST_len, const byte *aug, size_t aug_len)
-    private lazy val hash: Either[MissingBlstFunction, MethodHandle] =
+    private lazy val hash: Either[MissingBlstFunction, BlstFunction] =
       function(hashName)(Pointer, Pointer, Size, Pointer, Size, Pointer, Size)
 
     // void blst_p1_serialize(byte out[96], const blst_p1 *in)
-    private lazy val serialize: Either[MissingBlstFunction, MethodHandle] =
+    private lazy val serialize: Either[MissingBlstFunction, BlstFunction] =
       function(serializeName)(Pointer, Pointer)
+
+    /** What [[apply]] calls. */
+    def functions: Either[MissingBlstFunction, Vector[BlstFunction]] =
+      for
+        hashTo <- hash
+        serializeTo <- serialize
+      yield Vector(hashTo, serializeTo)
 
     def apply(message: Bytes, tag: Bytes): Either[MissingBlstFunction, Array[Byte]] =
       for
@@ -54,7 +65,7 @@ object HashToCurve:
       yield Using.resource(Arena.ofConfined()) { arena =>
         val point = arena.allocate(ValueLayout.JAVA_LONG, pointLimbs)
         // signature-polymorphic: the ascribed Units are the handles' `void`
-        val _: Unit = hashTo.invokeExact(
+        val _: Unit = hashTo.call.invokeExact(
           point,
           native(arena, message),
           message.size.toLong,
@@ -64,7 +75,7 @@ object HashToCurve:
           0L
         )
         val serialized = arena.allocate(serializedSize.toLong)
-        val _: Unit = serializeTo.invokeExact(serialized, point)
+        val _: Unit = serializeTo.call.invokeExact(serialized, point)
         serialized.toArray(ValueLayout.JAVA_BYTE)
       }
 
@@ -89,15 +100,31 @@ object HashToCurve:
 
   private[bls] def function(name: String)(
       parameters: ValueLayout*
-  ): Either[MissingBlstFunction, MethodHandle] =
+  ): Either[MissingBlstFunction, BlstFunction] =
     library
       .find(name)
       .toScala
       .toRight(MissingBlstFunction(name))
-      .map(Linker.nativeLinker().downcallHandle(_, FunctionDescriptor.ofVoid(parameters*)))
+      .map { symbol =>
+        val descriptor = FunctionDescriptor.ofVoid(parameters*)
+        BlstFunction(
+          name,
+          symbol.address(),
+          Linker.nativeLinker().downcallHandle(symbol, descriptor)
+        )
+      }
 
   private lazy val g1Calls = new Calls("1", 18, 96)
   private lazy val g2Calls = new Calls("2", 36, 192)
+
+  /** The address in this process of each function the two hashes call, by name: what shows which
+    * library they are from.
+    */
+  private[scarab] def addresses: Either[MissingBlstFunction, Vector[(String, Long)]] =
+    for
+      forG1 <- g1Calls.functions
+      forG2 <- g2Calls.functions
+    yield (forG1 ++ forG2).map(f => f.name -> f.address)
 
   /** The point of G1 that `message` hashes to under `tag`. An exception is the library's own. */
   def g1(message: Bytes, tag: Bytes): Either[MissingBlstFunction, P1] =
