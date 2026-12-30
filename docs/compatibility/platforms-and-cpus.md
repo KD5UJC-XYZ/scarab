@@ -13,4 +13,4 @@ implemented: Linux x86-64 on any CPU (no ADX, BMI2 or AVX needed: the BLS12-381 
 
 ## Explicitly unchecked or unconfirmed
 
-The worker-a run predates jblst; jblst's library has not been run on a CPU without ADX/BMI2. Linux aarch64, macOS and Windows use jblst's libraries (not run here); musl is unsupported; RocksDB was not run on a CPU without ADX/BMI2 beyond the preprod follower's earlier blocks; no Windows
+The worker-a run predates jblst; jblst's library has not been run on a CPU without ADX/BMI2. Linux aarch64 and macOS use jblst's libraries (not run here); on Windows the start-up check refuses jblst's library, which does not export the hash functions the node calls ([ADR 0025](../adr/0025-jblst.md#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes)); musl is unsupported; RocksDB was not run on a CPU without ADX/BMI2 beyond the preprod follower's earlier blocks; no Windows

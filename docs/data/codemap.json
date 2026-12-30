@@ -408,7 +408,7 @@
     {
       "module": "uplc",
       "path": "uplc/bls",
-      "responsibility": "BLS12-381 constants of the own evaluator (G1 and G2 points as their compressed bytes, Miller-loop results with jblst's value) and the pure facade over blst that the builtins compute with",
+      "responsibility": "BLS12-381 constants of the own evaluator (G1 and G2 elements that keep blst's point or their compressed bytes and make the other on demand, Miller-loop results with jblst's value) and the pure facade over blst that the builtins compute with",
       "entryPoints": [
         "G1Element",
         "G2Element",

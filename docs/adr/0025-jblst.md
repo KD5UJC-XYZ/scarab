@@ -1,6 +1,6 @@
 # 0025. BLS12-381 through jblst, the maintained Java binding of blst
 
-- **Status**: Accepted ([amended 2026-12-30](#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes))
+- **Status**: Accepted ([amendment of 2026-12-30 proposed](#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes))
 - **Date**: 2026-10-30
 - **Issue**: #651
 - **Supersedes**: the decision of [ADR 0012](0012-portable-blst.md) (its start-up check is kept)
@@ -43,7 +43,8 @@ libblst.**
   workflow with its two scripts (the rebuild-and-compare check and the rebuild trigger).
 - **Start-up check kept:** the check of ADR 0012 moves to `crypto` (`xyz.kd5ujc.scarab.crypto.bls.Blst`).
   `Blst.pinned` holds the sha-256 of each platform library in the jar, and `LibraryBuild.Portable`
-  now means "the pinned jblst library". The CPU admission rule and the known answers are unchanged.
+  now means "the pinned jblst library". The CPU admission rule and the known answers are unchanged
+  (the 2026-12-30 amendment, proposed, adds two known answers).
 - **CI:** `scripts/check_native_identity.py` checks the resolved jblst jar against `Blst.pinned` and
   runs the ADX/BMI2 check on its Linux/amd64 library.
 - **Release candidates:** the same script checks the assembly. Its receipt is the candidate's
@@ -122,20 +123,26 @@ through Java's foreign-function interface, with the tag as bytes and a length, a
 
 - **No native code of ours.** It is the first option of #1215, a raw-byte entry point, without the native build that
   ADR 0012 needed for it: the functions are blst's public C interface, and all five libraries in the jblst 0.3.18 jar
-  name them (the symbol tables of the two Linux libraries, the strings of the other three). Only Linux/amd64 was run.
+  hold them. The two Linux and the two macOS libraries export all four functions called; **the Windows library exports
+  none of them**, only the native methods of `blstJNI` (its export table). Only Linux/amd64 was run.
+- **Windows/amd64 is given up.** The start-up check there reports the missing function and the node does not start, with
+  either Plutus VM. This record names only Linux/amd64 as deployed and verified (Consequences, above). The alternative is
+  to keep Bouncy Castle's hash on that platform, a second implementation of a consensus rule that no run checks there.
 - **Which library is called.** The four functions are looked up by name, once, among the libraries that the class loader
   of `HashToCurve` has loaded, which is `blstJNI`'s. The lookup does not tie a function to the file whose hash was
   checked, so what follows rests on the configuration Scarab ships: the pinned jblst jar and Scarab in one class loader,
   with no other library there that exports these names. Of the native libraries on the node's class path only one other
-  holds blst, `libscalus_crypto` (blst v0.3.15, statically linked, loaded only for the opt-in Scalus VM), and its two
-  Linux builds export none of it; `ScalusCryptoParitySuite` checks, with both loaded, that the functions found lie in
-  jblst's library. The exports of its macOS and Windows builds were not checked. The node also computes the known
-  answers, and so binds the functions, before it loads that library. In that configuration the hash check, the processor
-  check and the ADX/BMI2 check above cover these calls too. With a library jblst did not ship (`LibraryBuild.Other`,
-  `OnLibraryPath`) only the known answers and the processor check do, as for the rest of blst.
+  holds blst, `libscalus_crypto` (blst v0.3.15, statically linked, loaded only for the opt-in Scalus VM). Its two Linux
+  builds export none of the four functions; its two macOS builds and its Windows build export all four, but
+  `ScalusNativeCrypto` loads it on Linux only. The node also computes the known answers, and so binds the functions,
+  before it loads that library (`Main.nativeLibrary`). `ScalusCryptoParitySuite` checks on Linux, with both loaded, that
+  the functions bound lie in jblst's library. In that configuration the hash check, the processor check and the
+  ADX/BMI2 check above cover these calls too. With a library jblst did not ship (`LibraryBuild.Other`, `OnLibraryPath`)
+  only the known answers and the processor check do, as for the rest of blst.
 - **No fallback.** Two known answers join the start-up check, one a group, under a tag that is not ASCII. A library
-  without the functions, or with a wrong result, is `BlstProblem.Unusable`, and the node does not start. Past the
-  check, a missing function is a defect (`LibraryDefect.MissingFunction`), never a verdict on a script.
+  without the functions, or with a wrong result, is `BlstProblem.Unusable`, which says which of the two it is, and the
+  node does not start. Past the check, a missing function is a defect (`LibraryDefect.MissingFunction`), never a
+  verdict on a script.
 - **The result crosses as blst's uncompressed serialization**, which jblst's point constructors read, so nothing
   depends on how the binding lays out a point in Java.
 - **No subgroup check on the result.** Until now a hashed point outside the group was a defect with no verdict
@@ -145,6 +152,7 @@ through Java's foreign-function interface, with the tag as bytes and a length, a
 
 **Consequences.** Hashing to the groups now runs the reference's own code, at blst v0.3.17 against its 0.3.15; the files
 of hash-to-curve did not change between the two (above). `G2Cofactor` is removed, and Bouncy Castle's hash-to-curve
-stays in the tests as the independent implementation. Updating jblst also means that both functions still exist with
-the same C signature, which the known answers show. Java's native access must be allowed, as jblst's own loading
-already needs.
+stays in the tests as the independent implementation. An update of jblst also checks, for each of its libraries, that the
+four functions are still exported, and in `blst.h` that their C signatures are the ones `HashToCurve` declares: the known
+answers show a missing function or a wrong result, not every change of signature. Java's native access must
+be allowed, as jblst's own loading already needs.
