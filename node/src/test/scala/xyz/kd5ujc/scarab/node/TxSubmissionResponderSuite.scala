@@ -91,13 +91,10 @@ class TxSubmissionResponderSuite extends FailsOnUncaught:
       yield result
     )
 
-  test("11.2 and 12.0 ask for three ids and at most two bodies a request, the others as they did") {
+  test("every build asks for three ids and at most two bodies a request") {
     ReferenceBuild.values.toVector.traverse_(build =>
       asked(build).map((ids, bodies, taken) =>
-        val expected = build match
-          case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 => Vector(2, 1, 1)
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Leios       => Vector(3, 1)
-        assertEquals(bodies, expected, build.name)
+        assertEquals(bodies, Vector(2, 1, 1), build.name)
         assertEquals(ids.toSet, Set(3), build.name)
         assertEquals(taken, offers.map(_._2), build.name)
       )
