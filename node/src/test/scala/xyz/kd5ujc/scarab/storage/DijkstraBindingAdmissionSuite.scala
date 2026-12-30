@@ -12,7 +12,7 @@ import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.StorageError
+import xyz.kd5ujc.scarab.ledger.{FirstImmutableProblem, StorageError}
 import xyz.kd5ujc.scarab.node.NodeSetup
 
 import StorageTestKit.*
@@ -394,6 +394,39 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
       yield
         assertEquals(cut, admitted)
         assert(foreign.isLeft, foreign.toString)
+    }
+  }
+
+  test("12.0 binds no database with a chunk that has no index, which the open would delete") {
+    tempDir.use { dir =>
+      for
+        db <- unboundWith(dir) { db =>
+          JFiles.createDirectory((db / "immutable").toNioPath)
+          val _ = JFiles.write((db / "immutable" / "00000.chunk").toNioPath, Array[Byte](1, 2))
+        }
+        before <- tree(dir)
+        results <- ReferenceBuild.values.toList
+          .traverse(build => judged(db, build, confirm = true).tupleLeft(build))
+        after <- tree(dir)
+        _ <- seeded(db, setup.identity.render)
+        bound <- judged(db, ReferenceBuild.Release12_0)
+        // a chunk that a crash left empty holds nothing to lose
+        _ <- seeded(db, setup.identity.copy(dijkstraGenesis = None).render)
+        _ <- IO.blocking(
+          JFiles.write((db / "immutable" / "00000.chunk").toNioPath, Array.emptyByteArray)
+        )
+        empty <- judged(db, ReferenceBuild.Release12_0, confirm = true)
+      yield
+        results.foreach {
+          case (ReferenceBuild.Release12_0, result) =>
+            assertEquals(
+              result,
+              Left(StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry))
+            )
+          case (build, result) => assertEquals(result, admitted, build.name)
+        }
+        assertEquals(after, before)
+        assertEquals((bound, empty), (admitted, admitted))
     }
   }
 

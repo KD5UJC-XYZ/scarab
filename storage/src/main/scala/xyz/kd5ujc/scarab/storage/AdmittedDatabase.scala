@@ -185,17 +185,17 @@ object AdmittedDatabase:
                 .raise[F, Unit]
       }
     // A database whose identity is about to be written has to have whole indexes, as nothing of it
-    // may change if the open then refuses it. 12.0 reads the versions of its own database's files
-    // too, and leaves an index that a crash cut short to the open, which recovers it.
+    // may change if the open then refuses it; for 12.0, whose record locks other builds out, every
+    // chunk has to have one. 12.0 reads the versions of its own database's files too, and leaves what
+    // a crash cut short to the open, which recovers it.
     def immutableFormats(recording: Boolean): F[Unit] =
       val immutable = DatabasePlace.Immutable.in(dir)
-      if recording then FileImmutableStore.preflightReadOnly[F](immutable, chunkSlots)
-      else
-        referenceBuild match
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-            F.unit
-          case ReferenceBuild.Release12_0 =>
-            FileImmutableStore.versionsReadOnly[F](immutable, chunkSlots)
+      referenceBuild match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          F.whenA(recording)(FileImmutableStore.preflightReadOnly[F](immutable, chunkSlots))
+        case ReferenceBuild.Release12_0 =>
+          if recording then FileImmutableStore.indexedReadOnly[F](immutable, chunkSlots)
+          else FileImmutableStore.versionsReadOnly[F](immutable, chunkSlots)
     // the node refuses a linked UTxO store as it clears it, which is after 12.0 records its genesis
     def utxoToClear(recording: Boolean): F[Unit] = referenceBuild match
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit

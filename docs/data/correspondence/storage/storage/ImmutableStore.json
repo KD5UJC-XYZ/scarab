@@ -267,6 +267,7 @@
   },
   {
    "definitions": [
+    "def storage.FileImmutableStore.indexedReadOnly",
     "def storage.FileImmutableStore.versionsReadOnly"
    ],
    "reason": "reads the versions of Scarab's own immutable files before a build is recorded in the database; the reference's ImmutableDB files carry no version"

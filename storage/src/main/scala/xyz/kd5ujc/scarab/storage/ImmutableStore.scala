@@ -261,7 +261,24 @@ object FileImmutableStore:
     */
   private[storage] def preflightReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long)(using
       Raise[F, StorageError]
-  ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.Refused)
+  ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.Refused).void
+
+  /** [[preflightReadOnly]], which also refuses a chunk that holds bytes and has no index: the open
+    * would delete it.
+    */
+  private[storage] def indexedReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long)(using
+      Raise[F, StorageError]
+  ): F[Unit] =
+    checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.Refused).flatMap(_.traverse_ { chunk =>
+      val data = dir / s"${FileNumber.padded(chunk, 5)}.chunk"
+      AtomicFile
+        .guard[F, Long](data.toString)(JFiles.size(data.toNioPath))
+        .flatMap(size =>
+          Sync[F].whenA(size > 0)(
+            StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry).raise[F, Unit]
+          )
+        )
+    })
 
   /** [[preflightReadOnly]] of a store that a crash may have cut short: an index that ends within
     * its header or an entry is left to the open, which recovers it, and any other version is
@@ -269,15 +286,16 @@ object FileImmutableStore:
     */
   private[storage] def versionsReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long)(using
       Raise[F, StorageError]
-  ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.LeftToOpen)
+  ): F[Unit] = checkedReadOnly[F](dir, chunkSlots, cutShort = CutShort.LeftToOpen).void
 
   /** What a read-only check makes of an index that ends within its header or an entry. */
   private enum CutShort:
     case Refused, LeftToOpen
 
+  /** Check the versions, and the indexes as `cutShort` says; the chunks that have no index. */
   private def checkedReadOnly[F[_]: Sync](dir: Path, chunkSlots: Long, cutShort: CutShort)(using
       Raise[F, StorageError]
-  ): F[Unit] =
+  ): F[Vector[Int]] =
     val format = dir / "format"
     val formatMigration = FileImmutableStore.formatMigration[F](chunkSlots)
     val indexMigration = FileImmutableStore.indexMigration[F]
@@ -294,17 +312,25 @@ object FileImmutableStore:
       }
       .flatMap(names =>
         (chunksNamed(dir, names, ".index"), chunksNamed(dir, names, ".chunk")).tupled
-          .fold(_.raise[F, Vector[Int]], (indexed, _) => indexed.pure[F])
+          .fold(_.raise[F, (Vector[Int], Vector[Int])], _.pure[F])
       )
-      .flatMap(_.traverse_ { chunk =>
-        val index = dir / s"${FileNumber.padded(chunk, 5)}.index"
-        AtomicFile.guard[F, Long](index.toString)(JFiles.size(index.toNioPath)).flatMap { size =>
-          cutShort match
-            case CutShort.Refused if size < HeaderSize || (size - HeaderSize) % EntrySize != 0 =>
-              StorageError.FirstImmutable(FirstImmutableProblem.InvalidIndexEntry).raise[F, Unit]
-            case _ => indexMigration.detect(index).void
-        }
-      })
+      .flatMap((indexed, chunks) =>
+        indexed
+          .traverse_ { chunk =>
+            val index = dir / s"${FileNumber.padded(chunk, 5)}.index"
+            AtomicFile.guard[F, Long](index.toString)(JFiles.size(index.toNioPath)).flatMap {
+              size =>
+                cutShort match
+                  case CutShort.Refused
+                      if size < HeaderSize || (size - HeaderSize) % EntrySize != 0 =>
+                    StorageError
+                      .FirstImmutable(FirstImmutableProblem.InvalidIndexEntry)
+                      .raise[F, Unit]
+                  case _ => indexMigration.detect(index).void
+            }
+          }
+          .as(chunks.diff(indexed))
+      )
 
   private[storage] final case class Entry(offset: Long, length: Int, crc: Int, ref: BlockRef):
     def end: Long = offset + length
