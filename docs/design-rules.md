@@ -1109,6 +1109,8 @@ deployed. A persisted format is any of these:
 - a schema fingerprint or a magic;
 - a migration step;
 - a regenerated native snapshot fixture;
+- a reference build added, renamed or removed (a value of `ReferenceBuild`): a V10 snapshot records the build's name,
+  and the build decides the layout its state is read and written in (`StateLayout.of`);
 - an in-place edit of an existing version, deployed or not (V9 and V10 included).
 
 Nothing on the list changes without asking. A change needs the owner's explicit approval, given in the chat session
