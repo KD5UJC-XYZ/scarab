@@ -3,11 +3,13 @@ package xyz.kd5ujc.scarab.crypto.bls
 
 import java.nio.charset.StandardCharsets
 import munit.ScalaCheckSuite
-import org.bouncycastle.crypto.bls.{
-  BLS12_381G1,
-  BLS12_381G1HashToCurve,
-  BLS12_381G2HashToCurve,
-  BLS12_381Serialization
+import org.bouncycastle.crypto.bls.{BLS12_381G1, BLS12_381G2HashToCurve, BLS12_381Serialization}
+import org.bouncycastle.crypto.digests.SHA256Digest
+import org.bouncycastle.crypto.hash2curve.HashToField
+import org.bouncycastle.crypto.hash2curve.impl.{
+  BLS12_381G1CurveProcessor,
+  BLS12_381G1MapToCurve,
+  XmdMessageExpansion
 }
 import org.scalacheck.{Gen, Prop, Test}
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -25,11 +27,18 @@ final class HashToCurveSuite extends ScalaCheckSuite:
   private def blst2(message: Bytes, tag: Bytes): Bytes =
     Bytes.wrap(HashToCurve.g2(message, tag).fold(m => fail(m.toString), identity).compress())
 
-  private def other1(message: Bytes, tag: Bytes): Bytes = Bytes.wrap(
-    BLS12_381Serialization.compressG1(
-      new BLS12_381G1HashToCurve(tag.toArray).hashToCurve(message.toArray)
-    )
-  )
+  /** Bouncy Castle has no class for the whole hash to G1, only its steps: 64 bytes a field element,
+    * for a security level of 128 bits (RFC 9380 section 8.8.1).
+    */
+  private def other1(message: Bytes, tag: Bytes): Bytes =
+    val curve = BLS12_381G1.createCurve()
+    val expansion = new XmdMessageExpansion(new SHA256Digest(), 128)
+    val u = new HashToField(tag.toArray, curve, expansion, 64).process(message.toArray, 2)
+    val map = new BLS12_381G1MapToCurve(curve)
+    val processor = new BLS12_381G1CurveProcessor()
+    val sum = processor.add(map.process(u(0)(0)), map.process(u(1)(0)))
+    Bytes.wrap(BLS12_381Serialization.compressG1(processor.clearCofactor(sum)))
+
   private def other2(message: Bytes, tag: Bytes): Bytes = Bytes.wrap(
     BLS12_381Serialization.compressG2(
       new BLS12_381G2HashToCurve(tag.toArray).hashToCurve(message.toArray)
