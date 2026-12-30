@@ -1341,8 +1341,11 @@ A budget of either hash now takes no longer than one of `sha2_256`, the baseline
 from 11, and 0.09 ms for G1, from 0.97. The table counts the JVM's heap; a call also holds its message, its tag and the
 point in native memory until it returns.
 
-Transactions in the mempool and whole blocks, 15 rounds after three in each JVM. The first row and the block with
-hashing are from two JVMs of each build, the other rows from one:
+Transactions in the mempool, 15 rounds after three in each JVM, and whole blocks, 15 runs of each, all counted: as
+above, a block has no warm-up of its own. The first row and the block with hashing are from two JVMs of each build, the
+other rows from one. The two blocks are comparable, not the same but for the builtin: each has 60 distinct list scripts,
+of 24,701 to 24,760 elements with the hashing and 24,581 to 24,640 with the division; the hashing is in two of the
+block's five transactions, the division in two mints of their own beside them, seven transactions in all:
 
 <!-- register:table perf-85.t10 -->
 | What is validated | Before, ms | Too slow / cut off | After, ms | Too slow / cut off |
@@ -1357,12 +1360,12 @@ hashing are from two JVMs of each build, the other rows from one:
 | the same block on the workers | 1,262 (1,209–1,376) | – | 1,222 (1,158–1,336) | – |
 <!-- /register -->
 
-The block of reference scripts and hashing was the slowest one known. **The slowest known now is the same reference
-scripts with V2 division**, the last two rows, which this change does not touch. Its scripts run one after the other in
-2.1 s on this host and on the workers in 1.2 s, where the slowest block took 2.8 and 1.7 s. So the worst block is about
-a quarter faster and still more than a slot when its scripts run one after the other. Its two divisions spend four
-fifths of the block's steps. By subtraction, about 1.3 s of it is decoding, weighing and running the sixty scripts, and
-the rest the division.
+The block of reference scripts and hashing was the slowest one known. **The slowest known now is such a block with V2
+division**, the last two rows, which this change does not touch. Its scripts run one after the other in 2.1 s on this
+host and on the workers in 1.2 s, where the slowest block took 2.8 and 1.7 s. So the worst block is about a quarter
+faster and still more than a slot when its scripts run one after the other. Its two divisions spend four fifths of the
+block's steps. By subtraction, about 1.3 s of it is decoding, weighing and running the sixty scripts, and the rest the
+division.
 
 One shorter run after the change over all 776 programs (three passes after one) looked for other slow builtins. The 135
 slowest blocks are all V2 divisions, the first of them, by one to four words, at 1.0 to 1.3 s on either side of

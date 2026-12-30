@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.plutus.scalus
 
+import java.lang.foreign.SymbolLookup
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
@@ -9,8 +10,10 @@ import io.circe.parser.parse
 import munit.FunSuite
 import org.bouncycastle.asn1.sec.SECNamedCurves
 import scala.jdk.CollectionConverters.*
+import scala.jdk.OptionConverters.*
 import scala.util.{Try, Using}
 import scalus.uplc.builtin.{ByteString, JVMPlatformSpecific}
+import supranational.blst.P1
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.witness.{StrictEd25519, VerificationResult}
 import xyz.kd5ujc.scarab.uplc.{Constant as UplcConst, DefaultFun as UplcFun}
@@ -18,9 +21,9 @@ import xyz.kd5ujc.scarab.uplc.bls.Bls12_381
 import xyz.kd5ujc.scarab.uplc.builtin.extended.ExtendedTesting
 
 /** Option 2b crypto cross-check suite (ADR 0020, amended 2026-12-14): compares Scarab's own
-  * cryptography (`StrictEd25519`, Bouncy Castle secp256k1, `jblst` /BC hash-to-curve) against
-  * Scalus's `JVMPlatformSpecific` (`scalus-crypto-jni`: libsodium, libsecp256k1, blst 0.3.15)
-  * across:
+  * cryptography (`StrictEd25519`, Bouncy Castle secp256k1, jblst and its blst's hash-to-curve)
+  * against Scalus's `JVMPlatformSpecific` (`scalus-crypto-jni`: libsodium, libsecp256k1, blst
+  * 0.3.15) across:
   *   - all 476 Google Wycheproof ECDSA secp256k1/SHA-256 vectors (242 compact + 234 DER-only),
   *   - all 2,219 pinned Ed25519 vectors in `fixtures/witness/vectors.tsv`,
   *   - BIP-340 Schnorr secp256k1 vectors (valid, forged, and invalid-input failures),
@@ -40,6 +43,38 @@ final class ScalusCryptoParitySuite extends FunSuite:
       case Right(_) => ()
       case Left(err) =>
         fail(s"ScalusNativeCrypto.verifySync failed before crypto parity tests: ${err.message}")
+
+  // Scalus' library holds a blst of its own (v0.3.15): a lookup by name must not find it
+  test(
+    "with Scalus' library loaded, the functions HashToCurve calls are those of jblst's library"
+  ) {
+    val maps = Path.of("/proc/self/maps")
+    assume(Files.isReadable(maps), "needs /proc/self/maps")
+    val _ = new P1()
+    val mapped = Files.readAllLines(maps, StandardCharsets.UTF_8).asScala.toVector
+    assert(mapped.exists(_.contains("scalus_crypto")), "Scalus' library is not loaded")
+    val libraries = SymbolLookup.loaderLookup()
+    def fileOf(function: String): String =
+      val address = libraries
+        .find(function)
+        .toScala
+        .fold(fail(s"no library exports $function"))(_.address())
+      mapped
+        .map(_.split("\\s+", 6))
+        .collectFirst {
+          case Array(range, _, _, _, _, file) if within(range, address) => file
+        }
+        .getOrElse(fail(s"$function is in no mapped file"))
+    val jblst = fileOf("Java_supranational_blst_blstJNI_new_1P1_1_1SWIG_10")
+    assert(!jblst.contains("scalus"), jblst)
+    Vector("blst_hash_to_g1", "blst_hash_to_g2", "blst_p1_serialize", "blst_p2_serialize")
+      .foreach(function => assertEquals(fileOf(function), jblst, function))
+  }
+
+  private def within(range: String, address: Long): Boolean =
+    range.split('-').map(java.lang.Long.parseUnsignedLong(_, 16)) match
+      case Array(from, until) => from <= address && address < until
+      case _                  => false
 
   private val secpCurve = SECNamedCurves.getByName("secp256k1")
   private val secpN = BigInt(secpCurve.getN)

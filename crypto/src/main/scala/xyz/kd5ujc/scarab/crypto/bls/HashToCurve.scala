@@ -79,7 +79,9 @@ object HashToCurve:
     segment
 
   /** The functions of the library `blstJNI` loads when it is initialised, which making a point
-    * does. The lookup sees the libraries loaded by this class's own class loader, jblst's too.
+    * does. The lookup sees the libraries loaded by this class's own class loader, jblst's too, and
+    * goes by name alone: that no other library there exports these names is a property of what
+    * Scarab ships (ADR 0025, amendment of 2026-12-30).
     */
   private lazy val library: SymbolLookup =
     val _ = new P1()

@@ -447,7 +447,7 @@ object MempoolTimeMain extends IOApp with munit.Assertions:
   private lazy val referencingBlockTxs: Vector[Case] =
     Vector.tabulate(5)(i => referencing(s"$i", 20 + i, Option.when(i < 2)(hashing)))
 
-  /** The same reference scripts and two mints of [[dividing]]. */
+  /** As many distinct reference scripts, of a few elements fewer, and two mints of [[dividing]]. */
   private lazy val dividingBlockTxs: Vector[Case] =
     Vector.tabulate(5)(i => referencing(s"$i", 30 + i, None)) ++
       Vector.tabulate(2)(i =>

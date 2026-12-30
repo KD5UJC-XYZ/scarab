@@ -22,10 +22,15 @@ final class HashToCurveSuite extends ScalaCheckSuite:
   override def scalaCheckTestParameters: Test.Parameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(60)
 
+  // the builtins do not check that a hashed point is in its group (ADR 0025), so every use here does
   private def blst1(message: Bytes, tag: Bytes): Bytes =
-    Bytes.wrap(HashToCurve.g1(message, tag).fold(m => fail(m.toString), identity).compress())
+    val point = HashToCurve.g1(message, tag).fold(m => fail(m.toString), identity)
+    assert(point.in_group(), s"G1 of ${message.hex}, ${tag.hex} is outside the group")
+    Bytes.wrap(point.compress())
   private def blst2(message: Bytes, tag: Bytes): Bytes =
-    Bytes.wrap(HashToCurve.g2(message, tag).fold(m => fail(m.toString), identity).compress())
+    val point = HashToCurve.g2(message, tag).fold(m => fail(m.toString), identity)
+    assert(point.in_group(), s"G2 of ${message.hex}, ${tag.hex} is outside the group")
+    Bytes.wrap(point.compress())
 
   /** Bouncy Castle has no class for the whole hash to G1, only its steps: 64 bytes a field element,
     * for a security level of 128 bits (RFC 9380 section 8.8.1).
