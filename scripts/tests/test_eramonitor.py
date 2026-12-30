@@ -105,6 +105,8 @@ class LaterEraReread(unittest.TestCase):
                 "only the Scala node took it": (self.HELD, {}, None, self.MISMATCH),
                 "only the reference took it": ({}, self.HELD, self.MISMATCH, None),
                 "other replies": ({}, {}, self.MISMATCH[:-1] + b"a", self.MISMATCH),
+                "the Scala node refuses its era": (self.HELD, dict(self.HELD), self.MISMATCH, None),
+                "the Scala node lists other bytes": ({TXID: item(4, tx(3))}, self.HELD, self.SPENT, None),
                 "refused by both ledgers": ({}, {}, self.SPENT, self.SPENT),
                 "other bytes": ({TXID: item(4, tx(3))}, self.HELD, None, None),
                 "listed under the later era": (later, dict(later), None, None)}.items():
@@ -114,6 +116,7 @@ class LaterEraReread(unittest.TestCase):
     def test_a_payment_a_node_met_before_its_submission_is_not_observed(self):
         for name, outcome in {
                 "relayed to the Scala node first": (self.HELD, self.HELD, self.SPENT, None),
+                "in a block the Scala node has first": ({}, self.HELD, self.SPENT, None),
                 "in a block before the second submission": ({}, {}, self.SPENT, None),
                 "in a block before the snapshots": ({}, {}, None, None)}.items():
             with self.subTest(name):

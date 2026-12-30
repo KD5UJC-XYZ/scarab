@@ -50,6 +50,16 @@ def item_era(item):
     return value[0]
 
 
+def is_era_mismatch(reply):
+    """Whether a refusal is the hard-fork combinator's, which names two eras, `[[index, name], [index, name]]`; a
+    ledger's is a list of one."""
+    return reply[:1] == b"\x82"
+
+
+def bytes_differ(scala, reference):
+    return f"the listed bytes differ: Scala {scala.hex()[:200]}, reference {reference.hex()[:200]}"
+
+
 def judge_reread(era, scala, reference, reply_scala, reply_reference):
     """What became of a later era's payment, sent to a reference that reads it again in the ledger's era and then to
     the Scala node: (refused alike, why it was not observed or None, problems). `scala` and `reference` are the item
@@ -57,19 +67,20 @@ def judge_reread(era, scala, reference, reply_scala, reply_reference):
     if reply_reference is not None and reply_scala is not None:
         if reply_scala != reply_reference:
             return True, None, [f"the replies differ: Scala {reply_scala.hex()}, reference {reply_reference.hex()}"]
-        # the era mismatch names two eras, `[[index, name], [index, name]]`; a ledger's refusal is a list of one
-        mismatch = reply_reference[:1] == b"\x82"
-        return True, None, [] if mismatch else [f"refused by the ledgers, not for its era: {reply_reference.hex()}"]
+        return True, None, [] if is_era_mismatch(reply_reference) else [f"refused by the ledgers, not for its era: {reply_reference.hex()}"]
     if reply_reference is not None:
         return False, None, [f"accepted by the Scala node, refused by the reference: {reply_reference.hex()}"]
     if reply_scala is not None:
-        if scala is not None or reference is None:  # relayed to it, or taken by a block, before its own submission
-            return False, "the Scala node had met the payment before", []
-        return False, None, [f"accepted by the reference, refused by the Scala node: {reply_scala.hex()}"]
+        if is_era_mismatch(reply_scala):  # the combinator answers this before any ledger sees the payment
+            return False, None, [f"accepted by the reference, refused for its era by the Scala node: {reply_scala.hex()}"]
+        # its ledger refuses a payment it was relayed, or whose input a block that holds it has spent, before the
+        # payment's own submission; the same reply to a payment it had not met shows nothing else, so this is no pass
+        if scala is not None and reference is not None and scala != reference:
+            return False, None, [bytes_differ(scala, reference)]
+        return False, f"the Scala node's ledger refused the payment, which it may have met before: {reply_scala.hex()}", []
     if scala is None or reference is None:
         return False, "a block took the payment before a node listed it", []
-    problems = [] if scala == reference else [
-        f"the listed bytes differ: Scala {scala.hex()[:200]}, reference {reference.hex()[:200]}"]
+    problems = [] if scala == reference else [bytes_differ(scala, reference)]
     if item_era(reference) != INDEX[era]:
         problems.append(f"the reference lists it under era {item_era(reference)}, not {era}'s")
     return False, None, problems
