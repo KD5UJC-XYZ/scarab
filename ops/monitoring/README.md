@@ -151,6 +151,32 @@ The images of both compose files are pinned by digest (`image: <name>:<tag>@sha2
 registry does not change what a deploy runs; a new version is a new tag and digest together
 (`docker buildx imagetools inspect <name>:<tag>`).
 
+## Sending to an OpenTelemetry collector
+
+Optional. With [`agent/compose.otlp.yaml`](agent/compose.otlp.yaml) the agent also sends over OTLP (gRPC) to a
+collector outside this stack, for example one that several operators of a network share to compare when each
+node adopted a block. What it sends to the monitoring server does not change. [`agent/otlp.alloy`](agent/otlp.alloy)
+sends:
+
+- **Log records** of the events whose name matches `OTLP_LOG_EVENTS`, a regular expression (default `extended`,
+  a block adopted as the tip, with its slot, block number and hash). The record's time is the node's own `at`,
+  not the time the agent read the line; the body is the node's JSON line, and `host`, `container` and `event`
+  are attributes. Every other event stays on the host: connection and peer events carry other operators'
+  addresses. A node started with the long-run script logs one `extended` line in 1000 (above); to send every
+  block, run it without that sampling.
+- **The node metrics** of every `scarab-*` container with `scarab.metrics.port`, scraped a second time.
+
+No host or container metrics are sent, and no traces: the node writes none.
+
+```bash
+# in the agent's directory on the worker, with OTLP_ENDPOINT=<collector>:4317 in .env
+docker compose -f compose.yaml -f compose.otlp.yaml up -d
+```
+
+`OTLP_INSECURE=true` is for a collector reached without TLS. A collector that asks for credentials needs an
+`auth` attribute on the exporter in `otlp.alloy`, which the file does not have. `deploy.sh agent` starts the agent
+from `compose.yaml` alone, so run the command above again after a deploy.
+
 ## Deploy
 
 **Before the first deploy that brings `prometheus/scrape.d/`** (#1664) to a server whose `prometheus.yml` has scrape

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Optional, on top of compose.yaml: the agent also sends the nodes' block events and /metrics over OTLP (gRPC) to a
+# collector outside this stack (otlp.alloy; ../README.md, "Sending to an OpenTelemetry collector").
+#   docker compose -f compose.yaml -f compose.otlp.yaml up -d
+services:
+  alloy:
+    # the directory, so that Alloy loads config.alloy and otlp.alloy as one configuration
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+      - /etc/alloy
+    environment:
+      OTLP_ENDPOINT: ${OTLP_ENDPOINT:?set OTLP_ENDPOINT in .env (host:port of the collector's OTLP gRPC receiver)}
+      OTLP_INSECURE: ${OTLP_INSECURE:-false}
+      OTLP_LOG_EVENTS: ${OTLP_LOG_EVENTS:-extended}
+    volumes:
+      - ./otlp.alloy:/etc/alloy/otlp.alloy:ro
