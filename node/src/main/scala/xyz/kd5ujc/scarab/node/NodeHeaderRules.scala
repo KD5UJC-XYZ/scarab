@@ -263,7 +263,7 @@ final class NodeHeaderRules[S](
       header: Header,
       previousBoundary: Boolean
   ): Either[HeaderError, Unit] =
-    HeaderEnvelope.check(config.checkpoints, byron.map(_.ledger.genesis.hash))(
+    HeaderEnvelope.check(config.checkpoints)(
       previous,
       header,
       previousBoundary

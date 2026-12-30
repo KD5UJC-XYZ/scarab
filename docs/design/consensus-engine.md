@@ -279,8 +279,9 @@ geneses. One check connects a header to its parent, in Byron's terms too: only a
 repeats the number, and only a main block after a boundary one may share its slot; across eras the slot always grows.
 The header is read without the size hint only a network message carries. A main header at Origin that names the
 genesis hash has a parent in the reference: its previous hash is always a block's (`Byron/Ledger/Block.hs:240-246`,
-over `Chain/Block/Block.hs:620-624` of cardano-ledger), and only a boundary block can name the genesis. The node's
-envelope treats it as having none; that is corrected in the node before the move. Evidence: the whole recorded chain
+over `Chain/Block/Block.hs:620-624` of cardano-ledger), and only a boundary block can name the genesis. The
+node's envelope treated it as having none, and let a Shelley header share a boundary block's slot; both were corrected
+before the move. Evidence: the whole recorded chain
 of `fixtures/chain-dep`, all 789 blocks from Origin on one selection, and the preprod Byron headers.
 
 **Stage 3, Dijkstra.** `Praos2Headers`' header check moves to `consensus`, beside `Praos2` and `DijkstraCrossing`, which are
