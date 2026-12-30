@@ -209,16 +209,20 @@ object AdmittedDatabase:
         F.whenA(recording)(
           F.blocking(DatabasePlace.liveUtxo(dir)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
         )
-    // no store is made behind a link, which is refused before anything is written; the node and the
-    // import refuse a store of another format as they open it, which is after 12.0 records its genesis
-    def endorserBlocks(recording: Boolean): F[Unit] =
-      given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
-      val leios = DatabasePlace.Leios.in(dir)
-      referenceBuild match
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
-        case ReferenceBuild.Release12_0 if recording => RocksLeiosStore.admissible[F](leios)
-        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
-          RocksLeiosStore.linkAdmissible[F](leios)
+    val leios = DatabasePlace.Leios.in(dir)
+    given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+    // no store is made behind a link, which is refused before anything is written, and before the
+    // stores are looked into, where a link to nothing is an error of another kind
+    def endorserBlocksLink: F[Unit] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        RocksLeiosStore.linkAdmissible[F](leios)
+    // the node and the import refuse a store of another format as they open it, which is after 12.0
+    // records its genesis
+    def endorserBlocks(recording: Boolean): F[Unit] = referenceBuild match
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
+      case ReferenceBuild.Release12_0 =>
+        F.whenA(recording)(RocksLeiosStore.admissible[F](leios))
     for
       _ <- bindable
       hasData <- populated
@@ -232,6 +236,7 @@ object AdmittedDatabase:
       // a database written under another build is refused here, before any store is opened and
       // before the format check reads any file past its header (#1969)
       _ <- SnapshotBuild.admit[F](DatabasePlace.Snapshots.in(dir), referenceBuild)
+      _ <- endorserBlocksLink
       adopts <- identity.fold(F.pure(false))(adoption)
       _ <- SnapshotMigration.preflight[F](DatabasePlace.Snapshots.in(dir))
       recording = adopts || admission != NetworkIdentityFile.Admission.Unchanged

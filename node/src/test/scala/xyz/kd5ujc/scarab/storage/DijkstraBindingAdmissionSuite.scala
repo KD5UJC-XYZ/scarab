@@ -256,11 +256,12 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
         for
           _ <- IO.blocking {
             JFiles.createDirectory(db.toNioPath)
-            JFiles.createDirectory(disk.toNioPath)
             linked(leios, disk)
           }
           _ <- recorded.traverse_(seeded(db, _))
           before <- tree(dir)
+          dangling <- results
+          _ <- IO.blocking(JFiles.createDirectory(disk.toNioPath))
           empty <- results
           after <- tree(dir)
           _ <- LeiosStoreLocks
@@ -269,7 +270,7 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
             .use_
           held <- results
         yield
-          empty.foreach {
+          (dangling ++ empty).foreach {
             case (build @ (ReferenceBuild.Leios | ReferenceBuild.Release12_0), result) =>
               assertEquals(
                 result,
