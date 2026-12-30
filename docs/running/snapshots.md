@@ -372,7 +372,7 @@ The suffix prevents the Haskell node's temporary-snapshot policy from deleting i
 streams sorted MemPack outputs, closes and forces staged files, then publishes the directory
 atomically. An existing destination is refused, and the output must be outside the source
 database and any directory that a store of it links to. Failure or cancellation removes staging. JSON `exportLedgerSnapshot` events report
-`done` with the point, output count, directory and `referenceBuild`, the build whose layout the
+`done` with the point, output count, directory (its path with every link resolved) and `referenceBuild`, the build whose layout the
 written `state` is in, or a typed `error`.
 
 Reference replay and epoch-boundary acceptance are recorded in #140; the command alone does not prove

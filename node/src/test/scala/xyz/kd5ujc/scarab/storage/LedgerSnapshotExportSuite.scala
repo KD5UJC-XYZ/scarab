@@ -611,13 +611,13 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
         named = Path(s"$outside/other/..")
         exported <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, named)))
         report = exported.fold(e => fail(e.message), identity)
-        made = elsewhere.toNioPath.resolve(report.directory.toNioPath.getFileName)
-        reported <- IO.blocking(report.directory.toNioPath.toRealPath())
+        real <- IO.blocking(elsewhere.toNioPath.toRealPath())
+        made <- IO.blocking(JFiles.isDirectory(report.directory.toNioPath))
       yield
         assertEquals(nested, Left(LedgerSnapshotExport.Error.OutputWithinSource(within)))
         assertEquals(after, before)
-        assert(report.directory.toString.startsWith(named.toString), report.directory.toString)
-        assertEquals(reported, made.toRealPath())
+        assertEquals(report.directory.toNioPath.getParent, real)
+        assert(made, report.directory.toString)
     }
   }
 

@@ -117,9 +117,9 @@ object LedgerSnapshotExport:
       def raise[E <: SnapshotTables.Error, A](error: E): F[A] = errors.raise(Error.Tables(error))
     def lift[A](result: Either[Error, A]): F[A] = result.fold(_.raise[F, A], F.pure)
     def guard[A](what: String)(body: => A): F[A] = AtomicFile.guard[F, A](what)(body)
-    def fresh(path: Path, named: Path): F[Unit] =
-      guard(named.toString)(JFiles.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
-        .flatMap(exists => F.whenA(exists)(Error.Collision(named).raise[F, Unit]))
+    def fresh(path: Path): F[Unit] =
+      guard(path.toString)(JFiles.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
+        .flatMap(exists => F.whenA(exists)(Error.Collision(path).raise[F, Unit]))
 
     /** Refuse an output in the source, or in a directory that one of its stores links to. `out` is
       * `config.out` resolved, before anything is made.
@@ -254,11 +254,8 @@ object LedgerSnapshotExport:
           CheckpointDigest.admit(checkpointDir.toNioPath, binding)
         )
         _ <- lift(admitted.leftMap(Error.Storage(_)))
-        name = anchor.slot.toString + "_scarab"
-        directory = out / name
-        // the path as given: fs2's `/` would take out a `..` without following the link before it
-        named = Path.fromNioPath(config.out.toNioPath.resolve(name))
-        _ <- fresh(directory, named)
+        directory = out / (anchor.slot.toString + "_scarab")
+        _ <- fresh(directory)
         logs = stage / "rocks-logs"
         _ <- files.createDirectories(logs)
         summary <- ext.ledgerState.state match
@@ -298,7 +295,7 @@ object LedgerSnapshotExport:
           Seq(text.getBytes("UTF-8"))
         )
         _ <- publish(stage, out, directory, DirectorySync.native[F])
-      yield Report(anchor, haskell.era, summary.entries, named, build)
+      yield Report(anchor, haskell.era, summary.entries, directory, build)
 
     def stage(out: Path) = Resource.make(
       guard(config.out.toString) {
