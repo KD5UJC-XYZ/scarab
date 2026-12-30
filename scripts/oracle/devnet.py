@@ -316,6 +316,18 @@ def stop_follower(name, root, settle_seconds=2, attempts=15, node=1, remove_time
         recorded.write_text(json.dumps(tip))
 
 
+NO_DIGESTS = "the follower wrote no state digests (was it started with --dump-state?)"
+
+
+def require_judgeable(name, root, analyser):
+    """NoAnalyser or UnknownBuild unless `run` can compare the follower's digests, as far as can be told while it still
+    runs: there are some, an analyser judges both nodes (`judge_of`), and the container runs the pinned one."""
+    if not finality.load(root / "dump"):
+        raise NoAnalyser(NO_DIGESTS)
+    _, release = judge_of(name, root, analyser)
+    provide_analyser(name, release, analyser)
+
+
 def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=None):
     """Compare every digest in `root/dump` whose block is on both final chains (`finality`); returns (summary
     dict, failures list). The summary counts the compared, matched and excluded digests and names the reason
@@ -323,7 +335,7 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
     the reference image's own does not judge (`analyse.release_for`)."""
     dumps = finality.load(root / "dump")
     if not dumps:
-        return {"digests": 0}, ["the follower wrote no state digests (was it started with --dump-state?)"]
+        return {"digests": 0}, [NO_DIGESTS]
     try:
         follower = follower_chain(root)
     except (finality.ChainRebuildError, OSError, ValueError) as e:

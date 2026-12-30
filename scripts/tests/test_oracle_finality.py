@@ -431,6 +431,7 @@ class BoundaryCoverageTest(unittest.TestCase):
         answers = {"DebugNewEpochState": {"matched": True}, "GetUTxOWhole": {"matched": True}}
         rows = [{"era": "conway", "wholeState": {"slot": 340, "answers": answers}},
                 {"era": "conway", "wholeState": {"slot": 350, "answers": {**answers, "GetUTxOWhole": {"matched": False}}}},
+                {"era": "conway", "wholeState": {"slot": 355, "answers": {"DebugNewEpochState": {"matched": True}}}},
                 {"era": "conway", "wholeState": {"skipped": "no common point"}}, {"tip": {"slot": 360}, "matched": True}]
         with tempfile.TemporaryDirectory() as t:
             file = pathlib.Path(t) / "compare.jsonl"
@@ -496,38 +497,43 @@ class AnalyserTest(unittest.TestCase):
         self.assertIn("pool 1 runs cardano-node 11.2.1", self.refused_run(self.start("11.2"), "11.2.1", given))
 
     def test_a_comparison_that_cannot_be_made_leaves_the_follower_running(self):
+        """`devnet.py oracle` beside an 11.2.4 pool 1 and a running follower, but for what each case names."""
+        import hashlib
         from types import SimpleNamespace
         from unittest.mock import patch
         from devnet import oracle_cmd
         from oracle import devnet
-        wrong = self.analyser(b"the one of 11.1.3")
-        for analyser in (None, wrong):
-            with self.subTest(analyser=analyser), \
-                    patch.object(devnet, "docker", side_effect=lambda *_, **__: SimpleNamespace(
-                        stdout=f"git rev {self.REVISION['11.2']}\n")), \
+        given = self.analyser()
+        pinned = hashlib.sha256(b"the analyser of 11.2.4").hexdigest()
+
+        def ask(analyser=given, mirrored="11.2", digests=1, in_container=pinned):
+            def docker(*args, **_):
+                return SimpleNamespace(stdout=f"{in_container}  db-analyser\n" if "sha256sum" in args
+                                       else f"git rev {self.REVISION['11.2']}\n")
+            with tempfile.TemporaryDirectory() as t, \
+                    patch.object(oracle_cmd, "data_root", return_value=pathlib.Path(t)), \
+                    patch.object(devnet, "docker", side_effect=docker), \
                     patch.object(oracle_cmd, "docker", return_value=SimpleNamespace(stdout="running\n")), \
-                    patch.object(devnet, "stop_follower", side_effect=AssertionError("stopped")), \
-                    self.assertRaisesRegex(SystemExit, "the follower was left as it is"):
+                    patch.object(devnet, "stop_follower", side_effect=AssertionError("stopped")):
+                (pathlib.Path(t) / "follower.jsonl").write_text(
+                    "".join(json.dumps(e) + "\n" for e in self.start(mirrored)))
+                (pathlib.Path(t) / "dump").mkdir()
+                for n in range(digests):
+                    (pathlib.Path(t) / "dump" / f"{n}-{n:064x}.json").write_text("{}")
                 oracle_cmd.oracle(SimpleNamespace(name="n", analyser=analyser))
+        with self.assertRaisesRegex(AssertionError, "stopped"):  # nothing in its way
+            ask()
+        for name, case, why in (("no file", {"analyser": None}, "give --analyser"),
+                                ("another file", {"analyser": __file__}, "is not the db-analyser"),
+                                ("a follower of another build", {"mirrored": "11.1"}, "names \\['11.1'\\] as what"),
+                                ("no digests", {"digests": 0}, "wrote no state digests"),
+                                ("another program in the container", {"in_container": "00"}, "SHA-256 is 00")):
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, f"{why}.*the follower was left as it is"):
+                ask(**case)
 
     def test_a_node_of_no_known_release_is_a_failure_of_the_comparison(self):
         self.REVISION = {**self.REVISION, "unknown": "ab" * 20}
         self.assertIn("oracle: ", self.refused_run(self.start("11.2"), "unknown", self.analyser(), in_container="00"))
-
-    def test_a_follower_of_another_build_is_refused_while_it_runs(self):
-        """Pool 1 and the analyser are both 11.2.4's; the follower's log says it mirrors 11.1."""
-        from types import SimpleNamespace
-        from unittest.mock import patch
-        from devnet import oracle_cmd
-        from oracle import devnet
-        with tempfile.TemporaryDirectory() as t, patch.object(oracle_cmd, "data_root", return_value=pathlib.Path(t)), \
-                patch.object(devnet, "docker", return_value=SimpleNamespace(stdout=f"git rev {self.REVISION['11.2']}\n")), \
-                patch.object(oracle_cmd, "docker", return_value=SimpleNamespace(stdout="running\n")), \
-                patch.object(devnet, "stop_follower", side_effect=AssertionError("stopped")), \
-                self.assertRaisesRegex(SystemExit, "names \\['11.1'\\] as what .* the follower was left as it is"):
-            log = "".join(json.dumps(e) + "\n" for e in self.start("11.1"))
-            (pathlib.Path(t) / "follower.jsonl").write_text(log)
-            oracle_cmd.oracle(SimpleNamespace(name="n", analyser=self.analyser()))
 
     def test_another_file_is_not_the_analyser(self):
         with self.assertRaisesRegex(SystemExit, "is not the db-analyser of 11.2.4"):

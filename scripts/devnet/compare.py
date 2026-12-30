@@ -937,9 +937,9 @@ def whole_failures(comparisons, era, minimum):
 
 
 def whole_state_matched(result):
-    """Whether every answer of a `whole_state` result matched."""
+    """Whether a `whole_state` result has a matched answer to every one of `WHOLE_QUERIES`."""
     answers = result.get("answers") or {}
-    return "slot" in result and bool(answers) and all(answer.get("matched") for answer in answers.values())
+    return "slot" in result and all(answers.get(label, {}).get("matched") for label in WHOLE_QUERIES)
 
 
 def matched_slots(file):

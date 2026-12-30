@@ -11,7 +11,7 @@ def oracle(args):
     from oracle import analyse, devnet as oracle_devnet
     root = data_root(args.name)
     try:  # while the follower still runs: a comparison that cannot be made must not stop it
-        oracle_devnet.judge_of(args.name, root, args.analyser)
+        oracle_devnet.require_judgeable(args.name, root, args.analyser)
     except (analyse.NoAnalyser, UnknownBuild) as error:
         raise SystemExit(f"oracle: {error}; the follower was left as it is") from error
     running = docker("ps", "-q", "--filter", f"name=^{args.name}-scala$", check=False).stdout.strip()
