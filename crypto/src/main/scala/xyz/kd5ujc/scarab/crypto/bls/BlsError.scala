@@ -29,6 +29,9 @@ enum BlsError:
   /** The signing key is zero or not below the group order. */
   case InvalidScalar
 
+  /** The signing key is forgotten (its scalar zeroed): it signs nothing more. */
+  case KeyForgotten
+
   /** Aggregation of an empty list. */
   case EmptyAggregate
 

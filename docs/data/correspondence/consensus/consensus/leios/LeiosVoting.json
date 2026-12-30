@@ -224,6 +224,13 @@
     "type consensus.leios.CertifyDecision.Declined"
    ],
    "reason": "the Leios voting's Scala plumbing with no counterpart of its own: the companion of the decisions, a voting key kept with the verification key derived from it once (deriveVerKeyDSIGN in goVote), the capability goVote runs over and the view of the selection it reads (the reference's forker at the volatile tip), the typed outcome of decideLeiosCertify (the reference returns Maybe and traces), and the defects that are the reference's error calls (decideLeiosCertify's on genesis its own) or a native library failure (#54)"
+  },
+  {
+   "definitions": [
+    "def consensus.leios.VotingKey#duplicate",
+    "def consensus.leios.VotingKey#forget"
+   ],
+   "reason": "the erasure of the secret by whoever owns it, for storage on the JVM heap"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoting.scala"

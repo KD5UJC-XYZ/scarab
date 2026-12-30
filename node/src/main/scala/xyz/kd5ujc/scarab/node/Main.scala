@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.ledger.{
   PlutusReleases,
   StorageError
 }
-import cats.data.{EitherT, NonEmptyList, NonEmptyVector}
+import cats.data.{EitherT, NonEmptyList}
 import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource, Sync}
 import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.metrics.CpuStarvationWarningMetrics
@@ -2752,32 +2752,50 @@ object Main extends IOApp:
           def tell(problem: xyz.kd5ujc.scarab.ledger.GenesisInternalProblem): IO[Unit] =
             instruments.fatalSink(Fatal.Internal(problem))
       val headers = headerChecks(run, instruments, rules, chain)
-      for
-        supply <- supplied(
-          run,
-          instruments,
-          rules,
-          chain,
-          headers,
-          opened.received,
-          opened.acquired,
-          run.startedAt
-        )
-        connections <- connected(run, instruments, chain, headers, supply, opened.immutable)
-        services <- served(
-          run,
-          instruments,
-          chain,
-          headers.rules,
-          globals,
-          run.leios,
-          supply.leiosFetch,
-          supply.leiosVotes,
-          supply.caughtUp.get,
-          run.startedAt
-        )
-        ended <- ran(run, instruments, rules, chain, supply, connections, services, opened.received)
-      yield ended
+      // the voting thread's copies of the start-up keys, made before the forger's hot keys take the
+      // credentials and erase theirs ([[forge.HotKeys.create]]): the thread votes on with the keys of
+      // start-up after a reload, where the reference's takes the new ones for each new round
+      // ([[LeiosVotingRun.ownKeys]]); the copies are erased however the run ends
+      LeiosVotingRun
+        .ownKeys[IO](run.leios.flatMap(_ => run.credentials).fold(Vector.empty)(_.voting))
+        .use { votingKeys =>
+          for
+            supply <- supplied(
+              run,
+              instruments,
+              rules,
+              chain,
+              headers,
+              opened.received,
+              opened.acquired,
+              run.startedAt,
+              votingKeys
+            )
+            connections <- connected(run, instruments, chain, headers, supply, opened.immutable)
+            services <- served(
+              run,
+              instruments,
+              chain,
+              headers.rules,
+              globals,
+              run.leios,
+              supply.leiosFetch,
+              supply.leiosVotes,
+              supply.caughtUp.get,
+              run.startedAt
+            )
+            ended <- ran(
+              run,
+              instruments,
+              rules,
+              chain,
+              supply,
+              connections,
+              services,
+              opened.received
+            )
+          yield ended
+        }
     }
 
   /** The selected chain: the volatile chain from the stored blocks, its server, the mempool at its
@@ -3068,7 +3086,8 @@ object Main extends IOApp:
       headers: Headers,
       receivedBlocks: Option[ReceivedBlocks[IO]],
       acquired: xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs,
-      started: StartFloor
+      started: StartFloor,
+      votingKeys: LeiosVotingRun.OwnKeys
   )(using
       Handle[IO, NodeError],
       Log[IO],
@@ -3230,16 +3249,17 @@ object Main extends IOApp:
       // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-499`)
       leiosElections <- leiosFetch.traverse(_ => LeiosVoteElections.create[IO](rules.rules.seated))
       // the voting thread of a Leios build, over the node's one vote state, with the voting keys of the credentials read at
-      // start-up, also for a node started as non-producing (`topLevelConfigVotingKeys`,
-      // `Cardano/Node.hs:836-840` at ouroboros-consensus 2416493b, forked by the node kernel,
-      // `NodeKernel.hs:655-671`): its failure stops the node, as the reference's is linked to it
+      // start-up, also for a node started as non-producing, which votes with none in the reference
+      // (`Cardano/Node/Run.hs:422-423`, cardano-node 644be620; the gap [[LeiosVotingRun.ownKeys]]
+      // describes); forked by the node kernel (`NodeKernel.hs:691-693`, ouroboros-consensus
+      // ee9649b0): its failure stops the node, as the reference's is linked to it
       // the node's own votes are judged as a peer's are, against their election's committee as the
       // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
       // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as
       // it is committed, its tip, its changes and the state a closure is checked on alike
       // the voter's subscription to what is acquired, made before anything can be
-      votingWith <- NonEmptyVector
-        .fromVector(run.credentials.fold(Vector.empty)(_.voting))
+      // the thread's keys are copies of its own, which the run holds ([[following]])
+      votingWith <- votingKeys.toOption.flatten
         .filter(_ => leiosFetch.isDefined)
         .traverse(keys =>
           blockPool.leios.acquisitions.subscribed.map(LeiosVotingRun.Voting(keys, _))
@@ -3259,7 +3279,10 @@ object Main extends IOApp:
               fault.contramap(LeiosVotingFault.Vote(_))
             given cats.mtl.Raise[IO, xyz.kd5ujc.scarab.storage.LeiosStoreError] =
               fault.contramap(e => LeiosVotingFault.Storage(StorageError.LeiosStore(e)))
-            LeiosVotingRun.run(
+            votingKeys.fold(
+              cause => fault.raise[LeiosVotingFault, Unit](LeiosVotingFault.OwnKeys(cause)),
+              _ => IO.unit
+            ) *> LeiosVotingRun.run(
               LeiosVoter.env[IO](
                 chain.follower.committedChain,
                 chain.ref.get.map(c =>
@@ -3864,11 +3887,13 @@ object Main extends IOApp:
       // the credentials were read at start-up, before the sockets ([[follow]]), also for a node
       // started as non-producing, as the reference reads them (`Run.hs` 195-201)
       forging <- (options.forge, credentials).tupled.traverse { (files, pool) =>
+        // the KES key is written back where the start read it, whatever a link has become since
         for
           source <- HotKeySource.files[IO](
             files.vrfSkey,
             files.kesSkey,
             files.opCert,
+            pool.kesFile.getOrElse(files.kesSkey),
             files.blsSkey
           )
           forger <- {

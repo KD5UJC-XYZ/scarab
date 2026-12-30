@@ -295,8 +295,10 @@ credential and self-validation refusals remain recoverable domain outcomes. Stor
 implementation unavailability, internal failures and unexpected defects terminate through the node's
 existing fatal policy. Candidate transaction selection propagates evaluator unavailability rather
 than silently omitting transactions. Reload treats a missing replacement file (`NoSuchFileException`)
-and malformed replacement credentials as operator refusals; other I/O failures are terminal.
-KES persistence emits its existing typed failure event and metric, then stops. A terminal key state
+and malformed replacement credentials as operator refusals, and so an I/O failure on the KES key file
+or its stage. One on the BLS key file disables forging and leaves the node running, as a missing file does; other I/O
+failures are terminal. A failure to write the evolved KES key back emits its
+typed event and metric and does not stop the forger (ADR 0015, amended 2026-12-28). A terminal key state
 prevents another run/reload fiber from signing while shutdown is being reported; repair requires a
 restart. The pure on-disk KES replacement/recovery protocol is unchanged.
 
@@ -318,9 +320,8 @@ The reference links forging workers to their owner and recovers its explicit `Ca
 ([consensus `82ecba329`, NodeKernel.hs:549–568,660–669](https://github.com/IntersectMBO/ouroboros-consensus/blob/82ecba329d7d054340bf707d44fe6e9ac27cec40/ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs#L549)).
 Its storage rethrow policy terminates the node
 ([RethrowPolicy.hs:54–84](https://github.com/IntersectMBO/ouroboros-consensus/blob/82ecba329d7d054340bf707d44fe6e9ac27cec40/ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Node/RethrowPolicy.hs#L54)).
-Scarab's persisted evolving KES file is an additional mechanism; applying terminal storage policy to
-its failures is a deliberate durability requirement, not a claim that the reference persists keys
-with this protocol.
+Scarab's persisted evolving KES file is an additional mechanism; its failures are
+reported and tried again, since the reference, which persists no key, signs on in every such case.
 
 The shared block cache retains a typed source reporter after the producing session releases its
 claims. Attribution is bounded to 8,192 released origins plus live session owners. Released origins

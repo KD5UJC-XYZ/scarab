@@ -2135,7 +2135,7 @@
      "id": "perf-34.c1",
      "fence": "```",
      "lines": [
-      "sbt \"crypto/runMain xyz.kd5ujc.scarab.crypto.vrf.TimingProbeMain [samples [buckets [repetitions]]]\""
+      "sbt \"tools/runMain xyz.kd5ujc.scarab.crypto.vrf.TimingProbeMain [samples [buckets [repetitions]]]\""
      ],
      "close": "```"
     }

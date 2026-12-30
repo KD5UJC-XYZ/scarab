@@ -19,9 +19,14 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** A voting key of the node: a `LeiosSigningKey` of `--shelley-bls-key` with the verification key
   * that finds its seat (`deriveVerKeyDSIGN`, `LeiosVoting.hs:342-347`, ouroboros-consensus
-  * 2416493b), derived once.
+  * 2416493b), derived once. Whoever holds one owns its secret: [[forget]] erases it.
   */
-final case class VotingKey private (secret: SecretKey, verification: VerificationKey)
+final case class VotingKey private (secret: SecretKey, verification: VerificationKey):
+  /** Erase the secret: the key signs no vote more. */
+  def forget(): Unit = secret.forget()
+
+  /** The same key with a secret of its own, for another owner ([[SecretKey.duplicate]]). */
+  def duplicate: Either[BlsError, VotingKey] = secret.duplicate.map(VotingKey(_, verification))
 
 object VotingKey:
   def of(secret: SecretKey): Either[BlsError, VotingKey] =

@@ -9,7 +9,7 @@ import scala.util.control.NonFatal
   * random-secret class with a fresh random-class input per sample, percentile bucketing and Welch's
   * t per bucket, and a measured noise control. It lives in the `vrf` package so it can exercise the
   * package-private variable-time Java math ([[Draft03Math]], [[Ed25519Point]]); it is a diagnostic
-  * tool, never called by the node.
+  * tool in `tools`, which the node does not depend on.
   *
   * JVM timing is noisy: t-scores are meaningful only relative to a measured noise control (the
   * basepoint table multiply, whose cost does not depend on its scalar's value). A target is
@@ -24,7 +24,7 @@ import scala.util.control.NonFatal
   * shared or virtualized hosts the floor occasionally explodes with environmental spikes, and a
   * verdict computed against such a floor is meaningless.
   *
-  * Run: `sbt "crypto/runMain xyz.kd5ujc.scarab.crypto.vrf.TimingProbeMain [samples [buckets
+  * Run: `sbt "tools/runMain xyz.kd5ujc.scarab.crypto.vrf.TimingProbeMain [samples [buckets
   * [repetitions]]]"` on an idle machine, ideally with `-XX:+UseSerialGC -Xbatch`. Protocol and
   * interpretation: docs/performance.md section 32.
   */

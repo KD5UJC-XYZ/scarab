@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.crypto.secret
 
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, SecretKey}
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
 
@@ -26,10 +27,13 @@ private[scarab] object Public:
   given Public[Draft03Prover.Proved] = evidence
   given vrfFailure: Public[Draft03Prover.Failure] = evidence
   given kesFailure: Public[Sum6KesSigning.Failure] = evidence
+  given blsFailure: Public[BlsError] = evidence
   // keys own their arrays, which no scratch holds: a key made from a buffer copies what it keeps
   given vrfKey: Public[Draft03Prover.SigningKey] = evidence
   given kesKey: Public[Sum6KesSigning.SigningKey] = evidence
+  given blsKey: Public[SecretKey] = evidence
   given [F: Public, K: Public]: Public[KeyText.Read[F, K]] = evidence
+  given [F: Public, K: Public]: Public[KeyText.Several[F, K]] = evidence
   given [A: Public]: Public[Option[A]] = evidence
   given [A: Public, B: Public]: Public[Either[A, B]] = evidence
   given [A: Public, B: Public]: Public[(A, B)] = evidence

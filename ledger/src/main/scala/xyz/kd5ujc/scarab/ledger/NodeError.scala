@@ -1035,23 +1035,72 @@ enum KesFileOperation:
   case StageWrite, StageSync, StageReadback, DirectorySyncBeforeErase
   case ScrubWrite, ScrubSync, Rename, DirectorySyncAfterRename, Cleanup
 
+  /** The look at a name before anything is read or done there. */
+  case LookUp
+
+  /** A file's own bytes written over themselves, before the force that must bring them to disk. */
+  case Rewrite
+
 enum KesFileFailureCause:
   case FileSystem(cause: Throwable)
   case NoWriteProgress
   case StageReadback(cause: ForgeError)
   case StagedKeyMismatch(mismatch: KesStageMismatch)
-  case StageStillPresentAfterRecovery
+
+  /** The file's name is a symbolic link, wherever it leads: nothing was read, changed or removed.
+    */
+  case SymbolicLink
+
+  /** A stage of the key is there after its write-back. */
+  case StageStillPresent
+
+  /** At a write-back, the key file or its stage holds the key in memory at a later period: the
+    * files are ahead of the node, and neither was changed. It lasts until the key in memory has
+    * evolved as far, or a reload takes the later key.
+    */
+  case LaterKeyOnFile
+
+  /** At a write-back, the stage's name holds another key, a KES key or not: it is not the
+    * write-back's to erase, and it is kept. The key file may hold the key in memory already. A
+    * write-back that fails for another cause first (a later key on file, a force) names that one.
+    */
+  case OtherKeyStaged
+
+  /** The key file was replaced from outside while a key was put in its place, or a recovery then
+    * found an earlier period in it than the files had held: it holds what was put there, and
+    * nothing of it was erased.
+    */
+  case KeyFileReplaced
+
+  /** [[KeyFileReplaced]], and what was put there was moved to the stage's name and could not be
+    * moved back, or was replaced once more: both files are kept.
+    */
+  case ReplacedKeyDisplaced
 
   /** `renameat2` with `RENAME_EXCHANGE` failed with this errno (#918). */
   case Exchange(errno: Int)
 
   def message: String = this match
-    case FileSystem(cause)              => Option(cause.getMessage).getOrElse(cause.toString)
-    case NoWriteProgress                => "file channel made no write progress"
-    case StageReadback(cause)           => cause.message
-    case StagedKeyMismatch(value)       => value.message
-    case StageStillPresentAfterRecovery => "staged key remains after successful recovery"
-    case Exchange(errno)                => s"renameat2 RENAME_EXCHANGE failed with errno $errno"
+    case FileSystem(cause)        => Option(cause.getMessage).getOrElse(cause.toString)
+    case NoWriteProgress          => "file channel made no write progress"
+    case StageReadback(cause)     => cause.message
+    case StagedKeyMismatch(value) => value.message
+    case SymbolicLink =>
+      "it is a symbolic link, which the node neither follows nor removes: put a file there, or " +
+        "remove the link"
+    case StageStillPresent => "a stage of the key is beside the key file after the write-back"
+    case LaterKeyOnFile =>
+      "the key file, or the .next file beside it, holds the key at a later period than the key " +
+        "in memory; both files are kept"
+    case Exchange(errno) => s"renameat2 RENAME_EXCHANGE failed with errno $errno"
+    case OtherKeyStaged =>
+      "the .next file beside it holds another key, which a write-back does not erase; both " +
+        "files are kept"
+    case KeyFileReplaced =>
+      "the key file was replaced while a key was being written to it; what was put there is kept"
+    case ReplacedKeyDisplaced =>
+      "the key file was replaced while a key was being written to it; what was put there could " +
+        "not be moved back, and it and the .next file beside it are both kept"
 
 enum KesStageMismatch:
   case Period(expected: Int, actual: Int)

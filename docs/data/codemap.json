@@ -1899,9 +1899,10 @@
     {
       "module": "tools",
       "path": "crypto/vrf",
-      "responsibility": "Timing test of the secret paths of VRF proving and KES signing, in the `crypto.vrf` package for its package-private access: a dudect-style fixed-against-random comparison of proving, the output, KES signing and evolution and the constant-time multiplications, with the controls that decide whether a run is conclusive; run by hand and nightly (`scripts/secret_timing.py`)",
+      "responsibility": "Timing test of the secret paths of VRF proving and KES signing, in the `crypto.vrf` package for its package-private access: a dudect-style fixed-against-random comparison of proving, the output, KES signing and evolution and the constant-time multiplications, with the controls that decide whether a run is conclusive; run by hand and nightly (`scripts/secret_timing.py`). `TimingProbeMain` probes the crypto math the same way, by hand",
       "entryPoints": [
-        "SecretPathTiming"
+        "SecretPathTiming",
+        "TimingProbeMain"
       ],
       "suites": [],
       "docs": [

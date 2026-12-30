@@ -127,9 +127,9 @@ final class EventMetrics[F[_]: Sync] private (
         metrics.set(opCertCounter, number(counter))
       case ForgeEvent.KesReloaded(counter, _, _, _) =>
         metrics.set(opCertCounter, number(counter)) *> metrics.inc(kesReloads, ReloadLabel.Reloaded)
-      case ForgeEvent.KesReloadRefused(_)    => metrics.inc(kesReloads, ReloadLabel.Refused)
-      case ForgeEvent.KesPersistFailed(_, _) => metrics.inc(kesPersistFailures)
-      case ForgeEvent.StateInfo(info)        => kes(info, info.period, info.remaining)
+      case ForgeEvent.KesReloadRefused(_)       => metrics.inc(kesReloads, ReloadLabel.Refused)
+      case ForgeEvent.KesPersistFailed(_, _, _) => metrics.inc(kesPersistFailures)
+      case ForgeEvent.StateInfo(info)           => kes(info, info.period, info.remaining)
       case ForgeEvent.Loop(ForgeTrace.ForgeStateUpdateError(slot, error)) =>
         metrics.set(forgeStateUpdateError, number(slot)) *> kes(error.info, 0, 0)
       case ForgeEvent.Loop(ForgeTrace.ForgedBlock(slot, _, _, _, _)) =>

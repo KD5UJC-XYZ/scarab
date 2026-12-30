@@ -595,7 +595,8 @@ object LogSamples:
       ForgeError.KeyFile(
         "kes.skey",
         xyz.kd5ujc.scarab.ledger.ForgeKeyProblem.Io(new java.io.IOException("disk full"))
-      )
+      ),
+      xyz.kd5ujc.scarab.node.forge.KesRetry.ByNode
     ),
     ForgeEvent.KeyFileGroupAccess("vrf.skey", 0x1a0),
     ForgeEvent.KesFileAbsent(BigInt(34), "/keys/kes.skey"),

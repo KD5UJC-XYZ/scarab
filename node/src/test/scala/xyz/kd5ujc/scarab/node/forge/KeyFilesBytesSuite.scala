@@ -8,6 +8,8 @@ import org.scalacheck.Prop.forAllNoShrink
 import xyz.kd5ujc.scarab.codec.Bytes
 import java.nio.ByteBuffer
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.consensus.leios.VotingKey
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, BlsFixtures, SecretKey as BlsSecret}
 import xyz.kd5ujc.scarab.crypto.kes.{LegacySum6KesSigning, Sum6KesSigning}
 import xyz.kd5ujc.scarab.crypto.secret.KeyText
 import xyz.kd5ujc.scarab.crypto.vrf.Draft03Prover
@@ -16,16 +18,18 @@ import xyz.kd5ujc.scarab.ledger.{
   ForgeKeyProblem,
   Header,
   KesFileFailureCause,
-  KesFileOperation
+  KesFileOperation,
+  KeyCborProblem,
+  KeyEnvelopeType
 }
 
-/** The key files read and written as bytes against the readers and the writer they replaced. A VRF
-  * or KES key file read by its bytes gives what the text readers give on the file's text, read with
-  * `Files.readString`: the same key, or the same failure, rendered alike, on generated envelopes
-  * (layouts, member orders and extra members, escapes, duplicates, case and parity of the hex, CBOR
-  * heads and sizes, types, trailing text) and on bytes that are not UTF-8. A KES key file the node
-  * writes, staged or in place, holds the bytes the previous writer wrote ([[LegacyKeyFiles]]), at
-  * every period, so the format of `kes.skey` is unchanged.
+/** The key files read and written as bytes against the readers and the writer they replaced. A VRF,
+  * KES or BLS key file read by its bytes gives what the text readers give on the file's text, read
+  * with `Files.readString`: the same key, or the same failure, rendered alike, on generated
+  * envelopes (layouts, member orders and extra members, escapes, duplicates, case and parity of the
+  * hex, CBOR heads and sizes, types, trailing text) and on bytes that are not UTF-8. A KES key file
+  * the node writes, staged or in place, holds the bytes the previous writer wrote
+  * ([[LegacyKeyFiles]]), at every period, so the format of `kes.skey` is unchanged.
   */
 class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
   override def scalaCheckTestParameters =
@@ -41,6 +45,8 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     }
   private val vrfKeys: Vector[Draft03Prover.SigningKey] =
     Vector("01", "7f", "c3").map(b => Draft03Prover.SigningKey.fromSeed(hex(b * 32)).toOption.get)
+
+  private val blsKeys: Vector[BlsSecret] = Vector(1, 2, 3).map(BlsFixtures.key(_)._1)
 
   private def head(n: Int): String =
     if n < 24 then f"${0x40 + n}%02x" else if n < 256 then f"58$n%02x" else f"59$n%04x"
@@ -204,6 +210,65 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
         )
       }
     }
+  }
+
+  /** Files of BLS keys: an envelope, or an array of up to three, some with a scalar that is none.
+    */
+  private val blsFile: Gen[String] =
+    val one = Gen
+      .frequency(
+        12 -> Gen.oneOf(blsKeys).map(_.toBytes),
+        1 -> Gen.const(hex("00" * 32)),
+        1 -> Gen.const(hex("ff" * 32)),
+        1 -> Gen.const(hex("01" * 33))
+      )
+      .flatMap(k =>
+        Gen.frequency(
+          4 -> plain(KeyFiles.BlsSigningKeyType, k),
+          1 -> varied(KeyFiles.BlsSigningKeyType, k)
+        )
+      )
+    val array =
+      for
+        ws <- whitespace
+        n <- Gen.choose(0, 3)
+        each <- Gen.listOfN(n, one)
+        close <- Gen.frequency(8 -> Gen.const("]"), 1 -> Gen.oneOf(",]", "", "] x", ", 5]"))
+      yield s"$ws[$ws" + each.mkString(s"$ws,$ws") + ws + close + ws
+    Gen.frequency(1 -> one, 2 -> array)
+
+  property("a BLS key file read by its bytes gives what the reader of its JSON gives") {
+    temp { file =>
+      forAllNoShrink(blsFile) { text =>
+        Files.writeString(file, text)
+        def seen(r: Either[ForgeError, Vector[Bytes]]) = r.left.map(typed)
+        assertEquals(
+          seen(KeyFiles.loadBlsSigningKeys(file).map(_.map(_.secret.toBytes))),
+          seen(
+            KeyFiles
+              .blsSigningKeys(file.toString, Bytes.wrap(Files.readAllBytes(file)))
+              .map(_.map(_.toBytes))
+          ),
+          text
+        )
+      }
+    }
+  }
+
+  test("the generated BLS key files are read in place, and by their JSON, each often") {
+    val inPlace = (1 to 400).flatMap { i =>
+      blsFile(Gen.Parameters.default, org.scalacheck.rng.Seed(i.toLong)).map { text =>
+        KeyText.readSeveral(
+          s => s.adopt(text.getBytes(StandardCharsets.UTF_8)),
+          KeyFiles.BlsSigningKeyType
+        )(BlsSecret.fromPayload, _.forget()) match
+          case KeyText.Several.Each(_)           => true
+          case KeyText.Several.Other(_)          => false
+          case KeyText.Several.Unreadable(cause) => fail("unreadable", cause)
+      }
+    }
+    assert(inPlace.count(identity) >= 100, s"${inPlace.count(identity)} in place")
+    assert(inPlace.count(!_) >= 100, s"${inPlace.count(!_)} by their JSON")
   }
 
   test("the generated envelopes are read in place, by their type, and as text, each often") {
@@ -423,17 +488,190 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
     }
   }
 
-  test("a KES key read for credentials that are not taken is erased") {
+  test("voting keys read for credentials that are not taken are erased, and those taken kept") {
+    def voting = Vector(4, 5).map(n => BlsFixtures.right(VotingKey.of(BlsFixtures.key(n)._1)))
+    val refusal = ForgeError.KeyFile(
+      "f",
+      ForgeKeyProblem.Bls(
+        BlsFixtures.right(
+          BlsSecret.fromBytes(hex("00" * 32)).swap
+        )
+      )
+    )
+    val refused = voting
+    assertEquals(KeyFiles.erasedUnless(refused, Left(refusal))((_: Unit) => true), Left(refusal))
+    assert(refused.forall(_.secret.isForgotten))
+    val unused = voting
+    assertEquals(KeyFiles.erasedUnless(unused, Right(()))(_ => false), Right(()))
+    assert(unused.forall(_.secret.isForgotten))
+    val taken = voting
+    assertEquals(KeyFiles.erasedUnless(taken, Right(()))(_ => true), Right(()))
+    assert(!taken.exists(_.secret.isForgotten))
+  }
+
+  private def blsEnvelope(description: String, cbor: String): String =
+    s"""{"type": "${KeyFiles.BlsSigningKeyType}", "description": "$description", "cborHex": "$cbor"}"""
+
+  test("a BLS file read by its JSON leaves no key of it when a later envelope is refused") {
+    // the escape in the first description sends the file to the reader of its JSON
+    val scalar = blsKeys(0).toBytes
+    val text = "[" + blsEnvelope("\\u00e9", head(32) + scalar.hex) + ", " +
+      blsEnvelope("", head(32) + "00" * 32) + "]"
+    val bytes = Bytes.wrap(text.getBytes(StandardCharsets.UTF_8))
+    val made = scala.collection.mutable.ArrayBuffer.empty[BlsSecret]
+    val read = KeyFiles.blsSigningKeysWith("f", bytes)(payload =>
+      BlsSecret.fromBytes(payload).map { key =>
+        made += key
+        key
+      }
+    )
+    assert(read.isLeft, "the zero scalar is refused")
+    assertEquals(made.map(_.isForgotten).toVector, Vector(true))
+    assertEquals(made.map(_.toBytes).toVector, Vector(hex("00" * 32)))
+  }
+
+  test("a BLS key in a byte string of indefinite length is refused, read either way") {
+    val chunked = "5f" + head(32) + blsKeys(0).toBytes.hex + "ff"
+    temp { file =>
+      List("", "\\u00e9").foreach { description =>
+        Files.writeString(file, blsEnvelope(description, chunked))
+        assertEquals(
+          KeyFiles.loadBlsSigningKeys(file).map(_ => ()),
+          Left(
+            ForgeError.KeyFile(
+              file.toString,
+              ForgeKeyProblem.Cbor(KeyCborProblem.IndefiniteString)
+            )
+          )
+        )
+      }
+    }
+  }
+
+  test("a BLS bundle with a key of indefinite length is refused with no text of the others") {
+    def definite(n: Int) = head(32) + blsKeys(n).toBytes.hex
+    val chunked = "5f" + definite(1) + "ff"
+    def element(typ: String, cbor: String) =
+      s"""{"type": "$typ", "description": "", "cborHex": "$cbor"}"""
+    val ours = KeyFiles.BlsSigningKeyType
+    def cborRefused(file: Path) =
+      ForgeError.KeyFile(file.toString, ForgeKeyProblem.Cbor(KeyCborProblem.IndefiniteString))
+    val made = scala.collection.mutable.ArrayBuffer.empty[BlsSecret]
+    val text =
+      s"[${element(ours, definite(0))}, ${element(ours, chunked)}, ${element("other", chunked)}]"
+    KeyText.readSeveral(s => s.adopt(text.getBytes(StandardCharsets.UTF_8)), ours)(
+      bytes =>
+        BlsSecret.fromPayload(bytes).map { key =>
+          made += key
+          key
+        },
+      _.forget()
+    ) match
+      // read in place: the scratch held the bundle, and no copy of it is handed on
+      case KeyText.Several.Each(
+            Vector(
+              KeyText.Envelope.Payload(Right(_)),
+              KeyText.Envelope.IndefiniteString,
+              KeyText.Envelope.WrongType("other")
+            )
+          ) =>
+        ()
+      case other => fail(s"expected the bundle read in place, found $other")
+    assertEquals(made.size, 1)
+    // the first element at fault is the one named, a type before the length, read either way
+    temp { file =>
+      Files.writeString(file, text)
+      assertEquals(KeyFiles.loadBlsSigningKeys(file).map(_ => ()), Left(cborRefused(file)))
+      Files.writeString(file, s"[${element("other", chunked)}, ${element(ours, chunked)}]")
+      val byType = KeyFiles.loadBlsSigningKeys(file).map(_ => ())
+      assertEquals(
+        byType,
+        Left(
+          ForgeError.KeyFile(
+            file.toString,
+            ForgeKeyProblem.EnvelopeType(KeyEnvelopeType.BlsSigningKey, None)
+          )
+        )
+      )
+      assertEquals(
+        KeyFiles
+          .blsSigningKeys(file.toString, Bytes.wrap(Files.readAllBytes(file)))
+          .map(_ => ()),
+        byType
+      )
+    }
+  }
+
+  test("a BLS key made before a construction that throws is erased, read either way") {
+    val text = "[" + blsEnvelope("", head(32) + blsKeys(0).toBytes.hex) + ", " +
+      blsEnvelope("", head(32) + blsKeys(1).toBytes.hex) + "]"
+    val bytes = text.getBytes(StandardCharsets.UTF_8)
+    final class Defect extends RuntimeException("injected")
+    val made = scala.collection.mutable.ArrayBuffer.empty[BlsSecret]
+    def second(key: => Either[BlsError, BlsSecret]): Either[BlsError, BlsSecret] =
+      if made.nonEmpty then throw new Defect
+      else
+        key.map { k =>
+          made += k
+          k
+        }
+    val _ = intercept[Defect](
+      KeyFiles.blsSigningKeysWith("f", Bytes.fromArray(bytes))(b => second(BlsSecret.fromBytes(b)))
+    )
+    assertEquals(made.map(_.isForgotten).toVector, Vector(true))
+    made.clear()
+    val _ = intercept[Defect](
+      KeyText.readSeveral(s => s.adopt(bytes.clone()), KeyFiles.BlsSigningKeyType)(
+        b => second(BlsSecret.fromPayload(b)),
+        _.forget()
+      )
+    )
+    assertEquals(made.map(_.isForgotten).toVector, Vector(true))
+  }
+
+  test("voting keys whose verification key's derivation throws a linkage error are erased") {
+    temp { file =>
+      Files.writeString(
+        file,
+        "[" + blsKeys
+          .take(2)
+          .map(k => blsEnvelope("", head(32) + k.toBytes.hex))
+          .mkString(", ") + "]"
+      )
+      val secrets = scala.collection.mutable.ArrayBuffer.empty[BlsSecret]
+      var derived = Option.empty[xyz.kd5ujc.scarab.consensus.leios.VotingKey]
+      // munit's `intercept` passes a linkage error on
+      val ended = scala.util.control.Exception.allCatch.either(
+        KeyFiles.loadBlsSigningKeysWith(
+          file,
+          key =>
+            secrets += key
+            if secrets.size == 2 then throw new UnsatisfiedLinkError("injected")
+            else
+              val made = xyz.kd5ujc.scarab.consensus.leios.VotingKey.of(key)
+              derived = made.toOption
+              made
+        )
+      )
+      assert(ended.left.exists(_.isInstanceOf[UnsatisfiedLinkError]), s"$ended")
+      assert(derived.isDefined)
+      assertEquals(secrets.map(_.isForgotten).toVector, Vector(true, true))
+    }
+  }
+
+  test("the KES and voting keys read for credentials that are not taken are erased") {
     val dir = Files.createTempDirectory("kes-erased")
     try
       val kesFile = dir.resolve("kes.skey")
       val certificate = dir.resolve("node.cert")
       Files.writeString(certificate, "not a certificate")
-      // the certificate cannot be read: the KES key read before it is erased
-      val read = Sum6KesSigning.generate(hex("7b" * 32)).toOption.get
-      val unread = KesFiles.readHotWith(kesFile, certificate, _ => Right(read))
+      // the certificate cannot be read: the KES key, read after it, is not read at all
+      val unread = KesFiles.readHotWith(
+        kesFile,
+        certificate,
+        (_, _) => fail("the KES key was read before its certificate")
+      )
       assert(unread.isLeft, s"$unread")
-      assert(read.isForgotten, "the KES key read before an unreadable certificate was kept")
       // the credentials do not belong together: the KES key is erased with the VRF key
       val vrf = dir.resolve("vrf.skey")
       val vrfKey = Draft03Prover.SigningKey.fromSeed(hex("7c" * 32)).toOption.get
@@ -464,6 +702,31 @@ class KeyFilesBytesSuite extends munit.ScalaCheckSuite:
         s"$mismatched"
       )
       assert(held.isForgotten, "the KES key of credentials that were refused was kept")
+      // so are the voting keys, at a start and at a reload
+      def voting = Vector(6, 7).map(n => BlsFixtures.right(VotingKey.of(BlsFixtures.key(n)._1)))
+      def erased(keys: Vector[VotingKey]) = keys.map(_.secret.isForgotten)
+      val bls = dir.resolve("bls.skey")
+      val atStart = voting
+      val refused =
+        KeyFiles.loadWith(
+          vrf,
+          kesFile,
+          certificate,
+          Some(bls),
+          KesFiles.readHot,
+          _ => Right(atStart)
+        )
+      assert(refused.isLeft, s"$refused")
+      assertEquals(erased(atStart), Vector(true, true))
+      val reread = (keys: Vector[VotingKey]) =>
+        KesFiles.rereadWith(vrf, kesFile, certificate, Some(bls), _ => Right(keys))
+      val damaged = voting
+      assert(reread(damaged).isLeft)
+      assertEquals(erased(damaged), Vector(true, true))
+      Files.delete(certificate)
+      val absent = voting
+      assertEquals(reread(absent), Right(KesFiles.Reread.Absent(certificate)))
+      assertEquals(erased(absent), Vector(true, true))
       // credentials that are taken keep their KES key
       assert(!other.isForgotten)
     finally

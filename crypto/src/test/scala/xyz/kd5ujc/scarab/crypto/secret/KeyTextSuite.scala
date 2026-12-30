@@ -2,8 +2,9 @@
 package xyz.kd5ujc.scarab.crypto.secret
 
 import java.lang.foreign.{Arena, MemorySegment, ValueLayout}
+import java.nio.channels.FileChannel
 import java.nio.charset.{MalformedInputException, StandardCharsets}
-import java.nio.file.{FileSystems, Files, Path}
+import java.nio.file.{FileSystems, Files, Path, StandardOpenOption}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.kes.Sum6KesSigning
 
@@ -188,6 +189,24 @@ class KeyTextSuite extends munit.FunSuite:
       "the key was not decoded in the scratch"
     )
     assert(after.nonEmpty && after.forall(_.forall(_ == 0)), "a buffer kept its bytes")
+  }
+
+  test("the bytes of an open file are lent whole, and none of an empty one") {
+    val file = Files.createTempFile("key-text", ".lent")
+    try
+      Vector(0, 1, 3000).foreach { size =>
+        val bytes = Array.tabulate(size)(i => (i * 31).toByte)
+        Files.write(file, bytes)
+        scala.util.Using.resource(FileChannel.open(file, StandardOpenOption.READ)) { channel =>
+          val lent = KeyText.lent(channel) { buffer =>
+            val copy = new Array[Byte](buffer.remaining())
+            buffer.get(copy)
+            copy
+          }
+          assertEquals(lent.toVector, bytes.toVector)
+        }
+      }
+    finally Files.delete(file)
   }
 
   test("the native memory of a transfer is zero once it ends, whether it returns or throws") {
