@@ -5,10 +5,13 @@
   Conway, decoded again in that era and held there if it is valid. One that the ledger's era does not read still gets
   the era mismatch, and one that Dijkstra's decoder refuses now ends a local client's connection without a reply.
   Before, every such transaction got the era mismatch. At a tip in Byron the pool still has no ledger and refuses
-  every transaction for that. The `11.1` build is unchanged.
-- That decoder now takes, under the 11.2 build only, what 11.2.4's takes and later ledgers do not: an empty set of
-  guards, a redeemer purpose named twice (the last counts), and a pool's voting key and proof in their compressed
-  forms, whose uncompressed forms it refuses. A peer that relays such a transaction is no longer disconnected for it.
+  every transaction for that.
+- Under the default build (`11.1`) and under `11.2`, the Dijkstra decoder now takes what the ledgers of cardano-node
+  11.1.3 and 11.2.4 take and later ones do not: an empty set of guards, and a redeemer purpose named twice (the last
+  counts). A peer that relays such a transaction is no longer disconnected for it. The default build still answers
+  every transaction tagged Dijkstra with the era mismatch, as 11.1.3 answers each one that it reads.
+- Under `11.2` that decoder reads a pool's voting key and proof in their compressed forms, as 11.2.4's does, and
+  refuses the uncompressed ones.
 
 ### Changed (mempool, #1002)
 

@@ -8,13 +8,18 @@ import xyz.kd5ujc.scarab.ledger.{DecodeField, DecodeSite, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTxBody, EraTxError, TxLevel}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
-/** Where the Dijkstra decoder release 11.2 submits transactions to (cardano-ledger 29a7d656) reads
-  * other bytes than the Leios build's and 12.0's: an empty set of guards, a purpose named twice in
-  * the redeemers' map, and a pool's voting key and proof. The other builds read as they did;
-  * release 11.1 refuses each here.
+/** Where the Dijkstra decoders releases 11.1 and 11.2 read a submitted transaction with
+  * (cardano-ledger f649f975 and 29a7d656) read other bytes than the Leios build's and 12.0's: an
+  * empty set of guards and a purpose named twice in the redeemers' map, which both take, and a
+  * pool's voting key and proof, which 11.1 has no place for and 11.2 reads compressed.
   */
-class DijkstraDecoder11_2Suite extends FunSuite:
-  private val others = ReferenceBuild.values.toVector.filterNot(_ == ReferenceBuild.Release11_2)
+class DijkstraReleaseDecoderSuite extends FunSuite:
+  private val releases = Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+  private val later = Vector(ReferenceBuild.Leios, ReferenceBuild.Release12_0)
+
+  test("each build is one of the two groups") {
+    assertEquals((releases ++ later).toSet, ReferenceBuild.values.toSet)
+  }
 
   private def read(
       raw: String,
@@ -35,14 +40,14 @@ class DijkstraDecoder11_2Suite extends FunSuite:
   private val levels: Vector[(String, String => String)] =
     Vector("top" -> (withField(_)), "sub" -> (withSubField(_)))
 
-  test("an empty set of guards, tagged or not, at both levels: 11.2 reads it, the others refuse") {
+  test("an empty set of guards, tagged or not, at both levels: 11.1 and 11.2 read it") {
     for
       (level, at) <- levels
       set <- Vector("80", "d9010280", "9fff")
     do
       val raw = at(s"0e$set")
-      assert(read(raw, ReferenceBuild.Release11_2).isRight, s"$level $set")
-      others.foreach(b =>
+      releases.foreach(b => assert(read(raw, b).isRight, s"$level $set ${b.name}"))
+      later.foreach(b =>
         assertEquals(
           read(raw, b),
           Left(LedgerDecodeError.Empty(DecodeField.Guards)),
@@ -67,17 +72,18 @@ class DijkstraDecoder11_2Suite extends FunSuite:
       )
   }
 
-  test("a purpose named twice in the redeemers' map: 11.2 keeps the last, the others refuse") {
+  test("a purpose named twice in the redeemers' map: 11.1 and 11.2 keep the last") {
     def redeemer(data: String, units: String) = s"820000" + s"82$data$units"
     val first = redeemer("01", "820101")
     val last = redeemer("02", "820202")
     val twice = withWitness(s"05a2$first$last")
-    val read11_2 = read(twice, ReferenceBuild.Release11_2).fold(e => fail(e.message), identity)
-    val alone = read(withWitness(s"05a1$last"), ReferenceBuild.Release11_2)
-      .fold(e => fail(e.message), identity)
-    assertEquals(read11_2.wits.redeemers.entries, alone.wits.redeemers.entries)
-    assertEquals(read11_2.wits.redeemers.entries.size, 1)
-    others.foreach(b =>
+    releases.foreach { b =>
+      def entries(raw: String) =
+        read(raw, b).fold(e => fail(s"${b.name}: ${e.message}"), _.wits.redeemers.entries)
+      assertEquals(entries(twice), entries(withWitness(s"05a1$last")), b.name)
+      assertEquals(entries(twice).size, 1, b.name)
+    }
+    later.foreach(b =>
       assertEquals(
         read(twice, b),
         Left(

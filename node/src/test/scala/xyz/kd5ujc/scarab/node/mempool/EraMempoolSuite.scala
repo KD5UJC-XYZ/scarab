@@ -405,24 +405,21 @@ class EraMempoolSuite
     }
   }
 
-  test("a peer's Dijkstra transactions the ledger refuses leave its connection open under 11.2") {
-    // the sink and the protocol the node runs, with a peer that sends the transactions and then one
-    // of Conway: it is held, and the session ends when the peer ends it
-    val (guarded, guardedParts) = payment(Era.Dijkstra, extra = Vector(topLevelGuards))
-    val (last, lastParts) = payment(Era.Conway)
-    val sent = Vector(
-      (Era.Dijkstra, emptyGuards._1, emptyGuards._2.id),
-      (Era.Dijkstra, repeatedRedeemer._1, repeatedRedeemer._2.id),
-      (Era.Dijkstra, poolKey._1, poolKey._2.id),
-      (Era.Dijkstra, guarded, guardedParts.id),
-      (Era.Conway, last, lastParts.id)
-    )
+  /** The live session of a peer that sends `sent`, each transaction under its era and id, to a node
+    * of `env` whose pool is on `ledger`: how the node's side of it ended, and the ids the pool
+    * holds after it.
+    */
+  private def peerSession(
+      env: MempoolEnv,
+      ledger: ConwayPoolLedger,
+      sent: Vector[(Era, Bytes, Bytes)]
+  ): IO[(Either[xyz.kd5ujc.scarab.network.NetworkError, Unit], Vector[Bytes])] =
     val offers = sent.zipWithIndex.map { case ((era, raw, id), n) =>
       TxSubmissionClient.Held(id, raw.size, n + 1L, era) -> raw
     }
     for
       pool <- Mempool
-        .create[IO](Right(conway11_2), 1000, release11_2, None, MempoolEvents.none[IO])
+        .create[IO](Right(ledger), 1000, env, None, MempoolEvents.none[IO])
       over <- IO.deferred[Unit]
       source = new TxSubmissionClient.Source[IO]:
         // a peer's own codec: what it sends is its choice
@@ -450,9 +447,54 @@ class EraMempoolSuite
         yield served
       })
       offered <- pool.source.after(0L, 10)
-    yield
-      assertEquals(ended, Right(Right(())))
-      assertEquals(offered.map(_.id), Vector(lastParts.id))
+      node <- IO.fromEither(ended.leftMap(e => new AssertionError(e.message)))
+    yield (node, offered.map(_.id))
+
+  private def dijkstra(sent: (Bytes, Block.Transaction)): (Era, Bytes, Bytes) =
+    (Era.Dijkstra, sent._1, sent._2.id)
+
+  test("what 11.1's Dijkstra decoder reads too gets the era mismatch, never injected, under 11.1") {
+    for
+      (raw, _) <- Vector(emptyGuards, repeatedRedeemer)
+      source <- Vector(Source.Local, Source.Remote)
+    do
+      assertEquals(
+        MempoolState
+          .empty(Right(TxKit.ledger(2)), 1000, None)
+          .add(Submission(Era.Dijkstra.index, raw), translating, source)
+          .left
+          .toOption,
+        Some(Rejection.WrongEra(Era.Dijkstra.index, Era.Conway))
+      )
+  }
+
+  test("a peer's Dijkstra transactions the ledger refuses leave its connection open") {
+    // the sink and the protocol the node runs, with a peer that sends the transactions and then one
+    // of Conway: it is held, and the session ends when the peer ends it
+    val guarded = payment(Era.Dijkstra, extra = Vector(topLevelGuards))
+    val (last, lastParts) = payment(Era.Conway)
+    val both = Vector(emptyGuards, repeatedRedeemer, guarded)
+    Vector(
+      (translating, TxKit.ledger(2), both),
+      (release11_2, conway11_2, both :+ poolKey)
+    ).traverse_ { (env, ledger, sent) =>
+      peerSession(env, ledger, sent.map(dijkstra) :+ (Era.Conway, last, lastParts.id))
+        .map(assertEquals(_, (Right(()), Vector(lastParts.id)), env.globals.referenceBuild.name))
+    }
+  }
+
+  test("a peer's registration with a pool's voting key ends the session under 11.1") {
+    // `decodeStakePoolParamsFlat` of release 11.1 has no place for the key
+    // (`State/StakePool.hs:578-589`, cardano-ledger f649f975)
+    peerSession(translating, TxKit.ledger(2), Vector(dijkstra(poolKey))).map((ended, held) =>
+      ended match
+        case Left(
+              xyz.kd5ujc.scarab.network.NetworkError
+                .Decode(_, ProtocolError.UndecodableTransaction(_))
+            ) =>
+          assertEquals(held, Vector.empty)
+        case other => fail(s"the session went on: $other")
+    )
   }
 
   /** `store`, each read of entries written to `reads`. */
