@@ -401,12 +401,35 @@ class ConfigDialectSuite extends FunSuite:
       "Network" -> """{"PeerSharing":true}""",
       "Configuration" -> "{}"
     ).foreach((key, first) => assertEquals(settings(repeated(stated, key, first)), once, key))
-    // the 11.2 build takes the first, as it did
-    NodeSetup.readConfig(ReferenceBuild.Release11_2)(
-      configured(dir, repeated(envelope, "ConsensusMode", "\"PraosMode\""))
-    ) match
-      case Right(read) => assertEquals(read.settings.consensusMode, ConsensusMode.PraosMode)
-      case Left(e)     => fail(e.message)
+  }
+
+  // what `cardano-node config resolve` of cardano-node 11.2.4 printed of a document with each of
+  // these repetitions (#1002)
+  genesisDir.test("of a repeated key of an envelope 11.2 takes the last, at any depth") { dir =>
+    def settings(document: String) =
+      NodeSetup
+        .readConfig(ReferenceBuild.Release11_2)(configured(dir, document))
+        .fold(e => fail(e.message), _.settings)
+    val stated = parser
+      .parse(envelope)
+      .fold(e => fail(e.message), identity)
+      .deepMerge(
+        Json.obj(
+          "Configuration" -> Json.obj(
+            "Consensus" -> Json.obj("ConsensusMode" -> Json.fromString("PraosMode")),
+            "Network" -> Json.obj("TimeWaitTimeout" -> Json.fromInt(9))
+          )
+        )
+      )
+      .noSpaces
+    assertEquals(
+      settings(repeated(stated, "ConsensusMode", "\"GenesisMode\"")).consensusMode,
+      ConsensusMode.PraosMode
+    )
+    // a repeated object is not merged with the one before it: its idle timeout is the default's
+    val network = settings(repeated(stated, "Network", """{"ProtocolIdleTimeout":17}"""))
+    assertEquals(network.network.timeWait, 9.seconds)
+    assertEquals(network.protocolIdleTimeout, 5.seconds)
   }
 
   genesisDir.test("12.0 says that it does not use the Peras an envelope turns on") { dir =>

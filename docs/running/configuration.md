@@ -32,7 +32,7 @@ reads. cardano-node 11.2.4 also reads a second form, the cardano-config envelope
 - `12.0` reads both, as cardano-node 12.0.0 does: an envelope the same way, through cardano-config 5.0.0.0, whose
   documents are of format version 5. An older document is migrated, and refused where it names no Dijkstra genesis,
   which format 5 requires under `Protocol`; under `11.2` a document of format 5 is refused as newer than its reader.
-  Of a key the document repeats the last value counts, under `11.2` the first.
+  Of a key the document repeats the last value counts, under `11.2` too.
   Of the settings the format adds, `Consensus.PreparedForging` and `Leios.AnnouncementAgeLimits` are used; `Peras.PerasEnabled`, the settings of `Network.TxSubmissionLogic`
   and `Network.ResponderCoreAffinityPolicy` are read and checked, and not used, and the start report names those that
   ask for more than the default
