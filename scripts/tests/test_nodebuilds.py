@@ -2,8 +2,10 @@
 """The builds of the reference images, and an `e2e` whose pools run another image's node, without a devnet."""
 import contextlib
 import fcntl
+import io
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 import threading
@@ -183,6 +185,25 @@ class RelayImageTest(unittest.TestCase):
                 mock.patch.object(relay, "up") as up, self.assertRaisesRegex(SystemExit, "genesis stake"):
             relay.relay(SimpleNamespace(name="t", node_image=["2=eleven-two"]))
         up.assert_not_called()
+
+
+    def test_a_relay_whose_cluster_does_not_start_leaves_no_binaries(self):
+        """`up` copies the binaries, then fails before the Scala node's start has a token."""
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+
+            def up(*_, **__):
+                (root / "node-bin" / "1").mkdir(parents=True)
+                raise SystemExit("no block within 120 s")
+            with mock.patch.object(relay, "data_root", return_value=root), mock.patch.object(relay, "up", up), \
+                    mock.patch.object(nodebuilds, "refuse_split"), \
+                    mock.patch.object(relay, "remove_by_cid_or_launch", return_value=(True, None)), \
+                    mock.patch.object(relay, "owns_run_dir", return_value=True), \
+                    mock.patch.object(relay, "teardown_lock", lambda *_: contextlib.nullcontext()), \
+                    mock.patch.object(relay, "safe_rmtree_subdir", lambda path, **_: shutil.rmtree(path) or []), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                relay.relay(SimpleNamespace(name="t", node_image=["eleven-two"], keep=False))
+            self.assertEqual([p.name for p in root.iterdir()], ["relay-summary.json"])
 
 
 class HeldLockTest(unittest.TestCase):

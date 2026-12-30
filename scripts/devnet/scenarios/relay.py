@@ -578,8 +578,10 @@ def relay(args):
                 with teardown_lock(args.name, root):
                     if owns_run_dir(root, "ref.launch", ref_launch):
                         (root / "relay-summary.json").write_text(json.dumps(summary, indent=2))
-                        if not args.keep and not unconfirmed and scala_attempt["token"]:
-                            for left in (f"classes-{scala_attempt['token']}", "node-bin"):
+                        if not args.keep and not unconfirmed:
+                            # the binaries are copied before the Scala node's attempt has a token
+                            classes = [f"classes-{scala_attempt['token']}"] if scala_attempt["token"] else []
+                            for left in (*classes, "node-bin"):
                                 for problem in safe_rmtree_subdir(root / left, docker_fn=docker):
                                     print(f"warning: {problem}", file=sys.stderr, flush=True)
         except (Exception, SystemExit) as e:
