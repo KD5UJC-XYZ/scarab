@@ -224,12 +224,18 @@ object HaskellImport:
     def unmarked(db: AdmittedDatabase): F[Unit] =
       targetStore(db)(_.markChain(LeiosStore.ChainMark.Unchecked))
 
-    /** The target's store opened, if it has one, and nothing written. */
+    /** The target's store opened, if it has one, and nothing written. A build that keeps the store
+      * refuses a target where an import cut short left it aside, as the node's open does.
+      */
     def admittedStore(db: AdmittedDatabase): F[Unit] = targetStore(db)(_ => F.unit)
 
     def targetStore(db: AdmittedDatabase)(use: RocksLeiosStore[F] => F[Unit]): F[Unit] =
       val target = DatabasePlace.Leios.in(db.dir)
-      files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), F.unit)
+      val absent = config.build match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          RocksLeiosStore.admissible[F](target)
+      files.exists(target).ifM(RocksLeiosStore.resource[F](target, leiosLocks).use(use), absent)
 
     given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
       def functor: Functor[F] = F

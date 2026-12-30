@@ -31,6 +31,7 @@ import xyz.kd5ujc.scarab.storage.{
   LeiosStoreLocks,
   LeiosStoreSuite,
   NetworkIdentityFile,
+  LeiosStoreError,
   RocksLeiosStore,
   SnapshotV10
 }
@@ -824,6 +825,46 @@ class HaskellImportSuite extends FailsOnUncaught:
       schema match
         case Left(HaskellImportError.Leios(_: LeiosReferenceDb.Error.UnsupportedSchema)) => ()
         case other => fail(s"expected the schema to be refused, got $other")
+  }
+
+  test("no block is imported beside a store that an import cut short left aside") {
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    val identity =
+      previewSetup.identity.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+    List(ReferenceBuild.Leios, ReferenceBuild.Release12_0).traverse_ { build =>
+      tempDir.use { dir =>
+        val db = dir.toNioPath.resolve("scala-db")
+        val leios = db.resolve("leios")
+        val root = RocksLeiosStore.importRoot(leios)
+        for
+          _ <- leiosStore(fsPath(leios)).use_
+          _ <- IO.blocking {
+            JFiles.writeString(db.resolve(NetworkIdentityFile.FileName), identity.render)
+            JFiles.createDirectory(root)
+            JFiles.move(leios, root.resolve("previous"))
+          }
+          before <- IO.blocking(fingerprint(db))
+          result <- attempt(
+            importing(
+              config(previewRoot, db, previewSetup, previewChunk)
+                .copy(identity = identity, build = build),
+              _ => IO.unit
+            )
+          )
+          after <- IO.blocking(fingerprint(db))
+        yield
+          assertEquals(
+            result.void,
+            Left(
+              HaskellImportError.Leios(
+                LeiosReferenceDb.Error.Store(LeiosStoreError.StageOccupied(fsPath(root)))
+              )
+            ),
+            build.name
+          )
+          assertEquals(after, before, build.name)
+      }
+    }
   }
 
   // the node's configuration always names one under 12.0; a caller of the import need not
