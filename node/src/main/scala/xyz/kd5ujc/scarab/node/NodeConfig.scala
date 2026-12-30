@@ -857,10 +857,7 @@ object NodeConfig:
     )
     val limits = List[Either[ConfigError, Any]](
       capacity(k),
-      LedgerDbSettings.parse(fields, build),
-      fields.diffTime("ProtocolIdleTimeout"),
-      fields.diffTime("TimeWaitTimeout"),
-      fields.diffTime("EgressPollInterval"),
+      ledgerDbAndTimeouts(fields, build),
       k.opt[Json]("AcceptedConnectionsLimit").flatMap(_.traverse(accepted)),
       targets(fields),
       syncTargets(fields),
@@ -880,6 +877,20 @@ object NodeConfig:
       fields.word(16)("TxSubmissionMaxTxIdsToRequest")
     )
     (network ++ forks ++ files ++ limits).sequence_
+
+  /** The first of these fields that cannot be read, in the order cardano-node reads them: the
+    * ledger database's, then the network's timeouts (`Configuration/POM.hs:367,370-372` at
+    * 206291115, `:399,402-404` at d9ee5c7a).
+    */
+  private def ledgerDbAndTimeouts(
+      fields: ConfigFields[TopLevelKey],
+      build: ReferenceBuild
+  ): Either[ConfigError, Unit] =
+    given ReferenceBuild = build
+    LedgerDbSettings.parse(fields, build) *>
+      fields.diffTime("ProtocolIdleTimeout") *>
+      fields.diffTime("TimeWaitTimeout") *>
+      fields.diffTime("EgressPollInterval").void
 
   private def targets(
       fields: ConfigFields[TopLevelKey]
@@ -922,6 +933,11 @@ object NodeConfig:
           Right(())
       hardForks <- renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
       dijkstra = readsDijkstra(build, hardForks.contains(true))
+      _ <- build match
+        case ReferenceBuild.Release11_2 => ledgerDbAndTimeouts(fields, build)
+        // read in their order above
+        case ReferenceBuild.Release12_0                        => Right(())
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(())
       leios <- LeiosSettings.parse(fields, build)
       ledgerDb <- LedgerDbSettings.parse(fields, build)
       networkSettings <- NetworkSettings.parse(fields, build)

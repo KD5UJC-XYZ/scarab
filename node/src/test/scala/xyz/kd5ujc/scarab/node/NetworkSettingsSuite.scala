@@ -104,6 +104,29 @@ class NetworkSettingsSuite extends FunSuite:
     }
   }
 
+  test("of two malformed timeouts 11.2 and 12.0 name the first that cardano-node reads") {
+    val order = List(
+      "LedgerDB",
+      "ProtocolIdleTimeout",
+      "TimeWaitTimeout",
+      "EgressPollInterval",
+      "ChainSyncIdleTimeout",
+      "TxSubmissionInitDelay"
+    )
+    for
+      build <- reading
+      case first :: rest <- order.tails.toList
+      second <- rest
+    do
+      read(build)(second -> Json.False, first -> Json.False) match
+        case Left(error) =>
+          assert(
+            error.message.contains(first) && !error.message.contains(second),
+            s"${build.name} $first $second: ${error.message}"
+          )
+        case Right(_) => fail(s"${build.name} read $first and $second")
+  }
+
   test("a flat file's EgressPollInterval is read within 0 and 200 ms, but under 11.1") {
     def polled(build: ReferenceBuild, seconds: Json): FiniteDuration =
       val stated = settings(build)("EgressPollInterval" -> seconds)
