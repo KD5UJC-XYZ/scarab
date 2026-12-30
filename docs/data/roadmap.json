@@ -796,11 +796,13 @@
       "id": "F5",
       "section": "F",
       "title": "The era history of a node restarted past a version-triggered hard fork",
+      "status": "folded",
       "priority": "P2",
       "issues": [
         119
       ],
-      "notes": "The era history of a node restarted past a version-triggered hard fork (preprod, mainnet) puts all Shelley-based eras at the first Shelley epoch; `query era-history` differs from the reference (`query tip` is unaffected)."
+      "folded_into": 941,
+      "notes": "The era history of a node restarted past a version-triggered hard fork (preprod, mainnet): the past eras' bounds are the ones the saved ledger state holds. What remains is a recorded comparison of `query era-history` with cardano-node after a restart from a snapshot."
     },
     {
       "id": "F6",

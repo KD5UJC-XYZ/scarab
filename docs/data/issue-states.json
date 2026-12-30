@@ -107,7 +107,7 @@
   "116": ["closed", "completed", false],
   "117": ["closed", "completed", false],
   "118": ["closed", "completed", false],
-  "119": ["open", "", false],
+  "119": ["closed", "completed", false],
   "120": ["closed", "not_planned", false],
   "123": ["open", "", false],
   "124": ["closed", "completed", false],
