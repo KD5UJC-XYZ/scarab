@@ -510,6 +510,10 @@ class AnalyserTest(unittest.TestCase):
                     self.assertRaisesRegex(SystemExit, "the follower was left as it is"):
                 oracle_cmd.oracle(SimpleNamespace(name="n", analyser=analyser))
 
+    def test_a_node_of_no_known_release_is_a_failure_of_the_comparison(self):
+        self.REVISION = {**self.REVISION, "unknown": "ab" * 20}
+        self.assertIn("oracle: ", self.refused_run(self.start("11.2"), "unknown", self.analyser(), in_container="00"))
+
     def test_a_follower_of_another_build_is_refused_while_it_runs(self):
         """Pool 1 and the analyser are both 11.2.4's; the follower's log says it mirrors 11.1."""
         from types import SimpleNamespace

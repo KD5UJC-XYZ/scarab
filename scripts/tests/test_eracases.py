@@ -77,6 +77,12 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([e2e.last_epoch([log(0, 5), log(0, 7)], None), e2e.last_epoch([log(3)], {"epoch": 8})], [7, 8])
         self.assertEqual(e2e.eras_run_through(ERAS, 10), ["byron", *list(CASES)[:-1]])
 
+        cases = complete()
+        cases.seen["alonzo", "collateral"] = eracases.Case(Ending.NOT_BUILT, "why")
+        not_held, left_out, wrong = e2e.judge_cases(cases, ERAS, [log(0, 5, 10)], {"epoch": 9})
+        self.assertEqual((not_held, left_out, wrong), (["conway"], ["collateral in alonzo: notBuilt why"], []))
+        self.assertEqual(e2e.exit_status(wrong, left_out), 1)
+
     def test_a_shorter_run_owes_only_the_eras_it_went_through(self):
         for target, eras in ((17, list(CASES)), (16, list(CASES)[:-1]), (6, ["shelley", "allegra", "mary"])):
             with self.subTest(target=target):
@@ -107,6 +113,17 @@ class SettleTest(unittest.TestCase):
         case, left_out = self.ending({"t1": Held("mary", 2051, "h1")})
         self.assertIs(case.ending, Ending.OTHER_ERA)
         self.assertIn("timelock-spend in allegra: otherEra in mary at slot 2051, block h1", left_out)
+
+    def test_a_first_try_that_reached_the_chain_late_is_the_case(self):
+        """The first transaction was not seen in time, and spent the inputs of the next."""
+        cases = Cases()
+        cases.record("conway", "gdonate", Ending.UNCONFIRMED, tx="t1")
+        cases.refused("conway", "gdonate", "TxValidationError ShelleyBasedEraConway")
+        self.assertIs(cases.seen["conway", "gdonate"].ending, Ending.OTHER_REFUSAL)
+        cases.settle({})
+        self.assertIs(cases.seen["conway", "gdonate"].ending, Ending.OTHER_REFUSAL)
+        cases.settle({"t1": Held("conway", 6100, "h1")})
+        self.assertTrue(cases.as_expected("conway", "gdonate"))
 
     def test_an_output_seen_in_a_block_that_was_rolled_back_does_not(self):
         self.assertIs(self.ending({"t2": Held("allegra", 1900, "h1")})[0].ending, Ending.UNCONFIRMED)

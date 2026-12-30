@@ -332,7 +332,7 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
         _, release = judge_of(name, root, analyser, ref_container)
         used = provide_analyser(name, release, analyser, ref_container)
         config = analyser_config(name, release, ref_container)
-    except NoAnalyser as e:
+    except (NoAnalyser, UnknownBuild) as e:
         return {"digests": len(dumps)}, [f"oracle: {e}"]
     log({"oracle": "analyser", **used})
     k = security_param(root)

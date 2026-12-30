@@ -276,6 +276,13 @@ def last_epoch(logs, tip):
     return max([*applied, (tip or {}).get("epoch") or 0])
 
 
+def judge_cases(cases, eras, logs, tip):
+    """What a run is held to by its cases, a `eracases.Cases`: (the eras it was not held to, the cases left out, the ones
+    the reference decided otherwise), over the eras its chain went through (`last_epoch`)."""
+    held = eras_run_through(eras, last_epoch(logs, tip))
+    return [e["era"] for e in eras if e["era"] not in held], *cases.judge(held)
+
+
 def not_held_line(eras):
     """What a run that was not held to the cases of `eras` prints beside its verdict, or None."""
     return (f"NOT HELD: the run was too short to owe the cases of {', '.join(eras)}; it is no full coverage"
@@ -1248,9 +1255,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
                 loader.settle_cases()
             except Exception as e:  # the cases then stay unjudged, and are left out
                 failures.append(f"the blocks that hold the load's cases could not be read: {e!r}")
-            held = eras_run_through(expected, last_epoch([read_log(site.log(root))[0] for site in sites], loader.tip))
-            not_held = [e["era"] for e in expected if e["era"] not in held]
-            cases_left_out, decided_otherwise = loader.cases.judge(held)
+            not_held, cases_left_out, decided_otherwise = judge_cases(
+                loader.cases, expected, [read_log(site.log(root))[0] for site in sites], loader.tip)
             failures += decided_otherwise
             left_out += [f"the load gave up {what}" for what in loader.abandoned] + cases_left_out
             failures += eramonitor.failures(loader.monitor_evidence)

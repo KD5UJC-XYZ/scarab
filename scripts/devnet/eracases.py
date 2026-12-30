@@ -44,7 +44,7 @@ class Held(NamedTuple):
 class Case(NamedTuple):
     ending: Ending
     detail: str = ""
-    tx: str | None = None  # of an accepted transaction
+    accepted: tuple[str, ...] = ()  # the ids of the transactions the reference accepted for it, over every try
     block: Held | None = None
 
 
@@ -167,9 +167,9 @@ class Cases:
     def record(self, era, label, ending, detail="", tx=None):
         """Keep `ending`, and the id `tx` of an accepted transaction. A case that is tried again (Conway's stages) keeps
         the ending it needed once it had it."""
-        had = self.seen.get((era, label))
-        if label in CASES.get(era, {}) and (had is None or had.ending not in (Ending.SEEN, Ending.REFUSED)):
-            self.seen[era, label] = Case(ending, str(detail)[:300], tx)
+        had = self.seen.get((era, label), Case(Ending.LEFT_OUT))
+        if label in CASES.get(era, {}) and had.ending not in (Ending.SEEN, Ending.REFUSED):
+            self.seen[era, label] = Case(ending, str(detail)[:300], had.accepted + ((tx,) if tx else ()))
 
     def refused(self, era, label, text):
         """Record the refusal the CLI printed as `text`. It names the era whose ledger decided."""
@@ -185,10 +185,14 @@ class Cases:
 
     def settle(self, held):
         """Judge every accepted transaction by the block that holds it: `held` is {transaction id: `Held`} of the
-        reference's final chain. One whose block was rolled back and that no later block took is on none."""
+        reference's final chain. One whose block was rolled back and that no later block took is on none. A case whose
+        first try was not seen in time and whose next was refused, as its inputs were spent, is judged by the first."""
         for (era, label), case in self.seen.items():
-            if case.ending in (Ending.SEEN, Ending.UNCONFIRMED):
-                block = held.get(case.tx)
+            if case.accepted and CASES[era][label] is ON_CHAIN:
+                blocks = [held[tx] for tx in case.accepted if tx in held]
+                block = next((b for b in blocks if b.era == era), blocks[0] if blocks else None)
+                if block is None and case.ending not in (Ending.SEEN, Ending.UNCONFIRMED):
+                    continue
                 ending = (Ending.UNCONFIRMED if block is None else Ending.ON_CHAIN if block.era == era
                           else Ending.OTHER_ERA)
                 where = "" if block is None else f"in {block.era} at slot {block.slot}, block {block.hash}"
@@ -219,6 +223,6 @@ class Cases:
 
     def report(self):
         return [{"era": era, "label": label, "ending": case.ending.value,
-                 **({"detail": case.detail} if case.detail else {}), **({"tx": case.tx} if case.tx else {}),
+                 **({"detail": case.detail} if case.detail else {}), **({"accepted": list(case.accepted)} if case.accepted else {}),
                  **({"block": case.block._asdict()} if case.block else {})}
                 for (era, label), case in self.seen.items()]
