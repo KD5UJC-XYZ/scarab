@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import xyz.kd5ujc.scarab.ledger.{FileKind, FormatVersion, StorageError}
 import xyz.kd5ujc.scarab.node.{NativeSnapshots, NodeSetup}
+import xyz.kd5ujc.scarab.ledger.state.StateAssertions.assertSame
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, ReferenceLayout}
 
@@ -85,6 +86,7 @@ class SnapshotV10MigrationSuite extends CatsEffectSuite:
           )
           assert(migrated.isRight, s"$name: the migrated file does not read")
           assertEquals(migrated, maintained, name)
+          (migrated, maintained).tupled.foreach((a, b) => assertSame(a.state, b.state, name))
       }
     }
   }
