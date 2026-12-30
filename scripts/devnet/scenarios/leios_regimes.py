@@ -819,22 +819,23 @@ def leios_regimes(args):
         exist_message=f"{root} exists; run `devnet.py down` first",
         subdirs=("genesis",),
     )
-    start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
-                    launch_id=ref_launch, expect_launch=True)
+    args.launches = []
+    args.reference = start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
+                                     launch_id=ref_launch, expect_launch=True).stdout.strip()
     try:
         _drive(args, root, started, early, late)
     finally:
-        leios_follow.remove(args.name)
-        remove_reference(args.name, root, args.pools)
+        leios_follow.remove(args)
+        remove_reference(args.reference, root, args.pools)
 
 
-def remove_reference(name, root, pools):
+def remove_reference(container, root, pools):
     """The reference container, removed on every exit, its nodes' logs kept in the run directory first."""
     for n in range(1, pools + 1):
-        log = subprocess.run(["docker", "exec", ref(name), "cat", f"/work/node{n}.log"], capture_output=True)
+        log = subprocess.run(["docker", "exec", container, "cat", f"/work/node{n}.log"], capture_output=True)
         if log.returncode == 0:
             (root / f"node{n}.log").write_bytes(log.stdout)
-    subprocess.run(["docker", "rm", "-f", ref(name)], capture_output=True)
+    subprocess.run(["docker", "rm", "-f", container], capture_output=True)
 
 
 def _drive(args, root, started, early, late):
@@ -894,7 +895,8 @@ def _drive(args, root, started, early, late):
             return False
 
     first = wait_for("node 1's first answer", lambda t: t, poll=0.5)
-    follower_args = SimpleNamespace(name=args.name, follow_node=1, scala_cpus=args.scala_cpus)
+    follower_args = SimpleNamespace(name=args.name, follow_node=1, scala_cpus=args.scala_cpus,
+                                    launches=args.launches)
     follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True, trust_node=True)
     log({"scarabStarted": {"pool": args.forger, "follows": 1, "referenceTip": first}})
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)
@@ -1014,7 +1016,7 @@ def _drive(args, root, started, early, late):
         time.sleep(0.5)
     log({"loadStopped": submitted, "left": len(left), "rejected": rejected, "scarabFailure": failure})
     status = leios_follow.stop(follower_args, follower)
-    lt.stop_nodes(args.name)
+    lt.stop_nodes(args.reference)
     for n in ports:
         # kept before the judge reads them; a log that cannot be read is judged missing
         r = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"], capture_output=True)

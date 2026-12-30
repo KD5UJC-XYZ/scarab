@@ -98,7 +98,7 @@ from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, bla
                         header_hashed_bytes, make_network, running_reference, socket, split_chunk, start_nodes,
                         start_reference, tip, tx_spent, verify_reference_image)
 from ..load import submission_outcomes, submit_all_script
-from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
+from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, docker, in_ref, put_file, read_json, read_log, ref
 from .. import leios_traces
 from . import leios_follow
 
@@ -736,11 +736,12 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
         problems.append("the follower was stopped with no certified endorser block in its store")
     again = {(e.get("slot"), e.get("ebHash")) for e in events
              if e.get("event") in ("leiosBlockAcquired", "leiosBlockTxsAcquired")}
-    held = {b["hash"] for b in reference}
+    held, compared = {b["hash"] for b in reference}, 0
     forked = logged[-2]["slot"] if len(logged) > 1 and logged[-1]["hash"] not in held else None
     for (slot, eb), (transactions, digest) in stored.items():
         if slot == forked:
             continue
+        compared += 1
         if (slot, eb) in again:
             problems.append(f"the follower acquired endorser block {eb[:16]} of slot {slot} again after its restart, "
                             "which its store held as it stopped")
@@ -756,6 +757,8 @@ def snapshot_restart_verdict(events, reference, restart, store, dijkstra_slot, f
             problems.append(f"the closure of endorser block {eb[:16]} of slot {slot} in the follower's store has "
                             "other transactions, or the same in another order, after the restart than as it stopped "
                             f"({digest}, {final.get('closureDigest')})")
+    if stored and not compared:
+        incomplete.append("the reference chain gave up the block that certified the only endorser block compared")
     after = [e["block"]["hash"] for e in events if e.get("event") == "extended"]
     if not any(h in held for h in after):
         problems.append(f"none of the {len(after)} blocks selected after the restart is on the reference chain")
@@ -1042,17 +1045,35 @@ def closures_in(partition):
         return {(slot, bytes(h).hex()) for (slot, h, written) in rows if all(bytes(written))}
 
 
-def stop_nodes(name, wait=60, signal="INT"):
-    """Interrupt every node by its process id and wait for them to exit, so their databases are closed (`signal`
-    KILL ends one that does not stop, its database as it is)."""
-    pids = in_ref(name, "pidof cardano-node", check=False).stdout.split()
-    if pids:
-        in_ref(name, f"kill -{signal} {' '.join(pids)}", check=False)
-    deadline = time.monotonic() + wait
-    while in_ref(name, "pidof cardano-node", check=False).stdout.split():
-        if time.monotonic() > deadline:
-            raise SystemExit(f"the nodes did not stop within {wait} s")
-        time.sleep(1)
+def node_pids(container):
+    """The process ids of the nodes in `container`. An answer that is neither ids nor that there are none, such as
+    docker's own error, is refused: it does not show that the nodes ended."""
+    r = docker("exec", container, "/bin/sh", "-c",
+               "p=$(pidof cardano-node); case $? in 0) echo $p;; 1) echo none;; esac", check=False, timeout=60)
+    found = r.stdout.split()
+    if r.returncode != 0 or not found:
+        raise SystemExit(f"the nodes cannot be listed: {(r.stderr or '').strip()[:300]}")
+    return set() if found == ["none"] else set(found)
+
+
+def stop_nodes(container, wait=60, kill=False):
+    """Interrupt every node of `container`, the id of the one the run started, by its process id and wait for them to
+    exit, so their databases are closed. With `kill`, those of them still running after `wait` seconds are killed;
+    returns whether any was. Raises when one runs on, or when docker does not say that none does."""
+    def signalled(signal, pids, seconds):
+        docker("exec", container, "/bin/sh", "-c", f"kill -{signal} {' '.join(sorted(pids))}", check=False, timeout=60)
+        deadline = time.monotonic() + seconds
+        while (left := pids & node_pids(container)) and time.monotonic() <= deadline:
+            time.sleep(1)
+        return left
+    pids = node_pids(container)
+    left = signalled("INT", pids, wait) if pids else pids
+    killed = bool(left) and kill
+    if killed:
+        left = signalled("KILL", left, 10)
+    if left:
+        raise SystemExit(f"the nodes did not stop within {wait} s")
+    return killed
 
 
 # ---------------------------------------------------------------- the run
@@ -1173,8 +1194,11 @@ def leios_traffic(args):
         )
     except SystemExit as refused:
         raise NotStarted(refused.code) from refused
-    start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
-                    launch_id=ref_launch, expect_launch=True, node_image=getattr(args, "node_image", None))
+    # what the run started, by docker's id and by launch token: all it stops and removes
+    args.launches = []
+    args.reference = start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size,
+                                     launch_id=ref_launch, expect_launch=True,
+                                     node_image=getattr(args, "node_image", None)).stdout.strip()
     try:
         _drive(args, root, started)
     except OutOfTime as end:
@@ -1184,36 +1208,33 @@ def leios_traffic(args):
         # `--keep` leaves the reference container, with its nodes' databases in its tmpfs (its nodes stopped), and the follower's database in the run directory, for a later step such as a snapshot export or
         # import against them; `devnet.py --name <name> down` removes them
         if getattr(args, "follow", False):
-            leios_follow.remove(args.name)  # it lives in the reference container's network namespace
+            leios_follow.remove(args)  # it lives in the reference container's network namespace
         if getattr(args, "keep", False):
-            _stop_kept(args.name)
+            _stop_kept(args.reference)
         else:
-            _remove_reference(args.name, root, args.pools)
+            _remove_reference(args.reference, root, args.pools)
 
 
-def _stop_kept(name):
+def _stop_kept(container):
     """Stop the nodes of a reference container that `--keep` leaves, however the run ended: nothing to do after a run
     that was judged. Nodes that do not stop on the interrupt are killed, and the line printed says that their
-    databases were not closed; so is a failure to kill them, as the run's own end is what it exits with."""
+    databases were not closed; so is a failure to stop them, as the run's own end is what it exits with."""
     try:
-        stop_nodes(name)
+        if stop_nodes(container, kill=True):
+            print(json.dumps({"nodesKilled": "the nodes did not stop on the interrupt"}), flush=True)
     except (SystemExit, OSError, subprocess.SubprocessError) as e:
-        try:
-            stop_nodes(name, wait=10, signal="KILL")
-            print(json.dumps({"nodesKilled": str(e)}), flush=True)
-        except (SystemExit, OSError, subprocess.SubprocessError) as still:
-            print(json.dumps({"nodesNotStopped": str(still)}), flush=True)
+        print(json.dumps({"nodesNotStopped": str(e)}), flush=True)
 
 
-def _remove_reference(name, root, pools):
+def _remove_reference(container, root, pools):
     """The reference container this run started, removed on every exit: its nodes, its tmpfs (databases and the
     run's throwaway keys) go with it. The nodes' logs are kept in the run directory first, for a failed run's
     diagnosis; `leios.json` is already there."""
     for n in range(1, pools + 1):
-        log = subprocess.run(["docker", "exec", ref(name), "cat", f"/work/node{n}.log"], capture_output=True)
+        log = subprocess.run(["docker", "exec", container, "cat", f"/work/node{n}.log"], capture_output=True)
         if log.returncode == 0:
             (root / f"node{n}.log").write_bytes(log.stdout)
-    subprocess.run(["docker", "rm", "-f", ref(name)], capture_output=True)
+    subprocess.run(["docker", "rm", "-f", container], capture_output=True)
 
 
 def _drive(args, root, started):
@@ -1421,7 +1442,7 @@ def _drive(args, root, started):
                 return t if t is not None and t.get("block", 0) >= past else None
             waits.settle(f"node {n}'s block {past}", beyond)
     seconds = waits.ended(started)
-    stop_nodes(args.name)
+    stop_nodes(args.reference)
     chains = {n: immutable_chain(args.name, n) for n in ports}
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         closures = {n: leios_closures(args.name, n, pathlib.Path(scratch)) for n in ports}
@@ -1544,7 +1565,7 @@ def _reference_block(name, timeout):
 def _stop_for_restart(args, follower):
     """Stop the follower to start it again: (its exit status, why it did not stop cleanly or None)."""
     status = leios_follow.stop(args, follower)
-    gone = not leios_follow.containers(args.name)
+    gone = not leios_follow.containers(args)
     if status not in (0, 143) or not gone:
         return status, f"the follower did not stop cleanly for its restart (exit {status}, container gone: {gone})"
     return status, None
@@ -1562,8 +1583,11 @@ def _reopen_follower(args, root, follower, severities, log, voter, forges, trans
         return follower, None, failure
 
     def held(chain, events):
-        lines = in_ref(args.name, CERTIFIED_COMMAND, check=False).stdout.splitlines()
-        return certified_and_held(chain, events, certifying_forges(lines, translating))
+        """The endorser blocks, or None if the reference nodes' logs could not be read."""
+        read = in_ref(args.name, CERTIFIED_COMMAND, check=False)
+        if read.returncode != 0:
+            return None
+        return certified_and_held(chain, events, certifying_forges(read.stdout.splitlines(), translating))
     events = leios_follow.final_log(root)[0]
     # the live tip may still lose its height, so it does not decide when to stop
     if (forges and not kept_leios_blocks(events)) or not held(leios_follow.selected_chain(events)[:-1], events):
@@ -1574,6 +1598,8 @@ def _reopen_follower(args, root, follower, severities, log, voter, forges, trans
     events = read_log(SINGLE_FOLLOWER.log(root))[0]
     logged = leios_follow.selected_chain(events)
     points = held(logged, events)
+    if points is None:
+        return follower, None, "the reference nodes' logs could not be read once the follower had stopped"
     store, problems = leios_follow.store_check(args, root, points)
     closures = {point: tuple((store.get(point) or {}).get(k) for k in ("closureTxs", "closureDigest"))
                 for point in points}

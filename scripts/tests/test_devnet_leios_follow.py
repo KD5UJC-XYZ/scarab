@@ -881,7 +881,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(command[command.index("--reference-build") + 1], "12.0")
         with patch.object(lf, "running_reference", lambda _: ("image", "644be6202a64dda12d2d622b90a712af0aeccc6d")), \
                 patch.object(lf.subprocess, "Popen", lambda command, **_: command):
-            started = lf.start(SimpleNamespace(name="n", follow_node=1, scala_cpus=2))
+            started = lf.start(SimpleNamespace(name="n", follow_node=1, scala_cpus=2, launches=[]))
         self.assertEqual(started[started.index("--reference-build") + 1], "leios")
 
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):
@@ -1147,24 +1147,42 @@ class VersionQueriesTest(unittest.TestCase):
 class ContainerTest(unittest.TestCase):
     """Only a container the run started is stopped or removed, whatever another one is called."""
 
-    def test_a_run_that_started_no_follower_touches_no_container(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(lf, "data_root", return_value=pathlib.Path(d)), \
-                mock.patch.object(lf, "docker", side_effect=AssertionError("docker was called")):
-            lf.remove("n")
-            self.assertEqual(lf.stop(mock.Mock(), mock.Mock(wait=lambda timeout: 1)), 1)
-
-    def test_the_container_of_the_runs_launch_is_removed_by_its_id(self):
+    def run_docker(self, args):
         calls = []
 
-        def docker(*args, **_):
-            calls.append(args)
-            return mock.Mock(stdout="c1\n" if args[0] == "ps" else "")
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(lf, "data_root", return_value=pathlib.Path(d)), \
-                mock.patch.object(lf, "docker", side_effect=docker):
-            lf.SINGLE_FOLLOWER.standalone_launch_record(pathlib.Path(d)).write_text("t1\n")
-            lf.remove("n")
-        self.assertEqual(calls[0][-1], f"label={lf.LABEL}.launch=t1")
-        self.assertEqual(calls[1:], [("rm", "-f", "c1")])
+        def docker(*command, **_):
+            calls.append(command)
+            token = command[-1].rpartition("=")[2]
+            return mock.Mock(stdout=f"cid-{token}\n" if command[0] == "ps" else "")
+        with mock.patch.object(lf, "docker", side_effect=docker):
+            lf.remove(args)
+        return calls
+
+    def test_a_run_that_started_no_follower_touches_no_container(self):
+        self.assertEqual(self.run_docker(SimpleNamespace(launches=[])), [])
+
+    def test_the_containers_of_the_runs_launches_are_removed_by_their_ids(self):
+        ended = mock.Mock(poll=lambda: 0)
+        calls = self.run_docker(SimpleNamespace(launches=[("t1", ended), ("t2", ended)]))
+        self.assertEqual([c[-1] for c in calls[:2]], [f"label={lf.LABEL}.launch=t{n}" for n in (1, 2)])
+        self.assertEqual(calls[2:], [("rm", "-f", "cid-t1", "cid-t2")])
+        ended.terminate.assert_not_called()
+
+    def test_a_follower_still_starting_is_ended_before_its_container_is_looked_for(self):
+        order = []
+        starting = mock.Mock(poll=lambda: None)
+        starting.terminate.side_effect = lambda: order.append("terminate")
+        starting.wait.side_effect = lambda timeout=None: order.append("wait")
+        with mock.patch.object(lf, "docker", side_effect=lambda *a, **k: order.append(a[0]) or mock.Mock(stdout="")):
+            lf.remove(SimpleNamespace(launches=[("t1", starting)]))
+        self.assertEqual(order, ["terminate", "wait", "ps"])
+
+    def test_the_launch_token_a_start_keeps_is_the_one_follow_is_given(self):
+        args = SimpleNamespace(name="n", follow_node=1, scala_cpus=2, launches=[])
+        with mock.patch.object(lf.subprocess, "Popen") as popen, \
+                mock.patch.object(lf, "running_reference", return_value=("image", "revision")):
+            process = lf.start(args)
+        self.assertEqual(args.launches, [(popen.call_args.kwargs["env"][lf.STANDALONE_TOKEN_ENV], process)])
 
 
 if __name__ == "__main__":

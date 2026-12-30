@@ -695,6 +695,9 @@ class SnapshotRestartTest(unittest.TestCase):
                                              {"logged": logged, "stored": {point: (3, "d3") for point in stored}},
                                              kept, 20, True)
         self.assertEqual((forked["verdict"], forked["problems"]), ("passed", []))
+        none = lt.snapshot_restart_verdict(self.events(), [self.at(n) for n in range(1, 8)],
+                                           {"logged": logged, "stored": {(30, "e3"): (3, "d3")}}, {}, 20, True)
+        self.assertEqual((none["verdict"], none["problems"], len(none["incomplete"])), ("incomplete", [], 1))
 
     def test_a_closure_with_other_transactions_after_the_restart_fails(self):
         for closure in (0, 2, 4):
@@ -740,8 +743,10 @@ class SnapshotRestartTest(unittest.TestCase):
     def held(events, certifying):
         return lt.certified_and_held(lt.leios_follow.selected_chain(events), events, certifying)
 
-    def reopen(self, events, store):
-        """`_reopen_follower` over a follower whose log is `events` and whose stopped store holds `store`; the calls."""
+    def reopen(self, events, store, unread=()):
+        """`_reopen_follower` over a follower whose log is `events` and whose stopped store holds `store`; the calls.
+        `unread`: which reads of the reference nodes' logs fail."""
+        reads = iter(range(10))
         calls = []
         patched = {"problem": None, "final_log": (events, []), "store_check": (store, [])}
         with contextlib.ExitStack() as stack:
@@ -753,9 +758,10 @@ class SnapshotRestartTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(lt, "_stop_for_restart",
                                                   side_effect=lambda *a: calls.append("stop") or (0, None)))
             stack.enter_context(mock.patch.object(lt, "read_log", return_value=(events, [])))
-            stack.enter_context(mock.patch.object(lt, "in_ref", return_value=mock.Mock(stdout=json.dumps(
-                {"ns": "Forge.Loop.ForgedBlock", "data": {"kind": "TraceForgedBlock", "slot": 30, "block": "h3",
-                                                          "certifiedEndorserBlock": "e2"}}))))
+            forge = json.dumps({"ns": "Forge.Loop.ForgedBlock", "data": {
+                "kind": "TraceForgedBlock", "slot": 30, "block": "h3", "certifiedEndorserBlock": "e2"}})
+            stack.enter_context(mock.patch.object(lt, "in_ref", side_effect=lambda *a, **k: (
+                mock.Mock(returncode=1, stdout="") if next(reads) in unread else mock.Mock(returncode=0, stdout=forge))))
             result = lt._reopen_follower(mock.Mock(), pathlib.Path("run"), "running", {}, lambda m: None, None, False,
                                          True)
         return result, calls
@@ -771,6 +777,13 @@ class SnapshotRestartTest(unittest.TestCase):
         self.assertEqual((follower, restart["stored"], failure), ("started", {(20, "e2"): (3, "d3")}, None))
         self.assertEqual(calls[-3:], ["stop", "store_check", "start"])
         self.assertEqual(restart["logged"][-1], self.at(4))
+        # the logs not read before the stop: no stop yet; after it: the run fails
+        whole = ([*extended, fetched], {(20, "e2"): {"closureTxs": 3, "closureDigest": "d3"}})
+        self.assertEqual(self.reopen(*whole, unread=(0,))[0], ("running", None, None))
+        (_, restart, failure), calls = self.reopen(*whole, unread=(1,))
+        self.assertIsNone(restart)
+        self.assertIn("could not be read", failure)
+        self.assertNotIn("start", calls)
         # the last: a check that gave no digest, which would match another one that gave none
         for held in ({"closureTxs": None}, {"closureTxs": 3}):
             with self.subTest(held):
@@ -872,20 +885,41 @@ class TimeTest(unittest.TestCase):
         self.assertEqual((refused["pass"], refused["chainPass"], refused["refused"]),
                          (False, True, "INCOMPLETE: leios-traffic: late"))
 
-    def test_nodes_that_ignore_the_interrupt_are_killed(self):
-        sent, clock = [], iter(range(0, 1000, 5))
+    def stop_kept(self, answers):
+        """`_stop_kept` where the nodes' listings answer `answers` in turn, the last one from then on; the signals sent
+        and what it printed."""
+        sent, clock, answers = [], iter(range(0, 10000, 5)), list(answers)
 
-        def in_ref(_name, command, check=True):
-            if command.startswith("kill"):
-                sent.append(command)
-            return mock.Mock(stdout="" if "kill -KILL 7" in sent else "7")
+        def docker(*args, **_):
+            self.assertEqual(args[:2], ("exec", "cid"))
+            if args[-1].startswith("kill"):
+                sent.append(args[-1])
+                return mock.Mock(returncode=0, stdout="")
+            answer = answers.pop(0) if len(answers) > 1 else answers[0]
+            return mock.Mock(returncode=0 if answer else 1, stdout=answer, stderr="Error response from daemon")
         out = io.StringIO()
-        with mock.patch.object(lt, "in_ref", in_ref), mock.patch.object(lt.time, "sleep"), \
+        with mock.patch.object(lt, "docker", docker), mock.patch.object(lt.time, "sleep"), \
                 mock.patch.object(lt.time, "monotonic", side_effect=lambda: next(clock)), \
                 contextlib.redirect_stdout(out):
-            lt._stop_kept("n")
+            lt._stop_kept("cid")
+        return sent, json.loads(out.getvalue() or "null")
+
+    def test_nodes_that_stop_on_the_interrupt_are_not_killed(self):
+        self.assertEqual(self.stop_kept(["7 8", "8", "none"]), (["kill -INT 7 8"], None))
+        self.assertEqual(self.stop_kept(["none"]), ([], None))
+
+    def test_only_the_interrupted_nodes_that_run_on_are_killed(self):
+        sent, printed = self.stop_kept(["7 8"] + ["8 19"] * 14 + ["19"])
+        self.assertEqual(sent, ["kill -INT 7 8", "kill -KILL 8"])
+        self.assertIn("nodesKilled", printed)
+        sent, printed = self.stop_kept(["7"])
         self.assertEqual(sent, ["kill -INT 7", "kill -KILL 7"])
-        self.assertIn("nodesKilled", json.loads(out.getvalue()))
+        self.assertIn("nodesNotStopped", printed)
+
+    def test_an_error_of_docker_does_not_show_that_the_nodes_stopped(self):
+        for answers in (["7", ""], [""]):
+            with self.subTest(answers):
+                self.assertIn("cannot be listed", self.stop_kept(answers)[1]["nodesNotStopped"])
 
     def test_a_kept_run_stops_its_nodes_however_it_ends(self):
         for end in (None, lt.OutOfTime("Dijkstra did not happen"), SystemExit("refused"), KeyboardInterrupt()):
@@ -893,8 +927,8 @@ class TimeTest(unittest.TestCase):
                 with self.subTest(end=end, unstopped=unstopped), tempfile.TemporaryDirectory() as d, \
                         contextlib.ExitStack() as stack:
                     root, calls = pathlib.Path(d) / "run", []
-                    for name, value in {"require_start": None, "verify_reference_image": None, "start_reference": None,
-                                        "data_root": root}.items():
+                    for name, value in {"require_start": None, "verify_reference_image": None,
+                                        "start_reference": mock.Mock(stdout="cid\n"), "data_root": root}.items():
                         stack.enter_context(mock.patch.object(lt, name, return_value=value))
                     stack.enter_context(mock.patch.object(lt, "claim_run_dir", side_effect=lambda *a, **k: root.mkdir()))
                     stack.enter_context(mock.patch.object(lt, "_drive", side_effect=end))
@@ -902,8 +936,8 @@ class TimeTest(unittest.TestCase):
                     stack.enter_context(mock.patch.object(lt.leios_follow, "remove",
                                                           side_effect=lambda *a: calls.append("follower")))
 
-                    def stop(_name, wait=60, signal="INT"):
-                        calls.append(signal)
+                    def stop(container, kill):
+                        calls.append((container, kill))
                         if unstopped is not None:
                             raise unstopped
                     stack.enter_context(mock.patch.object(lt, "stop_nodes", side_effect=stop))
@@ -913,7 +947,7 @@ class TimeTest(unittest.TestCase):
                         lt.leios_traffic(mock.Mock(node_image=None, keep=True, follow=True))
                     except BaseException as e:  # noqa: BLE001 (the run's own end, whatever it is)
                         raised = e
-                    self.assertEqual(calls, ["follower", "INT", *(["KILL"] if unstopped else [])])
+                    self.assertEqual(calls, ["follower", ("cid", True)])
                     self.assertEqual(type(raised), {lt.OutOfTime: SystemExit}.get(type(end), type(end)))
                     if raised is not None:
                         self.assertNotIn("did not stop", str(raised))
@@ -922,8 +956,8 @@ class TimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, contextlib.ExitStack() as stack:
             root = pathlib.Path(d)
             args = mock.Mock(node_image=None, keep=True)
-            for name, value in {"require_start": None, "verify_reference_image": None, "start_reference": None,
-                                "claim_run_dir": "launch", "data_root": root / "run"}.items():
+            for name, value in {"require_start": None, "verify_reference_image": None,
+                                "start_reference": mock.Mock(stdout="cid\n"), "claim_run_dir": "launch", "data_root": root / "run"}.items():
                 stack.enter_context(mock.patch.object(lt, name, return_value=value))
             (root / "run").mkdir()
             stack.enter_context(mock.patch.object(pathlib.Path, "exists", return_value=False))
