@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.consensus.engine
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, Word32}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
@@ -12,12 +12,13 @@ import xyz.kd5ujc.scarab.ledger.{
   PoolDistribution,
   ProtocolParams,
   ProviderDefect,
+  TPraosError,
   TestGeometry,
   Verdicts
 }
 import xyz.kd5ujc.scarab.consensus.LedgerForecast
 import xyz.kd5ujc.scarab.ledger.rules.Globals
-import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, ShelleyBasedEra, SlotNo, WithOrigin}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, EraTag, ShelleyBasedEra, SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** What ends without a verdict, each for its own reason and never as a refusal. */
@@ -93,6 +94,41 @@ class NoVerdictSuite extends FunSuite:
       .foreach(cause => assertEquals(noVerdict(under(vrf(throw cause))), NoVerdict.Thrown(cause)))
   }
 
+  test("a pool with stake and no key, or a key and no stake, is the ledger's fault") {
+    def judged[E <: EraTag](net: Net[E], change: PoolDistribution => PoolDistribution) =
+      net.origin.extend(
+        net.anchor(None, l => l.copy(pools = change(l.pools))),
+        one.signed(net.era, net.fields(net.origin, 1))
+      )
+    def check[E <: EraTag](net: Net[E]): Unit =
+      val incomplete = NoVerdict.Anchor(AnchorError.IncompletePool(one.id))
+      assertEquals(noVerdict(judged(net, p => p.copy(vrf = p.vrf - one.id))), incomplete)
+      assertEquals(noVerdict(judged(net, p => p.copy(stake = p.stake - one.id))), incomplete)
+      // a pool the ledger does not have at all is the header's
+      assert(
+        judged(net, p => p.copy(stake = p.stake - one.id, vrf = p.vrf - one.id))
+          .exists { case HeaderVerdict.Refused(_) => true; case _ => false }
+      )
+    check(Net(ShelleyBasedEra.SMary))
+    check(net)
+  }
+
+  test("an active overlay slot of a ledger without genesis delegations") {
+    val shelley = Net(ShelleyBasedEra.SShelley, geometry("0.5"))
+    def judged(slot: Int) = shelley.origin.extend(
+      shelley.anchor(None, l => l.copy(params = l.params.copy(d = Rational(1)))),
+      one.signed(shelley.era, shelley.fields(shelley.origin, slot))
+    )
+    assertEquals(
+      noVerdict(judged(2)),
+      NoVerdict.Anchor(AnchorError.NoGenesisDelegations(2))
+    )
+    assertEquals(
+      refusal(judged(3)),
+      HeaderRefusal.TPraos(TPraosError.NotActiveOverlaySlot(3))
+    )
+  }
+
   test("a ledger that throws") {
     def broken(cause: Throwable): LedgerAnchor =
       val forecast = new LedgerForecast[Conway]:
@@ -108,10 +144,12 @@ class NoVerdictSuite extends FunSuite:
     )
   }
 
+  private val last = BigInt(2).pow(64) - 1
+
   /** A candidate at `slot` of a chain with this geometry, and its next header at `next`. */
-  private def late(geometry: EpochGeometry, slot: BigInt, next: BigInt) =
+  private def late(geometry: EpochGeometry, slot: BigInt, next: BigInt, number: BigInt = 1) =
     val far = Net(ShelleyBasedEra.SConway, geometry)
-    val block = BlockRef(slot, bytes(8, 32), 1)
+    val block = BlockRef(slot, bytes(8, 32), number)
     val state = Checkpoint.origin(far.context, genesisHash) match
       case Checkpoint.Origin(ChainState.Shelley(ChainDepState.Praos(praos), first)) =>
         ChainState.Shelley(
@@ -121,10 +159,14 @@ class NoVerdictSuite extends FunSuite:
       case other => fail(s"$other")
     val start = right(Selection.start(far.context, Checkpoint.At(block, Era.Conway, state)))
     val chain = right(start.forkAt(block.point))
-    chain.extend(far.anchor(Some(block)), one.signed(far.era, far.fields(chain, next)))
+    // the number after the last does not fit a header, which then has any other
+    val fields = far.fields(chain, next)
+    chain.extend(
+      far.anchor(Some(block)),
+      one.signed(far.era, if number == last then fields.copy(blockNo = 0) else fields)
+    )
 
   test("what the reference computes in 64 bits, where it does not fit") {
-    val last = BigInt(2).pow(64) - 1
     val near = geometry()
     // the forecast reaches 15 slots past the block's and the nonce window 20 past the header's
     assertEquals(
@@ -140,6 +182,10 @@ class NoVerdictSuite extends FunSuite:
     assertEquals(
       noVerdict(late(long, half + 1, half + 2)),
       NoVerdict.OutOfRange(WideQuantity.NextEpoch, last + 1)
+    )
+    assertEquals(
+      noVerdict(late(near, 100, 101, number = last)),
+      NoVerdict.OutOfRange(WideQuantity.NextBlockNumber, last + 1)
     )
     // well inside, the same chain goes on
     valid(late(near, last - 1000, last - 999))

@@ -80,6 +80,21 @@ class OutcomesSuite extends FunSuite:
     )
   }
 
+  test("a number or a slot after the last of 64 bits is no refusal: the reference has none") {
+    val last = BigInt(2).pow(64) - 1
+    def of(problem: HeaderStructureProblem) = Outcomes.refusal(HeaderError.Structure(problem))
+    assertEquals(
+      of(HeaderStructureProblem.BlockNumber(3, last + 1)),
+      Left(NoVerdict.OutOfRange(WideQuantity.NextBlockNumber, last + 1))
+    )
+    assertEquals(
+      of(HeaderStructureProblem.SlotNumber(3, last + 1)),
+      Left(NoVerdict.OutOfRange(WideQuantity.NextSlot, last + 1))
+    )
+    refused(HeaderError.Structure(HeaderStructureProblem.BlockNumber(3, last)))
+    refused(HeaderError.Structure(HeaderStructureProblem.SlotNumber(3, last)))
+  }
+
   test("Praos") {
     (certificateRefusals.map(PraosError.OCert(_)) ++ vrfRefusals.map(PraosError.VrfRejected(_)) ++
       Vector(
@@ -130,6 +145,14 @@ class OutcomesSuite extends FunSuite:
       syntax(Cbor.Error.DepthLimitExceeded),
       Left(NoVerdict.Unreadable(Cbor.Error.DepthLimitExceeded))
     )
-    assert(syntax(Cbor.Error.UnexpectedEnd).isRight)
-    assert(syntax(Cbor.Error.TrailingBytes).isRight)
+    Vector(Cbor.Error.UnexpectedEnd, Cbor.Error.TrailingBytes).foreach(e =>
+      assertEquals(
+        syntax(e),
+        Right(
+          HeaderVerdict.Malformed(
+            ChainError.Decode(DecodeField.Header, LedgerDecodeError.Syntax(e))
+          )
+        )
+      )
+    )
   }

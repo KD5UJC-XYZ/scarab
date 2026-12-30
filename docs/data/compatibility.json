@@ -839,7 +839,7 @@
       "id": "consensus-engine",
       "component": "Consensus: headers and forks outside the node (`consensus-engine`)",
       "status": "implemented",
-      "summary": "The verdict of the node's own header rules on the next header of a chain from Shelley to Conway, given the ledger it is forecast from, and which of two chains is preferred; an answer the reference might not give is no verdict",
+      "summary": "The verdict of the node's own header rules on the next header of a chain from Shelley to Conway, given the ledger it is forecast from, and which of two chains is preferred; an answer the reference might not give is no verdict, but for a slot before the ledger's block, which the envelope refuses",
       "evidence": {
         "suites": [
           "RecordedStatesSuite",

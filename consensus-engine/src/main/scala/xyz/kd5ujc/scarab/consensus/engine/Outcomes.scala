@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.engine
 
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Cbor
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
@@ -13,6 +14,7 @@ import xyz.kd5ujc.scarab.ledger.{
   PraosError,
   TPraosError
 }
+import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.protocol.ProtocolError
 
 /** The shared rules' outcomes sorted into what the reference answers and what it does not. */
@@ -35,9 +37,24 @@ private[engine] object Outcomes:
       case HeaderError.Envelope(e)  => Right(HeaderRefusal.Envelope(e))
       case HeaderError.Praos(e)     => refusedIf(ofHeader(e))(HeaderRefusal.Praos(e))
       case HeaderError.TPraos(e)    => refusedIf(ofHeader(e))(HeaderRefusal.TPraos(e))
-      case HeaderError.Structure(e) => structure(e).fold(own)(Right(_))
+      case HeaderError.Structure(e) => structure(e).fold(own)(inWord64)
       // the rules of other eras, and the clock, which the engine has none of
       case HeaderError.Byron(_) | HeaderError.Praos2(_) | HeaderError.FarFuture(_, _, _) => own
+
+  /** The reference has no number or slot after the last of 64 bits (`succ` of a `Word64`), so it
+    * compares the header's with none.
+    */
+  private def inWord64(refused: HeaderRefusal): Sorted = refused match
+    case HeaderRefusal.BlockNumber(_, expected) =>
+      within64(WideQuantity.NextBlockNumber, expected).as(refused)
+    case HeaderRefusal.SlotNumber(_, minimum) =>
+      within64(WideQuantity.NextSlot, minimum).as(refused)
+    case HeaderRefusal.PreviousHash(_, _) | HeaderRefusal.Envelope(_) | HeaderRefusal.TPraos(_) |
+        HeaderRefusal.Praos(_) =>
+      Right(refused)
+
+  def within64(quantity: WideQuantity, value: BigInt): Either[NoVerdict, Unit] =
+    Either.cond(value <= Word64.max.toBigInt, (), NoVerdict.OutOfRange(quantity, value))
 
   private def structure(problem: HeaderStructureProblem): Option[HeaderRefusal] =
     import HeaderStructureProblem as P

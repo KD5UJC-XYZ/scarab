@@ -5,6 +5,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.state.Hash32
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** The engine on recorded chains whose headers a real network or the reference made: every header
@@ -34,7 +35,12 @@ class RecordedHeadersSuite extends FunSuite:
       Bytes.fromArray(Files.readAllBytes(Path.of("fixtures/preview/genesis/shelley-genesis.json")))
     )
     val start =
-      right(Selection.start(preview.context, Checkpoint.origin(preview.context, genesisHash)))
+      right(
+        Selection.start(
+          preview.context,
+          Checkpoint.origin(preview.context, right(Hash32.fromBytes(genesisHash)))
+        )
+      )
     val origin = Recorded.anchor(None, preview.setup.mirrorStart)
     assertEquals(preview.steps.map(_.header.era).distinct, Vector(Era.Alonzo))
     assertEquals(preview.steps.size, 20)

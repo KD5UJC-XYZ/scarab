@@ -306,6 +306,14 @@ class RefusedHeadersSuite extends FunSuite:
     refusal(held(bytes(1, 32)).extend(net.anchor(None), babbage)) match
       case HeaderRefusal.Envelope(EnvelopeError.CheckpointMismatch(_, _, _)) => ()
       case other                                                             => fail(s"$other")
+    val unlinked = one.signed(
+      net.era,
+      net.fields(net.origin, 1).copy(prevHash = Some(bytes(3, 32)))
+    )
+    assertEquals(
+      refusal(held(bytes(1, 32)).extend(net.anchor(None), unlinked)),
+      HeaderRefusal.PreviousHash(Some(bytes(3, 32)), None)
+    )
     refusal(net.origin.extend(net.anchor(None), babbage)) match
       case HeaderRefusal.Envelope(EnvelopeError.WrongEra(_, _, _, _)) => ()
       case other                                                      => fail(s"$other")

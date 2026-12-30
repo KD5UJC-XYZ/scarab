@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.consensus.engine
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Rational, WordedError}
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational, WordedError}
 import xyz.kd5ujc.scarab.consensus.{HardForkConfig, HeaderCheckpoints, PraosConfig}
 import xyz.kd5ujc.scarab.consensus.state.Word32
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
@@ -45,6 +45,9 @@ enum ContextError extends WordedError:
     */
   case StabilityWindow(slots: BigInt)
 
+  /** The hash of a configured checkpoint is not of 32 bytes. */
+  case CheckpointWidth(blockNo: BigInt, hash: Bytes)
+
   /** A constant of the globals is not the geometry's. */
   case Contradiction(constant: SharedConstant, globals: Rational, geometry: Rational)
 
@@ -59,6 +62,8 @@ enum ContextError extends WordedError:
     case EmptyKesPeriods         => "a KES period has no slots"
     case ActiveSlots(cause)      => cause.message
     case StabilityWindow(window) => s"twice the stability window of $window slots exceeds 64 bits"
+    case CheckpointWidth(blockNo, hash) =>
+      s"the checkpoint of block $blockNo has a hash of ${hash.size} bytes, not 32"
     case Contradiction(constant, globals, geometry) =>
       s"$constant is $globals in the globals and $geometry in the geometry"
 
@@ -151,6 +156,10 @@ object ConsensusContext:
         (),
         ContextError.StabilityWindow(window)
       )
+      _ <- checkpoints.entries
+        .find((_, hash) => hash.size != 32)
+        .map(ContextError.CheckpointWidth(_, _))
+        .toLeft(())
       _ <- agreeing(
         SharedConstant.EpochLength,
         Rational(globals.epochLength),

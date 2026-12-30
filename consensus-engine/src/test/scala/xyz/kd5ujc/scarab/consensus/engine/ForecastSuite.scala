@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.consensus.engine
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig}
-import xyz.kd5ujc.scarab.ledger.EnvelopeError
+import xyz.kd5ujc.scarab.ledger.{EnvelopeError, TestGeometry}
 import xyz.kd5ujc.scarab.consensus.state.Word32
 import xyz.kd5ujc.scarab.ledger.state.{
   Build,
@@ -113,6 +113,30 @@ class ForecastSuite extends FunSuite:
       refusal(of(Era.Mary)),
       HeaderRefusal.Envelope(EnvelopeError.WrongEra(Era.Mary, Era.Allegra, 1, 2))
     )
+  }
+
+  test("a ledger whose forecast is in an era before the parent's gives no verdict") {
+    // Allegra from epoch 1 and Mary from epoch 2, of 10 slots: a forecast reaches 15 slots
+    val forks =
+      HardForkConfig.fromEpochs(Map(Era.Allegra -> BigInt(1), Era.Mary -> BigInt(2)))
+    val short = geometry().copy(epochLength = TestGeometry.slots(10))
+    val shelley = Net(ShelleyBasedEra.SShelley, short, forks = Some(forks))
+    val allegra = Net(ShelleyBasedEra.SAllegra, short, forks = Some(forks))
+    def judged(chain: Candidate, anchor: LedgerAnchor, era: Era, slot: Int) =
+      chain.extend(anchor, one.signed(era, shelley.fields(chain, slot, in = era)))
+    val first = shelley.grow(shelley.origin, one, 8)
+    val old = shelley.anchor(after(first))
+    val second = valid(judged(first, old, Era.Allegra, 10))
+    val third = valid(judged(second, allegra.anchor(after(second)), Era.Mary, 20))
+    // the old ledger still reaches slot 23, and forecasts Allegra there
+    assertEquals(
+      noVerdict(judged(third, old, Era.Allegra, 21)),
+      NoVerdict.Anchor(AnchorError.BehindParent(Era.Allegra, Era.Mary))
+    )
+    // the reference checks the envelope before it reads the state
+    refusal(judged(third, old, Era.Mary, 21)) match
+      case HeaderRefusal.Envelope(EnvelopeError.WrongEra(Era.Mary, Era.Allegra, _, _)) => ()
+      case other => fail(s"$other")
   }
 
   /** `chain` in the last slot of epoch 0, whose definite update is to `major`. */

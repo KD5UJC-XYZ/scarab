@@ -7,11 +7,13 @@ import xyz.kd5ujc.scarab.consensus.{
   EraConsensusConfig,
   HeaderEnvelope,
   SelectView,
-  ShelleyHeaderRules
+  ShelleyHeaderRules,
+  TPraos
 }
-import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Header}
-import xyz.kd5ujc.scarab.ledger.rules.EraNes
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, Word64}
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Header, OCertError, PraosError, TPraosError}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** The check of one header on a chain. Its order is the reference's: the anchor's place, the range
@@ -96,6 +98,10 @@ private[engine] object Extension:
                 )
                 .result
             )
+            _ <- checked.fold(
+              refused => ledgerFault(anchor, rules, parent.standing.era, h, Some(refused)),
+              _ => ledgerFault(anchor, rules, parent.standing.era, h, None)
+            )
           yield checked.fold(
             HeaderVerdict.Refused(_),
             protocol =>
@@ -113,6 +119,70 @@ private[engine] object Extension:
               )
           )
     yield verdict
+
+  /** What of the ledger, and not of the header, decided the outcome, which is then no verdict. The
+    * envelope's refusals stand: the reference checks it before it reads the parent's state
+    * (`validateHeader`, `HeaderValidation.hs:501-522`, ouroboros-consensus 82ecba32) and before the
+    * pools.
+    */
+  private def ledgerFault[E <: EraTag](
+      anchor: LedgerAnchor.Shelley[E],
+      rules: ShelleyRules,
+      parent: Era,
+      h: Header.Shelley,
+      refused: Option[HeaderRefusal]
+  ): Either[NoVerdict, Unit] =
+    import HeaderRefusal as R
+    val ledger = anchor.ledger
+    val geometry = rules.geometry
+    val epoch = geometry.epochOf(h.slot)
+    val ledgerEpoch = ledger.epoch.toBigInt
+    lazy val pools = ledger.leaderPools(nextEpoch = epoch == ledgerEpoch + 1)
+    def behind: Option[AnchorError] =
+      val forecast = rules.config.forks.forecastEra(geometry.k)(
+        Hfc.Pending(
+          EraNes.eraOf(ledger.era),
+          ledgerEpoch,
+          ledger.definiteUpdateMajor,
+          anchor.afterVoting.toLong
+        ),
+        epoch
+      )
+      Option.when(forecast.ordinal < parent.ordinal)(AnchorError.BehindParent(forecast, parent))
+    def incomplete(pool: Bytes): Option[AnchorError] =
+      Option.when(pools.stake.contains(pool) != pools.vrf.contains(pool))(
+        AnchorError.IncompletePool(pool)
+      )
+    // an active slot has an owner as soon as there is a genesis key, whichever it is
+    def undelegated(slot: BigInt): Option[AnchorError] =
+      Option.when(
+        ledger.genDelegsAt(slot).isEmpty &&
+          TPraos
+            .overlayOwner(
+              geometry.firstSlot(epoch),
+              Vector(Bytes.empty),
+              ledger.forecastParams(Globals(rules.globals, geometry), slot).d,
+              geometry.activeSlotsCoeff,
+              slot
+            )
+            .isDefined
+      )(AnchorError.NoGenesisDelegations(slot))
+    val fault = refused match
+      case Some(R.BlockNumber(_, _) | R.SlotNumber(_, _) | R.PreviousHash(_, _) | R.Envelope(_)) =>
+        None
+      case Some(R.Praos(error)) =>
+        behind.orElse(error match
+          case PraosError.UnregisteredPool(pool)              => incomplete(pool)
+          case PraosError.IssuerWithoutStake(pool)            => incomplete(pool)
+          case PraosError.OCert(OCertError.NoCounter(issuer)) => incomplete(issuer)
+          case _                                              => None)
+      case Some(R.TPraos(error)) =>
+        behind.orElse(error match
+          case TPraosError.VrfKeyUnknown(pool)        => incomplete(pool)
+          case TPraosError.NotActiveOverlaySlot(slot) => undelegated(slot)
+          case _                                      => None)
+      case None => behind
+    fault.map(NoVerdict.Anchor(_)).toLeft(())
 
   /** The anchor's block is one the chain keeps, and its ledger fits it. */
   private def placed[E <: EraTag](
@@ -151,14 +221,14 @@ private[engine] object Extension:
   ): Either[NoVerdict, Unit] =
     val horizon = tip.fold(BigInt(0))(_.slot + 1) + geometry.stabilityWindow.toBigInt
     for
-      _ <- within64(WideQuantity.Horizon, horizon)
+      _ <- Outcomes.within64(WideQuantity.Horizon, horizon)
       _ <- Either.cond(h.slot < horizon, (), NoVerdict.BeyondForecast(h.slot, horizon))
-      _ <- within64(WideQuantity.NonceWindow, h.slot + nonceWindow(geometry, h.era))
-      _ <- within64(WideQuantity.NextEpoch, geometry.firstSlot(geometry.epochOf(h.slot) + 1))
+      _ <- Outcomes.within64(WideQuantity.NonceWindow, h.slot + nonceWindow(geometry, h.era))
+      _ <- Outcomes.within64(
+        WideQuantity.NextEpoch,
+        geometry.firstSlot(geometry.epochOf(h.slot) + 1)
+      )
     yield ()
-
-  private def within64(quantity: WideQuantity, value: BigInt): Either[NoVerdict, Unit] =
-    Either.cond(value <= Word64.max.toBigInt, (), NoVerdict.OutOfRange(quantity, value))
 
   /** The window of the era's protocol; Conway's for the eras [[followed]] leaves out. */
   private def nonceWindow(geometry: EpochGeometry, era: Era): BigInt = era match

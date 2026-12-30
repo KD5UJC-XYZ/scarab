@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.{
   VrfCert
 }
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals}
-import xyz.kd5ujc.scarab.ledger.state.{Coin, EpochNo, EraTag, Network, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.{Coin, EpochNo, EraTag, Hash32, Network, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Headers that pools really forge and sign, in any Shelley-based era, on the ledgers a test gives.
@@ -35,7 +35,7 @@ object HeaderKit:
 
   def bytes(n: Int, size: Int): Bytes = Bytes(Vector.fill(size)(n.toByte))
 
-  val genesisHash: Bytes = Blake2b.hash256.hash(bytes(7, 1))
+  val genesisHash: Hash32 = right(Hash32.fromBytes(Blake2b.hash256.hash(bytes(7, 1))))
 
   /** Epochs of 100 slots and k = 5. With every slot active the forecast reaches 15 slots. */
   def geometry(activeSlots: String = "1.0"): EpochGeometry =
@@ -143,8 +143,10 @@ object HeaderKit:
       )
     )
 
-    def start: Selection =
-      right(Selection.start(context, Checkpoint.origin(context, genesisHash)))
+    def start: Selection = startOf(genesisHash)
+
+    def startOf(genesis: Hash32): Selection =
+      right(Selection.start(context, Checkpoint.origin(context, genesis)))
 
     def origin: Candidate = right(start.forkAt(Points.of(None)))
 

@@ -94,7 +94,8 @@ immutable tip, so no switch can roll back more.
 
 `adopt` does not ask which chain is preferred: the caller decides, after its own check of the bodies. It joins the
 selection's blocks up to the shared one with the candidate's after it, moves the immutable tip forward for good, and names
-the blocks that became immutable by it. After a detour that made a block of one branch immutable, the other branch is no
+the blocks that became immutable by it. Two chains whose states differ at the newest shared block are not comparable:
+their selections were started from checkpoints that disagree, and joined they would hold states no one chain has. After a detour that made a block of one branch immutable, the other branch is no
 longer comparable. A candidate belongs to the context of its selection; one of another context is not comparable, since
 two contexts can hold different header checkpoints.
 
@@ -142,9 +143,10 @@ The rules' error type also carries this build's own problems. One total match so
 | A limit of this build's reader stopped the decoding | No verdict: unreadable |
 | An era of a later stage, or one the context's build does not run | No verdict: unsupported yet, before decoding |
 | The slot is at or past the horizon | No verdict: beyond the forecast |
-| The anchor is not on the candidate, or does not fit it | No verdict: the anchor |
+| The anchor is not on the candidate, or does not fit it; its forecast is in an era before the parent's, and the envelope holds | No verdict: the anchor |
+| The ledger has a pool's stake without its VRF key or the key without the stake, or no genesis delegation for an active overlay slot, and that is why the rules refuse | No verdict: the anchor |
 | A crypto provider failed | No verdict: provider |
-| A 64-bit result the reference would wrap: the horizon, the header's slot plus the nonce window, the next epoch's first slot | No verdict: out of range |
+| A 64-bit result the reference would wrap: the horizon, the header's slot plus the nonce window, the next epoch's first slot, the number and the slot after the parent's | No verdict: out of range |
 | The state is of another protocol, a word does not fit, a threshold's own input is malformed, or a case of Byron, Praos2 or the handover arrives | No verdict: defect |
 | An exception, exhausted stack included | No verdict: thrown |
 
@@ -155,23 +157,24 @@ The rules' error type also carries this build's own problems. One total match so
   Shelley k that does not fit in 32 bits, where the reference's voting threshold wraps
   (`Shelley/ShelleyHFC.hs`, `shelleyTransition`); the Leios and 12.0 builds, and a highest major version other than the
   releases' 11, until stage 3. It also refuses twice a stability window that does not fit in 64 bits, which the reference
-  wraps, and epochs or KES periods of no slots. The version is the one the configuration advertises, before the node's own limit of 11 is
+  wraps, epochs or KES periods of no slots, and a configured checkpoint whose hash is not of 32 bytes. The version is the one the configuration advertises, before the node's own limit of 11 is
   applied to it: with experimental hard forks a TPraos header is judged differently.
 - `Selection.start` takes the checkpoint with the first Shelley epoch when the configuration leaves the Byron span to be
   learned, as mainnet's and preprod's do, and resolves with it both the geometry and the globals' first epoch. It refuses:
   a tip whose slot, number or hash does not fit its width (`BlockRef.point` saturates a slot); in stage 1 a tip in Byron's
-  slots or a boundary block; a protocol state whose last slot is not the tip's; one of
-  PBFT or Praos2. Origin has a rule of its own: no last slot, and a chain that starts in Shelley.
+  slots or a boundary block; a protocol state whose last slot is not the tip's, or with a nonce that is
+  not of 32 bytes; one of PBFT or Praos2. Origin has a rule of its own: no last slot, and a chain that starts in Shelley.
 - `extend` refuses an anchor whose ledger epoch is after its tip's. It can be before: the first block after an epoch
   without blocks leaves the ledger behind (`Shelley/Rules/NewEpoch.hs:150-157`). The ledger's system start and the
   hard-fork combinator's can differ, and are not compared.
-- **It cannot check** that the anchor's ledger is the one that chain produces, that its pool distributions are whole, that
+- **It cannot check** that the anchor's ledger is the one that chain produces, that its pools' shares and keys and its
+  genesis delegations could come from a chain (a share its pool does not have can end in an ordinary refusal), that
   `afterVoting` is right, that an anchor at Origin is of the same network, or that the checkpoint given to `start` is a
   real one. `Checkpoint.origin` gives the state of a chain that has no block.
 
 ### As built
 
-Stage 1 differs from the proposal in these points, none of which changes a verdict:
+Stage 1 differs from the proposal in these points. The last two came from the review of the code:
 
 - **A checkpoint holds the reference's chain-dependent state alone.** The node keeps two things beside it: the epoch it
   was last ticked to, which the engine takes from the block's slot, and TPraos's previous epoch nonce, which no header
@@ -180,6 +183,10 @@ Stage 1 differs from the proposal in these points, none of which changes a verdi
 - **Twice the stability window is checked once**, by the context: it is a constant of the configuration.
 - **A preference has its own reasons**, since a selection at Origin has no block number for `Longer`.
 - **A limit of this build's reader is no verdict**, as in `ledger-engine`.
+- **An old anchor cannot take a chain back an era.** An anchor can still reach the header's slot when the parent, judged
+  from a later one, is already an era further. The reference takes a ledger view never to be behind the state
+  (`State/Types.hs:74-83`), so there is no verdict.
+- **Chains are joined only where their states agree**, not only their blocks.
 
 ## 3. What changes in `node` and `consensus` first
 

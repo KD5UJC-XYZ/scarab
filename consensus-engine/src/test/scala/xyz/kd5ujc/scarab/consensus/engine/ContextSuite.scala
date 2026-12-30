@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.consensus.engine
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.consensus.{BlockRef, HardForkConfig}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, HardForkConfig, HeaderCheckpoints}
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PBftState, ProtocolState}
 import xyz.kd5ujc.scarab.ledger.{
   ByronSpan,
@@ -66,6 +66,17 @@ class ContextSuite extends FunSuite:
     assertEquals(refused(context(window(half))), ContextError.StabilityWindow(half))
   }
 
+  test("a configured checkpoint whose hash is none") {
+    val made = ConsensusContext.of(
+      globals(geometry()),
+      geometry(),
+      startingIn(Era.Conway),
+      5,
+      HeaderCheckpoints(Map(BigInt(1) -> bytes(1, 32), BigInt(2) -> bytes(1, 31)))
+    )
+    assertEquals(refused(made), ContextError.CheckpointWidth(2, bytes(1, 31)))
+  }
+
   test("a constant of the globals that is not the geometry's") {
     def contradiction(change: LedgerGlobals => LedgerGlobals) =
       refused(context(change = change)) match
@@ -85,7 +96,7 @@ class ContextSuite extends FunSuite:
   private def praos(era: Era, slot: Option[Long]): ChainDepState =
     val last =
       slot.fold[WithOrigin[SlotNo]](WithOrigin.Origin)(s => WithOrigin.At(SlotNo.fromUnsigned(s)))
-    ProtocolState.initial(era, genesisHash).dep match
+    ProtocolState.initial(era, genesisHash.bytes).dep match
       case ChainDepState.Praos(p)  => ChainDepState.Praos(p.copy(lastSlot = last))
       case ChainDepState.TPraos(p) => ChainDepState.TPraos(p.copy(lastSlot = last))
       case other                   => fail(s"$other")
@@ -99,6 +110,17 @@ class ContextSuite extends FunSuite:
       checkpoint: Checkpoint,
       of: ConsensusContext = conway
   ): Either[StartError, Option[BlockRef]] = Selection.start(of, checkpoint).map(_.tip)
+
+  test("a state with a nonce that is none") {
+    val short = bytes(1, 31)
+    Vector(Era.Mary, Era.Conway).foreach { era =>
+      val state = ChainState.Shelley(ProtocolState.initial(era, short).dep, None)
+      assertEquals(
+        start(Checkpoint.Origin(state), right(context(forks = startingIn(era)))),
+        Left(StartError.NonceWidth(short))
+      )
+    }
+  }
 
   test("a block with the state after it, and Origin with none") {
     assertEquals(

@@ -16,6 +16,13 @@ import xyz.kd5ujc.scarab.protocol.Era
 
 /** What the reference answers on a header from a ledger, as this build computes it. What this build
   * could not decide is a [[NoVerdict]].
+  *
+  * One answer is the engine's own: the reference has no forecast for a slot before the ledger's
+  * block, and its client asks for none. Such a header's slot is not after its parent's either, so
+  * it is refused for the first part of the envelope that is wrong.
+  *
+  * A verdict is no better than the ledger given ([[LedgerAnchor]]): the engine cannot tell that a
+  * part of it is wrong, and may then refuse a good header.
   */
 enum HeaderVerdict:
   /** The header extends the candidate, and `next` is the candidate with it. */
@@ -27,7 +34,9 @@ enum HeaderVerdict:
   /** The bytes do not decode as a header of the era. */
   case Malformed(error: ChainError)
 
-/** Why the reference refuses a header: the first failure, in its order. */
+/** Why the reference refuses a header: the first failure, in its order. What is said here of the
+  * cases holds for those [[Candidate.extend]] returns; a value made elsewhere can hold any error.
+  */
 enum HeaderRefusal:
   /** The header's block number is not the one after its parent's. */
   case BlockNumber(actual: BigInt, expected: BigInt)
@@ -91,6 +100,23 @@ enum AnchorError:
     */
   case LaterEpoch(ledger: BigInt, block: BigInt)
 
+  /** The ledger's forecast for the header's slot is in an era before the parent's. The reference
+    * aligns the parent's state with the forecast, which it takes never to be behind
+    * (`State/Types.hs:74-83`, `HardFork/Combinator/Protocol.hs:179-191`, ouroboros-consensus
+    * 82ecba32).
+    */
+  case BehindParent(forecast: Era, parent: Era)
+
+  /** The ledger has the pool's stake and not its VRF key, or the key and not the stake. The
+    * reference reads both from one record.
+    */
+  case IncompletePool(pool: Bytes)
+
+  /** The slot is one of the overlay schedule's active ones, and the ledger has no genesis
+    * delegation. The reference takes one by its index and has no answer without any.
+    */
+  case NoGenesisDelegations(slot: BigInt)
+
 /** The 64-bit quantities a header's check depends on. */
 enum WideQuantity:
   /** The first slot past the forecast. */
@@ -101,6 +127,12 @@ enum WideQuantity:
 
   /** The first slot of the epoch after the header's. */
   case NextEpoch
+
+  /** The block number after the parent's. */
+  case NextBlockNumber
+
+  /** The slot after the parent's. */
+  case NextSlot
 
 /** What ended the rules without an answer. */
 enum RuleDefect:

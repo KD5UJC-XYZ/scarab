@@ -20,6 +20,11 @@ enum NotComparable:
   /** They share no block at or after the selection's immutable tip. */
   case NoSharedBlock
 
+  /** Their states after the newest block they share differ, or their origins' do: they were started
+    * from checkpoints that disagree.
+    */
+  case OtherState(shared: Point)
+
 /** Which of two chains the reference's rule prefers. */
 enum Preference:
   /** The selection stays. */
@@ -81,6 +86,11 @@ final class Selection private[engine] (
       point <- candidate.chain.blocks
         .intersectionPoint(chain.blocks)
         .toRight(NotComparable.NoSharedBlock)
+      _ <- Either.cond(
+        candidate.checkpoint(point) == checkpoint(point),
+        (),
+        NotComparable.OtherState(point)
+      )
     yield point
 
   /** Whether the reference prefers the candidate, by the headers alone and with no Peras weights
@@ -240,6 +250,9 @@ private[engine] object Checkpoints:
     )
     val last = state.view.lastSlot
     for
+      _ <- nonces(protocol).collectFirst { case Nonce.Hash(b) if b.size != 32 => b } match
+        case Some(wrong) => Left(StartError.NonceWidth(wrong))
+        case None        => Right(())
       _ <- era match
         case Era.Byron | Era.Dijkstra => Left(StartError.EraNotYet(era))
         case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway =>
@@ -255,6 +268,29 @@ private[engine] object Checkpoints:
         StartError.OtherLastSlot(last, slot)
       )
     yield Standing(era, state, rules)
+
+  /** The nonces of a Shelley-based era's state. */
+  private def nonces(state: ChainDepState): Vector[Nonce] = state match
+    case ChainDepState.TPraos(s) =>
+      val dep = s.chainDep
+      Vector(
+        dep.protocol.evolvingNonce,
+        dep.protocol.candidateNonce,
+        dep.tickn.epochNonce,
+        dep.tickn.prevHashNonce,
+        dep.labNonce
+      )
+    case ChainDepState.Praos(s) =>
+      Vector(
+        s.evolvingNonce,
+        s.candidateNonce,
+        s.epochNonce,
+        s.previousEpochNonce,
+        s.labNonce,
+        s.lastEpochBlockNonce
+      )
+    // of eras a selection does not start in yet
+    case ChainDepState.PBft(_) | ChainDepState.Praos2(_) => Vector.empty
 
   private def lastSlot(last: WithOrigin[SlotNo]): Option[BigInt] = last match
     case WithOrigin.Origin   => None

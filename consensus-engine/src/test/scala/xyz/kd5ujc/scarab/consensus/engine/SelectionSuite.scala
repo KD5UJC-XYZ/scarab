@@ -6,7 +6,7 @@ import org.scalacheck.{Gen, Test}
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, SelectView}
 import xyz.kd5ujc.scarab.ledger.Header
-import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
+import xyz.kd5ujc.scarab.ledger.state.{Hash32, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, UInt64}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -59,6 +59,23 @@ class SelectionSuite extends ScalaCheckSuite:
       switch(started.compare(net.grow(tipOf(started), one, 2))).reason,
       ReasonForSwitch.Longer(Some(0), 1)
     )
+  }
+
+  test("a chain started from a state that disagrees is not comparable, and an equal one is") {
+    val other = net.startOf(right(Hash32.fromBytes(bytes(6, 32))))
+    val foreign = net.grow(tipOf(other), one, 1)
+    val shared = NotComparable.OtherState(Point.Origin)
+    assertEquals(s.intersection(foreign), Left(shared))
+    assertEquals(s.compare(foreign), Left(shared))
+    assertEquals(s.adopt(foreign).map(_.immutable), Left(shared))
+    // started again from its own checkpoint
+    val ours = grown(s, one, 1, 2)
+    val again = right(
+      Selection.start(net.context, right(ours.checkpoint(ours.blocks(0).point)))
+    )
+    val candidate = net.grow(tipOf(again), two, 3, 4)
+    assertEquals(switch(ours.compare(candidate)).depth, 1)
+    assertEquals(slots(right(ours.adopt(candidate)).selection), Vector[BigInt](1, 3, 4))
   }
 
   test("a candidate longer than the limit, forked one block deep") {

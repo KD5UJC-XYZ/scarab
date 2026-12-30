@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState, Word32}
 import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   EraTag,
+  Hash32,
   NewEpochState,
   ShelleyBasedEra,
   SlotNo,
@@ -40,9 +41,9 @@ object Checkpoint:
   /** The origin of a chain that starts in a Shelley-based era: its nonces are the hash of the bytes
     * of the Shelley genesis file.
     */
-  def origin(context: ConsensusContext, shelleyGenesisHash: Bytes): Checkpoint =
+  def origin(context: ConsensusContext, shelleyGenesisHash: Hash32): Checkpoint =
     val era = context.forks.initialEra(context.geometry.k)(0)
-    Origin(ChainState.Shelley(ProtocolState.initial(era, shelleyGenesisHash).dep, None))
+    Origin(ChainState.Shelley(ProtocolState.initial(era, shelleyGenesisHash.bytes).dep, None))
 
 /** Why a checkpoint is not one a selection of the context starts from. */
 enum StartError extends WordedError:
@@ -67,6 +68,9 @@ enum StartError extends WordedError:
   /** The state is not one of the protocol the era runs. */
   case OtherProtocol(era: Era, state: ChainDepState)
 
+  /** A nonce of the state is not of 32 bytes. */
+  case NonceWidth(nonce: Bytes)
+
   /** The last slot the state records is not the block's. */
   case OtherLastSlot(state: WithOrigin[SlotNo], block: Option[BigInt])
 
@@ -83,14 +87,18 @@ enum StartError extends WordedError:
         "not a block's"
     case OtherProtocol(era, state) =>
       s"the state is of ${ChainDepState.firstEra(state)}'s protocol, which $era does not run"
+    case NonceWidth(nonce) => s"a nonce of ${nonce.size} bytes, not 32"
     case OtherLastSlot(state, block) =>
       s"the state's last slot is $state and the block's ${block.fold("none")(_.toString)}"
 
 /** The ledger a header is judged from, as far as header rules read it: the state after the block at
   * `tip`, with nothing ticked.
   *
-  * The engine cannot check that it is the ledger the chain produces, that its pool distributions
-  * are whole, or, at Origin, that it is of the same network.
+  * The caller answers for it. The engine cannot check that it is the ledger the chain produces, or,
+  * at Origin, that it is of the same network. It does not establish that the pools' shares and keys
+  * and the genesis delegations could come from a chain, and what is wrong there can end in an
+  * ordinary refusal of a good header: with a share its pool does not have, the leader check answers
+  * as for that share.
   */
 enum LedgerAnchor:
   /** @param afterVoting
