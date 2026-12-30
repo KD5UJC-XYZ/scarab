@@ -62,7 +62,7 @@ the workers of ChainSync, BlockFetch and TxSubmission2 and the responders stop w
 development tool `LeiosProbe` cancels a client whose multiplexer stays open while it prints its tally; it never
 uses the connection again.)
 
-Where the reference kills, Scarab's connection ends on its own route, with one exception (the last below):
+Where the reference kills, Scarab's connection ends on its own route:
 - A failure of BlockFetch or KeepAlive ends the connection with that failure in both. The reference keeps the
   synchronous failure over the kill. In Scarab the failure is the protocol's result; `Mux.closed` holds
   whichever abort lands first, the protocol's own or the connection's release (`BearerClosed(Aborted)`). A
@@ -70,9 +70,11 @@ Where the reference kills, Scarab's connection ends on its own route, with one e
 - A clean demotion whose ChainSync does not end in time: if the reference's multiplexer handles the registry's
   kill before the governor's own timeout stops it, it fails with `MiniProtocolAsyncException` for ChainSync and
   traces `Net.Mux.*.MiniProtocolKilled`. Scarab closes the connection on the governor's deactivation timeout.
-- A KeepAlive that ends while BlockFetch still runs, as when the governor closes a connection: in the reference
-  the kill ends the whole connection. On a duplex connection Scarab can release only its outbound use and keep
-  the peer's side.
+- A KeepAlive that ends cleanly while BlockFetch still runs does not occur in the reference. KeepAlive and
+  PeerSharing return only on `Terminate`, which `closePeerConnection` alone tells them. The governor closes warm
+  peers only (`Governor/EstablishedPeers.hs:971`), whose BlockFetch has returned, and the connection's monitoring
+  loop closes a peer only after one of those two returned. So releasing the outbound use alone of a duplex
+  connection, as Scarab does, leaves nothing out.
 
 Where a kill is handled, the reference traces `Net.Mux.*.MiniProtocolKilled`, which Scarab does not write: it
 writes no `Net.Mux` lines yet. These differences are tracked on #1002. A trace configuration that names that namespace is
