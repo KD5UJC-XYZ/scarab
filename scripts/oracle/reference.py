@@ -88,6 +88,37 @@ class Index:
                 f.write(json.dumps(row) + "\n")
 
 
+class NotProjected(RuntimeError):
+    """db-analyser, or the projection of a state it stored, failed: the epochs from there on are missing. `args[0]` has
+    (the seed or segment, the epoch, the traceback) of each."""
+
+
+class OtherSource(ValueError):
+    """The output or working directory holds the work of another analyser or of another chain."""
+
+
+def require_same_source(rows, base, db, release):
+    """OtherSource unless `rows`, the ones already in the output directory, are `release`'s and of the chain in `db`,
+    and `base`, the working copy that is read, holds that chain too. A row that names no analyser was written when
+    11.1.3's was the only one. A block's hash commits to the chain before it, so the newest row's block speaks for the
+    rows before it; the hashes of an ImmutableDB's blocks are in its `secondary` files."""
+    immutable = pathlib.Path(db) / "immutable"
+    others = {r.get("analyser", OWN.version) for r in rows} - {release.version}
+    if others:
+        raise OtherSource(f"the output directory holds rows of the db-analyser of {', '.join(sorted(others))}, not of "
+                          f"{release.version}: give another --out")
+    newest = max(rows, key=lambda r: r["slot"], default=None)
+    if newest is not None and not any(bytes.fromhex(newest["hash"]) in f.read_bytes()
+                                      for f in sorted(immutable.glob("*.secondary"), reverse=True)):
+        raise OtherSource(f"the output directory holds epochs of another chain: block {newest['hash']} at slot "
+                          f"{newest['slot']} is not in {immutable}; give another --out")
+    copied = sorted((base / "immutable").glob("*.secondary"))
+    finished = copied[:-1] or copied  # the newest chunk of `db` may have grown since
+    source = immutable / finished[-1].name if finished else None
+    if source is not None and not (source.exists() and source.read_bytes() == finished[-1].read_bytes()):
+        raise OtherSource(f"{base} is a copy of another chain than {db}: give another --work")
+
+
 def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN.layout):
     """Project one snapshot into the output directory; returns its index row."""
     t = time.monotonic()
@@ -128,6 +159,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         if magic.exists():
             shutil.copyfile(magic, base / "protocolMagicId")
     index = Index(out)
+    require_same_source(index.rows.values(), base, db, release)
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]
     if not todo:
@@ -148,29 +180,34 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
             shutil.copyfile(base / "protocolMagicId", d / "protocolMagicId")
         return d
 
-    def step(analyser, d, epoch, target, previous):
+    def step(chain, d, epoch, target, previous):
         """Store the state of one epoch start and project it; returns (slot, row) or None at the chain's end."""
         started = time.monotonic()
-        stored = analyser.store(target, analyse_from=previous)
+        stored = chain.store(target, analyse_from=previous)
         if stored is None:
             return None
         row = project_into(d / "ledger" / f"{stored}_db-analyser", out, epoch, target, started, utxo_workers,
                            release.layout)
-        row["analyserSeconds"] = round(analyser.last_seconds, 1)
+        row["analyserSeconds"] = round(chain.last_seconds, 1)
+        row["analyser"] = release.version
         index.add(row)
         log({k: row[k] for k in ("epoch", "slot", "era", "utxoSize", "analyserSeconds", "projectSeconds")})
         return stored
 
+    def analyser_over(d, container):
+        return Analyser(docker_launch(config_dir, d, cpus, memory, container, network_none, full_ledger_validation,
+                                      release, analyser), "/db", "/config/config.json")
+
     def seed_chain():
-        d = chain_dir("seed")
-        analyser = Analyser(docker_launch(config_dir, d, cpus, memory, "scarab-k1-seed", network_none,
-                                          full_ledger_validation, release, analyser), "/db", "/config/config.json")
+        d = work / "seed"
         previous = None
         try:
+            d = chain_dir("seed")
+            chain = analyser_over(d, "scarab-k1-seed")
             for i, segment in enumerate(segments):
                 epoch, target = segment[0]
                 try:
-                    stored = step(analyser, d, epoch, target, previous)
+                    stored = step(chain, d, epoch, target, previous)
                 except Exception:
                     failed.append(("seed", epoch, traceback.format_exc()[-1500:]))
                     break
@@ -196,12 +233,11 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         d = chain_dir(f"seg{i}")
         shutil.copytree(src, d / "ledger", dirs_exist_ok=True)
         previous = int(next(src.iterdir()).name.split("_")[0])
-        analyser = Analyser(docker_launch(config_dir, d, cpus, memory, f"scarab-k1-seg{i}", network_none,
-                                          full_ledger_validation, release, analyser), "/db", "/config/config.json")
+        chain = analyser_over(d, f"scarab-k1-seg{i}")
         try:
             for epoch, target in segments[i][1:]:
                 try:
-                    stored = step(analyser, d, epoch, target, previous)
+                    stored = step(chain, d, epoch, target, previous)
                 except Exception:
                     failed.append((f"segment {i}", epoch, traceback.format_exc()[-1500:]))
                     return
@@ -218,5 +254,5 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         for f in futures:
             f.result()
     if failed:
-        log({"failed": failed})
+        raise NotProjected(failed)
     return index.rows

@@ -51,13 +51,23 @@ def reference_cmd(args):
         release = analyse.release_for(args.reference_build, args.analyser)
     except analyse.NoAnalyser as error:
         raise SystemExit(str(error)) from error
-    rows = reference.run(args.config, args.db, args.work, args.out, args.epoch_slots, args.first_epoch,
+    try:
+        rows = reference_rows(args, release)
+    except reference.OtherSource as error:
+        raise SystemExit(str(error)) from error
+    except reference.NotProjected as error:
+        print(json.dumps({"failed": error.args[0]}), flush=True)
+        raise SystemExit("the reference's states were not all projected") from error
+    print(json.dumps({"epochsProjected": len(rows)}))
+
+
+def reference_rows(args, release):
+    return reference.run(args.config, args.db, args.work, args.out, args.epoch_slots, args.first_epoch,
                          args.last_epoch, jobs=args.jobs, seed_every=args.seed_every, cpus=args.cpus,
                          memory=args.memory, live=args.live, log=lambda m: print(json.dumps(m), flush=True),
                          network_none=args.network_none, full_ledger_validation=args.full_ledger_validation,
                          byron_epochs=args.byron_epochs, byron_epoch_slots=args.byron_epoch_slots,
                          release=release, analyser=args.analyser and pathlib.Path(args.analyser).resolve())
-    print(json.dumps({"epochsProjected": len(rows)}))
 
 
 def export_cmd(args):

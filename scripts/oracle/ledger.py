@@ -122,6 +122,9 @@ def params(era, pp):
 
 # ---------------------------------------------------------------- the releases' layouts
 
+BLS_KEY = "a pool with a BLS key, which no era before Dijkstra registers"
+
+
 class Layout(enum.Enum):
     """The release whose `state` files are read, with the parts its `ExtLedgerState` has. 11.2.4 adds the Peras state
     as a third (ouroboros-consensus `88ae3dbc`, `Ouroboros/Consensus/Ledger/Extended.hs:411-433`). Its ledger
@@ -141,6 +144,10 @@ class Layout(enum.Enum):
             fields(part, size, "a stake snapshot's record")
         if snaps[0][2] != 0 or len(snaps[1][1]) != 0:
             raise ValueError("a Leios committee, which no era before Dijkstra has")
+        for part in snaps[:3]:
+            for pool in part[0][1].values():
+                if len(fields(pool, 11, "a pool of a stake snapshot")[5]) != 0:  # `EncCBOR StakePoolSnapShot`
+                    raise ValueError(BLS_KEY)
         return [part[0] for part in snaps[:3]]
 
     def pool_state(self, p):
@@ -150,7 +157,7 @@ class Layout(enum.Enum):
             return fields(p, 10, "a pool state")
         fields(p, 11, "a pool state")
         if len(p[1]) != 0:
-            raise ValueError("a pool with a BLS key, which no era before Dijkstra registers")
+            raise ValueError(BLS_KEY)
         return [p[0], *p[2:]]
 
 

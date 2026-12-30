@@ -138,12 +138,14 @@ class LayoutTest(unittest.TestCase):
     """The records 11.2.4 writes differently (`ledger.Layout`), as cardano-ledger 95b36905 encodes them."""
     OLD, NEW = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2
     SNAPSHOT = [{(0, b"a"): [5, b"p"]}, {b"p": []}]
+    SNAPSHOT_NEW = [SNAPSHOT[0], {b"p": [5, 1, [], 0, b"vrf", [], 1, 2, 3, 1, b"r"]}]
     POOL = [b"vrf", 1, 2, Fraction(1, 2), [0, b"r"], [], [], None, 500, []]
 
     def test_each_layout_reads_its_own_snapshots_and_pools(self):
         plain, committee = [self.SNAPSHOT] * 3, []
         self.assertEqual(self.OLD.snapshots([*plain, 7]), plain)
-        self.assertEqual(self.NEW.snapshots([[self.SNAPSHOT, 4, 0], [self.SNAPSHOT, committee], [self.SNAPSHOT], 7]), plain)
+        new = self.SNAPSHOT_NEW
+        self.assertEqual(self.NEW.snapshots([[new, 4, 0], [new, committee], [new], 7]), [new] * 3)
         self.assertEqual(self.OLD.pool_state(self.POOL), self.POOL)
         self.assertEqual(self.NEW.pool_state([self.POOL[0], [], *self.POOL[1:]]), self.POOL)
 
@@ -161,8 +163,120 @@ class LayoutTest(unittest.TestCase):
         for snapshots in ([[snapshot, 4, 9], [snapshot, []], [snapshot], 7], [[snapshot, 4, 0], [snapshot, [[1, []]]], [snapshot], 7]):
             with self.assertRaisesRegex(ValueError, "Leios committee"):
                 self.NEW.snapshots(snapshots)
+        new = self.SNAPSHOT_NEW
+        keyed = [new[0], {b"p": [*new[1][b"p"][:5], [b"k"], *new[1][b"p"][6:]]}]
+        for mark, set_, go in ((keyed, new, new), (new, keyed, new), (new, new, keyed)):
+            with self.assertRaisesRegex(ValueError, "BLS key"):
+                self.NEW.snapshots([[mark, 4, 0], [set_, []], [go], 7])
+        with self.assertRaisesRegex(ValueError, "expected 11"):
+            self.NEW.snapshots([[self.SNAPSHOT, 4, 0], [new, []], [new], 7])
         with self.assertRaisesRegex(ValueError, "BLS key"):
             self.NEW.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]])
+
+
+class ReferenceRunTest(unittest.TestCase):
+    """`reference.run` over a chain of three epochs, with the analyser's process and the projection faked."""
+    HASHES = {epoch: bytes([epoch]) * 32 for epoch in (1, 2, 3)}
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        self.launched, self.broken = [], False
+        self.source("db", self.HASHES)
+
+    def source(self, name, hashes):
+        immutable = self.root / name / "immutable"
+        immutable.mkdir(parents=True)
+        (immutable / "00000.secondary").write_bytes(b"\0" * 16 + b"".join(hashes.values()))
+
+    def run_reference(self, release=reference.OWN, db="db", work="work", analyser=None, seed_every=2, hashes=None):
+        """`run` on a daemon thread, as a run that waits for ever must fail its test and not hold it."""
+        import threading
+        from unittest import mock
+
+        def process(argv, **_):
+            self.launched.append(argv)
+            slot = argv[argv.index("--store-ledger") + 1]
+            ledger_dir = pathlib.Path(next(a for a in argv if a.endswith(":/db"))[:-4]) / "ledger"
+            (ledger_dir / f"{slot}_db-analyser").mkdir()
+            if self.broken:
+                return subprocess.CompletedProcess(argv, 1, "", "cannot read the chain")
+            return subprocess.CompletedProcess(argv, 0, f"Snapshot stored at SlotNo {slot}", "")
+
+        def reduced(snapshot, **_):
+            slot = int(snapshot.name.split("_")[0])
+            return {"point": {"slot": slot, "hash": (hashes or self.HASHES)[slot // 100].hex()}, "era": "Conway",
+                    "epoch": slot // 100, "utxo": {"count": 1}}
+        ended = []
+
+        def body():
+            try:
+                ended.append(reference.run(self.root, self.root / db, self.root / work, self.root / "out", 100, 1, 3,
+                                           jobs=2, seed_every=seed_every, log=lambda _: None, release=release,
+                                           analyser=analyser))
+            except BaseException as error:
+                ended.append(error)
+        real = subprocess.run
+        with mock.patch.object(analyse.subprocess, "run",
+                               side_effect=lambda argv, **kw: process(argv) if argv[0] == "docker" else real(argv, **kw)), \
+                mock.patch.object(ledger, "reduced", side_effect=reduced):
+            thread = threading.Thread(target=body, daemon=True)
+            thread.start()
+            thread.join(20)
+        self.assertFalse(thread.is_alive(), "the run waits for ever")
+        if isinstance(ended[0], BaseException):
+            raise ended[0]
+        return ended[0]
+
+    def test_a_fresh_run_projects_every_epoch_with_the_analyser_of_its_release(self):
+        given = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
+        for release, analyser in ((reference.OWN, None), (given, "/files/db-analyser")):
+            with self.subTest(release.version):
+                self.launched.clear()
+                shutil.rmtree(self.root / "out", ignore_errors=True)
+                rows = self.run_reference(release, analyser=analyser)
+                self.assertEqual({e: r["analyser"] for e, r in rows.items()}, dict.fromkeys((1, 2, 3), release.version))
+                self.assertEqual(len(self.launched), 3)
+                for argv in self.launched:
+                    self.assertEqual(argv[argv.index("--entrypoint") + 1], release.program)
+                    self.assertEqual(f"/files/db-analyser:{analyse.GIVEN}:ro" in argv, analyser is not None)
+
+    def test_an_analyser_that_cannot_be_started_ends_the_run(self):
+        from unittest import mock
+        with mock.patch.object(reference, "docker_launch", side_effect=OSError("no docker")), \
+                self.assertRaisesRegex(OSError, "no docker"):
+            self.run_reference()
+
+    def test_an_analyser_that_fails_is_no_finished_run(self):
+        self.broken = True
+        with self.assertRaisesRegex(reference.NotProjected, "cannot read the chain"):
+            self.run_reference()
+
+    def test_the_rows_of_another_analyser_are_not_returned(self):
+        self.run_reference()
+        with self.assertRaisesRegex(reference.OtherSource, "of 11.1.3, not of 11.2.4"):
+            self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
+        self.launched.clear()
+        self.assertEqual((len(self.run_reference()), self.launched), (3, []))
+
+    def test_a_row_of_before_names_no_analyser_and_is_11_1_3s(self):
+        self.run_reference()
+        index = self.root / "out" / "index.jsonl"
+        index.write_text("".join(json.dumps({k: v for k, v in json.loads(line).items() if k != "analyser"}) + "\n"
+                                 for line in index.read_text().splitlines()))
+        self.assertEqual(len(self.run_reference()), 3)
+        with self.assertRaises(reference.OtherSource):
+            self.run_reference(analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2], analyser="/files/db-analyser")
+
+    def test_another_chain_needs_its_own_directories(self):
+        self.run_reference()
+        self.source("fork", {**self.HASHES, 3: b"\x09" * 32})
+        with self.assertRaisesRegex(reference.OtherSource, "give another --out"):
+            self.run_reference(db="fork", work="work-of-its-own")
+        shutil.rmtree(self.root / "out")
+        with self.assertRaisesRegex(reference.OtherSource, "give another --work"):
+            self.run_reference(db="fork")
 
 
 class LedgerPiecesTest(unittest.TestCase):
