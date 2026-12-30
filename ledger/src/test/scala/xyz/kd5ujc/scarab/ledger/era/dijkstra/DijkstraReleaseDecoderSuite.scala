@@ -12,6 +12,12 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * (cardano-ledger f649f975 and 29a7d656) read other bytes than the Leios build's and 12.0's: an
   * empty set of guards and a purpose named twice in the redeemers' map, which both take, and a
   * pool's voting key and proof, which 11.1 has no place for and 11.2 reads compressed.
+  *
+  * The cases go through [[DijkstraTx.fromSubmission]], the standalone decoder of a submission, for
+  * these fields only. It first reads the bytes with the generic CBOR reader, which refuses a nested
+  * indefinite byte string in the metadata that release 11.1's ledger reads (`Metadata.hs:224-231`,
+  * cardano-ledger f649f975); under 11.1 the node takes that form from a peer in the peer codec's
+  * own reader (`RelayedTransactions` of the node's mempool).
   */
 class DijkstraReleaseDecoderSuite extends FunSuite:
   private val releases = Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
