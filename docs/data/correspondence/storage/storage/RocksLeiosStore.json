@@ -656,6 +656,7 @@
  "glue": [
   {
    "definitions": [
+    "def storage.RocksLeiosStore.admissible",
     "def storage.RocksLeiosStore.firstOpen",
     "def storage.RocksLeiosStore.lockFile",
     "def storage.RocksLeiosStore.stagingRoot",
