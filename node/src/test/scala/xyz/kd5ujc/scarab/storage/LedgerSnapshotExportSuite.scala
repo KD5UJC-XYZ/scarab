@@ -591,6 +591,36 @@ class LedgerSnapshotExportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
 
   // The export is held where it takes the lease, its path resolved: a tick runs it until nothing
   // else can go on. The link then names another directory.
+  test("an output that leads into the source through a link and .. is refused") {
+    tempDir.use { root =>
+      for
+        input <- fixture(root, "conway-4593")
+        (db, _, _) = input
+        (outside, elsewhere) = (root / "outside", root / "elsewhere")
+        _ <- IO.blocking {
+          JFiles.createDirectory(outside.toNioPath)
+          JFiles.createDirectories((elsewhere / "inner").toNioPath)
+          JFiles.createSymbolicLink((outside / "link").toNioPath, (db / "snapshots").toNioPath)
+          JFiles.createSymbolicLink((outside / "other").toNioPath, (elsewhere / "inner").toNioPath)
+        }
+        before <- IO(fingerprint(db))
+        within = Path(s"$outside/link/..")
+        nested <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, within)))
+        after <- IO(fingerprint(db))
+        // the same path outside the source is where the file system says
+        named = Path(s"$outside/other/..")
+        exported <- attempt(LedgerSnapshotExport.run[IO](LedgerSnapshotExport.Config(db, named)))
+        report = exported.fold(e => fail(e.message), identity)
+        made = elsewhere.toNioPath.resolve(report.directory.toNioPath.getFileName)
+        reported <- IO.blocking(report.directory.toNioPath.toRealPath())
+      yield
+        assertEquals(nested, Left(LedgerSnapshotExport.Error.OutputWithinSource(within)))
+        assertEquals(after, before)
+        assert(report.directory.toString.startsWith(named.toString), report.directory.toString)
+        assertEquals(reported, made.toRealPath())
+    }
+  }
+
   test("an export reads the database it owns, whatever the link it was given names later") {
     tempDir.use { root =>
       for

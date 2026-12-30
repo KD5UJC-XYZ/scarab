@@ -117,22 +117,14 @@ object LedgerSnapshotExport:
       def raise[E <: SnapshotTables.Error, A](error: E): F[A] = errors.raise(Error.Tables(error))
     def lift[A](result: Either[Error, A]): F[A] = result.fold(_.raise[F, A], F.pure)
     def guard[A](what: String)(body: => A): F[A] = AtomicFile.guard[F, A](what)(body)
-    def fresh(path: Path): F[Unit] =
-      guard(path.toString)(JFiles.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
-        .flatMap(exists => F.whenA(exists)(Error.Collision(path).raise[F, Unit]))
+    def fresh(path: Path, named: Path): F[Unit] =
+      guard(named.toString)(JFiles.exists(path.toNioPath, LinkOption.NOFOLLOW_LINKS))
+        .flatMap(exists => F.whenA(exists)(Error.Collision(named).raise[F, Unit]))
 
-    /** Resolve existing ancestors before creating anything, including a not-yet-existing output. */
-    def separate(owned: Path): F[Unit] = guard(config.out.toString) {
-      val db = owned.toNioPath.toRealPath()
-      @annotation.tailrec
-      def canonical(
-          at: java.nio.file.Path,
-          suffix: List[java.nio.file.Path]
-      ): java.nio.file.Path =
-        if JFiles.exists(at) then suffix.foldLeft(at.toRealPath())(_.resolve(_)).normalize()
-        else canonical(at.getParent, at.getFileName :: suffix)
-      canonical(config.out.toNioPath.toAbsolutePath.normalize(), Nil).startsWith(db)
-    }.flatMap(inside => F.whenA(inside)(Error.OutputWithinSource(config.out).raise[F, Unit]))
+    /** Refuse an output in the source. `out` is `config.out` resolved, before anything is made. */
+    def separate(owned: Path, out: Path): F[Unit] =
+      guard(config.out.toString)(out.toNioPath.startsWith(owned.toNioPath.toRealPath()))
+        .flatMap(inside => F.whenA(inside)(Error.OutputWithinSource(config.out).raise[F, Unit]))
 
     def select(owned: Path): F[Path] =
       val snapshots = owned / "snapshots"
@@ -202,7 +194,7 @@ object LedgerSnapshotExport:
         }
       else SnapshotV10.sections(content, config.layout)
 
-    def writeSnapshot(owned: Path, snapshot: Path, stage: Path): F[Report] =
+    def writeSnapshot(owned: Path, out: Path, snapshot: Path, stage: Path): F[Report] =
       for
         fileBytes <- files.readAll(snapshot).compile.to(Chunk).map(_.toArray)
         content <- lift(FileLedgerSnapshots.verified(fileBytes).leftMap(Error.Storage(_)))
@@ -256,8 +248,11 @@ object LedgerSnapshotExport:
           CheckpointDigest.admit(checkpointDir.toNioPath, binding)
         )
         _ <- lift(admitted.leftMap(Error.Storage(_)))
-        directory = config.out / (anchor.slot.toString + "_scarab")
-        _ <- fresh(directory)
+        name = anchor.slot.toString + "_scarab"
+        directory = out / name
+        // the path as given: fs2's `/` would take out a `..` without following the link before it
+        named = Path.fromNioPath(config.out.toNioPath.resolve(name))
+        _ <- fresh(directory, named)
         logs = stage / "rocks-logs"
         _ <- files.createDirectories(logs)
         summary <- ext.ledgerState.state match
@@ -296,12 +291,12 @@ object LedgerSnapshotExport:
           stage / "meta",
           Seq(text.getBytes("UTF-8"))
         )
-        _ <- publish(stage, config.out, directory, DirectorySync.native[F])
-      yield Report(anchor, haskell.era, summary.entries, directory, build)
+        _ <- publish(stage, out, directory, DirectorySync.native[F])
+      yield Report(anchor, haskell.era, summary.entries, named, build)
 
-    val stage = Resource.make(
+    def stage(out: Path) = Resource.make(
       guard(config.out.toString) {
-        Path.fromNioPath(JFiles.createTempDirectory(config.out.toNioPath, ".scarab-export-"))
+        Path.fromNioPath(JFiles.createTempDirectory(out.toNioPath, ".scarab-export-"))
       }
     )(dir => guard(dir.toString)(RocksUtxoStore.deleteTree(dir.toNioPath)))
     def present(db: Path): F[Unit] =
@@ -312,9 +307,14 @@ object LedgerSnapshotExport:
     present(config.db) *> DatabaseOwnership.resourceResolved[F](config.db).use { owned =>
       (present(owned) *> PlutusVmDatabase.isScalusMarked[F](owned.toNioPath).flatMap { marked =>
         F.whenA(marked)(Error.EvaluationDatabase(config.db).raise[F, Unit])
-      } *> separate(owned) *> select(owned).flatMap { snapshot =>
-        files.createDirectories(config.out) *> stage.use(writeSnapshot(owned, snapshot, _))
-      }).handleErrorWith {
+      } *> (for
+        // resolved once, as the file system does, and all is written there
+        out <- DatabaseOwnership.resolve[F](config.out)
+        _ <- separate(owned, out)
+        snapshot <- select(owned)
+        _ <- files.createDirectories(out)
+        report <- stage(out).use(writeSnapshot(owned, out, snapshot, _))
+      yield report)).handleErrorWith {
         case error: java.io.IOException =>
           errors.raise(Error.Storage(StorageError.Io(config.db.toString, error)))
         case error => F.raiseError(error)
