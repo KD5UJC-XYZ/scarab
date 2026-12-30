@@ -7,7 +7,7 @@ import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.Path
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files as JFiles
+import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
@@ -310,10 +310,15 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     }
   }
 
-  // a hard-linked copy of a directory whose first start was cut short, once that one started again
-  test("the record of an identity leaves a file alone that shares its unfinished file's inode") {
+  // a hard-linked copy of a directory whose first start was cut short, once that one started again;
+  // and a link, beside an identity that 12.0 binds, as a link is data where there is none
+  test("the record of an identity leaves alone what its unfinished file is linked to") {
     val foreign = setup.identity.copy(magic = setup.identity.magic + 1).render
-    ReferenceBuild.values.toList.traverse_ { build =>
+    val hard = (at: JPath, to: JPath) => JFiles.createLink(at, to)
+    val symbolic = (at: JPath, to: JPath) => JFiles.createSymbolicLink(at, to)
+    val unbound = setup.identity.copy(dijkstraGenesis = None).render
+    (ReferenceBuild.values.toList.map((_, hard, None)) :+
+      (ReferenceBuild.Release12_0, symbolic, Some(unbound))).traverse_ { (build, link, before) =>
       tempDir.use { dir =>
         val (db, other) = (dir / "db", dir / "other")
         for
@@ -322,8 +327,9 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
             JFiles.createDirectory(other.toNioPath)
           }
           _ <- seeded(other, foreign)
+          _ <- before.traverse_(seeded(db, _))
           _ <- IO.blocking(
-            JFiles.createLink(
+            link(
               (db / s"${NetworkIdentityFile.FileName}.tmp").toNioPath,
               (other / NetworkIdentityFile.FileName).toNioPath
             )

@@ -42,19 +42,25 @@ final class AdmittedDatabase private (
 )
 
 object AdmittedDatabase:
-  /** The file that a record of the identity fills before it is renamed ([[AtomicFile]]), if one
-    * that was cut short left it in `dir`.
-    */
-  private def unfinishedIdentity(dir: JPath): Option[JPath] =
-    Some(dir.resolve(s"${NetworkIdentityFile.FileName}.tmp"))
-      .filter(Files.isRegularFile(_, LinkOption.NOFOLLOW_LINKS))
+  /** The file that a record of the identity fills before it is renamed ([[AtomicFile]]). */
+  private def identityTemporary(dir: JPath): JPath =
+    dir.resolve(s"${NetworkIdentityFile.FileName}.tmp")
 
-  /** Remove [[unfinishedIdentity]], so that the next record makes the file anew: in a hard-linked
-    * copy of a database it can be another database's identity, which a write would change.
+  /** [[identityTemporary]], if a record that was cut short left it in `dir`. */
+  private def unfinishedIdentity(dir: JPath): Option[JPath] =
+    Some(identityTemporary(dir)).filter(Files.isRegularFile(_, LinkOption.NOFOLLOW_LINKS))
+
+  /** Remove [[identityTemporary]], a file or a link, so that the next record makes the file anew:
+    * it can be another database's identity, by a link or in a hard-linked copy, which a write would
+    * change.
     */
   private def discardUnfinished[F[_]: Sync](dir: Path)(using Raise[F, StorageError]): F[Unit] =
     AtomicFile.guard[F, Unit](dir.toString)(
-      unfinishedIdentity(dir.toNioPath).foreach(Files.delete)
+      Some(identityTemporary(dir.toNioPath))
+        .filter(file =>
+          Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(file)
+        )
+        .foreach(Files.delete)
     )
 
   /** Who asks for the database.
