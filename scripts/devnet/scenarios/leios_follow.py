@@ -7,7 +7,8 @@ under which the Leios build keeps its endorser-block store, `LeiosStorage.follow
 (`--local-socket`). It reads the genesis directory `start_nodes` writes, whose `config.json` is the cluster's own,
 `LeiosMinOfferLead` included. Its container joins the reference container's network namespace
 (`cluster.scala_container`), so it reaches reference node `--follow-node` at `127.0.0.1:<port>` of `ports.json`,
-starting before the network's clock (`CLOCK_LEAD`) and crossing into Dijkstra live.
+started at once in the `CLOCK_LEAD` seconds before the network's clock; a forging one that is not running by then
+makes the run incomplete (`late_start`).
 
 The end of the run is ordered so that the whole chain the Scala node selected lies in the reference nodes'
 ImmutableDBs, which `leios_traffic` reads after the nodes stop: once every reference node is past the block the load
@@ -37,6 +38,7 @@ A reference node ends its connection with a peer that asks it for an endorser bl
 does not hold. Each such refusal of a request of the follower's is read from the nodes' logs (`refused_requests`)
 and judged (`refused_verdict`): one for what nothing offered the follower on that connection fails the run.
 """
+import calendar
 import json
 import os
 import re
@@ -592,7 +594,7 @@ def require_classes(args, store_check=True):
             raise SystemExit(f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build")
 
 
-# the network's clock starts this long after its genesis is made, so that the follower runs before the first block
+# the network's clock starts this long after its genesis is made: time for the nodes and the follower to start
 CLOCK_LEAD = 60
 
 
@@ -610,29 +612,27 @@ def start(args, voter=None, forges=False, *, trust_node=False):
     return process
 
 
-def late_start(events):
-    """Why a forging follower started too late to be judged, or None: it logged `noLedgerView` before its first block.
-    The forecast from genesis ends at slot 3k/f, and a follower without a block by then has a ledger view for no later
-    slot. A reference node drops a peer still at genesis once its own chain is more than k blocks long, so a follower
-    that connects after block k can miss that slot by the time it has connected again."""
-    for e in events:
-        if e.get("event") == "extended":
-            return None
-        if e.get("event") == "noLedgerView":
-            return (f"the follower had no block by slot {e.get('slot')}, the end of the forecast from genesis: it "
-                    f"started too late to be judged")
-    return None
+def genesis_start(root):
+    """When the network's clock starts, in seconds of the Unix epoch, from the Shelley genesis of the run."""
+    shelley = json.loads((root / "genesis" / "shelley-genesis.json").read_text())
+    return calendar.timegm(time.strptime(shelley["systemStart"], "%Y-%m-%dT%H:%M:%SZ"))
 
 
-def first_block(root, process, kinds, deadline):
-    """Wait for the follower's first block, until `deadline`; returns `late_start`'s reason, or None, also when the
-    follower failed otherwise or the time ended, which the run's next check of it reports."""
+def late_start(root, process, kinds):
+    """Why a forging follower started too late to be judged, or None. It waits until the follower's own clock says that
+    it runs before the network's (`startTimeInTheFuture`), at the longest until the network's clock starts. A reference
+    node drops a peer still at genesis once its own chain is more than k blocks long, so a follower that starts later
+    can miss slot 3k/f, where the forecast from genesis ends, by the time it has connected again. What a follower that
+    was in time does after this is the follower's own; so is a failure before it, which the run's next check reports."""
+    start = genesis_start(root)
     while True:
+        over = time.time() >= start
         events, _ = read_log(SINGLE_FOLLOWER.log(root))
-        late = late_start(events)
-        if late or tip_block(events) is not None or problem(root, process, kinds) or time.monotonic() > deadline:
-            return late
-        time.sleep(1)
+        if any(e.get("event") == "startTimeInTheFuture" for e in events) or problem(root, process, kinds):
+            return None
+        if over:
+            return "the follower was not running when the network's clock started: too late to be judged"
+        time.sleep(0.5)
 
 
 def problem(root, process, kinds):

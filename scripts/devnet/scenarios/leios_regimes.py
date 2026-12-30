@@ -899,7 +899,7 @@ def _drive(args, root, started, early, late):
                                     launches=args.launches)
     follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True, trust_node=True)
     log({"scarabStarted": {"pool": args.forger, "follows": 1}})
-    started_late = leios_follow.first_block(root, follower, severities, deadline)
+    started_late = leios_follow.late_start(root, follower, severities)
     if started_late:
         raise SystemExit(f"INCOMPLETE: leios-regimes: {started_late}")
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)
