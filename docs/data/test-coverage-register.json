@@ -1800,6 +1800,23 @@
       "candidateRequired": false
     },
     {
+      "id": "headers-the-reference-adopted",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The headers of Byron to Conway that the reference made or adopted: the devnet chain that crosses every era and the recorded preprod blocks.",
+      "assertion": "Every header the reference adopted passes the header rules against the ledger of the block before it, its signatures, VRF and leader checks included, and leaves the chain-dependent state that applying its block leaves.",
+      "rationale": "The header rules differ in structure from the reference; its adoption of these headers is the comparison, on accepted cases only. The chain-dependent states are compared with Scarab's own block application, not with recorded states.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
+      "resolution": "GenesisHeaderRulesSuite checks every recorded header.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/GenesisHeaderRulesSuite.scala",
+        "fixtures/eras/blocks.hex",
+        "fixtures/preprod/blocks.hex"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "leios-ntc-query-answers",
       "classification": "native-parity",
       "status": "covered",

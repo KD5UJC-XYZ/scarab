@@ -97,7 +97,8 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
         )
       )
       .getOrElse(
-        prepareInEra(ledger, afterVoting, tip, prev, h, forecastLimit, genericEnvelope, cfg, glob)
+        ShelleyHeaderRules
+          .prepare(ledger, afterVoting, tip, prev, h, forecastLimit, genericEnvelope, cfg, glob)
           .map(ShelleyValidated(_, LeiosView.WithoutLeios, LeiosCert.Absent))
       )
 
@@ -146,127 +147,6 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       firstShelley.fold(config)(first => config.copy(geometry = config.geometry.resolved(first)))
     val glob = firstShelley.fold(globals)(first => globals.copy(firstEpoch = first))
     rules.announcement(cfg, Globals(glob, cfg.geometry), ledger, afterVoting, tip, prev, header)
-
-  /** The header rules of the eras before Dijkstra, and of Dijkstra in a build that does not run
-    * Praos2 for it ([[Praos2Headers.of]]).
-    */
-  private def prepareInEra[E <: EraTag](
-      ledger: EraRead[E],
-      afterVoting: Long,
-      tip: Option[BlockRef],
-      prev: ProtocolState,
-      h: Header.Shelley,
-      forecastLimit: Option[BigInt],
-      genericEnvelope: Either[HeaderError, Unit],
-      cfg: PraosConfig,
-      glob: LedgerGlobals
-  ): HeaderRules.Prepared[ProtocolState] =
-    val geometry = cfg.geometry
-    val ledgerEpoch = ledger.epoch.toBigInt
-    val epoch = geometry.epochOf(h.slot)
-    val tipSlot = tip.fold(BigInt(0))(_.slot)
-    if epoch < ledgerEpoch then
-      HeaderRules.Prepared.Invalid(
-        HeaderError.Structure(HeaderStructureProblem.EpochPrecedes(epoch, ledgerEpoch))
-      )
-    else if h.slot >= forecastLimit.getOrElse(
-        tip.fold(geometry.stabilityWindow.toBigInt)(t =>
-          t.slot + 1 + geometry.stabilityWindow.toBigInt
-        )
-      )
-    then
-      HeaderRules.Prepared.Unknown(
-        HeaderRules.ForecastReason.Horizon(h.slot, tipSlot)
-      )
-    else
-      // `futureForecast` ticks with TICKF (cardano-ledger f649f975, `Shelley/Rules/Tick.hs:185-242`,
-      // `Conway/Rules/Tickf.hs:34-66`; forecast range in consensus 82ecba32
-      // `Shelley/Ledger/SupportsProtocol.hs:51-77, 100-125`): only into the next epoch does it take
-      // the mark distribution and the next parameters; for a later epoch the current ones stay
-      // (`curEpochNo /= succ (nesEL nes)`), and the genesis delegations are adopted at the slot.
-      val nextEpoch = epoch == ledgerEpoch + 1
-      val params = ledger.forecastParams(Globals(glob, geometry), h.slot)
-      val pools = ledger.leaderPools(nextEpoch = nextEpoch)
-      val anchorEra = EraNes.eraOf(ledger.era)
-      // the translated ledger of a Byron anchor is already the one era its forecast may enter
-      val expected =
-        if forecastLimit.isDefined then anchorEra
-        else
-          cfg.forks.forecastEra(geometry.k)(
-            Hfc.Pending(anchorEra, ledgerEpoch, ledger.definiteUpdateMajor, afterVoting),
-            epoch
-          )
-      val envelope =
-        cfg.forks
-          .check(
-            h.era,
-            expected,
-            epoch,
-            h.protocolVersion._1,
-            params.protocolMajor,
-            h.raw.size,
-            params.maxBlockHeaderSize,
-            h.bodySize,
-            params.maxBlockBodySize
-          )
-          .leftMap(HeaderError.Envelope(_))
-      val delegations = ledger.genDelegsAt(h.slot)
-      HeaderRules.Prepared.Check(() =>
-        val checked: Either[HeaderError | ProviderDefect, ProtocolState] =
-          genericEnvelope.flatMap(_ => envelope).flatMap { _ =>
-            ProtocolHeader
-              .fromHeader(h, glob.referenceBuild)
-              .leftMap(HeaderError.Structure(_))
-              .flatMap {
-                case ProtocolHeader.PBft(_) =>
-                  Left(
-                    HeaderError.Structure(
-                      HeaderStructureProblem.HeaderProtocolMismatch(h.era, HeaderProtocolKind.PBft)
-                    )
-                  )
-                case ProtocolHeader.TPraos(tpraosHeader) =>
-                  // TPraos runs through Alonzo, whose `ppDG` is the parameter at every version
-                  // (`Alonzo/PParams.hs:338`, cardano-ledger f649f975); Babbage runs Praos.
-                  val ticked = Praos.tick(prev, h.era, epoch, params.extraEntropy)
-                  ticked.dep match
-                    case ChainDepState.TPraos(tpraosState) =>
-                      val view = LedgerView(params.d, params.extraEntropy, delegations, pools)
-                      TPraos
-                        .update(tpraosState, tpraosHeader, view, cfg)
-                        .map(v => ProtocolState(ChainDepState.TPraos(v.state), ticked.extras))
-                        .leftMap[HeaderError | ProviderDefect] {
-                          case defect: ProviderDefect => defect
-                          case error: TPraosError     => HeaderError.TPraos(error)
-                        }
-                    case ChainDepState.PBft(_) | ChainDepState.Praos(_) | ChainDepState.Praos2(_) =>
-                      Left(HeaderError.TPraos(TPraosError.WrongState(h.era)))
-                case ProtocolHeader.Praos(praosHeader: PraosHeader[e]) =>
-                  given EraConsensusConfig[e] =
-                    EraConsensusConfig.forEra(using praosHeader.eraWitness, glob.referenceBuild)
-                  val ticked = Praos.tick(prev, h.era, epoch)
-                  ticked.dep match
-                    case ChainDepState.Praos(praosState) =>
-                      Praos
-                        .validate(
-                          praosState,
-                          praosHeader,
-                          StakeView.Known(pools),
-                          cfg
-                        )
-                        .map((next, _) => ProtocolState(ChainDepState.Praos(next), ticked.extras))
-                        .leftMap[HeaderError | ProviderDefect] {
-                          case defect: ProviderDefect => defect
-                          case error: PraosError      => HeaderError.Praos(error)
-                        }
-                    case ChainDepState.PBft(_) | ChainDepState.TPraos(_) |
-                        ChainDepState.Praos2(_) =>
-                      Left(HeaderError.Praos(PraosError.WrongState(h.era)))
-                case ProtocolHeader.Praos2(_) =>
-                  Left(HeaderError.Praos(PraosError.WrongState(h.era)))
-              }
-          }
-        HeaderRules.outcome(checked)
-      )
 
 /** The header rules of a Dijkstra header in the build whose Dijkstra runs Praos2, the Leios build
   * (`type BlockProtocol (ShelleyBlock (Praos2 c) DijkstraEra)`, ouroboros-consensus 2416493b

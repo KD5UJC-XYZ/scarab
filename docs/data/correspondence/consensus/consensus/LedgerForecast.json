@@ -1,0 +1,52 @@
+{
+ "entries": {
+  "def consensus.MirrorForecast.genDelegsAt": {
+   "class": "Gap",
+   "digest": "26fa446d1f2cc65c",
+   "note": "The delegations in force that adoptGenesisDelegs leaves: every change due at the slot, the latest of a genesis key, over the current ones. It applies the changes in the order of their slots, where the reference keeps the greatest slot of each key; MirrorForecastSuite checks it against values written by hand, and no reference comparison covers it",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Tick.hs",
+     "lines": [
+      112,
+      138
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "adoptGenesisDelegs"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.MirrorForecast#definiteUpdateMajor",
+    "def consensus.MirrorForecast#epoch",
+    "def consensus.MirrorForecast#forecastParams",
+    "def consensus.MirrorForecast#genDelegsAt",
+    "def consensus.MirrorForecast#leaderPools",
+    "def consensus.MirrorForecast#state",
+    "def consensus.MirrorForecast.leaderPools",
+    "object consensus.MirrorForecast",
+    "trait consensus.MirrorForecast"
+   ],
+   "reason": "Those readings of a NewEpochState: its fields, the pool distribution in the vocabulary of the header rules, and EraLedger.nextEpochParamsAt, which is mapped"
+  },
+  {
+   "definitions": [
+    "def consensus.LedgerForecast#definiteUpdateMajor",
+    "def consensus.LedgerForecast#epoch",
+    "def consensus.LedgerForecast#era",
+    "def consensus.LedgerForecast#forecastParams",
+    "def consensus.LedgerForecast#genDelegsAt",
+    "def consensus.LedgerForecast#leaderPools",
+    "trait consensus.LedgerForecast"
+   ],
+   "reason": "What the header rules read of a ledger state to forecast a view, so that any ledger can give it; the reference reads its LedgerState"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/LedgerForecast.scala"
+}

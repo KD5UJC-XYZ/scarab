@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.read
 
+import xyz.kd5ujc.scarab.consensus.MirrorForecast
 import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, NewEpochState}
 
@@ -19,4 +20,4 @@ object LeaderPools:
   /** The mirror's `nesPd` as it is. */
   given [E <: EraTag]: LeaderPools[NewEpochState[E]] with
     extension (nes: NewEpochState[E])
-      def leaderPools: flat.PoolDistribution = EraRead.leaderPools(nes.pd)
+      def leaderPools: flat.PoolDistribution = MirrorForecast.leaderPools(nes.pd)

@@ -38,7 +38,7 @@ intersection-ledger time forecast before validating the header;
 view. The shared implementation preserves this ordering, Byron's exclusive
 `NOW+1+2k` forecast (`Byron/Ledger/Ledger.hs:268–320`) and the initial Shelley forecast
 (`CanHardFork.hs:421–470`). A missing forecast waits for ledger progress; it cannot
-fall back to an unchecked header. The private `ShelleyHeaderForecast` checks the
+fall back to an unchecked header. `ShelleyHeaderRules` (`consensus`) checks the
 same forecast parameters and envelope on both sides of an epoch boundary.
 
 `PraosHeaderValidationSuite` uses actual ChainSync/BlockFetch clients without a
