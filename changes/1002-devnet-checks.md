@@ -15,3 +15,5 @@
 - A LocalTxMonitor check of `e2e` fails when a node refuses its payment, unless for spent inputs alone and with the
   payment in its mempool or on its chain.
 - `relay --node-image` runs the pools and the Haskell relay on the `cardano-node` of another reference image.
+- `ntc` under `--reference-build 11.2` submits transactions tagged Dijkstra to both nodes: one that both must take, and
+  one its decoder refuses, on which both must end the connection.

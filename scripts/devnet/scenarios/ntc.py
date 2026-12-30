@@ -15,7 +15,10 @@ Three comparisons on one cluster, the Scala node following it with `--local-sock
      `cardano-cli transaction submit` prints. Each transaction and prefix the reference's codec refuses
      (`ntclocal.REFUSED_SUBMISSIONS`, `REFUSED_WHOLE_SUBMISSIONS` and Byron's refused forms) must end a
      connection of its own on both nodes, and each Byron payload its decoder reads
-     (`ntclocal.byron_submissions`) must get the same `MsgRejectTx` from both.
+     (`ntclocal.byron_submissions`) must get the same `MsgRejectTx` from both. Under 11.2, whose nodes read a
+     transaction of Dijkstra and then read it again as the ledger's era, a payment sent under Dijkstra's index to
+     each node must be accepted and reach both ledgers under its id, and one Dijkstra's decoder refuses must end
+     the connection on both.
   4. Local ChainSync, byte for byte: while the load runs, both sockets are followed from Origin (the
      Scala node serves its immutable store and then its volatile chain), then from the tip, and
      again from a recent block (a backlog); the whole blocks (`#6.24(bytes)` items) must be equal.
@@ -47,9 +50,9 @@ import uuid
 
 from cleanup import LABEL, container_labels
 from .. import cborspan, ledgercompare, ntccli, ntcquery, ntcsafety
-from ..ntclocal import (Session, backlog_follow, compare_follow, first_instruction, live_follow, monitor_rounds,
-                        await_wakes, reads_chunked_ids, tx_id, has_tx_ids, submission_prefixes, submission_answers,
-                        byron_submissions)
+from ..ntclocal import (DIJKSTRA, Session, backlog_follow, compare_follow, first_instruction, live_follow,
+                        monitor_rounds, await_wakes, decodes_dijkstra, dijkstra_refused, reads_chunked_ids, tx_id,
+                        has_tx_ids, submission_prefixes, submission_answers, byron_submissions)
 from ..refusaltext import names_constructor
 from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
                        log_copy_script, node_images, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
@@ -492,13 +495,56 @@ def valid_submission(args, root):
     return result
 
 
+def dijkstra_submission(args, root, wallets):
+    """A payment that Dijkstra's and Conway's decoders both read, sent under Dijkstra's index to each node, from an
+    output of its own for each (`wallets`, by node), so that neither node has met the transaction before. Each has to
+    accept it, and both ledgers have to hold its output under the id of its body."""
+    b = Builder(args.name, ntccli.REFERENCE_SOCKET)
+    result = {}
+    for which, opener in (("h", lambda: open_h(args)), ("s", lambda: open_s(root))):
+        tx = b.tx(wallets[which])
+        row = result[which] = {"txid": tx_id_of(tx), "accepted": False, "heldBy": []}
+        try:
+            with bounded(opener()) as session:
+                refusal = session.submit(tx, era_index=DIJKSTRA)
+            row["accepted"] = refusal is None
+            if refusal is not None:
+                row["refusal"] = refusal.hex()
+        except (RuntimeError, EOFError, OSError, AssertionError) as error:
+            row["error"] = repr(error)
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        for row in result.values():
+            row["heldBy"] = [which for which in "hs" if row["accepted"] and holds(args, which, f"{row['txid']}#0")]
+        if all(row["heldBy"] == ["h", "s"] for row in result.values() if row["accepted"]):
+            break
+        time.sleep(1)
+    return result
+
+
+def holds(args, which, txin):
+    """Whether the ledger of the node `which` has the output `txin`; an unanswered query is no."""
+    status, text = cli(args, which, f"query utxo --tx-in {txin} --output-json")
+    try:
+        return status == 0 and txin in json.loads(text)
+    except ValueError:
+        return False
+
+
+def dijkstra_failures(result):
+    """Failures of a `dijkstra_submission`: a node that did not accept its transaction, or a ledger without it."""
+    return [f"a payment sent as Dijkstra's to the {'reference' if which == 'h' else 'Scala node'} was not accepted and held by both ledgers: {row}"
+            for which, row in result.items() if not (row["accepted"] and row["heldBy"] == ["h", "s"])]
+
+
 def fund_submission_inputs(args):
-    """Fund three private outputs before the load starts. The load and the monitor never select these addresses."""
+    """Fund the private outputs before the load starts. The load and the monitor never select these addresses."""
     b = Builder(args.name, ntccli.REFERENCE_SOCKET)
     source = b.wallet(1)
     amount = 20_000_000
     wallets = {}
-    for role in ("spend", "collateral", "payer"):
+    dijkstra = ("dijkstra-h", "dijkstra-s") if decodes_dijkstra(args.reference_build) else ()
+    for role in ("spend", "collateral", "payer", *dijkstra):
         key = f"/work/ntc-{role}"
         b.sh(f"{CLI} address key-gen --verification-key-file {key}.vkey --signing-key-file {key}.skey")
         addr = b.sh(f"{CLI} address build --payment-verification-key-file {key}.vkey --testnet-magic {MAGIC}")
@@ -853,8 +899,15 @@ def ntc(args):
         # Byron's payloads sent whole: forms their kind's decoder refuses end the connection, and the ones it reads
         # get the era mismatch from both nodes
         byron_refused, byron_answered = byron_submissions()
+        dijkstra, refused = {}, dict(byron_refused)
+        if decodes_dijkstra(args.reference_build):
+            dijkstra = dijkstra_submission(args, root, {w: submission_inputs[f"dijkstra-{w}"] for w in "hs"})
+            failures.extend(dijkstra_failures(dijkstra))
+            print(json.dumps({"dijkstraSubmission": dijkstra}), flush=True)
+            payer = Builder(args.name, ntccli.REFERENCE_SOCKET)
+            refused.update(dijkstra_refused(payer.tx(submission_inputs["dijkstra-h"])))
         prefixes, prefix_failures = submission_prefixes(lambda: bounded(open_h(args)), lambda: bounded(open_s(root)),
-                                                        byron_refused)
+                                                        refused)
         failures.extend(prefix_failures)
         print(json.dumps({"submissionPrefixes": prefixes}), flush=True)
         answers, answer_failures = submission_answers(lambda: bounded(open_h(args)), lambda: bounded(open_s(root)),
@@ -892,6 +945,7 @@ def ntc(args):
             "querySafety": safety,
             "submissionPrefixes": prefixes,
             "submissionAnswers": answers,
+            **({"dijkstraSubmission": dijkstra} if dijkstra else {}),
         }
         mismatched = [k for k, v in stats.items() if v["matched"] != v["total"]]
         if mismatched:

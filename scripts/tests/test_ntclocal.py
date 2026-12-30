@@ -408,6 +408,32 @@ class ByronSubmissionsTest(unittest.TestCase):
         self.assertIn("byron-vote-wide-voter-key-whole", failures[0])
 
 
+class DijkstraSubmissionTest(unittest.TestCase):
+    """The transactions `ntc` sends under Dijkstra's index beside an 11.2 node."""
+    BODY = {0: [[b"\x01" * 32, 0]], 1: [[b"\x60" + b"\x02" * 28, 5]], 2: 7}
+    TX = cbor.enc([BODY, {}, True, None])
+
+    def test_only_11_2_is_sent_one(self):
+        self.assertEqual([build for build in (None, "11.1", "11.2", "12.0", "leios-rc-2026w51")
+                          if ntclocal.decodes_dijkstra(build)], ["11.2"])
+
+    def test_the_refused_one_differs_by_an_update_proposal_alone(self):
+        (item,) = ntclocal.dijkstra_refused(self.TX).values()
+        (era, wrapped), end = ntcquery.decode(item, 0)
+        self.assertEqual((era, wrapped.tag, end), (7, 24, len(item)))
+        (body, *rest), _ = ntcquery.decode(wrapped.value, 0)
+        self.assertEqual((body, rest), ({**self.BODY, 6: []}, [{}, True, None]))
+
+    def test_a_payment_not_accepted_or_not_on_both_ledgers_fails(self):
+        from devnet.scenarios import ntc
+        good = {"txid": "aa", "accepted": True, "heldBy": ["h", "s"]}
+        self.assertEqual(ntc.dijkstra_failures({"h": good, "s": good}), [])
+        for bad in ({**good, "accepted": False}, {**good, "heldBy": ["h"]}, {**good, "heldBy": []}):
+            for which in "hs":
+                with self.subTest(bad=bad, which=which):
+                    self.assertEqual(len(ntc.dijkstra_failures({"h": good, "s": good, which: bad})), 1)
+
+
 class SubmissionAnswersTest(unittest.TestCase):
     items = {"one": b"\x82\x00\x82\x00\x00", "two": b"\x82\x00\x82\x03\x00"}
     mismatch = b"\x82\x02\x81\x00"
