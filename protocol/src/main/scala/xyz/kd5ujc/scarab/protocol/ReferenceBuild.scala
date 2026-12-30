@@ -70,7 +70,8 @@ enum ReferenceBuild(
           "29a7d65663f476909981d2757da2b07f16d21040",
           "29a7d65663f476909981d2757da2b07f16d21040",
           "88ae3dbc203891130b77247d9efd0f5606da1533"
-        )
+        ),
+        ReferenceBuild.Egress.Batched
       )
 
   /** The build of the public Leios testnet, named by the release it is pinned at,
@@ -138,8 +139,8 @@ object ReferenceBuild:
     case Ordinary
 
     /** The queued SDUs in batches, with the wait after the queue empties that the configuration
-      * states, none by default (`muxer`, ouroboros-network e1d9cb90
-      * `network-mux/src/Network/Mux/Egress.hs:178-229`).
+      * states, none by default (`muxer`, `network-mux/src/Network/Mux/Egress.hs:178-229` at
+      * ouroboros-network e1d9cb90, `:182-229` at f4bf3dd0).
       */
     case Batched
 

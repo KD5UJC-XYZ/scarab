@@ -122,21 +122,21 @@ object LeiosSettings:
       )
 
   /** W49 POM.hs:388,821,952-954 (cardano-node 2d43d1c5) and 12.0's `Configuration/POM.hs:404,844`
-    * (cardano-node d9ee5c7a), whose diffusion bounds it ([[boundedPoll]]). The earlier releases
-    * have none here.
+    * (cardano-node d9ee5c7a), whose diffusion bounds it ([[boundedPoll]]), as 11.2.4's `:372,799`
+    * (206291115). The 11.1 build has none here.
     */
   private[node] def pollInterval(
       k: ConfigFields[NodeConfig.TopLevelKey],
       build: ReferenceBuild
   ): Either[ConfigError, FiniteDuration] = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(Duration.Zero)
-    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+    case ReferenceBuild.Release11_1 => Right(Duration.Zero)
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
       k.diffTime("EgressPollInterval")(using build)
         .map(_.fold[FiniteDuration](Duration.Zero)(boundedPoll))
 
   /** The poll interval of the node-to-node writers, `max 0 (min 0.200 stated)` (`mkInterfaces`,
     * `Ouroboros/Network/Diffusion.hs:948-953` at ouroboros-network e1d9cb90, 1062-1067 at
-    * 7732e7ec).
+    * 7732e7ec, 949 at f4bf3dd0).
     */
   private[node] def boundedPoll(stated: DiffTime): FiniteDuration =
     (stated.toPicoseconds.max(0).min(BigInt(200000000000L)) / 1000).toLong.nanos

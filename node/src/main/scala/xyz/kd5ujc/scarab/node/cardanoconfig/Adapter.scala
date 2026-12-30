@@ -163,7 +163,7 @@ object Adapter:
 
   /** `pncPreparedForging` and `pncLeiosAnnouncementAgeLimits` (cardano-node d9ee5c7a
     * `CardanoConfigAdapter.hs:121-124`), each default where the format has no such setting, and
-    * `pncEgressPollInterval` (`:164`), which the earlier adapters leave.
+    * `pncEgressPollInterval` (`:164`; 206291115 `:157`).
     */
   private def leiosSettings(
       consensus: Consensus[Id],
@@ -173,9 +173,8 @@ object Adapter:
   ): Either[AdapterError, LeiosSettings] =
     val defaults = LeiosSettings()
     val poll = build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-        Right(defaults.egressPollInterval)
-      case ReferenceBuild.Release12_0 =>
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(defaults.egressPollInterval)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
         diffTime(network.egressPollInterval).map(LeiosSettings.boundedPoll)
     poll.map(interval =>
       defaults.copy(

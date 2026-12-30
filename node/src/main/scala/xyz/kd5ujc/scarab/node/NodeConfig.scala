@@ -418,13 +418,11 @@ object NodeConfig:
   private[node] val TopLevelKeys: Set[String] =
     scala.compiletime.constValueTuple[TopLevel].toList.toSet[String]
 
-  /** The releases before 12.0 keep their historical unknown-key handling for the W49 polling
-    * control.
-    */
+  /** The `11.1` build keeps its historical unknown-key handling for the polling control. */
   private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-      TopLevelKeys - "EgressPollInterval"
-    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => TopLevelKeys
+    case ReferenceBuild.Release11_1 => TopLevelKeys - "EgressPollInterval"
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+      TopLevelKeys
 
   /** The keys that neither the `11.1` nor the Leios build's parser reads. The `12.0` build's reads
     * them all, the `11.2` build's all but [[ReadBy12Only]].

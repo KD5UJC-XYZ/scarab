@@ -133,7 +133,7 @@
   },
   "object node.cardanoconfig.Adapter": {
    "class": "Mirror",
-   "digest": "27122e7dee343737",
+   "digest": "43084c8e35670103",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"

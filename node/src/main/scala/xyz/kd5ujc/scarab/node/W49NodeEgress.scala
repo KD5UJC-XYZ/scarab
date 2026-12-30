@@ -89,8 +89,8 @@ object W49NodeEgress:
     F
   ] => NegotiatedEgress.Writer[F]
 
-  /** The writer of each node-to-node connection, the mux's own where there is none. 12.0's batch
-    * writer is W49's without a budget, whatever the interval.
+  /** The writer of each node-to-node connection, the mux's own where there is none. The batch
+    * writer of 11.2 and 12.0 is W49's without a budget, whatever the interval.
     */
   def writers[F[_]](
       mode: ReferenceBuild.Egress,
@@ -103,8 +103,9 @@ object W49NodeEgress:
     case ReferenceBuild.Egress.W49 =>
       Some(budget.getOrElse(_ => NegotiatedEgress.Unscheduled(pollInterval)))
 
-  /** The writer of each local socket's connections: 12.0's takes what is queued in batches; the
-    * earlier builds keep the writer of one SDU.
+  /** The writer of each local socket's connections: that of 11.2 and 12.0 takes what is queued in
+    * batches (`makeLocalBearer`, `Ouroboros/Network/Snocket.hs:450-456` at ouroboros-network
+    * f4bf3dd0); the other builds keep the writer of one SDU.
     */
   def localWriter(mode: ReferenceBuild.Egress): NodeToClientServer.LocalWriter = mode match
     case ReferenceBuild.Egress.Batched => NodeToClientServer.LocalWriter.Batched

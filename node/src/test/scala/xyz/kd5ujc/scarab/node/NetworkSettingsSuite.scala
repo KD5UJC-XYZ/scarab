@@ -51,8 +51,10 @@ class NetworkSettingsSuite extends FunSuite:
     }
   }
 
-  test("11.2 and 12.0 refuse a malformed TxSubmissionLogicVersion, 12.0 an EgressPollInterval") {
-    assert(read(Release12_0)("EgressPollInterval" -> Json.False).isLeft)
+  test("11.2 and 12.0 refuse a malformed EgressPollInterval or TxSubmissionLogicVersion") {
+    reading.foreach(build =>
+      assert(read(build)("EgressPollInterval" -> Json.False).isLeft, build.name)
+    )
     // of two malformed keys the first the reference reads is named
     read(Release12_0)(
       "EgressPollInterval" -> Json.False,
@@ -102,21 +104,19 @@ class NetworkSettingsSuite extends FunSuite:
     }
   }
 
-  test("a flat file's EgressPollInterval is the 12.0 build's, within 0 and 200 ms") {
+  test("a flat file's EgressPollInterval is read within 0 and 200 ms, but under 11.1") {
     def polled(build: ReferenceBuild, seconds: Json): FiniteDuration =
       val stated = settings(build)("EgressPollInterval" -> seconds)
       assert(!stated.unsupported.exists(_.startsWith("EgressPollInterval")), stated.unsupported)
       stated.leios.egressPollInterval
-    List(Release12_0, Leios).foreach { build =>
+    List(Release11_2, Release12_0, Leios).foreach { build =>
       assertEquals(polled(build, Json.fromBigDecimal(0.1)), 100.millis, build.name)
       assertEquals(polled(build, Json.fromInt(3)), 200.millis, build.name)
       List(Json.fromInt(0), Json.fromInt(-1), Json.Null).foreach(seconds =>
         assertEquals(polled(build, seconds), Duration.Zero, seconds.noSpaces)
       )
     }
-    List(Release11_1, Release11_2).foreach(build =>
-      assertEquals(polled(build, Json.fromBigDecimal(0.1)), Duration.Zero, build.name)
-    )
+    assertEquals(polled(Release11_1, Json.fromBigDecimal(0.1)), Duration.Zero)
   }
 
   test("a flat file's ProtocolIdleTimeout reaches the responder and the manager under 11.2 and 12.0") {

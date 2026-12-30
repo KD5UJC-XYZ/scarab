@@ -168,11 +168,11 @@ class ReferenceBuildSuite extends FunSuite:
   }
 
   test(
-    "the W49 reference build selects the W49 scheduler and the release lines use ordinary egress"
+    "the W49 reference build selects the W49 scheduler, 11.1 ordinary egress, 11.2 and 12.0 batches"
   ) {
     assertEquals(ReferenceBuild.Leios.egress, ReferenceBuild.Egress.W49)
     assertEquals(ReferenceBuild.Release11_1.egress, ReferenceBuild.Egress.Ordinary)
-    assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Ordinary)
+    assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Batched)
     assertEquals(ReferenceBuild.Release12_0.egress, ReferenceBuild.Egress.Batched)
   }
 

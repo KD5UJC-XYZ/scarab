@@ -337,6 +337,7 @@ class ConfigDialectSuite extends FunSuite:
     val stated = read(
       Json.obj(
         "ProtocolIdleTimeout" -> Json.fromInt(17),
+        "EgressPollInterval" -> Json.fromBigDecimal(0.1),
         "TimeWaitTimeout" -> Json.fromInt(7),
         "ChainSyncIdleTimeout" -> Json.fromInt(0),
         "TxSubmissionInitDelay" -> Json.fromInt(9),
@@ -348,6 +349,7 @@ class ConfigDialectSuite extends FunSuite:
     assertEquals(stated.network.timeWait, 7.seconds)
     assertEquals(stated.network.chainSyncIdle, ProtocolDeadline.Unbounded)
     assertEquals(stated.network.txSubmissionInitDelay, DiffTime.of(9.seconds))
+    assertEquals(stated.leios.egressPollInterval, 100.millis)
     // the second logic is not run and its window is no setting, so it stops no start
     assertEquals(stated.network.txSubmission.checked, Right(()))
     List("ResponderCoreAffinityPolicy", "TxSubmissionLogicVersion").foreach(field =>
@@ -357,6 +359,7 @@ class ConfigDialectSuite extends FunSuite:
       assert(network(Json.obj(field -> Json.fromString("other"))).isLeft, field)
     )
     val absent = read(Json.obj())
+    assertEquals(absent.leios.egressPollInterval, Duration.Zero)
     assertEquals(absent.protocolIdleTimeout, 5.seconds)
     assertEquals(absent.network.timeWait, 60.seconds)
     assertEquals(absent.network.chainSyncIdle, ChainSyncRuntime.DefaultIdle)

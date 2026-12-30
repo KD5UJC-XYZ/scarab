@@ -12,7 +12,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def rate(build: ReferenceBuild, json: String): Double =
     NodeConfig.parse(build)(json).fold(e => fail(e.message), _.settings.leios.egressBudgetMbps)
 
-  test("release nodes use their ordinary writer for absent, zero and positive configured budgets") {
+  test("release nodes have no budget, whether none, zero or a positive one is configured") {
     val budgets = List("{}", """{"EgressBudgetMbps":0}""", """{"EgressBudgetMbps":17.5}""")
     for
       build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
@@ -21,7 +21,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "the node's writer factory preserves the poll interval of W49 and 12.0, and a configured budget"
+    "the node's writer factory preserves the poll interval of W49, 11.2 and 12.0, and a configured budget"
   ) {
     import cats.effect.IO
     import cats.mtl.Handle
@@ -70,22 +70,26 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             connection =>
               for
                 unbudgeted <- NegotiatedEgress.prepare(free(connection))
-                batched <- List(0.1, 0.0).traverse(seconds =>
-                  NegotiatedEgress.prepare(
-                    release(ReferenceBuild.Release12_0, seconds)
-                      .getOrElse(fail("12.0 has no batch writer"))(connection)
-                  )
+                batched <- List(ReferenceBuild.Release11_2, ReferenceBuild.Release12_0).traverse(
+                  build =>
+                    List(0.1, 0.0).traverse(seconds =>
+                      NegotiatedEgress.prepare(
+                        release(build, seconds)
+                          .getOrElse(fail(s"${build.name} has no batch writer"))(connection)
+                      )
+                    )
                 )
                 scheduled <- NegotiatedEgress.prepare(funded(connection))
               yield
-                assertEquals(
-                  batched.map(_.scheduling),
-                  List(interval, Duration.Zero).map(Mux.Unscheduled[IO](_))
+                batched.foreach(writers =>
+                  assertEquals(
+                    writers.map(_.scheduling),
+                    List(interval, Duration.Zero).map(Mux.Unscheduled[IO](_))
+                  )
                 )
-                for
-                  build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
-                  seconds <- List(0.1, 0.0)
-                do assert(release(build, seconds).isEmpty, build.name)
+                List(0.1, 0.0).foreach(seconds =>
+                  assert(release(ReferenceBuild.Release11_1, seconds).isEmpty)
+                )
                 assertEquals(unbudgeted.scheduling, Mux.Unscheduled[IO](interval))
                 assertEquals(mode, DiffusionMode.InitiatorOnly)
                 assert(resolver.isEmpty)
@@ -181,12 +185,13 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(poll(text), Right(expected))
     }
     assert(poll(s"""{"$key":false}""").isLeft)
-    // 12.0 reads the key as W49 does ([[NetworkSettingsSuite]])
-    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
-      assertEquals(
-        NodeConfig.parse(build)(s"""{"$key":false}""").map(_.ignoredKeys),
-        Right(List(key))
-      )
+    // 11.2 and 12.0 read the key as W49 does ([[NetworkSettingsSuite]])
+    assertEquals(
+      NodeConfig
+        .parse(ReferenceBuild.Release11_1)(s"""{"$key":false}""")
+        .map(_.ignoredKeys),
+      Right(List(key))
+    )
   }
 
   test(
