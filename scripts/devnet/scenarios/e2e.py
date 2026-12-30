@@ -1004,7 +1004,8 @@ def _run_e2e(args, root, plan, sites, keyed, lock_fd=None, images=None, builds=N
             loader.dynamic_forks = True  # the protocol walk drives the Conway versions
             # LocalTxMonitor once per era on the primary follower's local socket and the reference's (#934)
             scala_socket = str(sites[0].directory(root, "scala-sock") / "node.socket")
-            loader.monitor = lambda era: eramonitor.walk(loader, era, scala_socket)
+            loader.monitor = lambda era: eramonitor.walk(
+                loader, era, scala_socket, rereads=nodebuilds.ERA_QUERIES[asked_build].rereads_later)
             loader.ready.set()
             if not args.no_compare:
                 battery = ntceras.EraBattery(args.name, root, sites, loader.stop,

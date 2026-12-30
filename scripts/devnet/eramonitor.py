@@ -9,7 +9,10 @@ Once per era, from a wallet of the load, on the Scala follower's local socket an
   and listed under the current era, as the reference's mempool translates it, again the same bytes on both
   (`earlier`);
 * before Conway, a payment of the next era, under its index, is refused by both, with the same reply
-  (`later`): the hard-fork combinator's era mismatch.
+  (`later`): the hard-fork combinator's era mismatch. A node of a build that reads such a transaction again in the
+  ledger's era (`nodebuilds.EraQueries.rereads_later`, cardano-node 11.2.4) refuses only one that era cannot read, and
+  takes the others, which both nodes then list under the current era with the same bytes. There the payment goes to
+  the reference first: sent to the Scala node first, its relayed copy reaches the reference before the direct one.
 
 Each snapshot is acquired right after its submission, before a block can take the transaction; a transaction that a
 node does not list (a block took it first) is retried once with a new payment, and otherwise the check is not
@@ -47,12 +50,47 @@ def item_era(item):
     return value[0]
 
 
-def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=None):
+def judge_reread(era, scala, reference, reply_scala, reply_reference):
+    """What became of a later era's payment, sent to a reference that reads it again in the ledger's era and then to
+    the Scala node: (refused alike, why it was not observed or None, problems). `scala` and `reference` are the item
+    each lists for it, or None."""
+    if reply_reference is not None and reply_scala is not None:
+        if reply_scala != reply_reference:
+            return True, None, [f"the replies differ: Scala {reply_scala.hex()}, reference {reply_reference.hex()}"]
+        # the era mismatch names two eras, `[[index, name], [index, name]]`; a ledger's refusal is a list of one
+        mismatch = reply_reference[:1] == b"\x82"
+        return True, None, [] if mismatch else [f"refused by the ledgers, not for its era: {reply_reference.hex()}"]
+    if reply_reference is not None:
+        return False, None, [f"accepted by the Scala node, refused by the reference: {reply_reference.hex()}"]
+    if reply_scala is not None:
+        if scala is not None or reference is None:  # relayed to it, or taken by a block, before its own submission
+            return False, "the Scala node had met the payment before", []
+        return False, None, [f"accepted by the reference, refused by the Scala node: {reply_scala.hex()}"]
+    if scala is None or reference is None:
+        return False, "a block took the payment before a node listed it", []
+    problems = [] if scala == reference else [
+        f"the listed bytes differ: Scala {scala.hex()[:200]}, reference {reference.hex()[:200]}"]
+    if item_era(reference) != INDEX[era]:
+        problems.append(f"the reference lists it under era {item_era(reference)}, not {era}'s")
+    return False, None, problems
+
+
+def judge(era, kind, txid, scala, reference, reply_scala=None, reply_reference=None, rereads=False):
     """The verdict of one check (`tip`, `earlier` or `later`) as a dict: `passed`, `failed` with its problems, or
-    `notObserved` (a node did not list the transaction). `scala` and `reference` are the items each listed by id."""
+    `notObserved` (a node did not list the transaction). `scala` and `reference` are the items each listed by id;
+    `rereads`: the reference reads a later era's transaction again in the ledger's era."""
     row = {"era": era, "kind": kind, "tx": txid}
     problems = []
-    if kind == "later":
+    if kind == "later" and rereads:
+        ours, theirs = scala.get(txid), reference.get(txid)
+        refused, unobserved, problems = judge_reread(era, ours, theirs, reply_scala, reply_reference)
+        row.update(accepted=not refused, reply=None if reply_reference is None else reply_reference.hex())
+        if unobserved is not None:
+            row.update(verdict="notObserved", reason=unobserved)
+            return row
+        if not refused and not problems:
+            row.update(listedEra=item_era(theirs), itemBytes=len(theirs))
+    elif kind == "later":
         if reply_scala is None or reply_reference is None:
             problems.append(f"accepted: Scala {reply_scala is None}, reference {reply_reference is None}")
         elif reply_scala != reply_reference:
@@ -80,20 +118,26 @@ def payment(load, era, wallet, written):
                     build_only=written)
 
 
-def exchange(scala_socket, reference_socket, name, index, tx):
+def exchange(scala_socket, reference_socket, name, index, tx, reference_first=False):
     """Submit `tx` under the era index `index` to the Scala node, then to the reference, each followed at once by a
-    snapshot: the two replies (None for an acceptance) and the two listings."""
+    snapshot, or with `reference_first` to the reference, then to the Scala node, then both snapshots: the two
+    replies (None for an acceptance) and the two listings."""
     with Session(None, scala_socket, MAGIC, host=True) as s, \
             Session(f"{name}-ref", reference_socket, MAGIC) as r:
-        reply_scala = s.submit(tx, index)
-        scala = listed(s)
-        reply_reference = r.submit(tx, index)
-        reference = listed(r)
+        if reference_first:
+            reply_reference = r.submit(tx, index)
+            reply_scala = s.submit(tx, index)
+            reference, scala = listed(r), listed(s)
+        else:
+            reply_scala = s.submit(tx, index)
+            scala = listed(s)
+            reply_reference = r.submit(tx, index)
+            reference = listed(r)
     return reply_scala, reply_reference, scala, reference
 
 
-def walk(load, era, scala_socket, reference_socket=None):
-    """The checks of `era` (a name of `ORDER`), appended to `load.monitor_evidence`."""
+def walk(load, era, scala_socket, reference_socket=None, rereads=False):
+    """The checks of `era` (a name of `ORDER`), appended to `load.monitor_evidence`; `rereads` as in `judge`."""
     reference_socket = reference_socket or compare.reference_socket()
     wallet = load.wallets[0]
     position = ORDER.index(era)
@@ -114,10 +158,11 @@ def walk(load, era, scala_socket, reference_socket=None):
                 row = {"era": era, "kind": kind, "verdict": "notObserved", "reason": "no payment could be built"}
                 break
             tx, txid = built
+            reread = rereads and kind == "later"
             reply_scala, reply_reference, scala, reference = exchange(
-                scala_socket, reference_socket, load.name, INDEX[written], tx)
-            row = judge(era, kind, txid, scala, reference, reply_scala, reply_reference)
-            if kind != "later":
+                scala_socket, reference_socket, load.name, INDEX[written], tx, reference_first=reread)
+            row = judge(era, kind, txid, scala, reference, reply_scala, reply_reference, rereads=reread)
+            if kind != "later" or reread and row["accepted"]:
                 load.confirm(txid)
             if row["verdict"] != "notObserved":
                 break

@@ -32,18 +32,22 @@ REVISIONS = {
 
 @dataclasses.dataclass(frozen=True)
 class EraQueries:
-    """How the `e2e` battery (`ntceras`) asks a build. `drops_retired`: its decoder no longer reads the retired
+    """How `e2e` (`ntceras`, `eramonitor`) asks a build. `drops_retired`: its decoder no longer reads the retired
     queries (`ntcqueries.RETIRED_TAGS`), which are still asked: both nodes have to refuse them. `offers_legacy`: it
-    offers `ntcqueries.LEGACY_VERSION`, so the forms whose encoding that version changes are asked there too."""
+    offers `ntcqueries.LEGACY_VERSION`, so the forms whose encoding that version changes are asked there too.
+    `rereads_later`: its mempool reads a transaction of an era after the ledger's again in the ledger's (`matchTx`,
+    ouroboros-consensus 88ae3dbc `HardFork/Combinator/InjectTxs.hs:215-247`), where 11.1.3's answers the era
+    mismatch."""
     drops_retired: bool
     offers_legacy: bool
+    rereads_later: bool
 
 
 # The builds `e2e` runs. 12.0 is not among them: its nodes need a genesis file and a configuration that `e2e`'s
 # environment does not write (`cluster.for_node_images` does it for the scenarios that start in Conway).
 ERA_QUERIES = {
-    NodeBuild.RELEASE_11_1: EraQueries(drops_retired=False, offers_legacy=True),
-    NodeBuild.RELEASE_11_2: EraQueries(drops_retired=True, offers_legacy=False),
+    NodeBuild.RELEASE_11_1: EraQueries(drops_retired=False, offers_legacy=True, rereads_later=False),
+    NodeBuild.RELEASE_11_2: EraQueries(drops_retired=True, offers_legacy=False, rereads_later=True),
 }
 
 
