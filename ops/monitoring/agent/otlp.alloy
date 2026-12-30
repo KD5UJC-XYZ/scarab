@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+// Optional: the same nodes' block events and /metrics, also sent over OTLP (gRPC) to a collector outside this
+// monitoring stack. Loaded beside config.alloy only when compose.otlp.yaml is given (../README.md, "Sending to an
+// OpenTelemetry collector"); it reuses that file's discovery and changes nothing it sends.
+
+// ---- logs: only the events named in OTLP_LOG_EVENTS, stamped with the node's own time ----------------------
+
+// config.alloy's Docker filter matches `scarab-` anywhere in a name; only names that start with it are sent out.
+discovery.relabel "scarab_otlp" {
+  targets = discovery.relabel.scarab.output
+  rule {
+    source_labels = ["container"]
+    regex         = "scarab-.*"
+    action        = "keep"
+  }
+}
+
+discovery.relabel "scarab_metrics_otlp" {
+  targets = discovery.relabel.scarab_metrics.output
+  rule {
+    source_labels = ["container"]
+    regex         = "scarab-.*"
+    action        = "keep"
+  }
+}
+
+loki.source.docker "scarab_otlp" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.scarab_otlp.output
+  labels           = { job = "scarab" }
+  forward_to       = [loki.process.scarab_otlp.receiver]
+  refresh_interval = "30s"
+}
+
+loki.process "scarab_otlp" {
+  stage.json {
+    expressions = { event = "event", at = "at" }
+  }
+  stage.template {
+    source   = "event"
+    template = "{{ if .Value }}{{ .Value }}{{ else }}text{{ end }}"
+  }
+  stage.labels {
+    values = { event = "" }
+  }
+  // No other event goes to the collector: connection and peer events carry other operators' addresses. The
+  // expression must be a valid one: Alloy does not start on one it cannot compile.
+  stage.match {
+    selector = string.format("{event!~%q}", sys.env("OTLP_LOG_EVENTS"))
+    action   = "drop"
+  }
+  // The record's time is the node's `at`, not the moment the agent read the line, so that records of several
+  // nodes can be compared. A line without a readable `at` keeps the time Docker recorded for it.
+  stage.timestamp {
+    source            = "at"
+    format            = "RFC3339Nano"
+    action_on_failure = "skip"
+  }
+  forward_to = [otelcol.receiver.loki.scarab_otlp.receiver]
+}
+
+otelcol.receiver.loki "scarab_otlp" {
+  output {
+    logs = [otelcol.exporter.otlp.out.input]
+  }
+}
+
+// ---- metrics: the node's /metrics, scraped a second time ---------------------------------------------------
+
+prometheus.scrape "scarab_otlp" {
+  targets         = discovery.relabel.scarab_metrics_otlp.output
+  job_name        = "scarab"
+  scrape_interval = "15s"
+  forward_to      = [otelcol.receiver.prometheus.scarab_otlp.receiver]
+}
+
+otelcol.receiver.prometheus "scarab_otlp" {
+  output {
+    metrics = [otelcol.exporter.otlp.out.input]
+  }
+}
+
+otelcol.exporter.otlp "out" {
+  client {
+    endpoint = sys.env("OTLP_ENDPOINT")
+    tls {
+      insecure = sys.env("OTLP_INSECURE") == "true"
+    }
+  }
+}

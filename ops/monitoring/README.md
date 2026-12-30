@@ -151,6 +151,43 @@ The images of both compose files are pinned by digest (`image: <name>:<tag>@sha2
 registry does not change what a deploy runs; a new version is a new tag and digest together
 (`docker buildx imagetools inspect <name>:<tag>`).
 
+## Sending to an OpenTelemetry collector
+
+Optional. With [`agent/compose.otlp.yaml`](agent/compose.otlp.yaml) the agent also sends over OTLP (gRPC) to a
+collector outside this stack, for example one that several operators of a network share to compare when each
+node adopted a block. What it sends to the monitoring server does not change. [`agent/otlp.alloy`](agent/otlp.alloy)
+sends:
+
+- **Log records** of the events whose name matches `OTLP_LOG_EVENTS`, a regular expression (unset or empty:
+  `extended`, a block added to the selected chain, with its slot, block number and hash), from the containers whose name
+  starts with `scarab-`. The record's time is the node's own `at`, not the time the agent read the line; a line
+  without a readable `at` keeps the time Docker recorded for it. `at` records when the node emitted `extended`;
+  several records can follow one tip change. A record carries the whole matching line and the
+  attributes `host`, `container`, `event`, `job`, `role` when the container has one, and `loki.attribute.labels`.
+  - A second reader of the containers' stdout and stderr does the filtering, so no other event goes to the
+    collector (connection and peer events carry other operators' addresses); the first reader still sends every
+    line to the monitoring server. When first enabled, it also reads the earlier lines Docker has kept.
+  - A line without an event name is labelled `text`: an expression that matches `text` exports raw diagnostics.
+  - The agent reads the `event` field of the node's JSON lines. For `scarab run`, set `--log-stdout json` and enable
+    `Chain.Extended` at `Info`; set `--log-every stdout:Chain.Extended=1` to disable sampling, and check
+    `scarab_log_dropped_total{sink="stdout"}` for stdout losses ([logging](../../docs/running/logging.md)).
+  - Alloy does not start on an expression it cannot compile, and then sends nothing to the monitoring server
+    either.
+- **The node metrics** of those containers that carry `scarab.metrics.port`, scraped a second time. The collector
+  also receives `up`, the `scrape_*` series, the target's labels, and resource attributes identifying the scrape
+  job, address, port and URL scheme.
+
+No host or container metrics are sent, and no traces: the node writes none.
+
+```bash
+# in the agent's directory on the worker, with OTLP_ENDPOINT=<collector>:4317 in .env
+docker compose -f compose.yaml -f compose.otlp.yaml up -d
+```
+
+`OTLP_INSECURE=true` is for a collector reached without TLS. The supplied exporter has no credentials configured.
+`deploy.sh agent` rewrites `.env` and starts the agent from `compose.yaml` alone: after each deploy, restore
+`OTLP_ENDPOINT` and any `OTLP_INSECURE` and `OTLP_LOG_EVENTS` of your own in `.env`, then run the command above again.
+
 ## Deploy
 
 **Before the first deploy that brings `prometheus/scrape.d/`** (#1664) to a server whose `prometheus.yml` has scrape
