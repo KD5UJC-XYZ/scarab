@@ -290,12 +290,8 @@ object DijkstraTxBody:
       mint <- d(f.get(9).traverse(MultiAsset.decode(_, DecodeField.Mint, build)(MultiAsset.minted)))
       integrity <- d(f.get(11).traverse(hash32(DecodeField.ScriptDataHash)))
       collateral <- d(f.get(13).traverse(FlatTxIn.nonEmptySet(_, DecodeField.Collateral)))
-      // a set of guards that is present must not be empty (`failOnNull x $ emptyNamedFailure
-      // "Guards" "non-empty"`, `TxBody.hs:399-405`, cardano-ledger 2db03976, commit 3c1f6bbd0)
-      guardSet <- d(
-        f.get(14)
-          .traverse(DijkstraBodyReaders.guards(_).flatMap(V12.nonEmpty(_, DecodeField.Guards)))
-      ).flatMap(gs => gs.orEmpty.traverse(guard))
+      guardSet <- d(f.get(14).traverse(guardSet(_, build)))
+        .flatMap(gs => gs.orEmpty.traverse(guard))
       network <- d(f.get(15).traverse(DijkstraBodyReaders.networkId)).flatMap(
         _.traverse(v =>
           // a `Word8` of 0 or 1, as read above
@@ -390,6 +386,21 @@ object DijkstraTxBody:
       subs.orEmpty,
       intervals(starting.orEmpty)
     )
+
+  /** Key 14, a set of guards ([[DijkstraBodyReaders.guards]]), by `build`: release 11.2 takes an
+    * empty one (`pure <$> decodeGuards`, `TxBody.hs:399-401`, cardano-ledger 29a7d656), and the
+    * Leios build and 12.0 refuse it (`failOnNull x $ emptyNamedFailure "Guards" "non-empty"`,
+    * `TxBody.hs:399-405`, cardano-ledger 2db03976, commit 3c1f6bbd0). Release 11.1 refuses it here
+    * too, where its reference takes it (`TxBody.hs:391-393`, cardano-ledger f649f975).
+    */
+  private def guardSet(n: Node, build: ReferenceBuild)(using
+      ByteStrings
+  ): Either[LedgerDecodeError, Vector[FlatCredential]] =
+    val read = DijkstraBodyReaders.guards(n)
+    build match
+      case ReferenceBuild.Release11_2 => read
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        read.flatMap(V12.nonEmpty(_, DecodeField.Guards))
 
   // An output read by Dijkstra's reader, with the size of its encoding (`Sized`).
   private def output(n: Node, build: ReferenceBuild): Either[EraTxError, Sized[DijkstraTxOut]] =

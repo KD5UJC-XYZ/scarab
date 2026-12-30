@@ -190,6 +190,46 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(MinSig.verifyPossession(p.vk, outside), Left(BlsError.ProofOfPossessionInvalid))
   }
 
+  // cardano-base c42ce806, which release 11.2 links: `rawDecodeFixedSized` of a key and of a proof
+  // reads the compressed form alone, a point of the subgroup other than the identity
+  test("a key and a proof in the compressed form: the devnet pools' read, any other refused") {
+    val key = Operand.VerificationKey
+    val proof = Operand.ProofOfPossession
+    assert(devnetPools.nonEmpty)
+    devnetPools.foreach { p =>
+      assertEquals(VerificationKey.fromCompressed(p.vk.compressed), Right(p.vk), p.name)
+      val pop = compressed(p.pop)
+      assertEquals(ProofOfPossession.fromCompressed(pop), Right(p.pop), p.name)
+      assertEquals(
+        VerificationKey.fromCompressed(p.vk.bytes),
+        Left(BlsError.WrongLength(key, 96, 192))
+      )
+      assertEquals(
+        ProofOfPossession.fromCompressed(p.pop.bytes),
+        Left(BlsError.WrongLength(proof, 48, 96))
+      )
+      def unflagged(b: Bytes) = Bytes(b.value.updated(0, (b.value.head & 0x7f).toByte))
+      assertEquals(
+        VerificationKey.fromCompressed(unflagged(p.vk.compressed)),
+        Left(BlsError.NotCompressed(key))
+      )
+      assertEquals(
+        ProofOfPossession.fromCompressed(unflagged(pop)),
+        Left(BlsError.NotCompressed(proof))
+      )
+    }
+    // the serde vectors: 1 and 2 of G1 and 5 and 6 of G2 are compressed, off the curve and outside
+    // the subgroup
+    val v = serde
+    assertEquals(ProofOfPossession.fromCompressed(v(1)), Left(BlsError.MalformedPoint(proof)))
+    assertEquals(ProofOfPossession.fromCompressed(v(2)), Left(BlsError.NotInSubgroup(proof)))
+    assertEquals(VerificationKey.fromCompressed(v(5)), Left(BlsError.MalformedPoint(key)))
+    assertEquals(VerificationKey.fromCompressed(v(6)), Left(BlsError.NotInSubgroup(key)))
+    def identity(size: Int) = Bytes(0xc0.toByte +: Vector.fill(size - 1)(0.toByte))
+    assertEquals(VerificationKey.fromCompressed(identity(96)), Left(BlsError.Infinity(key)))
+    assertEquals(ProofOfPossession.fromCompressed(identity(48)), Left(BlsError.Infinity(proof)))
+  }
+
   // cardano-base 0e095885's "deserialization rejects a compressed point padded to the serialized
   // size" (`cardano-crypto-class/testlib/Test/Crypto/EllipticCurve.hs:137-145`): a buffer of the
   // uncompressed size with the compression flag is refused (`BLST_BAD_ENCODING`), where cardano-base

@@ -22,6 +22,9 @@ object BlsFixtures:
   def compressedProof(b: Bytes): ProofOfPossession =
     right(MinSig.guard(new P1_Affine(b.toArray)).flatMap(ProofOfPossession.of))
 
+  /** The compressed form of a proof (48 bytes), which release 11.2 reads at a pool registration. */
+  def compressed(proof: ProofOfPossession): Bytes = Bytes.wrap(proof.point.compress())
+
   /** Throwaway keys from the Leios proto-devnet (public upstream): name, key, key bytes, proof. The
     * file holds the compressed forms the proto-devnet's cardano-cli wrote.
     */

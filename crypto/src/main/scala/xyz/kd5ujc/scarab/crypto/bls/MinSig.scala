@@ -76,6 +76,16 @@ object VerificationKey:
       if p.is_inf() then Left(BlsError.Infinity(Operand.VerificationKey)) else of(p)
     }
 
+  /** `rawDecodeFixedSized` of `VerKeyDSIGN BLS12381MinSigDSIGN` at the cardano-base release 11.2
+    * links (c42ce806 `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:394-412`):
+    * the compressed form, 96 bytes, a point of the subgroup other than the identity
+    * ([[MinSig.decodeG2]]).
+    */
+  def fromCompressed(bytes: Bytes): Either[BlsError, VerificationKey] =
+    MinSig.decodeG2(Operand.VerificationKey, bytes).flatMap { p =>
+      if p.is_inf() then Left(BlsError.Infinity(Operand.VerificationKey)) else of(p)
+    }
+
   private[bls] def of(point: P2_Affine): Either[BlsError, VerificationKey] =
     MinSig.guard(
       new VerificationKey(Bytes.wrap(point.serialize()), Bytes.wrap(point.compress()), point)
@@ -144,6 +154,16 @@ object ProofOfPossession:
       if p.is_inf() then Left(BlsError.Infinity(Operand.ProofOfPossession)) else of(p)
     }
 
+  /** `rawDecodeFixedSized` of `PossessionProofDSIGN BLS12381MinSigDSIGN` at the cardano-base
+    * release 11.2 links (c42ce806
+    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs: 558-576`): the compressed
+    * form, 48 bytes, a point of the subgroup other than the identity ([[MinSig.decodeG1]]).
+    */
+  def fromCompressed(bytes: Bytes): Either[BlsError, ProofOfPossession] =
+    MinSig.decodeG1(Operand.ProofOfPossession, bytes).flatMap { p =>
+      if p.is_inf() then Left(BlsError.Infinity(Operand.ProofOfPossession)) else of(p)
+    }
+
   private[bls] def of(point: P1_Affine): Either[BlsError, ProofOfPossession] =
     MinSig.guard(new ProofOfPossession(Bytes.wrap(point.serialize()), point))
 
@@ -193,6 +213,17 @@ object MinSig:
     uncompressG1(operand, bytes).flatMap { p =>
       if p.in_group() then Right(p) else Left(BlsError.NotInSubgroup(operand))
     }
+
+  /** `blsUncompress` of G2 (cardano-base c42ce806 `cardano-crypto-class/src/Cardano/Crypto/
+    * EllipticCurve/BLS12_381/Internal.hs:949-963`): 96 bytes, blst's `uncompress`, a point of the
+    * subgroup (the identity included).
+    */
+  private[bls] def decodeG2(operand: Operand, bytes: Bytes): Either[BlsError, P2_Affine] =
+    compressed(operand, bytes, 96)
+      .flatMap(_ =>
+        guard(new P2_Affine(bytes.toArray)).leftMap(_ => BlsError.MalformedPoint(operand))
+      )
+      .flatMap(p => if p.in_group() then Right(p) else Left(BlsError.NotInSubgroup(operand)))
 
   /** `blsUncompressUnchecked` (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/
     * EllipticCurve/BLS12_381/Internal.hs:985-996`): 48 bytes, blst's `uncompress`, a point on the

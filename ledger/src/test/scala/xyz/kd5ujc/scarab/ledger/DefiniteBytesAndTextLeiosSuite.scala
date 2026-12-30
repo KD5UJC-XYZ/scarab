@@ -475,7 +475,7 @@ class DefiniteBytesAndTextLeiosSuite extends FunSuite:
       Right(DijkstraRelay.MultiHostName("pool.example.org"))
     )
     assertEquals(
-      DijkstraBlsKey.decode(node(chunkedBls))(using V12.byteStrings(ReferenceBuild.Leios)),
+      DijkstraBlsKey.decode(node(chunkedBls), ReferenceBuild.Leios),
       Left(LedgerDecodeError.IndefiniteLength(DecodeField.BlsKey))
     )
   }
