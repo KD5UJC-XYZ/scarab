@@ -57,6 +57,19 @@ class LocalDecodeBoundsSuite extends CatsEffectSuite:
     )
   }
 
+  test("so is one submitted as Dijkstra's under 11.2, which the Conway ledger then judges") {
+    val env =
+      TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Release11_2))
+    val dijkstra = xyz.kd5ujc.scarab.protocol.Era.Dijkstra.index
+    onSmallStack(
+      MempoolState
+        .empty(Right(TxKit.ledger(1)), 1000, None)
+        .add(Submission(dijkstra, large), env, Source.Local)
+    ) match
+      case Left(Rejection.ConwayRefused(_, _)) => ()
+      case other => fail(s"not judged by the Conway ledger: ${other.left.map(_.message)}")
+  }
+
   test("such a transaction is judged by the ledger, not refused as malformed") {
     val judged =
       MempoolState

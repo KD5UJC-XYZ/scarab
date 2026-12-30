@@ -351,8 +351,8 @@ object Mempool:
     * `nothingMkMempoolApplyTxError`, `byron` `Byron/Ledger/Mempool.hs` 143), and in cardano-node
     * 12.0.0 Dijkstra's `MempoolFailure` too (ea09ca5b `Shelley/Eras.hs:322-323`). Its text names
     * the submitted transaction, so there is none either for a transaction of an era whose
-    * transactions the pool does not read (Byron, and Dijkstra under the release builds), whose id
-    * it cannot show.
+    * transactions the pool does not read (Byron, and Dijkstra under the 11.1 build), whose id it
+    * cannot show.
     */
   private[mempool] def tooSlow(
       build: ReferenceBuild,
@@ -490,7 +490,9 @@ object Mempool:
       /** The state lock is held for this step only, never while waiting. Every change of the pool
         * happens under it and bumps `version`, so the version read here is the one of the state
         * that was measured and the wait cannot miss a change. The step starts from the first
-        * measure again each time: a new tip may have changed the parameters and the capacity. Its
+        * measure again each time: a new tip may have changed the parameters and the capacity. The
+        * UTxO entries are read after that measure, as `doAddTx` reads them (`roforkerReadTables`
+        * after `txMeasurePhase1`, ouroboros-consensus 88ae3dbc `Mempool/Update.hs:207-248`). Its
         * validation is timed as the reference's `doAddTx` times it ([[validated]]); a refusal, a
         * cut-off and a cancellation during the validation leave the pool as it was. Once a
         * transaction is held, its state, the version and the `Added` event are three effects, so a
@@ -506,24 +508,31 @@ object Mempool:
           held <- state.get
           // the submission as read in the era it names: its id and inputs, whatever its era
           submission = of(held)
-          read = submission.toOption.collect { case MempoolState.Read.Decoded(transaction) =>
+          submitted = submission.toOption.collect { case MempoolState.Read.Decoded(transaction) =>
             transaction
           }
-          current <- read match
-            case Some(transaction) =>
-              held.current.fold(
-                _ => F.pure(held),
-                current =>
-                  UtxoStore
-                    .complete(utxoStore, current.utxo, MempoolState.readSet(Some(transaction)))
-                    .map(u => held.withCurrent(current.withUtxo(u)))
-              )
-            case None => F.pure(held)
           activeEnv <- readEnv
-          measured <- F.blocking(submission.flatMap(current.measure(_, activeEnv)))
+          // the first measure reads no UTxO entry, so a transaction it refuses costs no read of the
+          // store under the lock. After it the inputs read are the submitted transaction's
+          // (`getTransactionKeySets`), so 11.1, whose measure passes a transaction of an era the
+          // ledger's does not read, reads them before its rules refuse it
+          // (`HardFork/Combinator/Mempool.hs:371-377`, `Mempool/Update.hs:237-238`,
+          // ouroboros-consensus 82ecba32)
+          measured <- F.blocking(submission.flatMap(held.measure(_, activeEnv)))
           out <- measured.fold(
-            answer(current, read.map(_.id), _),
-            validated(current, _, activeEnv, source)
+            answer(held, submitted.map(_.id), _),
+            first =>
+              UtxoStore
+                .complete(utxoStore, first.ledger.utxo, MempoolState.readSet(submitted))
+                .map(first.ledger.withUtxo)
+                .flatMap(ledger =>
+                  validated(
+                    held.withCurrent(ledger),
+                    first.copy(ledger = ledger),
+                    activeEnv,
+                    source
+                  )
+                )
           )
         yield out
       }

@@ -767,7 +767,21 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assertEquals(Capacity.ebCapacityTxMeasure(over, quorate), Capacity.endorserBlockCapacity(over))
   }
 
-  test("the release builds keep no Dijkstra ledger, and do not read a Dijkstra transaction") {
+  test("11.1 keeps no Dijkstra ledger, and does not read a Dijkstra transaction") {
+    states.map { s =>
+      val tip = tipOf(39)
+      assertEquals(
+        withParams(s(40), tip, ReferenceBuild.Release11_1)(identity),
+        Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
+      )
+      assertEquals(
+        MempoolState.read(dijkstra(submitted), ReferenceBuild.Release11_1),
+        Right(MempoolState.Read.Foreign(Era.Dijkstra.index))
+      )
+    }
+  }
+
+  test("11.2 keeps no Dijkstra ledger, and reads a Dijkstra transaction") {
     states.map { s =>
       val tip = tipOf(39)
       assertEquals(
@@ -776,7 +790,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       assertEquals(
         MempoolState.read(dijkstra(submitted), ReferenceBuild.Release11_2),
-        Right(MempoolState.Read.Foreign(Era.Dijkstra.index))
+        DijkstraRead
+          .submitted(submitted, ReferenceBuild.Release11_2)
+          .bimap(e => fail(e.toString), r => MempoolState.Read.Decoded(InEra.InDijkstra(r)))
       )
     }
   }

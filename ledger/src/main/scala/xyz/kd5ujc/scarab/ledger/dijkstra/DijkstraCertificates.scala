@@ -87,18 +87,28 @@ object DijkstraBlsKey:
     * on the curve other than the identity, neither checked for the subgroup (cardano-base 3446787a,
     * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:464-478, 654-665`). Each
     * is kept as the point's own uncompressed encoding, the bytes the reference re-encodes it to.
+    *
+    * Release 11.2's `BlsKey` (`State/StakePool.hs:475-478, 523-527`, cardano-ledger 29a7d656) has
+    * the compressed forms: the key 96 bytes and the proof 48, each in the subgroup and not the
+    * identity ([[VerificationKey.fromCompressed]], [[ProofOfPossession.fromCompressed]]). They are
+    * kept uncompressed too, which tells two keys apart as their compressed forms do; no state of
+    * that build holds a key. Release 11.1's registration has no place for one.
     */
-  def decode(n: Node)(using ByteStrings): Result[DijkstraBlsKey] =
+  def decode(n: Node, build: ReferenceBuild): Result[DijkstraBlsKey] =
+    given ByteStrings = V12.byteStrings(build)
+    val (readKey, readProof) = build match
+      case ReferenceBuild.Release11_2 =>
+        (VerificationKey.fromCompressed, ProofOfPossession.fromCompressed)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+        (VerificationKey.fromBytes, ProofOfPossession.fromBytes)
     V12
       .record(n, 2, DecodeField.BlsKey)
       .flatMap(xs =>
         for
           keyBytes <- V12.bytes(xs(0), DecodeField.BlsKey)
-          key <- VerificationKey.fromBytes(keyBytes).leftMap(LedgerDecodeError.LeiosCertificate(_))
+          key <- readKey(keyBytes).leftMap(LedgerDecodeError.LeiosCertificate(_))
           proofBytes <- V12.bytes(xs(1), DecodeField.BlsKey)
-          proof <- ProofOfPossession
-            .fromBytes(proofBytes)
-            .leftMap(LedgerDecodeError.LeiosCertificate(_))
+          proof <- readProof(proofBytes).leftMap(LedgerDecodeError.LeiosCertificate(_))
         yield DijkstraBlsKey(key.bytes, proof.bytes)
       )
 
@@ -145,7 +155,7 @@ object DijkstraPoolParams:
     for
       operator <- at(0).flatMap(V12.bytesN(_, 28, DecodeField.PoolOperator))
       vrf <- at(1).flatMap(V12.bytesN(_, 32, DecodeField.PoolVrf))
-      bls <- slot.flatTraverse(V12.nullable(_)(DijkstraBlsKey.decode))
+      bls <- slot.flatTraverse(V12.nullable(_)(DijkstraBlsKey.decode(_, build)))
       pledge <- at(2 + extra).flatMap(V12.word64(_, DecodeField.PoolPledge))
       cost <- at(3 + extra).flatMap(V12.word64(_, DecodeField.PoolCost))
       margin <- at(4 + extra).flatMap(V12.ratio(_, DecodeField.PoolMargin, V12.Interval.Unit))
