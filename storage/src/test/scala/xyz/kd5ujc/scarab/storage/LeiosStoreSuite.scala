@@ -722,6 +722,34 @@ class LeiosStoreSuite extends FailsOnUncaught:
     yield assertEquals(points, Vector(point(1, 1)))
   }
 
+  dirs.test("a link opens the store it leads to, and no store is made behind a link to none") {
+    dir =>
+      val (leios, disk) = (dir / "db" / "leios", dir / "disk")
+      def tried =
+        for
+          opened <- attemptOpen(leios)
+          locks <- LeiosStoreLocks.make[IO]
+          imported <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+          left <- IO.blocking(listing((dir / "db").toNioPath))
+        yield
+          val refused = Left(LeiosStoreError.LinkWithoutStore(leios))
+          assertEquals((opened, imported), (refused, refused))
+          assertEquals(left, Vector("leios"))
+      for
+        _ <- IO.blocking {
+          java.nio.file.Files.createDirectories((dir / "db").toNioPath)
+          java.nio.file.Files.createSymbolicLink(leios.toNioPath, disk.toNioPath)
+        }
+        _ <- tried
+        _ <- IO.blocking(java.nio.file.Files.createDirectory(disk.toNioPath))
+        _ <- tried
+        _ <- store(disk).use(s =>
+          ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty))
+        )
+        points <- store(leios).use(s => ok(s.scanEbPoints))
+      yield assertEquals(points, Vector(point(1, 1)))
+  }
+
   dirs.test("a first open whose rename cannot be made durable fails; the next syncs it first") {
     dir =>
       val leios = dir / "leios"

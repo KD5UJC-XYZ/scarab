@@ -236,6 +236,47 @@ class DijkstraBindingAdmissionSuite extends CatsEffectSuite:
     }
   }
 
+  test("the builds that keep endorser blocks are not admitted where leios links to no store") {
+    val none = setup.identity.copy(dijkstraGenesis = None).render
+    // the identity is about to be recorded, or is there
+    List(None, Some(none), Some(setup.identity.render)).traverse_ { recorded =>
+      tempDir.use { dir =>
+        val (db, disk) = (dir / "db", dir / "disk")
+        val leios = db / "leios"
+        def results = ReferenceBuild.values.toList.traverse(build =>
+          judged(db, build, confirm = true).tupleLeft(build)
+        )
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectory(db.toNioPath)
+            JFiles.createDirectory(disk.toNioPath)
+            linked(leios, disk)
+          }
+          _ <- recorded.traverse_(seeded(db, _))
+          before <- tree(dir)
+          empty <- results
+          after <- tree(dir)
+          _ <- LeiosStoreLocks
+            .resource[IO]
+            .flatMap(locks => LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](disk, locks)))
+            .use_
+          held <- results
+        yield
+          empty.foreach {
+            case (build @ (ReferenceBuild.Leios | ReferenceBuild.Release12_0), result) =>
+              assertEquals(
+                result,
+                Left(StorageError.LeiosStore(LeiosStoreError.LinkWithoutStore(leios))),
+                build.name
+              )
+            case (build, result) => assert(result.isRight, s"${build.name}: $result")
+          }
+          assertEquals(after, before)
+          assert(held.forall(_._2.isRight), held.toString)
+      }
+    }
+  }
+
   test("what an interrupted first record of the identity leaves is no data; a log's file is") {
     ReferenceBuild.values.toList.traverse_ { build =>
       tempDir.use { dir =>

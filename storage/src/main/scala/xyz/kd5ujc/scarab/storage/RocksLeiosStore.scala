@@ -899,17 +899,30 @@ object RocksLeiosStore:
     /** A store of this build. */
     case Held
 
-  /** What `dir` holds, refused if it is anything but a store of this build or nothing. */
+  /** What `dir` holds, refused if it is anything but a store of this build or nothing, or if it is
+    * a link to nothing.
+    */
   private def placeAt(dir: java.nio.file.Path): Either[LeiosStoreError, Place] =
     if Files.exists(dir.resolve("CURRENT")) then judged(dir).as(Place.Held)
     else
-      Either.cond(
-        Files.notExists(dir) || Files.isDirectory(dir) && Using.resource(Files.list(dir))(
-          _.findAny().isEmpty
-        ),
+      storeOrPlace(dir) *> Either.cond(
+        vacant(dir),
         Place.Vacant,
         LeiosStoreError.ForeignDatabase(Vector.empty)
       )
+
+  /** Whether `dir`, or what it links to, is absent or an empty directory. */
+  private def vacant(dir: java.nio.file.Path): Boolean =
+    Files.notExists(dir) ||
+      Files.isDirectory(dir) && Using.resource(Files.list(dir))(_.findAny().isEmpty)
+
+  /** Refuse a link that leads to no store ([[LeiosStoreError.LinkWithoutStore]]). */
+  private def storeOrPlace(dir: java.nio.file.Path): Either[LeiosStoreError, Unit] =
+    Either.cond(
+      !Files.isSymbolicLink(dir) || !vacant(dir),
+      (),
+      LeiosStoreError.LinkWithoutStore(Path.fromNioPath(dir))
+    )
 
   /** The format record of the database in `dir`, whatever its other families: it is opened for
     * reading with the default and the `meta` family alone, and nothing is written to it. RocksDB
@@ -968,9 +981,18 @@ object RocksLeiosStore:
   private[storage] def admissible[F[_]: Async](
       dir: Path
   )(using Raise[F, LeiosStoreError]): F[Unit] =
-    val nio = dir.toNioPath
+    checked(uninterrupted(dir.toNioPath) *> placeAt(dir.toNioPath).void)
+
+  /** Refuse `dir` if it is a link that leads to no store, nothing written. */
+  private[storage] def linkAdmissible[F[_]: Async](
+      dir: Path
+  )(using Raise[F, LeiosStoreError]): F[Unit] = checked(storeOrPlace(dir.toNioPath))
+
+  private def checked[F[_]: Async](
+      check: => Either[LeiosStoreError, Unit]
+  )(using Raise[F, LeiosStoreError]): F[Unit] =
     Async[F]
-      .blocking(uninterrupted(nio) *> placeAt(nio).void)
+      .blocking(check)
       .attempt
       .flatMap(
         _.leftMap(LeiosStoreError.Io(_)).flatten.fold(_.raise[F, Unit], Async[F].pure)
@@ -1015,9 +1037,9 @@ object RocksLeiosStore:
     * its parent directory synced with `sync`, so that a store a crashed open published is durable
     * before it is taken, and its column families checked; an absent or empty `dir` gets a new
     * store, made in a marked staging directory of its own (`<dir>.staging/<random UUID>`),
-    * published by an atomic rename and synced the same way; anything else is refused. The staging
-    * directories earlier opens left are removed, on a best effort. The lock is given back once
-    * `open` is done.
+    * published by an atomic rename and synced the same way; anything else is refused, and so is a
+    * link to an absent or empty directory. The staging directories earlier opens left are removed,
+    * on a best effort. The lock is given back once `open` is done.
     *
     * The operating system's record locks belong to the process: within one process a second lock is
     * refused, and closing any channel of the file drops the lock another channel holds. So the
@@ -1119,7 +1141,8 @@ object RocksLeiosStore:
         *> bestEffort(discardRoot(nio))
     // An import publishes under this lock, its own marker removed only after this check.
     val interrupted: F[Unit] = io(uninterrupted(nio)).flatMap(_.fold(fail, F.pure))
-    locked.surround(interrupted *> prepared *> tidied *> open)
+    // a link that leads to no store is refused before the lock's file is made, and again under it
+    linkAdmissible[F](dir) *> locked.surround(interrupted *> prepared *> tidied *> open)
 
   // The first and the longest pause between two attempts of a first open at its lock.
   private val LockPauseMin: FiniteDuration = 10.millis

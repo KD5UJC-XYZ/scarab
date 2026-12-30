@@ -247,7 +247,9 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. One fiber writes to the volatile partition, from
+`leios/`. Marked staging directories earlier opens left are removed. `leios` may be a link to a
+directory that holds a store. A link to an empty directory, or to none, is refused (`LeiosStoreError.LinkWithoutStore`) by the
+builds that keep the store, as a database is admitted and as the store is opened or replaced, before anything is written. One fiber writes to the volatile partition, from
 one queue that holds 29 jobs besides the one it serves, as the reference's writer does
 (`Impl/SQLite/WriteQueue.hs:105-180` and `Impl/SQLite.hs:237-351` at ouroboros-consensus ee9649b0): the writes of the fetch
 and the forge, the batches of a collection, a flush and the store's end are its jobs. A submission ends

@@ -192,14 +192,16 @@ object AdmittedDatabase:
         F.whenA(recording)(
           F.blocking(DatabasePlace.liveUtxo(dir)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
         )
-    // the node and the import refuse a store of another format as they open it, which is later too
-    def endorserBlocks(recording: Boolean): F[Unit] = referenceBuild match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => F.unit
-      case ReferenceBuild.Release12_0 =>
-        F.whenA(recording)(
-          RocksLeiosStore
-            .admissible[F](DatabasePlace.Leios.in(dir))(using F, LeiosBackground.lifted[F])
-        )
+    // no store is made behind a link, which is refused before anything is written; the node and the
+    // import refuse a store of another format as they open it, which is after 12.0 records its genesis
+    def endorserBlocks(recording: Boolean): F[Unit] =
+      given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+      val leios = DatabasePlace.Leios.in(dir)
+      referenceBuild match
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => F.unit
+        case ReferenceBuild.Release12_0 if recording => RocksLeiosStore.admissible[F](leios)
+        case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+          RocksLeiosStore.linkAdmissible[F](leios)
     for
       _ <- bindable
       hasData <- populated

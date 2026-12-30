@@ -171,6 +171,12 @@ enum LeiosStoreError extends DomainError:
     */
   case StageOccupied(stage: Path)
 
+  /** The directory is a link to one that is empty or not there. A new store is renamed into its
+    * place, which would be the link's own, and the store of another database that has the same link
+    * would be this one's too.
+    */
+  case LinkWithoutStore(dir: Path)
+
   /** The store was released. */
   case Closed
 
@@ -194,6 +200,8 @@ enum LeiosStoreError extends DomainError:
     case Corrupt(record, key) => s"a Leios store record ($record) does not decode at key ${key.hex}"
     case StageOccupied(stage) =>
       s"an import works in $stage, which may hold a Leios store to keep: move it away first"
+    case LinkWithoutStore(dir) =>
+      s"$dir links to no Leios store, and none is made behind a link: put a real directory there"
     case CorruptBody(hash, e) => s"the stored body of ${hash.bytes.hex} does not decode: $e"
     case IncompleteClosures(points) =>
       val named = points.map(p => s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}")
