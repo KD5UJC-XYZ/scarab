@@ -19,6 +19,7 @@ import xyz.kd5ujc.scarab.ledger.{
   StorageError
 }
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.storage.DatabaseOwnership.Unfollowed
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
 /** The reference build a database's ledger snapshots were written under, checked before any store
@@ -118,9 +119,9 @@ object SnapshotBuild:
 
   /** The snapshot files of `dir` and the temporary ones, newest first; none when it does not exist.
     * Only regular files, and links to one, which the restore reads as the file: any other entry of
-    * such a name, a link to nothing among them, is never opened here, and is left to the format
-    * check and the open's clean-up as before. A type that cannot be read is [[StorageError.Io]], so
-    * no file leaves the check unread.
+    * such a name, a link that leads to nothing among them, is never opened here, and is left to the
+    * format check and the open's clean-up as before. A type that cannot be read is
+    * [[StorageError.Io]], so no file leaves the check unread.
     */
   private def names[F[_]: Sync](dir: Path)(using Raise[F, StorageError]): F[List[String]] =
     AtomicFile.guard[F, List[String]](dir.toString)(
@@ -141,16 +142,23 @@ object SnapshotBuild:
         }
     )
 
-  /** Whether `path` is a regular file or a link that leads to one. */
+  /** Whether `path` is a regular file or a link that leads to one. A link that cannot be followed,
+    * as one of a loop or through a file, leads to nothing; a file that is there and cannot be read
+    * is an error.
+    */
   private def isFile(path: JPath): Boolean =
     val entry =
       JFiles.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS)
     if entry.isSymbolicLink then
-      Either
-        .catchOnly[NoSuchFileException](
-          JFiles.readAttributes(path, classOf[BasicFileAttributes])
-        )
-        .exists(_.isRegularFile)
+      DatabaseOwnership.followed(path) match
+        case Left(_: Unfollowed.TooManyLinks | _: Unfollowed.NotADirectory) => false
+        // what looks missing can also be out of reach, which only the read tells
+        case Left(_: Unfollowed.Missing) | Right(_) =>
+          Either
+            .catchOnly[NoSuchFileException](
+              JFiles.readAttributes(path, classOf[BasicFileAttributes])
+            )
+            .exists(_.isRegularFile)
     else entry.isRegularFile
 
   /** The first [[HeaderBytes]] of the content of `file`, the bytes before its checksum: all of the

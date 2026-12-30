@@ -12,12 +12,15 @@ import java.nio.file.attribute.{BasicFileAttributes, PosixFilePermissions}
 import munit.CatsEffectSuite
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import xyz.kd5ujc.scarab.ledger.{
   FormatVersion,
+  GenesisFileHash,
+  NetworkIdentity,
   NodeError,
   RecordedBuild,
   RecordedSnapshot,
@@ -91,15 +94,32 @@ class SnapshotBuildSuite extends CatsEffectSuite:
 
   private def known(build: ReferenceBuild) = RecordedBuild.Known(build)
 
+  /** The network as `build` is configured for it: 12.0 always has a Dijkstra genesis. */
+  private def network(build: ReferenceBuild): NetworkIdentity = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      setup.identity
+    case ReferenceBuild.Release12_0 =>
+      setup.identity.copy(dijkstraGenesis = Some(GenesisFileHash(Bytes(Vector.fill(32)(7)))))
+
+  /** The identity file of a database that `build` can go on with: of the previous version, but
+    * under 12.0, which records its genesis in every database it makes.
+    */
+  private def recordedIdentity(build: ReferenceBuild): String = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      network(build).renderAs(FormatVersion.V6)
+    case ReferenceBuild.Release12_0 => network(build).render
+
   /** A database: its identity, `snapshots` in its snapshot directory, a UTxO store and the
     * fixture's checkpoint, and immutable and volatile files that an open would have to repair (so
     * that an open of any store changes them, and every anchor is beyond the immutable tip).
     */
-  private def seedWith(dir: Path, snapshots: List[(String, Array[Byte])]): IO[Unit] =
+  private def seedWith(
+      dir: Path,
+      snapshots: List[(String, Array[Byte])],
+      configured: ReferenceBuild
+  ): IO[Unit] =
     (Vector(
-      NetworkIdentityFile.FileName -> setup.identity
-        .renderAs(FormatVersion.V6)
-        .getBytes(StandardCharsets.UTF_8),
+      NetworkIdentityFile.FileName -> recordedIdentity(configured).getBytes(StandardCharsets.UTF_8),
       s"utxo/checkpoints/$stem/CURRENT" -> "MANIFEST-000004\n".getBytes(StandardCharsets.US_ASCII),
       s"utxo/checkpoints/$stem/000009.sst" -> Array[Byte](9, 9, 9),
       "utxo/live/CURRENT" -> "MANIFEST-000004\n".getBytes(StandardCharsets.US_ASCII),
@@ -118,8 +138,12 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     }
 
   /** A database with `snapshot` as its only snapshot, under the fixture's name. */
-  private def seed(dir: Path, snapshot: Array[Byte]): IO[Unit] =
-    seedWith(dir, List(name -> snapshot))
+  private def seed(
+      dir: Path,
+      snapshot: Array[Byte],
+      configured: ReferenceBuild = ReferenceBuild.Release11_1
+  ): IO[Unit] =
+    seedWith(dir, List(name -> snapshot), configured)
 
   private def broken(file: Array[Byte]): Array[Byte] =
     file.updated(file.length - 1, (file.last ^ 1).toByte)
@@ -146,7 +170,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     attempt(
       StorageTestKit.checked(
         dir,
-        Some(setup.identity),
+        Some(network(build)),
         byronEpochSlots = setup.geometry.byron.epochSlots,
         chunkSlots = 100,
         referenceBuild = build
@@ -183,7 +207,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
                 SnapshotPolicy.EverySlots(100),
                 byronEpochSlots = setup.geometry.byron.epochSlots,
                 chunkSlots = 100,
-                identity = Some(setup.identity),
+                identity = Some(network(build)),
                 referenceBuild = build
               ),
               MirrorRules[IO](
@@ -286,7 +310,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
       ) {
         tempDir.use { dir =>
           for
-            _ <- seed(dir, underBuild(recorded))
+            _ <- seed(dir, underBuild(recorded), configured)
             before <- tree(dir)
             result <- preflight(dir, configured)
             after <- tree(dir)
@@ -548,7 +572,7 @@ class SnapshotBuildSuite extends CatsEffectSuite:
           val kept = guarded(configured, files)
           val shown = s"case $n under ${configured.name}: ${files.map(_._1)}, guarded $kept"
           for
-            _ <- seedWith(dir, files)
+            _ <- seedWith(dir, files, configured)
             before <- tree(dir)
             checked <- preflight(dir, configured)
             (result, resets) <- open(dir, configured)
@@ -655,21 +679,28 @@ class SnapshotBuildSuite extends CatsEffectSuite:
           JFiles.createSymbolicLink(entry, disk.toNioPath)
         }
         before <- tree(dir)
-        results <- ReferenceBuild.values.toVector.traverse(build =>
-          preflight(dir, build).map(build -> _.void)
-        )
+        others <- builds
+          .filterNot(_ == ReferenceBuild.Release12_0)
+          .traverse(build => preflight(dir, build).map(build -> _.void))
         (opened, _) <- open(dir, ReferenceBuild.Release11_2)
         after <- tree(dir)
+        _ <- IO.blocking(
+          JFiles.writeString(
+            (dir / NetworkIdentityFile.FileName).toNioPath,
+            recordedIdentity(ReferenceBuild.Release12_0)
+          )
+        )
+        own <- preflight(dir, ReferenceBuild.Release12_0)
         linked <- IO.blocking(JFiles.isSymbolicLink(entry))
       yield
-        results.foreach((build, result) =>
+        others.foreach((build, result) =>
           assertEquals(
             result,
-            if build == ReferenceBuild.Release12_0 then Right(())
-            else changed(dir, build, name -> known(ReferenceBuild.Release12_0)),
+            changed(dir, build, name -> known(ReferenceBuild.Release12_0)),
             build.toString
           )
         )
+        assertEquals(own.void, Right(()))
         assert(opened.isLeft, opened.toString)
         assertEquals(after, before)
         assert(linked)
@@ -680,6 +711,68 @@ class SnapshotBuildSuite extends CatsEffectSuite:
     notJudged(entry =>
       IO.blocking(JFiles.createSymbolicLink(entry, entry.resolveSibling("absent"))).void
     )
+  }
+
+  /** Links that no file system follows, made at the path given. */
+  private val unfollowed: List[(String, JPath => Unit)] = List(
+    "to itself" -> (entry => { val _ = JFiles.createSymbolicLink(entry, entry.getFileName) }),
+    "through a file" -> { entry =>
+      val file = JFiles.write(entry.resolveSibling("file"), Array[Byte](1))
+      val _ = JFiles.createSymbolicLink(entry, file.resolve("snapshot"))
+    }
+  )
+
+  unfollowed.foreach { (what, make) =>
+    test(s"a link $what at a temporary snapshot's name is not opened: the start goes on") {
+      notJudged(entry => IO.blocking(make(entry)))
+    }
+
+    test(s"a link $what at a snapshot's name is not judged, under any build") {
+      builds.traverse_ { build =>
+        tempDir.use { dir =>
+          for
+            _ <- IO.blocking(JFiles.createDirectories((dir / "snapshots").toNioPath))
+            _ <- IO.blocking(make((dir / "snapshots" / newer).toNioPath))
+            _ <- IO
+              .blocking(make((dir / "snapshots" / s"$older.tmp").toNioPath))
+              .whenA(what == "to itself")
+            result <- attempt(SnapshotBuild.admit[IO](dir / "snapshots", build))
+          yield assertEquals(result, Right(()), build.name)
+        }
+      }
+    }
+  }
+
+  // the second link looks as if it led through a directory that is missing
+  List("disk/snapshot", "disk/sub/../snapshot").foreach { target =>
+    test(s"a link to a snapshot that is there and cannot be read, as $target, stops the check") {
+      tempDir.use { dir =>
+        val snapshots = (dir / "snapshots").toNioPath
+        val disk = snapshots.resolve("disk")
+        def mode(permissions: String) = IO
+          .blocking(
+            JFiles.setPosixFilePermissions(disk, PosixFilePermissions.fromString(permissions))
+          )
+          .void
+        for
+          _ <- IO.blocking {
+            JFiles.createDirectories(disk.resolve("sub"))
+            JFiles.write(disk.resolve("snapshot"), underBuild(ReferenceBuild.Leios))
+            JFiles.createSymbolicLink(snapshots.resolve(newer), JPath.of(target))
+          }
+          (refused, results) <- (
+            mode("---------") *>
+              IO.blocking(JFiles.readAllBytes(disk.resolve("snapshot"))).attempt.map(_.isLeft),
+            builds.traverse(build => attempt(SnapshotBuild.admit[IO](dir / "snapshots", build)))
+          ).tupled.guarantee(mode("rwx------"))
+        yield
+          assume(refused, "the file is not out of reach here, as when the suite runs as root")
+          results.foreach {
+            case Left(StorageError.Io(_, _: java.nio.file.AccessDeniedException)) => ()
+            case other => fail(s"expected the file's refusal as an Io error, got $other")
+          }
+      }
+    }
   }
 
   test("a directory at a temporary snapshot's name is not opened: the start goes on") {
