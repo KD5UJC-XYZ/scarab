@@ -13,6 +13,7 @@ import enum
 import json
 import pathlib
 import sys
+import zlib
 from decimal import Decimal, ROUND_HALF_EVEN, getcontext
 from fractions import Fraction
 
@@ -443,14 +444,37 @@ def gov(govs, vstate, donation):
 
 # ---------------------------------------------------------------- the snapshot
 
+def file_crc(path):
+    """The CRC-32 of a file, read in parts."""
+    crc = 0
+    with path.open("rb") as stream:
+        while part := stream.read(1 << 20):
+            crc = zlib.crc32(part, crc)
+    return crc
+
+
+def snapshot_checksum(directory):
+    """The checksum `meta` has: the CRC-32 of the decimal CRC-32 of `state` followed by that of `tables`. The three
+    pinned releases compute it alike (ouroboros-consensus 82ecba32, 88ae3dbc and ea09ca5b, `Ouroboros/Consensus/Util/CRC.hs:20-26`,
+    `crcOfConcat`) and refuse a snapshot that has another (ea09ca5b, `Storage/LedgerDB/V2/InMemory.hs:264-268`)."""
+    return zlib.crc32("".join(str(file_crc(directory / part)) for part in ("state", "tables")).encode())
+
+
 class Snapshot:
-    """A db-analyser snapshot directory, decoded."""
+    """A db-analyser snapshot directory, decoded; ValueError for one whose files are not whole."""
 
     def __init__(self, path, layout=Layout.NODE_11_1):
         self.layout = layout
         self.path = pathlib.Path(path)
         self.meta = json.loads((self.path / "meta").read_text())
-        decoded, _ = ntcquery.decode((self.path / "state").read_bytes())
+        checksum = snapshot_checksum(self.path)
+        if self.meta.get("checksum") != checksum:
+            raise ValueError(f"{self.path} is damaged: its files have the checksum {checksum}, and meta says "
+                             f"{self.meta.get('checksum')}")
+        raw = (self.path / "state").read_bytes()
+        decoded, end = ntcquery.decode(raw)
+        if end != len(raw):
+            raise ValueError(f"{self.path / 'state'} has {len(raw) - end} bytes after the state")
         # state: [tip, NewEpochState, transition, ...]
         self.era, self.header_tip, self.state, self.dep = layout.states(decoded)
         self.not_projected = []  # what the state holds that `projection` left out, in words

@@ -851,6 +851,66 @@ class ScalaIndexMagicTest(unittest.TestCase):
             list(export.scala_blocks(self.directory(b"SCRBIDX9")))
 
 
+class WholeFilesTest(unittest.TestCase):
+    """A snapshot whose files are damaged is refused, in the layout of every release."""
+    FIXTURES = pathlib.Path(__file__).resolve().parents[2] / "fixtures"
+    ONE_EACH = (("haskell-state/babbage-4000", ledger.Layout.NODE_11_1), ("haskell-state-11.2/conway-317", ledger.Layout.NODE_11_2),
+                ("haskell-state-12.0/conway-43", ledger.Layout.NODE_12_0))
+
+    def damaged(self, root, name, change, checked):
+        """A copy of the fixture `name` after `change` of its directory; `checked` gives it the checksum of its files."""
+        copy = pathlib.Path(root) / name.replace("/", "-")
+        shutil.copytree(self.FIXTURES / name, copy)
+        change(copy)
+        if checked:
+            meta = json.loads((copy / "meta").read_text())
+            (copy / "meta").write_text(json.dumps({**meta, "checksum": ledger.snapshot_checksum(copy)}))
+        return copy
+
+    def test_the_checksum_is_the_one_every_fixture_has(self):
+        metas = sorted(self.FIXTURES.glob("haskell-state*/*/meta"))
+        self.assertGreaterEqual(len(metas), 14)
+        for meta in metas:
+            with self.subTest(meta.parent.name):
+                self.assertEqual(json.loads(meta.read_text())["checksum"], ledger.snapshot_checksum(meta.parent))
+
+    def test_a_changed_file_is_refused_by_its_checksum(self):
+        def flip(part):
+            def change(directory):
+                raw = bytearray((directory / part).read_bytes())
+                raw[-2] ^= 1
+                (directory / part).write_bytes(raw)
+            return change
+        for name, layout in self.ONE_EACH:
+            for part in ("state", "tables"):
+                with self.subTest(name=name, part=part), tempfile.TemporaryDirectory() as root:
+                    with self.assertRaisesRegex(ValueError, "is damaged"):
+                        ledger.reduced(self.damaged(root, name, flip(part), False), layout=layout)
+
+    def test_bytes_after_the_content_are_refused_whatever_the_checksum_says(self):
+        def longer(part):
+            def change(directory):
+                with (directory / part).open("ab") as stream:
+                    stream.write(b"\x00")
+            return change
+        for name, layout in self.ONE_EACH:
+            for part, said in (("state", "1 bytes after the state"), ("tables", "1 bytes after the map")):
+                with self.subTest(name=name, part=part), tempfile.TemporaryDirectory() as root:
+                    copy = self.damaged(root, name, longer(part), True)
+                    with self.assertRaisesRegex(ValueError, said):
+                        ledger.reduced(copy, layout=layout)
+                    if part == "tables":
+                        with self.assertRaisesRegex(ValueError, said):
+                            ledger.Snapshot(copy, layout).utxo_map()
+
+    def test_tables_that_end_early_or_late_are_refused(self):
+        for raw in (b"\x81\xa0", b"\x81\xbf\xff"):
+            self.assertEqual(list(mempack.table_entries(raw)[0]), [])
+        for raw in (b"", b"\x81", b"\x81\xbf", b"\x81\xa1", b"\x81\xa0\x00", b"\x81\xbf\xff\x00", b"\x82\xa0\xa0"):
+            with self.subTest(raw.hex()), self.assertRaises(ValueError):
+                mempack.table_entries(raw)
+
+
 class CompareDirsTest(unittest.TestCase):
     def corpus(self, epochs=(1, 2)):
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))

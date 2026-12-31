@@ -213,45 +213,28 @@ def tx_out(era, value, packed=False):
 def read_tables(buf):
     """Yield (txin text, raw value bytes) of a `tables` file (array of one map of byte strings; the map has
     a definite or an indefinite length)."""
-    assert buf[0] == 0x81, "tables: array of one map expected"
-    assert buf[1] >> 5 == 5, "tables: map expected"
-    if buf[1] == 0xbf:
-        pos, n = 2, None
-    else:
-        pos, n = _head(buf, 1)
-    count = 0
-    while True:
-        if n is None:
-            if buf[pos] == 0xff:
-                pos += 1
-                break
-        elif count == n:
-            break
-        pos, klen = _head(buf, pos)
-        key = buf[pos:pos + klen]
-        pos += klen
-        pos, vlen = _head(buf, pos)
-        value = buf[pos:pos + vlen]
-        pos += vlen
-        count += 1
-        yield f"{key[:32].hex()}#{int.from_bytes(key[32:], 'big')}", value
-    assert pos == len(buf), "tables: trailing bytes"
+    offsets, end = table_entries(buf)
+    yield from read_entries(buf, offsets[0] if offsets else end, end)
 
 
 def table_entries(buf):
-    """Start offsets of the entries of a `tables` file, and the offset where they end."""
+    """Start offsets of the entries of a `tables` file, and the offset where they end; ValueError unless the file is one
+    array of one map to its last byte."""
     from array import array
-    assert buf[0] == 0x81 and buf[1] >> 5 == 5, "tables: array of one map expected"
+    if len(buf) < 2 or buf[0] != 0x81 or buf[1] >> 5 != 5:
+        raise ValueError("tables: array of one map expected")
     offsets = array("Q")
     if buf[1] == 0xbf:
         pos, n = 2, None
     else:
         pos, n = _head(buf, 1)
     while True:
-        if n is None:
-            if buf[pos] == 0xff:
-                return offsets, pos
-        elif len(offsets) == n:
+        if pos >= len(buf) and len(offsets) != n:
+            raise ValueError("tables: the file ends inside the map")
+        if len(offsets) == n or n is None and buf[pos] == 0xff:
+            end = pos if n is not None else pos + 1
+            if end != len(buf):
+                raise ValueError(f"tables: {len(buf) - end} bytes after the map")
             return offsets, pos
         offsets.append(pos)
         pos, klen = _head(buf, pos)
