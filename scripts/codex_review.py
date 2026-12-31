@@ -573,8 +573,8 @@ def main(argv=None):
         head = git(workdir, "rev-parse", "HEAD").strip()
         base = args.base or args.pr_base
         start = git(workdir, "merge-base", "--end-of-options", resolve(workdir, base), head).strip()
-        if start == head:
-            raise ReviewError(f"nothing to review: {head[:9]} is on {base[:9]} already. For a pull request into another "
+        if not changed_files(workdir, start):
+            raise ReviewError(f"nothing to review: {head[:9]} changes nothing since {start[:9]}. For a pull request into another "
                               "branch, as a release's, name its base with --pr-base")
         whole = git(workdir, "merge-base", "--end-of-options", resolve(workdir, args.pr_base), head).strip()
         brief = (args.brief.read_text(encoding="utf-8").rstrip("\n")

@@ -30,8 +30,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pr_policy import COMMIT, REPOSITORY, PolicyError, require  # noqa: E402
 
 BRANCH = "dev"
-UNREAD = re.compile(r"<!--.*?(?:-->|\Z)|^[ \t]*(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)"
-                    r"|<(?P<tag>code|pre)\b.*?(?:</(?P=tag)\s*>|\Z)"
+UNREAD = re.compile(r"<!--.*?(?:-->|\Z)"
+                    r"|^(?P<indent>[ \t]*)(?P<fence>(?P<mark>[`~])(?P=mark){2,}).*?"
+                    r"(?:^(?:(?P=indent))? {0,3}(?P=fence)(?P=mark)*[ \t]*$|\Z)"
+                    r"|<(?P<tag>code|pre)(?:\s[^<>]*)?>.*?(?:</(?P=tag)\s*>|\Z)"
                     r"|^(?: {4}|\t)[^\n]*|(?P<ticks>`+)[^`].*?(?P=ticks)",
                     re.DOTALL | re.MULTILINE | re.IGNORECASE)
 KEYWORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?[ \t]+"
@@ -58,15 +60,17 @@ def close(api, repository: str, before: str, after: str, dry_run: bool = False) 
         page += 1
     require(len(commits) == compared["total_commits"], "the commits of the push were not all read")
     closed, failed = [], []
-    for sha, message, merged in commits:
-        sources = [(f"commit {sha}", message)]
+    for sha, message, made in commits:
+        sources = [(f"commit {sha}", message, made)]
         for pull in json.loads(api(f"repos/{repository}/commits/{sha}/pulls?per_page=100")):
             if pull.get("merged_at") and pull.get("merge_commit_sha") == sha and pull["base"]["ref"] == BRANCH:
                 if edited(api, repository, pull):
                     print(f"#{pull['number']} was edited after its merge: its description is not read", file=sys.stderr)
                 else:
-                    sources.insert(0, (f"#{pull['number']}", pull.get("body") or ""))
-        for source, text in sources:
+                    # the queue made the commit before it merged it
+                    sources.insert(0, (f"#{pull['number']}", pull.get("body") or "", pull["merged_at"]))
+                    sources[-1] = (*sources[-1][:2], pull["merged_at"])
+        for source, text, merged in sources:
             for number in named(text, repository):
                 if number in closed:
                     continue

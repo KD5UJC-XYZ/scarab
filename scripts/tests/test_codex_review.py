@@ -708,6 +708,9 @@ class RunTests(unittest.TestCase):
     def test_a_head_that_its_base_holds_already_is_no_full_review(self):
         # what a release's pull request from dev would get from the default base
         self.assertEqual(self.run_review("--pr-base", "HEAD", "--base", "HEAD"), 1)
+        subprocess.run(["git", "-C", str(self.work), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit",
+                        "-q", "--allow-empty", "-m", "empty"], check=True)
+        self.assertEqual(self.run_review("--base", "HEAD^"), 1, "another commit with the same files")
         self.assertFalse(self.home.exists())
 
     def test_an_unknown_scope_is_refused_before_codex_runs(self):

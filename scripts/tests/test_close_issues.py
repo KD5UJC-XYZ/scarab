@@ -23,7 +23,7 @@ class Api:
     def __init__(self, pulls, closed=(), total=None, messages=None):
         self.pulls, self.closed, self.total, self.did = pulls, set(closed), total, []
         self.messages, self.comments, self.events, self.edited = messages or {}, {}, {}, None
-        self.clock, self.broken, self.dates = 0, False, {}
+        self.clock, self.broken = 0, False
 
     def reopen(self, number):
         self.closed.discard(number)
@@ -51,8 +51,7 @@ class Api:
         path, = args
         if "/compare/" in path:
             page = int(path.rsplit("page=", 1)[1])
-            commits = [{"sha": sha, "commit": {"message": self.messages.get(sha, ""),
-                                                 "committer": {"date": self.dates.get(sha, MERGED)}}} for sha in self.pulls][page - 1:page]
+            commits = [{"sha": sha, "commit": {"message": self.messages.get(sha, ""), "committer": {"date": MERGED}}} for sha in self.pulls][page - 1:page]
             return json.dumps({"total_commits": self.total or len(self.pulls), "commits": commits})
         if "/commits/" in path:
             return json.dumps(self.pulls[path.split("/commits/")[1].split("/")[0]])
@@ -83,11 +82,16 @@ class NamedTest(unittest.TestCase):
         for body in ("`closes #5`", "``a ` closes #5``", "```\ncloses #5\n```", "~~~\r\ncloses #5\r\n~~~",
                      "  ~~~\ncloses #5\n  ~~~", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
                      "<code>closes #5</code>", "<PRE class='x'>\ncloses #5\n</PRE>", "~~~\n~~~example\ncloses #5\n~~~",
+                     "~~~\n    ~~~\ncloses #5\n~~~", "~~~\n~~~`\ncloses #5\n~~~", "~~~~\n~~~\ncloses #5\n~~~~~",
                      "<!-- closes #5 -->", "<!-- closes #5"):
             with self.subTest(body):
                 self.assertEqual(close_issues.named(body + "\n\ncloses #6" * (body[-1] != "5"), REPO),
                                  [6] if body[-1] != "5" else [])
 
+
+    def test_what_only_looks_like_an_element_hides_nothing(self):
+        self.assertEqual(close_issues.named("Contact <code@example.com>.\n\nFixes #5", REPO), [5])
+        self.assertEqual(close_issues.named("<codex>\n\nFixes #5", REPO), [5])
 
     def test_a_list_item_is_read_and_one_indented_as_code_is_not(self):
         self.assertEqual(close_issues.named("- a\n  - closes #5\n\n    - closes #6", REPO), [5])
@@ -121,8 +125,14 @@ class CloseTest(unittest.TestCase):
         self.assertEqual(self.close(api), [5])
         api.reopen(5)
         self.assertEqual(self.close(api), [], "whichever commit of the push names it")
-        api.dates = {ONE: "2026-12-31T00:01:00Z"}
+        api.pulls[ONE][0]["merged_at"] = "2026-12-31T00:01:00Z"
         self.assertEqual(close_issues.close(api, REPO, TWO, "d" * 40), [5], "a later merge closes it again")
+
+    def test_an_issue_opened_again_while_the_queue_held_the_pull_request_is_closed(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5", merged="2026-12-31T00:03:00Z")]}, messages={ONE: "fixes #6"})
+        for number in (5, 6):
+            api.reopen(number)
+        self.assertEqual(self.close(api), [5, 6])
 
     def test_an_issue_somebody_else_closed_and_opened_again_is_left_alone(self):
         api = Api({ONE: [pull(1, ONE, "closes #5")]}, closed=[5])
