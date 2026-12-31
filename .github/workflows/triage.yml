@@ -122,6 +122,8 @@ jobs:
       issues: read
     env:
       GH_REPO: ${{ github.repository }}
+      # where work lands: dev once main takes only promotions (docs/promotion-cutover.md)
+      TARGET: ${{ vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && 'dev' || 'main' }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Check out the sync
@@ -144,11 +146,11 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          python3 scripts/roadmap_sync.py merge --app-slug "$APP_SLUG" | tee -a "$GITHUB_STEP_SUMMARY" \
+          python3 scripts/roadmap_sync.py merge --app-slug "$APP_SLUG" --target "$TARGET" | tee -a "$GITHUB_STEP_SUMMARY" \
             || echo "roadmap sync: the merge step failed; the pull request stays open" | tee -a "$GITHUB_STEP_SUMMARY"
-          # Refresh from main as it is now, so tonight's pull request starts from the merged snapshot.
-          git fetch --quiet origin main
-          git checkout --quiet --detach origin/main
+          # Refresh from the target as it is now, so tonight's pull request starts from the merged snapshot.
+          git fetch --quiet origin "+refs/heads/$TARGET:refs/remotes/origin/$TARGET"
+          git checkout --quiet --detach "origin/$TARGET"
       - name: Refresh the roadmap's issue-state snapshot
         id: roadmap
         env:
@@ -176,7 +178,7 @@ jobs:
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
           if [ -z "$number" ]; then
-            gh pr create --head "$branch" --base main --title "docs(roadmap): refresh the issue-state snapshot" \
+            gh pr create --head "$branch" --base "$TARGET" --title "docs(roadmap): refresh the issue-state snapshot" \
               --body "The nightly [triage workflow]($RUN_URL) refreshed \`docs/data/issue-states.json\` from the issues and rendered \`docs/roadmap.md\` again (\`python3 scripts/render_roadmap.py --refresh-states --all\`). Generated files only. The next run merges it once every check has passed (\`scripts/roadmap_sync.py\`), or replaces it with a newer refresh."
             number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
           fi

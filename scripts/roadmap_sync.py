@@ -15,6 +15,7 @@ The triage workflow runs `merge` with the sync App's token, on its schedule or a
 pull request from `bot/roadmap-sync` when all of these hold, and otherwise leaves it for a person:
 
   - its author is the sync App (`app/<slug>`, `<slug>[bot]`);
+  - it targets `--target`, the branch where work lands: `main`, and `dev` after the cutover;
   - it changes `docs/data/issue-states.json`, `docs/roadmap.md` or both, and no other file;
   - every check on its head commit has completed and passed (or was skipped), and there is at least one;
   - GitHub reports it mergeable.
@@ -57,11 +58,13 @@ class Verdict:
     reason: str
 
 
-def verdict(pr: dict, slug: str) -> Verdict:
-    """Whether this pull request (`gh pr view --json author,files,statusCheckRollup,mergeable,headRefName`) may merge."""
+def verdict(pr: dict, slug: str, target: str) -> Verdict:
+    """Whether this pull request (`gh pr view --json author,files,statusCheckRollup,mergeable,headRefName,baseRefName`) may merge."""
     login = (pr.get("author") or {}).get("login", "")
     if pr.get("headRefName") != BRANCH:
         return Verdict(False, f"not the {BRANCH} branch")
+    if pr.get("baseRefName") != target:
+        return Verdict(False, f"targets {pr.get('baseRefName')}, not {target}: close it, and the next run opens another")
     if login not in (f"app/{slug}", f"{slug}[bot]"):
         return Verdict(False, f"author {login!r} is not the sync App")
     files = {f["path"] for f in pr.get("files") or []}
@@ -117,7 +120,7 @@ def environment(run: Run = gh) -> Verdict:
 def view(number: str, run: Run, sleep: Sleep) -> dict:
     """The pull request, read again while GitHub has not yet computed whether it is mergeable."""
     args = ["pr", "view", number, "--repo", REPOSITORY, "--json",
-            "author,files,statusCheckRollup,mergeable,headRefName,headRefOid"]
+            "author,files,statusCheckRollup,mergeable,headRefName,baseRefName,headRefOid"]
     pr = json.loads(run(args))
     for _ in range(MERGEABLE_ATTEMPTS - 1):
         if pr.get("mergeable") != "UNKNOWN":
@@ -127,13 +130,13 @@ def view(number: str, run: Run, sleep: Sleep) -> dict:
     return pr
 
 
-def merge(slug: str, dry_run: bool, run: Run = gh, sleep: Sleep = time.sleep) -> str:
+def merge(slug: str, target: str, dry_run: bool, run: Run = gh, sleep: Sleep = time.sleep) -> str:
     listed = json.loads(run(["pr", "list", "--repo", REPOSITORY, "--head", BRANCH, "--state", "open", "--json", "number"]))
     if not listed:
         return "roadmap sync: no open sync pull request"
     number = str(listed[0]["number"])
     pr = view(number, run, sleep)
-    decided = verdict(pr, slug)
+    decided = verdict(pr, slug, target)
     if not decided.merge:
         return f"roadmap sync: #{number} left open: {decided.reason}"
     if dry_run:
@@ -147,12 +150,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     merging = commands.add_parser("merge", help="merge the sync pull request if every condition holds")
     merging.add_argument("--app-slug", required=True, help="the sync App's slug")
+    merging.add_argument("--target", choices=("main", "dev"), default="main", help="the branch where work lands")
     merging.add_argument("--dry-run", action="store_true")
     commands.add_parser("environment", help="whether the sync job may start; writes ok=true|false to $GITHUB_OUTPUT")
     args = parser.parse_args(argv)
     try:
         if args.command == "merge":
-            print(merge(args.app_slug, args.dry_run))
+            print(merge(args.app_slug, args.target, args.dry_run))
         else:
             decided = environment()
             print(f"roadmap sync: {decided.reason}")

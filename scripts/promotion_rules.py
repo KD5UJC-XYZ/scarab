@@ -23,19 +23,23 @@ ACTIONS_APP_ID = 15368
 QUEUE_TIMEOUT_MINUTES = 120
 
 
-def rulesets(release_app_id):
+def rulesets(release_app_id, sync_app_id):
     """`dev` takes squashed pull requests through a queue. `main` takes merged promotions through one, a single entry at
     a time, so its group is one merge commit (`merge_group_policy.promotion_entry`). A queue tests each entry on the
     branch as it will be, so neither asks for an up-to-date head; the release branches have no queue and do. A
-    promotion's snapshot never moves. Nobody bypasses any of it; the release App alone creates a release's tag."""
-    require(type(release_app_id) is int and release_app_id > 0, "require release App ID")
-    require(release_app_id != ACTIONS_APP_ID, "the release and GitHub Actions identities must differ")
+    promotion's snapshot never moves. Two Apps have one exception each: the release App alone creates a release's tag, and the
+    sync App merges the nightly refresh of the roadmap into `dev`, unreviewed, by pull request
+    (`scripts/roadmap_sync.py` checks that it holds generated files only). Nobody bypasses anything of `main`."""
+    for name, app in (("release", release_app_id), ("sync", sync_app_id)):
+        require(type(app) is int and app > 0, f"require {name} App ID")
+    require(len({release_app_id, sync_app_id, ACTIONS_APP_ID}) == 3,
+            "the release, sync and GitHub Actions identities must differ")
 
     def policy(name, target, refs, rules, bypass=()):
         return {"name": name, "target": target, "enforcement": "active", "bypass_actors": list(bypass),
                 "conditions": {"ref_name": {"include": refs, "exclude": []}}, "rules": rules}
 
-    def reviewed(name, branches, method, *, queue=None):
+    def reviewed(name, branches, method, *, queue=None, bypass=()):
         rules = [
             {"type": "deletion"}, {"type": "non_fast_forward"},
             {"type": "pull_request", "parameters": {
@@ -53,11 +57,12 @@ def rulesets(release_app_id):
                 "merge_method": method.upper(), "grouping_strategy": "ALLGREEN",
                 "max_entries_to_build": queue, "max_entries_to_merge": queue, "min_entries_to_merge": 1,
                 "min_entries_to_merge_wait_minutes": 0, "check_response_timeout_minutes": QUEUE_TIMEOUT_MINUTES}})
-        return policy(name, "branch", ["refs/heads/" + branch for branch in branches], rules)
+        return policy(name, "branch", ["refs/heads/" + branch for branch in branches], rules, bypass)
 
     return [
         reviewed("Scarab main", ["main"], "merge", queue=1),
-        reviewed("Scarab dev", ["dev"], "squash", queue=5),
+        reviewed("Scarab dev", ["dev"], "squash", queue=5, bypass=[
+            {"actor_id": sync_app_id, "actor_type": "Integration", "bypass_mode": "pull_request"}]),
         reviewed("Scarab release branches", RELEASE_BRANCHES, "merge"),
         policy("Scarab promotion snapshots", "branch", ["refs/heads/promote/*"],
                [{"type": "update"}, {"type": "non_fast_forward"}]),
@@ -78,11 +83,11 @@ def contains(actual, expected):
     return type(actual) is type(expected) and actual == expected
 
 
-def owner_audit(actual, release_app_id, repository):
+def owner_audit(actual, release_app_id, sync_app_id, repository):
     """Capture visible owner-reviewed settings, without granting runtime Apps administration."""
-    verify_rulesets(actual, release_app_id)
+    verify_rulesets(actual, release_app_id, sync_app_id)
     snapshots = []
-    for expected in rulesets(release_app_id):
+    for expected in rulesets(release_app_id, sync_app_id):
         item = next(item for item in actual if item.get("name") == expected["name"])
         require(type(item.get("id")) is int and item["id"] > 0,
                 "owner audit requires server ruleset IDs")
@@ -96,17 +101,18 @@ def owner_audit(actual, release_app_id, repository):
     return dict(schemaVersion=1, repository=repository, rulesets=snapshots)
 
 
-def verify_rulesets(actual, release_app_id, *, audit=None, actor_role=None,
+def verify_rulesets(actual, release_app_id, sync_app_id, *, audit=None, actor_role=None,
                     repository=None):
-    expected_rules = rulesets(release_app_id)
+    expected_rules = rulesets(release_app_id, sync_app_id)
     if audit is not None:
         require(isinstance(audit, dict) and audit.get("schemaVersion") == 1 and
                 audit.get("repository") == repository and isinstance(repository, str),
                 "ruleset audit must belong to the approved repository")
-        require(owner_audit(audit.get("rulesets", []), release_app_id, repository) == audit,
+        require(owner_audit(audit.get("rulesets", []), release_app_id, sync_app_id, repository) == audit,
                 "ruleset audit differs from reviewed policy")
     # what the App that asks may bypass, ruleset by ruleset
-    actor_modes = {"release": ["always" if rule["bypass_actors"] else "never" for rule in expected_rules]}
+    actor_modes = {"release": ["always" if any(actor["actor_id"] == release_app_id for actor in rule["bypass_actors"])
+                               else "never" for rule in expected_rules]}
     require(actor_role is None or actor_role in actor_modes, "unknown ruleset actor role")
     for index, expected in enumerate(expected_rules):
         matches = [item for item in actual if item.get("name") == expected["name"]]
@@ -132,11 +138,12 @@ def verify_rulesets(actual, release_app_id, *, audit=None, actor_role=None,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-app-id", type=int, required=True)
+    parser.add_argument("--sync-app-id", type=int, required=True)
     parser.add_argument("--snapshot", type=Path, help="saved owner GET responses; render reviewed audit only")
     parser.add_argument("--repository", help="repository identity required with --snapshot")
     args = parser.parse_args()
-    result = (owner_audit(json.loads(args.snapshot.read_text()), args.release_app_id, args.repository)
-              if args.snapshot else rulesets(args.release_app_id))
+    result = (owner_audit(json.loads(args.snapshot.read_text()), args.release_app_id, args.sync_app_id, args.repository)
+              if args.snapshot else rulesets(args.release_app_id, args.sync_app_id))
     print(json.dumps(result, indent=2, sort_keys=True))
 
 

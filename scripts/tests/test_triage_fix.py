@@ -134,14 +134,14 @@ class EmptyMergeCase(unittest.TestCase):
     def test_a_merge_that_leaves_mains_tree_is_empty(self):
         def git(tree):
             return lambda args: {"fetch": "", "merge-tree": f"{tree}\n", "rev-parse": "aaa\n"}[args[0]]
-        self.assertTrue(tf.merge_is_empty({"number": 5}, git("aaa")))
-        self.assertFalse(tf.merge_is_empty({"number": 5}, git("bbb")))
-        self.assertFalse(tf.merge_is_empty({"number": 5, "draft": True}, git("aaa")))
-        self.assertFalse(tf.merge_is_empty({"number": 5, "_comments": [tf.EMPTY_PR_MARKER]}, git("aaa")))
+        self.assertTrue(tf.merge_is_empty({"number": 5, "base": {"ref": "dev"}}, git("aaa")))
+        self.assertFalse(tf.merge_is_empty({"number": 5, "base": {"ref": "dev"}}, git("bbb")))
+        self.assertFalse(tf.merge_is_empty({"number": 5, "base": {"ref": "dev"}, "draft": True}, git("aaa")))
+        self.assertFalse(tf.merge_is_empty({"number": 5, "base": {"ref": "dev"}, "_comments": [tf.EMPTY_PR_MARKER]}, git("aaa")))
 
         def conflict(args):
             raise RuntimeError("git merge-tree: conflict")
-        self.assertFalse(tf.merge_is_empty({"number": 5}, conflict))
+        self.assertFalse(tf.merge_is_empty({"number": 5, "base": {"ref": "dev"}}, conflict))
 
 
 if __name__ == "__main__":

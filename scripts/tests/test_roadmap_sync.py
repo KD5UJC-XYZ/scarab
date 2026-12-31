@@ -9,7 +9,7 @@ import roadmap_sync as rs
 
 
 def pr(**overrides):
-    base = {"headRefName": rs.BRANCH, "headRefOid": "a" * 40, "author": {"login": "app/scarab-sync"},
+    base = {"headRefName": rs.BRANCH, "baseRefName": "dev", "headRefOid": "a" * 40, "author": {"login": "app/scarab-sync"},
             "files": [{"path": "docs/data/issue-states.json"}, {"path": "docs/roadmap.md"}],
             "statusCheckRollup": [{"name": "scripts", "status": "COMPLETED", "conclusion": "SUCCESS"},
                                   {"name": "preview", "status": "COMPLETED", "conclusion": "SKIPPED"}],
@@ -20,13 +20,14 @@ def pr(**overrides):
 
 class VerdictCase(unittest.TestCase):
     def test_the_apps_green_snapshot_pull_request_merges(self):
-        self.assertTrue(rs.verdict(pr(), "scarab-sync").merge)
+        self.assertTrue(rs.verdict(pr(), "scarab-sync", "dev").merge)
         self.assertTrue(rs.verdict(pr(author={"login": "scarab-sync[bot]"}, files=[{"path": "docs/roadmap.md"}]),
-                                   "scarab-sync").merge)
+                                   "scarab-sync", "dev").merge)
 
     def test_anything_else_stays_open(self):
         for case, reason in [
             (pr(headRefName="feature"), "not the bot/roadmap-sync branch"),
+            (pr(baseRefName="main"), "targets main, not dev"),
             (pr(author={"login": "ottobot-ai"}), "is not the sync App"),
             (pr(files=[{"path": "docs/roadmap.md"}, {"path": "scripts/render_roadmap.py"}]), "scripts/render_roadmap.py"),
             (pr(files=[]), "changes files other"),
@@ -36,7 +37,7 @@ class VerdictCase(unittest.TestCase):
             (pr(mergeable="CONFLICTING"), "CONFLICTING"),
         ]:
             with self.subTest(reason=reason):
-                decided = rs.verdict(case, "scarab-sync")
+                decided = rs.verdict(case, "scarab-sync", "dev")
                 self.assertFalse(decided.merge)
                 self.assertIn(reason, decided.reason)
 
@@ -56,11 +57,11 @@ class MergeCase(unittest.TestCase):
             if args[:2] == ["pr", "view"]:
                 return json.dumps(pr())
             return ""
-        self.assertIn("merged #77", rs.merge("scarab-sync", False, run, no_sleep))
+        self.assertIn("merged #77", rs.merge("scarab-sync", "dev", False, run, no_sleep))
         self.assertEqual(calls[-1], ["pr", "merge", "77", "--repo", rs.REPOSITORY, "--squash", "--admin",
                                      "--match-head-commit", "a" * 40])
         calls.clear()
-        self.assertIn("would merge #77", rs.merge("scarab-sync", True, run, no_sleep))
+        self.assertIn("would merge #77", rs.merge("scarab-sync", "dev", True, run, no_sleep))
         self.assertFalse(any(c[:2] == ["pr", "merge"] for c in calls))
 
     def test_an_unknown_mergeable_state_is_read_again(self):
@@ -74,7 +75,7 @@ class MergeCase(unittest.TestCase):
             if args[:2] == ["pr", "view"]:
                 return json.dumps(pr(mergeable=next(answers)))
             return ""
-        self.assertIn("merged #77", rs.merge("scarab-sync", False, run, slept.append))
+        self.assertIn("merged #77", rs.merge("scarab-sync", "dev", False, run, slept.append))
         self.assertEqual(sum(c[:2] == ["pr", "view"] for c in calls), 3)
         self.assertEqual(slept, [rs.MERGEABLE_WAIT_SECONDS] * 2)
 
@@ -86,13 +87,13 @@ class MergeCase(unittest.TestCase):
             if args[:2] == ["pr", "list"]:
                 return json.dumps([{"number": 77}])
             return json.dumps(pr(mergeable="UNKNOWN"))
-        self.assertIn("left open: GitHub reports it UNKNOWN", rs.merge("scarab-sync", False, run, slept.append))
+        self.assertIn("left open: GitHub reports it UNKNOWN", rs.merge("scarab-sync", "dev", False, run, slept.append))
         self.assertEqual(sum(c[:2] == ["pr", "view"] for c in calls), rs.MERGEABLE_ATTEMPTS)
         self.assertEqual(len(slept), rs.MERGEABLE_ATTEMPTS - 1)
         self.assertFalse(any(c[:2] == ["pr", "merge"] for c in calls))
 
     def test_no_open_pull_request_is_nothing_to_do(self):
-        self.assertIn("no open", rs.merge("scarab-sync", False, lambda args: "[]", no_sleep))
+        self.assertIn("no open", rs.merge("scarab-sync", "dev", False, lambda args: "[]", no_sleep))
 
 
 MAIN_ONLY = {"name": "roadmap-sync", "deployment_branch_policy": {"protected_branches": False,
