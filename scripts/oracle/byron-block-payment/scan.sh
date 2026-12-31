@@ -13,7 +13,8 @@ set -euo pipefail
 network=$1 first=$2 last=$3
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(cd "$4" && pwd)
-[ -z "$(ls -A "$work")" ] || { echo "$4 is not empty" >&2; exit 2; }
+held=$(ls -A "$work")
+[ -z "$held" ] || { echo "$4 is not empty" >&2; exit 2; }
 gcc -O2 -Wall -Wextra -Werror -o "$work/scan" "$here/scan.c"
 curl -sSf --retry 5 "https://aggregator.$network.api.mithril.network/aggregator/artifact/cardano-database/digests" |
   jq -r '.[] | select(.immutable_file_name | endswith(".chunk")) | "\(.immutable_file_name) \(.digest)"' > "$work/digests"

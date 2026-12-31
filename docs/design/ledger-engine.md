@@ -345,6 +345,8 @@ configured otherwise refuses payments from the addresses it locks.
   proofs, its signer, an endorsement's) are defects if a rule ever returns one here, never a refusal.
 - A reader that runs out of stack has not read the payload: `NoVerdict.Unreadable`. Its only other bound is the greatest size of an
   input, so a list or a string said to be longer than that is malformed, as in the reference.
+- A fee parameter whose fixed part is out of range is the state's defect: the reference reads no such parameter. So is a negative size,
+  which no payment has. A sum of the fee that overflows is a refusal.
 - Every other error is `Refused`, with the typed cause of the rule.
 
 `submit` is the ledger's judgment only, as in the other eras. The node first measures a submission of any of the four kinds

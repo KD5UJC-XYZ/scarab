@@ -88,6 +88,13 @@ object ByronVectors:
     case Value.Tag(number, big) if number == 2 => string(big).map(raw => BigInt(1, raw.toArray))
     case _                                     => None
 
+  /** A fee's coefficients are `Nano`s, which have a sign. */
+  private def signed(n: Node): Option[BigInt] = n.value match
+    case Value.NInt(v) => Some(v)
+    case Value.Tag(number, big) if number == 3 =>
+      string(big).map(raw => -1 - BigInt(1, raw.toArray))
+    case _ => whole(n)
+
   private def string(n: Node): Option[Bytes] = n.value match
     case Value.ByteString(raw) => Some(raw)
     case _                     => None
@@ -108,7 +115,7 @@ object ByronVectors:
       set <- fields.traverse(list(_).collect { case Vector(x) => x })
       n = (i: Int) => set.lift(i).flatMap(whole)
       softfork <- list(set(11)).flatMap(_.traverse(whole))
-      fee <- list(set(12)).flatMap(_.lift(1)).flatMap(nested).flatMap(_.traverse(whole))
+      fee <- list(set(12)).flatMap(_.lift(1)).flatMap(nested).flatMap(_.traverse(signed))
       rule <- softfork match
         case Vector(init, min, decrement) => Some(SoftforkRule(init, min, decrement))
         case _                            => None
