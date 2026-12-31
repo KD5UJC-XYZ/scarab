@@ -72,6 +72,13 @@
     "def node.Peer.ownPool"
    ],
    "reason": "the pool of a session made without the node's shared one (tools, tests), which the reference does not have: its BlockFetch always runs in the node kernel; it decides under the build the session reads Dijkstra under, as the node's pool does under the run's (#1688)"
+  },
+  {
+   "definitions": [
+    "def node.Peer.ChainSyncEnd#error",
+    "enum node.Peer.ChainSyncEnd"
+   ],
+   "reason": "which of the client's own ends (ChainSyncClientResult, ouroboros-consensus 88ae3dbc MiniProtocol/ChainSync/Client.hs 2202-2230) a session sent MsgDone with, for its owner, which then sends none; SessionEnd is the result (#1002)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Peer.scala"

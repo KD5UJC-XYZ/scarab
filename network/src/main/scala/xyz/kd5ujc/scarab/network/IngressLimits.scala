@@ -125,14 +125,29 @@ object IngressLimits:
       */
     case Refused
 
+  /** When the run of a mini-protocol, on either side, ends once it has sent its last message. */
+  enum RunEnd:
+    /** Once the last message is written: network-mux counts what a writer holds in a batch too
+      * (`held`, `Network/Mux.hs:597-603`, ouroboros-network b658ab88).
+      */
+    case Written
+
+    /** Once the writer has taken the last message's last fragment, while its write may still wait
+      * for the peer: the job waits for an empty `Wanton`, from which `processSingleWanton` removes
+      * a fragment before it is written (`Network/Mux.hs:382-386` and
+      * `Network/Mux/Egress.hs:299-315`, ouroboros-network f4bf3dd0).
+      */
+    case Taken
+
   /** The ingress limits of one connection: the most bytes a mini-protocol may have queued, by its
-    * number and the side that receives them ([[Mux.Role]]), how they are counted, and what an
-    * initiator that is not running does with data.
+    * number and the side that receives them ([[Mux.Role]]), how they are counted, what an initiator
+    * that is not running does with data, and when a run ends.
     */
   final case class Ingress(
       limit: (Int, Mux.Role) => Long,
       accounting: Accounting,
-      idleInitiator: IdleInitiator
+      idleInitiator: IdleInitiator,
+      runEnd: RunEnd = RunEnd.Written
   )
 
   object Ingress:
@@ -147,7 +162,7 @@ object IngressLimits:
       case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
         Ingress(leios(parameters), Accounting.Framed, IdleInitiator.Refused)
       case ReferenceBuild.Release11_2 =>
-        Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused)
+        Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused, RunEnd.Taken)
 
   /** The node-to-node limits of `build` for a node whose ChainSync client keeps up to `requests`
     * requests in flight ([[Parameters.window]]): those of every connection, dialled or accepted,

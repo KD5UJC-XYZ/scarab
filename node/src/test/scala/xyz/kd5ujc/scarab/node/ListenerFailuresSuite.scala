@@ -344,7 +344,7 @@ class ListenerFailuresSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       .size
 
-  test("a local client's large answer is written in batches by 12.0 alone, without a wait") {
+  test("a local client's large answer is written in batches from 11.2 on, without a wait") {
     val size = 0x30000
     val large = Bytes(Vector(0x5a, 0x00, 0x03, 0x00, 0x00).map(_.toByte) ++ Vector.fill(size)(0))
     val source = new LocalStateQueryServer.Source[IO, StorageError]:
@@ -423,10 +423,10 @@ class ListenerFailuresSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         assertEquals(answer, Right(LocalStateQuery.Message.Result(large)), build.name)
         assertEquals(at, Duration.Zero, build.name)
         build match
-          case ReferenceBuild.Release12_0 =>
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
             // 131,072 bytes or a little more: eleven SDUs of 12,288
             assertEquals(writes.max, 11, writes)
-          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
             assertEquals(writes.toSet, Set(1), build.name)
       }
     }

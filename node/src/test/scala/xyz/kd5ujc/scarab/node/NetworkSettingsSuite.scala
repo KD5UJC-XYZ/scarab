@@ -11,13 +11,17 @@ import xyz.kd5ujc.scarab.ledger.json.JsonKind
 import xyz.kd5ujc.scarab.network.{ChainSyncRuntime, DiffTime, HotBundle, ProtocolDeadline}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
-/** What the `12.0` build alone reads of the network's settings, and the keys cardano-node 12.0.0
-  * retired (#1979).
+/** What the `11.2` and `12.0` builds alone read of the network's settings (#1002), and the keys
+  * cardano-node 12.0.0 retired (#1979).
   */
-class Node12SettingsSuite extends FunSuite:
+class NetworkSettingsSuite extends FunSuite:
   import ReferenceBuild.{Leios, Release11_1, Release11_2, Release12_0}
 
   private val earlier = Vector(Release11_1, Release11_2, Leios)
+
+  /** The builds whose node reads the network's settings, and those that list them as not read. */
+  private val reading = Vector(Release11_2, Release12_0)
+  private val ignoring = Vector(Release11_1, Leios)
 
   private def read(build: ReferenceBuild)(keys: (String, Json)*) =
     NodeConfig.parse(build)(Json.obj(keys*).noSpaces)
@@ -47,8 +51,10 @@ class Node12SettingsSuite extends FunSuite:
     }
   }
 
-  test("12.0 refuses a malformed EgressPollInterval or TxSubmissionLogicVersion") {
-    assert(read(Release12_0)("EgressPollInterval" -> Json.False).isLeft)
+  test("11.2 and 12.0 refuse a malformed EgressPollInterval or TxSubmissionLogicVersion") {
+    reading.foreach(build =>
+      assert(read(build)("EgressPollInterval" -> Json.False).isLeft, build.name)
+    )
     // of two malformed keys the first the reference reads is named
     read(Release12_0)(
       "EgressPollInterval" -> Json.False,
@@ -56,9 +62,15 @@ class Node12SettingsSuite extends FunSuite:
     ).leftMap(_.problem) match
       case Left(ConfigProblem.JsonField(_, "PerasEnabled", _)) => ()
       case other                                               => fail(s"unexpected $other")
-    List("TxSubmissionLogicV1", "TxSubmissionLogicV2").foreach(logic =>
-      assert(read(Release12_0)("TxSubmissionLogicVersion" -> Json.fromString(logic)).isRight, logic)
-    )
+    for
+      build <- reading
+      logic <- List("TxSubmissionLogicV1", "TxSubmissionLogicV2")
+    do
+      val stated = settings(build)("TxSubmissionLogicVersion" -> Json.fromString(logic))
+      assert(
+        stated.unsupported.contains("TxSubmissionLogicVersion: recognised but unused"),
+        s"${build.name} $logic"
+      )
     val prefix = "config: configuration.TxSubmissionLogicVersion: "
     def expected(found: String) =
       s"parsing TxSubmissionLogicVersion failed, expected String, but encountered $found"
@@ -70,16 +82,19 @@ class Node12SettingsSuite extends FunSuite:
       Json.fromInt(2) -> (LogicVersionError.NotText(JsonKind.Number), expected("Number")),
       Json.obj() -> (LogicVersionError.NotText(JsonKind.Object), expected("Object"))
     ).foreach { case (logic, (cause, text)) =>
-      assertEquals(
-        read(Release12_0)("TxSubmissionLogicVersion" -> logic).leftMap(e => (e.problem, e.message)),
-        Left(
-          (
-            ConfigProblem.Ancillary(ConfigFieldError.LogicVersion("configuration", cause)),
-            prefix + text
-          )
+      reading.foreach(build =>
+        assertEquals(
+          read(build)("TxSubmissionLogicVersion" -> logic).leftMap(e => (e.problem, e.message)),
+          Left(
+            (
+              ConfigProblem.Ancillary(ConfigFieldError.LogicVersion("configuration", cause)),
+              prefix + text
+            )
+          ),
+          build.name
         )
       )
-      earlier.foreach(build =>
+      ignoring.foreach(build =>
         assertEquals(
           read(build)("TxSubmissionLogicVersion" -> logic).map(_.ignoredKeys),
           Right(List("TxSubmissionLogicVersion")),
@@ -89,24 +104,47 @@ class Node12SettingsSuite extends FunSuite:
     }
   }
 
-  test("a flat file's EgressPollInterval is the 12.0 build's, within 0 and 200 ms") {
+  test("of two malformed timeouts 11.2 and 12.0 name the first that cardano-node reads") {
+    val order = List(
+      "LedgerDB",
+      "ProtocolIdleTimeout",
+      "TimeWaitTimeout",
+      "EgressPollInterval",
+      "ChainSyncIdleTimeout",
+      "TxSubmissionInitDelay"
+    )
+    for
+      build <- reading
+      case first :: rest <- order.tails.toList
+      second <- rest
+    do
+      read(build)(second -> Json.False, first -> Json.False) match
+        case Left(error) =>
+          assert(
+            error.message.contains(first) && !error.message.contains(second),
+            s"${build.name} $first $second: ${error.message}"
+          )
+        case Right(_) => fail(s"${build.name} read $first and $second")
+  }
+
+  test("a flat file's EgressPollInterval is read within 0 and 200 ms, but under 11.1") {
     def polled(build: ReferenceBuild, seconds: Json): FiniteDuration =
       val stated = settings(build)("EgressPollInterval" -> seconds)
       assert(!stated.unsupported.exists(_.startsWith("EgressPollInterval")), stated.unsupported)
       stated.leios.egressPollInterval
-    List(Release12_0, Leios).foreach { build =>
+    List(Release11_2, Release12_0, Leios).foreach { build =>
       assertEquals(polled(build, Json.fromBigDecimal(0.1)), 100.millis, build.name)
       assertEquals(polled(build, Json.fromInt(3)), 200.millis, build.name)
       List(Json.fromInt(0), Json.fromInt(-1), Json.Null).foreach(seconds =>
         assertEquals(polled(build, seconds), Duration.Zero, seconds.noSpaces)
       )
     }
-    List(Release11_1, Release11_2).foreach(build =>
-      assertEquals(polled(build, Json.fromBigDecimal(0.1)), Duration.Zero, build.name)
-    )
+    assertEquals(polled(Release11_1, Json.fromBigDecimal(0.1)), Duration.Zero)
   }
 
-  test("a flat file's ProtocolIdleTimeout reaches the responder and the manager under 12.0 alone") {
+  test(
+    "a flat file's ProtocolIdleTimeout reaches the responder and the manager under 11.2 and 12.0"
+  ) {
     def idle(build: ReferenceBuild, seconds: Json): (FiniteDuration, FiniteDuration) =
       val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
       val stated = settings(build)("ProtocolIdleTimeout" -> seconds)
@@ -115,14 +153,16 @@ class Node12SettingsSuite extends FunSuite:
         Main.connectionLimits(options, stated, 0L).outboundIdle
       )
     val none = (5.seconds, 5.seconds)
-    assertEquals(idle(Release12_0, Json.fromInt(17)), (17.seconds, 17.seconds))
-    assertEquals(idle(Release12_0, Json.fromBigDecimal(0.25)), (250.millis, 250.millis))
-    assertEquals(idle(Release12_0, Json.fromInt(-1)), (Duration.Zero, Duration.Zero))
-    assertEquals(idle(Release12_0, Json.Null), none)
-    // no deadline overflows, however long the file waits
-    assertEquals(idle(Release12_0, Json.fromBigInt(BigInt(10).pow(300)))._1, 36500.days)
-    assert(read(Release12_0)("ProtocolIdleTimeout" -> Json.False).isLeft)
-    earlier.foreach { build =>
+    reading.foreach { build =>
+      assertEquals(idle(build, Json.fromInt(17)), (17.seconds, 17.seconds))
+      assertEquals(idle(build, Json.fromBigDecimal(0.25)), (250.millis, 250.millis))
+      assertEquals(idle(build, Json.fromInt(-1)), (Duration.Zero, Duration.Zero))
+      assertEquals(idle(build, Json.Null), none)
+      // no deadline overflows, however long the file waits
+      assertEquals(idle(build, Json.fromBigInt(BigInt(10).pow(300)))._1, 36500.days)
+      assert(read(build)("ProtocolIdleTimeout" -> Json.False).isLeft)
+    }
+    ignoring.foreach { build =>
       assertEquals(idle(build, Json.fromInt(17)), none, build.name)
       assertEquals(
         read(build)("ProtocolIdleTimeout" -> Json.False).map(_.ignoredKeys),
@@ -132,52 +172,64 @@ class Node12SettingsSuite extends FunSuite:
     }
   }
 
-  test("a flat file's TimeWaitTimeout holds a closed connection under 12.0 alone") {
+  test("a flat file's TimeWaitTimeout holds a closed connection under 11.2 and 12.0") {
     def held(build: ReferenceBuild, seconds: Json): FiniteDuration =
       val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
       Main.connectionLimits(options, settings(build)("TimeWaitTimeout" -> seconds), 0L).timeWait
-    assertEquals(held(Release12_0, Json.fromInt(7)), 7.seconds)
-    List(0, -1).foreach(n => assertEquals(held(Release12_0, Json.fromInt(n)), Duration.Zero))
-    assertEquals(held(Release12_0, Json.Null), 60.seconds)
-    earlier.foreach(build => assertEquals(held(build, Json.fromInt(7)), 60.seconds, build.name))
+    reading.foreach { build =>
+      assertEquals(held(build, Json.fromInt(7)), 7.seconds)
+      List(0, -1).foreach(n => assertEquals(held(build, Json.fromInt(n)), Duration.Zero))
+      assertEquals(held(build, Json.Null), 60.seconds)
+    }
+    ignoring.foreach(build => assertEquals(held(build, Json.fromInt(7)), 60.seconds, build.name))
   }
 
   private def responder(build: ReferenceBuild, keys: (String, Json)*) =
     val options = follow("--genesis-dir", "genesis").copy(referenceBuild = build)
     Main.responderSettings(options, settings(build)(keys*), HotBundle.of(build))
 
-  test("a flat file's ChainSyncIdleTimeout limits the clients served under 12.0 alone, 0 none") {
+  test("a flat file's ChainSyncIdleTimeout limits the clients served under 11.2 and 12.0, 0 none") {
     def idle(build: ReferenceBuild, seconds: Json): ProtocolDeadline =
       responder(build, "ChainSyncIdleTimeout" -> seconds).chainSync.idle
-    assertEquals(idle(Release12_0, Json.fromInt(7)), ProtocolDeadline.After(7.seconds))
-    List(0, -1).foreach(n =>
-      assertEquals(idle(Release12_0, Json.fromInt(n)), ProtocolDeadline.Unbounded)
-    )
-    assertEquals(idle(Release12_0, Json.Null), ChainSyncRuntime.DefaultIdle)
-    earlier.foreach(build =>
+    reading.foreach { build =>
+      assertEquals(idle(build, Json.fromInt(7)), ProtocolDeadline.After(7.seconds))
+      List(0, -1).foreach(n =>
+        assertEquals(idle(build, Json.fromInt(n)), ProtocolDeadline.Unbounded)
+      )
+      assertEquals(idle(build, Json.Null), ChainSyncRuntime.DefaultIdle)
+    }
+    ignoring.foreach(build =>
       List(0, 7).foreach(n =>
         assertEquals(idle(build, Json.fromInt(n)), ChainSyncRuntime.DefaultIdle, build.name)
       )
     )
   }
 
-  test("12.0 waits TxSubmissionInitDelay before it asks a peer for transactions, 60 s if unset") {
+  test(
+    "11.2 and 12.0 wait TxSubmissionInitDelay before a peer is asked for transactions, or 60 s"
+  ) {
     def delay(build: ReferenceBuild, seconds: Json): DiffTime =
       responder(build, "TxSubmissionInitDelay" -> seconds).transactions.initDelay
-    assertEquals(delay(Release12_0, Json.fromInt(7)), DiffTime.of(7.seconds))
-    assertEquals(delay(Release12_0, Json.fromInt(0)), DiffTime.Zero)
-    assertEquals(delay(Release12_0, Json.Null), DiffTime.of(60.seconds))
-    earlier.foreach(build => assertEquals(delay(build, Json.fromInt(7)), DiffTime.Zero, build.name))
+    reading.foreach { build =>
+      assertEquals(delay(build, Json.fromInt(7)), DiffTime.of(7.seconds))
+      assertEquals(delay(build, Json.fromInt(0)), DiffTime.Zero)
+      assertEquals(delay(build, Json.Null), DiffTime.of(60.seconds))
+    }
+    ignoring.foreach(build =>
+      assertEquals(delay(build, Json.fromInt(7)), DiffTime.Zero, build.name)
+    )
   }
 
-  test("12.0 reads the responders' core affinity under both names and says it is not used") {
+  test("11.2 and 12.0 read the responders' core affinity under both names and say it is not used") {
     List("ResponderCoreAffinityPolicy", "ForkPolicy").foreach { key =>
-      List("NoResponderCoreAffinity", "ResponderCoreAffinity").foreach(name =>
+      for
+        build <- reading
+        name <- List("NoResponderCoreAffinity", "ResponderCoreAffinity")
+      do
         assert(
-          settings(Release12_0)(key -> Json.fromString(name)).unsupported.exists(_.startsWith(key)),
-          s"$key $name"
+          settings(build)(key -> Json.fromString(name)).unsupported.exists(_.startsWith(key)),
+          s"${build.name} $key $name"
         )
-      )
       val parsing = "parsing Cardano.Node.Configuration.POM.ResponderCoreAffinityPolicy failed, "
       List(
         Json.fromString("Cores") -> (
@@ -190,17 +242,21 @@ class Node12SettingsSuite extends FunSuite:
           "expected String, but encountered Number"
         )
       ).foreach { case (value, (cause, text)) =>
-        assertEquals(
-          read(Release12_0)(key -> value).leftMap(e => (e.problem, e.message)).void,
-          Left(
-            (
-              ConfigProblem.Ancillary(ConfigFieldError.CoreAffinity("configuration", key, cause)),
-              s"config: configuration.$key: $parsing$text"
-            )
+        reading.foreach(build =>
+          assertEquals(
+            read(build)(key -> value).leftMap(e => (e.problem, e.message)).void,
+            Left(
+              (
+                ConfigProblem
+                  .Ancillary(ConfigFieldError.CoreAffinity("configuration", key, cause)),
+                s"config: configuration.$key: $parsing$text"
+              )
+            ),
+            build.name
           )
         )
       }
-      earlier.foreach(build =>
+      ignoring.foreach(build =>
         assertEquals(
           read(build)(key -> Json.fromString("Cores")).map(_.ignoredKeys),
           Right(List(key)),
@@ -459,7 +515,7 @@ class Node12SettingsSuite extends FunSuite:
       settings(Release12_0)(
         ("TxSubmissionLogicVersion" -> Json.fromString("TxSubmissionLogicV2")) ::
           keys.toList.map(_.map(Json.fromInt))*
-      ).node12.txSubmission.checked
+      ).network.txSubmission.checked
     val (window, request) = ("TxSubmissionMaxUnacknowledgedTxIds", "TxSubmissionMaxTxIdsToRequest")
     assertEquals(of(), Right(()))
     // 4 + 44 * 1489 = 65520 and 4 + 44 * 1490 = 65564, against 65535
@@ -477,7 +533,7 @@ class Node12SettingsSuite extends FunSuite:
     )
     // the first logic takes a window of its own
     assertEquals(
-      settings(Release12_0)(window -> Json.fromInt(0)).node12.txSubmission,
+      settings(Release12_0)(window -> Json.fromInt(0)).network.txSubmission,
       TxSubmissionLogic.V1
     )
   }

@@ -102,7 +102,7 @@
   },
   "def protocol.NtcVersionTable#cborEncoding": {
    "class": "Mirror",
-   "digest": "37c0db54455cb0c0",
+   "digest": "b3a56f397cf38330",
    "evidence": [
     "LeiosQueryAnswersSuite",
     "Node12VersionTableSuite"
@@ -593,7 +593,7 @@
   },
   "enum protocol.NtcVersionTable": {
    "class": "Mirror",
-   "digest": "3b03ac2d546ea824",
+   "digest": "5263c8098385e861",
    "evidence": [
     "LeiosNtcVersionTableSuite",
     "Node12VersionTableSuite"

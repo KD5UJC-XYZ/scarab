@@ -31,7 +31,7 @@
    "class": "Mirror",
    "digest": "10281788d11c3139",
    "evidence": [
-    "Node12SettingsSuite",
+    "NetworkSettingsSuite",
     "ConfigDialectSuite"
    ],
    "structure": "same",
@@ -60,9 +60,9 @@
   },
   "def node.LeiosSettings.pollInterval": {
    "class": "Mirror",
-   "digest": "68eec14846db8bb0",
+   "digest": "4bea216f01d4d408",
    "evidence": [
-    "Node12SettingsSuite",
+    "NetworkSettingsSuite",
     "W49NodeEgressSuite"
    ],
    "structure": "same",
@@ -86,6 +86,16 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "d9ee5c7aae585c611c1f16111da100955451b998",
      "symbol": "EgressPollInterval"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      372,
+      372
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "206291115de9cc2c6661827e60748468062f421b",
+     "symbol": "EgressPollInterval"
     }
    ]
   }
@@ -93,9 +103,10 @@
  "glue": [
   {
    "definitions": [
+    "val node.LeiosSettings.Unused11_2",
     "val node.LeiosSettings.Unused12"
    ],
-   "reason": "the flat keys the 12.0 build reads and does not use, named for the start-up report"
+   "reason": "the flat keys the 11.2 and the 12.0 build read and do not use, named for the start-up report"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosSettings.scala"

@@ -132,10 +132,10 @@ class ReferenceBuildSuite extends FunSuite:
   }
 
   test(
-    "a stable and a pre-release line and an unstable Leios build; only the unstable one wants the flag"
+    "two stable lines, a pre-release line and an unstable Leios build; only the unstable one wants the flag"
   ) {
     assertEquals(ReferenceBuild.Release11_1.stability, ReferenceBuild.Stability.Stable)
-    assertEquals(ReferenceBuild.Release11_2.stability, ReferenceBuild.Stability.PreRelease)
+    assertEquals(ReferenceBuild.Release11_2.stability, ReferenceBuild.Stability.Stable)
     assert(!ReferenceBuildFlag.warns(ReferenceBuild.Release11_2, false))
     assertEquals(ReferenceBuild.Release12_0.stability, ReferenceBuild.Stability.PreRelease)
     assert(!ReferenceBuildFlag.warns(ReferenceBuild.Release12_0, false))
@@ -150,7 +150,7 @@ class ReferenceBuildSuite extends FunSuite:
     )
     assertEquals(
       ReferenceBuild.Release11_2.describe,
-      "11.2 (pre-release, cardano-node 11.2.4)"
+      "11.2 (stable, cardano-node 11.2.4)"
     )
     assertEquals(
       ReferenceBuild.Leios.describe,
@@ -163,11 +163,11 @@ class ReferenceBuildSuite extends FunSuite:
   }
 
   test(
-    "the W49 reference build selects the W49 scheduler and the release lines use ordinary egress"
+    "the W49 reference build selects the W49 scheduler, 11.1 ordinary egress, 11.2 and 12.0 batches"
   ) {
     assertEquals(ReferenceBuild.Leios.egress, ReferenceBuild.Egress.W49)
     assertEquals(ReferenceBuild.Release11_1.egress, ReferenceBuild.Egress.Ordinary)
-    assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Ordinary)
+    assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Batched)
     assertEquals(ReferenceBuild.Release12_0.egress, ReferenceBuild.Egress.Batched)
   }
 

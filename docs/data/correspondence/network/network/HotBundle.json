@@ -2,7 +2,7 @@
  "entries": {
   "def network.HotBundle#leiosAt": {
    "class": "Mirror",
-   "digest": "560891e8ad05977c",
+   "digest": "3c6d846c74640ede",
    "evidence": [
     "LeiosVersionSuite"
    ],
@@ -23,7 +23,7 @@
   },
   "def network.HotBundle#protocols": {
    "class": "Mirror",
-   "digest": "ae72cec8d48a5253",
+   "digest": "4d98958892e587b1",
    "evidence": [
     "LeiosFetchRegistrationSuite"
    ],
@@ -54,7 +54,7 @@
   },
   "enum network.HotBundle": {
    "class": "Mirror",
-   "digest": "ee07c95d33872de4",
+   "digest": "ec33aeef70f42c08",
    "evidence": [
     "LeiosFetchRegistrationSuite"
    ],
@@ -172,6 +172,7 @@
   {
    "definitions": [
     "def network.HotBundle.of",
+    "def network.HotBundle.withoutLeios",
     "object network.HotBundle"
    ],
    "reason": "the choice of the bundle by the build: the reference has one bundle in each release"

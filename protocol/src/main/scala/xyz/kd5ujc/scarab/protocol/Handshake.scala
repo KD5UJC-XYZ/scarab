@@ -30,53 +30,59 @@ object Handshake:
     * Leios build's (14 to 17, the Peras flag from 17), and `Node12NodeToNode`, that of cardano-node
     * 12.0.0 (the same versions and data). Node-to-client has one per version table too
     * ([[NtcVersionTable]]): `NodeToClient`, the release builds' (16 to 23), `LeiosNodeToClient`,
-    * the Leios build's (16 to 24), and `Node12NodeToClient`, that of 12.0.0 (23 and 24).
+    * the Leios build's (16 to 24), and `Node12NodeToClient`, that of 12.0.0 (23 and 24). The two of
+    * 11.2 have the release builds' versions and words of their own ([[refusalTexts]]).
     */
   enum Suite derives CanEqual:
-    case NodeToNode, LeiosNodeToNode, Node12NodeToNode
-    case NodeToClient, LeiosNodeToClient, Node12NodeToClient
+    case NodeToNode, Release11_2NodeToNode, LeiosNodeToNode, Node12NodeToNode
+    case NodeToClient, Release11_2NodeToClient, LeiosNodeToClient, Node12NodeToClient
 
     /** The node-to-node version table of this suite; none for node-to-client. */
     def ntnVersions: Option[NtnVersionTable] = this match
-      case NodeToNode                                            => Some(NtnVersionTable.Release)
-      case LeiosNodeToNode                                       => Some(NtnVersionTable.Leios)
-      case Node12NodeToNode                                      => Some(NtnVersionTable.Node12)
-      case NodeToClient | LeiosNodeToClient | Node12NodeToClient => None
+      case NodeToNode | Release11_2NodeToNode => Some(NtnVersionTable.Release)
+      case LeiosNodeToNode                    => Some(NtnVersionTable.Leios)
+      case Node12NodeToNode                   => Some(NtnVersionTable.Node12)
+      case NodeToClient | Release11_2NodeToClient | LeiosNodeToClient | Node12NodeToClient => None
 
     /** The node-to-client version table of this suite; none for node-to-node. */
     def ntcVersions: Option[NtcVersionTable] = this match
-      case NodeToClient                                    => Some(NtcVersionTable.Release)
-      case LeiosNodeToClient                               => Some(NtcVersionTable.Leios)
-      case Node12NodeToClient                              => Some(NtcVersionTable.Node12)
-      case NodeToNode | LeiosNodeToNode | Node12NodeToNode => None
+      case NodeToClient            => Some(NtcVersionTable.Release)
+      case Release11_2NodeToClient => Some(NtcVersionTable.Release11_2)
+      case LeiosNodeToClient       => Some(NtcVersionTable.Leios)
+      case Node12NodeToClient      => Some(NtcVersionTable.Node12)
+      case NodeToNode | Release11_2NodeToNode | LeiosNodeToNode | Node12NodeToNode => None
 
     /** How this suite words the refusals of version data it cannot read or agree with. */
     def refusalTexts: RefusalTexts = this match
       case NodeToNode | LeiosNodeToNode | NodeToClient | LeiosNodeToClient =>
         RefusalTexts.Abridged
-      case Node12NodeToNode | Node12NodeToClient => RefusalTexts.AsReference
+      case Release11_2NodeToNode | Release11_2NodeToClient | Node12NodeToNode |
+          Node12NodeToClient =>
+        RefusalTexts.AsReference
 
   /** The texts of the refusals a node-to-client client gets for version data that does not decode,
     * and either client for version data of another network: the peer reads them in the refusal.
     */
   enum RefusalTexts derives CanEqual:
-    /** The builds before 12.0: each named in a few words of this node's own, where their references
-      * have the texts of [[AsReference]] too (#1979).
+    /** 11.1 and the Leios build: each named in a few words of this node's own, where their
+      * references have the texts of [[AsReference]] too (#1979).
       */
     case Abridged
 
-    /** cardano-node 12.0.0's: the version data shown as `show` prints it (ouroboros-network
-      * e1d9cb90 `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:150-153` and
-      * `NodeToClient/Version.hs:134-136,149-156`).
+    /** The reference's, from 11.2: the version data shown as `show` prints it (ouroboros-network
+      * f4bf3dd0 `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs:145-148` and
+      * `NodeToClient/Version.hs:130-132,145-152` for 11.2.4; the same words at e1d9cb90, 12.0.0's,
+      * `NodeToNode/Version.hs:150-153` and `NodeToClient/Version.hs:134-136,149-156`).
       */
     case AsReference
 
   object Suite:
     /** The node-to-client suite of the build whose version table is `table`. */
     def nodeToClient(table: NtcVersionTable): Suite = table match
-      case NtcVersionTable.Release => NodeToClient
-      case NtcVersionTable.Leios   => LeiosNodeToClient
-      case NtcVersionTable.Node12  => Node12NodeToClient
+      case NtcVersionTable.Release     => NodeToClient
+      case NtcVersionTable.Release11_2 => Release11_2NodeToClient
+      case NtcVersionTable.Leios       => LeiosNodeToClient
+      case NtcVersionTable.Node12      => Node12NodeToClient
   enum State:
     case Propose, Confirm, Done
 
@@ -576,6 +582,8 @@ object Handshake:
       summon[Ordering[NtnVersion]]
     )
   private val releaseProfile = nodeToNodeProfile(Suite.NodeToNode, NtnVersionTable.Release)
+  private val release11_2Profile =
+    nodeToNodeProfile(Suite.Release11_2NodeToNode, NtnVersionTable.Release)
   private val leiosProfile = nodeToNodeProfile(Suite.LeiosNodeToNode, NtnVersionTable.Leios)
   private val node12Profile = nodeToNodeProfile(Suite.Node12NodeToNode, NtnVersionTable.Node12)
 
@@ -594,17 +602,21 @@ object Handshake:
     )
   private val releaseClientProfile =
     nodeToClientProfile(Suite.NodeToClient, NtcVersionTable.Release)
+  private val release11_2ClientProfile =
+    nodeToClientProfile(Suite.Release11_2NodeToClient, NtcVersionTable.Release11_2)
   private val leiosClientProfile =
     nodeToClientProfile(Suite.LeiosNodeToClient, NtcVersionTable.Leios)
   private val node12ClientProfile =
     nodeToClientProfile(Suite.Node12NodeToClient, NtcVersionTable.Node12)
   private def profile(suite: Suite): CardanoProfile = suite match
-    case Suite.NodeToNode         => releaseProfile
-    case Suite.LeiosNodeToNode    => leiosProfile
-    case Suite.Node12NodeToNode   => node12Profile
-    case Suite.NodeToClient       => releaseClientProfile
-    case Suite.LeiosNodeToClient  => leiosClientProfile
-    case Suite.Node12NodeToClient => node12ClientProfile
+    case Suite.NodeToNode              => releaseProfile
+    case Suite.Release11_2NodeToNode   => release11_2Profile
+    case Suite.LeiosNodeToNode         => leiosProfile
+    case Suite.Node12NodeToNode        => node12Profile
+    case Suite.NodeToClient            => releaseClientProfile
+    case Suite.Release11_2NodeToClient => release11_2ClientProfile
+    case Suite.LeiosNodeToClient       => leiosClientProfile
+    case Suite.Node12NodeToClient      => node12ClientProfile
 
   def proposal(suite: Suite, offers: Vector[(Int, Data)]): Either[ProtocolError, Message] =
     offers

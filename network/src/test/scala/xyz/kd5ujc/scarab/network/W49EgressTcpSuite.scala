@@ -183,6 +183,11 @@ class W49EgressTcpSuite extends FailsOnUncaught:
   }
 
   test("the unscheduled TCP mux writes normal frames without selecting the W49 transport") {
+    // one SDU a write, and batches
+    List(None, Some(Mux.Unscheduled[IO](Duration.Zero))).traverse_(unselected)
+  }
+
+  private def unselected(policy: Option[Mux.BatchPolicy[IO]]): IO[Unit] =
     Peers
       .typed {
         draining.use { (tcp, peer) =>
@@ -191,8 +196,8 @@ class W49EgressTcpSuite extends FailsOnUncaught:
             def write(bytes: Chunk[Byte]) = tcp.write(bytes)
             def close = tcp.close
             override def writableTransport(using Async[IO]): Resource[IO, (Bearer[IO], IO[Unit])] =
-              Resource.eval(IO(fail("legacy mux selected the W49 transport")))
-          Mux.resource(legacy, Set(protocol)).use { mux =>
+              Resource.eval(IO(fail(s"$policy selected the W49 transport")))
+          Mux.resource(legacy, Set(protocol), scheduling = policy).use { mux =>
             for
               lane <- mux.channel(protocol)
               _ <- lane.send(payload) *> lane.flush
@@ -203,4 +208,3 @@ class W49EgressTcpSuite extends FailsOnUncaught:
       }
       .timeout(timeout)
       .map(outcome => assertEquals(outcome, Right(())))
-  }

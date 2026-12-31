@@ -50,17 +50,19 @@ object TxSubmissionServer:
   final case class Settings(
       idsPerRequest: Int = 3,
       initDelay: DiffTime = DiffTime.Zero,
-      bodiesPerRequest: Int = 8
+      bodiesPerRequest: Int = 2
   )
 
-  /** The most bodies the node asks a peer for in one request under `build`. Under 12.0 two, as the
-    * reference's first logic does (`defaultMaxNumTxsToRequest`,
-    * `TxSubmission/Inbound/V1.hs:74-76, 218-219, 488` at ouroboros-network e1d9cb90, which
-    * ouroboros-consensus ea09ca5b `Network/NodeToNode.hs:530-538` runs it with).
+  /** The most bodies the node asks a peer for in one request under `build`: two, as every
+    * reference's first logic does. `TxSubmission/Inbound/V1.hs` of ouroboros-network:
+    * `maxTxToRequest` (`:150, 418` at c5117705 and at f4bf3dd0, of 11.1.3 and 11.2.4), and
+    * `defaultMaxNumTxsToRequest` (`:75-76, 218-219, 488` at b658ab88 and at e1d9cb90, of the Leios
+    * build and 12.0).
     */
   def bodiesPerRequest(build: ReferenceBuild): Int = build match
-    case ReferenceBuild.Release12_0                                                     => 2
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => 8
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios |
+        ReferenceBuild.Release12_0 =>
+      2
 
   def run[F[_]: Temporal](
       channel: MuxChannel[F],

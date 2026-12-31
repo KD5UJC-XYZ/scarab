@@ -148,8 +148,9 @@ object NodeToNodeServer:
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
     val installed = applicationProtocols(peerSharing, leios)
     val diffusion = handlers.diffusion.map(_.of(mux.connectionId))
-    // The mux returns a finished responder's unread suffix to ingress only once both its
-    // queued and held writes have drained (network-mux Network/Mux.hs:550-569 at 7732e7ec).
+    // The mux returns a finished responder's unread suffix to ingress only once its run has ended
+    // ([[IngressLimits.RunEnd]]): both its queued and held writes have drained (network-mux
+    // Network/Mux.hs:550-569 at 7732e7ec), or the writer has taken them (:382-394 at f4bf3dd0).
     def finish(channel: MuxChannel[F])(using Raise[F, NetworkError]): F[Unit] =
       channel.drain(Async[F].unit) *> mux.finishResponder(channel.protocol)
     // one run of a responder, started on demand by `trigger`: counted by its temperature while it

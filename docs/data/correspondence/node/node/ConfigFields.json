@@ -44,7 +44,7 @@
    "class": "Mirror",
    "digest": "8a605c94bfcac3ab",
    "evidence": [
-    "Node12SettingsSuite"
+    "NetworkSettingsSuite"
    ],
    "note": "which values are refused; the value taken is read by the reader every build shares",
    "structure": "same",
@@ -84,7 +84,7 @@
    "class": "Mirror",
    "digest": "577ccc4626094431",
    "evidence": [
-    "Node12SettingsSuite"
+    "NetworkSettingsSuite"
    ],
    "note": "which values are refused; there is one protocol",
    "structure": "same",

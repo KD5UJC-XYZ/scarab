@@ -15,6 +15,9 @@ import xyz.kd5ujc.scarab.protocol.{Handshake, NtnVersion, NtnVersionTable, Refer
   */
 enum HotBundle derives CanEqual:
   case Release
+
+  /** [[Release]] 's bundle and versions, with 11.2's words in a refused handshake. */
+  case Release11_2
   case Leios
   case Node12
 
@@ -23,8 +26,8 @@ enum HotBundle derives CanEqual:
     * then installs and starts those of its version only ([[leiosAt]]).
     */
   def protocols: Set[Int] = this match
-    case Release        => LeiosProtocols.Absent.numbers
-    case Leios | Node12 => LeiosProtocols.NotifyAndFetch.numbers
+    case Release | Release11_2 => LeiosProtocols.Absent.numbers
+    case Leios | Node12        => LeiosProtocols.NotifyAndFetch.numbers
 
   /** The Leios mini-protocols of a connection that agreed on version `version`: from version 16
     * under the Leios build and 12.0 (`versionHasLeios`, `leiosProtocols`,
@@ -33,7 +36,7 @@ enum HotBundle derives CanEqual:
     * protocol it does not know.
     */
   def leiosAt(version: Int): LeiosProtocols = this match
-    case Release => LeiosProtocols.Absent
+    case Release | Release11_2 => LeiosProtocols.Absent
     case Leios | Node12 =>
       NtnVersion.known(version) match
         case Some(NtnVersion.V16 | NtnVersion.V17)        => LeiosProtocols.NotifyAndFetch
@@ -41,22 +44,29 @@ enum HotBundle derives CanEqual:
 
   /** The node-to-node versions this build's network knows ([[NtnVersionTable]]). */
   def versions: NtnVersionTable = this match
-    case Release => NtnVersionTable.Release
-    case Leios   => NtnVersionTable.Leios
-    case Node12  => NtnVersionTable.Node12
+    case Release | Release11_2 => NtnVersionTable.Release
+    case Leios                 => NtnVersionTable.Leios
+    case Node12                => NtnVersionTable.Node12
 
   /** The handshake of this build's node-to-node connections: its version table's suite. */
   def suite: Handshake.Suite = this match
-    case Release => Handshake.Suite.NodeToNode
-    case Leios   => Handshake.Suite.LeiosNodeToNode
-    case Node12  => Handshake.Suite.Node12NodeToNode
+    case Release     => Handshake.Suite.NodeToNode
+    case Release11_2 => Handshake.Suite.Release11_2NodeToNode
+    case Leios       => Handshake.Suite.LeiosNodeToNode
+    case Node12      => Handshake.Suite.Node12NodeToNode
 
 object HotBundle:
   /** The bundle of the network layer of `build`. */
   def of(build: ReferenceBuild): HotBundle = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Release
-    case ReferenceBuild.Leios                                    => Leios
-    case ReferenceBuild.Release12_0                              => Node12
+    case ReferenceBuild.Release11_1 => Release
+    case ReferenceBuild.Release11_2 => Release11_2
+    case ReferenceBuild.Leios       => Leios
+    case ReferenceBuild.Release12_0 => Node12
+
+  /** The bundle of `build` where the node has no endorser-block store to serve Leios from. */
+  def withoutLeios(build: ReferenceBuild): HotBundle = build match
+    case ReferenceBuild.Release11_2 => Release11_2
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => Release
 
 /** The Leios mini-protocols of one connection, which its bundle and the version it agreed on decide
   * ([[HotBundle.leiosAt]]): both or neither (`leiosProtocols`,

@@ -29,5 +29,4 @@
   genesis and checkpoints files are checked and refused in cardano-node's words, any value of the keys cardano-node 12.0.0 no longer reads is accepted, and a transaction
   submission window it would stop at is refused at start.
 - Under the `12.0` build the node asks a peer for at most two transactions in one request, and takes the last value of a
-  key that a configuration envelope repeats, both as cardano-node 12.0.0 does. The other builds ask for up to eight, and
-  `11.2` takes the first value, as before.
+  key that a configuration envelope repeats, both as cardano-node 12.0.0 does.

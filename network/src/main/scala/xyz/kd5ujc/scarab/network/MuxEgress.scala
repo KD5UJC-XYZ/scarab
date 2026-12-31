@@ -105,7 +105,14 @@ private[network] object MuxEgress:
         receipt: Option[Deferred[F, Unit]] = None
     ): F[Either[A, Unit]]
     def flush: F[Unit]
+
+    /** Completes once everything sent on the lane has been written. */
     def drain(lane: Lane): F[Unit]
+
+    /** Completes once the writer has taken everything sent on the lane, the last of it perhaps in a
+      * batch it is still writing.
+      */
+    def taken(lane: Lane): F[Unit]
 
   final class Outbox[F[_]] private[MuxEgress] (
       inbox: Queue[F, Command[F]],
@@ -220,6 +227,9 @@ private[network] object MuxEgress:
       }
 
     def drain(lane: Lane): F[Unit] = budgets.waitUntil(!_.contains(lane))
+
+    def taken(lane: Lane): F[Unit] =
+      budgets.waitUntil(_.get(lane).forall(b => b.held == 0L && b.waiters.isEmpty))
 
     // A flush is not byte-counted: it carries no payload and must reach the writer even while every
     // lane is full.
@@ -378,6 +388,7 @@ private[network] object MuxEgress:
       queue(laneOf(protocol, role)).send(protocol, role, bytes, abandon, receipt)
 
     def drain(lane: Lane): F[Unit] = queue(laneOf(lane.protocol, lane.role)).drain(lane)
+    def taken(lane: Lane): F[Unit] = queue(laneOf(lane.protocol, lane.role)).taken(lane)
 
     def flush: F[Unit] =
       // Queue all fences before waiting for any one writer to clear its backlog.

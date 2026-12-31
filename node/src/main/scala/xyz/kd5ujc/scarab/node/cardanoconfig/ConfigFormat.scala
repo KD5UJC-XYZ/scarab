@@ -22,15 +22,13 @@ enum ConfigFormat(val version: Long, val build: ReferenceBuild):
   def schemaId: String =
     s"https://raw.githubusercontent.com/IntersectMBO/cardano-config/v$version/schemas/config.schema.json"
 
-  /** Which value of a repeated key an envelope is read by, in every object of it. Format 5's reader
-    * takes the last, as `Yaml.decodeEither'` does (`File/Merge.hs:47-64` at a0a47d43): yaml
-    * 0.11.11.2's `parseM` inserts each member over the one before and only warns of it
-    * (`Data/Yaml/Internal.hs:291-332`). Format 2's takes the first, where its reference, which
-    * reads by the same library, takes the last (#1979).
+  /** Which value of a repeated key an envelope is read by, in every object of it: the last, as
+    * `Yaml.decodeEither'` does, by which both readers read (`File/Merge.hs:41-63` at 6ab54503,
+    * `:47-64` at a0a47d43): yaml 0.11.11.2's `parseM` inserts each member over the one before and
+    * only warns of it (`Data/Yaml/Internal.hs:291-332`).
     */
   def repeatedKey: RepeatedKey = this match
-    case V2 => RepeatedKey.First
-    case V5 => RepeatedKey.Last
+    case V2 | V5 => RepeatedKey.Last
 
 object ConfigFormat:
   /** The format `build` 's node reads envelopes in, or none where it does not read them:

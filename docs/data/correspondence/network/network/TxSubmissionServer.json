@@ -10,12 +10,43 @@
  },
  "entries": {
   "def network.TxSubmissionServer.bodiesPerRequest": {
-   "class": "Gap",
-   "digest": "3319f48c4041fdd7",
-   "note": "two under 12.0, as the reference; the earlier builds ask for up to eight, where their references ask for two as well",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "46a95dbaecab2f3c",
+   "evidence": [
+    "TxSubmissionResponderSuite"
+   ],
+   "structure": "same",
    "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V1.hs",
+     "lines": [
+      150,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "maxTxToRequest"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V1.hs",
+     "lines": [
+      150,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "f4bf3dd066553e48695800a4df0c5b0870060400",
+     "symbol": "maxTxToRequest"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V1.hs",
+     "lines": [
+      75,
+      76
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6",
+     "symbol": "defaultMaxNumTxsToRequest"
+    },
     {
      "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Inbound/V1.hs",
      "lines": [

@@ -25,7 +25,7 @@ State names refer to wire agency, so KeepAlive `Client` is the server waiting fo
 |---|---|---|
 | Handshake | 5760-byte message; node-to-node 10s per state (`timeLimitsHandshake`, `Handshake/Codec.hs:80-88`), node-to-client no state limit (`noTimeLimitsHandshake`, `:91-99`); 10s handshake-SDU budgets for both | 5760-byte message, node-to-node 10s receive phase (which also limits silence before the first byte), node-to-client none; 10s per SDU read and write in both |
 | Established mux read | Wait indefinitely for first header bytes; then complete that SDU within 30 s | Same partial-frame rule, using scoped `Pull.timed`; trickled header/payload bytes do not restart the deadline |
-| Mux write | 30s for one SDU on the application bearer, 10s on the handshake bearer (`ConnectionHandler.hs:94-102,335,379,412,451`); a batched write gets SDU-count×timeout (`Bearer/Socket.hs:224`) | 30s per SDU, 10s for the handshake lane, which is the reference's handshake bearer. Each write is one SDU with its own budget: no cross-protocol batch (`Egress.hs:164-186` batches up to 100 SDUs or 131072 bytes under SDU-count×timeout), so no donation from later SDUs. This difference remains in the `11.1` and `11.2` builds and on every local socket but the `12.0` build's |
+| Mux write | 30s for one SDU on the application bearer, 10s on the handshake bearer (`ConnectionHandler.hs:94-102,335,379,412,451`); a batched write gets SDU-count×timeout (`Bearer/Socket.hs:224`) | 30s per SDU, 10s for the handshake lane, which is the reference's handshake bearer. The `11.2` and `12.0` builds batch as the reference does, on local sockets too. Under `11.1`, and on the Leios build's local sockets, each write is one SDU with its own budget: no cross-protocol batch (`Egress.hs:164-186` batches up to 100 SDUs, adding none once the batch holds 131072 bytes, under SDU-count×timeout), so no donation from later SDUs |
 | Mux framing | Header 8 bytes, payload at most 65535 accepted; SDUs sent are cut at the bearer's `sduSize`, 12288 for sockets (`Bearer.hs:83-86`, node-to-client `Snocket.hs:455-456`) | Same: `Mux.Config.sduSize` 12288 for sending, `maxSduPayload` 65535 for acceptance; the decoder rejects oversized and zero-byte SDUs, partial EOF and invalid headers |
 | ChainSync active states | 65535 bytes; Intersect/CanAwait10s; Idle `ChainSyncIdleTimeout`, default 3373 s (`Cardano/Network/Protocol/ChainSync/Codec/TimeLimits.hs:59-64`, `Cardano/Network/Diffusion/Configuration.hs` `defaultChainSyncIdleTimeout`); MustReply uses peer trust and per-state random timeout | Same: server Idle3373s; each untrustable MustReply state draws a fresh uniform601–911s budget; trustable outbound peers wait indefinitely. The local-root activation captures trustability; inbound peers are untrustable. Partial message reads retain the sampled budget. Explicit fixed test profiles remain supported. |
 | BlockFetch Idle/Busy | 65535bytes; Idle indefinite, Busy 60 s (`BlockFetch/Codec.hs:59-68`) | Same byte bound, Busy 60 s and server Idle indefinite |
@@ -208,8 +208,10 @@ later commands to the rotation. Thus a live `flush` covers every earlier submiss
 without waiting for later traffic. Existing abort wakeups and first typed close reasons are retained.
 The writer, rather than a caller capability, owns outbound work across fibers.
 
-**Write-deadline policy:** each actual bearer write now contains one SDU and receives 30 s, or 10 s
-for Handshake. This follows the reference's per-SDU/batch-count rule with a batch count of one.
+**Write-deadline policy:** where the writer does not batch (`11.1`, and the Leios build's local sockets),
+each actual bearer write contains one SDU and receives 30 s, or 10 s for Handshake. This follows the
+reference's per-SDU/batch-count rule with a batch count of one. A batched write receives that time for each
+SDU in it, as the reference's does. For writes of one SDU:
 A multi-SDU message no longer lends later SDUs' budgets to a stalled first write: the old two-SDU
 60 s stall is now refused after 30 s. With no contention, two writes using 29 s then stalling take
 59 s before refusal. Scheduling waits between turns do not consume bearer-write time; existing

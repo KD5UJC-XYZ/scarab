@@ -109,7 +109,7 @@ private[network] object TxSubmission2Runtime:
     */
   final case class ServerSettings(
       idsPerRequest: Int = 3,
-      maxTxToRequest: Int = 8,
+      maxTxToRequest: Int = 2,
       maxUnacked: Int = TxSubmissionPolicy.MaxUnacknowledged,
       initDelay: DiffTime = DiffTime.Zero
   )

@@ -142,8 +142,8 @@ final case class PeerTargetOverrides(
   *   defaults, 1, 1.5 and 5 ([[mempool.MempoolTimeouts]]).
   * @param rpc
   *   `EnableRpc` and the keys beside it ([[RpcSettings]]): read for what the reference refuses.
-  * @param node12
-  *   What only the `12.0` build reads of the network's settings ([[Node12Settings]]).
+  * @param network
+  *   What only the `11.2` and `12.0` builds read of the network's settings ([[NetworkSettings]]).
   */
 final case class ConfigSettings(
     protocol: String = "Cardano",
@@ -172,7 +172,7 @@ final case class ConfigSettings(
     maxOutboundConnections: Option[OutboundLimit.Connections] = None,
     mempoolTimeouts: MempoolTimeouts = MempoolTimeouts.default,
     rpc: RpcSettings = RpcSettings.Disabled,
-    node12: Node12Settings = Node12Settings()
+    network: NetworkSettings = NetworkSettings()
 ):
   /** The highest node-to-node version the node offers and accepts under the build's version table
     * `table`: its latest released one unless `ExperimentalProtocolsEnabled` is set, as the
@@ -227,7 +227,7 @@ final case class ConfigSettings(
     * ouroboros-network e1d9cb90 `Ouroboros/Network/Diffusion.hs:517,762`), or its default, 5 s.
     */
   def protocolIdleTimeout: FiniteDuration =
-    node12.protocolIdleTimeout.fold(5.seconds)(_.toTimeout)
+    network.protocolIdleTimeout.fold(5.seconds)(_.toTimeout)
 
   def syncTargets(defaults: Targets): Either[ConfigError, Targets] = syncPeerTargets(defaults)
 
@@ -418,18 +418,24 @@ object NodeConfig:
   private[node] val TopLevelKeys: Set[String] =
     scala.compiletime.constValueTuple[TopLevel].toList.toSet[String]
 
-  /** The releases before 12.0 keep their historical unknown-key handling for the W49 polling
-    * control.
-    */
+  /** The `11.1` build keeps its historical unknown-key handling for the polling control. */
   private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-      TopLevelKeys - "EgressPollInterval"
-    case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => TopLevelKeys
+    case ReferenceBuild.Release11_1 => TopLevelKeys - "EgressPollInterval"
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+      TopLevelKeys
 
-  /** The keys only the `12.0` build's parser reads. */
+  /** The keys that neither the `11.1` nor the Leios build's parser reads. The `12.0` build's reads
+    * them all, the `11.2` build's all but [[ReadBy12Only]].
+    */
   private[node] val ReadBy12: Set[String] =
     LeiosSettings.Unused12.toSet[String] ++
       Set("ProtocolIdleTimeout", "TimeWaitTimeout", "ChainSyncIdleTimeout", "TxSubmissionInitDelay")
+
+  /** Those of [[ReadBy12]] that cardano-node 11.2.4 has no field for (206291115
+    * `Configuration/POM.hs:305-424`).
+    */
+  private[node] val ReadBy12Only: Set[String] =
+    LeiosSettings.Unused12.toSet[String] -- LeiosSettings.Unused11_2.toSet[String]
 
   /** The keys of the gRPC listener that cardano-node 11.1.3 does not read ([[RpcSettings.parse]]).
     */
@@ -740,7 +746,8 @@ object NodeConfig:
           topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
             ReadBy12 -- RpcListenerKeys
         case ReferenceBuild.Release11_2 =>
-          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") -- ReadBy12
+          topLevelKeys(build) -- Set("PreparedForging", "LeiosAnnouncementAgeLimits") --
+            ReadBy12Only
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** Whether `build` reads Dijkstra's keys, its genesis file then being required: up to 11.x and in
@@ -850,10 +857,7 @@ object NodeConfig:
     )
     val limits = List[Either[ConfigError, Any]](
       capacity(k),
-      LedgerDbSettings.parse(fields, build),
-      fields.diffTime("ProtocolIdleTimeout"),
-      fields.diffTime("TimeWaitTimeout"),
-      fields.diffTime("EgressPollInterval"),
+      ledgerDbAndTimeouts(fields, build),
       k.opt[Json]("AcceptedConnectionsLimit").flatMap(_.traverse(accepted)),
       targets(fields),
       syncTargets(fields),
@@ -865,14 +869,28 @@ object NodeConfig:
       LeiosSettings.announcementAges(fields, build),
       k.opt[Boolean]("PeerSharing"),
       k.opt[Json]("LowLevelGenesisOptions").flatMap(GenesisSettings.parse),
-      Node12Settings.coreAffinity(fields),
+      NetworkSettings.coreAffinity(fields),
       RpcSettings.parse(fields, build),
-      Node12Settings.secondLogic(fields),
+      NetworkSettings.secondLogic(fields),
       fields.diffTime("TxSubmissionInitDelay"),
       fields.word(16)("TxSubmissionMaxUnacknowledgedTxIds"),
       fields.word(16)("TxSubmissionMaxTxIdsToRequest")
     )
     (network ++ forks ++ files ++ limits).sequence_
+
+  /** The first of these fields that cannot be read, in the order cardano-node reads them: the
+    * ledger database's, then the network's timeouts (`Configuration/POM.hs:367,370-372` at
+    * 206291115, `:399,402-404` at d9ee5c7a).
+    */
+  private def ledgerDbAndTimeouts(
+      fields: ConfigFields[TopLevelKey],
+      build: ReferenceBuild
+  ): Either[ConfigError, Unit] =
+    given ReferenceBuild = build
+    LedgerDbSettings.parse(fields, build) *>
+      fields.diffTime("ProtocolIdleTimeout") *>
+      fields.diffTime("TimeWaitTimeout") *>
+      fields.diffTime("EgressPollInterval").void
 
   private def targets(
       fields: ConfigFields[TopLevelKey]
@@ -915,9 +933,14 @@ object NodeConfig:
           Right(())
       hardForks <- renamed(k, "ExperimentalHardForksEnabled", "TestEnableDevelopmentHardForkEras")
       dijkstra = readsDijkstra(build, hardForks.contains(true))
+      _ <- build match
+        case ReferenceBuild.Release11_2 => ledgerDbAndTimeouts(fields, build)
+        // read in their order above
+        case ReferenceBuild.Release12_0                        => Right(())
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(())
       leios <- LeiosSettings.parse(fields, build)
       ledgerDb <- LedgerDbSettings.parse(fields, build)
-      node12 <- Node12Settings.parse(fields, build)
+      networkSettings <- NetworkSettings.parse(fields, build)
       dijkstraEpoch <-
         if dijkstra then
           k.word64("TestDijkstraHardForkAtEpoch", ConfigNumberField.DijkstraHardForkAtEpoch)
@@ -1080,6 +1103,6 @@ object NodeConfig:
           maxOutbound,
           mempoolTimeouts,
           rpc,
-          node12
+          networkSettings
         )
       )

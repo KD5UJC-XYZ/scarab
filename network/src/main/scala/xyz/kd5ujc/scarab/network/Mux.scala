@@ -850,8 +850,10 @@ object Mux:
           )
           .sequence
       )
-      view <- scheduling.fold(Resource.pure[F, (Bearer[F], F[Unit])](transport -> F.unit))(_ =>
-        transport.writableTransport
+      // only the scheduled writer waits for the bearer to take a write before it asks for its grant
+      view <- queues.fold(
+        _ => Resource.pure[F, (Bearer[F], F[Unit])](transport -> F.unit),
+        _ => transport.writableTransport
       )
       // acquired before the reader and the writer start, so released after both have stopped
       cells <- counters.traverse(_.cells)
@@ -1481,25 +1483,32 @@ object Mux:
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void
     override def drain(ordinary: => F[Unit])(using Raise[F, NetworkError]): F[Unit] =
-      val lane = F
-        .race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
-        .flatMap(_.fold(_.raise[F, Unit], F.pure))
+      def open(wait: F[Unit]) =
+        F.race(closed.get, wait).flatMap(_.fold(_.raise[F, Unit], F.pure))
+      val lane = open(outbound.drain(MuxEgress.Lane(id, role)))
       val unexpected = NetworkError.UnexpectedIngress(id)
       // the cause the mux records, which is an earlier one when the connection had already ended
       val fail = closed.end(MuxCounters.End.MiniProtocol(id, role, unexpected)) *> closed.get
         .flatMap(_.raise[F, Unit])
       def buffered = F.delay(buffer.size.toLong)
+      // what the run waits for of its own last messages, given how it waits for them to be written:
+      // the reference's job waits the same whether it was started eagerly or on demand
+      // (`Network/Mux.hs:382-386`, f4bf3dd0)
+      def sent(written: => F[Unit]) = config.ingress.runEnd match
+        case IngressLimits.RunEnd.Written => written
+        case IngressLimits.RunEnd.Taken   => open(outbound.taken(MuxEgress.Lane(id, role)))
       ingress.idle match
-        case IngressLimits.IdleInitiator.Queued => if batched then lane else ordinary
+        case IngressLimits.IdleInitiator.Queued => sent(if batched then lane else ordinary)
         // as the reference's job ends (`Network/Mux.hs:366-387`, f4bf3dd0): bytes left unread
-        // fail it at once, and bytes that arrive while its own last messages are written; once
-        // they are, the run goes idle in the step that finds nothing unread
+        // fail it at once, and bytes that arrive while its own last messages wait
+        // ([[IngressLimits.RunEnd]]); after that the run goes idle in the step that finds nothing
+        // unread
         case IngressLimits.IdleInitiator.Refused =>
           buffered
             .flatMap(ingress.unread)
             .ifM(
               fail,
-              F.race(ingress.awaitQueued, lane).flatMap {
+              F.race(ingress.awaitQueued, sent(lane)).flatMap {
                 case Left(_) => fail
                 case Right(_) =>
                   buffered.flatMap(ingress.endRun).flatMap(idle => F.unlessA(idle)(fail))

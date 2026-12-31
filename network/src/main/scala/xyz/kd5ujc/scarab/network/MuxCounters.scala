@@ -244,9 +244,12 @@ object MuxCounters:
       case UnexpectedIngress(_) | Framing(_) | IllegalTransition(_, _) =>
         Some(Failure.ProtocolError)
       case BearerClosed(Closure.Aborted) | BearerClosed(Closure.AbortedBy(_)) => None
-      case Connect(_, _) | Timeout(_, _) | TxSubmission(_) | HandshakeRefused(_) |
-          VersionMismatch(_, _) | Decode(_, _) | LeiosFetchRefused(_) | LeiosFetchInvalidReply(_) |
-          LeiosNotifyExcessiveRequests(_) | QueryRefused(_) | StateAcquireFailure(_, _, _, _) |
+      case Connect(_, _) | Timeout(_, _) | DeactivationTimeout() | TxSubmission(_) |
+          HandshakeRefused(
+            _
+          ) | VersionMismatch(_, _) | Decode(_, _) | LeiosFetchRefused(_) | LeiosFetchInvalidReply(
+            _
+          ) | LeiosNotifyExcessiveRequests(_) | QueryRefused(_) | StateAcquireFailure(_, _, _, _) |
           NotKept(_, _) | Unjudged(_, _) | RangeRefused(_) | ProtocolIdleTimeout(_) | Defect(_) |
           DecoderDefect(_, _) | ServingDefect(_, _) | BearerDefect(_) | MuxSetup(_) | MuxWrite(_) =>
         Some(Failure.OtherError)
@@ -258,8 +261,10 @@ object MuxCounters:
       case BearerClosed(Closure.Transport(_, _)) => Some(Failure.WriteError)
       case BearerClosed(Closure.PeerClosed)      => Some(Failure.PeerClosed)
       case BearerClosed(Closure.Aborted) | BearerClosed(Closure.AbortedBy(_)) => None
-      case Connect(_, _) | Timeout(_, _) | TxSubmission(_) | HandshakeRefused(_) |
-          VersionMismatch(_, _) | IngressLimit(_, _) | UnexpectedIngress(_) | Decode(_, _) |
+      case Connect(_, _) | Timeout(_, _) | DeactivationTimeout() | TxSubmission(_) |
+          HandshakeRefused(
+            _
+          ) | VersionMismatch(_, _) | IngressLimit(_, _) | UnexpectedIngress(_) | Decode(_, _) |
           IllegalTransition(_, _) | LeiosFetchRefused(_) | LeiosFetchInvalidReply(_) |
           LeiosNotifyExcessiveRequests(_) | QueryRefused(_) | StateAcquireFailure(_, _, _, _) |
           NotKept(_, _) | Unjudged(_, _) | RangeRefused(_) | ProtocolIdleTimeout(_) | Defect(_) |
@@ -281,10 +286,10 @@ object MuxCounters:
             Closure.Aborted
           ) | SduTimeout(_) | Framing(_) | MuxSetup(_) | MuxWrite(_) | BearerDefect(_) =>
         None
-      case BearerClosed(Closure.AbortedBy(_)) | Connect(_, _) | Timeout(_, _) | TxSubmission(_) |
-          HandshakeRefused(_) | VersionMismatch(_, _) | IngressLimit(_, _) | Decode(_, _) |
-          IllegalTransition(_, _) | LeiosFetchRefused(_) | LeiosFetchInvalidReply(_) |
-          LeiosNotifyExcessiveRequests(_) | QueryRefused(_) | StateAcquireFailure(_, _, _, _) |
-          NotKept(_, _) | Unjudged(_, _) | RangeRefused(_) | ProtocolIdleTimeout(_) | Defect(_) |
-          DecoderDefect(_, _) | ServingDefect(_, _) =>
+      case BearerClosed(Closure.AbortedBy(_)) | Connect(_, _) | Timeout(_, _) |
+          DeactivationTimeout() | TxSubmission(_) | HandshakeRefused(_) | VersionMismatch(_, _) |
+          IngressLimit(_, _) | Decode(_, _) | IllegalTransition(_, _) | LeiosFetchRefused(_) |
+          LeiosFetchInvalidReply(_) | LeiosNotifyExcessiveRequests(_) | QueryRefused(_) |
+          StateAcquireFailure(_, _, _, _) | NotKept(_, _) | Unjudged(_, _) | RangeRefused(_) |
+          ProtocolIdleTimeout(_) | Defect(_) | DecoderDefect(_, _) | ServingDefect(_, _) =>
         Some(Failure.MiniProtocol(protocol, role))

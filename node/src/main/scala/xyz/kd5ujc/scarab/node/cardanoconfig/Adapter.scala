@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.network.selection.{
   DiffusionMode as NodeDiffusionMode
 }
 import xyz.kd5ujc.scarab.node.{
-  Node12Settings,
+  NetworkSettings,
   TxSubmissionLogic as NodeTxSubmissionLogic,
   ConfigSettings,
   GenesisFiles,
@@ -41,14 +41,13 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * `nodeProtocolConfigurationFromCardanoConfig`
   * (`Cardano/Node/Configuration/CardanoConfigAdapter.hs` at 206291115): a resolved cardano-config
   * 2.2.3.0 configuration as the node's own, which the node then runs on as it runs on a flat one.
-  * The settings the node's flat reader does not read either are left at what it leaves them: the
-  * timeouts of the mini-protocols and of `TxSubmission`, `EgressPollInterval`, the responder's core
-  * affinity and the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server
-  * is enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config
-  * 5.0.0.0 configuration, also sets `PreparedForging`, the Leios announcement age limits,
-  * `EgressPollInterval`, the timeouts and `TxSubmissionInitDelay`, which the node takes under the
-  * `12.0` build, and the settings of the second `TxSubmission` logic and the core affinity, which
-  * it does not use; it leaves `PerasEnabled` at the node's default.
+  * The network's timeouts, `EgressPollInterval` and `TxSubmissionInitDelay` (`:155-160`) are taken
+  * as the flat reader takes them. What the node has no use for, it leaves: the responder's core
+  * affinity, the `TxSubmission` logic version, and the gRPC endpoint beyond whether the server is
+  * enabled. cardano-node 12.0.0's adapter (the same file at d9ee5c7a), of a cardano-config 5.0.0.0
+  * configuration, also sets `PreparedForging` and the Leios announcement age limits, which the node
+  * takes under the `12.0` build, and the window of the second `TxSubmission` logic, which it does
+  * not use; it leaves `PerasEnabled` at the node's default.
   */
 object Adapter:
 
@@ -163,7 +162,7 @@ object Adapter:
 
   /** `pncPreparedForging` and `pncLeiosAnnouncementAgeLimits` (cardano-node d9ee5c7a
     * `CardanoConfigAdapter.hs:121-124`), each default where the format has no such setting, and
-    * `pncEgressPollInterval` (`:164`), which the earlier adapters leave.
+    * `pncEgressPollInterval` (`:164`; 206291115 `:157`).
     */
   private def leiosSettings(
       consensus: Consensus[Id],
@@ -173,9 +172,8 @@ object Adapter:
   ): Either[AdapterError, LeiosSettings] =
     val defaults = LeiosSettings()
     val poll = build match
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-        Right(defaults.egressPollInterval)
-      case ReferenceBuild.Release12_0 =>
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(defaults.egressPollInterval)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
         diffTime(network.egressPollInterval).map(LeiosSettings.boundedPoll)
     poll.map(interval =>
       defaults.copy(
@@ -187,53 +185,60 @@ object Adapter:
       )
     )
 
-  /** What the `Network` and `Peras` sections ask for under the `12.0` build and the node does not
-    * do, by the envelope's names, for the log to say: an envelope resolves every field, so only a
-    * value other than the reference's default tells that it was asked for. The node uses what the
-    * other sections set, or says that it does not ([[ConfigSettings.unsupported]]), but for the
-    * gRPC server, of which it says nothing under any build ([[RpcSettings]]).
+  /** What the `Network` and `Peras` sections ask for under the `11.2` and `12.0` builds and the
+    * node does not do, by the envelope's names, for the log to say: an envelope resolves every
+    * field, so only a value other than the reference's default tells that it was asked for. The
+    * node uses what the other sections set, or says that it does not
+    * ([[ConfigSettings.unsupported]]), but for the gRPC server, of which it says nothing under any
+    * build ([[RpcSettings]]).
     */
   private def unused(
       network: Network[Id],
       added: Option[Added[Id]],
       build: ReferenceBuild
   ): Set[String] = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Set.empty
-    case ReferenceBuild.Release12_0 =>
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Set.empty
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
       val affinity = network.responderCoreAffinityPolicy match
         case ResponderCoreAffinityPolicy.NoResponderCoreAffinity => None
         case ResponderCoreAffinityPolicy.ResponderCoreAffinity =>
           Some("ResponderCoreAffinityPolicy")
       val logic = network.txSubmissionLogic match
         case TxSubmissionLogic.V1    => None
-        case TxSubmissionLogic.V2(_) => Some("TxSubmissionLogic")
+        case TxSubmissionLogic.V2(_) => Some(submissionLogicKey(build))
       val peras = added.filter(_.peras.enabled).as("PerasEnabled")
       (affinity ++ logic ++ peras).toSet
 
+  /** The envelope's name of the submission logic, which format 5 changed. */
+  private def submissionLogicKey(build: ReferenceBuild): String = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      "TxSubmissionLogicVersion"
+    case ReferenceBuild.Release12_0 => "TxSubmissionLogic"
+
   /** `pncProtocolIdleTimeout`, `pncTimeWaitTimeout`, `pncChainSyncIdleTimeout`,
     * `pncTxSubmissionInitDelay` and the submission logic of `txSubmissionLogicParameters`
-    * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162-163,165-167,185-192`). What becomes of the
-    * other fields of the `Network` section: `EgressPollInterval` is the writers'
-    * ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no use here, since a fiber belongs to
-    * no core ([[unused]]), and all others are read under every build ([[nodeConfig]]).
+    * (cardano-node d9ee5c7a `CardanoConfigAdapter.hs:162-163,165-167,185-192`; 206291115
+    * `:155-156,158-160,178-179`). What becomes of the other fields of the `Network` section:
+    * `EgressPollInterval` is the writers' ([[leiosSettings]]), `ResponderCoreAffinityPolicy` has no
+    * use here, since a fiber belongs to no core ([[unused]]), and all others are read under every
+    * build ([[nodeConfig]]).
     */
-  private def node12Settings(
+  private def networkSettings(
       network: Network[Id],
       build: ReferenceBuild
-  ): Either[AdapterError, Node12Settings] = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-      Right(Node12Settings())
-    case ReferenceBuild.Release12_0 =>
+  ): Either[AdapterError, NetworkSettings] = build match
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Leios => Right(NetworkSettings())
+    case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 =>
       (
         diffTime(network.protocolIdleTimeout),
         diffTime(network.timeWaitTimeout),
         diffTime(network.chainSyncIdleTimeout),
         diffTime(network.txSubmissionInitDelay)
       ).mapN((idle, timeWait, chainSyncIdle, delay) =>
-        Node12Settings(
+        NetworkSettings(
           Some(idle),
           Some(timeWait),
-          Node12Settings.idleOf(chainSyncIdle),
+          NetworkSettings.idleOf(chainSyncIdle),
           delay,
           network.txSubmissionLogic match
             case TxSubmissionLogic.V1 => NodeTxSubmissionLogic.V1
@@ -265,7 +270,7 @@ object Adapter:
       soft <- diffTime(mempool.timeoutSoft)
       hard <- diffTime(mempool.timeoutHard)
       capacityTimeout <- diffTime(mempool.timeoutCapacity)
-      node12 <- node12Settings(network, build)
+      nodeNetwork <- networkSettings(network, build)
       leios <- leiosSettings(consensus, added, network, build)
     yield
       val eras = List(
@@ -345,6 +350,6 @@ object Adapter:
           mempoolTimeouts = MempoolTimeouts(soft, hard, capacityTimeout),
           leios = leios,
           rpc = if local.enableGrpc then RpcSettings.Enabled else RpcSettings.Disabled,
-          node12 = node12
+          network = nodeNetwork
         )
       )

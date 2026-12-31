@@ -52,7 +52,7 @@
   },
   "def node.cardanoconfig.Adapter.nodeConfig": {
    "class": "Mirror",
-   "digest": "ffb826b277fe6de6",
+   "digest": "a16067412c9e41a3",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"
@@ -133,7 +133,7 @@
   },
   "object node.cardanoconfig.Adapter": {
    "class": "Mirror",
-   "digest": "1ec6e3d5a7702cf9",
+   "digest": "43084c8e35670103",
    "evidence": [
     "ResolveSuite",
     "Resolve12Suite"

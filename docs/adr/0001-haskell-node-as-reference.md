@@ -245,6 +245,15 @@ same at `89d02d31`, but `48bf9494` also changes modules of packages that 12.0.0 
 from. The table is not every package of the release: cardano-crypto-wrapper and vector-map, for example, come from
 older commits of the ledger repository.
 
+## Amendment (2026-12-29): cardano-node 11.2.4 is a stable release
+
+The [amendment of 2026-12-15](#amendment-2026-12-15-the-112-line-moves-to-cardano-node-1124) calls 11.2.4 a
+pre-release. Upstream no longer marks it as one: read on 2026-12-29, its
+[release page](https://github.com/IntersectMBO/cardano-node/releases/tag/11.2.4) shows a release, the latest, and its
+notes call it stable and recommend it for mainnet. The `11.2` build is therefore `Stable`. The word is in the help, the
+start log and error messages; snapshots record the build's name alone, so no database changes. The pins stay as that
+amendment lists them, and so does the default, `11.1`, whose change is the owner's decision.
+
 ## Amendment (2026-12-29): the 12.0 build starts
 
 The rules, connections, configuration and Leios fetch of cardano-node 12.0.0 are implemented as `12.0`, so the refusal

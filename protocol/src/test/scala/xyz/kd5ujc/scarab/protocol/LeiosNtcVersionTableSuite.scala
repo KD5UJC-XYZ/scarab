@@ -55,9 +55,14 @@ class LeiosNtcVersionTableSuite extends munit.FunSuite:
     assertEquals(NtcVersionOffer.Release.versions, NtcVersion.All)
     assertEquals(NtcVersionTable.of(ReferenceBuild.Leios), NtcVersionTable.Leios)
     assertEquals(NtcVersionTable.of(ReferenceBuild.Release11_1), NtcVersionTable.Release)
-    assertEquals(NtcVersionTable.of(ReferenceBuild.Release11_2), NtcVersionTable.Release)
+    assertEquals(NtcVersionTable.of(ReferenceBuild.Release11_2), NtcVersionTable.Release11_2)
+    assertEquals(NtcVersionTable.Release11_2.versions, NtcVersionTable.Release.versions)
     assertEquals(Suite.nodeToClient(NtcVersionTable.Leios), Suite.LeiosNodeToClient)
     assertEquals(Suite.nodeToClient(NtcVersionTable.Release), Suite.NodeToClient)
+    assertEquals(
+      Suite.nodeToClient(NtcVersionTable.Release11_2),
+      Suite.Release11_2NodeToClient
+    )
   }
 
   test("the Leios build with experimental protocols accepts a w51 client at 24") {

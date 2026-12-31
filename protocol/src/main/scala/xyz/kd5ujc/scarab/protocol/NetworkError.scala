@@ -13,6 +13,12 @@ enum NetworkError extends DomainError:
   /** A connection to `address` could not be opened, for its transport's own typed `cause`. */
   case Connect(address: String, cause: TcpSocketError[?, ?])
   case Timeout(protocol: Int, state: String)
+
+  /** The hot mini-protocols did not all end within the time limit of the peer's demotion, which
+    * says nothing of which one held it up (`DeactivationTimeout`, ouroboros-network f4bf3dd0
+    * `ouroboros-network/lib/Ouroboros/Network/PeerSelection/PeerStateActions.hs:529, 1025-1033`).
+    */
+  case DeactivationTimeout()
   case SduTimeout(operation: NetworkError.SduOperation)
   case TxSubmission(violation: TxSubmissionPolicy.Violation)
   case HandshakeRefused(reason: NetworkError.HandshakeFailure)
@@ -119,8 +125,10 @@ enum NetworkError extends DomainError:
   case MuxWrite(cause: WireMux.Error)
 
   def message: String = this match
-    case Connect(a, r)       => s"connect $a: ${r.show}"
-    case Timeout(p, s)       => s"${Protocols.name(p)} timed out in $s"
+    case Connect(a, r) => s"connect $a: ${r.show}"
+    case Timeout(p, s) => s"${Protocols.name(p)} timed out in $s"
+    case DeactivationTimeout() =>
+      "the hot mini-protocols did not end within the demotion's time limit"
     case SduTimeout(op)      => s"multiplexer SDU ${op.toString.toLowerCase} timed out"
     case TxSubmission(v)     => s"tx-submission-2 protocol violation: ${v.message}"
     case HandshakeRefused(r) => s"handshake refused: ${r.message}"

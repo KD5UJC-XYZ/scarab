@@ -989,6 +989,14 @@ final class OutboundPeers[F[_]: Async, A] private (
                     connection.mux.abort(
                       NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(error))
                     )
+                  // The end of the hot protocols on the wire. An intersection with which the session
+                  // itself ended ChainSync is its result, also after a stop: the client terminates
+                  // once, with that (ouroboros-consensus 88ae3dbc
+                  // `MiniProtocol/ChainSync/Client.hs` 1073-1082).
+                  def finished(end: SessionEnd, ended: Option[Peer.ChainSyncEnd]): F[SessionEnd] =
+                    connection
+                      .finishGracefully(ended.nonEmpty)
+                      .as(ended.fold(end)(e => SessionEnd.of(e.error)))
                   // an invariant of the Genesis code met on this connection ends it, uncharged
                   val invariant: GenesisInternalProblem => F[Unit] =
                     problem => abort(PeerError.GenesisInvariant(problem))
@@ -1031,38 +1039,39 @@ final class OutboundPeers[F[_]: Async, A] private (
                           chainSyncObserver = genesis.map(_.observer),
                           fetchSession = fetching,
                           retainedHeaders = genesis.fold(BlockPool.Retained)(_.retainedHeaders),
-                          selectionWork = genesis.map(_.work)
+                          selectionWork = genesis.map(_.work),
+                          control = Some(
+                            link.warm.applications.control(ProtocolResults.Temperature.Hot)
+                          )
                         )
                         .use { over =>
                           session.connection.complete(connection) *> started.complete(Right(())) *>
                             follow(over)
-                              .flatTap {
+                              .flatMap {
                                 // asked to stop: bring the pipeline to rest before the wire is
                                 // ended
                                 case SessionEnd.Stopped(_) =>
-                                  asked.flatMap(a => over.quiesce.whenA(a))
+                                  asked
+                                    .ifM(over.quiesce, F.pure(None))
+                                    .map(finished(SessionEnd.Stopped(true), _))
                                 case end
                                     if SessionEnd
                                       .returnDelay(end)
                                       .nonEmpty || end == SessionEnd.Returned =>
                                   session.result.get.flatMap(_.complete(Right(end))) *>
-                                    over.quiesce
+                                    over.quiesce.map(finished(end, _))
                                 case end =>
                                   publish(link, end).whenA(
                                     SessionEnd.networkFailure(end).nonEmpty
                                   ) *>
-                                    SessionEnd.networkFailure(end).traverse_(connection.mux.abort)
+                                    SessionEnd
+                                      .networkFailure(end)
+                                      .traverse_(connection.mux.abort)
+                                      .as(F.pure(end))
                               }
                         }
-                        .flatMap {
-                          case SessionEnd.Stopped(_) =>
-                            connection.finishGracefully(false).as(SessionEnd.Stopped(true))
-                          case SessionEnd.Returned =>
-                            connection.finishGracefully(false).as(SessionEnd.Returned)
-                          case end if SessionEnd.returnDelay(end).nonEmpty =>
-                            connection.finishGracefully(true).as(end)
-                          case other => F.pure(other)
-                        }
+                        // once the peer's session is released
+                        .flatten
                     }
                 }
                 .flatTap { end =>
@@ -1141,15 +1150,15 @@ final class OutboundPeers[F[_]: Async, A] private (
   }
 
   /** Preserve all application failures at the action boundary. Today's mux abort accepts one cause;
-    * that projection is separate from the aggregate and every fatal cause reaches its sink.
+    * that projection is separate from the aggregate and every fatal cause reaches its sink. A
+    * demotion past its time limit is the connection's failure, of no one protocol.
     */
   private def abortAction(link: Link[F], error: PeerActionError): F[PeerStateActions.Failure] =
     val failures = error match
       case PeerActionError.ConnectionFailure(error)    => Vector(error)
       case PeerActionError.ApplicationFailures(errors) => errors.toVector.map(_.error)
-      case PeerActionError.TimedOut(operation) =>
-        Vector(NetworkError.Timeout(Protocols.ChainSync, operation.toString))
-      case PeerActionError.Inactive(_, _) => Vector.empty
+      case PeerActionError.TimedOut(_)                 => Vector(NetworkError.DeactivationTimeout())
+      case PeerActionError.Inactive(_, _)              => Vector.empty
     val fatals = failures.flatMap {
       case NetworkError.BearerClosed(NetworkError.Closure.AbortedBy(problem: Fatal)) =>
         Vector(problem)

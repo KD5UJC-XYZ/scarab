@@ -151,7 +151,7 @@ When a Leios build becomes a release of `cardano-node`:
 ## Re-pin a concurrent build
 
 A build other than the default follows its upstream as upstream releases: the Leios build each
-`rc-<year>w<week>` of ouroboros-leios (about weekly), a pre-release line such as `11.2` each new release
+`rc-<year>w<week>` of ouroboros-leios (about weekly), a release line such as `11.2` each new release
 of that line (11.2.1, then 11.2.4). The steps are the same for both; where they differ, the step says
 which. The Leios build takes the release's name (`leios-<tag>`); a release line keeps its name (`11.2`)
 and its `describe` names the release.

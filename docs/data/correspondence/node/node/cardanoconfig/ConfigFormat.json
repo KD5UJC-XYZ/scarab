@@ -1,11 +1,13 @@
 {
  "entries": {
   "def node.cardanoconfig.ConfigFormat#repeatedKey": {
-   "class": "Gap",
-   "digest": "52dfb8c449f1d8fe",
-   "note": "format 5 keeps a repeated key's last value, as the reference's reader does; format 2 keeps the first, where its reference keeps the last",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1979",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "844f7428cc3ecbd6",
+   "evidence": [
+    "ConfigDialectSuite"
+   ],
+   "note": "a repeated key's last value, as Data.Yaml keeps it",
+   "structure": "same",
    "upstream": [
     {
      "file": "src/Cardano/Configuration/File/Merge.hs",
@@ -15,6 +17,16 @@
      ],
      "repository": "IntersectMBO/cardano-config",
      "revision": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
+     "symbol": "decodeValueBytes"
+    },
+    {
+     "file": "src/Cardano/Configuration/File/Merge.hs",
+     "lines": [
+      41,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-config",
+     "revision": "6ab54503e3ca6912cddb746185053b530b491a11",
      "symbol": "decodeValueBytes"
     }
    ]
