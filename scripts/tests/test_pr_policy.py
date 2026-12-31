@@ -1261,6 +1261,17 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(policy.control_changes([fmt.GUARD, fmt.MANIFEST, fmt.GUARD_TESTS], None, TREE), [],
                          "FMT-1 holds the storage format guard, its tests and the manifest, not this check")
 
+    def test_the_promotion_and_publication_parameters_change_with_their_workflows_only(self):
+        for path in ["release/promotion-policy.json", "release/publication-policy.json"]:
+            with self.subTest(path=path):
+                files = [path, ".github/workflows/release-publication.yml", "scripts/promotion_rules.py"]
+                self.assertEqual(self.check(files), sorted(files))
+                self.assertEqual(self.check([path]), [path])
+                with self.assertRaisesRegex(policy.PolicyError, "a pull request of its own"):
+                    self.check([path, "node/src/main/scala/Node.scala"])
+                with self.assertRaisesRegex(policy.PolicyError, "titled with the type ci"):
+                    self.check([path], pr=dict(control_pull_request(), title="docs: a changed limit"))
+
     def test_imports_are_read_from_the_source_never_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
