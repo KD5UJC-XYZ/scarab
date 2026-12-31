@@ -46,7 +46,7 @@ def main():
             require(path.stat().st_size <= 65536, 'ruleset audit exceeds review budget')
             policy = load_json('release/publication-policy.json')
             value = load_json(path)
-            require(owner_audit(value['rulesets'], policy['promotionAppId'], policy['releaseAppId'],
+            require(owner_audit(value['rulesets'], policy['releaseAppId'],
                                 os.environ['GITHUB_REPOSITORY']) == value, 'approved audit differs from reviewed template')
             expected = (temporary / 'preflight/ruleset-audit.sha256').read_text().strip()
             require(file_digest(path) == expected, 'approved audit digest differs from retained reviewer input')
@@ -84,7 +84,7 @@ def main():
             from promotion_rules import owner_audit
             from publication_common import decode_json
             audited = decode_json(audit)
-            require(owner_audit(audited['rulesets'], policy['promotionAppId'], policy['releaseAppId'],
+            require(owner_audit(audited['rulesets'], policy['releaseAppId'],
                                 github.repository) == audited, 'operator audit differs from reviewed full policy')
             encoded = canonical(audited) + b'\n'
             (temporary / 'preflight/ruleset-audit.json').write_bytes(encoded)
