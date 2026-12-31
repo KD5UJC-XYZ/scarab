@@ -298,7 +298,9 @@ class DeliveryWatchTest(unittest.TestCase):
         self.assertEqual([route["receiver"] for route in self.config["route"]["routes"]].count(HEARTBEAT), 1)
         for inhibit in self.config["inhibit_rules"]:
             self.assertNotIn("MonitoringHeartbeat", " ".join(inhibit["source_matchers"] + inhibit["target_matchers"]))
-            self.assertIn("host", inhibit["equal"], "an inhibition that does not need a host label could take it")
+            # labels missing on both sides are equal: a source without a host would hold back the hostless heartbeat
+            self.assertIn("host", inhibit["equal"])
+            self.assertIn('host!=""', inhibit["source_matchers"], "a source without a host could take it")
 
     def test_the_heartbeat_hook_is_the_operators_to_fill(self):
         hooks = [receiver for receiver in example_receivers() if receiver["name"] == HEARTBEAT]

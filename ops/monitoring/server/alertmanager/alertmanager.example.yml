@@ -80,13 +80,15 @@ route:
       receiver: discard
 
 inhibit_rules:
+  # Each source needs a host: labels missing on both sides count as equal, so a source without one (a series pushed
+  # without the agent's host label) would hold back every alert without one too, MonitoringHeartbeat among them.
   # a node that does not answer or is missing explains its own forging, KES and peer alerts, not those of the other
   # nodes of its host: a node of the inventory fires PoolNodeMetricsMissing for as long as it is gone
-  - source_matchers: ['alertname=~"PoolNodeDown|PoolNodeMetricsMissing"']
+  - source_matchers: ['alertname=~"PoolNodeDown|PoolNodeMetricsMissing"', 'host!=""']
     target_matchers: ['alertname=~"Pool.*"', 'alertname!~"PoolNodeDown|PoolNodeMetricsMissing"']
     equal: [host, container]
   # a silent host explains every alert of its nodes and of its rotation driver
-  - source_matchers: ['alertname="HostMetricsMissing"']
+  - source_matchers: ['alertname="HostMetricsMissing"', 'host!=""']
     target_matchers: ['alertname!="HostMetricsMissing"']
     equal: [host]
 

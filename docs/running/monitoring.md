@@ -85,7 +85,7 @@ them in the file (`promtool test rules` covers them: `ops/monitoring/server/prom
 | `HostMetricsMissing` | a host of the inventory pushes no host metrics; or a host not listed reported in 7 d and pushes nothing now; 5 m | critical | The host is down or off the network; its node alerts are blind. A listed host fires until it reports again or its entry is removed. |
 | `NodeNotInInventory` | a node with a `role` reports and the inventory has no entry for its host and container, 1 h | warning | Its absence would fire for 7 days only: list it. |
 | `HostNotInInventory` | a host's agent reports and the inventory does not list the host, 1 h | warning | Likewise for the host. |
-| `AlertmanagerNotificationsFailing` | `increase(alertmanager_notifications_failed_total[15m]) > 0`, by integration and reason | critical | The Alertmanager gave up on a notification (`clientError`: refused with a 4xx, not retried), so its alerts reached no one. |
+| `AlertmanagerNotificationsFailing` | `increase(alertmanager_notifications_failed_total[15m]) > 0`, by integration and reason | critical | The Alertmanager gave up on a notification through an integration (`clientError`: refused with a 4xx, not retried), so its alerts did not arrive that way. |
 | `AlertmanagerMetricsMissing` | the Alertmanager's `up` is 0 or absent, 10 m | warning | The rule above cannot fire without its scrape. |
 | `MonitoringHeartbeat` | `vector(1)`, always | info | The heartbeat for a check outside the monitoring server, which notices when it stops arriving. |
 
@@ -103,7 +103,8 @@ Notifications: the stack's Prometheus sends alerts to its Alertmanager, as Loki'
 operator's, and the Alertmanager groups them by `host`, routes on `severity` (`critical` and `warning` to their
 receivers, `info` to the dashboard only), sends resolved notices, and holds back a node's other alerts while
 `PoolNodeDown` or `PoolNodeMetricsMissing` of the same node, or `HostMetricsMissing` of its host, explains them (the
-rotation driver's alerts, which carry the host only, are held back by the host's). Two routes come first.
+rotation driver's alerts, which carry the host only, are held back by the host's; an alert without a host holds back
+nothing). Two routes come first.
 `MonitoringHeartbeat` goes to `heartbeat` alone, about every 5 minutes, and `AlertmanagerNotificationsFailing` goes to
 `delivery` as well as to `critical`. The receivers are the operator's: the
 server's own `alertmanager.yml`, which `deploy.sh` starts from the committed

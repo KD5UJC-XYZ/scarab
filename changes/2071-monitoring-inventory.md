@@ -8,5 +8,6 @@
   the new warnings `NodeNotInInventory` and `HostNotInInventory` name a node with a role or a host that reports
   without an entry. A node that reports with another role than its entry's counts as missing.
 - The Alertmanager example holds back a node's alerts only while that node (same host and container) is down or
-  missing, not those of the other nodes of its host, which a listed node gone for good would otherwise silence. A
-  server's own `alertmanager.yml` keeps its inhibition until the operator changes it.
+  missing, not those of the other nodes of its host, which a listed node gone for good would otherwise silence. An
+  inhibiting alert must carry a host: one without, from a series pushed without the agent's host label, held back
+  every alert without a host too. A server's own `alertmanager.yml` keeps its inhibition until the operator changes it.
