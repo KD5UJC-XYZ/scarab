@@ -68,7 +68,7 @@ python3 scripts/promotion_rules.py --release-app-id "$RELEASE_APP_ID" --sync-app
 |---|---|---|
 | Scarab main | `main` | An approved pull request, the required checks, and a merge queue that merges one entry at a time |
 | Scarab dev | `dev` | The same, with a queue that squashes and tests up to five entries together; the sync App merges the nightly refresh of the roadmap past it (`scripts/roadmap_sync.py`) |
-| Scarab release branches | the four `release/*` branches | The same without a queue, so a head must be up to date |
+| Scarab release branches | the four `release/*` branches | The same without a queue; a head need not be up to date, as the exact commit is checked whole before it is published |
 | Scarab promotion snapshots | `promote/*` | A snapshot never moves; it can be deleted once merged |
 | Scarab authorized release tags | creation of `v*` tags | Only the release App creates them |
 | Scarab immutable release tags | `v*` tags | No update and no deletion, by the release App either |

@@ -44,7 +44,8 @@ commit is on `dev`; its author is the repository's bot account. The range is tha
 - the workflow (release PR preparation or release publication), the attempt, and the
   environment it is waiting on;
 - who started it: `actor` and `triggering_actor` (they differ on a rerun) must both be the repository's bot account,
-  or the release App for a publication run at a reserved tag ([review model](../design/releases.md#review-model));
+  or `github-actions[bot]` for a reservation that `release-request.yml` started (its run on the push of this very cut
+  says so), or the release App for a publication run at a reserved tag ([review model](../design/releases.md#review-model));
   anyone else is a P1 finding;
 - its inputs. A waiting run does not show them yet, so the agent that dispatches it posts them as a comment where
   the review goes, naming the run: the cut, tag, channel and control-plane commit, and for a preparation the preview

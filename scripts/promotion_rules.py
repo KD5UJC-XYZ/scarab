@@ -11,14 +11,13 @@ from pr_policy import require
 
 RELEASE_BRANCHES = ["release/alpha", "release/beta", "release/preprod", "release/prod"]
 BRANCHES = ["main", "dev", *RELEASE_BRANCHES]
-# "release proposal controls" is left out while release PR preparation runs only by hand, as it would never report
-# on a pull request; it comes back with that workflow's triggers (docs/design/releases.md, "Release checks paused
-# until releases start from main"). Every name is a job that always reports on a pull request and on a merge group
+# Every name is a job that always reports on a pull request and on a merge group
 # (scripts/tests/test_required_checks.py): a required name that no job reports leaves the merge pending for ever.
 CHECKS = ["PR title and promotion source", "scalafmt, compile and test",
           "scripts (compile, unit tests, help)", "workflow lint", "secret scan (gitleaks, full history)",
           "dependency review", "crypto guard (variable-time math stays in the vrf package)",
-          "semgrep (crypto rules, WARNING-gated)", "decoder fuzz gate", "CDDL comparison gate"]
+          "semgrep (crypto rules, WARNING-gated)", "decoder fuzz gate", "CDDL comparison gate",
+          "release proposal controls"]
 ACTIONS_APP_ID = 15368
 QUEUE_TIMEOUT_MINUTES = 120
 
@@ -26,10 +25,12 @@ QUEUE_TIMEOUT_MINUTES = 120
 def rulesets(release_app_id, sync_app_id):
     """`dev` takes squashed pull requests through a queue. `main` takes merged promotions through one, a single entry at
     a time, so its group is one merge commit (`merge_group_policy.promotion_entry`). A queue tests each entry on the
-    branch as it will be, so neither asks for an up-to-date head; the release branches have no queue and do. A
-    promotion's snapshot never moves. Two Apps have one exception each: the release App alone creates a release's tag, and the
-    sync App merges the nightly refresh of the roadmap into `dev`, unreviewed, by pull request
-    (`scripts/roadmap_sync.py` checks that it holds generated files only). Nobody bypasses anything of `main`."""
+    branch as it will be, so neither asks for an up-to-date head. Nor do the release branches, which have no queue: each
+    keeps its merge commits, which `main` never gets, so a head from `main` would be out of date for ever. What they
+    release is checked whole at its exact commit before it is published (`release-publication.yml`). A promotion's
+    snapshot never moves. Two Apps have one exception each: the release App alone creates a release's tag, and the sync
+    App merges the nightly refresh of the roadmap into `dev`, unreviewed, by pull request (`scripts/roadmap_sync.py`
+    checks that it holds generated files only). Nobody bypasses anything of `main`."""
     for name, app in (("release", release_app_id), ("sync", sync_app_id)):
         require(type(app) is int and app > 0, f"require {name} App ID")
     require(len({release_app_id, sync_app_id, ACTIONS_APP_ID}) == 3,
@@ -48,7 +49,7 @@ def rulesets(release_app_id, sync_app_id):
                 "require_code_owner_review": False, "require_last_push_approval": True,
                 "required_review_thread_resolution": True}},
             {"type": "required_status_checks", "parameters": {
-                "strict_required_status_checks_policy": queue is None,
+                "strict_required_status_checks_policy": False,
                 "do_not_enforce_on_create": False,
                 "required_status_checks": [{"context": check, "integration_id": ACTIONS_APP_ID}
                                            for check in CHECKS]}}]

@@ -55,7 +55,7 @@ NOT_RUN = {
     (CI, 'scala-shards'): SBT,
     (CI, 'scala-tests'): SBT,
     (CI, 'scala'): SBT,
-    (CI, 'build-identity'): 'runs only when started by hand',
+    (CI, 'build-identity'): 'sbt builds of its own in the JDK image, about the release version alone',
     (CI, 'nix'): f'{SEPARATE}; needs Nix',
     (CI, 'dependency-review'): "GitHub's own action over the pull request's dependency graph",
     (CI, 'scripts', 'Reference inventories as upstream holds them'):
@@ -74,6 +74,11 @@ NOT_RUN = {
     ('.github/workflows/fuzz-gate.yml', 'detect'): 'decides which jobs run and checks nothing itself',
     ('.github/workflows/fuzz-gate.yml', 'seeds'): f'{SEPARATE}; a fuzz run',
     ('.github/workflows/fuzz-gate.yml', 'gate'): 'judges the logs of the seed jobs, which preflight does not run',
+    ('.github/workflows/release-pr-preparation.yml', 'controls'):
+        'needs Node and the pinned release-please; the verifier of proposals is among the unit tests',
+    ('.github/workflows/release-pr-preparation.yml', 'preview'): 'runs only when started by hand',
+    ('.github/workflows/release-pr-preparation.yml', 'environment-preflight'): 'runs only when started by hand',
+    ('.github/workflows/release-pr-preparation.yml', 'prepare-pr'): 'runs only when started by hand',
     ('.github/workflows/pr-policy.yml', 'metadata'): "reads the pull request's description, comments and reviews",
 }
 

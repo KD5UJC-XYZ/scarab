@@ -1,7 +1,8 @@
 # Release publication and independent verification
 
 This is an implementation for review, not an activated publisher. The checked-in
-[policy](../release/publication-policy.json) is disabled. No environment, App,
+[policy](../release/publication-policy.json) is disabled, and until it is enabled a merge into a release branch asks for
+no release. No environment, App,
 registry package, official tag or release is created by installing these files.
 [#75](https://github.com/KD5UJC-XYZ/scarab/issues/75) remains open for operator setup
 and actual publication acceptance. See the [release design](design/releases.md),
@@ -22,10 +23,13 @@ aliases; OIDC is used for artifact attestations.
 Declare all four planned channel policies: `release-alpha`, `release-beta`,
 `release-preprod`, and `release-prod`. Provision and protect only the channels being
 activated; others may remain uncreated. The selected environment must exist before
-its workflow can proceed. Each activated environment must have
+its workflow can proceed. Each channel has two: `release-<channel>` (`environments` in the policy), where the owner
+approves the reservation of the tag, and `release-<channel>-publish` (`publishEnvironments`), where everything after runs
+without a second approval. Both hold the release App's key. Each `release-<channel>` must have
 the owner as required reviewer ([review model](design/releases.md#review-model)), prevent self-review, observably disable administrator
-bypass, and use the exact reviewed custom branch/tag restrictions. Permit trusted
-`main` for reservation and the appropriate release tags for each channel. The policy
+bypass, and deploy from the branch `main` alone. Each `release-<channel>-publish` has no reviewer, disables administrator
+bypass, and deploys from `v*` tags alone: only the release App creates one, in the approved job, and none ever moves, so
+a run there is of an approved cut. The policy
 records reviewer IDs and typed branch/tag patterns. GET preflight must succeed
 **before** a job names the environment; otherwise no credential-bearing job starts.
 After approval the job repeats the policy and retained audit checks before minting
@@ -58,9 +62,12 @@ receipt bytes, their reviewed SHA256/source, and a genuine canonical attestation
 
 ## Coordinator sequence
 
-An agent dispatches [release-publication.yml](../.github/workflows/release-publication.yml) under the repository's
-bot account ([review model](design/releases.md#review-model); the owner approves each protected run)
-on trusted `main` with `operation=reserve`, the approved exact cut, tag, channel
+A merge into a `release/*` branch starts the release. [release-request.yml](../.github/workflows/release-request.yml)
+reads the version from the merged commit's reviewed proposal ([scripts/request_release.py](../scripts/request_release.py))
+and dispatches [release-publication.yml](../.github/workflows/release-publication.yml)
+on trusted `main`, where it waits for the owner's one approval ([review model](design/releases.md#review-model)). It asks
+for nothing when that version is released already, and fails when the commit holds no valid proposal or anything besides
+it. An agent can start the same run by hand under the repository's bot account. It runs with `operation=reserve`, the approved exact cut, tag, channel
 and current control-plane SHA. The protected App reserves a deterministic lightweight
 tag and explicitly dispatches the same workflow **at that tag**. It never relies on
 an implicitly triggered event from `GITHUB_TOKEN`. Tags are the version authority:
@@ -132,7 +139,7 @@ or overwrite an asset to repair an incomplete attempt.
 ## Production approval
 
 Every channel, `prod` included, is gated by its protected `release-<channel>` environment:
-a reviewer approves the run, and publication then proceeds only after the candidate,
+a reviewer approves the run once, before the tag exists, and publication then proceeds only after the candidate,
 receipt and ruleset verification above succeed. The workflow does not require a
 produced-block observation for `prod`, and no self-hosted runner is part of the
 pipeline. The adopted preprod block remains a v0.2 milestone decision for the

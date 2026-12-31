@@ -50,7 +50,7 @@ class RulesetTests(unittest.TestCase):
                 self.assertEqual([c["context"] for c in by_type["required_status_checks"]["required_status_checks"]],
                                  rules.CHECKS)
                 self.assertEqual(by_type["required_status_checks"]["strict_required_status_checks_policy"],
-                                 queue is None, "a queue tests the merged commit; without one the head must be current")
+                                 False, "main never gets a release branch's merges, so no head would ever be current")
                 if queue is not None:
                     self.assertEqual([queue["merge_method"].lower()], by_type["pull_request"]["allowed_merge_methods"])
 

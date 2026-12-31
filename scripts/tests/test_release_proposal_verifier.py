@@ -182,6 +182,27 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'selected cut contains changes outside'):
             verifier.load_proposal(self.repo, merged)
 
+    def test_a_proposal_goes_from_the_queue_of_dev_through_main_into_a_release_cut(self):
+        fx = self.fixture
+
+        def merge(branch, start, head):
+            fx.git('checkout', '-q', '-B', branch, start)
+            fx.git('merge', '-q', '--no-ff', '-m', 'merge', head)
+            return fx.git('rev-parse', 'HEAD')
+        self.assertTrue(self.check('gh-readonly-queue/dev/pr-7-' + self.main, self.alpha))
+        # behind another change the queue refuses it, or no later promotion could pass
+        fx.git('checkout', '-q', '-B', 'behind', self.main)
+        fx.commit({'docs/first.md': 'landed first\n'})
+        fx.git('cherry-pick', self.alpha)
+        with self.assertRaisesRegex(ValueError, 'changes outside the reviewed proposal'):
+            self.check('gh-readonly-queue/dev/pr-7-' + self.main, fx.git('rev-parse', 'HEAD'))
+        main = merge('main', self.main, self.alpha)
+        self.assertTrue(self.check('gh-readonly-queue/main/pr-8-' + self.main, main))
+        # the release branch already holds a merge of its own, which main never gets
+        earlier = merge('release/alpha', self.base0, self.main)
+        cut = merge('release/alpha', earlier, main)
+        self.assertEqual(verifier.load_proposal(self.repo, cut)['receipt']['version'], '0.2.0-alpha.0')
+
     def test_two_proposals_travel_in_one_promotion(self):
         source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
