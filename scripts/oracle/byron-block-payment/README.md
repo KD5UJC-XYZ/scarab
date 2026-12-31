@@ -19,8 +19,10 @@ or key is needed.
 
 ## Whether a chain has such a payment
 
-`scan.sh` streams the Byron chunks of a public network from Mithril's per-file archives through `scan.c`, which counts the
-payments whose transaction is not in the canonical encoding. It needs a network connection, `gcc`, `curl`, `zstd` and GNU tar.
+`scan.sh` reads the Byron chunks of a public network from Mithril's per-file archives through `scan.c`, which counts the
+payments whose transaction is not in the canonical encoding. Each chunk
+must have the SHA-256 that Mithril's aggregator publishes for the file; a chunk that is missing, cut short or another one fails
+the run. It needs a network connection, `gcc`, `curl`, `jq`, `zstd` and GNU tar.
 Run on 2026-12-31:
 
 | Command | Main blocks | Payments | Not canonical |

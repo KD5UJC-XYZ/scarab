@@ -355,12 +355,14 @@ object ByronLedger:
 
   // ---------------------------------------------------------------- transactions
 
-  /** Every output's address, decoded as the reference decodes it with the transaction, before any
-    * rule is checked (`TxOut`'s `decCBOR`, cardano-ledger f649f975,
+  /** Every output's address with its value, decoded as the reference decodes it with the
+    * transaction, before any rule is checked (`TxOut`'s `decCBOR`, cardano-ledger f649f975,
     * `Cardano/Chain/UTxO/Tx.hs:216-219`; `Cardano/Chain/Common/Address.hs:172-176`).
     */
-  private def outputAddresses(tx: ByronTx): Either[ByronError, Vector[ByronAddress]] =
-    tx.outputs.traverse(out => ByronAddress.decode(out.address).leftMap(ByronError.Decode(_)))
+  private def destinations(tx: ByronTx): Either[ByronError, Vector[(ByronAddress, BigInt)]] =
+    tx.outputs.traverse(out =>
+      ByronAddress.decode(out.address).bimap(ByronError.Decode(_), _ -> out.value)
+    )
 
   /** `validateTxOutNM` of every output in turn: its unknown attributes, then its network magic
     * (`Cardano/Chain/UTxO/Validation.hs:253-255,280-295`).
@@ -385,7 +387,7 @@ object ByronLedger:
     }
 
   private[scarab] def outputs(config: Config, tx: ByronTx): Either[ByronError, Unit] =
-    outputAddresses(tx).flatMap(outputRules(config, _))
+    destinations(tx).flatMap(paid => outputRules(config, paid.map(_._1)))
 
   /** The outputs of a transaction that `txOutputUTxO` indexes: it zips them with
     * `[0 ..] :: [Word16]` (cardano-ledger f649f975, `Cardano/Chain/UTxO/UTxO.hs:176-185`), so the
@@ -402,7 +404,7 @@ object ByronLedger:
     * then `updateUTxOTx` (`Validation.hs:365-370`): the checks of `validateTx`
     * (`Validation.hs:247-258`), the unknown transaction attributes and each output's attributes and
     * network magic, and the union of the remaining UTxO with the outputs. The output addresses are
-    * decoded first, as the reference decodes them with the transaction ([[outputAddresses]]).
+    * decoded first, as the reference decodes them with the transaction ([[destinations]]).
     */
   def applyTx(
       config: Config,
@@ -413,7 +415,7 @@ object ByronLedger:
     val tx = aux.tx
     val inputSet = tx.inputs.toSet
     for
-      destinations <- outputAddresses(tx)
+      paid <- destinations(tx)
       resolved <- tx.inputs.traverse(i =>
         utxo.get(i).toRight(ByronError.MissingInput(i)).map(i -> _)
       )
@@ -464,14 +466,15 @@ object ByronLedger:
         (),
         ByronError.UnknownAttributes(ByronError.AttributeOwner.Transaction)
       )
-      _ <- outputRules(config, destinations)
+      _ <- outputRules(config, paid.map(_._1))
       // `txOutputUTxO` (`UTxO/UTxO.hs:176-188`, cardano-ledger f649f975): under the hash of the
       // transaction encoded again, at the addresses encoded again (`toCompactAddress`,
       // `Common/Compact.hs:56-58`), whatever bytes the block holds
-      createdId = Blake2b.hash256.hash(ByronCanonical.transaction(tx, destinations))
-      created = indexed.zip(destinations).zipWithIndex.map { case ((o, a), ix) =>
-        TxIn(createdId, ix) -> o.copy(address = a.canonical)
-      }
+      outputs = paid.map(ByronCanonical.output(_, _))
+      createdId = Blake2b.hash256.hash(
+        ByronCanonical.transaction(tx.inputs, outputs, tx.attributes)
+      )
+      created = outputs.take(IndexedOutputs).zipWithIndex.map((o, ix) => TxIn(createdId, ix) -> o)
       remaining = utxo -- inputSet
       _ <- Either.cond(
         created.forall((i, _) => !remaining.contains(i)),

@@ -1,8 +1,28 @@
 {
  "entries": {
+  "def ledger.byron.ByronCanonical.output": {
+   "class": "Mirror",
+   "digest": "856ac4a4016145c3",
+   "evidence": [
+    "ByronBlockPaymentReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Compact.hs",
+     "lines": [
+      56,
+      58
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "toCompactAddress"
+    }
+   ]
+  },
   "def ledger.byron.ByronCanonical.transaction": {
    "class": "Mirror",
-   "digest": "a301e44c738809f5",
+   "digest": "0ff590a7233dd377",
    "evidence": [
     "ByronBlockPaymentReferenceSuite"
    ],
@@ -27,11 +47,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "TxIn"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/Tx.hs",
+     "lines": [
+      204,
+      206
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxOut"
     }
    ]
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "type ledger.byron.ByronCanonical.Output"
+   ],
+   "reason": "an output known to be at its address encoded again, which the reference has as the compact output's type"
+  },
   {
    "definitions": [
     "object ledger.byron.ByronCanonical"

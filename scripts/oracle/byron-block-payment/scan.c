@@ -49,7 +49,7 @@ static P skip(P p) {
   p = h.next;
   if (h.info == 31) {
     if (h.major == 7) die("a break");
-    while (p < end && *p != 0xff) p = skip(p);
+    while (head(p).info != 31 || *p != 0xff) p = skip(p);
     return p + 1;
   }
   uint64_t items = h.major == 4 ? h.arg : h.major == 5 ? 2 * h.arg : h.major == 6 ? 1 : 0;
@@ -77,6 +77,12 @@ static P expect(P p, int major, uint64_t arg, int *canonical) {
   return p;
 }
 
+// `p` moved on by `count` bytes.
+static P within(P p, uint64_t count) {
+  if (count > (uint64_t)(end - p)) die("the input ends early");
+  return p + count;
+}
+
 static P attributes(P p, int *canonical) {
   uint64_t count, value;
   int64_t last = -1;
@@ -86,7 +92,7 @@ static P attributes(P p, int *canonical) {
     if ((int64_t)value <= last) *canonical = 0;
     last = (int64_t)value;
     p = take(p, 2, &value, canonical);
-    p += value;
+    p = within(p, value);
   }
   return p;
 }
@@ -97,9 +103,9 @@ static P input(P p, int *canonical) {
   p = expect(p, 0, 0, canonical);
   p = expect(p, 6, 24, canonical);
   p = take(p, 2, &value, canonical);
-  P last = p + value;
+  P last = within(p, value);
   p = expect(p, 4, 2, canonical);
-  p = expect(p, 2, 32, canonical) + 32;
+  p = within(expect(p, 2, 32, canonical), 32);
   p = take(p, 0, &value, canonical);
   if (p != last) die("an input's length");
   return p;
@@ -111,9 +117,9 @@ static P output(P p, int *canonical) {
   p = expect(p, 4, 2, canonical);
   p = expect(p, 6, 24, canonical);
   p = take(p, 2, &value, canonical);
-  P last = p + value;
+  P last = within(p, value);
   p = expect(p, 4, 3, canonical);
-  p = expect(p, 2, 28, canonical) + 28;
+  p = within(expect(p, 2, 28, canonical), 28);
   p = attributes(p, canonical);
   p = take(p, 0, &value, canonical);
   if (p != last) die("an address's length");
@@ -121,12 +127,17 @@ static P output(P p, int *canonical) {
   return take(p, 0, &value, canonical);  // the lovelace
 }
 
+static uint8_t peek(P p) {
+  if (p >= end) die("the input ends early");
+  return *p;
+}
+
 static P list(P p, P (*item)(P, int *), int *canonical) {
-  if (*p != 0x9f) {
+  if (peek(p) != 0x9f) {
     *canonical = 0;
     return skip(p);
   }
-  for (p++; *p != 0xff;) p = item(p, canonical);
+  for (p++; peek(p) != 0xff;) p = item(p, canonical);
   return p + 1;
 }
 
@@ -146,11 +157,13 @@ int main(int argc, char **argv) {
     if (size == capacity) bytes = realloc(bytes, capacity *= 2);
   }
   if (!bytes) die("no memory");
+  if (ferror(stdin)) die("the input cannot be read");
+  if (size == 0) die("no input");
   end = bytes + size;
   int ignored;
   if (strcmp(argv[1], "-f") == 0) {
     int canonical = 1;
-    transaction(expect(bytes, 4, 2, &ignored), &canonical);
+    if (skip(transaction(expect(bytes, 4, 2, &ignored), &canonical)) != end) die("bytes after it");
     puts(canonical ? "canonical" : "not canonical");
     return 0;
   }
@@ -166,8 +179,8 @@ int main(int argc, char **argv) {
     blocks++;
     P q = skip(expect(p, 4, 3, &ignored));  // past the header
     q = expect(q, 4, 4, &ignored);
-    if (*q != 0x9f) die("the payments of a block");
-    for (q++; *q != 0xff; q = skip(q)) {
+    if (peek(q) != 0x9f) die("the payments of a block");
+    for (q++; peek(q) != 0xff; q = skip(q)) {
       int canonical = 1;
       q = transaction(expect(q, 4, 2, &ignored), &canonical);
       payments++;

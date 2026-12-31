@@ -33,7 +33,7 @@
  "entries": {
   "def ledger.byron.ByronLedger.applyTx": {
    "class": "Mirror",
-   "digest": "de4bc84f7a2d27d5",
+   "digest": "b1d5039095d55172",
    "evidence": [
     "ByronBlockPaymentReferenceSuite"
    ],
