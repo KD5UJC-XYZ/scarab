@@ -5,6 +5,7 @@
     python3 scripts/roadmap_sync.py merge --app-slug scarab-sync            merge if every condition holds
     python3 scripts/roadmap_sync.py merge --app-slug scarab-sync --dry-run  say what it would do
     python3 scripts/roadmap_sync.py environment                             whether the sync job may start
+    python3 scripts/roadmap_sync.py commit --files DIR --base SHA --target dev   commit the rendered files on SHA
 
 The sync App's private key is a secret of the `roadmap-sync` environment only, which only `main` may deploy from, so a
 workflow started from any other branch cannot read it. Naming an environment that does not exist creates it without
@@ -15,12 +16,19 @@ The triage workflow runs `merge` with the sync App's token, on its schedule or a
 pull request from `bot/roadmap-sync` when all of these hold, and otherwise leaves it for a person:
 
   - its author is the sync App (`app/<slug>`, `<slug>[bot]`);
+  - it targets `--target`, the branch where work lands: `main`, and `dev` after the cutover;
   - it changes `docs/data/issue-states.json`, `docs/roadmap.md` or both, and no other file;
-  - every check on its head commit has completed and passed (or was skipped), and there is at least one;
+  - every check on its head commit has completed and passed (or was skipped), and each check that a pull request needs
+    (`CHECKS` of `promotion_rules.py`) is there and passed, as the App's exception lets GitHub merge without them;
   - GitHub reports it mergeable.
 
 GitHub computes `mergeable` lazily: the first read after main moves is often `UNKNOWN`, so the pull request is read
 again, a few seconds apart, until GitHub has an answer or the attempts run out.
+
+`commit` runs beside the App's key and takes the two files from a job that ran the target's own renderer: it accepts
+exactly those two regular files, of a sane size, the snapshot being JSON, and commits them on the commit they were
+rendered from, which must be the target's. It makes the commit from Git objects alone: checking the target out would let
+a link in its tree lead a write elsewhere.
 
 The merge is a squash pinned to the head commit it checked (`--match-head-commit`), so a push in between cannot ride
 along. The repository's auto-merge setting is not used: no other pull request can be merged this way. `--admin` lets
@@ -32,11 +40,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from promotion_rules import CHECKS  # noqa: E402
 
 REPOSITORY = "KD5UJC-XYZ/scarab"
 BRANCH = "bot/roadmap-sync"
@@ -44,6 +58,9 @@ ENVIRONMENT = "roadmap-sync"
 SELECTED_BRANCHES = {"protected_branches": False, "custom_branch_policies": True}
 SYNC_FILES = frozenset({"docs/data/issue-states.json", "docs/roadmap.md"})
 PASSED = frozenset({"SUCCESS", "SKIPPED", "NEUTRAL"})
+MAX_FILE_BYTES = 8 * 1024 * 1024
+COMMITTER = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+             for what, value in (("NAME", "scarab-sync[bot]"), ("EMAIL", "scarab-sync[bot]@users.noreply.github.com"))}
 MERGEABLE_ATTEMPTS = 6
 MERGEABLE_WAIT_SECONDS = 10.0
 
@@ -57,11 +74,13 @@ class Verdict:
     reason: str
 
 
-def verdict(pr: dict, slug: str) -> Verdict:
-    """Whether this pull request (`gh pr view --json author,files,statusCheckRollup,mergeable,headRefName`) may merge."""
+def verdict(pr: dict, slug: str, target: str) -> Verdict:
+    """Whether this pull request (`gh pr view --json author,files,statusCheckRollup,mergeable,headRefName,baseRefName`) may merge."""
     login = (pr.get("author") or {}).get("login", "")
     if pr.get("headRefName") != BRANCH:
         return Verdict(False, f"not the {BRANCH} branch")
+    if pr.get("baseRefName") != target:
+        return Verdict(False, f"targets {pr.get('baseRefName')}, not {target}: the next refresh points it there")
     if login not in (f"app/{slug}", f"{slug}[bot]"):
         return Verdict(False, f"author {login!r} is not the sync App")
     files = {f["path"] for f in pr.get("files") or []}
@@ -77,6 +96,10 @@ def verdict(pr: dict, slug: str) -> Verdict:
         state = (check.get("conclusion") or check.get("state") or "").upper()
         if state not in PASSED:
             return Verdict(False, f"check {name!r} is {state or 'without a conclusion'}")
+    # a workflow's job: a commit status of the same name, which anything may set, does not count
+    passed = {check.get("name") for check in checks if check.get("workflowName") and check.get("conclusion") == "SUCCESS"}
+    if missing := [name for name in CHECKS if name not in passed]:
+        return Verdict(False, "required checks have not passed: " + ", ".join(missing))
     if pr.get("mergeable") != "MERGEABLE":
         return Verdict(False, f"GitHub reports it {pr.get('mergeable')}")
     return Verdict(True, "the sync App's snapshot and render only, every check passed")
@@ -117,7 +140,7 @@ def environment(run: Run = gh) -> Verdict:
 def view(number: str, run: Run, sleep: Sleep) -> dict:
     """The pull request, read again while GitHub has not yet computed whether it is mergeable."""
     args = ["pr", "view", number, "--repo", REPOSITORY, "--json",
-            "author,files,statusCheckRollup,mergeable,headRefName,headRefOid"]
+            "author,files,statusCheckRollup,mergeable,headRefName,baseRefName,headRefOid"]
     pr = json.loads(run(args))
     for _ in range(MERGEABLE_ATTEMPTS - 1):
         if pr.get("mergeable") != "UNKNOWN":
@@ -127,13 +150,13 @@ def view(number: str, run: Run, sleep: Sleep) -> dict:
     return pr
 
 
-def merge(slug: str, dry_run: bool, run: Run = gh, sleep: Sleep = time.sleep) -> str:
+def merge(slug: str, target: str, dry_run: bool, run: Run = gh, sleep: Sleep = time.sleep) -> str:
     listed = json.loads(run(["pr", "list", "--repo", REPOSITORY, "--head", BRANCH, "--state", "open", "--json", "number"]))
     if not listed:
         return "roadmap sync: no open sync pull request"
     number = str(listed[0]["number"])
     pr = view(number, run, sleep)
-    decided = verdict(pr, slug)
+    decided = verdict(pr, slug, target)
     if not decided.merge:
         return f"roadmap sync: #{number} left open: {decided.reason}"
     if dry_run:
@@ -142,17 +165,63 @@ def merge(slug: str, dry_run: bool, run: Run = gh, sleep: Sleep = time.sleep) ->
     return f"roadmap sync: merged #{number}: {decided.reason}"
 
 
+def commit(files: Path, base: str, target: str, root: Path) -> str:
+    """The commit of the rendered files on `base`, a commit of `origin/<target>`. The checkout is neither read nor changed."""
+    def git(*args: str, data: bytes = b"", index: str | None = None) -> str:
+        environment = {**os.environ, **COMMITTER, **({"GIT_INDEX_FILE": index} if index else {})}
+        done = subprocess.run(["git", "-C", str(root), *args], input=data, capture_output=True, check=False, env=environment)
+        if done.returncode != 0:
+            raise RuntimeError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
+        return done.stdout.decode().strip()
+    found = {str(path.relative_to(files)) for path in files.rglob("*") if path.is_symlink() or not path.is_dir()}
+    if found != SYNC_FILES:
+        raise RuntimeError(f"the rendered files are {sorted(found)}, not {sorted(SYNC_FILES)}")
+    contents = {}
+    for name in sorted(SYNC_FILES):
+        path = files / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
+            raise RuntimeError(f"{name} is not a regular file of at most {MAX_FILE_BYTES} bytes")
+        contents[name] = path.read_bytes()
+    try:
+        json.loads(contents["docs/data/issue-states.json"])
+        contents["docs/roadmap.md"].decode("utf-8")
+    except ValueError as error:
+        raise RuntimeError(f"a rendered file is malformed: {error}") from error
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        raise RuntimeError("the base is not a full commit")
+    git("merge-base", "--is-ancestor", base, f"refs/remotes/origin/{target}")
+    with tempfile.TemporaryDirectory() as scratch:
+        index = str(Path(scratch) / "index")
+        git("read-tree", base, index=index)
+        for name, content in contents.items():
+            made = git("hash-object", "-w", "--stdin", data=content)
+            git("update-index", "--add", "--cacheinfo", f"100644,{made},{name}", index=index)
+        tree = git("write-tree", index=index)
+    return git("commit-tree", tree, "-p", base, "-m", "docs(roadmap): refresh the issue-state snapshot (#400)")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     merging = commands.add_parser("merge", help="merge the sync pull request if every condition holds")
     merging.add_argument("--app-slug", required=True, help="the sync App's slug")
+    merging.add_argument("--target", choices=("main", "dev"), default="main", help="the branch where work lands")
     merging.add_argument("--dry-run", action="store_true")
     commands.add_parser("environment", help="whether the sync job may start; writes ok=true|false to $GITHUB_OUTPUT")
+    committing = commands.add_parser("commit", help="commit the two rendered files on the commit they are of")
+    committing.add_argument("--files", type=Path, required=True)
+    committing.add_argument("--base", required=True)
+    committing.add_argument("--target", choices=("main", "dev"), required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "merge":
-            print(merge(args.app_slug, args.dry_run))
+            print(merge(args.app_slug, args.target, args.dry_run))
+        elif args.command == "commit":
+            made = commit(args.files, args.base, args.target, Path.cwd())
+            print(f"roadmap sync: {made}")
+            if output := os.environ.get("GITHUB_OUTPUT"):
+                with open(output, "a", encoding="utf-8") as stream:
+                    stream.write(f"commit={made}\n")
         else:
             decided = environment()
             print(f"roadmap sync: {decided.reason}")

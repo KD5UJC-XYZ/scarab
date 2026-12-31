@@ -109,8 +109,9 @@ jobs:
             gh issue edit "$number" --body-file "$body"
           fi
 
-  # Runs after the report, so the snapshot includes this run's fixes. Only main may deploy from roadmap-sync, so a run
-  # started from any other branch never reaches the App's key.
+  # The three sync jobs run after the report, so the snapshot includes this run's fixes. Only main may deploy from
+  # roadmap-sync, so a run started from any other branch never reaches the App's key. The jobs that hold the key run
+  # main's code only; the target's renderer runs in between, in a job of its own that can write nothing.
   sync:
     needs: report
     if: needs.report.outputs.sync == 'true'
@@ -119,16 +120,15 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: read
     env:
       GH_REPO: ${{ github.repository }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # where work lands: dev once main takes only promotions (docs/promotion-cutover.md)
+      TARGET: ${{ vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && 'dev' || 'main' }}
     steps:
       - name: Check out the sync
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - name: Mint the sync App token
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -144,16 +144,35 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          python3 scripts/roadmap_sync.py merge --app-slug "$APP_SLUG" | tee -a "$GITHUB_STEP_SUMMARY" \
+          python3 scripts/roadmap_sync.py merge --app-slug "$APP_SLUG" --target "$TARGET" | tee -a "$GITHUB_STEP_SUMMARY" \
             || echo "roadmap sync: the merge step failed; the pull request stays open" | tee -a "$GITHUB_STEP_SUMMARY"
-          # Refresh from main as it is now, so tonight's pull request starts from the merged snapshot.
-          git fetch --quiet origin main
-          git checkout --quiet --detach origin/main
+
+  # The target as it is after that merge, so tonight's pull request starts from the merged snapshot.
+  render:
+    needs: sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      base: ${{ steps.roadmap.outputs.base }}
+      changed: ${{ steps.roadmap.outputs.changed }}
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check out the branch where work lands
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && 'dev' || 'main' }}
+          persist-credentials: false
+          fetch-depth: 0
       - name: Refresh the roadmap's issue-state snapshot
         id: roadmap
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           python3 scripts/render_roadmap.py --refresh-states --all
           if git diff --quiet -- docs/data/issue-states.json docs/roadmap.md; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -161,22 +180,74 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Propose the refreshed snapshot
+      - name: Hand on the two generated files
         if: steps.roadmap.outputs.changed == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: roadmap-sync
+          path: |
+            docs/data/issue-states.json
+            docs/roadmap.md
+          if-no-files-found: error
+          retention-days: 7
+
+  propose:
+    needs: render
+    if: needs.render.outputs.changed == 'true'
+    environment: roadmap-sync
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GH_REPO: ${{ github.repository }}
+      # where work lands: dev once main takes only promotions (docs/promotion-cutover.md)
+      TARGET: ${{ vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && 'dev' || 'main' }}
+      BASE: ${{ needs.render.outputs.base }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Check out the sync
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch the generated files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: roadmap-sync
+          path: ${{ runner.temp }}/roadmap-sync/docs  # the artifact's root is what its two paths share, docs/
+      # On the commit they were rendered from, which must be one of the target's. The files are data here, never run,
+      # and the target's tree is never checked out beside the key.
+      - name: Commit the two generated files, and nothing else
+        id: commit
+        run: python3 scripts/roadmap_sync.py commit --files "$RUNNER_TEMP/roadmap-sync" --base "$BASE" --target "$TARGET"
+      - name: Mint the sync App token
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.SCARAB_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SCARAB_SYNC_APP_PRIVATE_KEY }}
+          owner: KD5UJC-XYZ
+          repositories: scarab
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Propose the refreshed snapshot
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
         run: |
           branch=bot/roadmap-sync
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
-          git add docs/data/issue-states.json docs/roadmap.md
-          git commit -m "docs(roadmap): refresh the issue-state snapshot (#400)"
-          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          # One from before work landed on the target of now is pointed at it first: the push below then runs its checks
+          # against the right branch, which a change of the base alone does not.
+          if [ -n "$number" ] && [ "$(gh pr view "$number" --json baseRefName --jq .baseRefName)" != "$TARGET" ]; then
+            gh pr edit "$number" --base "$TARGET"
+          fi
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          old=$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)
+          git push --force-with-lease="refs/heads/$branch:$old" "$remote" "$COMMIT:refs/heads/$branch"
           if [ -z "$number" ]; then
-            gh pr create --head "$branch" --base main --title "docs(roadmap): refresh the issue-state snapshot" \
+            gh pr create --head "$branch" --base "$TARGET" --title "docs(roadmap): refresh the issue-state snapshot" \
               --body "The nightly [triage workflow]($RUN_URL) refreshed \`docs/data/issue-states.json\` from the issues and rendered \`docs/roadmap.md\` again (\`python3 scripts/render_roadmap.py --refresh-states --all\`). Generated files only. The next run merges it once every check has passed (\`scripts/roadmap_sync.py\`), or replaces it with a newer refresh."
             number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
           fi

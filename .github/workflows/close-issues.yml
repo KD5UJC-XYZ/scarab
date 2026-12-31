@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Close issues
+
+# GitHub closes the issues a pull request names only when it merges into the default branch, `main`. Work lands on
+# `dev`, so this closes them there (scripts/close_issues.py). Each push has a run of its own, never replaced.
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  close:
+    name: close the issues named by what was merged
+    # not before work lands on dev (docs/promotion-cutover.md), nor on the creation of the branch or a forced alignment
+    # of it: neither says what was merged
+    if: ${{ vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && !github.event.created && !github.event.forced && !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: python3 scripts/close_issues.py --before "$BEFORE" --after "$AFTER"

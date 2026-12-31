@@ -1,17 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_ci_parity
 import roadmap_sync as rs
 
 
 def pr(**overrides):
-    base = {"headRefName": rs.BRANCH, "headRefOid": "a" * 40, "author": {"login": "app/scarab-sync"},
+    base = {"headRefName": rs.BRANCH, "baseRefName": "dev", "headRefOid": "a" * 40, "author": {"login": "app/scarab-sync"},
             "files": [{"path": "docs/data/issue-states.json"}, {"path": "docs/roadmap.md"}],
-            "statusCheckRollup": [{"name": "scripts", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            "statusCheckRollup": [*({"name": name, "workflowName": "CI", "status": "COMPLETED", "conclusion": "SUCCESS"}
+                                    for name in rs.CHECKS),
                                   {"name": "preview", "status": "COMPLETED", "conclusion": "SKIPPED"}],
             "mergeable": "MERGEABLE"}
     base.update(overrides)
@@ -20,23 +25,27 @@ def pr(**overrides):
 
 class VerdictCase(unittest.TestCase):
     def test_the_apps_green_snapshot_pull_request_merges(self):
-        self.assertTrue(rs.verdict(pr(), "scarab-sync").merge)
+        self.assertTrue(rs.verdict(pr(), "scarab-sync", "dev").merge)
         self.assertTrue(rs.verdict(pr(author={"login": "scarab-sync[bot]"}, files=[{"path": "docs/roadmap.md"}]),
-                                   "scarab-sync").merge)
+                                   "scarab-sync", "dev").merge)
 
     def test_anything_else_stays_open(self):
         for case, reason in [
             (pr(headRefName="feature"), "not the bot/roadmap-sync branch"),
+            (pr(baseRefName="main"), "targets main, not dev"),
             (pr(author={"login": "ottobot-ai"}), "is not the sync App"),
             (pr(files=[{"path": "docs/roadmap.md"}, {"path": "scripts/render_roadmap.py"}]), "scripts/render_roadmap.py"),
             (pr(files=[]), "changes files other"),
             (pr(statusCheckRollup=[]), "no checks have run"),
             (pr(statusCheckRollup=[{"name": "scripts", "status": "IN_PROGRESS", "conclusion": ""}]), "pending"),
             (pr(statusCheckRollup=[{"name": "scripts", "status": "COMPLETED", "conclusion": "FAILURE"}]), "FAILURE"),
+            (pr(statusCheckRollup=pr()["statusCheckRollup"][1:]), f"not passed: {rs.CHECKS[0]}"),
+            (pr(statusCheckRollup=[*pr()["statusCheckRollup"][1:], {"context": rs.CHECKS[0], "state": "SUCCESS"}]),
+             f"not passed: {rs.CHECKS[0]}"),
             (pr(mergeable="CONFLICTING"), "CONFLICTING"),
         ]:
             with self.subTest(reason=reason):
-                decided = rs.verdict(case, "scarab-sync")
+                decided = rs.verdict(case, "scarab-sync", "dev")
                 self.assertFalse(decided.merge)
                 self.assertIn(reason, decided.reason)
 
@@ -56,11 +65,11 @@ class MergeCase(unittest.TestCase):
             if args[:2] == ["pr", "view"]:
                 return json.dumps(pr())
             return ""
-        self.assertIn("merged #77", rs.merge("scarab-sync", False, run, no_sleep))
+        self.assertIn("merged #77", rs.merge("scarab-sync", "dev", False, run, no_sleep))
         self.assertEqual(calls[-1], ["pr", "merge", "77", "--repo", rs.REPOSITORY, "--squash", "--admin",
                                      "--match-head-commit", "a" * 40])
         calls.clear()
-        self.assertIn("would merge #77", rs.merge("scarab-sync", True, run, no_sleep))
+        self.assertIn("would merge #77", rs.merge("scarab-sync", "dev", True, run, no_sleep))
         self.assertFalse(any(c[:2] == ["pr", "merge"] for c in calls))
 
     def test_an_unknown_mergeable_state_is_read_again(self):
@@ -74,7 +83,7 @@ class MergeCase(unittest.TestCase):
             if args[:2] == ["pr", "view"]:
                 return json.dumps(pr(mergeable=next(answers)))
             return ""
-        self.assertIn("merged #77", rs.merge("scarab-sync", False, run, slept.append))
+        self.assertIn("merged #77", rs.merge("scarab-sync", "dev", False, run, slept.append))
         self.assertEqual(sum(c[:2] == ["pr", "view"] for c in calls), 3)
         self.assertEqual(slept, [rs.MERGEABLE_WAIT_SECONDS] * 2)
 
@@ -86,13 +95,87 @@ class MergeCase(unittest.TestCase):
             if args[:2] == ["pr", "list"]:
                 return json.dumps([{"number": 77}])
             return json.dumps(pr(mergeable="UNKNOWN"))
-        self.assertIn("left open: GitHub reports it UNKNOWN", rs.merge("scarab-sync", False, run, slept.append))
+        self.assertIn("left open: GitHub reports it UNKNOWN", rs.merge("scarab-sync", "dev", False, run, slept.append))
         self.assertEqual(sum(c[:2] == ["pr", "view"] for c in calls), rs.MERGEABLE_ATTEMPTS)
         self.assertEqual(len(slept), rs.MERGEABLE_ATTEMPTS - 1)
         self.assertFalse(any(c[:2] == ["pr", "merge"] for c in calls))
 
     def test_no_open_pull_request_is_nothing_to_do(self):
-        self.assertIn("no open", rs.merge("scarab-sync", False, lambda args: "[]", no_sleep))
+        self.assertIn("no open", rs.merge("scarab-sync", "dev", False, lambda args: "[]", no_sleep))
+
+
+class CommitCase(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root, self.files = Path(temporary.name) / "repo", Path(temporary.name) / "files"
+        for place, states in ((self.root, "{}"), (self.files, '{"1": "open"}')):
+            (place / "docs/data").mkdir(parents=True)
+            (place / "docs/data/issue-states.json").write_text(states)
+            (place / "docs/roadmap.md").write_text(states)
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "docs")
+        self.git("commit", "-q", "-m", "base")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/dev", self.base)
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True,
+                              env={**os.environ, **rs.COMMITTER}).stdout.strip()
+
+    def test_it_commits_the_two_files_on_the_commit_they_were_rendered_from(self):
+        made = rs.commit(self.files, self.base, "dev", self.root)
+        self.assertEqual(self.git("rev-parse", f"{made}^"), self.base)
+        self.assertEqual(set(self.git("diff", "--name-only", self.base, made).splitlines()), rs.SYNC_FILES)
+        self.assertEqual(self.git("show", f"{made}:docs/data/issue-states.json"), '{"1": "open"}')
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), (self.base, ""))
+
+    def test_a_link_in_the_target_s_tree_leads_no_write_elsewhere(self):
+        outside = self.files.parent / "outside"
+        outside.write_text("untouched")
+        (self.root / "docs/roadmap.md").unlink()
+        (self.root / "docs/roadmap.md").symlink_to(outside)
+        self.git("add", "docs")
+        self.git("commit", "-q", "-m", "link")
+        self.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        made = rs.commit(self.files, self.git("rev-parse", "HEAD"), "dev", self.root)
+        self.assertEqual(outside.read_text(), "untouched")
+        self.assertTrue(self.git("ls-tree", made, "docs/roadmap.md").startswith("100644 blob"))
+
+    def test_anything_else_is_refused(self):
+        def extra():
+            (self.files / "docs/more.md").write_text("x")
+
+        def link():
+            (self.files / "docs/roadmap.md").unlink()
+            (self.files / "docs/roadmap.md").symlink_to("/etc/hostname")
+
+        def malformed():
+            (self.files / "docs/data/issue-states.json").write_text("{")
+        for change, reason in ((extra, "more.md"), (link, "not a regular file"), (malformed, "malformed")):
+            with self.subTest(reason):
+                self.setUp()
+                change()
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    rs.commit(self.files, self.base, "dev", self.root)
+                self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
+        self.setUp()
+        self.git("commit", "-q", "--allow-empty", "-m", "elsewhere")
+        with self.assertRaisesRegex(RuntimeError, "merge-base"):
+            rs.commit(self.files, self.git("rev-parse", "HEAD"), "dev", self.root)
+
+    def test_the_target_s_code_never_runs_beside_the_app_s_key(self):
+        jobs = check_ci_parity.read_yaml((Path(__file__).resolve().parents[2] / ".github/workflows/triage.yml")
+                                         .read_text(encoding="utf-8"))["jobs"]
+        for name, job in jobs.items():
+            keyed = "SCARAB_SYNC_APP_PRIVATE_KEY" in json.dumps(job)
+            with self.subTest(name):
+                self.assertEqual(job.get("environment") == "roadmap-sync", keyed)
+                if keyed:
+                    self.assertFalse(any("render_roadmap.py" in step.get("run", "").split("--body")[0]
+                                         for step in job["steps"]))
+                    self.assertTrue(all("ref" not in (step.get("with") or {}) for step in job["steps"]))
+        self.assertEqual(jobs["render"]["permissions"], {"contents": "read", "issues": "read"})
 
 
 MAIN_ONLY = {"name": "roadmap-sync", "deployment_branch_policy": {"protected_branches": False,

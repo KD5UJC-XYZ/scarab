@@ -33,7 +33,7 @@ an App token or generating signatures. Missing API fields fail closed.
 
 Ruleset GET responses may redact bypass actors for minimal Apps. An owner with
 settings visibility can retain the full GET responses and render a reviewed audit
-using `promotion_rules.py --snapshot FILE --repository KD5UJC-XYZ/scarab --release-app-id ID`.
+using `promotion_rules.py --snapshot FILE --repository KD5UJC-XYZ/scarab --release-app-id ID --sync-app-id ID`.
 Prefer the committed policy snapshot. An explicit dispatch audit is also supported:
 preflight bounds it to 64 KiB, validates the full expected policy, retains its original
 canonical bytes and SHA256 for the approver, and repeats that check after approval.

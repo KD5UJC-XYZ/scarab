@@ -48,6 +48,10 @@ So the owner approves only when the promotion's own run passed
 ([the review's third check](playbooks/review-a-promotion-or-release.md#2-checks-for-a-promotion)). Before the cutover a promotion is refused,
 as `dev` is not yet where reviewed work lands.
 
+CI runs whole on a promotion, but for the comparisons of one change with its base (the growth of the correspondence
+baseline, the record of re-pin inventories, the secret scan under the base's own settings): each change had them when it
+entered `dev`, and they do not hold for hundreds of changes together (`scripts/change_base.py`).
+
 A failed check does not run again by itself when a test run ends: run it again on the pull request.
 `SCARAB_PROMOTION_POLICY` is a repository variable: absent or `transition` until the cutover, then `dev-only-main`; an
 unknown value fails.
@@ -57,16 +61,16 @@ unknown value fails.
 This renders the rulesets and changes nothing:
 
 ```sh
-python3 scripts/promotion_rules.py --release-app-id "$RELEASE_APP_ID"
+python3 scripts/promotion_rules.py --release-app-id "$RELEASE_APP_ID" --sync-app-id "$SYNC_APP_ID"
 ```
 
 | Ruleset | Subject | What it asks |
 |---|---|---|
 | Scarab main | `main` | An approved pull request, the required checks, and a merge queue that merges one entry at a time |
-| Scarab dev | `dev` | The same, with a queue that squashes and tests up to five entries together |
+| Scarab dev | `dev` | The same, with a queue that squashes and tests up to five entries together; the sync App merges the nightly refresh of the roadmap past it (`scripts/roadmap_sync.py`) |
 | Scarab release branches | the four `release/*` branches | The same without a queue, so a head must be up to date |
 | Scarab promotion snapshots | `promote/*` | A snapshot never moves; it can be deleted once merged |
-| Scarab authorized release tags | creation of `v*` tags | Only the release App creates them, the one bypass there is |
+| Scarab authorized release tags | creation of `v*` tags | Only the release App creates them |
 | Scarab immutable release tags | `v*` tags | No update and no deletion, by the release App either |
 
 Creation is apart from immutability because a bypass on one combined ruleset would let the App rewrite a release's tag.

@@ -243,8 +243,8 @@ A root is compared in its one form: relative, with no empty, `.` or `..` segment
 link, and the guard refuses a root written otherwise, so that another spelling of a directory is not another
 directory. Once the area is on the target branch, its baseline only shrinks.
 
-The base is the target branch on a pull request in CI: the merge commit's first parent, which the scripts job
-checks out two commits deep for this. Without it the check fails. Elsewhere the base is the merge base with
+The base is the target branch on a pull request in CI: the merge commit's first parent; the scripts job
+checks out the whole history for it. Without it the check fails. Elsewhere the base is the merge base with
 `origin/main`, and without that history the check reports that it did not run. A base predating the one-file-per-source
 migration is refused so the branch is rebased onto `main` before checking baseline growth. A base with no map admits
 the first baseline.

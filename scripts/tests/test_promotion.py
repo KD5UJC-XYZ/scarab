@@ -17,8 +17,8 @@ REPO = "example/scarab"
 def installed():
     """The rulesets as GitHub returns them to the owner."""
     return [dict(rule, id=index, updated_at="2026-10-21T12:00:00Z", source_type="Repository", source=REPO,
-                 current_user_can_bypass="always" if rule["bypass_actors"] else "never")
-            for index, rule in enumerate(rules.rulesets(200), 1)]
+                 current_user_can_bypass="always" if rule["rules"] == [{"type": "creation"}] else "never")
+            for index, rule in enumerate(rules.rulesets(200, 300), 1)]
 
 
 def redacted(actual):
@@ -27,20 +27,20 @@ def redacted(actual):
 
 
 def named(name):
-    return next(rule for rule in rules.rulesets(200) if rule["name"] == name)
+    return next(rule for rule in rules.rulesets(200, 300) if rule["name"] == name)
 
 
 class RulesetTests(unittest.TestCase):
-    def test_only_the_release_app_bypasses_and_only_the_creation_of_a_tag(self):
-        self.assertEqual([(rule["name"], actor["actor_id"], [r["type"] for r in rule["rules"]])
-                          for rule in rules.rulesets(200) for actor in rule["bypass_actors"]],
-                         [("Scarab authorized release tags", 200, ["creation"])])
-        for app in (0, None, "200", rules.ACTIONS_APP_ID):
-            with self.subTest(app), self.assertRaises(PolicyError):
-                rules.rulesets(app)
+    def test_two_apps_have_one_exception_each_and_main_has_none(self):
+        self.assertEqual([(rule["name"], actor["actor_id"], actor["bypass_mode"])
+                          for rule in rules.rulesets(200, 300) for actor in rule["bypass_actors"]],
+                         [("Scarab dev", 300, "pull_request"), ("Scarab authorized release tags", 200, "always")])
+        for apps in ((0, 300), (200, None), ("200", 300), (200, 200), (rules.ACTIONS_APP_ID, 300)):
+            with self.subTest(apps), self.assertRaises(PolicyError):
+                rules.rulesets(*apps)
 
     def test_every_reviewed_branch_is_in_one_ruleset_with_every_check(self):
-        reviewed = [rule for rule in rules.rulesets(200) if any(r["type"] == "pull_request" for r in rule["rules"])]
+        reviewed = [rule for rule in rules.rulesets(200, 300) if any(r["type"] == "pull_request" for r in rule["rules"])]
         self.assertEqual(sorted(ref for rule in reviewed for ref in rule["conditions"]["ref_name"]["include"]),
                          sorted("refs/heads/" + branch for branch in rules.BRANCHES))
         for rule in reviewed:
@@ -60,11 +60,11 @@ class RulesetTests(unittest.TestCase):
                          ("MERGE", 1, 1))
 
     def verify(self, actual, audit=None, role="release"):
-        rules.verify_rulesets(actual, 200, audit=audit, actor_role=role, repository=REPO)
+        rules.verify_rulesets(actual, 200, 300, audit=audit, actor_role=role, repository=REPO)
 
     def test_the_release_app_reads_redacted_rules_against_the_owners_audit(self):
         actual = installed()
-        audit = rules.owner_audit(actual, 200, REPO)
+        audit = rules.owner_audit(actual, 200, 300, REPO)
         self.verify(actual)
         self.verify(redacted(actual), audit)
         with self.assertRaisesRegex(PolicyError, "owner-reviewed"):
@@ -75,12 +75,12 @@ class RulesetTests(unittest.TestCase):
                              (0, {"enforcement": "disabled"}), (0, {"current_user_can_bypass": "always"}),
                              (4, {"current_user_can_bypass": "never"}), (5, {"current_user_can_bypass": "always"})]:
             actual = installed()
-            audit = rules.owner_audit(actual, 200, REPO)
+            audit = rules.owner_audit(actual, 200, 300, REPO)
             actual[index].update(patch)
             with self.subTest(patch), self.assertRaises(PolicyError):
                 self.verify(redacted(actual), audit)
         actual = installed()
-        audit = rules.owner_audit(actual, 200, REPO)
+        audit = rules.owner_audit(actual, 200, 300, REPO)
         actual[0]["bypass_actors"] = [{"actor_id": 200, "actor_type": "Integration", "bypass_mode": "always"}]
         with self.assertRaises(PolicyError):
             self.verify(actual, audit)
@@ -90,7 +90,7 @@ class RulesetTests(unittest.TestCase):
             actual = installed()
             del actual[0][field]
             with self.subTest(field), self.assertRaises(PolicyError):
-                rules.owner_audit(actual, 200, REPO)
+                rules.owner_audit(actual, 200, 300, REPO)
 
 
 def pull(url, **head):

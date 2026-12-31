@@ -37,14 +37,14 @@ def with_facts(**changes):
 
 class WorktreeTest(unittest.TestCase):
     def test_a_clean_unused_worktree_whose_pull_request_was_merged_is_removed(self):
-        self.assertEqual(verdict(TREE), (True, "its head was merged into main by a pull request"))
+        self.assertEqual(verdict(TREE), (True, "its head was merged into main or dev by a pull request"))
 
     def test_a_head_merely_in_main_needs_a_stale_sweep(self):
         in_main = lambda head, branch: IN_MAIN
-        self.assertEqual(verdict(TREE, state=in_main), (False, "head is in origin/main without a merged pull request; "
+        self.assertEqual(verdict(TREE, state=in_main), (False, "head is in main or dev without a merged pull request; "
                                                               "not removed without --stale-days"))
         self.assertEqual(verdict(TREE, state=in_main, stale_days=14),
-                         (True, "head is in origin/main, no git activity for 20 days"))
+                         (True, "head is in main or dev, no git activity for 20 days"))
         self.assertFalse(verdict(TREE, state=in_main, stale_days=21)[0])
 
     def test_each_doubt_keeps_it_and_says_why(self):
@@ -57,7 +57,7 @@ class WorktreeTest(unittest.TestCase):
             (with_tree(ignored=("target/", ".workspace/")), IDLE, merged,
              "ignored files that are not build output: .workspace/"),
             (TREE, IDLE, lambda head, branch: None, "merge state unknown"),
-            (TREE, IDLE, lambda head, branch: UNMERGED, "head is neither in origin/main nor the head of a pull request merged into main"),
+            (TREE, IDLE, lambda head, branch: UNMERGED, "head is neither in main or dev nor the head of a pull request merged into them"),
         ]
         for tree, facts, state, reason in cases:
             with self.subTest(reason=reason):
@@ -80,13 +80,17 @@ class WorktreeTest(unittest.TestCase):
 
 
 class MergedPullRequestTest(unittest.TestCase):
-    def answer(self, pulls):
-        reply = mock.Mock(returncode=0, stdout=json.dumps(pulls), stderr="")
-        with mock.patch.object(cleanup.subprocess, "run", return_value=reply):
+    def answer(self, pulls, status="ahead"):
+        def run(args, **_):
+            compares = "/compare/" in args[2]
+            self.assertTrue(not compares or args[2] == "repos/Org/repo/compare/def...main?per_page=1")
+            return mock.Mock(returncode=0 if status else 1, stdout=status or "", stderr="") if compares else mock.Mock(
+                returncode=0, stdout=json.dumps(pulls), stderr="")
+        with mock.patch.object(cleanup.subprocess, "run", side_effect=run):
             return cleanup.merged_pull_request("Org/repo", "abc", "claude/42-x")
 
     def pull(self, **changes):
-        base = {"merged_at": "2026-11-01T00:00:00Z", "head": {"sha": "abc", "ref": "claude/42-x"},
+        base = {"merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "def", "head": {"sha": "abc", "ref": "claude/42-x"},
                 "base": {"ref": "main", "repo": {"full_name": "org/repo"}}}
         return {**base, **changes}
 
@@ -98,6 +102,13 @@ class MergedPullRequestTest(unittest.TestCase):
         self.assertFalse(self.answer([self.pull(head={"sha": "abc", "ref": "claude/43-follow-up"})]))
         self.assertFalse(self.answer([self.pull(base={"ref": "integration", "repo": {"full_name": "org/repo"}})]))
         self.assertFalse(self.answer([self.pull(base={"ref": "main", "repo": {"full_name": "fork/repo"}})]))
+
+    def test_a_merge_its_branch_no_longer_holds_does_not_count(self):
+        self.assertTrue(self.answer([self.pull()], "identical"))
+        for status in ("diverged", "behind"):
+            self.assertIs(self.answer([self.pull()], status), False)
+        self.assertIsNone(self.answer([self.pull()], None), "GitHub did not say")
+        self.assertIsNone(self.answer([self.pull(merge_commit_sha=None)]))
 
     def test_an_unpushed_commit_is_unmerged_and_any_other_failure_is_unknown(self):
         missing = mock.Mock(returncode=1, stdout='{"message":"No commit found for SHA: abc"}', stderr="")
@@ -465,7 +476,7 @@ class ActivityTest(WorktreeFixture):
         tree = self.listed()
         self.assertIsNone(tree.activity)
         verdict = worktree_verdict(tree, IDLE, lambda head, branch: IN_MAIN, 14, time.time())
-        self.assertEqual(verdict, (False, "head is in origin/main and it has no HEAD reflog, so its last activity is "
+        self.assertEqual(verdict, (False, "head is in main or dev and it has no HEAD reflog, so its last activity is "
                                           "unknown"))
 
 
@@ -524,7 +535,7 @@ class ReferenceTreeTest(unittest.TestCase):
     def test_the_pins_cover_every_slot_of_every_build_of_this_checkout_and_main(self):
         import reference_inventory as ri
         # This checkout stands in for `origin/main`, which a CI checkout of the pull request's merge lacks.
-        with mock.patch.object(cleanup, "MAIN", "HEAD"):
+        with mock.patch.object(cleanup, "landed", lambda: ["HEAD"]):
             pins = cleanup.reference_pins()
         self.assertIsInstance(pins, cleanup.Pins)
         scope = ri.load_scope(cleanup.ROOT)

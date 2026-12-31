@@ -31,7 +31,7 @@ consensus). The inventories on that path are **binding**; one that starts at the
     since then;
   * a baseline that is not the one the change's base has for that build: a baseline never moves, an inventory carries
     each re-pin; a slot the build comes to watch joins it at the revision in force when it is added. The base is found as `check_correspondence.py` finds its own: on a pull request in CI the merge
-    commit's first parent (which must be there), elsewhere the merge base with origin/main where that history is at
+    commit's first parent (which must be there), elsewhere where it left main or dev, where that history is at
     hand (without it the check says it did not run); a base with no scope, or without the build, admits it;
   * an inventory on no chain and not pending (a re-pin abandoned for another: remove it);
   * a units list not in the form the generator writes, or whose `digest` is not of its items; a pending or latest
@@ -71,6 +71,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import change_base  # noqa: E402
 import reference_inventory as ri  # noqa: E402
 import scala_modules  # noqa: E402
 
@@ -179,24 +180,19 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
 
 
 class Base:
-    """The change's base, found as `check_correspondence.py` finds its own: on a pull request in CI the merge
-    commit's first parent (which must be there), elsewhere the merge base with origin/main where that history is at
-    hand. `revision` is None when there is none to read, and `reason` says why."""
+    """The change's base (`change_base.base`). `revision` is None when there is none to read, and `reason` says why."""
 
     def __init__(self, root: Path, environment: dict[str, str]):
         self.root = root
         self.revision: str | None = None
         self.reason = ''
-        if environment.get('GITHUB_ACTIONS') == 'true' and environment.get('GITHUB_EVENT_NAME') == 'pull_request':
-            done = self.git('rev-parse', '--verify', '--quiet', 'HEAD^1')
-            if done.returncode != 0:
-                raise ri.InventoryError('the pull request\'s target is not in this checkout: check it out two commits deep')
+        start = change_base.base(root, environment)
+        if isinstance(start, str):
+            self.revision = start
+        elif start.missing:
+            raise ri.InventoryError(start.reason)
         else:
-            done = self.git('merge-base', 'HEAD', 'origin/main')
-            if done.returncode != 0:
-                self.reason = 'no history of origin/main here'
-                return
-        self.revision = done.stdout.strip()
+            self.reason = start.reason
 
     def git(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(['git', '-C', str(self.root), *args], capture_output=True, text=True)

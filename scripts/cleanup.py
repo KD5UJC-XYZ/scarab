@@ -7,7 +7,7 @@
     python3 scripts/cleanup.py --owner soak-1 --apply   only the run directory and stopped labelled containers of soak-1
     python3 scripts/cleanup.py --stale-days 14 --apply  also anyone's run directories and stopped labelled
                                                         containers untouched for 14 days (a machine-wide sweep)
-    python3 scripts/cleanup.py --offline                do not ask GitHub; only heads in origin/main count as merged
+    python3 scripts/cleanup.py --offline                do not ask GitHub; only heads in origin/main or origin/dev count as merged
     python3 scripts/cleanup.py --references --apply     only the reference trees no longer needed
 
 Machine-wide cleanup considers every `git worktree list` entry except the main checkout and the one this
@@ -36,7 +36,7 @@ Reference trees are the copies of upstream repositories at one revision, `Inters
 `.workspace/reference` of the main checkout, beside the partial clones `git-<name>` that the reviews read
 (`codex_review.py`). Machine-wide cleanup and `--references` consider them; per-owner cleanup does not. A plain copy
 is removed when it is no longer needed and removing it loses nothing that its clone does not keep: its revision is
-not a pin of a reference build, in force or pending, in this checkout or in `origin/main` (the pins of
+not a pin of a reference build, in force or pending, in this checkout, `origin/main` or `origin/dev` (the pins of
 `ReferenceBuild` and the inventory scope, every slot of each build's newest inventory and both sides of a pending
 one, so the pins taken from `cabal.project` too), nor a revision their pin registry records; no tracked file of
 either, or tracked link's target, names it (a test may read it); the clone `git-<name>` holds its commit and every
@@ -57,7 +57,7 @@ that writes in a copy while it is being removed. A copy can be made again from t
 git-<name> worktree add --detach <tree> <revision>`, then `git -C git-<name> worktree remove <tree>` once it is
 not needed.
 
-What needs a copy is searched for in this checkout's tracked paths, as they are on disk, and in `origin/main`, with
+What needs a copy is searched for in this checkout's tracked paths, as they are on disk, and in `origin/main` and `origin/dev`, with
 their pins and pin registry; untracked files, other worktrees and branches, and programs outside the repository are
 not searched. A copy is only removed when its clone keeps all of it, so one such need missed is put right with the
 commands above; what is lost for good, a copy's own files and a worktree's Git state, is never removed.
@@ -87,6 +87,9 @@ import tarfile
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import change_base  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 LABEL = "xyz.kd5ujc.scarab"
 # Ignored entries that may be discarded with a worktree; anything else ignored is kept. Build output, and the
@@ -96,7 +99,8 @@ DAY = 86400
 # The reference trees and clones, in the main checkout (as `codex_review.py`'s REFERENCES); a tree's name is
 # `IntersectMBO-<name>-<revision>`, its clone's `git-<name>`.
 REFERENCES = Path(".workspace") / "reference"
-MAIN = "origin/main"
+# where work lands: `main`, and `dev` once it takes the pull requests (docs/promotion-cutover.md)
+TARGETS = ("main", "dev")
 REVISION = re.compile(r"[0-9a-f]{40}")
 TREE_NAME = re.compile(r"IntersectMBO-([a-z0-9][a-z0-9-]*[a-z0-9])-([0-9a-f]{7,40})")
 
@@ -227,15 +231,15 @@ def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | 
     if state is None:
         return False, "merge state unknown"
     if state == PULL_REQUEST:
-        return True, "its head was merged into main by a pull request"
+        return True, "its head was merged into main or dev by a pull request"
     if state == UNMERGED:
-        return False, "head is neither in origin/main nor the head of a pull request merged into main"
+        return False, "head is neither in main or dev nor the head of a pull request merged into them"
     if stale_days is not None and tree.activity is None:
-        return False, "head is in origin/main and it has no HEAD reflog, so its last activity is unknown"
+        return False, "head is in main or dev and it has no HEAD reflog, so its last activity is unknown"
     age = None if tree.activity is None else (now - tree.activity) / DAY
     if stale_days is not None and age is not None and age >= stale_days:
-        return True, f"head is in origin/main, no git activity for {age:.0f} days"
-    return False, "head is in origin/main without a merged pull request; not removed without --stale-days"
+        return True, f"head is in main or dev, no git activity for {age:.0f} days"
+    return False, "head is in main or dev without a merged pull request; not removed without --stale-days"
 
 
 def container_verdict(box: Container, scope: Scope, now: float) -> tuple[bool, str]:
@@ -350,9 +354,9 @@ def github_repo() -> str | None:
 
 
 def merged_pull_request(repo: str, head: str, branch: str) -> bool | None:
-    """Whether a pull request from `branch` with exactly this head commit was merged into `main` of `repo`; None
-    when GitHub cannot say. Tying it to the branch keeps a new worktree made from a merged head (on a branch of
-    its own) from counting as that pull request's."""
+    """Whether a pull request from `branch` with exactly this head commit was merged into `main` or `dev` of `repo`, and
+    that branch still holds the merge, as `dev` may be aligned anew; None when GitHub cannot say. Tying it to the branch
+    keeps a new worktree made from a merged head (on a branch of its own) from counting as that pull request's."""
     result = subprocess.run(["gh", "api", f"repos/{repo}/commits/{head}/pulls"], capture_output=True, text=True)
     if result.returncode != 0:
         return False if "No commit found" in result.stdout + result.stderr else None
@@ -360,27 +364,40 @@ def merged_pull_request(repo: str, head: str, branch: str) -> bool | None:
         pulls = json.loads(result.stdout)
     except ValueError:
         return None
-    return any(pull.get("merged_at") and pull.get("head", {}).get("sha") == head
-               and pull.get("head", {}).get("ref") == branch
-               and pull.get("base", {}).get("ref") == "main"
-               and (pull.get("base", {}).get("repo") or {}).get("full_name", "").lower() == repo.lower()
-               for pull in pulls)
+    held = [still_holds(repo, pull["base"]["ref"], pull.get("merge_commit_sha")) for pull in pulls
+            if pull.get("merged_at") and pull.get("head", {}).get("sha") == head
+            and pull.get("head", {}).get("ref") == branch
+            and pull.get("base", {}).get("ref") in TARGETS
+            and (pull.get("base", {}).get("repo") or {}).get("full_name", "").lower() == repo.lower()]
+    return True if True in held else None if None in held else False
+
+
+def still_holds(repo: str, target: str, merge: str | None) -> bool | None:
+    """Whether the branch `target`, as GitHub has it now, contains the commit `merge`; None when GitHub cannot say."""
+    if not merge:
+        return None
+    result = subprocess.run(["gh", "api", f"repos/{repo}/compare/{merge}...{target}?per_page=1", "--jq", ".status"],
+                            capture_output=True, text=True)
+    status = result.stdout.strip()
+    if result.returncode != 0 or status not in ("ahead", "identical", "behind", "diverged"):
+        return None
+    return status in ("ahead", "identical")
 
 
 PULL_REQUEST, IN_MAIN, UNMERGED = "pull request", "in main", "unmerged"
 
 
 def merge_state(offline: bool) -> Callable[[str, str | None], str | None]:
-    """How a head reached main (see `worktree_verdict`). Answers are remembered, so a recheck before removal does
-    not ask GitHub again."""
+    """How a head reached main (see `worktree_verdict`). Its answers are remembered; the
+    recheck before a removal makes a new one."""
     repo = None if offline else github_repo()
     known: dict[tuple[str, str | None], str | None] = {}
 
     def merged(head: str, branch: str | None) -> str | None:
         key = (head, branch)
         if key not in known:
-            in_main = subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", head, "origin/main"],
-                                     capture_output=True).returncode == 0
+            in_main = any(quiet_git("merge-base", "--is-ancestor", head, target, cwd=ROOT).returncode == 0
+                          for target in change_base.present(ROOT))
             if branch is None:
                 by_request = False  # a detached checkout belongs to no pull request
             else:
@@ -832,8 +849,15 @@ def pins_at(root: Path) -> Pins | str:
         return str(error) or type(error).__name__
 
 
+def landed() -> list[str]:
+    """`origin/main`, which must be there, and `origin/dev` where it holds work that `main` lacks: an older `dev` is
+    not read, as it may predate a file asked for."""
+    return ["origin/main"] + [branch for branch in change_base.present(ROOT) if branch != "origin/main" and quiet_git(
+        "merge-base", "--is-ancestor", branch, "origin/main", cwd=ROOT).returncode != 0]
+
+
 def reference_pins() -> Pins | str:
-    """The pins of this checkout and of `origin/main` together, so a tree that either needs is kept, whichever
+    """The pins of this checkout and of the `landed` branches together, so a tree that either needs is kept, whichever
     checkout runs this."""
     try:
         import reference_inventory as ri
@@ -841,14 +865,16 @@ def reference_pins() -> Pins | str:
         return f"reference_inventory.py: {error}"
     found = [pins_at(ROOT)]
     with tempfile.TemporaryDirectory() as scratch:
-        archive = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "archive", "--format=tar", MAIN, "--",
-                                  ri.DIRECTORY, ri.PINS, ri.REFERENCE_BUILD], capture_output=True,
-                                 env=read_only_env())
-        if archive.returncode != 0:
-            return f"{MAIN} could not be read: {archive.stderr.decode(errors='replace').strip()[:200]}"
-        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-            tar.extractall(scratch, filter="data")
-        found.append(pins_at(Path(scratch)))
+        for branch in landed():
+            archive = subprocess.run(["git", "-C", str(ROOT), *READ_ONLY, "archive", "--format=tar", branch, "--",
+                                      ri.DIRECTORY, ri.PINS, ri.REFERENCE_BUILD], capture_output=True,
+                                     env=read_only_env())
+            if archive.returncode != 0:
+                return f"{branch} could not be read: {archive.stderr.decode(errors='replace').strip()[:200]}"
+            files = Path(scratch) / branch.replace("/", "-")
+            with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+                tar.extractall(files, filter="data")
+            found.append(pins_at(files))
     problems = [pins for pins in found if isinstance(pins, str)]
     if problems:
         return problems[0]
@@ -910,9 +936,10 @@ def tree_names(trees: Iterable[ReferenceTree]) -> dict[str, str]:
     targets of symbolic links included, or why the files could not be searched. File names only (`-l -z`), so no
     setting of `git grep` changes what is read."""
     named: dict[str, str] = {}
-    links = {where: link_targets(where[0] if where else None) for where in ((), (MAIN,))}
+    places = [(), *((branch,) for branch in landed())]
+    links = {where: link_targets(where[0] if where else None) for where in places}
     for name in sorted({Path(tree.path).name for tree in trees}):
-        for where in ((), (MAIN,)):
+        for where in places:
             targets = links[where]
             if isinstance(targets, str):
                 named[name] = f"the tracked links could not be read: {targets}"
@@ -1069,7 +1096,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Fresh facts for this one resource, immediately before its removal: anything that changed since the
         # report, including through an earlier removal, keeps it.
         key = resource.id if kind == "container" else resource.path
-        fresh = assess(args, merged, {} if args.references else citations(args.data_dir), {kind: [key]})
+        again = merged and merge_state(args.offline)  # GitHub is asked again: a branch may have lost the merge
+        fresh = assess(args, again, {} if args.references else citations(args.data_dir), {kind: [key]})
         if not fresh or not fresh[0][0]:
             print(f"{label(kind, resource)}: kept on recheck ({fresh[0][3] if fresh else 'gone'})")
             continue

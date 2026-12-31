@@ -249,14 +249,17 @@ def git_run(args: Sequence[str]) -> str:
 
 
 def merge_is_empty(pr: dict, git: Callable[[Sequence[str]], str]) -> bool:
-    """Whether merging the pull request's head into `main` leaves `main`'s tree as it is (no conflict, no change)."""
+    """Whether merging the pull request's head into its target leaves the target's tree as it is (no conflict, no
+    change)."""
     if pr.get("draft") or any(EMPTY_PR_MARKER in (c or "") for c in pr.get("_comments", [])):
         return False
     number = int(pr["number"])
     try:
-        git(["fetch", "--quiet", "origin", f"pull/{number}/head:refs/triage/pr-{number}"])
-        merged = git(["merge-tree", "--write-tree", "origin/main", f"refs/triage/pr-{number}"]).split()[0]
-        return merged == git(["rev-parse", "origin/main^{tree}"]).strip()
+        target = f"refs/triage/base-{number}"
+        git(["fetch", "--quiet", "origin", f"+refs/pull/{number}/head:refs/triage/pr-{number}",
+             f"+refs/heads/{pr['base']['ref']}:{target}"])
+        merged = git(["merge-tree", "--write-tree", target, f"refs/triage/pr-{number}"]).split()[0]
+        return merged == git(["rev-parse", f"{target}^{{tree}}"]).strip()
     except RuntimeError:
         return False
 

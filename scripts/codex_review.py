@@ -69,7 +69,7 @@ To review someone else's change, run the base branch's copy in Python's isolated
 before the sandbox does: `git show origin/main:scripts/codex_review.py > <scratch>/codex_review.py`, then
 `python3 -I <scratch>/codex_review.py --cd <worktree> ...`.
 
-Usage: python3 scripts/codex_review.py --level N --brief BRIEF.md --out REVIEW.md [--effort E] [--base origin/main]
+Usage: python3 scripts/codex_review.py --level N --brief BRIEF.md --out REVIEW.md [--effort E] [--base REVISION]
 """
 from __future__ import annotations
 
@@ -513,6 +513,16 @@ def resolve(workdir, revision):
     return git(workdir, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}").strip()
 
 
+def change_base(workdir):
+    """Where the change left `main` or `dev`, whichever is newer: the rule of `change_base.py`, held here as this file
+    runs alone."""
+    known = git(workdir, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/main",
+                "refs/remotes/origin/dev").split()
+    if not known:
+        raise ReviewError("this checkout has no origin/main or origin/dev: name the base with --pr-base")
+    return git(workdir, "merge-base", "HEAD", *known).strip()
+
+
 def changed_files(workdir, base):
     """The paths the diff touches, both sides of a rename, as Git stores them (no quoting); a path that is not UTF-8
     keeps its bytes as surrogates, as `pr_policy.changed_paths` reads them."""
@@ -536,8 +546,8 @@ def main(argv=None):
     parser.add_argument("--effort", help="an effort at or above the change's floor (default: the floor)")
     parser.add_argument("--base", help="where the review's scope starts: the commit before the fixes for a second "
                                        "review (default: the pull request's base)")
-    parser.add_argument("--pr-base", default="origin/main",
-                        help="the pull request's base, whose diff sets the effort floor (default: origin/main)")
+    parser.add_argument("--pr-base", help="the pull request's base, whose diff sets the effort floor (default: where "
+                                          "the change left origin/main or origin/dev, whichever is newer)")
     parser.add_argument("--cd", type=Path, default=Path.cwd(), help="the worktree to review (default: here)")
     parser.add_argument("--engine", choices=ENGINES, default="codex",
                         help="the reviewer: codex (default) or claude (CONTRIBUTING.md, \"Independent review\")")
@@ -548,6 +558,7 @@ def main(argv=None):
         workdir = Path(git(args.cd.resolve(), "rev-parse", "--show-toplevel").strip())
         if args.out.resolve().is_relative_to(workdir):
             raise ReviewError("write the review outside the worktree under review")
+        args.pr_base = args.pr_base or change_base(workdir)
         need = floor(args.level, changed_files(workdir, args.pr_base))
         effort = args.effort or need
         if rank(effort) < rank(need):

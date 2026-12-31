@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Tells a promotion of dev, whose changes were each compared with their base when they entered dev, from one change
+  # (scripts/change_base.py).
+  SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
+
 # A newer push to a pull request cancels its older run. Every other run, each push to main among them, has a group of
 # its own, so it is never cancelled, and never replaced while it waits (guard `ci-parity`, scripts/guards.json).
 concurrency:
@@ -327,13 +332,13 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      # Two commits deep, so that on a pull request the merge commit's first parent, the target branch, is there:
-      # the correspondence guard compares its baseline with the target's.
+      # The whole history, for the commit a change is compared with (scripts/change_base.py): the target branch on a pull
+      # request, and where the branch stood before a push, which may bring several commits.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Byte-compile every script
         run: |
           find scripts -name '*.py' -print0 | xargs -0 python3 -I -c '
@@ -349,9 +354,11 @@ jobs:
       # The re-pin inventories (docs/data/reference-inventory), regenerated from GitHub's archive of each pinned
       # commit and compared with the checked-in lists, when the change touches an inventory, its scope, the reader,
       # the generator or ReferenceBuild.scala: the `reference-inventory` guard checks the lists' decisions offline,
-      # and this that the lists are what upstream holds. HEAD^1 is the target branch on a pull request.
+      # and this that the lists are what upstream holds. `base` is that of scripts/change_base.py. Not on a
+      # promotion, whose changes were each verified as they entered dev.
       - name: Reference inventories as upstream holds them
-        run: python3 scripts/reference_inventory.py verify --changed-since HEAD^1
+        if: ${{ !(vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && ((github.base_ref || github.ref_name) == 'main' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/'))) }}
+        run: python3 scripts/reference_inventory.py verify --changed-since base
       # In an environment of its own with the pinned changelog tool; scripts/preflight runs the same script.
       - name: Unit tests (no Docker)
         run: python3 scripts/script_tests.py -v
@@ -447,7 +454,9 @@ jobs:
       # gitleaks 8.24.3, pinned by digest. Default rules plus .gitleaks.toml, whose allowlist is scoped to
       # generic-api-key, named fixture paths with AND value checks, two scrubbed historical commits and one
       # exact public CHaP trust root. On pull_request / merge_group a second step also runs with the base
-      # commit's .gitleaks.toml so a pull request cannot widen the allowlist that scans it (#1167).
+      # commit's .gitleaks.toml so a pull request cannot widen the allowlist that scans it (#1167). A promotion
+      # brings the allowlist and what it allows together, each reviewed on dev; the step's condition decides that, not a
+      # script of the change.
       - name: gitleaks over every commit reachable from the checkout
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -455,7 +464,7 @@ jobs:
             ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
             git /repo --log-opts="--full-history HEAD" --config /repo/.gitleaks.toml --no-banner --redact --verbose --exit-code 1
       - name: gitleaks against base-branch configuration (pull requests)
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !(vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && (github.base_ref == 'main' || startsWith(github.ref, 'refs/heads/gh-readonly-queue/main/'))) }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
