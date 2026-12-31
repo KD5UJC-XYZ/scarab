@@ -70,17 +70,17 @@ def inspect_environment(github, expected, policy, reviewed=True):
                 "required independent environment review is absent")
     else:
         require(not reviewers and not expected.get("reviewers"), "a publishing environment asks for no second approval")
-    actual_reviewers = sorted((item["type"], item["reviewer"]["id"]) for rule in reviewers
+    actual_reviewers = sorted([item["type"], item["reviewer"]["id"]] for rule in reviewers
                               for item in rule.get("reviewers", []))
-    wanted_reviewers = sorted((item["type"], item["id"]) for item in expected.get("reviewers", []))
+    wanted_reviewers = sorted([item["type"], item["id"]] for item in expected.get("reviewers", []))
     require(bool(wanted_reviewers) == reviewed and actual_reviewers == wanted_reviewers
             and all(kind in {"User", "Team"} and type(identity) is int and identity > 0
                     for kind, identity in wanted_reviewers), "environment reviewers differ from reviewed policy")
     require(environment.get("deployment_branch_policy") == {"protected_branches": False, "custom_branch_policies": True},
             "explicit deployment branch/tag restrictions required")
     branch_rules = github.pages("/environments/" + name + "/deployment-branch-policies", "branch_policies")
-    actual_branches = sorted((rule.get("type"), rule.get("name")) for rule in branch_rules)
-    wanted_branches = sorted((rule["type"], rule["name"]) for rule in expected.get("branches", []))
+    actual_branches = sorted([rule.get("type"), rule.get("name")] for rule in branch_rules)
+    wanted_branches = sorted([rule["type"], rule["name"]] for rule in expected.get("branches", []))
     require(wanted_branches and actual_branches == wanted_branches, "environment branch/tag rules differ")
     snapshot = {"repository": github.repository, "environment": environment["name"], "environmentId": environment["id"],
                 "reviewers": actual_reviewers, "branches": actual_branches, "preventSelfReview": reviewed,

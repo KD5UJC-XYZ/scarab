@@ -9,7 +9,7 @@ on:
         default: reserve
         required: true
       source:
-        description: Approved exact release-branch cut
+        description: The commit of the reviewed proposal that the release branch holds
         type: string
         required: true
       tag:
@@ -46,7 +46,8 @@ permissions:
   actions: read
   checks: read
 concurrency:
-  group: scarab-official-publication
+  # Each tag has a group for each step: a shared one keeps a single waiting run, and would drop the others unseen.
+  group: scarab-publication-${{ inputs.operation }}-${{ inputs.tag }}
   cancel-in-progress: false
 env:
   RELEASE_OPERATION: ${{ inputs.operation }}
@@ -61,6 +62,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       environment: ${{ steps.policy.outputs.environment }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -98,7 +100,8 @@ jobs:
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: ${{ needs.preflight.outputs.environment }}
+    # what preflight chose holds for its own attempt: a partial rerun, which keeps old outputs, asks the owner
+    environment: ${{ needs.preflight.outputs.attempt == github.run_attempt && needs.preflight.outputs.environment || format('release-{0}', inputs.channel) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -176,7 +179,7 @@ jobs:
       release-tag: ${{ inputs.tag }}
       expected-tag-object: ${{ inputs.source }}
       channel: ${{ inputs.channel }}
-      source-ref: refs/heads/release/${{ inputs.channel }}
+      source-ref: refs/remotes/origin/release/${{ inputs.channel }}
   select-candidate:
     if: always() && inputs.operation == 'publish' && needs.preflight.result == 'success' && (needs.candidate.result == 'success' || needs.candidate.result == 'skipped')
     needs: [preflight, candidate]
@@ -209,7 +212,8 @@ jobs:
     needs: [preflight, exact-cut-controls, select-candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: ${{ needs.preflight.outputs.environment }}
+    # what preflight chose holds for its own attempt: a partial rerun, which keeps old outputs, asks the owner
+    environment: ${{ needs.preflight.outputs.attempt == github.run_attempt && needs.preflight.outputs.environment || format('release-{0}', inputs.channel) }}
     permissions:
       actions: read
       checks: read
@@ -316,7 +320,8 @@ jobs:
   verify-staged:
     if: needs.stage.outputs.status == 'draft-staged' || needs.stage.outputs.status == 'verified'
     needs: [preflight, select-candidate, stage]
-    environment: ${{ needs.preflight.outputs.environment }}
+    # what preflight chose holds for its own attempt: a partial rerun, which keeps old outputs, asks the owner
+    environment: ${{ needs.preflight.outputs.attempt == github.run_attempt && needs.preflight.outputs.environment || format('release-{0}', inputs.channel) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -384,7 +389,8 @@ jobs:
     needs: [preflight, select-candidate, verify-staged]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: ${{ needs.preflight.outputs.environment }}
+    # what preflight chose holds for its own attempt: a partial rerun, which keeps old outputs, asks the owner
+    environment: ${{ needs.preflight.outputs.attempt == github.run_attempt && needs.preflight.outputs.environment || format('release-{0}', inputs.channel) }}
     permissions:
       actions: read
       checks: read
@@ -511,7 +517,8 @@ jobs:
     needs: [preflight, select-candidate, verify-public]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: ${{ needs.preflight.outputs.environment }}
+    # what preflight chose holds for its own attempt: a partial rerun, which keeps old outputs, asks the owner
+    environment: ${{ needs.preflight.outputs.attempt == github.run_attempt && needs.preflight.outputs.environment || format('release-{0}', inputs.channel) }}
     permissions:
       actions: read
       checks: read

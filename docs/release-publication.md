@@ -76,16 +76,38 @@ preprod, and prod.
 
 ### What to merge into a release branch
 
-A release holds exactly a reviewed proposal and the source it was made from, so the pull request brings a head that ends
-with the proposal's commit:
+What is released is the commit of the reviewed proposal that the merge brings, not the merge itself. So a stable release
+stays on the line of `dev`, where the next proposal looks for its baseline, and nothing else that the release branch holds
+is part of a release (`scripts/release_proposal.py`, `released`).
 
-- **As a rule:** the snapshot of `dev` whose newest commit is the proposal (`promote/<its commit>`), after its promotion
-  to `main`. If `dev` has moved on since, still that commit and not a later one.
+- **As a rule:** the snapshot of `dev` that was promoted to `main` (`promote/<commit>`) and holds the proposal. Commits that
+  `dev` got after the proposal are not released.
 - **Urgent:** a branch from the release branch itself, with the fix and then a proposal made from the fix
-  (`run.cjs` of the [preparation](release-pr-preparation.md#local-preview) writes it), in one pull request. The same fix
-  goes into `dev` in another. `main` must hold the same workflow files as the cut, or the publication refuses it.
+  (`run.cjs` of the [preparation](release-pr-preparation.md#local-preview) writes it), in one pull request. Nothing may have
+  been merged into the release branch meanwhile, since the checks of that pull request are the only ones. The same fix goes
+  into `dev` in another. `main` must hold the same workflow files as the proposal, or the publication refuses it.
 
-Anything else that is merged there is kept and releases nothing: the request's run fails and says why.
+An urgent release leaves its proposal on the release branch alone, where it conflicts with the next one from `dev`. Join
+the two first, and open the pull request from the result:
+
+```sh
+git switch -c join-release promote/<commit>
+git merge -s ours --no-commit origin/release/<channel>
+git checkout origin/release/<channel> -- .release/proposals
+git commit
+```
+
+The next proposal on `dev` needs a version that the urgent one did not take (`next_version`), and after an urgent stable
+release its baseline stays the last stable release that `dev` holds.
+
+A merge without a new proposal releases nothing: the request's run fails and says why.
+
+### When a publication did not finish
+
+Start the workflow again at the tag, with `operation=publish` and the retained candidate's four inputs, or with none of
+them to build it again. It asks the owner at each job. "Re-run all jobs" does the same; "Re-run failed jobs" is refused, as
+the environment it checks was chosen for another attempt. If the tag was reserved and its publication never started, the
+same start is the way on: the release request says so and does not start one.
 
 The state sequence is `draft → draft-staged → verified → published → aliased`:
 

@@ -2,7 +2,8 @@
 name: Release request
 
 # A merge into a release branch starts its release (scripts/request_release.py): it dispatches the publication workflow
-# on main, which waits once for the owner. This run holds no release credential and cannot create a tag.
+# on main, which waits once for the owner. This run holds no release credential and cannot create a tag. It runs main's
+# scripts: the branch's files are read as data, since the token may start and stop workflow runs.
 on:
   push:
     branches: [release/alpha, release/beta, release/preprod, release/prod]
@@ -25,8 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 0  # every branch, so the pushed commit too
       - name: Install the pinned notes collector
         run: |
           python3 -m venv "$RUNNER_TEMP/notes"

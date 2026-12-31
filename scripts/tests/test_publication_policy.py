@@ -86,6 +86,10 @@ class PublicationPolicyTests(unittest.TestCase):
             with self.subTest(table), self.assertRaisesRegex(PublicationError, "release tags"):
                 environment_snapshot(self.client, "preprod", changed, table != "environments")
 
+    def test_a_snapshot_is_the_same_after_it_was_written_and_read(self):
+        snapshot = environment_snapshot(self.client, "preprod", self.policy)
+        self.assertEqual(json.loads(json.dumps(snapshot)), snapshot)
+
     def test_only_a_run_that_the_app_started_was_approved(self):
         policy = dict(self.policy, releaseAppLogin="scarab-release[bot]")
         run = {"RELEASE_OPERATION": "publish", "GITHUB_ACTOR": "scarab-release[bot]",

@@ -49,6 +49,18 @@ def find_release(github, tag, optional=False):
     return matches[0] if matches else None
 
 
+def require_retained(github, source, tip):
+    comparison = github.get("/compare/" + source + "..." + tip)
+    require(comparison.get("status") in {"identical", "ahead"}, "the source is not in its channel's release branch")
+
+
+def require_current(github, source, tip):
+    """The branch holds the source, and its proposal is the source's: no later one took its place."""
+    require_retained(github, source, tip)
+    held, own = (github.get("/contents/.release/proposal.json?ref=" + ref).get("sha") for ref in (tip, source))
+    require(isinstance(own, str) and held == own, "the release branch has moved on to another proposal")
+
+
 class Publication:
     def __init__(self, github, identity, candidate_sha256, image_digest):
         release_identity.validate(identity)
@@ -82,12 +94,10 @@ class Publication:
         require(ref.get("ref") == "refs/" + branch and ref["object"]["type"] == "commit", "approved source branch missing")
         tip = commit(ref["object"]["sha"])
         if retry:
-            existing = self.checked_release()
-            require(existing is not None, "ancestry retry requires a retained validated attempt")
-            comparison = self.github.get("/compare/" + source + "..." + tip)
-            require(comparison.get("status") in {"identical", "ahead"}, "retry source is no longer retained by its channel")
+            require(self.checked_release() is not None, "ancestry retry requires a retained validated attempt")
+            require_retained(self.github, source, tip)
         else:
-            require(source == tip, "first publication must use the approved release branch tip")
+            require_current(self.github, source, tip)
 
     def ensure_draft(self, notes):
         existing = self.checked_release(optional=True)
@@ -147,7 +157,8 @@ def reserve_tag(github, tag, source, channel):
     commit(source)
     require(tag.startswith("v") and release_identity.channel_for_version(tag[1:]) == channel, "tag/channel mismatch")
     branch = github.get("/git/ref/heads/release/" + channel)
-    require(branch["object"]["sha"] == source and branch["object"]["type"] == "commit", "approved release branch tip changed")
+    require(branch["object"]["type"] == "commit", "approved release branch missing")
+    require_current(github, source, branch["object"]["sha"])
     existing = github.optional("/git/ref/tags/" + tag)
     if existing:
         require(existing.get("ref") == "refs/tags/" + tag and existing["object"] == {"type": "commit", "sha": source,

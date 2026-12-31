@@ -27,8 +27,8 @@ def rulesets(release_app_id, sync_app_id):
     a time, so its group is one merge commit (`merge_group_policy.promotion_entry`). A queue tests each entry on the
     branch as it will be, so neither asks for an up-to-date head. Nor do the release branches, which have no queue: each
     keeps its merge commits, which `main` never gets, so a head from `main` would be out of date for ever. What they
-    release is checked whole at its exact commit before it is published (`release-publication.yml`). A promotion's
-    snapshot never moves. Two Apps have one exception each: the release App alone creates a release's tag, and the sync
+    release is not their merge but the proposal's own commit, which `main` tested when it was promoted or which the merge
+    left exactly as its pull request had it (`release_proposal.released`). A promotion's snapshot never moves. Two Apps have one exception each: the release App alone creates a release's tag, and the sync
     App merges the nightly refresh of the roadmap into `dev`, unreviewed, by pull request (`scripts/roadmap_sync.py`
     checks that it holds generated files only). Nobody bypasses anything of `main`."""
     for name, app in (("release", release_app_id), ("sync", sync_app_id)):

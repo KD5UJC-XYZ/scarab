@@ -88,8 +88,11 @@ function updater(beforeSha256, content) {
 async function prepare(request, scm) {
   validateRequest(request);
   requireThat(rp.VERSION === '17.11.2', 'unexpected release-please version');
-  const configBytes = fs.readFileSync(path.join(ROOT, 'release-please-config.json'));
-  const config = JSON.parse(configBytes);
+  // a recheck repeats an old preparation, so with the configuration of then; the checks below hold for both
+  const configBytes = request.recheck ? Buffer.from(blob(request.repo, request.source, 'release-please-config.json'))
+    : fs.readFileSync(path.join(ROOT, 'release-please-config.json'));
+  request.config = JSON.parse(configBytes);
+  const {config} = request;
   requireThat(blob(request.repo, request.source, 'release-please-config.json') === configBytes.toString(),
     'candidate config differs from trusted control plane; rerun from reviewed integration');
   requireThat(config['skip-github-release'] === true && config['skip-changelog'] === true &&
@@ -126,7 +129,7 @@ async function prepare(request, scm) {
     }};
   });
   rp.registerChangelogNotes('scarab-fragments', () => ({async buildNotes(_changes, options) {
-    requireLocalTagAbsent(request.repo, options.version);
+    if (!request.recheck) requireLocalTagAbsent(request.repo, options.version);
     frozen = render(request, options.version);
     requireThat(frozen.plan.channel === request.channel, 'proposed version and selected channel disagree');
     receipt = {schemaVersion: 1, state: 'proposed', tool: `release-please-${rp.VERSION}`, target: TARGET,
@@ -176,7 +179,7 @@ async function prepare(request, scm) {
 class HistoryScm {
   constructor(request) { this.request = request; this.repository = {owner: 'KD5UJC-XYZ', repo: 'scarab', defaultBranch: TARGET}; }
   async getFileJson(file) {
-    if (file === 'release-please-config.json') return JSON.parse(fs.readFileSync(path.join(ROOT, file)));
+    if (file === 'release-please-config.json') return this.request.config || JSON.parse(fs.readFileSync(path.join(ROOT, file)));
     if (file === MANIFEST) return {'.': this.request.authority.version};
     throw new Error('unapproved control-plane config input');
   }

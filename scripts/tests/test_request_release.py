@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A merge into a release branch asks for one release: of its tip, at the reviewed proposal's version and channel."""
+"""A merge into a release branch asks for one release: of the proposal it brought, at the reviewed proposal's version and channel."""
 from pathlib import Path
 import sys
 import unittest
@@ -10,7 +10,7 @@ from publication_common import PublicationError
 from publication_policy import CHANNELS
 import request_release
 
-CUT, MAIN, OTHER = "a" * 40, "b" * 40, "c" * 40
+CUT, MAIN, OTHER, SOURCE = "a" * 40, "b" * 40, "c" * 40, "d" * 40
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
 
@@ -34,9 +34,9 @@ class GitHub:
 
 
 class RequestTest(unittest.TestCase):
-    def ask(self, github, branch="release/alpha", enabled=True, version="0.3.0-alpha.1", channel="alpha", **kwargs):
-        return request_release.request(github, {"enabled": enabled}, lambda cut: {"version": version, "channel": channel},
-                                       branch, CUT, **kwargs)
+    def ask(self, github, branch="release/alpha", enabled=True, version="0.3.0-alpha.1", channel="alpha", new=True, **kwargs):
+        return request_release.request(github, {"enabled": enabled},
+                                       lambda cut: (SOURCE, {"version": version, "channel": channel}, new), branch, CUT, **kwargs)
 
     def test_it_starts_the_reservation_on_main_with_the_inputs_the_workflow_takes(self):
         github = GitHub()
@@ -44,7 +44,7 @@ class RequestTest(unittest.TestCase):
         (method, path, payload), = github.sent
         self.assertEqual((method, path, payload["ref"]),
                          ("POST", "/actions/workflows/release-publication.yml/dispatches", "main"))
-        self.assertEqual(payload["inputs"], {"operation": "reserve", "source": CUT, "tag": "v0.3.0-alpha.1",
+        self.assertEqual(payload["inputs"], {"operation": "reserve", "source": SOURCE, "tag": "v0.3.0-alpha.1",
                                              "channel": "alpha", "trusted-source": MAIN})
         publication = check_ci_parity.read_yaml((WORKFLOWS / request_release.WORKFLOW).read_text(encoding="utf-8"))
         inputs = publication["on"]["workflow_dispatch"]["inputs"]
@@ -55,7 +55,7 @@ class RequestTest(unittest.TestCase):
     def test_it_asks_for_nothing_when_there_is_nothing_to_release(self):
         for github, kwargs, said in [(GitHub(), {"enabled": False}, "not switched on"),
                                      (GitHub(tip=OTHER), {}, "moved on"),
-                                     (GitHub(tags={"v0.3.0-alpha.1": CUT}), {}, "from this cut"),
+                                     (GitHub(tags={"v0.3.0-alpha.1": SOURCE}), {}, "reserved for this proposal"),
                                      (GitHub(), {"dry_run": True}, "would ask")]:
             with self.subTest(said):
                 self.assertIn(said, self.ask(github, **kwargs))
@@ -65,8 +65,10 @@ class RequestTest(unittest.TestCase):
         github = GitHub()
         with self.assertRaisesRegex(PublicationError, "not release/alpha"):
             self.ask(github, version="0.3.0-beta.1", channel="beta")
-        with self.assertRaisesRegex(PublicationError, "needs a proposal of a new version"):
+        with self.assertRaisesRegex(PublicationError, "not taken"):
             self.ask(GitHub(tags={"v0.3.0-alpha.1": OTHER}))
+        with self.assertRaisesRegex(PublicationError, "brought no new proposal"):
+            self.ask(github, new=False)
         with self.assertRaisesRegex(PublicationError, "start from a release"):
             self.ask(github, branch="main")
         self.assertEqual(github.sent, [])

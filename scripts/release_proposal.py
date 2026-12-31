@@ -42,15 +42,54 @@ def touched_receipts(repo, base, cut):
     return origin, [path for path in changed if path == PROPOSAL or path.startswith(PROPOSAL_PATHS[1])]
 
 
+def is_ancestor(repo, older, newer):
+    done = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", older, newer], capture_output=True)
+    require(done.returncode in (0, 1), f"cannot compare {older} with {newer}: {done.stderr.decode().strip()}")
+    return done.returncode == 0
+
+
+def proposal_commit(repo, commits, version, data):
+    """`(commit, proposal)`: the non-merge commit in `commits` that added this receipt and that is that very proposal."""
+    path = f".release/proposals/{version}.json"
+    adders = fragments.git(repo, "log", "--full-history", "--no-merges", "--no-renames", "--diff-filter=A", "--format=%H",
+                           commits, "--", path).decode().split()
+    failures = []
+    for adder in adders:
+        if fragments.blob(repo, adder, path) != data:
+            continue
+        try:
+            loaded = load_proposal(repo, adder)
+            require(loaded["receipt"]["version"] == version, "added file is not that proposal's receipt")
+            return adder, loaded
+        except ValueError as error:
+            failures.append(str(error))
+    raise fragments.ReleaseError("carried receipt matches no verified merged proposal: " + path
+                                 + "".join("; " + failure for failure in failures))
+
+
+def released(repo, tip, main):
+    """What the head of a release branch releases: `(commit, receipt, new)`, `new` being whether its last merge brought it.
+
+    It is the commit of the proposal itself, not the merge that brought it. So the release is on the line of `dev` that the
+    next stable release starts from, and whatever else the release branch holds is no part of it. Its checks are those of
+    its promotion, when `main` has it; else, on the urgent route, those of its pull request, which hold for it only when
+    the merge left exactly its files.
+    """
+    fragments.commit(repo, tip)
+    require(exists(repo, tip, PROPOSAL), "the release branch has no proposal")
+    data = fragments.blob(repo, tip, PROPOSAL)
+    version = json.loads(data, object_pairs_hook=fragments.unique_object).get("version")
+    require(isinstance(version, str) and VERSION.fullmatch(version), "unrecognized proposal")
+    commit, loaded = proposal_commit(repo, tip, version, data)
+    since = fragments.git(repo, "rev-list", "--first-parent", "--ancestry-path", f"{commit}..{tip}").decode().split()
+    merge = since[-1] if since else tip  # the first state of the branch that holds the proposal
+    require(is_ancestor(repo, commit, main) or not fragments.git(repo, "diff", "--name-only", commit, merge),
+            f"{commit} is neither promoted to main nor exactly what its merge left, so no check covers it")
+    return commit, loaded["receipt"], merge == tip
+
+
 def exists(repo, commit, path):
     return bool(fragments.git(repo, "ls-tree", commit, "--", path))
-
-
-def version_key(version):
-    """Order release versions: a stable release is above its rc, beta and alpha prereleases."""
-    match = VERSION.fullmatch(version)
-    rank = {"alpha": 0, "beta": 1, "rc": 2, None: 3}[match.group("prerelease")]
-    return tuple(int(part) for part in version.split("-")[0].split(".")) + (rank, int(match.group("ordinal") or 0))
 
 
 def verify_carried_receipts(repo, origin, cut, touched):
@@ -59,7 +98,9 @@ def verify_carried_receipts(repo, origin, cut, touched):
     Each new versioned receipt must be byte-identical to the file at a non-merge commit that added it and whose
     own cut passes the full proposal verification. Those commits are found by the file's addition rather than by
     first-parent history, so merge commits and several proposals in one range work. A versioned receipt that the
-    merge base already has may not change, and `.release/proposal.json` must equal the latest versioned receipt.
+    merge base already has may not change, and `.release/proposal.json` must be the newest of those that the head brings:
+    the one whose source has the sources of the others. Versions do not tell: a release candidate may follow a stable
+    version that is prepared and not published. Returns the commits of the proposals.
     """
     require(exists(repo, cut, PROPOSAL), "carried receipts have no " + PROPOSAL)
     current = fragments.blob(repo, cut, PROPOSAL)
@@ -69,6 +110,7 @@ def verify_carried_receipts(repo, origin, cut, touched):
     latest_path = f".release/proposals/{latest['version']}.json"
     require(exists(repo, cut, latest_path) and fragments.blob(repo, cut, latest_path) == current,
             "proposal.json differs from its versioned receipt")
+    brought = {}
     for path in touched:
         if path == PROPOSAL:
             continue
@@ -78,23 +120,12 @@ def verify_carried_receipts(repo, origin, cut, touched):
         require(exists(repo, cut, path), "carried receipt was deleted: " + path)
         require(not exists(repo, origin, path), "an already-merged versioned receipt may not change: " + path)
         data = fragments.blob(repo, cut, path)
-        adders = fragments.git(repo, "log", "--full-history", "--no-merges", "--no-renames", "--diff-filter=A", "--format=%H",
-                               f"{origin}..{cut}", "--", path).decode().split()
-        failures = []
-        for adder in adders:
-            if fragments.blob(repo, adder, path) != data:
-                continue
-            try:
-                loaded = load_proposal(repo, adder)
-                require(loaded["receipt"]["version"] == name[:-len(".json")], "added file is not that proposal's receipt")
-                break
-            except ValueError as error:
-                failures.append(str(error))
-        else:
-            raise fragments.ReleaseError("carried receipt matches no verified merged proposal: " + path
-                                         + "".join("; " + failure for failure in failures))
-    present = [entry[len(PROPOSAL_PATHS[1]):-len(".json")] for entry in fragments.tree(repo, cut, PROPOSAL_PATHS[1].rstrip("/"))]
-    require(latest["version"] == max(present, key=version_key), "proposal.json is not the highest carried receipt")
+        adder, loaded = proposal_commit(repo, f"{origin}..{cut}", name[:-len(".json")], data)
+        brought[loaded["receipt"]["version"]] = adder, loaded["receipt"]["source"]
+    require(latest["version"] in brought and all(is_ancestor(repo, source, brought[latest["version"]][1])
+                                                 for _, source in brought.values()),
+            "proposal.json is not the newest receipt that this head brings")
+    return [adder for adder, _ in brought.values()]
 
 
 def check_branch(repo, branch, base, cut, same_repo):
@@ -105,20 +136,19 @@ def check_branch(repo, branch, base, cut, same_repo):
     byte-identical to one added by a commit whose cut passes the full verification; the branch name decides
     nothing. The verifier cannot show that such a commit was reviewed and merged through a pull request: that
     needs branch protection (#161), and a same-repository writer can still commit a self-consistent proposal.
-    Returns True when a proposal was verified, whether on a proposal branch or carried by another head.
+    Returns the commits of the proposals that were verified, whether on a proposal branch or carried by another head.
     """
     fragments.commit(repo, base)
     fragments.commit(repo, cut)
     if branch.startswith(PROPOSAL_BRANCH_PREFIX):
         require(same_repo, "proposal branch must be in this repository")
         load_proposal(repo, cut)
-        return True
+        return [cut]
     origin, touched = touched_receipts(repo, base, cut)
     if not touched:
-        return False
+        return []
     require(same_repo, "proposal receipts changed on a fork branch: " + ", ".join(touched))
-    verify_carried_receipts(repo, origin, cut, touched)
-    return True
+    return verify_carried_receipts(repo, origin, cut, touched)
 
 
 def require_receipt_fields(repo, receipt):
@@ -201,7 +231,7 @@ def main():
     if args.branch is not None or args.base is not None:
         require(args.branch is not None and args.base is not None, "--branch and --base go together")
         verified = check_branch(args.repo, args.branch, args.base, args.cut, args.same_repo)
-        print(json.dumps({"branch": args.branch, "proposalVerified": verified}))
+        print(json.dumps({"branch": args.branch, "proposalsVerified": verified}))
         return
     result = load_proposal(args.repo, args.cut)
     print(json.dumps({"version": result["receipt"]["version"], "channel": result["receipt"]["channel"],
