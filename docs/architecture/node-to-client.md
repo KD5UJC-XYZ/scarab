@@ -73,10 +73,11 @@ peer snapshots, the distributions written at the era's lowest version; a query f
 from what `NodeSetup` read of the configuration and the genesis files, and `QueryEnv` holds it; under the 11.2
 build it holds two forms, cardano-node 11.2.4's for V23 and 11.1.3's for V22 and below, and the negotiated version
 chooses (`LedgerConfig.Answer`); the decoder
-refuses it below node-to-client version 20, as the reference's `requireVersion` does. The era history is built
-from the configured hard-fork epochs, the transitions this run observed and the safe zone of the
-current era (`EraHistory`); a version-triggered hard fork that happened before this run cannot be
-placed and is assumed to start with the previous era. As on the reference, a result has no byte or item
+refuses it below node-to-client version 20, as the reference's `requireVersion` does. The era history is
+built from the acquired state (`MirrorClock.interpreter`): the past eras' bounds and the current era's start
+are the ones its telescope holds, so a version-triggered hard fork that happened before this run keeps the
+bounds the saved state recorded; the current era ends where the state knows the next one starts, and otherwise
+at its safe zone from the slot after the tip. As on the reference, a result has no byte or item
 limit beyond what a byte array holds (`maximumMiniProtocolLimits`, codec run without limits; #353): a
 `GetCBOR DebugEpochState` answer of preprod, which `leadership-schedule --next` asks, is tens of megabytes.
 A client's query has the same absence of a byte or item bound (#356); only its nesting is bounded (32,767 levels, `LocalStateQuery.MaxQueryDepth`), because the node reads queries on the heap with stack-safe walkers. Deviation approved by the owner on 2026-10-25: the nesting bound stays; trade-off: it guards the JVM against stack overflow, where Haskell would not overflow, on a local socket only, and real queries nest far less deeply. Queries the node does not answer end the connection with
