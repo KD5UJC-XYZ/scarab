@@ -46,7 +46,8 @@ trait MuxChannel[F[_]]:
     */
   def flush: F[Unit]
 
-  /** Finish this protocol and direction after its buffered and in-flight bytes have been written.
+  /** Finish this protocol and direction once its last bytes are written, or once the writer has
+    * taken them, as the connection's build has it ([[IngressLimits.RunEnd]]).
     */
   def drain(ordinary: => F[Unit])(using
       @scala.annotation.unused raise: Raise[F, NetworkError]
@@ -413,9 +414,10 @@ object Mux:
       case IngressLimits.IdleInitiator.Refused =>
         state.get.flatMap(st => state.update(_.copy(run = Run.Running)).whenA(st.run == Run.Idle))
 
-    /** The run ended, its last message written: idle again if nothing is left unread, the channel's
-      * buffer (`buffered`) included, else false, as the reference's job checks its queue and the
-      * remainder in the transaction that marks it idle (`Network/Mux.hs:375-387`, f4bf3dd0).
+    /** The run ended, its last message sent ([[IngressLimits.RunEnd]]): idle again if nothing is
+      * left unread, the channel's buffer (`buffered`) included, else false, as the reference's job
+      * checks its queue and the remainder in the transaction that marks it idle
+      * (`Network/Mux.hs:375-387`, f4bf3dd0).
       */
     def endRun(buffered: Long): F[Boolean] = idle match
       case IngressLimits.IdleInitiator.Queued => Async[F].pure(true)
