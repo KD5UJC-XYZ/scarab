@@ -64,7 +64,7 @@ def runs(api, repository, commit):
     require(all(isinstance(run, dict) and type(run.get("id")) is int and type(run.get("run_attempt")) is int
                 and all(isinstance(run.get(key), str) for key in ("head_branch", "head_sha", "event", "path", "status"))
                 and isinstance(run.get("head_repository"), dict)
-                and isinstance(run["head_repository"].get("full_name"), str)
+                and policy.REPOSITORY.fullmatch(str(run["head_repository"].get("full_name")))
                 for run in found), "a record of the promotion's test runs is incomplete")
     return [run for run in found if run["head_branch"] == branch and run["head_sha"] == commit
             and run["event"] == "workflow_dispatch"
