@@ -117,7 +117,8 @@ class ByronEngineReferenceSuite extends FunSuite:
   }
 
   test("a payload with one longer head is read where the reference reads it, to the same bytes") {
-    val original = ByronVectors.cases.map(c => c.name -> c.payload).toMap
+    val cases = ByronVectors.cases.map(c => c.name -> c).toMap
+    val original = cases.view.mapValues(_.payload)
     assertEquals(ByronVectors.widened.size, 134)
     ByronVectors.widened.foreach { w =>
       val name = s"${w.of}, head ${w.head}"
@@ -125,6 +126,17 @@ class ByronEngineReferenceSuite extends FunSuite:
         case (Left(ByronPayload.Unread.Refused(_)), None) => ()
         case (Right(s), Some(same)) =>
           assertEquals(s.canonical == canonical(original(w.of), w.of), same, name)
+          // so it gets the original's verdict, under its id
+          val start = session(cases(w.of))
+          (
+            ByronEngine.submit(start, w.payload(original(w.of))),
+            ByronEngine.submit(start, original(w.of))
+          ) match
+            case (Right(a: ByronVerdict.Accepted), Right(b: ByronVerdict.Accepted)) =>
+              assertEquals((a.id, a.next.state), (b.id, b.next.state), name)
+            case (Right(a: ByronVerdict.Refused), Right(b: ByronVerdict.Refused)) =>
+              assertEquals(a, b, name)
+            case verdicts => fail(s"$name: $verdicts")
         case (read, expected) => fail(s"$name: $read where the reference has $expected")
     }
   }
@@ -135,12 +147,16 @@ class ByronEngineReferenceSuite extends FunSuite:
     val start = ByronSession
       .at(genesis.copy(utxo = payments.funds), slot, context)
       .fold(e => fail(e.message), identity)
-    assertEquals(payments.cases.count(_.accepted), 45)
+    assertEquals(payments.cases.count(_.spend.isDefined), 45)
     payments.cases.foreach { c =>
-      ByronEngine.inBlock(start, c.tx) match
-        case Right(ByronVerdict.Accepted(next, _)) if c.accepted =>
+      (ByronEngine.inBlock(start, c.tx), c.spend) match
+        case (Right(ByronVerdict.Accepted(next, id)), Some(spend)) =>
           assertEquals(next.state, genesis.copy(utxo = payments.after), c.name)
-        case Right(ByronVerdict.Malformed(_)) if !c.accepted => ()
-        case verdict                                         => fail(s"${c.name}: $verdict")
+          assert(
+            spend.hex.contains(s"5820${id.hex}"),
+            s"${c.name}: not the id of the bytes received"
+          )
+        case (Right(ByronVerdict.Malformed(_)), None) => ()
+        case (verdict, _)                             => fail(s"${c.name}: $verdict")
     }
   }

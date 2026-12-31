@@ -37,7 +37,7 @@ object ByronSig:
       verifier: Verifier = Standard
   ): Either[ProviderDefect, Boolean] =
     if extendedKey.size >= 32 && signature.size == 64 then
-      ProviderDefect.witness(verifier(extendedKey.take(32), signature, message))
+      answered(verifier(extendedKey.take(32), signature, message))
     else Right(false)
 
   /** A redeem signature: plain Ed25519 under a 32-byte key. */
@@ -47,9 +47,22 @@ object ByronSig:
       message: Bytes,
       verifier: Verifier = Standard
   ): Either[ProviderDefect, Boolean] =
-    if key.size == 32 && signature.size == 64 then
-      ProviderDefect.witness(verifier(key, signature, message))
+    if key.size == 32 && signature.size == 64 then answered(verifier(key, signature, message))
     else Right(false)
+
+  /** The verifier's answer on a key and a signature whose lengths were checked: that they are
+    * malformed is then its own failure, and no refusal of them.
+    */
+  private def answered(
+      result: Either[WitnessInputError | VerificationError, VerificationResult]
+  ): Either[ProviderDefect, Boolean] = result match
+    case Left(input: WitnessInputError) =>
+      Left(
+        ProviderDefect.Ed25519(
+          VerificationError.ImplementationFailure(new IllegalStateException(input.toString))
+        )
+      )
+    case answer => ProviderDefect.witness(answer)
 
   /** The signing tag of a message kind followed by the CBOR protocol magic (`signTag`). */
   def tag(kind: Int, magic: Bytes): Bytes = ByronCbor.of(kind) ++ magic

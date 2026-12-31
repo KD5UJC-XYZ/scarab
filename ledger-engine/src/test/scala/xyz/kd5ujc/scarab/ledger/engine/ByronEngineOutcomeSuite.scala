@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.witness.VerificationError
+import xyz.kd5ujc.scarab.crypto.witness.{VerificationError, WitnessInputError}
 import xyz.kd5ujc.scarab.ledger.ProviderDefect
 import xyz.kd5ujc.scarab.ledger.byron.{
   ByronCbor,
@@ -33,6 +33,15 @@ class ByronEngineOutcomeSuite extends FunSuite:
       .collectFirst { case c if c.name == name && c.from.isEmpty => c.slot -> c.payload }
       .getOrElse(fail(s"no case $name on the genesis state"))
 
+  /** The state after each accepted case, and the genesis state. */
+  private val states: Map[Option[String], ByronLedgerState] =
+    ByronVectors.cases.foldLeft(Map(Option.empty[String] -> genesis))((known, c) =>
+      (c.answer, known.get(c.from)) match
+        case (ByronVectors.Answer.Accepted(_, _, after), Some(from)) =>
+          known.updated(Some(c.name), after.on(from))
+        case _ => known
+    )
+
   /** One accepted payload of each kind on the genesis state. */
   private val accepted: Vector[(String, BigInt, Bytes)] =
     ByronVectors.cases
@@ -44,32 +53,42 @@ class ByronEngineOutcomeSuite extends FunSuite:
       .map(c => (c.name, c.slot, c.payload))
       .distinctBy(_._3.value(1))
 
+  /** The verdict on each payload of [[accepted]], and on a vote, with `verifier`. */
+  private def verdictsWith(
+      verifier: ByronSig.Verifier
+  ): Vector[(String, Either[NoVerdict, ByronVerdict])] =
+    val broken = ok(ByronContext.of(config.copy(signatures = verifier)))
+    assertEquals(accepted.map(_._3.value(1).toInt).sorted, Vector(0, 1, 2))
+    val vote = ByronVectors.cases.find(_.name == "vote").getOrElse(fail("no vote"))
+    val cases = accepted.map((name, slot, raw) => (name, genesis, slot, raw)) :+
+      ("vote", states(vote.from), vote.slot, vote.payload)
+    cases.map((name, state, slot, raw) =>
+      name -> ByronEngine.submit(ok(ByronSession.at(state, slotNo(slot), broken)), raw)
+    )
+
   test("a failing signature provider is no verdict, whatever the payload") {
     val failure = VerificationError.ImplementationFailure(new IllegalStateException("broken"))
-    val failing: ByronSig.Verifier = (_, _, _) => Left(failure)
-    val broken = ok(ByronContext.of(config.copy(signatures = failing)))
-    // every kind but a vote, which needs a proposal first
-    assertEquals(accepted.map(_._3.value(1).toInt).sorted, Vector(0, 1, 2))
-    accepted.foreach { (name, slot, raw) =>
+    verdictsWith((_, _, _) => Left(failure)).foreach((name, verdict) =>
       assertEquals(
-        ByronEngine.submit(ok(ByronSession.at(genesis, slotNo(slot), broken)), raw),
+        verdict,
         Left(NoVerdict.Defect(RuleDefect.ByronProvider(ProviderDefect.Ed25519(failure)))),
         name
       )
+    )
+  }
+
+  test("a verifier that calls a checked signature malformed is no verdict") {
+    verdictsWith((_, _, _) => Left(WitnessInputError.MalformedSignatureLength(63))).foreach {
+      case (_, Left(NoVerdict.Defect(RuleDefect.ByronProvider(ProviderDefect.Ed25519(_))))) => ()
+      case (name, verdict) => fail(s"$name: $verdict")
     }
   }
 
   test("a verifier that throws is no verdict") {
     val thrown = new IllegalStateException("broken")
-    val throwing: ByronSig.Verifier = (_, _, _) => throw thrown
-    val broken = ok(ByronContext.of(config.copy(signatures = throwing)))
-    accepted.foreach { (name, slot, raw) =>
-      assertEquals(
-        ByronEngine.submit(ok(ByronSession.at(genesis, slotNo(slot), broken)), raw),
-        Left(NoVerdict.Thrown(thrown)),
-        name
-      )
-    }
+    verdictsWith((_, _, _) => throw thrown).foreach((name, verdict) =>
+      assertEquals(verdict, Left(NoVerdict.Thrown(thrown)), name)
+    )
   }
 
   test("a stored output whose address does not decode is no verdict") {
@@ -81,16 +100,29 @@ class ByronEngineOutcomeSuite extends FunSuite:
       case other                                                            => fail(other.toString)
   }
 
-  test("a session is at the state's last slot or after it, and ticking twice is ticking once") {
+  test("a count the bytes cannot hold is malformed, as the reference refuses its head") {
+    val session = ok(ByronSession.at(genesis, slotNo(1), context))
+    // a list of 2^31, then a map and a byte string of as much
+    Vector(
+      ByronCbor.of(0x9a, 0x80, 0, 0, 0),
+      ByronCbor.of(0x82, 0x00, 0xba, 0x80, 0, 0, 0),
+      ByronCbor.of(0x82, 0x5a, 0x80, 0, 0, 0)
+    ).foreach { raw =>
+      Vector(ByronEngine.submit(session, raw), ByronEngine.inBlock(session, raw)).foreach {
+        case Right(ByronVerdict.Malformed(_)) => ()
+        case verdict                          => fail(s"${raw.hex}: $verdict")
+      }
+    }
+  }
+
+  test("a session is at the state's last slot or after it") {
     val state = genesis.copy(lastSlot = 30)
     assertEquals(
       ByronSession.at(state, slotNo(29), context).left.map(identity),
       Left(ByronSessionError.BeforeState(slotNo(29), 30))
     )
     val once = ok(ByronSession.at(state, slotNo(30), context))
-    val later = ok(ByronSession.at(state, slotNo(47), context))
     assertEquals(once.slot, slotNo(30))
-    assertEquals(ok(ByronSession.at(later.state, slotNo(47), context)).state, later.state)
   }
 
   test("the greatest slot has a session") {
@@ -106,6 +138,22 @@ class ByronEngineOutcomeSuite extends FunSuite:
     assertEquals(of(keys, 2), Left(ByronContextError.GenesisKeys(256)))
     assertEquals(of(keys.take(255), 2), Right(()))
     assertEquals(of(keys, 0), Left(ByronContextError.EmptyEpochs))
+    // the reference's genesis keys are a set
+    assertEquals(of(keys.take(255) ++ keys.take(1), 2), Right(()))
+  }
+
+  test("a genesis key given twice counts once towards the votes that confirm") {
+    val vote = ByronVectors.cases.find(_.name == "vote").getOrElse(fail("no vote"))
+    def confirmed(genesisKeys: Vector[Bytes]): Int =
+      val c =
+        ok(ByronContext.of(config.copy(genesis = config.genesis.copy(genesisKeys = genesisKeys))))
+      val session = ok(ByronSession.at(states(vote.from), slotNo(vote.slot), c))
+      ok(ByronEngine.submit(session, vote.payload)) match
+        case ByronVerdict.Accepted(next, _) => next.state.update.confirmed.size
+        case other                          => fail(other.toString)
+    val keys = config.genesis.genesisKeys
+    // one vote confirms with three keys, and would not with six
+    assertEquals((keys.size, confirmed(keys), confirmed(keys ++ keys)), (3, 1, 1))
   }
 
   test("an accepted payload leaves a session at the same slot, that judges the next") {

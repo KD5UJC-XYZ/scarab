@@ -25,6 +25,11 @@ private[byron] object ByronWords:
     */
   def addSlotCount(count: BigInt, slot: BigInt): BigInt = (count + slot).min(MaxWord64)
 
+  /** `History.addSlots` (`HardFork/History/Util.hs:22-23`, ouroboros-consensus 82ecba32), which
+    * wraps where [[addSlotCount]] stops.
+    */
+  def addSlots(count: BigInt, slot: BigInt): BigInt = Unsigned.wrapping[W64](count + slot).value
+
   /** The slot after `slot`, as `pruneScheduledDelegations` adds one to it
     * (`Delegation/Validation/Interface.hs:211`, cardano-ledger f649f975).
     */

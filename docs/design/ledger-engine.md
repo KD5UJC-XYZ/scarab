@@ -262,7 +262,7 @@ enum ByronVerdict:
   it with that encoding (ouroboros-consensus 82ecba32 `Byron/Ledger/Mempool.hs`, `canonicalise`). The payload's id, the
   size the fee and the limit are taken from, and the bytes under each signature are the new encoding's. So a payment
   with one length written wider than needed is accepted if its witnesses sign the canonical transaction, and refused for a
-  wrong signature if they sign the bytes sent.
+  wrong signature if they sign the bytes sent; the oracle has both.
 - A block's payment keeps the block's bytes for its size, its fee and its signatures. Only the outputs it creates are under
   the hash of the transaction encoded again, at addresses encoded again, which is `ByronLedger.applyTx`'s work
   ([#966](https://github.com/KD5UJC-XYZ/scarab/issues/966)).
@@ -313,14 +313,15 @@ proposal and votes are judged together with the block's own endorsement, which i
 
 **Sums on machine words.** The reference counts in `Word64`, `Word32` and `Word16`, and some of its sums wrap or stop at the
 greatest value. `ByronWords`, in `ledger`, does the same, for the node as well: the script version after 65,535 is 0, the
-software version after 2^32 − 1 is 0, `2k` and `4k` wrap, a certificate's activation slot stops at the greatest one. The
-oracle has the two version steps and the last two slots; `2k` and `4k` are read from the source. No network is near any
+software version after 2^32 − 1 is 0, `2k` and `4k` wrap, a certificate's activation slot stops at the greatest one, and the
+slot from which consensus takes an update to start Shelley wraps. The oracle has the two version steps and the last two
+slots; `2k`, `4k` and the start of Shelley are read from the source. No network is near any
 of them.
 
 **A session.** `ByronLedgerState` records the slot of its last block and not that it was ticked, so the engine ticks it:
-`at` takes the state after a block and applies `ByronLedger.tick`, the reference's `applyChainTick`. Ticking twice to one slot
-changes nothing more, so a caller that has ticked to it loses nothing. `at` refuses only a slot before the state's last. The
-same slot is taken: a boundary block shares its slot with the epoch's first main block, and the state does not say which it
+`at` takes the state after a block and applies `ByronLedger.tick`, the reference's `applyChainTick`. The state must not
+have been ticked since its block: two ticks can adopt another update than one does and, in the last slot of all, another
+delegation. `at` refuses only a slot before the state's last. The same slot is taken: a boundary block shares its slot with the epoch's first main block, and the state does not say which it
 ended with.
 
 `ByronContext.of` refuses an epoch of no slots and more than 255 genesis keys: the reference panics on both (`fromSlotNumber`,
@@ -328,9 +329,10 @@ ended with.
 of a proposal, a vote and the end of an epoch; the engine refuses such a genesis for the other payloads too.
 
 Four things are the caller's obligations, stated on the constructor: that the outputs are the whole set, that the state is of the
-configuration's chain, that it was not ticked to a later slot already (what a tick drops does not come back), and that the
+configuration's chain, that it is as its last block left it (a session's own `state` is not), and that the
 slot is before Byron's end. The last needs the next era's start, which the state only implies once an update is stable;
-[`consensus-engine`](consensus-engine.md) places the header.
+[`consensus-engine`](consensus-engine.md) places the header. No address is asset-locked, as cardano-node configures its ledger; one
+configured otherwise refuses payments from the addresses it locks.
 
 **Outcomes**, in one total match:
 
@@ -339,7 +341,8 @@ slot is before Byron's end. The last needs the next era's start, which the state
   decode there is a stored output's, or an address this build wrote wrongly.
 - `ByronError.WitnessCount`, which the reference does not have, and the errors only a block raises (its magic, its sizes, its
   proofs, its signer, an endorsement's) are defects if a rule ever returns one here, never a refusal.
-- A reader that runs out of stack, or reaches a limit of its own, has not read the payload: `NoVerdict.Unreadable`.
+- A reader that runs out of stack has not read the payload: `NoVerdict.Unreadable`. Its only other bound is the greatest size of an
+  input, so a list or a string said to be longer than that is malformed, as in the reference.
 - Every other error is `Refused`, with the typed cause of the rule.
 
 `submit` is the ledger's judgment only, as in the other eras. The node first measures a submission of any of the four kinds
@@ -351,7 +354,7 @@ fault.
 
 | Suite | What it compares |
 |---|---|
-| `ByronEngineReferenceSuite` | 92 payloads of the four kinds with the unchanged released ledger ([oracle](../../scripts/oracle/byron-mempool-payload/README.md)): canonical bytes, id, verdict, the error's constructor, the whole state after. Then 134 payloads with one head written longer: 127 are read, to the same canonical bytes, and 7 are not. And a block's payment in 47 encodings ([oracle](../../scripts/oracle/byron-block-payment/README.md)), through `inBlock` |
+| `ByronEngineReferenceSuite` | 94 payloads of the four kinds with the unchanged released ledger ([oracle](../../scripts/oracle/byron-mempool-payload/README.md)): canonical bytes, id, verdict, the error's constructor, the whole state after. Then 134 payloads with one head written longer: 127 are read, to the same canonical bytes and verdict, and 7 are not. And a block's payment in 47 encodings ([oracle](../../scripts/oracle/byron-block-payment/README.md)), through `inBlock` |
 | `ByronEngineRecordedSuite` | Six payments of recorded mainnet blocks, through both entries, on the outputs an explorer reports. Preprod's two proposals and fourteen votes, submitted in order at their slots from its genesis, with the votes and proposals its blocks leave. The recorded bytes are their own canonical encoding |
 | `ByronEngineOutcomeSuite` | No session and no verdict: a provider that fails or throws, a stored address that does not decode, a slot before the state, a genesis the reference panics on |
 
@@ -365,6 +368,6 @@ fault.
   no evidence about the reference beyond the chain's own acceptance.
 - The oracle's states are of one small genesis with `k = 2`. The fields inside an error are not compared, except for the kind of lovelace error.
 - One recorded mainnet payment is left out, as the outputs it spends are not recorded.
-- No payload was found that reaches a limit of the reader; that outcome is tested on the mapping itself (`OutcomeMappingSuite`).
+- No payload was found that exhausts the reader's stack; that outcome is tested on the mapping itself (`OutcomeMappingSuite`).
 
 No format changes: the session holds `ByronLedgerState` as it is.

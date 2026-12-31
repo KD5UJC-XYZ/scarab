@@ -25,6 +25,20 @@ class ByronWordsSuite extends FunSuite:
     assertEquals(ByronWords.nextSlot(pow(64) - 1), BigInt(0))
   }
 
+  test("the slot from which an update can take effect wraps, as consensus adds it") {
+    assertEquals(ByronWords.addSlots(8, 10), BigInt(18))
+    assertEquals(ByronWords.addSlots(8, pow(64) - 6), BigInt(2))
+    val shelley = ByronVersion.from(2, 0, 0).fold(e => fail(e.message), identity)
+    val stable = CandidateUpdate(pow(64) - 6, shelley, ByronTestKit.params)
+    val config = ByronLedger.Config(ByronTestKit.genesis(Nil, Nil), requiresNetworkMagic = true)
+    val state = ByronLedger.initial(config).fold(e => fail(e.toString), identity)
+    val after = state.copy(
+      lastSlot = pow(64) - 1,
+      update = state.update.copy(candidates = Vector(stable))
+    )
+    assertEquals(ByronLedger.transition(2, 20, 2, after), Some(BigInt(1)))
+  }
+
   test("the version steps wrap at 16 and 32 bits") {
     assertEquals(ByronWords.scriptVersionDiff(1, 0), BigInt(1))
     assertEquals(ByronWords.scriptVersionDiff(0, pow(16) - 1), BigInt(1))

@@ -1,16 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.engine
 
-import xyz.kd5ujc.scarab.codec.WordedError
+import xyz.kd5ujc.scarab.codec.{Bytes, WordedError}
 import xyz.kd5ujc.scarab.ledger.byron.{ByronLedger, ByronLedgerState}
 import xyz.kd5ujc.scarab.ledger.state.SlotNo
 
 /** What Byron's rules read besides the state and the slot, made by [[ByronContext.of]].
   *
+  * No address is asset-locked (`tcAssetLockedSrcAddrs`, `UTxO/UTxOConfiguration.hs`, cardano-ledger
+  * f649f975), as cardano-node configures its ledger: one configured otherwise refuses payments from
+  * the addresses it locks.
+  *
   * @param config
   *   the genesis, whether addresses carry the network's magic, and the signature verifier
+  * @param genesisKeys
+  *   the genesis keys, each once, which the rules count
   */
-final class ByronContext private[engine] (val config: ByronLedger.Config)
+final class ByronContext private[engine] (
+    val config: ByronLedger.Config,
+    private[engine] val genesisKeys: Set[Bytes]
+)
 
 /** Why a configuration of Byron is none the reference judges by. */
 enum ByronContextError extends WordedError:
@@ -32,11 +41,11 @@ enum ByronContextError extends WordedError:
 object ByronContext:
   /** The context of a Byron genesis. */
   def of(config: ByronLedger.Config): Either[ByronContextError, ByronContext] =
-    val keys = config.genesis.genesisKeys.toSet.size
+    val keys = config.genesis.genesisKeys.toSet
     for
       _ <- Either.cond(config.epochSlots > 0, (), ByronContextError.EmptyEpochs)
-      _ <- Either.cond(keys <= 255, (), ByronContextError.GenesisKeys(keys))
-    yield ByronContext(config)
+      _ <- Either.cond(keys.sizeIs <= 255, (), ByronContextError.GenesisKeys(keys.size))
+    yield ByronContext(config, keys)
 
 /** Why a state cannot be ticked to a slot. */
 enum ByronSessionError extends WordedError:
@@ -60,14 +69,14 @@ final class ByronSession private[engine] (
 
 object ByronSession:
   /** A session at `slot` after the block that left `state`, which is ticked to the slot here
-    * (`applyChainTick`, `Byron/API/Validation.hs`, cardano-ledger f649f975): a state that already
-    * is ticked to it stays as it is.
+    * (`applyChainTick`, `Byron/API/Validation.hs`, cardano-ledger f649f975).
     *
     * Four things cannot be told from the arguments and are the caller's to hold:
     *
     *   - `state` has every unspent output. One left out reads as one that does not exist;
-    *   - `state` was not ticked to a later slot than `slot`, which its last block's slot does not
-    *     say;
+    *   - `state` is as its last block left it and was not ticked since, as a session's own `state`
+    *     is. The reference ticks once from the block; two ticks can adopt another update or another
+    *     delegation;
     *   - `state` is of the chain that the context's genesis starts;
     *   - `slot` is before the chain leaves Byron.
     */

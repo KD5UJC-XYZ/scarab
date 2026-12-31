@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "measuredAt": "2026-12-31",
-  "scope": "What the released applyMempoolPayload answers on 92 submitted payloads of the four kinds, each encoded again first as decodeByronGenTx does, and the canonical bytes of 134 payloads with one CBOR head written longer; no block, header, node or pool is run, and canonicalise is repeated from ouroboros-consensus in the harness",
+  "scope": "What the released applyMempoolPayload answers on 94 submitted payloads of the four kinds, each encoded again first as decodeByronGenTx does, and the canonical bytes of 134 payloads with one CBOR head written longer; no block, header, node or pool is run, and canonicalise is repeated from ouroboros-consensus in the harness",
   "ledgerSourceCommit": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
   "consensusSourceCommit": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
   "compiler": "GHC 9.10.3",
@@ -90,12 +90,12 @@
   },
   "harness": {
     "main": "scripts/oracle/byron-mempool-payload/Main.hs",
-    "mainSha256": "b8c10b07dbbf0a3a0f4d4a4a4fab038274a58954d78217d45704ba7b99d73f02"
+    "mainSha256": "61627b877ae2ba388dc5d26b16201a96d25699a6a179cc3a66538ea1c88a637b"
   },
   "cases": {
     "file": "cases.jsonl",
-    "sha256": "c7ca70380b26dc5eabb41df2878a2ec79492fcaff5d0e89cb5c3a85269275381",
-    "count": 228,
-    "note": "line 1 the genesis, line 2 a state made by hand, then 92 cases and 134 payloads with a longer head"
+    "sha256": "0c3ace55efe423427d26792c6f6cb54f6cef88d7a51f6ce330b1e71d710d47b7",
+    "count": 230,
+    "note": "line 1 the genesis, line 2 a state made by hand, then 94 cases and 134 payloads with a longer head"
   }
 }

@@ -29,6 +29,16 @@
    "structure": "same",
    "upstream": [
     {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/Compact.hs",
+     "lines": [
+      264,
+      266
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "toCompactTxOut"
+    },
+    {
      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Compact.hs",
      "lines": [
       56,

@@ -21,6 +21,26 @@
     }
    ]
   },
+  "def ledger.byron.ByronWords.addSlots": {
+   "class": "Mirror",
+   "digest": "ec07b4127df109bc",
+   "evidence": [
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/History/Util.hs",
+     "lines": [
+      22,
+      23
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "addSlots"
+    }
+   ]
+  },
   "def ledger.byron.ByronWords.nextSlot": {
    "class": "Mirror",
    "digest": "db5ececb23ce5fdf",

@@ -74,10 +74,11 @@ object ByronEngine:
       .flatMap {
         case Right(a) => LedgerEngine.caught(NoVerdict.Thrown(_))(judged(a)).flatten
         case Left(ByronPayload.Unread.Refused(cause)) =>
-          Reading
-            .limitOf(cause)
-            .map(NoVerdict.Unreadable(_))
-            .toLeft(ByronVerdict.Malformed(cause))
+          Reading.limitOf(cause) match
+            // the reader has no bound here but the greatest size of an input
+            // (`Cbor.Limits.Unbounded`), so a count past it is one the bytes cannot hold
+            case None | Some(ReaderLimit.Budget(_)) => Right(ByronVerdict.Malformed(cause))
+            case Some(limit)                        => Left(NoVerdict.Unreadable(limit))
         case Left(ByronPayload.Unread.Admitted(cause)) =>
           Left(
             Reading
@@ -113,7 +114,7 @@ object ByronEngine:
     val slot = session.slot.toBigInt
     val env = DelegationRules.Env(
       config.magic,
-      config.genesis.genesisKeys.toSet,
+      session.context.genesisKeys,
       slot / config.epochSlots,
       slot,
       config.k,
@@ -132,7 +133,7 @@ object ByronEngine:
       config.magic,
       config.k,
       session.slot.toBigInt,
-      config.genesis.genesisKeys.size,
+      session.context.genesisKeys.size,
       session.state.delegation.delegationMap,
       config.signatures
     )

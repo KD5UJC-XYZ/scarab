@@ -192,6 +192,10 @@ enc = serialize' byronProtVer
 payment :: Tx -> [TxInWitness] -> BS.ByteString
 payment tx ws = enc (CC.MempoolTx (mkTxAux tx (V.fromList ws)))
 
+-- | A payment whose transaction is written as `body`.
+sent :: BS.ByteString -> [TxInWitness] -> BS.ByteString
+sent body ws = BS.concat [BS.pack [0x82, 0x00, 0x82], body, enc (V.fromList ws)]
+
 certificate :: Delegation.Certificate -> BS.ByteString
 certificate = enc . CC.MempoolDlg
 
@@ -212,6 +216,10 @@ plain _ _ = error "a transaction has inputs and outputs"
 
 byKey :: (VerificationKey, SigningKey) -> Tx -> TxInWitness
 byKey (vk, sk) tx = VKWitness vk (sign magic SignTx sk (TxSigData (serializeCborHash tx)))
+
+-- | A signature over the hash of a transaction's bytes as they are.
+signedBytes :: (VerificationKey, SigningKey) -> BS.ByteString -> TxInWitness
+signedBytes (vk, sk) body = VKWitness vk (sign magic SignTx sk (TxSigData (unsafeHashFromBytes (hashToBytes (hashRaw (LBS.fromStrict body))))))
 
 byRedeemKey :: Tx -> TxInWitness
 byRedeemKey tx = RedeemWitness (fst redeemer) (redeemSign magic SignRedeemTx (snd redeemer) (TxSigData (serializeCborHash tx)))
@@ -447,6 +455,7 @@ cases =
     redeemIn = genesisInput redeemAddress
     toBob n = TxOut bobAddress (coin n)
     pay = plain [aliceIn] [toBob 900000]
+    longer = snd (write 1 0 (fst (parse (enc pay))))
     second = plain [TxInUtxo (serializeCborHash pay) 0] [TxOut aliceAddress (coin 800000)]
     two = plain [aliceIn, bobIn] [toBob 1000000, TxOut hdAddress (coin 1900000)]
     twice = plain [aliceIn, aliceIn] [toBob 900000]
@@ -475,6 +484,8 @@ cases =
       , at "payment to another network" 1 (let t = plain [aliceIn] [TxOut otherNetwork (coin 900000)] in payment t [byKey alice t])
       , at "payment to the main network" 1 (let t = plain [aliceIn] [TxOut mainNetwork (coin 900000)] in payment t [byKey alice t])
       , at "payment of a missing input" 1 (let t = plain [TxInUtxo (serializeCborHash pay) 0] [toBob 1] in payment t [byKey alice t])
+      , at "payment with a longer head, signed as it is encoded again" 1 (sent longer [byKey alice pay])
+      , at "payment with a longer head, signed as it is sent" 1 (sent longer [signedBytes alice longer])
       , at "payment signed for another transaction" 1 (payment pay [byKey alice second])
       , at "payment signed by another key" 1 (payment pay [byKey bob pay])
       , at "payment signed by a redeem key" 1 (payment pay [byRedeemKey pay])
@@ -548,8 +559,8 @@ cases =
     wrongVote = Vote.unsafeVote (fst d1) softwareId (Vote.signature (voted d1 fullId))
     votes =
       [ from "vote" "proposal of software" 6 (vote (voted d1 softwareId))
-      , from "vote that confirms" "vote" 7 (vote (voted d2 softwareId))
-      , from "vote after the confirmation" "vote that confirms" 8 (vote (voted d3 softwareId))
+      , from "vote of another delegate" "vote" 7 (vote (voted d2 softwareId))
+      , from "vote after the confirmation" "vote of another delegate" 8 (vote (voted d3 softwareId))
       , from "vote again" "vote" 7 (vote (voted d1 softwareId))
       , at "vote for no proposal" 6 (vote (voted d1 softwareId))
       , from "vote by a genesis key" "proposal of software" 6 (vote (voted g1 softwareId))

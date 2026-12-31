@@ -531,11 +531,16 @@ object ByronLedger:
       shelleyMajor: BigInt,
       st: ByronLedgerState
   ): Option[BigInt] =
-    def adoptionEpoch(c: CandidateUpdate): BigInt = (c.slot + 4 * k) / epochSlots + 1
+    // `cpuEpoch` and `isStable` (`Byron/Ledger/Inspect.hs:114-133,220-239`, ouroboros-consensus
+    // 82ecba32)
+    val stableAfter = ByronWords.slotSecurityParam(k)
+    val takesEffectAfter = ByronWords.updateStabilityParam(k)
+    def adoptionEpoch(c: CandidateUpdate): BigInt =
+      ByronWords.addSlots(takesEffectAfter, c.slot) / epochSlots + 1
     st.update.candidates
       .filter(_.version.major == shelleyMajor)
       .collectFirst {
-        case c if st.lastSlot - c.slot >= 2 * k => adoptionEpoch(c)
+        case c if st.lastSlot - c.slot >= stableAfter => adoptionEpoch(c)
         case c if st.candidateBlocks.get(c.version).exists(b => st.tipBlockNo - b >= k) =>
           adoptionEpoch(c)
       }

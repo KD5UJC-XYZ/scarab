@@ -206,8 +206,10 @@ object ByronVectors:
       cases: Vector[BlockPayment]
   )
 
-  /** `accepted` is false where the reference's decoder refuses the bytes. */
-  final case class BlockPayment(name: String, tx: Bytes, accepted: Boolean)
+  /** `spend` is a later payment that names the first output by the hash of the bytes received; it
+    * is absent where the reference's decoder refuses the payment.
+    */
+  final case class BlockPayment(name: String, tx: Bytes, spend: Option[Bytes])
 
   private def orThrow[A](result: Either[Any, A]): A =
     result.fold(e => throw new AssertionError(e.toString), identity)
@@ -232,10 +234,7 @@ object ByronVectors:
         BlockPayment(
           orThrow(c.get[String]("name")),
           orThrow(c.get[Bytes]("tx")),
-          orThrow(c.get[String]("verdict")) match
-            case "Accepted" => true
-            case "Unread"   => false
-            case other      => throw new AssertionError(other)
+          c.downField("spentByReceived").success.map(p => orThrow(p.get[Bytes]("tx")))
         )
       )
     )
