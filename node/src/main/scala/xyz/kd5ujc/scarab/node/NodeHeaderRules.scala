@@ -255,7 +255,7 @@ final class NodeHeaderRules[S](
       case (Some(cfg), Some(ledger)) =>
         val generic = envelope(previous, header)
         def judged: Prepared[NodeHeaderState] =
-          val block = Some(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary))
+          def block = Some(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary))
           val parent = previous match
             case NodeHeaderState.Byron(pbft, pending, _) =>
               ByronHeaderRules.Parent.Byron(pbft, pending)

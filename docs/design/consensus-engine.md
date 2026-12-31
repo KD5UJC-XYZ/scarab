@@ -388,8 +388,8 @@ changes the decoder's input.
 `Praos2Headers.fromByron`, the crossing of the Leios and 12.0 builds, until stage 3.
 
 **As built (the move).** `ByronHeaderRules.prepare` takes the ledger, its tip, the header, the verdict of the envelope of every
-era and the chain-dependent state after the header's parent (`Parent`), and answers with the state after the header (`Next`). Of the
-first Shelley epoch `Next` tells what this ledger knows. Both name no block: the parent and the new tip stay the caller's.
+era and the chain-dependent state after the header's parent (`Parent`), and answers with the state after the header (`Next`), for a
+Shelley-based header with the first Shelley epoch. Both name no block: the parent and the new tip stay the caller's.
 The rules of a build with Praos2 are not asked, as `node` checks every Dijkstra header of such a build before it calls here.
 
 **In the engine**, cases are added and none changes:

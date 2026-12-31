@@ -6,7 +6,7 @@
    "evidence": [
     "GenesisHeaderRulesSuite"
    ],
-   "note": "A header from a ledger still in Byron: the forecast's range, the envelope of every era, the era of the view, then Byron's boundary slot and PBFT, or Shelley's rules under the view of the Shelley genesis with the chain-dependent state translated from PBFT's. One function where the reference composes the combinator's forecast, validateEnvelope and updateChainDepState; the protocol's part is delayed. The forecast's bounds are ByronForecast's, which do not wrap near slot 2^64 as the reference's do. A Byron header whose parent is in Shelley gets no verdict once the envelope holds: the reference aligns the parent's state forward only",
+   "note": "A header from a ledger still in Byron: the forecast's range, the envelope of every era, the era of the view, then Byron's boundary slot and PBFT, or Shelley's rules under the view of the Shelley genesis with the parent's chain-dependent state, translated from PBFT's if the parent is in Byron. One function where the reference composes the combinator's forecast, validateEnvelope and updateChainDepState; the protocol's part is delayed. The forecast's bounds are ByronForecast's, which do not wrap near slot 2^64 as the reference's do. A Byron header whose parent is in Shelley gets no verdict once the envelope holds: the reference aligns the parent's state forward only",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
    "structure": "differs",
    "upstream": [

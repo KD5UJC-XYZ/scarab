@@ -3,7 +3,7 @@
   "def consensus.ShelleyEntry.of": {
    "class": "Gap",
    "digest": "1408c231fee6fcac",
-   "note": "Whether a Shelley-based block is the chain's first after Byron, and the first Shelley epoch: the end of the Byron era as the combinator finds it when it extends the state to the block's slot. A block before that end is refused here with an error of this node, where the reference leaves the state in Byron and refuses the header for its era. The first Shelley slot is a BigInt product, where the reference's Word64 one wraps near slot 2^64",
+   "note": "Whether a Shelley-based block is the chain's first after Byron, and the first Shelley epoch: the end of the Byron era as the combinator finds it when it extends the state to the block's slot. A block before that end is refused here with one of two errors of this node, where the reference leaves the state in Byron and refuses the block as of the wrong era before it validates the header (HardForkLedgerErrorWrongEra, HardFork/Combinator/Ledger.hs:243-255). Apart from that, the end is an exact number, where the reference's Word64 one wraps for a fork epoch close to 2^64: an approved deviation, #1233",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
    "structure": "differs",
    "upstream": [
