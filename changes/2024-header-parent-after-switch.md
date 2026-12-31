@@ -1,5 +1,4 @@
 ### Fixed (networking, #2024)
 
-- A peer whose chain was found at one of our blocks is no longer dropped for its next header when our own chain has left
-  that block meanwhile. The node checked the header's number, slot and previous hash against the newest block the two chains
-  still shared, not against the header's parent, and refused it as invalid.
+- After a switch to another fork, the check of a peer's header could take an older block that both chains share for the
+  header's parent, and disconnect the peer for a valid header. It now takes the parent itself.

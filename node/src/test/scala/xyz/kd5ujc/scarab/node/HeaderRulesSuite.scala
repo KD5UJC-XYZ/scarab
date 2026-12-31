@@ -137,7 +137,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
         )
       )
 
-  test("a peer found at our tip keeps its session when our chain leaves that block") {
+  test("a gate started at our tip accepts the next header after our chain rolled that block back") {
     val result = (for
       chain <- Ref.of[IO, VolatileChain[MirrorState]](chainBefore(6))
       given Stateful[IO, VolatileChain[MirrorState]] = RefStateful(chain)
