@@ -56,7 +56,7 @@ def reference_cmd(args):
         raise SystemExit(str(error)) from error
     try:
         rows = reference_rows(args, release)
-    except (reference.OtherSource, reference.UnsafeSource, ledger.OldProjection) as error:
+    except (analyse.NoAnalyser, reference.OtherSource, reference.UnsafeSource, ledger.OldProjection) as error:
         raise SystemExit(str(error)) from error
     except reference.NotProjected as error:
         print(json.dumps({"failed": error.args[0]}), flush=True)

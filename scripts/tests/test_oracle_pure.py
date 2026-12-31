@@ -3,6 +3,8 @@
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import dataclasses
+import hashlib
 import pathlib
 import re
 import json
@@ -512,8 +514,14 @@ class ReferenceRunTest(unittest.TestCase):
             raise ended[0]
         return ended[0]
 
+    def given_analyser(self, build):
+        """(the release that judges `build`, pinned at a file of the test, that file)"""
+        file = self.root / "given-analyser"
+        file.write_bytes(b"the pinned one")
+        return dataclasses.replace(analyse.ANALYSERS[build], sha256=hashlib.sha256(b"the pinned one").hexdigest()), file
+
     def test_a_fresh_run_projects_every_epoch_with_the_analyser_of_its_release(self):
-        given = [(analyse.ANALYSERS[build], "/files/db-analyser")
+        given = [self.given_analyser(build)
                  for build in (analyse.NodeBuild.RELEASE_11_2, analyse.NodeBuild.RELEASE_12_0)]
         for release, analyser in ((reference.OWN, None), *given):
             with self.subTest(release.version):
@@ -524,7 +532,28 @@ class ReferenceRunTest(unittest.TestCase):
                 self.assertEqual(len(self.launched), 3)
                 for argv in self.launched:
                     self.assertEqual(argv[argv.index("--entrypoint") + 1], release.program)
-                    self.assertEqual(f"/files/db-analyser:{analyse.GIVEN}:ro" in argv, analyser is not None)
+                    self.assertEqual(f"{(self.root / 'work' / 'db-analyser').resolve()}:{analyse.GIVEN}:ro" in argv,
+                                     analyser is not None)
+                self.assertFalse((self.root / "work" / "db-analyser").exists())
+
+    def test_every_epoch_runs_the_analyser_that_was_checked(self):
+        release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
+        ran = []
+
+        def replaced(_):
+            mounted = next(a for a in self.launched[-1] if a.endswith(f":{analyse.GIVEN}:ro"))
+            ran.append(pathlib.Path(mounted.split(":")[0]).read_bytes())
+            file.write_bytes(b"another one")
+        self.opened = replaced
+        self.run_reference(release, analyser=file, seed_every=5)
+        self.assertEqual(ran, [b"the pinned one"] * 3)
+
+    def test_an_analyser_replaced_before_the_run_is_refused(self):
+        release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
+        file.write_bytes(b"another one")
+        with self.assertRaisesRegex(analyse.NoAnalyser, "is not the db-analyser of 12.0.1"):
+            self.run_reference(release, analyser=file)
+        self.assertEqual(self.launched, [])
 
     def test_an_analyser_that_cannot_be_started_ends_the_run(self):
         from unittest import mock

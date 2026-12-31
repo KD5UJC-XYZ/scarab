@@ -147,7 +147,7 @@ node that runs that build.
 pinned at until 2026-12-30: archive 266462815 bytes, SHA-256
 `09d1824f97604147b648f9d5f846e66c3b6bb063fd5d12c9dd3e26ef8ed28830`, source revision
 `d9ee5c7aae585c611c1f16111da100955451b998`. Its Haskell sources and dependencies are 12.0.1's, and the `db-analyser` of the two
-archives is the same file; the ledger state comparison takes 12.0.1's pools only.
+archives is the same file; the ledger state comparison needs 12.0.1 in pool 1, whose chain it reads.
 
 ## What the script verifies
 

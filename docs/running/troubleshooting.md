@@ -162,7 +162,8 @@ the `DijkstraGenesisHash` of the configuration with it (`f1d98b8c…`, not `079b
 the network's page:
 
 - **One corrected, the other not:** the node exits with status 1 and logs an `error` with `kind` `ConfigError` and a
-  message that names `GenesisHashMismatch`, the file, the hash the configuration lists and the one the file has. A configuration without a hash is not checked.
+  message that names `GenesisHashMismatch`, the file, the hash the configuration lists and the one the file has. A flat configuration without a hash is not checked;
+  one in cardano-config's format 5 has to have the hash and is refused without it.
 - **Neither corrected:** the node starts and says nothing, as cardano-node does. From protocol version 12 on it then
   counts 1.5% for a pool whose margin is lower, so its rewards, and with them its ledger state, are not the network's.
 - **Both corrected, on a database made with the old genesis:** the node exits with status 1 and logs an `error` with

@@ -75,13 +75,18 @@ def release_for(build, file):
         raise NoAnalyser(f"a reference image has only the db-analyser of {ANALYSERS[NodeBuild.RELEASE_11_1].version}: "
                          f"for {build} give --analyser, the one of {release.version} "
                          f"(prepare_reference_image.py --release {release.version} --analyser <directory>)")
+    require_pinned(release, file)
+    return release
+
+
+def require_pinned(release, file):
+    """NoAnalyser unless `file` is the pinned `db-analyser` of `release`."""
     try:
         found = hashlib.sha256(pathlib.Path(file).read_bytes()).hexdigest()
     except OSError as error:
         raise NoAnalyser(f"--analyser {file}: {error}") from error
     if found != release.sha256:
         raise NoAnalyser(f"--analyser {file} is not the db-analyser of {release.version}: its SHA-256 is {found}")
-    return release
 
 
 def require_node(release, node):

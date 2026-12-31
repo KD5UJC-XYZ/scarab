@@ -25,7 +25,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ledger
-from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NodeBuild, REFERENCE_IMAGE
+from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NodeBuild, REFERENCE_IMAGE, require_pinned
 
 OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
@@ -117,6 +117,19 @@ def require_whole(target, listed):
         if now < size:
             raise AnalyserError(f"db-analyser cut {name} from {size} to {now} bytes: the database is damaged there, "
                                 "let a node open it first")
+
+
+def own_analyser(release, analyser, work):
+    """The file every container of the run gets as its analyser: a copy of `analyser` in `work`, checked to be the one of
+    `release`, so that a file replaced during the run is not run. None when the image has the analyser."""
+    if release.program != GIVEN:
+        return None
+    copy = work / "db-analyser"
+    copy.unlink(missing_ok=True)  # an interrupted run's
+    shutil.copyfile(analyser, copy)
+    copy.chmod(0o755)
+    require_pinned(release, copy)
+    return copy
 
 
 def docker_launch(config_dir, db, source, cpus, memory, name, network_none=False, full_ledger_validation=False,
@@ -293,6 +306,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
     if not todo:
         source.require_unchanged()
         return index.rows
+    checked = own_analyser(release, analyser, work)
     segments = [todo[i:i + seed_every] for i in range(0, len(todo), seed_every)]
     seeds = [threading.Event() for _ in segments]
     seed_dir = work / "seeds"
@@ -326,7 +340,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
 
     def analyser_over(d, container):
         return Analyser(docker_launch(config_dir, d, immutable, cpus, memory, container, network_none,
-                                      full_ledger_validation, release, analyser), "/db", "/config/config.json", threshold)
+                                      full_ledger_validation, release, checked), "/db", "/config/config.json", threshold)
 
     def seed_chain():
         d = work / "seed"
@@ -385,6 +399,8 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
             for f in futures:
                 f.result()
     finally:  # however the run ends, no later one takes up rows of a source that changed
+        if checked is not None:
+            checked.unlink(missing_ok=True)
         source.require_unchanged()
     if failed:
         raise NotProjected(failed)
