@@ -56,13 +56,8 @@ object ByronSig:
   private def answered(
       result: Either[WitnessInputError | VerificationError, VerificationResult]
   ): Either[ProviderDefect, Boolean] = result match
-    case Left(input: WitnessInputError) =>
-      Left(
-        ProviderDefect.Ed25519(
-          VerificationError.ImplementationFailure(new IllegalStateException(input.toString))
-        )
-      )
-    case answer => ProviderDefect.witness(answer)
+    case Left(input: WitnessInputError) => Left(ProviderDefect.Ed25519(input))
+    case answer                         => ProviderDefect.witness(answer)
 
   /** The signing tag of a message kind followed by the CBOR protocol magic (`signTag`). */
   def tag(kind: Int, magic: Bytes): Bytes = ByronCbor.of(kind) ++ magic

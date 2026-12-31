@@ -29,5 +29,7 @@ A case has:
 
 `ByronEngineReferenceSuite` replays every line.
 
-Scope: the ledger's judgment alone, on states of one genesis with `k = 2`. The size check a node makes before it, the pool and
+Scope: the ledger's judgment alone, on states of one genesis with `k = 2`. A case with `from` starts from the state another
+submission left, ticked again to its slot. No node does that, as it submits to a state ticked once from its last block: these cases
+compare the rules on more states, not a pool's sequence. The size check a node makes before it, the pool and
 the wire are not here.

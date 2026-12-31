@@ -42,6 +42,10 @@ class ByronEngineReferenceSuite extends FunSuite:
         case Answer.Refused(_, _, _) | Answer.Malformed => known
     )
 
+  /** The session of a case, which starts from the state as the oracle does: after an earlier
+    * submission that state was ticked before, which [[ByronSession.at]] asks of no caller. Those
+    * cases compare the rules on one more state and say nothing of a session's life.
+    */
   private def session(c: Case): ByronSession =
     val slot = SlotNo.fromBigInt(c.slot).fold(e => fail(e.toString), identity)
     ByronSession

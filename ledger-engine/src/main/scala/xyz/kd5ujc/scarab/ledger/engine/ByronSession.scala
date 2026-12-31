@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.engine
 
-import xyz.kd5ujc.scarab.codec.{Bytes, WordedError}
+import xyz.kd5ujc.scarab.codec.WordedError
 import xyz.kd5ujc.scarab.ledger.byron.{ByronLedger, ByronLedgerState}
 import xyz.kd5ujc.scarab.ledger.state.SlotNo
 
@@ -13,13 +13,8 @@ import xyz.kd5ujc.scarab.ledger.state.SlotNo
   *
   * @param config
   *   the genesis, whether addresses carry the network's magic, and the signature verifier
-  * @param genesisKeys
-  *   the genesis keys, each once, which the rules count
   */
-final class ByronContext private[engine] (
-    val config: ByronLedger.Config,
-    private[engine] val genesisKeys: Set[Bytes]
-)
+final class ByronContext private[engine] (val config: ByronLedger.Config)
 
 /** Why a configuration of Byron is none the reference judges by. */
 enum ByronContextError extends WordedError:
@@ -34,18 +29,35 @@ enum ByronContextError extends WordedError:
     */
   case GenesisKeys(count: Int)
 
+  /** A protocol magic that is no `Word32` (`ProtocolMagicId`, `Cardano/Crypto/ProtocolMagic.hs`,
+    * cardano-ledger f649f975). A genesis file's is narrowed to one when it is read.
+    */
+  case ProtocolMagic(magic: Long)
+
+  /** A security parameter that is no `Word64` (`BlockCount`, `Common/BlockCount.hs`, cardano-ledger
+    * f649f975).
+    */
+  case SecurityParameter(k: BigInt)
+
   def message: String = this match
-    case EmptyEpochs        => "an epoch has no slots"
-    case GenesisKeys(count) => s"$count genesis keys are more than 255"
+    case ProtocolMagic(magic) => s"the protocol magic $magic is outside 32 bits"
+    case SecurityParameter(k) => s"the security parameter $k is outside 64 bits"
+    case EmptyEpochs          => "an epoch has no slots"
+    case GenesisKeys(count)   => s"$count genesis keys are more than 255"
 
 object ByronContext:
   /** The context of a Byron genesis. */
   def of(config: ByronLedger.Config): Either[ByronContextError, ByronContext] =
-    val keys = config.genesis.genesisKeys.toSet
+    val keys = config.genesisKeys.size
     for
+      _ <- word(config.magicId, 32, ByronContextError.ProtocolMagic(config.genesis.protocolMagic))
+      _ <- word(config.k, 64, ByronContextError.SecurityParameter(config.k))
       _ <- Either.cond(config.epochSlots > 0, (), ByronContextError.EmptyEpochs)
-      _ <- Either.cond(keys.sizeIs <= 255, (), ByronContextError.GenesisKeys(keys.size))
-    yield ByronContext(config, keys)
+      _ <- Either.cond(keys <= 255, (), ByronContextError.GenesisKeys(keys))
+    yield ByronContext(config)
+
+  private def word(value: BigInt, bits: Int, error: ByronContextError) =
+    Either.cond(value >= 0 && value.bitLength <= bits, (), error)
 
 /** Why a state cannot be ticked to a slot. */
 enum ByronSessionError extends WordedError:

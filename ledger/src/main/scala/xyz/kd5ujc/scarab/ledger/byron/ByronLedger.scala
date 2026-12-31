@@ -140,6 +140,11 @@ object ByronLedger:
     def k: BigInt = genesis.securityParam
     def epochSlots: BigInt = genesis.epochSlots
 
+    /** The genesis keys, each once: a set in the reference (`configGenesisKeyHashes`), whose size
+      * the votes are counted against (`Block/Validation.hs:436-441`, cardano-ledger f649f975).
+      */
+    val genesisKeys: Set[Bytes] = genesis.genesisKeys.toSet
+
     /** The network magic carried by addresses: none on a `RequiresNoMagic` network (mainnet). */
     def addressMagic: Option[Long] = Option.when(requiresNetworkMagic)(genesis.protocolMagic)
 
@@ -254,7 +259,7 @@ object ByronLedger:
         DelegationRules.update(
           DelegationRules.Env(
             config.magic,
-            config.genesis.genesisKeys.toSet,
+            config.genesisKeys,
             epochOf(config, slot),
             slot,
             config.k,
@@ -275,7 +280,7 @@ object ByronLedger:
             config.magic,
             config.k,
             slot,
-            config.genesis.genesisKeys.size,
+            config.genesisKeys.size,
             ticked.delegation.delegationMap,
             config.signatures
           ),

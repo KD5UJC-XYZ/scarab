@@ -29,8 +29,10 @@ import xyz.kd5ujc.scarab.crypto.witness.{VerificationError, VerificationResult, 
   * connection, and nothing is recorded as invalid or blamed. See `docs/design/domain-errors.md`.
   */
 enum ProviderDefect:
-  /** The Ed25519 verifier of a transaction witness failed. */
-  case Ed25519(error: VerificationError)
+  /** The Ed25519 verifier of a transaction witness failed, or called a key or a signature malformed
+    * whose length was checked before.
+    */
+  case Ed25519(error: VerificationError | WitnessInputError)
 
   /** The VRF verifier threw or broke its contract: `InternalFailure`, `PrimitiveContractViolation`
     * or a `Malformed` whose cause is an internal failure.

@@ -110,50 +110,61 @@ class ByronEngineRecordedSuite extends FunSuite:
 
   test("preprod's proposals and votes, submitted at their slots, leave what its blocks leave") {
     val config = configOf("fixtures/preprod/genesis/byron-genesis.json", true)
-    val context = ok(ByronContext.of(config))
-    val chain = blocks("fixtures/preprod/blocks.hex", config.epochSlots)
-    val (last, submitted) =
-      chain.foldLeft((ok(ByronLedger.initial(config)), Vector.empty[(BigInt, Int)])) {
-        case ((state, seen), (block, size)) =>
-          val slot = block.header.slot
-          val session = at(state, slot, context)
-          if block.header.isBoundary then
-            (ok(ByronLedger.applyBoundary(session.state, block.header, size)), seen)
-          else
-            val body = ok(ByronBody.decode(block.body))
-            val update = items(items(ok(CborRead.decode(block.body)))(3))
-            val payloads = items(update(0)).map(2 -> _) ++ items(update(1)).map(3 -> _)
-            val end = payloads.foldLeft(session) { case (s, (kind, node)) =>
-              val payload = ByronCbor.of(0x82, kind) ++ node.original
-              assertEquals(ok(ByronPayload.submitted(payload)).canonical, payload)
-              ok(ByronEngine.submit(s, payload)) match
-                case ByronVerdict.Accepted(next, _) => next
-                case other                          => fail(s"slot $slot: $other")
-            }
-            val after =
-              ok(
-                ByronLedger.applyMain(config, session.state, block.header, size, body)
-              )
-            if payloads.nonEmpty then
-              // the block also endorses, and moves confirmed software to the application versions
-              assertEquals(end.state.update.votes, after.update.votes, s"slot $slot")
-              assertEquals(end.state.update.confirmed, after.update.confirmed, s"slot $slot")
-              assertEquals(
-                end.state.update.registeredProtocol,
-                after.update.registeredProtocol,
-                s"slot $slot"
-              )
-              assertEquals(
-                end.state.update.registrationSlot,
-                after.update.registrationSlot,
-                s"slot $slot"
-              )
-            (after, seen ++ payloads.map((kind, _) => slot -> kind))
-      }
+    val (last, submitted) = proposalsAndVotes(config)
     assertEquals(submitted.count(_._2 == 2), 2)
     assertEquals(submitted.count(_._2 == 3), 14)
     assert(last.update.adoptedVersion.major > 0, last.update.adoptedVersion.toString)
+    // the keys are a set, so one given twice needs no more votes in either path
+    val keys = config.genesis.genesisKeys
+    val twice = config.copy(genesis = config.genesis.copy(genesisKeys = keys ++ keys))
+    assertEquals(proposalsAndVotes(twice), (last, submitted))
   }
+
+  /** Preprod's Byron blocks applied from the genesis, the proposals and votes of each submitted
+    * before it and compared with what it leaves: the last state, and the slot and kind of each.
+    */
+  private def proposalsAndVotes(
+      config: ByronLedger.Config
+  ): (ByronLedgerState, Vector[(BigInt, Int)]) =
+    val context = ok(ByronContext.of(config))
+    val chain = blocks("fixtures/preprod/blocks.hex", config.epochSlots)
+    chain.foldLeft((ok(ByronLedger.initial(config)), Vector.empty[(BigInt, Int)])) {
+      case ((state, seen), (block, size)) =>
+        val slot = block.header.slot
+        val session = at(state, slot, context)
+        if block.header.isBoundary then
+          (ok(ByronLedger.applyBoundary(session.state, block.header, size)), seen)
+        else
+          val body = ok(ByronBody.decode(block.body))
+          val update = items(items(ok(CborRead.decode(block.body)))(3))
+          val payloads = items(update(0)).map(2 -> _) ++ items(update(1)).map(3 -> _)
+          val end = payloads.foldLeft(session) { case (s, (kind, node)) =>
+            val payload = ByronCbor.of(0x82, kind) ++ node.original
+            assertEquals(ok(ByronPayload.submitted(payload)).canonical, payload)
+            ok(ByronEngine.submit(s, payload)) match
+              case ByronVerdict.Accepted(next, _) => next
+              case other                          => fail(s"slot $slot: $other")
+          }
+          val after =
+            ok(
+              ByronLedger.applyMain(config, session.state, block.header, size, body)
+            )
+          if payloads.nonEmpty then
+            // the block also endorses, and moves confirmed software to the application versions
+            assertEquals(end.state.update.votes, after.update.votes, s"slot $slot")
+            assertEquals(end.state.update.confirmed, after.update.confirmed, s"slot $slot")
+            assertEquals(
+              end.state.update.registeredProtocol,
+              after.update.registeredProtocol,
+              s"slot $slot"
+            )
+            assertEquals(
+              end.state.update.registrationSlot,
+              after.update.registrationSlot,
+              s"slot $slot"
+            )
+          (after, seen ++ payloads.map((kind, _) => slot -> kind))
+    }
 
   test("preprod's genesis certificates are refused as submissions: their epoch is taken") {
     val config = configOf("fixtures/preprod/genesis/byron-genesis.json", true)

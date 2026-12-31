@@ -78,10 +78,14 @@ class ByronEngineOutcomeSuite extends FunSuite:
   }
 
   test("a verifier that calls a checked signature malformed is no verdict") {
-    verdictsWith((_, _, _) => Left(WitnessInputError.MalformedSignatureLength(63))).foreach {
-      case (_, Left(NoVerdict.Defect(RuleDefect.ByronProvider(ProviderDefect.Ed25519(_))))) => ()
-      case (name, verdict) => fail(s"$name: $verdict")
-    }
+    val input = WitnessInputError.MalformedSignatureLength(63)
+    verdictsWith((_, _, _) => Left(input)).foreach((name, verdict) =>
+      assertEquals(
+        verdict,
+        Left(NoVerdict.Defect(RuleDefect.ByronProvider(ProviderDefect.Ed25519(input)))),
+        name
+      )
+    )
   }
 
   test("a verifier that throws is no verdict") {
@@ -130,7 +134,7 @@ class ByronEngineOutcomeSuite extends FunSuite:
     assertEquals(ok(ByronSession.at(genesis, slotNo(greatest), context)).slot, slotNo(greatest))
   }
 
-  test("a genesis the reference panics on has no context") {
+  test("a genesis the reference panics on, or cannot hold, has no context") {
     val keys = (0 to 255).toVector.map(i => ByronCbor.of(i) ++ Bytes.fromArray(new Array[Byte](27)))
     def of(genesisKeys: Vector[Bytes], k: BigInt) = ByronContext
       .of(config.copy(genesis = config.genesis.copy(genesisKeys = genesisKeys, securityParam = k)))
@@ -138,6 +142,15 @@ class ByronEngineOutcomeSuite extends FunSuite:
     assertEquals(of(keys, 2), Left(ByronContextError.GenesisKeys(256)))
     assertEquals(of(keys.take(255), 2), Right(()))
     assertEquals(of(keys, 0), Left(ByronContextError.EmptyEpochs))
+    def ofMagic(magic: Long) = ByronContext
+      .of(config.copy(genesis = config.genesis.copy(protocolMagic = magic)))
+      .map(_ => ())
+    assertEquals(ofMagic(0xffffffffL), Right(()))
+    assertEquals(ofMagic(0x100000000L), Left(ByronContextError.ProtocolMagic(0x100000000L)))
+    assertEquals(ofMagic(-1), Left(ByronContextError.ProtocolMagic(-1)))
+    val past = BigInt(1) << 64
+    assertEquals(of(keys.take(1), past - 1), Right(()))
+    assertEquals(of(keys.take(1), past), Left(ByronContextError.SecurityParameter(past)))
     // the reference's genesis keys are a set
     assertEquals(of(keys.take(255) ++ keys.take(1), 2), Right(()))
   }

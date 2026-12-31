@@ -114,7 +114,7 @@ object ByronEngine:
     val slot = session.slot.toBigInt
     val env = DelegationRules.Env(
       config.magic,
-      session.context.genesisKeys,
+      config.genesisKeys,
       slot / config.epochSlots,
       slot,
       config.k,
@@ -133,7 +133,7 @@ object ByronEngine:
       config.magic,
       config.k,
       session.slot.toBigInt,
-      session.context.genesisKeys.size,
+      config.genesisKeys.size,
       session.state.delegation.delegationMap,
       config.signatures
     )

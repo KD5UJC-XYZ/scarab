@@ -325,7 +325,8 @@ delegation. `at` refuses only a slot before the state's last. The same slot is t
 ended with.
 
 `ByronContext.of` refuses an epoch of no slots and more than 255 genesis keys: the reference panics on both (`fromSlotNumber`,
-`Slotting/EpochAndSlotCount.hs`; `toNumGenKeys`, `Byron/API/Mempool.hs`), so there is no answer to give. The second panic is only
+`Slotting/EpochAndSlotCount.hs`; `toNumGenKeys`, `Byron/API/Mempool.hs`), so there is no answer to give. It also refuses a protocol magic
+outside `Word32` and a `k` outside `Word64`, which the reference cannot hold. The second panic is only
 of a proposal, a vote and the end of an epoch; the engine refuses such a genesis for the other payloads too.
 
 Four things are the caller's obligations, stated on the constructor: that the outputs are the whole set, that the state is of the
@@ -366,7 +367,8 @@ fault.
   the accepted certificates are the oracle's.
 - The recorded blocks compare a proposal and a vote with Scarab's own block rule, which is a check of the two paths against each other and
   no evidence about the reference beyond the chain's own acceptance.
-- The oracle's states are of one small genesis with `k = 2`. The fields inside an error are not compared, except for the kind of lovelace error.
+- The oracle's states are of one small genesis with `k = 2`. A case that follows another ticks the state that one left, which no
+  session does; it compares the rules on that state. The fields inside an error are not compared, except for the kind of lovelace error.
 - One recorded mainnet payment is left out, as the outputs it spends are not recorded.
 - No payload was found that exhausts the reader's stack; that outcome is tested on the mapping itself (`OutcomeMappingSuite`).
 
