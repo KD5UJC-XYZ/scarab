@@ -377,7 +377,7 @@ No format changes: the session holds `ByronLedgerState` as it is.
 
 ### 9.2 Dijkstra
 
-**Status: proposed 2026-12-31, not implemented.** Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
+**Status: accepted for implementation 2026-12-31, not implemented.** Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
 ouroboros-consensus ee9649b0. Those of 12.0 are ea09ca5b and, for the ledger, one revision per package
 ([ADR 0001](../adr/0001-haskell-node-as-reference.md)): the Dijkstra package is at 89d02d31, the core package is not. Paths under `Dijkstra/` are of
 `eras/dijkstra/impl/src/Cardano/Ledger`. Much of the port in `ledger` cites 9df9f98c; what this section relies on is read again at the build's own pin.
@@ -404,8 +404,8 @@ each pin). So evidence of one says nothing of the other, and each is called cove
 | `submit` | `[body, witnesses, auxiliary data]`, or four items with a `true` third (`decodeDijkstraTopTxInMempool`, `Dijkstra/Tx.hs`) | `DijkstraTx.fromSubmission` | Valid; `false` is malformed |
 | `inBlock` | `[body, witnesses, auxiliary data, flag]` (`decodeDijkstraTopTxInBlock`) | `DijkstraClosure.deserializeTxForLeios`, the whole-byte reader of that form | As written |
 
-A submission whose scripts are run and fail is refused with `ValidationTagMismatch`, and is never accepted with
-`Phase2Invalid`. Where the scripts' contexts cannot be made it is refused with `CollectErrors`, and no script runs. The node tries a
+A submission whose Plutus scripts are run and fail is refused with `ValidationTagMismatch`, and is never accepted with
+`Phase2Invalid`. Where their contexts cannot be made it is refused with `CollectErrors`, and no Plutus script runs. The node tries a
 peer's transaction again with the other flag if the mismatch is its only failure; that stays the node's. The id and the witnesses are over the body's bytes as sent.
 
 **What runs.**
