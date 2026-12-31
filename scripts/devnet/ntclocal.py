@@ -21,12 +21,13 @@ import threading
 import time
 
 from . import cborspan, ntcquery
-from .cbor import enc
+from .cbor import Tag, enc, head
 from .eracases import Held
 from .ntcquery import decode
 from .util import REPO
 
 MONITOR, CHAIN_SYNC = 9, 5
+DIJKSTRA = 7  # its index among the eras
 
 
 def blake(data):
@@ -440,6 +441,24 @@ def byron_submissions(root=None):
         "byron-vote-wide-voter-key-whole": _byron("vote", _list([_wide(vote[0])] + vote[1:])),
     }
     return refused, answered
+
+
+def decodes_dijkstra(reference_build):
+    """Whether `ntc` sends transactions of Dijkstra, an era after the ledger's, under `--reference-build`
+    `reference_build`. cardano-node 11.2.4 reads one and then reads it again as the ledger's (`matchTx`,
+    ouroboros-consensus 88ae3dbc `HardFork/Combinator/InjectTxs.hs:215-247`); 11.1.3 answers the era mismatch. The
+    later builds read it again too, with a later Dijkstra decoder, which these transactions were not tried on."""
+    return reference_build == "11.2"
+
+
+def dijkstra_refused(tx):
+    """{label: `GenTx`} of the Conway transaction `tx` sent as one of Dijkstra with an update proposal in its body,
+    key 6, which Dijkstra's decoder does not know (cardano-ledger 29a7d656 `Dijkstra/TxBody.hs:348-470`). The proposal,
+    `[{}, 0]`, is one that Babbage's decoder reads, so the key is all that is wrong."""
+    body, *rest = _items(tx)
+    entries = _items(body)
+    changed = head(5, len(entries) // 2 + 1) + b"".join(entries) + b"\x06\x82\xa0\x00"
+    return {"dijkstra-update-whole": enc([DIJKSTRA, Tag(24, _list([changed, *rest]))])}
 
 
 def _submission_closes(opener, item):
