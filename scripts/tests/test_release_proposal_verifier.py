@@ -223,6 +223,8 @@ class PromotionTests(unittest.TestCase):
         fx.git('cherry-pick', self.alpha)
         with self.assertRaisesRegex(ValueError, 'does not follow its source'):
             self.check('gh-readonly-queue/dev/pr-7-' + self.main, fx.git('rev-parse', 'HEAD'))
+        with self.assertRaisesRegex(ValueError, 'does not follow its source'):
+            self.check('release-please--branches--dev', fx.git('rev-parse', 'HEAD'))
 
     def test_what_a_release_branch_releases(self):
         """The request that a push to a release branch makes, with the real verifier."""
@@ -269,6 +271,15 @@ class PromotionTests(unittest.TestCase):
         first = tip
         self.assertIn('v0.2.0-alpha.0', ask())
         main = promote(later)  # main holds the proposal, but its tests ran on a later commit
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+            ask()
+        # nor is the head of the proposal's own branch, which dev squashed
+        fx.git('checkout', '-q', '-B', 'squashed', self.main)
+        fx.git('cherry-pick', '--no-commit', self.alpha)
+        fx.git('commit', '-qm', 'squashed')
+        squashed, main = fx.commit({'docs/later.md': 'later\n'}), self.main
+        main = promote(squashed)
+        self.assertNotEqual(fx.git('merge-base', main, self.alpha), self.alpha)
         with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
             ask()
         main = self.main

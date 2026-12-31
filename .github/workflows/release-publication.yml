@@ -265,7 +265,7 @@ jobs:
       - name: Authenticate registry transport
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/bin/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Mint protected environment release App token
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
@@ -369,7 +369,7 @@ jobs:
       - name: Authenticate registry transport
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/bin/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build trusted verifier JDK and retain immutable local image ID
         run: |
           docker build -f docker/jdk.Dockerfile -t scarab-publication-verifier:ci .
@@ -444,7 +444,7 @@ jobs:
       - name: Authenticate registry transport
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/bin/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: verify-staged-receipt
@@ -497,7 +497,7 @@ jobs:
       - name: Authenticate registry transport
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/bin/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - name: Build trusted verifier JDK and retain immutable local image ID
         run: |
           docker build -f docker/jdk.Dockerfile -t scarab-publication-verifier:ci .
@@ -572,7 +572,7 @@ jobs:
       - name: Authenticate registry transport
         env:
           GH_TOKEN: ${{ github.token }}
-        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/bin/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: verify-public-receipt

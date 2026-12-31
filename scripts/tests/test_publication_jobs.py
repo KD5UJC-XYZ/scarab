@@ -2,16 +2,24 @@
 """Which jobs of release-publication.yml run: a fresh publication, one that takes up a retained candidate, and one of a
 release that is out already. GitHub skips a job without a status function in its condition when any job before it, however
 far back, was skipped or failed, so a run could end green with nothing published."""
+import hashlib
+import io
+import os
 from pathlib import Path
 import re
 import sys
+import tarfile
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_ci_parity import read_yaml
+import install_publication_tools
+import publication_job
 
-JOBS = read_yaml((Path(__file__).resolve().parents[2] / ".github/workflows/release-publication.yml").read_text(
-    encoding="utf-8"))["jobs"]
+TEXT = (Path(__file__).resolve().parents[2] / ".github/workflows/release-publication.yml").read_text(encoding="utf-8")
+JOBS = read_yaml(TEXT)["jobs"]
 AFTER = ["stage", "verify-staged", "publish", "verify-public", "finalize"]
 
 
@@ -76,6 +84,37 @@ class PublicationJobsTest(unittest.TestCase):
                           ("verify-public", ["stage", "verify-staged", "publish"])):
             with self.subTest(name):
                 self.assertEqual(self.ran(self.FRESH, "draft-staged", failed={name}), ran)
+
+
+class ToolsTest(unittest.TestCase):
+    def test_the_installed_tools_are_used_where_they_are_installed(self):
+        content = b"#!/bin/sh\n"
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
+            member = tarfile.TarInfo("tool")
+            member.size = len(content)
+            bundle.addfile(member, io.BytesIO(content))
+        data = archive.getvalue()
+        pins = {"schemaVersion": 1, "platform": "linux/amd64", "tools": {name: {
+            "version": "1.0.0", "sha256": hashlib.sha256(data).hexdigest(), "member": "tool",
+            "url": f"https://github.com/{repository}/releases/download/v1.0.0/{name}_1.0.0_linux_amd64.tar.gz"}
+            for name, repository in (("gh", "cli/cli"), ("oras", "oras-project/oras"))}}
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch) / "publication-tools"
+            with mock.patch.object(install_publication_tools.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(data)):
+                install_publication_tools.install(directory, pins)
+            used = re.findall(r'"\$RUNNER_TEMP/(publication-tools/[^"]+)"', TEXT)
+            self.assertTrue(used)
+            for path in used:
+                self.assertTrue((Path(scratch) / path).is_file(), path)
+            environment = {**dict.fromkeys(("RELEASE_CHANNEL", "RELEASE_SOURCE", "RELEASE_TAG", "GITHUB_REPOSITORY",
+                                            "TRUSTED_SOURCE", "IMAGE_REPOSITORY"), "x"), "RUNNER_TEMP": scratch}
+            with mock.patch.dict(os.environ, environment), mock.patch.object(sys, "argv", ["publication_job.py", "reserve"]), \
+                    mock.patch.object(publication_job.subprocess, "run") as started:
+                publication_job.main()
+            command = started.call_args.args[0]
+            self.assertEqual(command[0], sys.executable, "the interpreter that has the notes collector")
+            self.assertTrue((Path(command[command.index("--tools") + 1]) / "oras").is_file())
 
 
 if __name__ == "__main__":

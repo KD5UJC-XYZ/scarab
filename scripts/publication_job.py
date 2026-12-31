@@ -5,6 +5,7 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 from publication_common import GitHub, canonical, load_json, require
 from publication_policy import approved_already, environment_snapshot
@@ -97,18 +98,18 @@ def main():
         with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
             stream.write('environment=' + snapshot['environment'] + '\n')
         return
-    tools = temporary / 'publication-tools/bin'
+    tools = temporary / 'publication-tools'
     if args.operation == 'prepare':
-        command = ['python3', 'scripts/prepare_publication.py', '--candidate', str(candidate), *common,
+        command = [sys.executable, 'scripts/prepare_publication.py', '--candidate', str(candidate), *common,
                    '--candidate-sha256', os.environ['CANDIDATE_SHA256']]
     elif args.operation.startswith('verify-'):
-        command = ['python3', 'scripts/verify_published_release.py', *common, '--repository', os.environ['GITHUB_REPOSITORY'],
+        command = [sys.executable, 'scripts/verify_published_release.py', *common, '--repository', os.environ['GITHUB_REPOSITORY'],
                    '--candidate-sha256', os.environ['CANDIDATE_SHA256'], '--image-repository', os.environ['IMAGE_REPOSITORY'],
                    '--phase', args.operation.removeprefix('verify-'), '--run-id', os.environ['GITHUB_RUN_ID'],
                    '--tools', str(tools), '--jdk-image', os.environ['VERIFIER_JDK'],
                    '--output', str(temporary / (args.operation + '-result'))]
     else:
-        command = ['python3', 'scripts/publish_release.py', args.operation, *common,
+        command = [sys.executable, 'scripts/publish_release.py', args.operation, *common,
                    '--repository', os.environ['GITHUB_REPOSITORY'], '--trusted-source', os.environ['TRUSTED_SOURCE'],
                    '--image-repository', os.environ['IMAGE_REPOSITORY'], '--policy', 'release/publication-policy.json',
                    '--environment-snapshot', str(temporary / 'preflight/environment.json'), '--tools', str(tools)]

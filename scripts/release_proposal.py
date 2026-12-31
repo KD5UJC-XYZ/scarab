@@ -49,6 +49,11 @@ def is_ancestor(repo, older, newer):
     return done.returncode == 0
 
 
+def require_follows(repo, commit, receipt):
+    require(fragments.git(repo, "show", "-s", "--format=%P", commit).decode().split() == [receipt["source"]],
+            f"the proposal {commit} does not follow its source {receipt['source']} directly")
+
+
 def proposal_commits(repo, commits, version, data):
     """`(commit, proposal)` of each non-merge commit in `commits` that added this receipt and is that very proposal, made
     right after its source, so that no commit between the two is missing from its version and notes; one at least. There can be two: the commit of a proposal's branch, and the squashed one that landed."""
@@ -62,8 +67,7 @@ def proposal_commits(repo, commits, version, data):
         try:
             loaded = load_proposal(repo, adder)
             require(loaded["receipt"]["version"] == version, "added file is not that proposal's receipt")
-            require(fragments.git(repo, "show", "-s", "--format=%P", adder).decode().split() == [loaded["receipt"]["source"]],
-                    f"the proposal {adder} does not follow its source {loaded['receipt']['source']} directly")
+            require_follows(repo, adder, loaded["receipt"])
             found.append((adder, loaded))
         except ValueError as error:
             failures.append(str(error))
@@ -120,8 +124,8 @@ def released(repo, tip, main):
     for commit, loaded in proposal_commits(repo, tip, version, data):
         # the merge that brought it: the first state of the branch that holds it
         merge, *parents = next(row for row in map(str.split, line) if len(row) == 1 or not is_ancestor(repo, commit, row[1]))
-        # one that main holds, but took with later work, is not urgent: the tests ran on that later commit
-        if commit not in promoted and (is_ancestor(repo, commit, main) or commit not in parents[1:] or fragments.git(repo, "diff", "--name-only", commit, merge)):
+        # one that main holds, squashed or as it is, but took with later work, is not urgent: the tests ran on that later commit
+        if commit not in promoted and (exists(repo, main, f".release/proposals/{version}.json") or commit not in parents[1:] or fragments.git(repo, "diff", "--name-only", commit, merge)):
             continue
         if parents and exists(repo, parents[0], PROPOSAL):
             require_successor(repo, loaded["receipt"], proposal_at(repo, parents[0])[1])
@@ -186,7 +190,7 @@ def check_branch(repo, branch, base, cut, same_repo):
     fragments.commit(repo, cut)
     if branch.startswith(PROPOSAL_BRANCH_PREFIX):
         require(same_repo, "proposal branch must be in this repository")
-        load_proposal(repo, cut)
+        require_follows(repo, cut, load_proposal(repo, cut)["receipt"])
         return [cut]
     origin, touched = touched_receipts(repo, base, cut)
     if not touched:

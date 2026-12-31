@@ -860,7 +860,8 @@ CONTROL_PATHS = (
     "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/release_source.py",
     "scripts/codex_review.py", "scripts/publication_common.py", "scripts/open_promotion.py",
     "release/publication-policy.json", "scripts/release_proposal.py", "scripts/check_build_identity.py",
-    "scripts/request_release.py", "scripts/release-please/**",
+    "scripts/request_release.py", "scripts/release-please/**", "scripts/release_proposal_fragments.py",
+    "scripts/release/requirements.txt",
     "AGENTS.md", "CLAUDE.md",
 )
 # A path is matched whole, a line break in it included.

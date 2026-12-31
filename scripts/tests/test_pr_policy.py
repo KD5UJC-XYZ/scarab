@@ -1329,6 +1329,7 @@ class ControlTests(unittest.TestCase):
                      # what the required check of a release proposal runs
                      "scripts/release_proposal.py", "scripts/release-please/recheck.cjs",
                      "scripts/release-please/package-lock.json", "scripts/check_build_identity.py",
+                     "scripts/release_proposal_fragments.py", "scripts/release/requirements.txt",
                      "scripts/guards.py", "scripts/ci_changes.py", "scripts/ci_test_shards.py",
                      # the commit the guards compare a change with
                      "scripts/change_base.py",
