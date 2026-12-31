@@ -17,6 +17,17 @@ name: Conformance reports
 on:
   schedule:
     - cron: '17 8 * * *'
+  workflow_call:
+    inputs:
+      ledger-rules:
+        type: boolean
+        default: true
+      uplc-conformance:
+        type: boolean
+        default: true
+      cbor-decoding:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       ledger-rules:
@@ -53,7 +64,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.event_name == 'schedule' && 'conformance-nightly' || 'conformance-reports' }}
+  group: ${{ github.workflow == 'Promotion tests' && format('promotion-conformance-{0}', github.run_id) || github.event_name == 'schedule' && 'conformance-nightly' || 'conformance-reports' }}
   cancel-in-progress: false
 
 jobs:
@@ -85,9 +96,8 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/scarab
-          key: sbt-conformance-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          key: sbt-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
-            sbt-conformance-${{ runner.os }}-
             sbt-${{ runner.os }}-
 
       - name: Write and check the reports
@@ -215,9 +225,8 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/scarab
-          key: sbt-conformance-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          key: sbt-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
-            sbt-conformance-${{ runner.os }}-
             sbt-${{ runner.os }}-
 
       # run.py probes the CPU in the image before it builds the tools: off the reference CPU, and without

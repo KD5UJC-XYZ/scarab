@@ -11,6 +11,7 @@ on:
   schedule:
     - cron: '29 5 * * *'
     - cron: '29 7 * * 0'
+  workflow_call:
   workflow_dispatch:
     inputs:
       seed:
@@ -26,7 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: faults
+  # A promotion's run (promotion-tests.yml) has a group of its own: a group keeps one waiting run and cancels others.
+  group: ${{ github.workflow == 'Promotion tests' && format('promotion-faults-{0}', github.run_id) || 'faults' }}
   cancel-in-progress: false
 
 jobs:
@@ -79,9 +81,8 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/scarab
-          key: sbt-e2e-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          key: sbt-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
-            sbt-e2e-${{ runner.os }}-
             sbt-${{ runner.os }}-
 
       - name: Build the JDK image (digest-pinned Temurin)

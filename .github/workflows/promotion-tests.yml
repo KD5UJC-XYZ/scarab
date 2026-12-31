@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Promotion tests
+
+# The nightly tests on the commit of a promotion: dispatched on its branch `promote/<commit>`, an unmoving snapshot of
+# `dev`, whose promotion to `main` needs them all green. GitHub records the commit and the branch of the run, so the run
+# itself is the evidence. It takes no input: it cannot be made to test less. It runs the workflow text of the snapshot,
+# so a nightly that a change on `dev` repairs passes here. Not part of it: the drift of the published conformance score,
+# which upstream can turn red, and the CPU times of uplc-turbo, a trend.
+# scripts/tests/test_nightly_source.py checks that every nightly test is here.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promotion-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: e2e
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+
+  fuzz:
+    name: fuzz
+    permissions:
+      contents: read
+    uses: ./.github/workflows/fuzz.yml
+
+  faults:
+    name: faults
+    permissions:
+      contents: read
+    uses: ./.github/workflows/faults.yml
+
+  conformance:
+    name: conformance
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/conformance.yml
+
+  secret-timing:
+    name: secret-timing
+    permissions:
+      contents: read
+    uses: ./.github/workflows/secret-timing.yml
+
+  devnet-compose:
+    name: devnet-compose
+    permissions:
+      contents: read
+    uses: ./.github/workflows/devnet-compose.yml

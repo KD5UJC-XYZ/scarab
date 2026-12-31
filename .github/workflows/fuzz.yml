@@ -7,6 +7,7 @@ name: Fuzz
 on:
   schedule:
     - cron: '47 2 * * *'
+  workflow_call:
   workflow_dispatch:
     inputs:
       cases:
@@ -26,19 +27,68 @@ permissions:
   contents: read
 
 concurrency:
-  group: fuzz
+  # A promotion's run (promotion-tests.yml) has a group of its own: a group keeps one waiting run and cancels others.
+  group: ${{ github.workflow == 'Promotion tests' && format('promotion-fuzz-{0}', github.run_id) || 'fuzz' }}
   cancel-in-progress: false
 
 jobs:
   source:
     uses: ./.github/workflows/nightly-source.yml
 
-  fuzz:
-    name: fuzz the decoders
+  # The seeds, in up to four runs of consecutive seeds. "Re-run failed jobs" keeps them, so a failed seed is run again.
+  plan:
+    name: seeds
     needs: [source]
     cache-mode: read
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      cases: ${{ steps.seeds.outputs.cases }}
+      seeds: ${{ steps.seeds.outputs.seeds }}
+      runs: ${{ steps.seeds.outputs.runs }}
+    steps:
+      - name: Choose the seeds
+        id: seeds
+        env:
+          INPUT_CASES: ${{ github.event.inputs.cases }}
+          INPUT_FIRST_SEED: ${{ github.event.inputs.first-seed }}
+          INPUT_SEEDS: ${{ github.event.inputs.seeds }}
+        run: |
+          cases="${INPUT_CASES:-60000}"
+          seeds="${INPUT_SEEDS:-8}"
+          first="${INPUT_FIRST_SEED:-}"
+          if [ -z "$first" ]; then first=$(( ( $(date -u +%s) * 1000 ) / 86400 )); fi
+          # without leading zeros, which the shell reads as octal; 18 digits, so that no sum below overflows
+          for name in cases seeds first; do
+            if ! [[ "${!name}" =~ ^0*([0-9]{1,18})$ ]]; then echo "$name is not a number of up to 18 digits: ${!name}"; exit 1; fi
+            printf -v "$name" '%s' "${BASH_REMATCH[1]}"
+          done
+          if [ "$seeds" -lt 1 ]; then echo "no seed to run"; exit 1; fi
+          each=$(( (seeds + 3) / 4 ))
+          # a seed is text in the matrix: an expression's number holds 15 digits
+          runs=""
+          for (( seed = first; seed < first + seeds; seed += each )); do
+            left=$(( first + seeds - seed ))
+            runs+="${runs:+,}{\"first\":\"$seed\",\"count\":$(( left < each ? left : each ))}"
+          done
+          {
+            echo "cases=$cases"
+            echo "seeds=$seeds"
+            echo "runs=[$runs]"
+          } >> "$GITHUB_OUTPUT"
+          echo "fuzz $cases $first $seeds (seeds $first to $(( first + seeds - 1 ))): [$runs]"
+
+  fuzz:
+    name: fuzz the decoders, ${{ matrix.run.count }} from seed ${{ matrix.run.first }}
+    needs: [source, plan]
+    cache-mode: read
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      # every seed runs to its end, so that one failing seed does not hide another's
+      fail-fast: false
+      matrix:
+        run: ${{ fromJSON(needs.plan.outputs.runs) }}
     defaults:
       run:
         shell: bash
@@ -63,40 +113,56 @@ jobs:
           library=$(python3 scripts/sodium_oracle.py --download --download-dir "$RUNNER_TEMP/sodium-source" --out "$RUNNER_TEMP/sodium")
           test -f "$library"
           echo "SCARAB_SODIUM_ORACLE=$library" >> "$GITHUB_ENV"
-      - name: Choose the seeds
-        id: seeds
-        env:
-          INPUT_CASES: ${{ github.event.inputs.cases }}
-          INPUT_FIRST_SEED: ${{ github.event.inputs.first-seed }}
-          INPUT_SEEDS: ${{ github.event.inputs.seeds }}
-        run: |
-          cases="${INPUT_CASES:-60000}"
-          seeds="${INPUT_SEEDS:-8}"
-          first="${INPUT_FIRST_SEED:-}"
-          if [ -z "$first" ]; then first=$(( ( $(date -u +%s) * 1000 ) / 86400 )); fi
-          for v in "$cases" "$seeds" "$first"; do
-            case "$v" in ''|*[!0-9]*) echo "not a number: $v"; exit 1;; esac
-          done
-          {
-            echo "cases=$cases"
-            echo "seeds=$seeds"
-            echo "first=$first"
-          } >> "$GITHUB_OUTPUT"
-          echo "fuzz $cases $first $seeds (seeds $first to $(( first + seeds - 1 )))"
       - name: Fuzz
         env:
-          CASES: ${{ steps.seeds.outputs.cases }}
-          FIRST: ${{ steps.seeds.outputs.first }}
-          SEEDS: ${{ steps.seeds.outputs.seeds }}
+          CASES: ${{ needs.plan.outputs.cases }}
+          FIRST: ${{ matrix.run.first }}
+          COUNT: ${{ matrix.run.count }}
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/logs"
-          bash scripts/sbtw "fuzz $CASES $FIRST $SEEDS" 2>&1 | tee "$RUNNER_TEMP/logs/fuzz.log"
-          python3 scripts/check_differential_fuzz.py "$RUNNER_TEMP/logs/fuzz.log" --cases "$CASES" --seeds "$SEEDS"
+          bash scripts/sbtw "fuzz $CASES $FIRST $COUNT" 2>&1 | tee "$RUNNER_TEMP/logs/fuzz-$FIRST.log"
+      # Only a passing run's log has this name, so the floors are never judged over a failed one.
+      - name: Hand the log to the floors
+        if: success()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fuzz-log-${{ matrix.run.first }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 30
+          overwrite: true
       - name: Upload the log
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: fuzz-${{ github.run_id }}
+          name: fuzz-failed-${{ matrix.run.first }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/logs
           retention-days: 30
+
+  floors:
+    name: the differential floors over every seed
+    needs: [source, plan, fuzz]
+    cache-mode: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - name: Download the logs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fuzz-log-*
+          path: ${{ runner.temp }}/logs
+          merge-multiple: true
+      - name: Check the floors
+        env:
+          CASES: ${{ needs.plan.outputs.cases }}
+          SEEDS: ${{ needs.plan.outputs.seeds }}
+          RUNS: ${{ needs.plan.outputs.runs }}
+        # exactly this plan's logs: an earlier attempt that chose other seeds left its own
+        run: |
+          mapfile -t logs < <(jq -r --arg dir "$RUNNER_TEMP/logs" '.[] | "\($dir)/fuzz-\(.first).log"' <<< "$RUNS")
+          python3 scripts/check_differential_fuzz.py "${logs[@]}" --cases "$CASES" --seeds "$SEEDS"
