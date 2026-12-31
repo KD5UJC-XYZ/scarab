@@ -127,7 +127,7 @@ the follower. A build without an analyser of its own is refused. `oracle_compare
 `--reference-build 11.2` and `12.0` too, `reference` with the same `--analyser`.
 
 The projection and the digest must have the same fields, and every ledger map the same keys. Only the Scala digest may have more, and
-only the fields its one form for all eras has for another era: `ppup` and `mir` from Conway, `gov` before it, the
+only the fields its one form for all eras has for another era: `ppup` from Conway, `gov` before it but for its `donation`, the
 parameters the era does not have, and `format`, the digest's own (`scala_only`, [`scripts/oracle/compare.py`](../../scripts/oracle/compare.py)).
 A snapshot is read only when its `state` and `tables` end where their content does and have the checksum in `meta`, which the
 three releases compute alike.
@@ -156,6 +156,7 @@ has it once, under `neverCompared`:
 | the digits of a rational parameter past the 16th | both sides write a double |
 | the values a parameter change proposes | both sides write the keys it sets |
 | the parameters of the enact state but the protocol version, and its treasury | the Scala digest has no field for it |
+| the actions the governance pulser enacts, but for their ids | both sides write the ids |
 | the proposals, DRep states and pool distribution saved for the governance pulser | the Scala digest has no field for it |
 | a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, cost, margin, number of delegators and account | the Scala digest has the pools' ids only |
 | the stake ratio and VRF key of a pool in the leaders' distribution | the Scala digest has no field for it |
@@ -166,7 +167,7 @@ has it once, under `neverCompared`:
 | the network of a reward account, and whether a pool's is a key's or a script's | the Scala digest has no field for it |
 | the certificate pointers of the accounts before Conway | the Scala digest has no field for it |
 
-The state queries of `soak` do compare the whole new-epoch state, byte for byte: `GetCBOR/DebugNewEpochState`, asked of both nodes at the
+The state queries of `soak` do compare the whole new-epoch state, byte for byte: `DebugNewEpochState`, asked of both nodes at the
 same point while the network runs ([`scripts/devnet/ledgercompare.py`](../../scripts/devnet/ledgercompare.py)).
 
 What only a Dijkstra state can hold is named for the state that holds it: Dijkstra's own protocol parameters, a pool's BLS key,

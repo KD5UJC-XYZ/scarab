@@ -25,8 +25,10 @@ def scala_only(era):
     other eras: `Projection.node` writes one form for all (`Query.scala`), and `format` is the digest's own
     (`StateDump.scala`). Every other object, and every ledger map, has the same keys on both sides."""
     index = ledger.ERA_NAMES.index(era)
-    return {"": {"format", "ppup", "mir"} if index >= ledger.CONWAY else {"format", "gov"},
-            "/params": ledger.params_absent(index)}
+    before_conway = {"/gov": {"proposals", "committee", "constitution", "committeeState", "prevGovActionIds", "ratify",
+                              "drepDistr"}}
+    return {"": {"format", "ppup"} if index >= ledger.CONWAY else {"format"}, "/params": ledger.params_absent(index),
+            **(before_conway if index < ledger.CONWAY else {})}
 
 
 def diff(reference, scala, extra=None, path=""):

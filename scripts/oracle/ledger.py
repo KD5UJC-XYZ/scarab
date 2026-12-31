@@ -157,6 +157,7 @@ NEVER_COMPARED = (
     ("the digits of a rational parameter past the 16th", "both sides write a double"),
     ("the values a parameter change proposes", "both sides write the keys it sets"),
     ("the parameters of the enact state but the protocol version, and its treasury", NO_FIELD),
+    ("the actions the governance pulser enacts, but for their ids", "both sides write the ids"),
     ("the proposals, DRep states and pool distribution saved for the governance pulser", NO_FIELD),
     ("a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, "
      "cost, margin, number of delegators and account", "the Scala digest has the pools' ids only"),
@@ -562,6 +563,8 @@ class Snapshot:
         epoch, before, current, es, ru = self.layout.new_epoch(nes)
         (treasury, reserves), ls, snaps = es[0], es[1], es[2]
         (cert, ust), announced = self.layout.ledger_state(ls)
+        if ust[0]:
+            raise ValueError("a state file with outputs in it: the UTxO is read from tables")
         govs = ust[3]
         (mark, set_, go), seated = self.layout.snapshots(snaps)
         (pools, future, retiring), keyed = self.layout.pool_states(cert[1] if era >= CONWAY else cert[0])
@@ -590,7 +593,6 @@ class Snapshot:
             view["numDormantEpochs"] = vstate[2]
             view["params"] = params(era, govs[3])
             view["gov"] = gov(govs, vstate, ust[5])
-            fgen, gen, mir = dstate[1], dstate[2], None
         else:
             _, dstate = cert
             view["accounts"] = {cred(c): {"balance": a[1], "deposit": a[2], "spool": a[3].hex() if a[3] else None,
@@ -598,11 +600,12 @@ class Snapshot:
             view["dreps"] = {}
             view["numDormantEpochs"] = 0
             view["params"] = params(era, govs[2])
-            fgen, gen, mir = dstate[1], dstate[2], dstate[3]
+            view["gov"] = {"donation": ust[5]}
             view["ppup"] = {"current": self.updates(govs[0]), "future": self.updates(govs[1])}
-            view["mir"] = {"reserves": {cred(c): v for c, v in mir[0].items()},
-                           "treasury": {cred(c): v for c, v in mir[1].items()},
-                           "deltaReserves": mir[2], "deltaTreasury": mir[3]}
+        fgen, gen, mir = dstate[1:]
+        view["mir"] = {"reserves": {cred(c): v for c, v in mir[0].items()},
+                       "treasury": {cred(c): v for c, v in mir[1].items()},
+                       "deltaReserves": mir[2], "deltaTreasury": mir[3]}
         view["genDelegs"] = {g.hex(): {"delegate": v[0].hex(), "vrf": v[1].hex()} for g, v in gen.items()}
         view["futureGenDelegs"] = sorted(
             ({"slot": k[0], "genesisKey": k[1].hex(), "delegate": v[0].hex(), "vrf": v[1].hex()} for k, v in fgen.items()),

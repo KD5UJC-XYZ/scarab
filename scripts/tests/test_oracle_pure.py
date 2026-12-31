@@ -186,8 +186,10 @@ class CompareTest(unittest.TestCase):
             return [path for path, _, _ in compare.diff({"params": {}}, scala, compare.scala_only(era))]
         both = {"params": {"decentralization": 0, "dRepDeposit": 0, "txFeeFixed": 1}, "format": "f", "gov": {}, "mir": {},
                 "ppup": {}, "other": 1}
-        self.assertEqual(found("shelley", both), ["/mir", "/other", "/params/decentralization", "/params/txFeeFixed", "/ppup"])
-        self.assertEqual(found("conway", both), ["/gov", "/other", "/params/dRepDeposit", "/params/txFeeFixed"])
+        self.assertEqual(found("shelley", both), ["/gov", "/mir", "/other", "/params/decentralization", "/params/txFeeFixed", "/ppup"])
+        self.assertEqual(found("conway", both), ["/gov", "/mir", "/other", "/params/dRepDeposit", "/params/txFeeFixed"])
+        self.assertEqual(compare.diff({"gov": {"donation": 0}}, {"gov": {"donation": 1, "proposals": [], "ratify": None}},
+                                      compare.scala_only("babbage")), [("/gov/donation", 0, 1)])
         self.assertEqual(found("dijkstra", both), found("conway", both))
 
     def test_a_scala_digest_of_every_era_has_no_other_field(self):
@@ -270,6 +272,25 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(self.NODE_12.stake_distribution([], [stake, pools]),
                          {"total": 13, "pools": {b"p".hex(): 11, b"q".hex(): 2}})
         self.assertEqual(self.NODE_12.stake_distribution([], [{}, {}]), {"total": 1, "pools": {}})
+
+
+class InstantaneousRewardsTest(unittest.TestCase):
+    def test_they_are_projected_in_every_era_an_entry_of_zero_included(self):
+        fixtures = pathlib.Path(__file__).resolve().parents[2] / "fixtures"
+        for name, layout in (("haskell-state/shelley-1000", ledger.Layout.NODE_11_1),
+                             ("haskell-state/babbage-4000", ledger.Layout.NODE_11_1),
+                             ("haskell-state-11.2/conway-317", ledger.Layout.NODE_11_2),
+                             ("haskell-state-12.0/conway-43", ledger.Layout.NODE_12_0),
+                             ("haskell-state-12.0/dijkstra-341", ledger.Layout.NODE_12_0)):
+            with self.subTest(name):
+                snapshot = ledger.Snapshot(fixtures / name, layout)
+                self.assertEqual(snapshot.projection(with_utxo=False)["mir"],
+                                 {"reserves": {}, "treasury": {}, "deltaReserves": 0, "deltaTreasury": 0})
+                epoch_state = snapshot.layout.new_epoch(snapshot.state[1])[3]
+                epoch_state[1][0][-1][3] = [{(0, b"a"): 0}, {(0, b"b"): 5}, -7, 7]
+                self.assertEqual(snapshot.projection(with_utxo=False)["mir"],
+                                 {"reserves": {"keyHash-61": 0}, "treasury": {"keyHash-62": 5},
+                                  "deltaReserves": -7, "deltaTreasury": 7})
 
 
 class Node12StateTest(unittest.TestCase):
