@@ -7,6 +7,12 @@ name: Nightly source
 # commit of `main` it started from. Any other event (by hand, a tag, a pull request) tests the commit it was started on.
 # The run itself is recorded on the commit of `main` that holds the workflow, so the commit tested is in this job's
 # notice and summary. The workflow's own text is `main`'s: a change to it on `dev` takes effect with the promotion.
+#
+# - "Re-run failed jobs" keeps the commit. "Re-run all jobs" of a scheduled run is refused, as `dev` may have moved
+#   since and the run would turn green on another commit: start the workflow by hand on `dev` instead.
+# - Its jobs may read the caches of `main` but not write them (`cache-mode: read`): a release build reads those, and
+#   the code of `dev` is not promoted yet.
+#
 # scripts/tests/test_nightly_source.py checks that every scheduled workflow uses this one or is listed as `main`'s.
 on:
   workflow_call:
@@ -36,6 +42,10 @@ jobs:
           sha=$GITHUB_SHA
           branch=$GITHUB_REF_NAME
           if [ "$EVENT" = schedule ]; then
+            if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+              echo "::error::a scheduled run is not run again as a whole, since dev may have moved: re-run its failed jobs, or start the workflow by hand on dev"
+              exit 1
+            fi
             dev=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)
             ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$dev?per_page=1" --jq .ahead_by)
             [[ "$dev" =~ ^[0-9a-f]{40}$ && "$ahead" =~ ^[0-9]+$ ]]

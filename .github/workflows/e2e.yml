@@ -62,6 +62,7 @@ jobs:
   devnet:
     name: ${{ matrix.job }}
     needs: [source, plan]
+    cache-mode: read
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -87,6 +88,7 @@ jobs:
           key: sbt-e2e-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
             sbt-e2e-${{ runner.os }}-
+            sbt-${{ runner.os }}-
 
       - name: Build the JDK image (digest-pinned Temurin)
         run: docker build -f docker/jdk.Dockerfile -t scarab-jdk:local .

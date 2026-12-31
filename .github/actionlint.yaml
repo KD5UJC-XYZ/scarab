@@ -2,3 +2,9 @@
 self-hosted-runner:
   labels:
     - scarab-candidate
+# `cache-mode` (GitHub's limit on a job's cache access) is newer than the pinned actionlint. Nothing else about the key
+# is checked here: scripts/tests/test_nightly_source.py checks where it must be. Drop this once actionlint knows it.
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'unexpected key "cache-mode" for "job" section'

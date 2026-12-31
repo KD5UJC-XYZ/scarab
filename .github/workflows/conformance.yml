@@ -59,6 +59,7 @@ jobs:
   reports:
     name: write and check the reports
     needs: [source]
+    cache-mode: read
     if: ${{ github.event_name == 'schedule' || inputs.ledger-rules || inputs.uplc-conformance || inputs.cbor-decoding }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -186,6 +187,7 @@ jobs:
   turbo:
     name: measure uplc-turbo
     needs: [source]
+    cache-mode: read
     if: ${{ github.event_name == 'schedule' || inputs.uplc-turbo }}
     # A failure here is red on this job, with its reason in the job summary, but leaves the run green, so that a
     # red nightly run is the drift job's verdict or a failed reports job. Its own runner is the one whose CPU the
@@ -264,11 +266,11 @@ jobs:
 
   publish:
     name: publish to the reports repository
-    needs: [reports, turbo]
+    needs: [source, reports, turbo]
     # After both jobs, with what each gave: publish.py takes a uplc-turbo report of the reference CPU alone, a turbo
     # job that skipped, failed or did not run leaves latest/uplc-turbo as it is, and a run of uplc-turbo alone
     # publishes it alone. A failed reports job publishes nothing. A scheduled run has no inputs: it never publishes.
-    if: ${{ always() && inputs.publish && needs.reports.result != 'failure' && needs.reports.result != 'cancelled' && needs.turbo.result != 'cancelled' }}
+    if: ${{ always() && inputs.publish && needs.source.result == 'success' && needs.reports.result != 'failure' && needs.reports.result != 'cancelled' && needs.turbo.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The push goes through the reports repository's deploy key, not this repository's token, which stays read-only.

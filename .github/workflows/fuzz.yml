@@ -36,6 +36,7 @@ jobs:
   fuzz:
     name: fuzz the decoders
     needs: [source]
+    cache-mode: read
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:

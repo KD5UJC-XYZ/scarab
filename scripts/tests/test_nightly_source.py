@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every scheduled workflow either tests the commit `nightly-source.yml` resolves, the same one in each of its jobs,
-or is listed in `ON_MAIN` with the reason it stays on `main`; and the resolution itself picks the right commit."""
+or is listed in `ON_MAIN` with the reason it stays on `main`; a job on the resolved commit cannot write the caches a
+release build reads; and the resolution itself picks the right commit."""
 import os
 from pathlib import Path
 import subprocess
@@ -60,6 +61,9 @@ def problems(name, workflow):
             used = True
             if ref != RESOLVED or "source" not in needs(job):
                 found.append(f"{name}: job {key} does not check out the resolved commit")
+        caches = any(str(step.get("uses", "")).startswith("actions/cache") for step in job.get("steps", []))
+        if ("uses" in job or caches) and job.get("cache-mode") != "read":
+            found.append(f"{name}: job {key} may write a cache")
     if not used:
         found.append(f"{name}: no job uses the resolved commit")
     return found
@@ -87,7 +91,8 @@ class ScheduledWorkflowsTest(unittest.TestCase):
         good = {"jobs": {"source": {"uses": SOURCE}, "a": {"needs": ["source"], "steps": [checkout]}}}
         self.assertEqual(problems("w.yml", good), [])
         for bad in ({"needs": ["source"], "steps": [{"uses": "actions/checkout@x"}]}, {"steps": [checkout]},
-                    {"needs": ["source"], "steps": []}):
+                    {"needs": ["source"], "steps": []},
+                    {"needs": ["source"], "steps": [checkout, {"uses": "actions/cache@x"}]}):
             with self.subTest(bad):
                 self.assertEqual(len(problems("w.yml", {"jobs": {**good["jobs"], "a": bad}})), 1)
         self.assertEqual(len(problems("w.yml", {"jobs": {"a": good["jobs"]["a"]}})), 1)
@@ -96,7 +101,7 @@ class ScheduledWorkflowsTest(unittest.TestCase):
 class ResolutionTest(unittest.TestCase):
     MAIN, DEV = "a" * 40, "b" * 40
 
-    def resolve(self, event, ahead, dev=DEV):
+    def resolve(self, event, ahead, dev=DEV, attempt=1):
         """The exit status and the outputs of the workflow's own script, with a stub `gh`."""
         step = workflows()["nightly-source.yml"]["jobs"]["resolve"]["steps"][0]
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,7 +116,7 @@ class ResolutionTest(unittest.TestCase):
             output.touch()
             done = subprocess.run(["bash", "-c", step["run"]], capture_output=True, text=True, check=False, env={
                 "PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "EVENT": event, "GITHUB_SHA": self.MAIN,
-                "GITHUB_REF_NAME": "main", "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(output),
+                "GITHUB_REF_NAME": "main", "GITHUB_RUN_ATTEMPT": str(attempt), "GITHUB_REPOSITORY": "o/r", "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(root / "summary")})
             return done.returncode, output.read_text(encoding="utf-8")
 
@@ -125,6 +130,11 @@ class ResolutionTest(unittest.TestCase):
         for event in ("workflow_dispatch", "push", "pull_request"):
             with self.subTest(event):
                 self.assertEqual(self.resolve(event, 3), (0, f"sha={self.MAIN}\n"))
+
+    def test_a_schedule_is_not_resolved_again(self):
+        status, output = self.resolve("schedule", 3, attempt=2)
+        self.assertEqual((status, output), (1, ""))
+        self.assertEqual(self.resolve("workflow_dispatch", 3, attempt=2), (0, f"sha={self.MAIN}\n"))
 
     def test_an_answer_that_is_no_commit_or_count_fails(self):
         for ahead, dev in (("null", self.DEV), ("", self.DEV), (3, "null")):

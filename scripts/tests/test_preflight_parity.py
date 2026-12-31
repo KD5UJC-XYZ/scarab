@@ -69,6 +69,7 @@ NOT_RUN = {
     ('.github/workflows/cuddle-crosscheck.yml', 'changes'): 'decides which jobs run and checks nothing itself',
     ('.github/workflows/cuddle-crosscheck.yml', 'crosscheck'): f'{SEPARATE}; builds the cuddle image',
     ('.github/workflows/cuddle-crosscheck.yml', 'gate'): 'the verdict of the job before it',
+    ('.github/workflows/devnet-compose.yml', 'source'): 'names the commit the run tests and checks nothing itself',
     ('.github/workflows/devnet-compose.yml', 'devnets'): f'{SEPARATE}; builds an image and runs devnets',
     ('.github/workflows/fuzz-gate.yml', 'detect'): 'decides which jobs run and checks nothing itself',
     ('.github/workflows/fuzz-gate.yml', 'seeds'): f'{SEPARATE}; a fuzz run',

@@ -22,6 +22,7 @@ jobs:
 
   candidate:
     needs: [source]
+    cache-mode: read
     uses: ./.github/workflows/release-candidate.yml
     with:
       expected-commit: ${{ needs.source.outputs.sha }}
