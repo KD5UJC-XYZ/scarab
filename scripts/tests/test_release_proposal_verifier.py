@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_fragments as fragments
+import release_notes as notes
 import release_proposal as verifier
 
 AUTHORITY = {"schemaVersion": 1, "kind": "bootstrap", "source": "1" * 40, "version": "0.1.0",
@@ -20,6 +21,8 @@ def receipt_for(source, authority):
     return {"schemaVersion": 1, "state": "proposed", "repository": "KD5UJC-XYZ/scarab", "tool": "release-please-17.11.2",
             "source": source, "authority": authority, "version": "0.1.1", "channel": "prod"}
 
+AREAS = {'_comment': '', 'rules': [{'words': '.', 'area': 'node'}], 'topics': {}, 'sections': [], 'legacy': []}
+NOTES = 'Highlights.\n\n{}\n'
 
 class Fixture:
     def __init__(self, scratch):
@@ -129,18 +132,20 @@ class PromotionTests(unittest.TestCase):
         self.fixture = fx = Fixture(scratch.name)
         self.repo = fx.repo
         self.base0 = fx.commit({'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n\nFragments supply new entries.\n\n## [0.1.0] - 2026-10-11\n\n### Added\n\n- Earlier.\n',
-                                'changes/README.md': 'Keep.\n', 'release-please-config.json': self.CONFIG,
+                                'changes/README.md': 'Keep.\n', 'release/changelog-areas.json': AREAS, 'release-please-config.json': self.CONFIG,
                                 '.release-please-manifest.json': {'.': '0.1.0'}})
         self.authority = dict(AUTHORITY, source=self.base0)
-        self.main = fx.commit({'release-please-authority.json': self.authority, 'changes/7-a.md': '### Added (#7)\n\n- Entry.\n'})
+        self.main = fx.commit({'release-please-authority.json': self.authority, 'changes/7-a.md': '### Added (node, #7)\n\n- Entry.\n',
+                                **{notes.path(f'0.2.0-alpha.{number}'): NOTES.format(notes.closing(f'0.2.0-alpha.{number}')) for number in range(3)},
+                                notes.path('0.2.0-beta.0'): NOTES.format(notes.closing('0.2.0-beta.0'))})
         fx.git('checkout', '-q', '-B', 'dev', self.main)
         self.alpha, self.alpha_receipt = self.propose('0.2.0-alpha.0', 'alpha', self.main)
 
-    def propose(self, version, channel, source, extra=None):
+    def propose(self, version, channel, source, extra=None, selected=None):
         """Commit a generated proposal for `source` on the current branch."""
         fx = self.fixture
-        notes_path = f'.release/notes/{version}.md'
-        plan, notes, _ = fragments.build(self.repo, source, self.base0, version, '2026-10-21')
+        notes_path = notes.path(version)
+        plan, pages, _ = fragments.build(self.repo, source, self.base0, version, '2026-10-21', selected)
         manifest = fragments.json_bytes({'.': version})
         history = fx.git('rev-list', '--first-parent', f'{self.base0}..{source}').split()
         receipt = {'schemaVersion': 1, 'state': 'proposed', 'repository': 'KD5UJC-XYZ/scarab', 'tool': 'release-please-17.11.2',
@@ -150,10 +155,10 @@ class PromotionTests(unittest.TestCase):
                    'commits': [{'sha': sha, 'messageSha256': fragments.digest(fx.git('show', '-s', '--format=%B', sha).rstrip().encode())}
                                for sha in history],
                    'fragmentPlan': plan, 'fragmentPlanSha256': fragments.digest(fragments.json_bytes(plan)),
-                   'notesPath': notes_path, 'notesSha256': fragments.digest(notes),
-                   'generatedFiles': {notes_path: fragments.identity(notes), '.release-please-manifest.json': fragments.identity(manifest)},
+                   'notesPath': notes_path, 'notesSha256': fragments.digest(fragments.blob(self.repo, source, notes_path)),
+                   'generatedFiles': {**{path: fragments.identity(page) for path, page in pages.items()}, '.release-please-manifest.json': fragments.identity(manifest)},
                    'pullRequestTitle': f'chore: release {version}', 'pullRequestBodySha256': '0' * 64}
-        cut = fx.commit({notes_path: notes.decode(), '.release-please-manifest.json': manifest.decode(),
+        cut = fx.commit({**{path: page.decode() for path, page in pages.items()}, '.release-please-manifest.json': manifest.decode(),
                          '.release/proposal.json': receipt, f'.release/proposals/{version}.json': receipt, **(extra or {})}, 'proposal ' + version)
         return cut, receipt
 
@@ -165,6 +170,12 @@ class PromotionTests(unittest.TestCase):
         edited = dict(receipt, **changes)
         version = receipt['version']
         return self.fixture.commit({'.release/proposal.json': edited, f'.release/proposals/{version}.json': edited}, 'edit')
+
+    def test_a_proposal_that_leaves_a_fragment_out_is_refused(self):
+        source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- Left out.\n'})
+        cut, _ = self.propose('0.2.0-alpha.1', 'alpha', source, selected=['changes/7-a.md'])
+        with self.assertRaisesRegex(ValueError, 'fragment plan differs'):
+            verifier.load_proposal(self.repo, cut)
 
     def test_the_fixture_is_a_valid_proposal(self):
         self.assertEqual(verifier.load_proposal(self.repo, self.alpha)['receipt']['version'], '0.2.0-alpha.0')
@@ -183,7 +194,7 @@ class PromotionTests(unittest.TestCase):
             verifier.load_proposal(self.repo, merged)
 
     def test_two_proposals_travel_in_one_promotion(self):
-        source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})
+        source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'})
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
         self.assertTrue(self.check('dev', beta))
         stale = self.fixture.commit({'.release/proposal.json': self.alpha_receipt})
@@ -201,7 +212,7 @@ class PromotionTests(unittest.TestCase):
         self.fixture.git('checkout', '-q', '-B', 'forged', self.main)
         edited = dict(self.alpha_receipt, target='unapproved-target', commits=[])
         files = {'.release/proposal.json': edited, '.release/proposals/0.2.0-alpha.0.json': edited}
-        for path in ('.release/notes/0.2.0-alpha.0.md', '.release-please-manifest.json'):
+        for path in ('docs/changelog/0.2.0-alpha.0/node.md', notes.path('0.2.0-alpha.0'), '.release-please-manifest.json'):
             files[path] = self.fixture.git('show', f'{self.alpha}:{path}') + '\n'
         cut = self.fixture.commit(files)
         with self.assertRaises(ValueError):
@@ -245,7 +256,7 @@ class PromotionTests(unittest.TestCase):
             self.check('dev', cut)
 
     def test_resetting_proposal_json_to_an_older_retained_receipt_is_refused(self):
-        source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})
+        source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'})
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
         self.assertTrue(self.check('dev', beta, base=self.alpha))
         cut = self.fixture.commit({'.release/proposal.json': self.alpha_receipt})
@@ -254,7 +265,7 @@ class PromotionTests(unittest.TestCase):
 
     def test_moving_a_receipt_out_of_the_protected_paths_is_seen(self):
         self.fixture.git('checkout', '-q', '-B', 'moved', self.alpha)
-        (self.repo / 'docs').mkdir()
+        (self.repo / 'docs').mkdir(exist_ok=True)
         self.fixture.git('mv', '.release/proposals/0.2.0-alpha.0.json', 'docs/old-receipt.json')
         self.fixture.git('commit', '-qm', 'move')
         with self.assertRaises(ValueError):

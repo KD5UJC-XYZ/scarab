@@ -6,7 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {execFileSync} = require('node:child_process');
-const {prepare, HistoryScm, git, blob, json, PROPOSAL, MANIFEST, REPOSITORY, TARGET} = require('./coordinator.cjs');
+const {prepare, HistoryScm, git, blob, json, sha256, PROPOSAL, MANIFEST, REPOSITORY, TARGET} = require('./coordinator.cjs');
+
+// Every version a test may propose has its notes: the proposal does not write them.
+const VERSIONS = ['0.1.1', '0.1.9', '0.2.0', '0.2.1', '1.2.4', '1.3.0', '2.0.0'].flatMap(v => ['', '-alpha.0', '-beta.0', '-rc.0', '-rc.1'].map(s => v + s));
+const notes = version => `Highlights.\n\n[Full changelog](https://github.com/${REPOSITORY}/blob/v${version}/docs/changelog/${version}/README.md)\n`;
 
 function fixture(t, baselineVersion = '0.1.0') {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'scarab-release-please-'));
@@ -16,6 +20,8 @@ function fixture(t, baselineVersion = '0.1.0') {
   const put = (file, content) => {fs.mkdirSync(path.dirname(path.join(repo, file)), {recursive: true}); fs.writeFileSync(path.join(repo, file), content);};
   put('CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\nFragments supply entries.\n\n### Added (legacy)\n\n- Retain legacy words.\n\n## [0.1.0] - 2026-10-01\n\n### Added\n\n- Prior history.\n');
   put('release-please-config.json', fs.readFileSync(path.join(__dirname, '../../release-please-config.json'), 'utf8'));
+  put('release/changelog-areas.json', json({_comment: '', rules: [{words: '.', area: 'node'}], topics: {}, sections: [], legacy: [{sha256: sha256('### Added (legacy)\n\n- Retain legacy words.'), heading: '### Added (legacy)', area: 'ledger'}]}));
+  for (const version of VERSIONS) put(`docs/release-notes/${version}.md`, notes(version));
   put('changes/README.md', 'Fragment instructions.\n'); put(MANIFEST, json({'.': baselineVersion}));
   function save(message) {git(repo, 'add', '.'); git(repo, 'commit', '-qm', message); return git(repo, 'rev-parse', 'HEAD');}
   const base = save('chore: fixture baseline');
@@ -65,23 +71,23 @@ test('actual release-please updates one open PR for arrivals, then proposes a se
   assert.equal(first.result.length, 1); assert.equal(first.receipt.version, '0.2.0');
   assert.equal(first.receipt.state, 'proposed');
   assert.equal(blob(f.repo, first.scm.state.open.headSha, 'changes/2-feature.md'), undefined);
-  assert.match(blob(f.repo, first.scm.state.open.headSha, 'CHANGELOG.md'), /Exact feature prose/);
+  assert.match(blob(f.repo, first.scm.state.open.headSha, 'docs/changelog/0.2.0/node.md'), /Exact feature prose/);
   const loaded = JSON.parse(execFileSync(f.request.python, [path.join(__dirname, '../release_proposal.py'), '--repo', f.repo,
     '--cut', first.scm.state.open.headSha], {encoding: 'utf8'}));
   assert.equal(loaded.version, '0.2.0');
   git(f.repo, 'checkout', '-q', 'main');
-  f.put('changes/3-arrival.md', '### Fixed\n\n- Arrived while the PR was open.\n');
+  f.put('changes/3-arrival.md', '### Fixed (node)\n\n- Arrived while the PR was open.\n');
   f.request.source = f.save('fix: arrive during review');f.request.expectedHead = first.scm.state.open.headSha;
   const updated = await propose(f.request, first.scm.state);
   assert.equal(updated.scm.state.open.number, first.result[0].number);
   assert.equal(updated.scm.state.writes, 2);assert.equal(updated.receipt.fragmentPlan.inputs.length, 2);
-  assert.match(blob(f.repo, updated.scm.state.open.headSha, 'CHANGELOG.md'), /Arrived while the PR was open/);
+  assert.match(blob(f.repo, updated.scm.state.open.headSha, 'docs/changelog/0.2.0/node.md'), /Arrived while the PR was open/);
   f.request.expectedHead = updated.scm.state.open.headSha;
   const repeated = await propose(f.request, updated.scm.state);
   assert.equal(repeated.result.length, 0);assert.equal(repeated.scm.state.writes, 2);
   const published = updated.scm.state.open.headSha;
   git(f.repo, 'checkout', '-q', 'main');git(f.repo, 'merge', '--ff-only', published);
-  f.put('changes/4-next.md', '### Fixed\n\n- A second release.\n');
+  f.put('changes/4-next.md', '### Fixed (node)\n\n- A second release.\n');
   f.request.source = f.save('fix: next release');
   f.request.authority = {kind: 'published-stable', source: published, version: '0.2.0', verification: {fixture: 'test verification seam; no publication performed'}};
   f.request.verifyPublished = authority => assert.equal(authority.source, published);
@@ -89,8 +95,9 @@ test('actual release-please updates one open PR for arrivals, then proposes a se
   const second = await propose(f.request);
   assert.equal(second.receipt.version, '0.2.1');assert.equal(second.receipt.fragmentPlan.inputs.length, 1);
   const changelog = blob(f.repo, second.scm.state.open.headSha, 'CHANGELOG.md');
-  assert.equal(changelog.match(/## \[0\.2\.0\]/g).length, 1);assert.equal(changelog.match(/Retain legacy words/g).length, 1);
-  assert.match(changelog, /A second release/);
+  assert.equal(changelog.match(/## \[0\.2\.0\]/g).length, 1);assert.doesNotMatch(changelog, /Retain legacy words/);
+  assert.match(blob(f.repo, second.scm.state.open.headSha, 'docs/changelog/0.2.0/ledger.md'), /Retain legacy words/);
+  assert.match(blob(f.repo, second.scm.state.open.headSha, 'docs/changelog/0.2.1/node.md'), /A second release/);
 });
 
 test('actual conventional-commit strategy enforces pre-1.0 policy and all four channel suffixes', async t => {
@@ -130,7 +137,7 @@ test('pending stable consolidation remains visible to RC, blocks another stable,
   const f = fixture(t);const first = await propose(f.request);
   const prepared = first.scm.state.open.headSha;
   git(f.repo, 'checkout', '-q', 'main');git(f.repo, 'merge', '--ff-only', prepared);
-  f.put('changes/3-later.md', '### Fixed\n\n- Later unpublished work.\n');
+  f.put('changes/3-later.md', '### Fixed (node)\n\n- Later unpublished work.\n');
   f.request.source = f.save('fix: later unpublished work');f.request.expectedHead = null;
   await assert.rejects(() => prepare({...f.request, authority: {...f.request.authority, source: prepared, version: '0.2.0'}},
     new HistoryScm(f.request)), /bootstrap cannot account/);

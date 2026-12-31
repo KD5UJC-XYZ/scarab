@@ -3,6 +3,7 @@
  "guards": [
   {"id": "fixture-identities", "title": "fixture identities and comparison contracts", "argv": ["scripts/check_test_coverage.py"]},
   {"id": "plutus-reference", "title": "plutus reference views", "argv": ["scripts/plutus_reference.py", "check"]},
+  {"id": "changelog-areas", "title": "every changelog section has an area", "argv": ["scripts/changelog_areas.py"]},
   {"id": "error-channels", "title": "closed error channel guard", "argv": ["scripts/check_error_channels.py"]},
   {"id": "text-policy", "title": "text policy guard", "argv": ["scripts/check_text_policy.py"]},
   {"id": "json-readers", "title": "a file the reference reads with aeson is not read with circe's parser", "argv": ["scripts/check_json_readers.py"]},

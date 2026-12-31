@@ -16,6 +16,7 @@ if (!['transition', 'dev-only-main'].includes(POLICY)) throw new Error('unknown 
 const TARGET = POLICY === 'transition' ? 'main' : 'dev';
 const REPOSITORY = 'KD5UJC-XYZ/scarab';
 const CHANNELS = {alpha: 'alpha', beta: 'beta', preprod: 'rc', prod: null};
+const MAX_OUTPUT = 64 * 1024 * 1024;
 const PROPOSAL = '.release/proposal.json';
 const MANIFEST = '.release-please-manifest.json';
 const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
@@ -24,7 +25,7 @@ function requireThat(condition, message) { if (!condition) throw new Error(messa
 function git(repo, ...args) { return execFileSync('git', ['-C', repo, ...args], {encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']}).trimEnd(); }
 function blob(repo, source, file) {
   const exists = git(repo, 'ls-tree', source, '--', file);
-  return exists ? execFileSync('git', ['-C', repo, 'show', `${source}:${file}`], {encoding: 'utf8'}) : undefined;
+  return exists ? execFileSync('git', ['-C', repo, 'show', `${source}:${file}`], {encoding: 'utf8', maxBuffer: MAX_OUTPUT}) : undefined;
 }
 function fullCommit(repo, value) {
   requireThat(typeof value === 'string' && /^[0-9a-f]{40}$/.test(value), 'require full lowercase commit SHA');
@@ -45,7 +46,7 @@ function requireLocalTagAbsent(repo, version) {
 function render(request, version) {
   return JSON.parse(execFileSync(request.python || 'python3', [path.join(ROOT, 'scripts/release_proposal_fragments.py'),
     '--repo', request.repo, '--source', request.source, '--baseline', request.authority.source,
-    '--version', version, '--date', request.date], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}));
+    '--version', version, '--date', request.date], {encoding: 'utf8', maxBuffer: MAX_OUTPUT}));
 }
 function validateRequest(request) {
   requireThat(request.repository === REPOSITORY && request.target === TARGET, 'unapproved repository or integration target');
@@ -135,8 +136,8 @@ async function prepare(request, scm) {
       nextVersion: request.nextVersion || null, overrideReason: request.overrideReason || null, configSha256: sha256(configBytes),
       commits: history.map(c => ({sha: c.sha, messageSha256: sha256(c.message)})),
       fragmentPlan: frozen.plan, fragmentPlanSha256: frozen.planSha256,
-      notesPath: frozen.notesPath, notesSha256: sha256(frozen.files[frozen.notesPath].content)};
-    return `## [${options.version}]\n\nHuman-written notes: [${frozen.notesPath}](https://github.com/${REPOSITORY}/blob/release-please--branches--${TARGET}/${frozen.notesPath}).\n\nSource: ${request.source}. Baseline kind: ${request.authority.kind}. Preparation only; no tag or publication.`;
+      notesPath: frozen.notesPath, notesSha256: frozen.notesSha256};
+    return `## [${options.version}]\n\nNotes: [${frozen.notesPath}](https://github.com/${REPOSITORY}/blob/release-please--branches--${TARGET}/${frozen.notesPath}). Changelog: [docs/changelog/${options.version}](https://github.com/${REPOSITORY}/tree/release-please--branches--${TARGET}/docs/changelog/${options.version}).\n\nSource: ${request.source}. Baseline kind: ${request.authority.kind}. Preparation only; no tag or publication.`;
   }}));
   rp.registerPlugin('scarab-fragments', () => ({
     processCommits(changes) {

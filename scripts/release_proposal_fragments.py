@@ -8,12 +8,16 @@ import subprocess
 import tempfile
 
 import release_fragments as fragments
+import release_notes
 from release_identity import channel_for_version
 
 
 def materialize(repo, source, baseline, version, release_date):
     fragments.commit(repo, source)
     fragments.commit(repo, baseline)
+    notes_path = release_notes.path(version)
+    notes = fragments.blob(repo, source, notes_path) if fragments.git(repo, "ls-tree", source, "--", notes_path) else None
+    release_notes.validate(notes, version)
     common = fragments.git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
     with tempfile.TemporaryDirectory() as scratch:
         checkout = Path(scratch) / "repo"
@@ -26,28 +30,20 @@ def materialize(repo, source, baseline, version, release_date):
         fragments.prepare(checkout, output, source=source, baseline=baseline,
                           release_version=version, release_date=release_date)
         plan = fragments.load_json(output / "plan.json")
-        notes = (output / "notes.md").read_text()
         files = {}
-
-        def retain(path, content):
-            before = fragments.current(checkout, path)
-            files[path] = {"beforeSha256": fragments.identity(before), "content": content}
-
         if channel_for_version(version) == "prod":
             paths = ["CHANGELOG.md"] + [item["path"] for item in plan["inputs"]]
-            paths += [f".release/changelog/{version}.json", f".release/changelog/{version}.md"]
+            paths += [*plan["pages"], f".release/changelog/{version}.json"]
             before = {path: fragments.identity(fragments.current(checkout, path)) for path in paths}
             fragments.apply(checkout, output / "plan.json")
             for path in paths:
                 data = fragments.current(checkout, path)
                 files[path] = {"beforeSha256": before[path], "content": data.decode() if data is not None else None}
-            notes_path = f".release/changelog/{version}.md"
         else:
-            notes_path = f".release/notes/{version}.md"
-            fragments.require(fragments.current(checkout, notes_path) is None, "prerelease notes version already reserved")
-            retain(notes_path, notes)
+            for path in plan["pages"]:
+                files[path] = {"beforeSha256": None, "content": (output / "pages" / Path(path).name).read_text()}
         return {"plan": plan, "planSha256": fragments.digest(fragments.json_bytes(plan)),
-                "notesPath": notes_path, "files": files}
+                "notesPath": notes_path, "notesSha256": fragments.digest(notes), "files": files}
 
 
 def main():

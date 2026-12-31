@@ -1033,7 +1033,7 @@ entries below were written before that.
   valid items sampled from the pinned CDDL; properties: no exception, time and allocation bounds, decode-encode
   round trips, a 2^60 declared length is refused without allocating. `check` runs 20,000 cases per target (about
   35 s); `fuzz <cases> <seed> <seeds> [target]` and the nightly workflow `fuzz.yml` run more, with the seed and
-  the shrunk input printed on failure ([running.md](docs/running.md#fuzzing-the-decoders-roadmap-k3)).
+  the shrunk input printed on failure ([running.md](docs/running/fuzzing.md#fuzzing-the-decoders-roadmap-k3)).
 - Fixed by it: `StackOverflowError` from `Cbor.encode`/`decode` and `PlutusData.decode` on deeply nested items
   (now the error `Cbor.TooDeep`), and quadratic time and memory in the decoding of pointer addresses with a long
   run of continuation bytes (now linear, same value; the ledger's Word32/Word16 pointer fields are an open

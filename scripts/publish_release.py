@@ -52,16 +52,18 @@ def execute(args):
     publication = Publication(github, identity, args.candidate_sha256, manifest['image']['manifest']['digest'])
     from release_proposal import load_proposal
     proposal = load_proposal(Path.cwd(), args.source)
-    notes = proposal['notes'].decode('utf-8') + '\n\nImage: `' + args.image_repository + '@' + manifest['image']['manifest']['digest'] + '`\n\n' + \
+    delivery = 'Image: `' + args.image_repository + '@' + manifest['image']['manifest']['digest'] + '`\n\n' + \
         'The release assets retain the standalone JAR, JVM/image SBOMs, SHA256SUMS, signatures and complete candidate proof archive. ' + \
         'Completion retains original public-verification receipt bytes in the release notes; authenticate their GitHub attestation. ' + \
         'An incomplete state is not a verified delivery.\n'
     from publication_common import asset_name
     jar_subject = next(row for row in manifest['subjects'] if row['kind'] == 'jar')
     base = 'https://github.com/' + args.repository + '/releases/download/' + args.tag + '/'
-    notes += '\n[JAR](' + base + asset_name(jar_subject['file']['path']) + ') | [GHCR package](https://github.com/' + args.repository + '/pkgs/container/scarab)\n'
+    delivery += '\n[JAR](' + base + asset_name(jar_subject['file']['path']) + ') | [GHCR package](https://github.com/' + args.repository + '/pkgs/container/scarab)\n'
     for subject in manifest['subjects']:
-        notes += '[SBOM for ' + subject['kind'] + '](' + base + asset_name(subject['bom']['file']['path']) + ')\n'
+        delivery += '[SBOM for ' + subject['kind'] + '](' + base + asset_name(subject['bom']['file']['path']) + ')\n'
+    from release_notes import with_delivery
+    notes = with_delivery(proposal['notes'], args.tag[1:], delivery)
     if args.operation == 'stage':
         existing = publication.checked_release(optional=True)
         if existing is not None:

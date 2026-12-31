@@ -3,7 +3,8 @@
 """Documentation drift check that ratchets.
 
 Checked files: `docs/**/*.md`, `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, and for FRAGMENT_LINK only the changelog
-fragments `changes/*.md` (a fragment records a change as it was, so it may name what has since been removed). Fenced
+fragments `changes/*.md` and the release notes `docs/release-notes/*.md` (each records a change as it was, so it may name
+what has since been removed). Of a release's changelog pages, `docs/changelog/**`, only the links are checked. Fenced
 code blocks are never inspected. Every finding is a `Violation` of one `Kind`:
 
   BROKEN_LINK       a relative markdown link whose file is missing
@@ -27,7 +28,7 @@ code blocks are never inspected. Every finding is a `Violation` of one `Kind`:
                     names an upstream repository) that no registered pin covers
   PIN_REGISTRY      a registry defect: a dependent path that does not exist, or a dependent that no longer mentions
                     the pin's version or revision
-  FRAGMENT_LINK     a relative link in a changelog fragment (`changes/*.md` other than its README): a fragment is read
+  FRAGMENT_LINK     a relative link in a changelog fragment (`changes/*.md` other than its README) or in release notes: it is read
                     from `changes/`, from `CHANGELOG.md` and from release notes, so its links are absolute URLs
                     (pinned to a revision for a historical reference), as docs/changelog-preparation.md says
   STALE_CURRENT     a version called latest or current that is not the current one: a watched name with a registered
@@ -78,6 +79,8 @@ PINS_PATH = "docs/data/reference-pins.json"
 PERSISTED_FORMAT_PATH = "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PersistedFormat.scala"
 FRAGMENTS_DIR = "changes/"
 FRAGMENTS_README = "changes/README.md"
+NOTES_DIR = "docs/release-notes/"
+CHANGELOG_PAGES = "docs/changelog/"
 ROOT_FILES = ("README.md", "AGENTS.md", "CONTRIBUTING.md")
 SOURCE_SUFFIXES = (".scala", ".sbt", ".py", ".java")
 DEFAULT_MAX_FILE_BYTES = 60_000
@@ -210,14 +213,18 @@ class Repo:
 
     def doc_files(self) -> list[str]:
         return sorted(n for n in self.files
-                      if n in ROOT_FILES or (n.startswith("docs/") and n.endswith(".md")) or n == FRAGMENTS_README)
+                      if n in ROOT_FILES or n == FRAGMENTS_README
+                      or (n.startswith("docs/") and n.endswith(".md") and not n.startswith((NOTES_DIR, CHANGELOG_PAGES))))
 
     def fragment_files(self) -> list[str]:
         return sorted(n for n in self.files
                       if self.is_fragment(n))
 
     def is_fragment(self, path: str) -> bool:
-        return path.startswith(FRAGMENTS_DIR) and path.endswith(".md") and path != FRAGMENTS_README
+        return path.startswith((FRAGMENTS_DIR, NOTES_DIR)) and path.endswith(".md") and path != FRAGMENTS_README
+
+    def changelog_pages(self) -> list[str]:
+        return sorted(n for n in self.files if n.startswith(CHANGELOG_PAGES) and n.endswith(".md"))
 
     def read(self, path: str) -> str:
         return (self.root / path).read_text(encoding="utf-8", errors="replace")
@@ -636,7 +643,7 @@ def collect(repo: Repo, budgets: Budgets) -> list[Violation]:
         if pins is not None:
             found += check_pin_citations(doc, lines, pins)
         found += check_current_claims(doc, lines, pins, magic)
-    for fragment in repo.fragment_files():
+    for fragment in [*repo.fragment_files(), *repo.changelog_pages()]:
         found += check_links(repo, fragment, prose_lines(repo.read(fragment)), anchor_cache)
     if pins is not None:
         found += check_pin_registry(repo, pins)

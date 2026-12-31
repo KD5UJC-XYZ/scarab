@@ -247,9 +247,10 @@ they end with a link to the version's changelog pages. Prerelease notes follow t
 This changes the tools as well as the collector: the proposal's notes are curated, so they enter the reviewed
 proposal as a reviewed input and the proposal verifier checks them by their recorded hash and the pages by
 regeneration; the pull request writer accepts the generated pages under `docs/changelog/<version>/`; and the
-publisher places its artifact links before the closing link to the pages. The tooling still renders one
-version section and notes equal to it; its change, prerelease pages included, is tracked under
-[#161](https://github.com/KD5UJC-XYZ/scarab/issues/161).
+publisher places its artifact links before the closing link to the pages. The register is
+[release/changelog-areas.json](../../release/changelog-areas.json), read by
+[scripts/changelog_areas.py](../../scripts/changelog_areas.py), which is also the guard that every section has an area;
+[Preparing changelogs](../changelog-preparation.md) says how the pages and the notes are made.
 
 Alpha, beta and preprod/RC notes are versioned snapshots, initially cumulative since the last
 stable release; all prerelease preparation retains the fragments. Stable consolidation consumes
