@@ -54,7 +54,8 @@ def load_dumps(directory):
 def compare_files(reference, scala_path, pre_alonzo_ok=False):
     scala = json.loads(pathlib.Path(scala_path).read_text())
     ref = dict(reference)
-    ref.pop("era", None)
+    for said in ("era", "notProjected"):  # of the reading, not of the state
+        ref.pop(said, None)
     differences = diff(ref, scala)
     return differences
 

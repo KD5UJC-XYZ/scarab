@@ -94,6 +94,41 @@ class MemPackTest(unittest.TestCase):
         self.assertEqual(out["lovelace"], 5)
         self.assertEqual(out["assets"], {policy.hex(): {b"ab".hex(): 7, "": 9}})
 
+    def packed(self, rep):
+        """The assets of a Conway output of 12.0.0 whose multi-asset is `rep`."""
+        addr = bytes([0x61]) + bytes(28)
+        value = bytes([0, len(addr)]) + addr + bytes([1, 5, len(rep)]) + rep
+        return mempack.tx_out(6, value, packed=True)["assets"]
+
+    def test_packed_multi_asset_value(self):
+        high, low = b"\x02" * 28, b"\x01" * 28
+        rep = (bytes([2]) + high + bytes([2, 2 << 2 | 1, 0x34, 0x12]) + b"ab" + bytes([0, 7])
+               + low + bytes([2, 1 << 2 | 3]) + (2**64 - 1).to_bytes(8, "little") + b"b"
+               + bytes([1 << 2 | 2]) + (65536).to_bytes(4, "little") + b"a")
+        self.assertEqual(self.packed(rep), {high.hex(): {b"ab".hex(): 0x1234, "": 7},
+                                            low.hex(): {b"b".hex(): 2**64 - 1, b"a".hex(): 65536}})
+
+    def test_a_packed_multi_asset_the_reference_does_not_write_is_refused(self):
+        policy = b"\x01" * 28
+        one = bytes([1]) + policy + bytes([1, 0, 7])
+        self.assertEqual(self.packed(one), {policy.hex(): {"": 7}})
+        for name, rep, why in (("no policy", bytes([0]), "no entries"),
+                               ("no asset", bytes([1]) + policy + bytes([0]), "no entries"),
+                               ("a policy twice", bytes([2]) + one[1:] * 2, "descending"),
+                               ("names that ascend", bytes([1]) + policy + bytes([2, 0, 7, 1 << 2, 7]) + b"a", "descending"),
+                               ("a quantity of zero", one[:-1] + bytes([0]), "zero"),
+                               ("bytes after it", one + bytes([0]), "bytes after"),
+                               ("bytes missing", one[:-1], "ended early")):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, why):
+                self.packed(rep)
+
+    def test_dijkstra_has_a_fourth_plutus_version(self):
+        addr = bytes([0x61]) + bytes(28)
+        value = bytes([5, len(addr)]) + addr + bytes([0, 9, 0, 1, 3, 1, 0x42])
+        self.assertEqual(mempack.tx_out(7, value, packed=True)["scriptRef"], mempack.blake2b224(bytes([4, 0x42])))
+        with self.assertRaisesRegex(ValueError, "PlutusScript tag"):
+            mempack.tx_out(6, value, packed=True)
+
     def test_reference_script_hash_uses_the_language_prefix(self):
         addr = bytes([0x61]) + bytes(28)
         # AlonzoScript tag 1 (Plutus), PlutusV2 (tag 1), five bytes
@@ -124,6 +159,12 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(compare.diff({"m": digest.digest_of(plain.items())}, {"m": plain}), [])
         self.assertEqual(len(compare.diff({"m": digest.digest_of(plain.items())}, {"m": {"a": 1}})), 1)
 
+    def test_what_a_reading_says_of_itself_is_no_part_of_the_state(self):
+        with tempfile.TemporaryDirectory() as t:
+            scala = pathlib.Path(t) / "digest.json"
+            scala.write_text('{"epoch": 1}')
+            self.assertEqual(compare.compare_files({"era": "dijkstra", "notProjected": ["x"], "epoch": 1}, scala), [])
+
     def test_the_scala_projection_may_have_more_keys_but_not_fewer(self):
         self.assertEqual(compare.diff({"x": 1}, {"x": 1, "y": 2}), [])
         self.assertEqual(compare.diff({"x": 1, "y": 2}, {"x": 1}), [("/y", 2, "<absent>")])
@@ -135,19 +176,22 @@ class CompareTest(unittest.TestCase):
 
 
 class LayoutTest(unittest.TestCase):
-    """The records 11.2.4 writes differently (`ledger.Layout`), as cardano-ledger 95b36905 encodes them."""
-    OLD, NEW = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2
+    """The records 11.2.4 and 12.0.0 write differently (`ledger.Layout`), as cardano-ledger 95b36905 and 89d02d31 (its
+    core package 48bf9494) encode them."""
+    OLD, NEW, NODE_12 = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2, ledger.Layout.NODE_12_0
     SNAPSHOT = [{(0, b"a"): [5, b"p"]}, {b"p": []}]
     SNAPSHOT_NEW = [SNAPSHOT[0], {b"p": [5, 1, [], 0, b"vrf", [], 1, 2, 3, 1, b"r"]}]
     POOL = [b"vrf", 1, 2, Fraction(1, 2), [0, b"r"], [], [], None, 500, []]
 
     def test_each_layout_reads_its_own_snapshots_and_pools(self):
         plain, committee = [self.SNAPSHOT] * 3, []
-        self.assertEqual(self.OLD.snapshots([*plain, 7]), plain)
+        self.assertEqual(self.OLD.snapshots([*plain, 7]), (plain, set()))
         new = self.SNAPSHOT_NEW
-        self.assertEqual(self.NEW.snapshots([[new, 4, 0], [new, committee], [new], 7]), [new] * 3)
-        self.assertEqual(self.OLD.pool_state(self.POOL), self.POOL)
-        self.assertEqual(self.NEW.pool_state([self.POOL[0], [], *self.POOL[1:]]), self.POOL)
+        self.assertEqual(self.NEW.snapshots([[new, 4, 0], [new, committee], [new], 7]), ([new] * 3, set()))
+        self.assertEqual(self.NODE_12.snapshots([[new, 4, 0, 0], [new, committee], [new], 7]), ([new] * 3, set()))
+        self.assertEqual(self.OLD.pool_state(self.POOL), (self.POOL, set()))
+        for layout in (self.NEW, self.NODE_12):
+            self.assertEqual(layout.pool_state([self.POOL[0], [], *self.POOL[1:]]), (self.POOL, set()))
 
     def test_a_layout_refuses_the_other_ones_records(self):
         wrapped = [[self.SNAPSHOT, 4, 0], [self.SNAPSHOT, []], [self.SNAPSHOT], 7]
@@ -158,20 +202,140 @@ class LayoutTest(unittest.TestCase):
             with self.subTest(layout), self.assertRaisesRegex(ValueError, "expected"):
                 layout.pool_state(pool)
 
-    def test_what_the_projection_would_lose_is_refused(self):
-        snapshot = self.SNAPSHOT
-        for snapshots in ([[snapshot, 4, 9], [snapshot, []], [snapshot], 7], [[snapshot, 4, 0], [snapshot, [[1, []]]], [snapshot], 7]):
-            with self.assertRaisesRegex(ValueError, "Leios committee"):
-                self.NEW.snapshots(snapshots)
-        new = self.SNAPSHOT_NEW
-        keyed = [new[0], {b"p": [*new[1][b"p"][:5], [b"k"], *new[1][b"p"][6:]]}]
-        for mark, set_, go in ((keyed, new, new), (new, keyed, new), (new, new, keyed)):
-            with self.assertRaisesRegex(ValueError, "BLS key"):
-                self.NEW.snapshots([[mark, 4, 0], [set_, []], [go], 7])
-        with self.assertRaisesRegex(ValueError, "expected 11"):
-            self.NEW.snapshots([[self.SNAPSHOT, 4, 0], [new, []], [new], 7])
-        with self.assertRaisesRegex(ValueError, "BLS key"):
-            self.NEW.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]])
+    def test_what_the_projection_would_lose_is_named(self):
+        new, keyed = self.SNAPSHOT_NEW, self.keyed(self.SNAPSHOT_NEW)
+        for layout, more in ((self.NEW, []), (self.NODE_12, [0])):
+            for mark, committee in (([new, 4, 9, *more], []), ([new, 4, 0, *more], [[1, []]])):
+                self.assertEqual(layout.snapshots([mark, [new, committee], [new], 7]), ([new] * 3, {ledger.COMMITTEE}))
+            for parts in ((keyed, new, new), (new, keyed, new), (new, new, keyed)):
+                mark, set_, go = parts
+                self.assertEqual(layout.snapshots([[mark, 4, 0, *more], [set_, []], [go], 7]),
+                                 (list(parts), {ledger.BLS_KEY}))
+            with self.assertRaisesRegex(ValueError, "expected 11"):
+                layout.snapshots([[self.SNAPSHOT, 4, 0, *more], [new, []], [new], 7])
+            self.assertEqual(layout.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]]),
+                             (self.POOL, {ledger.BLS_KEY}))
+        self.assertEqual(self.NODE_12.snapshots([[new, 4, 0, 5], [new, []], [new], 7])[1], {ledger.COMMITTEE})
+
+    @staticmethod
+    def keyed(snapshot):
+        return [snapshot[0], {p: [*v[:5], [b"k"], *v[6:]] for p, v in snapshot[1].items()}]
+
+    def test_future_parameters_have_a_key_only_in_12_0(self):
+        params = [b"id", b"vrf", 1, 2, Fraction(1, 2), b"\xe0r", [], [], None]
+        with_key = [*params[:2], [b"k", b"s"], *params[2:]]
+        for layout in (self.OLD, self.NEW, self.NODE_12):
+            self.assertEqual(layout.future_pool(params), (params, set()))
+        self.assertEqual(self.NODE_12.future_pool(with_key), (params, {ledger.BLS_KEY}))
+        with self.assertRaisesRegex(ValueError, "expected 9"):
+            self.NEW.future_pool(with_key)
+
+    def test_12_0_derives_the_pool_distribution_from_the_set_snapshot(self):
+        def pool(stake, delegators):
+            return [stake, 1, [], 0, b"vrf", [], 1, 2, 3, delegators, b"r"]
+        stake = {(0, b"a"): [5, b"p"], (0, b"b"): [6, b"p"], (0, b"c"): [2, b"q"]}
+        pools = {b"p": pool(11, 2), b"q": pool(2, 1), b"no delegator": pool(0, 0)}
+        self.assertEqual(self.NODE_12.stake_distribution([], [stake, pools]),
+                         {"total": 13, "pools": {b"p".hex(): 11, b"q".hex(): 2}})
+        self.assertEqual(self.NODE_12.stake_distribution([], [{}, {}]), {"total": 1, "pools": {}})
+
+
+class Node12StateTest(unittest.TestCase):
+    """`ledger.Snapshot` over the files cardano-node 12.0.0 itself wrote (`fixtures/haskell-state-12.0`)."""
+    FIXTURES = pathlib.Path(__file__).resolve().parents[2] / "fixtures" / "haskell-state-12.0"
+    LAYOUT = ledger.Layout.NODE_12_0
+
+    def read(self, name):
+        snapshot = ledger.Snapshot(self.FIXTURES / name, self.LAYOUT)
+        return snapshot, snapshot.projection()
+
+    def altered(self, name, change):
+        """The snapshot `name` after `change` of [ledger state, protocol state]; a fresh one each time."""
+        snapshot = ledger.Snapshot(self.FIXTURES / name, self.LAYOUT)
+        change(snapshot)
+        return snapshot
+
+    def test_a_conway_state_is_projected_whole(self):
+        for name, epoch, proposals in (("conway-43", 0, 0), ("conway-239", 0, 1)):
+            with self.subTest(name):
+                snapshot, view = self.read(name)
+                self.assertEqual((snapshot.era, view["epoch"], snapshot.not_projected), (6, epoch, []))
+                self.assertEqual(view["point"]["slot"], int(name.split("-")[1]))
+                self.assertEqual((view["params"]["protocolVersion"]["major"], len(view["gov"]["proposals"])),
+                                 (10, proposals))
+                self.assertEqual(set(view["stakeDistrib"]["pools"]), set(view["snapshots"]["set"]["pools"]))
+                self.assertEqual(sum(view["stakeDistrib"]["pools"].values()), view["stakeDistrib"]["total"])
+                self.assertEqual(view["utxo"]["count"], 14)
+        self.assertEqual(len(view["futurePools"]), 2)  # of conway-239, whose README says what was re-registered
+
+    def test_a_dijkstra_state_names_what_it_holds_beyond_the_projection(self):
+        for name, epoch, more in (("dijkstra-341", 1, []), ("dijkstra-1259", 4, [ledger.BLS_KEY])):
+            with self.subTest(name):
+                snapshot, view = self.read(name)
+                self.assertEqual((snapshot.era, view["epoch"]), (7, epoch))
+                self.assertEqual(snapshot.not_projected, sorted([ledger.PARAMETERS, ledger.COMMITTEE, *more]))
+                self.assertEqual(set(view["params"]), set(ledger.CONWAY_PP) - {"costModels"})
+        reduced = ledger.reduced(self.FIXTURES / "dijkstra-341", layout=self.LAYOUT)
+        self.assertEqual((reduced["era"], reduced["notProjected"]), ("dijkstra", sorted([ledger.PARAMETERS, ledger.COMMITTEE])))
+
+    def test_the_announcements_are_named_and_stop_a_conway_state(self):
+        def announce(snapshot):
+            snapshot.state[1][4][1][2] = [[b"announcement", 1, b"hash", False]]
+
+        def certifiable(snapshot):
+            snapshot.dep[8] = [2, [b"announcement"]]
+        for change, part in ((announce, ledger.ANNOUNCEMENT), (certifiable, ledger.CERTIFIABLE)):
+            snapshot = self.altered("dijkstra-341", change)
+            snapshot.projection(with_utxo=False)
+            self.assertIn(part, snapshot.not_projected)
+        with self.assertRaisesRegex(ValueError, "last endorser-block announcement: no era before Dijkstra"):
+            self.altered("conway-43", announce).projection(with_utxo=False)
+
+    def test_what_only_dijkstra_has_stops_a_conway_state(self):
+        def committee(snapshot):
+            snapshot.state[1][4][2][0][2] = 9
+
+        def keyed(snapshot):
+            mark = snapshot.state[1][4][2][0]
+            mark[0] = LayoutTest.keyed(mark[0])
+
+        def key_hash(snapshot):
+            snapshot.state[1][4][1][0][1][4] = [b"hash"]
+        for change, part in ((committee, ledger.COMMITTEE), (keyed, ledger.BLS_KEY), (key_hash, ledger.BLS_KEY)):
+            with self.subTest(change.__name__), self.assertRaisesRegex(ValueError, f"{part}: no era before Dijkstra"):
+                self.altered("conway-43", change).projection(with_utxo=False)
+
+    def test_a_committee_stops_a_state_of_11_2_too(self):
+        snapshot = ledger.Snapshot(self.FIXTURES.parent / "haskell-state-11.2" / "conway-317", ledger.Layout.NODE_11_2)
+        snapshot.projection(with_utxo=False)
+        snapshot.state[1][3][2][0][2] = 9
+        with self.assertRaisesRegex(ValueError, f"{ledger.COMMITTEE}: no era before Dijkstra"):
+            snapshot.projection(with_utxo=False)
+
+    def test_every_quantity_and_name_of_the_packed_assets_is_read(self):
+        # the README lists the names and quantities that were minted
+        snapshot, _ = self.read("conway-43")
+        assets = [names for out in snapshot.utxo_map().values() for names in out.get("assets", {}).values()]
+        self.assertEqual(sum(map(len, assets)), 18)
+        self.assertEqual({len(name) // 2 for names in assets for name in names}, {0, 1, 2, 5, 31, 32})
+        self.assertLessEqual({1, 255, 256, 65535, 65536, 2**32 - 1, 2**32, 2**63 - 1},
+                             {quantity for names in assets for quantity in names.values()})
+
+    def test_no_layout_reads_the_files_of_another(self):
+        for layout in (ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2):
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "ExtLedgerState version 3"):
+                ledger.Snapshot(self.FIXTURES / "conway-43", layout)
+        with self.assertRaisesRegex(ValueError, "ExtLedgerState version 1"):
+            ledger.Snapshot(self.FIXTURES.parent / "haskell-state-11.2" / "conway-317", self.LAYOUT)
+
+    def test_only_the_eras_a_layout_is_read_in(self):
+        def decoded(version, eras, parts):
+            state = [[], [], []]
+            return [version, [[*[[]] * (eras - 1), [0, state]], [[], [[0, [0, []]]]], []][:parts]]
+        for layout, version, parts, eras in ((self.LAYOUT, 3, 3, 6), (ledger.Layout.NODE_11_2, 1, 3, 8),
+                                             (ledger.Layout.NODE_11_1, 1, 2, 8)):
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "is not read in"):
+                layout.states(decoded(version, eras, parts))
 
 
 class ReferenceRunTest(unittest.TestCase):

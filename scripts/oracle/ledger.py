@@ -3,7 +3,7 @@
 
 A snapshot directory holds `state` (the CBOR `ExtLedgerState` without the UTxO), `tables` (the UTxO,
 see `mempack`) and `meta`. The ledger part follows the encodings of cardano-ledger (`EncCBOR` of
-`NewEpochState` and below) as shipped in cardano-node 11.1.3 and in 11.2.4 (`Layout`); the pre-Conway
+`NewEpochState` and below) as shipped in cardano-node 11.1.3, 11.2.4 and 12.0.0 (`Layout`); the pre-Conway
 layouts are the ones `devnet/eraview.py` reads from LocalStateQuery, which this module reuses for the
 pieces they share.
 Large maps are reduced to digests (`digest.reduce`) by the caller, the UTxO is streamed.
@@ -21,7 +21,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from devnet import ntcquery  # noqa: E402
 from . import digest, mempack  # noqa: E402
 
-ERA_NAMES = ["byron", "shelley", "allegra", "mary", "alonzo", "babbage", "conway"]
+ERA_NAMES = ["byron", "shelley", "allegra", "mary", "alonzo", "babbage", "conway", "dijkstra"]
+CONWAY, DIJKSTRA = 6, 7
 VOTE = {0: "No", 1: "Yes", 2: "Abstain"}
 
 
@@ -83,6 +84,7 @@ BABBAGE_PP = SHELLEY_PP[:12] + ["protocolVersion", "minPoolCost", "utxoCostPerBy
 CONWAY_PP = BABBAGE_PP + ["poolVotingThresholds", "dRepVotingThresholds", "committeeMinSize",
                           "committeeMaxTermLength", "govActionLifetime", "govActionDeposit", "dRepDeposit",
                           "dRepActivity", "minFeeRefScriptCostPerByte"]
+DIJKSTRA_PP = CONWAY_PP + [None] * 23  # Dijkstra's own, which `Projection.params` has no names for
 POOL_THRESHOLDS = ["motionNoConfidence", "committeeNormal", "committeeNoConfidence", "hardForkInitiation",
                    "ppSecurityGroup"]
 DREP_THRESHOLDS = ["motionNoConfidence", "committeeNormal", "committeeNoConfidence", "updateToConstitution",
@@ -94,12 +96,13 @@ RATIONAL_PARAMS = {"poolPledgeInfluence", "monetaryExpansion", "treasuryCut", "d
 
 def params(era, pp):
     """`Projection.params` names and values of the era's parameters (the keys the era has)."""
-    names = {1: SHELLEY_PP, 2: SHELLEY_PP, 3: SHELLEY_PP, 4: ALONZO_PP, 5: BABBAGE_PP, 6: CONWAY_PP}[era]
+    names = {1: SHELLEY_PP, 2: SHELLEY_PP, 3: SHELLEY_PP, 4: ALONZO_PP, 5: BABBAGE_PP, 6: CONWAY_PP,
+             7: DIJKSTRA_PP}[era]
     if len(pp) != len(names):
         raise ValueError(f"era {era} parameters have {len(pp)} fields, expected {len(names)}")
     out = {}
     for name, v in zip(names, pp):
-        if name == "costModels":
+        if name is None or name == "costModels":
             continue
         if name in RATIONAL_PARAMS:
             out[name] = double(v)
@@ -122,43 +125,120 @@ def params(era, pp):
 
 # ---------------------------------------------------------------- the releases' layouts
 
-BLS_KEY = "a pool with a BLS key, which no era before Dijkstra registers"
+# what a Dijkstra state can hold that the Scala projection has no field for
+BLS_KEY = "a pool's BLS key"
+COMMITTEE = "the Leios committee, its size or the age limit of its keys"
+ANNOUNCEMENT = "the last endorser-block announcement"
+CERTIFIABLE = "the announcement a certificate can follow"
+PARAMETERS = "Dijkstra's own protocol parameters"
 
 
 class Layout(enum.Enum):
-    """The release whose `state` files are read, with the parts its `ExtLedgerState` has. 11.2.4 adds the Peras state
-    as a third (ouroboros-consensus `88ae3dbc`, `Ouroboros/Consensus/Ledger/Extended.hs:411-433`). Its ledger
-    records are cardano-ledger `95b36905`'s, in `libs/cardano-ledger-core/src/Cardano/Ledger/State/`."""
-    NODE_11_1 = 2
-    NODE_11_2 = 3
+    """The release whose `state` files are read. 11.2.4 adds the Peras state as a third part of `ExtLedgerState`
+    (ouroboros-consensus `88ae3dbc`, `Ouroboros/Consensus/Ledger/Extended.hs:411-433`). Its ledger records are
+    cardano-ledger `95b36905`'s, in `libs/cardano-ledger-core/src/Cardano/Ledger/State/`.
+
+    12.0.0 gives the file version 3 (ouroboros-consensus `ea09ca5b`, `Ouroboros/Consensus/Storage/LedgerDB/Snapshots.hs:455-464`),
+    and the states of an era and of its protocol no version of their own (`Ouroboros/Consensus/Shelley/Ledger/Ledger.hs:841-856`,
+    `Ouroboros/Consensus/Protocol/PolyPraos.hs:385-441`). Its ledger records are cardano-ledger `89d02d31`'s, those of
+    the core package `48bf9494`'s. It is read in Conway and Dijkstra, the eras a 12.0.0 devnet has shown it in.
+
+    What the Scala projection has no field for is not compared, and only Dijkstra has any of it: such a part in a
+    state before Dijkstra stops the reading, and in a Dijkstra state it is named (`Snapshot.not_projected`)."""
+    NODE_11_1 = "11.1.3"
+    NODE_11_2 = "11.2.4"
+    NODE_12_0 = "12.0.0"
+
+    @property
+    def packed(self):
+        """Whether the multi-assets in `tables` are packed (`mempack.packed_assets`)."""
+        return self is Layout.NODE_12_0
+
+    def states(self, decoded):
+        """(era index, header tip, the era's ledger state, its protocol's state) of a decoded `state` file."""
+        version = 3 if self is Layout.NODE_12_0 else 1
+        if decoded[0] != version:
+            raise ValueError(f"ExtLedgerState version {decoded[0]}, and {self.name} writes {version}")
+        parts = 2 if self is Layout.NODE_11_1 else 3
+        ledger, header = fields(decoded[1], parts, f"ExtLedgerState of {self.name}")[:2]
+        era = len(ledger) - 1  # telescope: the past eras, then the current one
+        state, protocol = ledger[-1][1], header[1][-1][1]
+        if self is not Layout.NODE_12_0:
+            if era > CONWAY:
+                raise ValueError(f"{self.name} is not read in {ERA_NAMES[era]}")
+            return era, header[0], state[1], protocol[1]
+        if era not in (CONWAY, DIJKSTRA):
+            raise ValueError(f"{self.name} is not read in {ERA_NAMES[era]}")
+        return era, header[0], fields(state, 3, "a ledger state"), protocol
+
+    def new_epoch(self, nes):
+        """[epoch, blocks of the previous epoch, of this one, epoch state, reward update] of a `NewEpochState`. 12.0.0's
+        has the slot of the last tick first (`Cardano/Ledger/Shelley/LedgerState/Types.hs:396-406` of `89d02d31`)."""
+        return fields(nes, 7, "NewEpochState")[1:6] if self is Layout.NODE_12_0 else nes[:5]
+
+    def stake_distribution(self, nes, set_):
+        """The pool distribution leaders are elected with. 12.0.0 stores none and derives it from the set snapshot: the
+        stake of each pool that has a delegator, and the sum of the active stake, or 1 when there is none
+        (`SnapShots.hs:689-704` and `Stake.hs:157-160` of `48bf9494`)."""
+        if self is not Layout.NODE_12_0:
+            return {"total": nes[5][1], "pools": {p.hex(): v[1] for p, v in nes[5][0].items()}}
+        return {"total": sum(coin for coin, _ in set_[0].values()) or 1,
+                "pools": {p.hex(): v[0] for p, v in set_[1].items() if v[9] > 0}}
+
+    def ledger_state(self, ls):
+        """[certificate state, UTxO state] of a `LedgerState`, and what it holds that is not projected: 12.0.0's last
+        endorser-block announcement (`Cardano/Ledger/Shelley/LedgerState/Types.hs:507-513` of `89d02d31`)."""
+        if self is not Layout.NODE_12_0:
+            return ls[:2], set()
+        return fields(ls, 3, "LedgerState")[:2], {ANNOUNCEMENT} if ls[2] else set()
 
     def snapshots(self, snaps):
-        """The plain mark, set and go snapshots of a `SnapShots`. 11.2.4 wraps each: `[mark, epoch, committee size]`,
-        `[set, committee]` and `[go]` (`SnapShots.hs`, `EncCBOR` of `MarkSnapShot`, `SetSnapShot`, `GoSnapShot`)."""
+        """The plain mark, set and go snapshots of a `SnapShots`, and what they hold that is not projected. 11.2.4 wraps
+        each: `[mark, epoch, committee size]`, `[set, committee]` and `[go]` (`SnapShots.hs`, `EncCBOR` of
+        `MarkSnapShot`, `SetSnapShot`, `GoSnapShot`); 12.0.0's mark has the age limit of a voting key too."""
         fields(snaps, 4, "SnapShots")
         if self is Layout.NODE_11_1:
             for part in snaps[:3]:
                 fields(part, 2, "a stake snapshot")
-            return snaps[:3]
-        for part, size in zip(snaps, (3, 2, 1)):
+            return snaps[:3], set()
+        for part, size in zip(snaps, (4 if self is Layout.NODE_12_0 else 3, 2, 1)):
             fields(part, size, "a stake snapshot's record")
-        if snaps[0][2] != 0 or len(snaps[1][1]) != 0:
-            raise ValueError("a Leios committee, which no era before Dijkstra has")
+        lost = {COMMITTEE} if any(size != 0 for size in snaps[0][2:]) or len(snaps[1][1]) != 0 else set()
         for part in snaps[:3]:
             for pool in part[0][1].values():
                 if len(fields(pool, 11, "a pool of a stake snapshot")[5]) != 0:  # `EncCBOR StakePoolSnapShot`
-                    raise ValueError(BLS_KEY)
-        return [part[0] for part in snaps[:3]]
+                    lost.add(BLS_KEY)
+        return [part[0] for part in snaps[:3]], lost
 
     def pool_state(self, p):
-        """A `StakePoolState` in 11.1.3's fields. 11.2.4's has the pool's BLS key second (`StakePool.hs`, `EncCBOR
-        StakePoolState`), which only a registration at protocol version 12 sets: a key is refused, not dropped."""
+        """A `StakePoolState` in 11.1.3's fields, and what it holds that is not projected. Since 11.2.4 it has the pool's
+        BLS key second (`StakePool.hs`, `EncCBOR StakePoolState`), which only a registration at protocol version 12
+        sets."""
         if self is Layout.NODE_11_1:
-            return fields(p, 10, "a pool state")
+            return fields(p, 10, "a pool state"), set()
         fields(p, 11, "a pool state")
-        if len(p[1]) != 0:
-            raise ValueError(BLS_KEY)
-        return [p[0], *p[2:]]
+        return [p[0], *p[2:]], {BLS_KEY} if len(p[1]) != 0 else set()
+
+    def future_pool(self, p):
+        """The `StakePoolParams` of a re-registration in the fields without a BLS key, and what they hold that is not
+        projected: from version 12 of the encoding, Dijkstra's, a key is third where the pool has one (`StakePool.hs:789-813`
+        of `48bf9494`, `withStakePoolParamsFlatEncoding`)."""
+        if self is Layout.NODE_12_0 and len(p) == 10:
+            return [*p[:2], *p[3:]], {BLS_KEY}
+        return fields(p, 9, "future pool parameters"), set()
+
+    def pool_states(self, pstate):
+        """(pools, future parameters, retiring) of a `PState`, and what it holds that is not projected. 12.0.0's has the
+        hashes of the BLS keys last (`Cardano/Ledger/State/CertState.hs:272-274` of `48bf9494`)."""
+        lost = set()
+        if self is Layout.NODE_12_0 and len(fields(pstate, 5, "PState")[4]) != 0:
+            lost.add(BLS_KEY)
+        read = []
+        for of, records in ((self.pool_state, pstate[1]), (self.future_pool, pstate[2])):
+            rows = {pool: of(record) for pool, record in records.items()}
+            lost = lost.union(*(more for _, more in rows.values()))
+            read.append({pool: row for pool, (row, _) in rows.items()})
+        return (*read, pstate[3]), lost
 
 
 def fields(record, size, what):
@@ -217,8 +297,9 @@ def reward_update(ru, govs, index):
 
 
 def chain_dep_state(dep, index):
-    """Nonces and opcert counters of the TPraos (Shelley..Alonzo) or Praos (Babbage, Conway) state."""
-    state = dep
+    """Nonces and opcert counters of the TPraos (Shelley..Alonzo) or Praos (since Babbage) state, and what it holds that
+    is not projected: Dijkstra's has the announcement a certificate can follow last."""
+    state, lost = dep, set()
     if index < 5:
         state = state[1]
         counters = state[0][0]
@@ -226,10 +307,13 @@ def chain_dep_state(dep, index):
         epoch_nonce, last_block = state[1][0], state[1][1]
         lab = state[2]
     else:
+        fields(state, 9 if index == DIJKSTRA else 8, "PraosState")
+        if index == DIJKSTRA and state[8] != [0]:
+            lost = {CERTIFIABLE}
         counters, evolving, candidate, epoch_nonce, lab, last_block = state[1], state[2], state[3], state[4], state[6], state[7]
     return {"epochNonce": nonce(epoch_nonce), "evolvingNonce": nonce(evolving), "candidateNonce": nonce(candidate),
             "labNonce": nonce(lab), "lastEpochBlockNonce": nonce(last_block),
-            "oCertCounters": {p.hex(): n for p, n in counters.items()}}
+            "oCertCounters": {p.hex(): n for p, n in counters.items()}}, lost
 
 
 # ---------------------------------------------------------------- Conway governance
@@ -367,18 +451,21 @@ class Snapshot:
         self.path = pathlib.Path(path)
         self.meta = json.loads((self.path / "meta").read_text())
         decoded, _ = ntcquery.decode((self.path / "state").read_bytes())
-        if decoded[0] != 1:
-            raise ValueError(f"unsupported ExtLedgerState version {decoded[0]}")
-        ledger, header = fields(decoded[1], layout.value, f"ExtLedgerState of {layout.name}")[:2]
-        self.era = len(ledger) - 1  # telescope: the past eras, then the current one
-        self.state = ledger[-1][1][1]  # [tip, NewEpochState, transition, ...]
-        self.dep = header[1][-1][1][1]
-        self.header_tip = header[0]
+        # state: [tip, NewEpochState, transition, ...]
+        self.era, self.header_tip, self.state, self.dep = layout.states(decoded)
+        self.not_projected = []  # what the state holds that `projection` left out, in words
+
+    def left_out(self, *parts):
+        """Name what a projection leaves out; ValueError in an era before Dijkstra, which has none of it."""
+        lost = set().union(*parts)
+        if lost and self.era < DIJKSTRA:
+            raise ValueError(f"{', '.join(sorted(lost))}: no era before Dijkstra has it")
+        self.not_projected = sorted(lost)
 
     def utxo_map(self):
         """The whole UTxO as {txin: output} (drill-down on small states)."""
         buf = (self.path / "tables").read_bytes()
-        return {key: mempack.tx_out(self.era, value) for key, value in mempack.read_tables(buf)}
+        return {key: mempack.tx_out(self.era, value, self.layout.packed) for key, value in mempack.read_tables(buf)}
 
     def utxo_digest(self, workers=1):
         """The digest of the UTxO; `workers` > 1 splits the file into byte ranges digested in processes."""
@@ -387,12 +474,12 @@ class Snapshot:
         if workers <= 1 or len(offsets) < 20000:
             d = digest.Digest()
             for key, value in mempack.read_entries(buf, offsets[0] if offsets else end, end):
-                d.add(key, digest.canon(mempack.tx_out(self.era, value)))
+                d.add(key, digest.canon(mempack.tx_out(self.era, value, self.layout.packed)))
             return d.json()
         cuts = [offsets[i * len(offsets) // (workers * 4)] for i in range(workers * 4)] + [end]
         total = digest.Digest()
         with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-            jobs = [pool.submit(_digest_range, str(self.path / "tables"), self.era, a, b)
+            jobs = [pool.submit(_digest_range, str(self.path / "tables"), self.era, self.layout.packed, a, b)
                     for a, b in zip(cuts, cuts[1:]) if a < b]
             for job in jobs:
                 total.merge(job.result())
@@ -402,11 +489,14 @@ class Snapshot:
         """The comparable projection (large maps are not reduced yet)."""
         era = self.era
         tip, nes = self.state[0], self.state[1]
-        epoch, before, current, es, ru, distr = nes[0], nes[1], nes[2], nes[3], nes[4], nes[5]
+        epoch, before, current, es, ru = self.layout.new_epoch(nes)
         (treasury, reserves), ls, snaps = es[0], es[1], es[2]
-        cert, ust = ls[0], ls[1]
+        (cert, ust), announced = self.layout.ledger_state(ls)
         govs = ust[3]
-        mark, set_, go = self.layout.snapshots(snaps)
+        (mark, set_, go), seated = self.layout.snapshots(snaps)
+        (pools, future, retiring), keyed = self.layout.pool_states(cert[1] if era >= CONWAY else cert[0])
+        protocol, certifiable = chain_dep_state(self.dep, era)
+        self.left_out(announced, seated, keyed, certifiable, {PARAMETERS} if era == DIJKSTRA else set())
         view = {
             "point": {"slot": tip[0][0], "hash": tip[0][2].hex()},
             "epoch": epoch,
@@ -416,11 +506,11 @@ class Snapshot:
             "snapshots": {"mark": snapshot(mark), "set": snapshot(set_), "go": snapshot(go),
                           "fee": snaps[3]},
             "rewardUpdate": reward_update(ru, govs, era),
-            "stakeDistrib": {"total": distr[1], "pools": {p.hex(): v[1] for p, v in distr[0].items()}},
-            "protocolState": chain_dep_state(self.dep, era),
+            "stakeDistrib": self.layout.stake_distribution(nes, set_),
+            "protocolState": protocol,
         }
         if era >= 6:
-            vstate, pstate, dstate = cert
+            vstate, _, dstate = cert
             accounts = {cred(c): {"balance": a[0], "deposit": a[1], "spool": a[2].hex() if a[2] else None,
                                   "drep": drep(a[3]) if a[3] else None} for c, a in dstate[0].items()}
             view["accounts"] = accounts
@@ -432,7 +522,7 @@ class Snapshot:
             view["gov"] = gov(govs, vstate, ust[5])
             fgen, gen, mir = dstate[1], dstate[2], None
         else:
-            pstate, dstate = cert
+            _, dstate = cert
             view["accounts"] = {cred(c): {"balance": a[1], "deposit": a[2], "spool": a[3].hex() if a[3] else None,
                                           "drep": None} for c, a in dstate[0][0].items()}
             view["dreps"] = {}
@@ -447,12 +537,10 @@ class Snapshot:
         view["futureGenDelegs"] = sorted(
             ({"slot": k[0], "genesisKey": k[1].hex(), "delegate": v[0].hex(), "vrf": v[1].hex()} for k, v in fgen.items()),
             key=lambda f: (f["slot"], f["genesisKey"]))
-        pools_index = 1  # PState: [vrf key hashes, stake pools, future pool parameters, retiring]
-        pools = {p: self.layout.pool_state(v) for p, v in pstate[pools_index].items()}
         view["pools"] = {p.hex(): {"deposit": v[8], "vrf": v[0].hex()} for p, v in pools.items()}
         view["poolParams"] = {p.hex(): pool_params(v) for p, v in pools.items()}
-        view["futurePools"] = {p.hex(): pool_params(v) for p, v in pstate[pools_index + 1].items()}
-        view["retiring"] = {p.hex(): e for p, e in pstate[pools_index + 2].items()}
+        view["futurePools"] = {p.hex(): pool_params(v) for p, v in future.items()}
+        view["retiring"] = {p.hex(): e for p, e in retiring.items()}
         if with_utxo:
             view["utxo"] = self.utxo_digest(workers)
         return view
@@ -463,12 +551,12 @@ class Snapshot:
         return eraview.updates(m)
 
 
-def _digest_range(path, era, start, end):
+def _digest_range(path, era, packed, start, end):
     """Worker: the digest state of the UTxO entries in a byte range of a tables file."""
     buf = pathlib.Path(path).read_bytes()
     d = digest.Digest()
     for key, value in mempack.read_entries(buf, start, end):
-        d.add(key, digest.canon(mempack.tx_out(era, value)))
+        d.add(key, digest.canon(mempack.tx_out(era, value, packed)))
     return d.state()
 
 
@@ -480,4 +568,6 @@ def reduced(snapshot_dir, workers=1, layout=Layout.NODE_11_1):
     out = digest.reduce(view)
     out["utxo"] = utxo
     out["era"] = ERA_NAMES[s.era]
+    if s.not_projected:
+        out["notProjected"] = s.not_projected
     return out

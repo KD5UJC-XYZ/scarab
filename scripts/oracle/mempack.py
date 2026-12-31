@@ -8,7 +8,7 @@ most significant group first, byte strings prefixed by a `VarLen` length). Both 
 strings. The result is the projection the Scala node writes (`Projection.txOut`).
 
 Sources: Cardano.Ledger.{Shelley,Alonzo,Babbage}.TxOut, Cardano.Ledger.Mary.Value (CompactValue and its
-flattened multi-asset representation), Cardano.Ledger.Plutus.Data (Datum), the per-era Scripts modules.
+multi-asset representation, flattened before cardano-node 12.0 and packed since, `packed_assets`), Cardano.Ledger.Plutus.Data (Datum), the per-era Scripts modules.
 """
 import hashlib
 import struct
@@ -58,8 +58,37 @@ def compact_coin(r):
     return r.varlen()
 
 
-def compact_value(r, multi_asset):
-    """(lovelace, {policy hex: {asset name hex: quantity}}) of a `CompactForm (Value era)`."""
+def packed_assets(rep):
+    """The assets of cardano-node 12.0's multi-asset (cardano-ledger 48bf9494, `Cardano/Ledger/Mary/Value.hs:800-925`,
+    `packMultiAssetM`): the number of policies, then for each its 28 bytes, the number of its assets, and for each asset
+    a byte with the name's length above two bits for the quantity's width (1, 2, 4 or 8 bytes), the quantity and the
+    name. Policies and names descend. That writer writes nothing else, so anything else is refused."""
+    r = Reader(rep)
+
+    def descending(entry):
+        """The entries `entry` reads, as many as the count before them says; at least one."""
+        entries = [entry() for _ in range(r.varlen())]
+        keys = [key for key, _ in entries]
+        if not keys or any(later >= earlier for earlier, later in zip(keys, keys[1:])):
+            raise ValueError("a packed multi-asset with no entries, or not in descending order")
+        return {key.hex(): value for key, value in entries}
+
+    def asset():
+        header = r.u8()
+        quantity = int.from_bytes(r.take(1 << (header & 3)), "little")
+        if quantity == 0:
+            raise ValueError("a packed multi-asset with a quantity of zero")
+        return r.take(header >> 2), quantity
+
+    assets = descending(lambda: (r.take(28), descending(asset)))
+    if not r.done():
+        raise ValueError("a packed multi-asset with bytes after it")
+    return assets
+
+
+def compact_value(r, multi_asset, packed=False):
+    """(lovelace, {policy hex: {asset name hex: quantity}}) of a `CompactForm (Value era)`; `packed`: the multi-asset is
+    `packed_assets`'s, and has no asset count before it."""
     if not multi_asset:
         return compact_coin(r), {}
     tag = r.u8()
@@ -68,6 +97,8 @@ def compact_value(r, multi_asset):
         return coin, {}
     if tag != 1:
         raise ValueError("CompactValue tag")
+    if packed:
+        return coin, packed_assets(r.sbs())
     n = r.varlen()
     rep = r.sbs()
     quantities = struct.unpack_from(f"<{n}Q", rep, 0)
@@ -99,7 +130,7 @@ def script_hash_of(kind, body):
 
 
 def plutus_script(r, versions):
-    """A `PlutusScript era`: tag = language index (0 is PlutusV1), then the script bytes. Hash prefix 1..3."""
+    """A `PlutusScript era`: tag = language index (0 is PlutusV1), then the script bytes. Hash prefix 1..4."""
     t = r.u8()
     if t >= versions:
         raise ValueError("PlutusScript tag")
@@ -129,8 +160,12 @@ def datum(r, out):
         raise ValueError("Datum tag")
 
 
-def tx_out(era, value):
-    """Projection of one MemPack `TxOut`; `era` is the ledger-state era (1 Shelley .. 6 Conway)."""
+PLUTUS_VERSIONS = {5: 2, 6: 3, 7: 4}  # the languages a reference script of the era can be in
+
+
+def tx_out(era, value, packed=False):
+    """Projection of one MemPack `TxOut`; `era` is the ledger-state era (1 Shelley .. 7 Dijkstra), `packed` as for
+    `compact_value`."""
     r = Reader(value)
     multi_asset = era >= 3
     out = {}
@@ -139,11 +174,11 @@ def tx_out(era, value):
         if tag != 0:
             raise ValueError("TxOut tag")
         out["address"] = r.sbs().hex()
-        coin, assets = compact_value(r, multi_asset)
+        coin, assets = compact_value(r, multi_asset, packed)
     else:
         if tag in (0, 1, 4, 5):
             out["address"] = r.sbs().hex()
-            coin, assets = compact_value(r, True)
+            coin, assets = compact_value(r, True, packed)
             if tag == 1:
                 out["datumHash"] = r.take(32).hex()
             elif tag >= 4:
@@ -153,7 +188,7 @@ def tx_out(era, value):
                     out["inlineDatum"] = r.sbs().hex()
                 else:  # TxOutCompactRefScript: a tagged Datum, then the script
                     datum(r, out)
-                    out["scriptRef"] = script(r, 2 if era == 5 else 3)
+                    out["scriptRef"] = script(r, PLUTUS_VERSIONS[era])
         elif tag in (2, 3):
             cred_tag = r.u8()
             stake = r.take(28)
