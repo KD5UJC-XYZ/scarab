@@ -95,10 +95,12 @@ RATIONAL_PARAMS = {"poolPledgeInfluence", "monetaryExpansion", "treasuryCut", "d
                    "minFeeRefScriptCostPerByte"}
 
 
+ERA_PP = {1: SHELLEY_PP, 2: SHELLEY_PP, 3: SHELLEY_PP, 4: ALONZO_PP, 5: BABBAGE_PP, 6: CONWAY_PP, 7: DIJKSTRA_PP}
+
+
 def params(era, pp):
     """`Projection.params` names and values of the era's parameters (the keys the era has)."""
-    names = {1: SHELLEY_PP, 2: SHELLEY_PP, 3: SHELLEY_PP, 4: ALONZO_PP, 5: BABBAGE_PP, 6: CONWAY_PP,
-             7: DIJKSTRA_PP}[era]
+    names = ERA_PP[era]
     if len(pp) != len(names):
         raise ValueError(f"era {era} parameters have {len(pp)} fields, expected {len(names)}")
     out = {}
@@ -122,6 +124,50 @@ def params(era, pp):
         else:
             out[name] = v
     return out
+
+
+def params_absent(era):
+    """The names of `Projection.params` that an era's parameters do not have: the Scala record is one for every era."""
+    ever = {*SHELLEY_PP, *ALONZO_PP, *BABBAGE_PP, *CONWAY_PP}
+    return ever - set(ERA_PP[era]) - {"costModels"}
+
+
+# ---------------------------------------------------------------- what no comparison judges
+
+NO_FIELD = "the Scala digest has no field for it"
+# (part of the state, reason): the parts of a `state` file that no result speaks of, in any era that has them. What only
+# a Dijkstra state can hold is named for the state that holds it (`Snapshot.not_projected`). docs/running/oracle.md has
+# the same list, which a test compares.
+NEVER_COMPARED = (
+    ("the block number of the tip", NO_FIELD),
+    ("the tip in the header state", "only the ledger state's own tip is projected"),
+    ("the slots and times at which the eras began and ended", NO_FIELD),
+    ("the transition counter of the hard fork", NO_FIELD),
+    ("the Peras state", NO_FIELD),
+    ("the last slot of the protocol state", NO_FIELD),
+    ("the nonce of the previous epoch", NO_FIELD),
+    ("the slot of the last tick", NO_FIELD),
+    ("the AVVM addresses set aside for Allegra", NO_FIELD),
+    ("a reward update still in progress", "projected as null, as the Scala node projects its own"),
+    ("the non-myopic pot, in the epoch state and in a reward update", NO_FIELD),
+    ("the pool and the kind of each part of a reward, and a reward of zero", "both sides write the amount a credential is paid, where there is one"),
+    ("the instant stake", NO_FIELD),
+    ("the cost models", NO_FIELD),
+    ("the parameters of the previous epoch and those of the next", NO_FIELD),
+    ("the digits of a rational parameter past the 16th", "both sides write a double"),
+    ("the values a parameter change proposes", "both sides write the keys it sets"),
+    ("the parameters of the enact state but the protocol version, and its treasury", NO_FIELD),
+    ("the proposals, DRep states and pool distribution saved for the governance pulser", NO_FIELD),
+    ("a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, "
+     "cost, margin, number of delegators and account", "the Scala digest has the pools' ids only"),
+    ("the stake ratio and VRF key of a pool in the leaders' distribution", NO_FIELD),
+    ("the epoch of the mark snapshot", NO_FIELD),
+    ("the index of the pools' VRF keys", NO_FIELD),
+    ("the VRF key of a pending re-registration", NO_FIELD),
+    ("a pool's relays, metadata and delegators", NO_FIELD),
+    ("the network of a reward account, and whether a pool's is a key's or a script's", NO_FIELD),
+    ("the certificate pointers of the accounts before Conway", NO_FIELD),
+)
 
 
 # ---------------------------------------------------------------- the releases' layouts
@@ -554,8 +600,8 @@ class Snapshot:
             view["params"] = params(era, govs[2])
             fgen, gen, mir = dstate[1], dstate[2], dstate[3]
             view["ppup"] = {"current": self.updates(govs[0]), "future": self.updates(govs[1])}
-            view["mir"] = {"reserves": {cred(c): v for c, v in mir[0].items() if v},
-                           "treasury": {cred(c): v for c, v in mir[1].items() if v},
+            view["mir"] = {"reserves": {cred(c): v for c, v in mir[0].items()},
+                           "treasury": {cred(c): v for c, v in mir[1].items()},
                            "deltaReserves": mir[2], "deltaTreasury": mir[3]}
         view["genDelegs"] = {g.hex(): {"delegate": v[0].hex(), "vrf": v[1].hex()} for g, v in gen.items()}
         view["futureGenDelegs"] = sorted(

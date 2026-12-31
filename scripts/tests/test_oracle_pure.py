@@ -4,6 +4,7 @@
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import pathlib
+import re
 import json
 import shutil
 import struct
@@ -11,6 +12,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 from fractions import Fraction
 
@@ -163,11 +165,41 @@ class CompareTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             scala = pathlib.Path(t) / "digest.json"
             scala.write_text('{"epoch": 1}')
-            self.assertEqual(compare.compare_files({"era": "dijkstra", "notProjected": ["x"], "epoch": 1}, scala), [])
+            reference = {"era": "dijkstra", "notProjected": ["x"], "epoch": 1}
+            self.assertEqual(compare.compare_files(reference, scala), [])
+            self.assertEqual(compare.not_projected(reference), {"notProjected": ["x"]})
 
-    def test_the_scala_projection_may_have_more_keys_but_not_fewer(self):
-        self.assertEqual(compare.diff({"x": 1}, {"x": 1, "y": 2}), [])
-        self.assertEqual(compare.diff({"x": 1, "y": 2}, {"x": 1}), [("/y", 2, "<absent>")])
+    def test_a_key_of_one_side_only_is_a_difference(self):
+        self.assertEqual(compare.diff({"x": 1, "y": 2}, {"x": 1}), [("/y", 2, compare.ABSENT)])
+        self.assertEqual(compare.diff({"x": 1}, {"x": 1, "y": 2}), [("/y", compare.ABSENT, 2)])
+        for path in ("pools", "accounts", "dreps", "retiring", "blocksCurrent"):
+            with self.subTest(path):
+                self.assertEqual(compare.diff({path: {}}, {path: {"a": 1}}, compare.scala_only("conway")),
+                                 [(f"/{path}/a", compare.ABSENT, 1)])
+        nested = compare.diff({"gov": {"proposals": [{"drepVotes": {}}]}, "stakeDistrib": {"pools": {}}},
+                              {"gov": {"proposals": [{"drepVotes": {"d": "Yes"}}]}, "stakeDistrib": {"pools": {"p": 1}}},
+                              compare.scala_only("conway"))
+        self.assertEqual([path for path, _, _ in nested], ["/gov/proposals[0]/drepVotes/d", "/stakeDistrib/pools/p"])
+
+    def test_only_the_fields_of_other_eras_may_be_the_scala_sides_alone(self):
+        def found(era, scala):
+            return [path for path, _, _ in compare.diff({"params": {}}, scala, compare.scala_only(era))]
+        both = {"params": {"decentralization": 0, "dRepDeposit": 0, "txFeeFixed": 1}, "format": "f", "gov": {}, "mir": {},
+                "ppup": {}, "other": 1}
+        self.assertEqual(found("shelley", both), ["/mir", "/other", "/params/decentralization", "/params/txFeeFixed", "/ppup"])
+        self.assertEqual(found("conway", both), ["/gov", "/other", "/params/dRepDeposit", "/params/txFeeFixed"])
+        self.assertEqual(found("dijkstra", both), found("conway", both))
+
+    def test_a_scala_digest_of_every_era_has_no_other_field(self):
+        """The fields `Projection.params` writes, whatever the era, are those of the eras' parameters."""
+        source = (pathlib.Path(__file__).resolve().parents[2] / "node/src/main/scala/xyz/kd5ujc/scarab/node/Query.scala").read_text()
+        body = source.split("def params(p: ProtocolParams): Json = Json.obj(", 1)[1].split("\n  )\n", 1)[0]
+        written = set(re.findall(r'^    "(\w+)" ->', body, re.M))
+        for era in range(1, 8):
+            own = {name for name in ledger.ERA_PP[era] if name and name != "costModels"}
+            with self.subTest(ledger.ERA_NAMES[era]):
+                self.assertEqual(written - own, ledger.params_absent(era))
+                self.assertEqual(own - written, set())
 
     def test_doubles_are_compared_without_a_rounding_tolerance(self):
         self.assertEqual(compare.diff({"d": 0.3333333333}, {"d": 0.33333333333333}),
@@ -911,6 +943,43 @@ class WholeFilesTest(unittest.TestCase):
                 mempack.table_entries(raw)
 
 
+class NeverComparedTest(unittest.TestCase):
+    ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+    def test_the_document_has_the_same_list(self):
+        text = (self.ROOT / "docs/running/oracle.md").read_text()
+        table = text.split("| Never compared | Why |\n|---|---|\n", 1)[1].split("\n\n", 1)[0]
+        rows = [tuple(cell.strip() for cell in line.strip("|").split("|")) for line in table.splitlines()]
+        self.assertEqual(rows, [tuple(row) for row in ledger.NEVER_COMPARED])
+
+    def test_the_commands_say_what_they_did_not_compare(self):
+        import contextlib
+        import io
+        import oracle_compare
+        fixture = self.ROOT / "fixtures/haskell-state-12.0/dijkstra-341"
+        reference = ledger.reduced(fixture, layout=ledger.Layout.NODE_12_0)
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            row = {"epoch": 1, "slot": 341, "hash": "aa", "era": "dijkstra", "utxoSize": 14}
+            for directory in ("ref", "dump"):
+                (root / directory).mkdir()
+                (root / directory / f"{341:012d}-aa.json").write_text(json.dumps(reference))
+            (root / "ref" / "index.jsonl").write_text(json.dumps(row) + "\n")
+            scala = root / "dump" / f"{341:012d}-aa.json"
+            scala.write_text(json.dumps({k: v for k, v in reference.items() if k not in ("era", "notProjected")}))
+            for command in (["compare", str(fixture), str(scala), "--reference-build", "12.0"],
+                            ["diff", "--reference", str(root / "ref"), "--dump", str(root / "dump"), "--results",
+                             str(root / "results.json")]):
+                out = io.StringIO()
+                with self.subTest(command[0]), contextlib.redirect_stdout(out), \
+                        unittest.mock.patch.object(sys, "argv", ["oracle_compare.py", *command]), \
+                        self.assertRaises(SystemExit) as ended:
+                    oracle_compare.main()
+                said = json.loads(out.getvalue())
+                self.assertEqual((ended.exception.code, said["notProjected"]), (0, reference["notProjected"]))
+                self.assertEqual(said["neverCompared"], compare.never_compared())
+
+
 class CompareDirsTest(unittest.TestCase):
     def corpus(self, epochs=(1, 2)):
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -923,9 +992,8 @@ class CompareDirsTest(unittest.TestCase):
             row = {"epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1}
             rows.append(row)
             name = f"{slot:012d}-{h}.json"
-            content = json.dumps({"treasury": epoch})
-            (ref / name).write_text(content)
-            (dump / name).write_text(content)
+            (ref / name).write_text(json.dumps({"treasury": epoch, "era": "babbage"}))
+            (dump / name).write_text(json.dumps({"treasury": epoch}))
         (ref / "index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         return ref, dump, root / "results.json"
 
@@ -976,7 +1044,7 @@ class CompareDirsTest(unittest.TestCase):
                 rows.append({"epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1})
                 (ref / f"{slot:012d}-{h}.json").write_text(json.dumps({"treasury": treasury, "era": "babbage"}))
             (ref / "index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-            (dump / f"{100:012d}-{1:064x}.json").write_text(json.dumps({"treasury": 5, "extra": 1}))
+            (dump / f"{100:012d}-{1:064x}.json").write_text(json.dumps({"treasury": 5, "format": "f"}))
             (dump / f"{200:012d}-{2:064x}.json").write_text(json.dumps({"treasury": 99}))
             summary = compare.compare_dirs(ref, dump, t / "results.json")
             self.assertEqual((summary["compared"], summary["matched"], summary["mismatched"],

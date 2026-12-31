@@ -42,7 +42,8 @@ def compare_cmd(args):
     differences = compare.compare_files(reference, args.digest)
     print(json.dumps({"matched": not differences, "differenceCount": len(differences),
                       "differences": [{"path": p, "reference": str(a)[:400], "scala": str(b)[:400]}
-                                      for p, a, b in differences[:50]]}, indent=1))
+                                      for p, a, b in differences[:50]], **compare.not_projected(reference),
+                      "neverCompared": compare.never_compared()}, indent=1))
     sys.exit(0 if not differences else 1)
 
 

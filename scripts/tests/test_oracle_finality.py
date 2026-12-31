@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from oracle import compare, finality  # noqa: E402
+from oracle import compare, finality, ledger  # noqa: E402
 from oracle.finality import Block, Cause, ChainRebuildError, Dump, FollowerChain, Verdict  # noqa: E402
 
 K = 3
@@ -672,6 +672,8 @@ class AnalyserTest(unittest.TestCase):
             summary, failures, _, _ = self.compared_run("12.0", self.analyser(version="12.0.0"), logged, **said)
             with self.subTest(said):
                 self.assertEqual((failures, summary["matched"]), ([], 1))
+                self.assertEqual(summary["neverCompared"],
+                                 [{"part": part, "reason": reason} for part, reason in ledger.NEVER_COMPARED])
                 for row in (summary["results"][0], logged[-1]):
                     self.assertEqual({k: v for k, v in row.items() if k == "notProjected"}, said)
 

@@ -126,12 +126,54 @@ are build 11.2) or a start in the follower's log is not of its build; `devnet.py
 the follower. A build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
 `--reference-build 11.2` and `12.0` too, `reference` with the same `--analyser`.
 
-What the projection has no field for is not compared. Under every layout since 11.2.4's, that is the Peras state and the
-epoch of the mark snapshot. The rest only a Dijkstra state can hold: Dijkstra's own protocol parameters, a pool's BLS key,
+The projection and the digest must have the same fields, and every ledger map the same keys. Only the Scala digest may have more, and
+only the fields its one form for all eras has for another era: `ppup` and `mir` from Conway, `gov` before it, the
+parameters the era does not have, and `format`, the digest's own (`scala_only`, [`scripts/oracle/compare.py`](../../scripts/oracle/compare.py)).
+A snapshot is read only when its `state` and `tables` end where their content does and have the checksum in `meta`, which the
+three releases compute alike.
+
+**A match is not equality of the whole state.** These parts are in a `state` file and no result speaks of them, in any era
+that has them. The list is `NEVER_COMPARED` in [`scripts/oracle/ledger.py`](../../scripts/oracle/ledger.py), and each summary
+has it once, under `neverCompared`:
+
+| Never compared | Why |
+|---|---|
+| the block number of the tip | the Scala digest has no field for it |
+| the tip in the header state | only the ledger state's own tip is projected |
+| the slots and times at which the eras began and ended | the Scala digest has no field for it |
+| the transition counter of the hard fork | the Scala digest has no field for it |
+| the Peras state | the Scala digest has no field for it |
+| the last slot of the protocol state | the Scala digest has no field for it |
+| the nonce of the previous epoch | the Scala digest has no field for it |
+| the slot of the last tick | the Scala digest has no field for it |
+| the AVVM addresses set aside for Allegra | the Scala digest has no field for it |
+| a reward update still in progress | projected as null, as the Scala node projects its own |
+| the non-myopic pot, in the epoch state and in a reward update | the Scala digest has no field for it |
+| the pool and the kind of each part of a reward, and a reward of zero | both sides write the amount a credential is paid, where there is one |
+| the instant stake | the Scala digest has no field for it |
+| the cost models | the Scala digest has no field for it |
+| the parameters of the previous epoch and those of the next | the Scala digest has no field for it |
+| the digits of a rational parameter past the 16th | both sides write a double |
+| the values a parameter change proposes | both sides write the keys it sets |
+| the parameters of the enact state but the protocol version, and its treasury | the Scala digest has no field for it |
+| the proposals, DRep states and pool distribution saved for the governance pulser | the Scala digest has no field for it |
+| a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, cost, margin, number of delegators and account | the Scala digest has the pools' ids only |
+| the stake ratio and VRF key of a pool in the leaders' distribution | the Scala digest has no field for it |
+| the epoch of the mark snapshot | the Scala digest has no field for it |
+| the index of the pools' VRF keys | the Scala digest has no field for it |
+| the VRF key of a pending re-registration | the Scala digest has no field for it |
+| a pool's relays, metadata and delegators | the Scala digest has no field for it |
+| the network of a reward account, and whether a pool's is a key's or a script's | the Scala digest has no field for it |
+| the certificate pointers of the accounts before Conway | the Scala digest has no field for it |
+
+The state queries of `soak` do compare the whole new-epoch state, byte for byte: `GetCBOR/DebugNewEpochState`, asked of both nodes at the
+same point while the network runs ([`scripts/devnet/ledgercompare.py`](../../scripts/devnet/ledgercompare.py)).
+
+What only a Dijkstra state can hold is named for the state that holds it: Dijkstra's own protocol parameters, a pool's BLS key,
 the Leios committee with its size and the age limit of its keys, and the two endorser-block announcements. Any of it in a state before
 Dijkstra stops the comparison with an error. A Dijkstra state, which only 12.0.0's layout is read in, is compared
-without it, and the digest's log line and its row in `oracle-summary.json` list what the state held of it under `notProjected`: a match there says nothing about
-those parts. 12.0.0's files are read in Conway and Dijkstra only. They hold no
+without it, and the digest's log line, its row in `oracle-summary.json` and the output of `compare` and `diff` list what the state held of it
+under `notProjected`: a match there says nothing about those parts. 12.0.0's files are read in Conway and Dijkstra only. They hold no
 pool distribution, so `stakeDistrib` is derived from the set snapshot as 12.0.0 derives it. The commands do not
 copy a node's endorser-block store (`leios.*.db`), without which `db-analyser` cannot apply a block that certifies an
 endorser block.

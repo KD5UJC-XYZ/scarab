@@ -3,7 +3,7 @@
 import json
 import pathlib
 
-from . import digest
+from . import digest, ledger
 
 DIGEST_KEYS = {"count", "digest", "buckets"}
 
@@ -17,10 +17,22 @@ def as_digest(x):
     return x if is_digest(x) else digest.digest_of(x.items())
 
 
-def diff(reference, scala, path=""):
-    """[(path, reference, scala)] where the two projections differ. Keys the reference does not have are
-    not compared (the Scala projection is a superset); digests narrow a difference to buckets."""
-    out = []
+ABSENT = "<absent>"
+
+
+def scala_only(era):
+    """{path of a record: the fields only the Scala projection has there}, for a state of the era named `era`. They are of
+    other eras: `Projection.node` writes one form for all (`Query.scala`), and `format` is the digest's own
+    (`StateDump.scala`). Every other object, and every ledger map, has the same keys on both sides."""
+    index = ledger.ERA_NAMES.index(era)
+    return {"": {"format", "ppup", "mir"} if index >= ledger.CONWAY else {"format", "gov"},
+            "/params": ledger.params_absent(index)}
+
+
+def diff(reference, scala, extra=None, path=""):
+    """[(path, reference, scala)] where the two projections differ; a key that one side lacks is a difference, but for
+    the fields `extra` (`scala_only`) allows the Scala side. Digests narrow a difference to buckets."""
+    out, extra = [], extra or {}
     if isinstance(reference, dict) and isinstance(scala, dict):
         if is_digest(reference) or is_digest(scala):
             r, s = as_digest(reference), as_digest(scala)
@@ -29,14 +41,14 @@ def diff(reference, scala, path=""):
                 out.append((path, f"{r['count']} entries, buckets {bad} differ",
                             f"{s['count']} entries, digest {s['digest'][:16]}"))
             return out
-        for k in sorted(reference):
-            if k not in scala:
-                out.append((f"{path}/{k}", reference[k], "<absent>"))
+        for k in sorted(set(reference) | set(scala) - extra.get(path, set())):
+            if k not in scala or k not in reference:
+                out.append((f"{path}/{k}", reference.get(k, ABSENT), scala.get(k, ABSENT)))
             else:
-                out += diff(reference[k], scala[k], f"{path}/{k}")
+                out += diff(reference[k], scala[k], extra, f"{path}/{k}")
     elif isinstance(reference, list) and isinstance(scala, list) and len(reference) == len(scala):
         for i, (a, b) in enumerate(zip(reference, scala)):
-            out += diff(a, b, f"{path}[{i}]")
+            out += diff(a, b, extra, f"{path}[{i}]")
     elif reference != scala:
         out.append((path, reference, scala))
     return out
@@ -51,13 +63,22 @@ def load_dumps(directory):
     return out
 
 
-def compare_files(reference, scala_path, pre_alonzo_ok=False):
+def not_projected(reference):
+    """`{"notProjected": …}` with what the state of a reference projection holds that is not compared, or nothing."""
+    return {k: v for k, v in reference.items() if k == "notProjected"}
+
+
+def never_compared():
+    """What no result speaks of (`ledger.NEVER_COMPARED`), for a summary."""
+    return [{"part": part, "reason": reason} for part, reason in ledger.NEVER_COMPARED]
+
+
+def compare_files(reference, scala_path):
     scala = json.loads(pathlib.Path(scala_path).read_text())
     ref = dict(reference)
     for said in ("era", "notProjected"):  # of the reading, not of the state
         ref.pop(said, None)
-    differences = diff(ref, scala)
-    return differences
+    return diff(ref, scala, scala_only(reference["era"]))
 
 
 def compare_dirs(ref_dir, dump_dir, results, expected_epochs=None):
@@ -81,12 +102,14 @@ def compare_dirs(ref_dir, dump_dir, results, expected_epochs=None):
         differences = compare_files(reference, paired[0])
         row.update(matched=not differences, differenceCount=len(differences),
                    differences=[{"path": p, "reference": str(a)[:300], "scala": str(b)[:300]}
-                                for p, a, b in differences[:25]])
+                                for p, a, b in differences[:25]], **not_projected(reference))
         rows.append(row)
     mismatched = [r for r in rows if not r["matched"]]
     summary = {"referenceEpochs": len(index), "compared": len(rows), "matched": len(rows) - len(mismatched),
                "mismatched": len(mismatched), "waitingForScala": len(waiting),
-               "firstMismatch": mismatched[0] if mismatched else None}
+               "firstMismatch": mismatched[0] if mismatched else None,
+               "notProjected": sorted({part for r in rows for part in r.get("notProjected", ())}),
+               "neverCompared": never_compared()}
     # A live comparison may still be waiting for the follower. Acceptance must also establish
     # coverage: an empty reference or duplicate epoch must never make a partial replay pass.
     summary["duplicateEpochs"] = len(index) - len({r["epoch"] for r in index})
