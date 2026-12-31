@@ -7,7 +7,7 @@ module Main (main) where
 
 import Control.Exception (Exception, SomeException (..), displayException, evaluate, throw, try)
 import Control.Monad (unless, (>=>))
-import Data.Aeson (Value (..), eitherDecode, encode, object, parseJSON, withArray, withObject, withText, (.:), (.=))
+import Data.Aeson (Object, Value (..), eitherDecode, encode, object, parseJSON, withArray, withObject, withText, (.:), (.=))
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
@@ -329,7 +329,7 @@ selfTest = do
       sound <- run (respond reference) q
       pure $
         [name <> ": the exception was not seen: " <> BL.unpack seen | seen /= raisedLine]
-          <> [name <> ": no answer without the exception" | sound == raisedLine]
+          <> [name <> ": no answer without the exception" | not (isAnswer sound)]
     check (name, faulty, places) = concat <$> traverse (checkPlace name faulty) places
     checkPlace :: String -> (Text -> Query -> Value) -> (String, Query, Query) -> IO [String]
     checkPlace name faulty (place, before, after) = do
@@ -341,6 +341,7 @@ selfTest = do
           <> [name <> " in " <> place <> ": no refusal without the exception" | not (isRefusal sound)]
           <> [name <> " in " <> place <> ": evaluated after a refusal" | not (isRefusal unreached)]
     run respondWith q = settle (String "self-test") (respondWith "self-test" q)
+    isAnswer line = either (const False) (KeyMap.member "answer") (eitherDecode line :: Either String Object)
     isRefusal line = line `elem` [encode (object ["id" .= ident, "answer" .= object ["refused" .= show r]]) | r <- [BadEncoding, ScalarOutOfBounds]]
     raisedLine = encode (toolError (String ident) (displayException Raised))
     ident = "self-test" :: Text

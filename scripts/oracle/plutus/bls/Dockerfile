@@ -11,7 +11,7 @@ RUN sed -i "s/base, aeson/base, cardano-crypto-class, aeson/" /source/scarab-ora
 COPY scripts/oracle/plutus/bls/Dockerfile /source/scarab-oracle/Dockerfile
 # Against the commit, so that a staged change counts too; an untracked file under the packages is refused as well.
 RUN git -C /tmp/blst diff HEAD --exit-code \
- && test -z "$(git status --porcelain -- plutus-core plutus-ledger-api plutus-tx)" \
+ && changed="$(git status --porcelain -- plutus-core plutus-ledger-api plutus-tx)" && test -z "$changed" \
  && cabal build scarab-plutus-oracle --offline --jobs=2 \
  && cp "$(cabal list-bin scarab-plutus-oracle)" /usr/local/bin/scarab-plutus-oracle \
  && scarab-plutus-oracle --self-test \

@@ -62,7 +62,8 @@ parent image from the record inside it. It fails, and writes none of the three, 
 - an answer its query cannot have: a point of the group's length for `compress`, a boolean for the other two, or a refusal that
   some node of the query can give (`uncompress` the three of the encoding, `hash` `DstTooBig`, `mulBounded` and `msm`
   `ScalarOutOfBounds`). It does not judge whether that node's own argument earns the refusal;
-- an image built from another `Main.hs`, `record.pl` or `Dockerfile`.
+- an image that holds another `Main.hs`, `record.pl` or `Dockerfile`. That finds an image that was not built again after a
+  change; it does not show which recipe Docker ran, so build with the command above.
 
 ## What it does and does not show
 

@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.uplc.DefaultFun.*
   */
 object MutatingBls:
   /** A value that an operation can write to. */
-  private final class Cell[A](initial: A):
+  private final class Cell[A](val initial: A):
     private val held = AtomicReference(initial)
     def value: A = held.get
     def write(a: A): Unit = held.set(a)
@@ -33,6 +33,7 @@ object MutatingBls:
     case EqualBoth(group: Group)
     case SumFirst(group: Group)
     case LongSumFirst(group: Group)
+    case LongSumNative(group: Group)
     case SumLast(group: Group)
     case LoopG1
     case LoopG2
@@ -54,7 +55,9 @@ object MutatingBls:
     def hashToGroup(message: Bytes, dst: Bytes): Result[Cell[P]] =
       made(right.hashToGroup(message, dst))
     def compress(p: Cell[P]): Result[Bytes] =
-      val bytes = right.compress(p.value)
+      // a library that keeps the bytes of a point does not see that its own form of it has changed
+      val bytes =
+        right.compress(if spoils == Spoils.LongSumNative(group) then p.initial else p.value)
       spoil(Spoils.Compressed(group), p, right.neg(p.value))
       bytes
     def add(a: Cell[P], b: Cell[P]): Result[Cell[P]] =
@@ -85,7 +88,11 @@ object MutatingBls:
       val sum = right.multiScalarMul(ks, ps.map(_.value))
       ps.headOption.foreach(spoil(Spoils.SumFirst(group), _, sum))
       ps.lastOption.foreach(spoil(Spoils.SumLast(group), _, sum))
-      if ps.sizeIs >= LongSum then ps.headOption.foreach(spoil(Spoils.LongSumFirst(group), _, sum))
+      if ps.sizeIs >= LongSum then
+        ps.headOption.foreach { p =>
+          spoil(Spoils.LongSumFirst(group), p, sum)
+          spoil(Spoils.LongSumNative(group), p, sum)
+        }
       made(sum)
 
   private final class Mutating(val name: String, spoils: Spoils) extends BlsBackend:
@@ -152,5 +159,7 @@ object MutatingBls:
     of(Bls12_381_G1_equal, "both operands", Spoils.EqualBoth(Group.G1)),
     of(Bls12_381_G2_equal, "both operands", Spoils.EqualBoth(Group.G2)),
     of(Bls12_381_G1_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G1)),
-    of(Bls12_381_G2_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G2))
+    of(Bls12_381_G2_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G2))
   )
