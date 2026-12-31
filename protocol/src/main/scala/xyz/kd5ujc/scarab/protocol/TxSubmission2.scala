@@ -25,6 +25,14 @@ object TxSubmission2:
     */
   val MaxOriginalBytes = 65540
 
+  /** The largest advertised size of an offer whose transaction is asked for; an offer above it is
+    * passed over and the peer kept. It is a number of its own, 65,552, not derived from
+    * [[MaxOriginalBytes]]: the advertised size of the largest transaction carried is 65,549
+    * ([[advertisedSize]]), and a higher ceiling would only ask for more transactions whose delivery
+    * ends the connection.
+    */
+  val MaxAdvertisedSize = 65552L
+
   /** The byte limit of a message in `StTxIds` and `StTxs`, the reference's `largeByteLimit`
     * ([[maxMessageBytes]]).
     */
@@ -144,7 +152,7 @@ object TxSubmission2:
     new TxSubmission2Engine.Profile[EraTxId, EraTx]:
       override private[protocol] def bufferedControlTokens: Boolean = true
       def maxOriginalBytes: Int = MaxOriginalBytes
-      def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
+      def maxAdvertisedSize: Long = MaxAdvertisedSize
       def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
       def writeId(value: EraTxId, state: State, writer: ProtocolWire.Writer)(using
           ProtocolWire.Scope
@@ -256,7 +264,7 @@ object TxSubmission2:
 
   private def profile(reader: TransactionReader) = new TxSubmission2Engine.Profile[Bytes, Bytes]:
     def maxOriginalBytes: Int = MaxOriginalBytes
-    def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
+    def maxAdvertisedSize: Long = MaxAdvertisedSize
     def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
     def writeId(value: Bytes, state: State, writer: ProtocolWire.Writer)(using
         ProtocolWire.Scope

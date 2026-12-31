@@ -544,8 +544,9 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     assertEquals(TxSubmissionPolicy.replyWithin(Vector.fill(10)(65549L)), 10)
     assertEquals(TxSubmission2.advertisedSize(TxSubmission2.MaxOriginalBytes), Right(65549L))
 
-  /** What the inbound side does when a peer offers one transaction of `size` bytes and delivers it:
-    * the sizes of the transactions it submitted once it asks for more ids, or the error its
+  /** What the inbound side does when a peer offers one transaction of `size` bytes at its
+    * advertised size, nine bytes more, and delivers it if asked: the sizes of the transactions it
+    * submitted once it asks for more ids, none where it passed the offer over, or the error its
     * connection ends with. The transaction is one the structural reader frames,
     * `[{0: bytes}, {}, true, null]`, in Conway's `GenTx`.
     */
@@ -606,14 +607,17 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                   _ <- c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle)
                   _ <- c.send(offer)
                   asked <- c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle)
-                  _ = assertEquals(
-                    asked,
-                    TxSubmission2Engine.Message.RequestTxs(
-                      Vector(TxSubmission2.EraTxId(Era.Conway, Blake2b.hash256.hash(body)))
-                    )
-                  )
-                  _ <- c.send(reply)
-                  _ <- c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle)
+                  _ <- asked match
+                    case TxSubmission2Engine.Message.RequestTxs(ids) =>
+                      assertEquals(
+                        ids,
+                        Vector(TxSubmission2.EraTxId(Era.Conway, Blake2b.hash256.hash(body)))
+                      )
+                      c.send(reply) *> c.recv(TxSubmission2.maxMessageBytes(State.Idle))(idle).void
+                    // the offer is passed over: its id is acknowledged and more are asked for
+                    case TxSubmission2Engine.Message.RequestIds(true, 1, _) => IO.unit
+                    case other =>
+                      IO(fail(s"neither the transaction nor more ids asked for: $other"))
                   sizes <- submitted.get
                 yield sizes
               }
@@ -634,6 +638,13 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
 
   test("a delivered transaction of the codec's bound is read and submitted"):
     delivered(65540).map(got => assertEquals(got, Right(Right(Vector(65540)))))
+
+  // The advertised size of a transaction of 65,536 bytes or more is nine bytes more than its own.
+  // An offer above `TxSubmission2.MaxAdvertisedSize`, 65,552, is passed over and the peer kept; the
+  // ceiling does not rise with the codec's bound.
+  test("an offer of an advertised size past the ceiling is passed over, and more ids asked for"):
+    assertEquals(TxSubmission2.MaxAdvertisedSize, 65552L)
+    delivered(65544).map(got => assertEquals(got, Right(Right(Vector.empty))))
 
   test("a delivered transaction a byte past the codec's bound ends the connection"):
     delivered(65541).map(got =>
