@@ -407,8 +407,9 @@ class ReferenceRunTest(unittest.TestCase):
         return ended[0]
 
     def test_a_fresh_run_projects_every_epoch_with_the_analyser_of_its_release(self):
-        given = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
-        for release, analyser in ((reference.OWN, None), (given, "/files/db-analyser")):
+        given = [(analyse.ANALYSERS[build], "/files/db-analyser")
+                 for build in (analyse.NodeBuild.RELEASE_11_2, analyse.NodeBuild.RELEASE_12_0)]
+        for release, analyser in ((reference.OWN, None), *given):
             with self.subTest(release.version):
                 self.launched.clear()
                 shutil.rmtree(self.root / "out", ignore_errors=True)

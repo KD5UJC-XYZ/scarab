@@ -8,7 +8,8 @@ most significant group first, byte strings prefixed by a `VarLen` length). Both 
 strings. The result is the projection the Scala node writes (`Projection.txOut`).
 
 Sources: Cardano.Ledger.{Shelley,Alonzo,Babbage}.TxOut, Cardano.Ledger.Mary.Value (CompactValue and its
-multi-asset representation, flattened before cardano-node 12.0 and packed since, `packed_assets`), Cardano.Ledger.Plutus.Data (Datum), the per-era Scripts modules.
+multi-asset representation, flattened before cardano-node 12.0 and packed since, `packed_assets`),
+Cardano.Ledger.Plutus.Data (Datum), the per-era Scripts modules.
 """
 import hashlib
 import struct
@@ -62,7 +63,8 @@ def packed_assets(rep):
     """The assets of cardano-node 12.0's multi-asset (cardano-ledger 48bf9494, `Cardano/Ledger/Mary/Value.hs:800-925`,
     `packMultiAssetM`): the number of policies, then for each its 28 bytes, the number of its assets, and for each asset
     a byte with the name's length above two bits for the quantity's width (1, 2, 4 or 8 bytes), the quantity and the
-    name. Policies and names descend. That writer writes nothing else, so anything else is refused."""
+    name. Policies and names descend. A quantity of zero or a policy without assets, which no output decoded in
+    Conway or later holds (`:410-421`), is refused here and not dropped, and so is any other order."""
     r = Reader(rep)
 
     def descending(entry):

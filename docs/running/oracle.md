@@ -103,24 +103,38 @@ compares at every epoch boundary the follower digested (`scripts/oracle/devnet.p
 `oracle-summary.json` of the run directory and in the `oracle` block of `e2e-summary.json`.
 An analyser applies its own release's rules and writes that release's `state` layout, so each build is judged by
 one of its own (`ANALYSERS`, [`scripts/oracle/analyse.py`](../../scripts/oracle/analyse.py)): the `11.1` build by the
-one every reference image has, 11.1.3's, and the `11.2` build by 11.2.4's, which no image has. Take that one out of
-the pinned release archive once and name it in the run:
+one every reference image has, 11.1.3's, the `11.2` build by 11.2.4's and the `12.0` build by 12.0.0's. No image has the
+last two. Take the one you need out of its pinned release archive once and name it in the run:
 
 ```sh
 python3 scripts/prepare_reference_image.py --release 11.2.4 --download --analyser "$D/analyser-11.2.4"
 python3 scripts/devnet.py e2e --node-image cardano-reference-11.2.4:local --reference-build 11.2 \
   --oracle --analyser "$D/analyser-11.2.4/db-analyser"
+
+python3 scripts/prepare_reference_image.py --release 12.0.0 --download --analyser "$D/analyser-12.0.0"
+python3 scripts/devnet.py soak --node-image cardano-reference-12.0.0:local --reference-build 12.0 \
+  --oracle --analyser "$D/analyser-12.0.0/db-analyser"
 ```
+
+`e2e` runs no pool of 12.0.0, so the `12.0` build is judged in `soak`, whose chain is in Conway.
 
 The comparison checks the SHA-256 of the program the container runs and records it under `analyser` in the summary.
 11.2.4's refuses a node configuration that names a genesis file without its hash, and `cardano-testnet` writes none, so
-on a devnet it reads a copy of the configuration with the hashes filled in.
+on a devnet it reads a copy of the configuration with the hashes filled in. 12.0.0's gets the same copy, and would do without the hashes.
 It compares nothing when pool 1's node is not of the analyser's own release (11.2.1's is not 11.2.4's, although both
 are build 11.2) or a start in the follower's log is not of its build; `devnet.py oracle` finds that out before it stops
 the follower. A build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
-`--reference-build 11.2` too, `reference` with the same `--analyser`. What the projection has no field for is
-not compared: the Peras state, the epoch and committee size of the mark snapshot, and a pool's BLS key; a committee
-or a key, which no era before Dijkstra has, stops the comparison with an error.
+`--reference-build 11.2` and `12.0` too, `reference` with the same `--analyser`.
+
+What the projection has no field for is not compared. Under every layout since 11.2.4's, that is the Peras state and the
+epoch of the mark snapshot. The rest only a Dijkstra state can hold: Dijkstra's own protocol parameters, a pool's BLS key,
+the Leios committee with its size and the age limit of its keys, and the two endorser-block announcements. Any of it in a state before
+Dijkstra stops the comparison with an error. A Dijkstra state, which only 12.0.0's layout is read in, is compared
+without it, and the digest's log line and its row in `oracle-summary.json` list what the state held of it under `notProjected`: a match there says nothing about
+those parts. 12.0.0's files are read in Conway and Dijkstra only. They hold no
+pool distribution, so `stakeDistrib` is derived from the set snapshot as 12.0.0 derives it. The commands do not
+copy a node's endorser-block store (`leios.*.db`), without which `db-analyser` cannot apply a block that certifies an
+endorser block.
 
 The first epoch of a chain the follower started in Byron has no digest (the follower digests an epoch
 when it sees the epoch number change in Shelley-based blocks).

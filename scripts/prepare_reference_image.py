@@ -6,6 +6,7 @@
     prepare_reference_image.py --download [--download-dir DIR] [--pull-base]
     prepare_reference_image.py --release 11.2.1 /abs/path/cardano-node-11.2.1-linux-amd64.tar.gz
     prepare_reference_image.py --release 11.2.4 --download --analyser DIR
+    prepare_reference_image.py --release 12.0.0 --download --analyser DIR
 
 --release picks one of the pinned releases (RELEASES): 11.1.3 by default, the release of the default
 reference build, 11.2.1, 11.2.4, the pinned release of the `11.2` build, or 12.0.0, the release the `12.0`
