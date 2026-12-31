@@ -252,7 +252,10 @@ class PromotionTests(unittest.TestCase):
         tip = fx.commit({'.release/changelog/0.2.0-alpha.0.json': {'state': 'restored'}})
         with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
             ask()
-        tip = first
+        kept, tip, main = main, first, tip
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
+            ask()
+        main = kept
         # urgent: a fix alone on the release branch releases nothing, a fix with a proposal made from it does
         GitHub.tags = {'/git/ref/tags/v0.2.0-alpha.0': self.alpha}
         self.assertIn('reserved for this proposal already', ask())
@@ -278,9 +281,10 @@ class PromotionTests(unittest.TestCase):
             return proposal, fx.git('rev-parse', 'HEAD')
         more = {'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'}
         main = self.main
-        without, joined = join('0.2.0-alpha.2', more)
-        with self.assertRaisesRegex(ValueError, 'made without what .* changes/9-fix.md'):
-            self.check('joined', joined, urgent)
+        for files in ({**more, 'changes/9-fix.md': '### Fixed (#9)\n\n- Before.\n'}, more):
+            without, joined = join('0.2.0-alpha.2', files)
+            with self.assertRaisesRegex(ValueError, 'made without what .* changes/9-fix.md'):
+                self.check('joined', joined, urgent)
         main, tip = promote(without), merge(urgent, joined)
         with self.assertRaisesRegex(ValueError, 'nothing is released.*changes/9-fix.md'):
             ask()

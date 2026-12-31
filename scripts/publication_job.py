@@ -37,6 +37,7 @@ def main():
         publication = Publication(github, manifest['source']['buildIdentity'], os.environ['CANDIDATE_SHA256'],
                                   manifest['image']['manifest']['digest'])
         publication.check_source()
+        publication.checked_release(optional=True)  # a retained attempt holds this very candidate, before it is signed
         return
     if args.operation == 'approved-audit':
         from promotion_rules import owner_audit

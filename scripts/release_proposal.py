@@ -79,18 +79,18 @@ def proposal_at(repo, commit):
 
 def require_successor(repo, receipt, held):
     """A proposal that takes the place of `held` on a branch loses nothing of it: it was made from a later source, or, off
-    that line, it has every changelog fragment that `held` had and that no stable release before its own start published.
+    that line, it has every changelog fragment that `held` had, unchanged, and that no stable release before its own start published.
     So a proposal from before an urgent fix cannot be released after it."""
     if is_ancestor(repo, held["source"], receipt["source"]):
         return
     baseline = receipt["authority"]["source"]
-    has = {item["path"] for item in receipt["fragmentPlan"]["inputs"]}
+    has = {(item["path"], item["sha256"]) for item in receipt["fragmentPlan"]["inputs"]}
     for path in fragments.tree(repo, baseline, ".release/changelog"):
         if path.endswith(".json"):
             published = json.loads(fragments.blob(repo, baseline, path))
             if published["state"] == "pending-publication":
-                has.update(item["path"] for item in published["inputs"])
-    lost = sorted({item["path"] for item in held["fragmentPlan"]["inputs"]} - has)
+                has.update((item["path"], item["sha256"]) for item in published["inputs"])
+    lost = sorted(item["path"] for item in held["fragmentPlan"]["inputs"] if (item["path"], item["sha256"]) not in has)
     require(not lost and not is_ancestor(repo, receipt["source"], held["source"]),
             f"the proposal of {receipt['version']} was made without what the branch's {held['version']} holds: "
             + (", ".join(lost) or "its source is older"))
@@ -108,8 +108,9 @@ def released(repo, tip, main):
     data, receipt = proposal_at(repo, tip)
     version = receipt["version"]
     stable = f".release/changelog/{version}.json"
-    require(not exists(repo, tip, stable) or json.loads(fragments.blob(repo, tip, stable)).get("state") == "pending-publication",
-            f"the preparation of {version} was given up")
+    for at in (tip, main):  # a restoration lands on dev and comes through main, so the branch may not have it yet
+        require(not exists(repo, at, stable) or json.loads(fragments.blob(repo, at, stable)).get("state") == "pending-publication",
+                f"the preparation of {version} was given up")
     promoted = {parent for line in fragments.git(repo, "log", "--first-parent", "--merges", "--format=%P", main).decode().splitlines()
                 for parent in line.split()[1:]}
     line = fragments.git(repo, "rev-list", "--first-parent", "--parents", tip).decode().splitlines()
