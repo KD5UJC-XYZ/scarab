@@ -144,9 +144,9 @@ jobs:
           fi
       # The pull request's tree, as data: its head commit with the blobs, fetched with depth 1 into a bare repository
       # in RUNNER_TEMP, and its plain files written from git's objects by scripts/head_tree.py, never checked out, so
-      # no attribute, filter or hook of the tree applies; links and submodules are left out, and nothing of it is run.
-      # The storage format guard of this checkout reads it, and the policy its guard registry. A read that fails fails
-      # the job.
+      # no attribute, filter or hook of the tree applies; a submodule is left out, a link refuses the tree, and nothing
+      # of it is run. The storage format guard of this checkout reads it, and the policy its guard registry. A read
+      # that fails fails the job.
       - name: Read the pull request's tree as data
         if: github.event_name == 'pull_request_target'
         env:

@@ -5,13 +5,15 @@
     python3 scripts/head_tree.py --git-dir DIR --commit SHA --out DIR
 
 The repository is `--git-dir`, a bare repository holding the commit and its blobs. Every file of the commit's tree
-(`git ls-tree -r -z --full-tree`) of mode 100644 or 100755 is written under `--out` with the bytes git stores for it
-(`git cat-file --batch`). Nothing is checked out, so no filter, end-of-line conversion or export attribute of the
-tree's `.gitattributes` and no hook applies, and nothing of the tree is run. A symbolic link (mode 120000) or a
-submodule (160000) is not written, so no path under `--out` leads outside it, and a reader of the tree sees such an
-entry as missing. A path with an empty, `.`, `..` or `.git` component (an absolute path among them) is refused, and
-so is an `--out` that exists: the directory holds the commit's files and nothing else. Any failure exits 1 and names
-it.
+(`git ls-tree -r -l -z --full-tree`) of mode 100644 or 100755 is written under `--out` with the bytes git stores for
+it, streamed from one `git cat-file --batch`. Nothing is checked out, so no filter, end-of-line conversion or export
+attribute of the tree's `.gitattributes` and no hook applies, and nothing of the tree is run. A submodule (mode
+160000) is left out, as a checkout without its submodules leaves an empty directory. A symbolic link (120000) refuses
+the tree: a checkout would follow it to bytes that are not the tree's, so a reader of the files written would not
+see what the pull request's own CI sees. So are a path with an empty, `.`, `..` or `.git` component (an absolute path
+among them), a tree of more than `MAX_FILES` files or `MAX_BYTES` bytes (counted before anything is written, a blob
+once for each path), and an `--out` that exists: the directory holds the commit's files and nothing else. Any failure
+exits 1 and names it.
 
 Pure standard library.
 """
@@ -20,18 +22,23 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
+import tempfile
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 FILE_MODES = (b"100644", b"100755")
-SKIPPED_MODES = (b"120000", b"160000")
+SUBMODULE = b"160000"
+LINK = b"120000"
+MAX_FILES = 200_000
+MAX_BYTES = 2 << 30
+CHUNK = 1 << 20
 
 
 class TreeError(Exception):
     """The tree cannot be written as plain files."""
 
 
-def git(git_dir, *args, stdin=None):
-    run = subprocess.run(["git", "--git-dir", str(git_dir), *args], input=stdin, capture_output=True)
+def git(git_dir, *args):
+    run = subprocess.run(["git", "--git-dir", str(git_dir), *args], capture_output=True)
     if run.returncode != 0:
         raise TreeError(f"git {args[0]} failed: {run.stderr.decode('utf-8', 'replace').strip()[:200]}")
     return run.stdout
@@ -47,52 +54,78 @@ def safe_path(raw):
 
 
 def entries(git_dir, commit):
-    """The (path, blob) of each plain file of `commit`'s tree; links and submodules are left out."""
+    """The (path, blob, size) of each plain file of `commit`'s tree; submodules are left out, and a link, an entry of
+    another kind or a tree past the bounds is refused."""
     files = []
-    for record in git(git_dir, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
+    for record in git(git_dir, "ls-tree", "-r", "-l", "-z", "--full-tree", commit).split(b"\0"):
         if not record:
             continue
         meta, _, raw = record.partition(b"\t")
-        mode, kind, blob = (meta.split(b" ") + [b"", b""])[:3]
-        if mode in SKIPPED_MODES:
+        path = safe_path(raw)
+        mode, kind, blob, size = (meta.split() + [b"", b"", b""])[:4]
+        if mode == SUBMODULE and kind == b"commit":
             continue
-        if mode not in FILE_MODES or kind != b"blob" or not COMMIT.fullmatch(blob.decode("ascii", "replace")):
+        if mode == LINK:
+            raise TreeError(f"the tree holds a symbolic link at {str(path)!r}: a checkout follows it to bytes that "
+                            "are not the tree's, so its files cannot be read as data")
+        if (mode not in FILE_MODES or kind != b"blob" or not COMMIT.fullmatch(blob.decode("ascii", "replace"))
+                or not size.isdigit()):
             raise TreeError(f"the tree holds an entry git ls-tree describes as {meta.decode('ascii', 'replace')!r}")
-        files.append((safe_path(raw), blob.decode("ascii")))
+        files.append((path, blob.decode("ascii"), int(size)))
+        if len(files) > MAX_FILES:
+            raise TreeError(f"the tree holds more than {MAX_FILES} files")
+    total = sum(size for _, _, size in files)
+    if total > MAX_BYTES:
+        raise TreeError(f"the tree's files hold {total} bytes, more than {MAX_BYTES}")
     return files
 
 
-def contents(git_dir, blobs):
-    """The bytes of each blob, in order, from one `git cat-file --batch`."""
-    out = git(git_dir, "cat-file", "--batch", stdin=b"".join(b.encode("ascii") + b"\n" for b in blobs))
-    found, at = [], 0
-    for blob in blobs:
-        end = out.find(b"\n", at)
-        header = out[at:end].split(b" ")
-        if end < 0 or len(header) != 3 or header[0].decode("ascii", "replace") != blob or header[1] != b"blob":
-            raise TreeError(f"git cat-file did not return the blob {blob}")
-        size = int(header[2])
-        found.append(out[end + 1:end + 1 + size])
-        at = end + 1 + size + 1
-        if len(found[-1]) != size or out[at - 1:at] != b"\n":
+def copy(source, blob, size, handle):
+    """Copy the body of `blob` (`size` bytes and git's line break after them) from `source` to `handle`."""
+    header = source.readline(128)
+    if header != f"{blob} blob {size}\n".encode("ascii"):
+        raise TreeError(f"git cat-file did not return the blob {blob}")
+    left = size
+    while left:
+        chunk = source.read(min(left, CHUNK))
+        if not chunk:
             raise TreeError(f"git cat-file returned the blob {blob} cut short")
-    return found
+        handle.write(chunk)
+        left -= len(chunk)
+    if source.read(1) != b"\n":
+        raise TreeError(f"git cat-file returned the blob {blob} cut short")
 
 
 def write(git_dir, commit, out):
-    """Write `commit`'s plain files under `out`, which must not exist; the number of files written."""
+    """Write `commit`'s plain files under `out`, which must not exist; the number of files written. Each blob is asked
+    for when the one before it is written, and git answers each at once, so neither pipe fills."""
     if not COMMIT.fullmatch(commit):
         raise TreeError("the commit is a full forty-character SHA")
     if out.exists() or out.is_symlink():
         raise TreeError(f"{out} exists: the tree is written into a new directory")
     files = entries(git_dir, commit)
-    data = contents(git_dir, [blob for _, blob in files])
     out.mkdir(parents=True)
-    for (path, _), body in zip(files, data):
-        target = out.joinpath(*path.parts)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "xb") as handle:
-            handle.write(body)
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+            ["git", "--git-dir", str(git_dir), "cat-file", "--batch"], stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=errors) as batch:
+        try:
+            for path, blob, size in files:
+                batch.stdin.write(blob.encode("ascii") + b"\n")
+                batch.stdin.flush()
+                target = out.joinpath(*path.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with open(target, "xb") as handle:
+                    copy(batch.stdout, blob, size, handle)
+            batch.stdin.close()
+            rest = batch.stdout.read(1)
+        except BrokenPipeError as error:
+            raise TreeError("git cat-file stopped before the last blob") from error
+        finally:
+            if not batch.stdin.closed:
+                batch.stdin.close()
+        if batch.wait() != 0 or rest:
+            errors.seek(0)
+            raise TreeError(f"git cat-file failed: {errors.read(200).decode('utf-8', 'replace').strip()}")
     return len(files)
 
 
