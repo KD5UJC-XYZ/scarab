@@ -444,9 +444,10 @@ def byron_submissions(root=None):
 
 
 def decodes_dijkstra(reference_build):
-    """Whether the reference of `--reference-build` `reference_build` reads a transaction of Dijkstra, an era after its
-    ledger's, and then reads it again as the ledger's: cardano-node 11.2.4 does (`matchTx`, ouroboros-consensus
-    88ae3dbc `HardFork/Combinator/InjectTxs.hs:215-247`), and 11.1.3 answers the era mismatch."""
+    """Whether `ntc` sends transactions of Dijkstra, an era after the ledger's, under `--reference-build`
+    `reference_build`. cardano-node 11.2.4 reads one and then reads it again as the ledger's (`matchTx`,
+    ouroboros-consensus 88ae3dbc `HardFork/Combinator/InjectTxs.hs:215-247`); 11.1.3 answers the era mismatch. The
+    later builds read it again too, with a later Dijkstra decoder, which these transactions were not tried on."""
     return reference_build == "11.2"
 
 
