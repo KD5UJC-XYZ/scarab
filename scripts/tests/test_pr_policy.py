@@ -1225,8 +1225,8 @@ def control_pull_request(title="ci(policy): the policy names the control files",
 
 
 class ControlTests(unittest.TestCase):
-    """A pull request that changes a control file is a pull request of its own, titled `ci`; every other one runs the
-    target branch's checks, since none of its files can change them."""
+    """A pull request that changes a control file is a pull request of its own, titled `ci`; no other one changes a
+    control file its own CI runs."""
 
     def check(self, files, pr=None, storage=False, registry=None):
         return policy.check_control(control_pull_request() if pr is None else pr, files, storage, registry)
@@ -1235,18 +1235,22 @@ class ControlTests(unittest.TestCase):
         files = [p.relative_to(TREE).as_posix() for p in TREE.rglob("*")
                  if p.is_file() and ".git" not in p.relative_to(TREE).parts[:1]
                  and ".workspace" not in p.relative_to(TREE).parts[:1]]
+        # a file whose arrival would change a check: no action of our own yet, and Semgrep's ignore file
+        absent = {".github/actions/**", ".semgrepignore", "**/.semgrepignore"}
         for glob in policy.CONTROL_PATHS:
             with self.subTest(glob=glob):
-                if "*" not in glob:
+                if glob in absent:
+                    self.assertFalse(any(fmt.pattern(glob).fullmatch(f) for f in files), f"{glob} has a file now")
+                elif "*" not in glob:
                     self.assertTrue((TREE / glob).is_file(), f"{glob} names no file: a typo protects nothing")
-                elif glob != ".github/actions/**":
+                else:
                     self.assertTrue(any(fmt.pattern(glob).fullmatch(f) for f in files), f"{glob} matches no file")
 
     def test_the_control_files_are_the_named_scripts_and_the_modules_they_import(self):
         found = policy.control_files(TREE)
         for path in ["scripts/pr_policy.py", "scripts/guards.py", "scripts/ci_changes.py", "scripts/codex_review.py",
-                     # imported by scripts/ci_jdk.py and scripts/promote_main.py, never named
-                     "scripts/publication_common.py", "scripts/sodium_oracle.py"]:
+                     # imported by scripts/promote_main.py, never named
+                     "scripts/publication_common.py"]:
             with self.subTest(path=path):
                 self.assertIn(path, found)
         self.assertNotIn("scripts/check_docs.py", found, "a guard's own rules change with the code it checks")
@@ -1274,27 +1278,59 @@ class ControlTests(unittest.TestCase):
                              {"scripts/helper.py", "scripts/pkg/__init__.py", "scripts/pkg/mod.py"})
             self.assertEqual(policy.imported_modules(root, "scripts/pkg/mod.py"),
                              {"scripts/pkg/sibling.py", "scripts/top.py"})
-            self.assertEqual(policy.control_files(root),
+            scripts, names = policy.control_closure(root)
+            self.assertEqual(scripts,
                              {"scripts/guards.py", "scripts/helper.py", "scripts/deeper.py", "scripts/pkg/__init__.py",
                               "scripts/pkg/mod.py", "scripts/pkg/sibling.py", "scripts/top.py"})
+            self.assertLessEqual({"helper", "deeper", "pkg", "json", "re", "sitecustomize"}, names)
+            self.assertFalse({"sibling", "top", "outside", "unrelated", "mod"} & names,
+                             "a relative import is looked for beside its file, and a module not imported is no name")
             (root / "scripts/helper.py").write_text("not python (", encoding="utf-8")
             with self.assertRaisesRegex(policy.PolicyError, "scripts/helper.py of the target branch cannot be read"):
                 policy.control_files(root)
 
     def test_each_kind_of_control_file_and_what_is_not_one(self):
         for path in [".github/workflows/new.yml", ".github/actionlint.yaml", ".github/actions/setup/action.yml",
-                     "scripts/guards.py", "scripts/ci_changes.py", "scripts/ci_test_shards.py", "scripts/sbtw",
+                     "scripts/guards.py", "scripts/ci_changes.py", "scripts/ci_test_shards.py",
                      "scripts/script_tests.py", "scripts/check_crypto_guard.py", ".semgrep/scarab-crypto.yaml",
-                     "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "scripts/head_tree.py",
-                     "scripts/merge_group_policy.py", "scripts/codex_review.py", "AGENTS.md", "CLAUDE.md",
-                     "scripts/publication_common.py"]:
+                     ".semgrepignore", "crypto/.semgrepignore", "scripts/security/requirements.txt",
+                     "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",
+                     "scripts/head_tree.py", "scripts/merge_group_policy.py", "scripts/codex_review.py", "AGENTS.md",
+                     "CLAUDE.md", "scripts/publication_common.py", ".github/workflows/a\nb.yml"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [path])
         for path in ["scripts/check_docs.py", "scripts/ci_test_skips.json", "scripts/devnet.py", ".gitleaks.toml",
                      "scripts/tests/test_pr_policy.py", ".github/pull_request_template.md",
-                     ".github/ISSUE_TEMPLATE/bug.yml", "docs/design-rules.md", "build.sbt"]:
+                     ".github/ISSUE_TEMPLATE/bug.yml", "docs/design-rules.md", "build.sbt",
+                     # they start the pull request's own build, and their pins change with the JDK image's and the build's
+                     "scripts/sbtw", "scripts/ci_jdk.py", "docker/jdk.Dockerfile", "scripts/scarab-jvm"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [])
+
+    def test_a_file_python_would_load_in_place_of_a_module_a_control_script_loads_is_a_control_file(self):
+        for path in ["scripts/json.py", "json.py", "scripts/re/__init__.py", "venv/__init__.py", "scripts/enum.pyc",
+                     "scripts/publication_common.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
+                     "scripts/codex_review.so", "scripts/__pycache__/publication_common.cpython-312.pyc",
+                     "__pycache__/x.pyc", "scripts/sitecustomize.py"]:
+            with self.subTest(path=path):
+                self.assertEqual(policy.control_changes([path], None, TREE), [path])
+        for path in ["scripts/release_notes.py", "scripts/tests/json.py", "node/json.py", "scripts/json.md",
+                     "scripts/a\nb.py", "docs/json/a.md"]:
+            with self.subTest(path=path):
+                self.assertEqual(policy.control_changes([path], None, TREE), [])
+        tops = {p.name.split(".")[0] for d in (TREE, TREE / "scripts") for p in d.iterdir()}
+        self.assertFalse(tops & policy.SHADOWED, "no file of the tree takes the name of a module of the standard library")
+
+    def test_what_scarab_ships_from_scripts_is_named_and_never_rides_with_a_control_change(self):
+        shipped = set(re.findall(r"\.\./(scripts/[\w.-]+)", "".join(
+            p.read_text(encoding="utf-8") for p in (TREE / "perSystem").glob("*.nix"))))
+        shipped |= set(re.findall(r"^LAUNCHER_SOURCE = '([^']+)'$",
+                                  (TREE / "scripts/candidate_oci.py").read_text(encoding="utf-8"), re.M))
+        self.assertEqual(shipped, set(policy.SHIPPED))
+        for path in policy.SHIPPED:
+            with self.subTest(path=path), self.assertRaisesRegex(
+                    policy.PolicyError, f"but what Scarab ships, and these are outside them: {re.escape(path)}"):
+                self.check([".github/workflows/ci.yml", path])
 
     def test_a_pull_request_without_a_control_file_is_unaffected(self):
         files = ["node/src/main/scala/A.scala", "scripts/devnet.py", "docs/a.md", "scripts/check_docs.py"]
@@ -1364,7 +1400,7 @@ class ControlTests(unittest.TestCase):
 
 
 class HeadFormatTests(unittest.TestCase):
-    """The storage format guard of the target branch judges the pull request's tree, read as data."""
+    """The storage format guard of the default branch judges the pull request's tree, read as data."""
 
     def copy(self, tmp):
         """The files the guard reads, copied from this checkout: a tree whose surface is its manifest's."""
@@ -1390,14 +1426,14 @@ class HeadFormatTests(unittest.TestCase):
             registry.write_text(registry.read_text(encoding="utf-8") + "\nobject Added:\n  val x = 1\n",
                                 encoding="utf-8")
             with self.assertRaisesRegex(policy.PolicyError,
-                                        "(?s)storage format guard of the target branch refuses.*STORAGE FORMAT CHANGE"):
+                                        "(?s)storage format guard of the default branch refuses.*STORAGE FORMAT CHANGE"):
                 self.check(tree_dir)
 
     def test_a_file_it_cannot_read_or_a_tree_not_read_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             tree_dir = self.copy(tmp)
             (tree_dir / fmt.REGISTRY).write_bytes(b"\xff\xfe not text")
-            with self.assertRaisesRegex(policy.PolicyError, "storage format guard of the target branch"):
+            with self.assertRaisesRegex(policy.PolicyError, "storage format guard of the default branch"):
                 self.check(tree_dir)
             for missing in [None, Path(tmp) / "absent"]:
                 with self.subTest(tree=missing), self.assertRaisesRegex(policy.PolicyError, "tree was not read"):

@@ -55,11 +55,11 @@ request never blocks other work. `--print-one-off-keys` prints the numbers the w
 
 The other checks of a pull request run its own workflows and scripts, so the policy holds the files that decide
 them to a pull request of their own (`check_control`): one that changes a control file (`CONTROL_PATHS`, with every
-module under `scripts/` that a control script of this checkout imports) is titled with the type `ci` and touches only
-control files, documentation and the rest of `scripts/` and `.github/`. Every other pull request's CI then runs the
-target branch's workflows and scripts. The guard registry may gain guards with the code they check: it is a control
-change only when the pull request's version (read from `--head-tree`) leaves out or changes one of the target's
-guards. A promotion of `dev` and a storage format change are not held to this; a bot's pull request is. And the
+module under `scripts/` that a control script of this checkout imports and any file Python would load in its place)
+is titled with the type `ci` and touches only control files, documentation and the rest of `scripts/` and `.github/`
+but what Scarab ships. No other pull request's CI then runs a control file it changed. The guard registry may gain
+guards with the code they check: it is a control change only when the pull request's version (read from
+`--head-tree`) leaves out or changes one of this checkout's guards. A promotion of `dev` and a storage format change are not held to this; a bot's pull request is. And the
 storage format guard of this checkout judges the pull request's tree (`--head-tree`, its files written as data by
 `scripts/head_tree.py`, never run), so FMT-1 does not rest on the pull request's own run of the guard; not when the
 pull request changes the guard, which is then a storage format change, nor for a promotion of `dev`.
@@ -799,7 +799,7 @@ def check_one_off(pr, files, head_guard, states):
 
 
 def check_head_format(pr, files, tree, now):
-    """The storage format guard of the target branch (this checkout's), run over the pull request's tree: `tree`, its
+    """The storage format guard of the default branch (this checkout's), run over the pull request's tree: `tree`, its
     files written as data by scripts/head_tree.py and never run. So a pull request that changes the persisted-format
     surface without the manifest and its record is refused here whatever it does to its own CI (FMT-1). Whether it
     ran: not for a promotion of `dev`, and not when the pull request changes the guard, which is then a storage
@@ -808,39 +808,48 @@ def check_head_format(pr, files, tree, now):
     if promotion(pr) or GUARD in files:
         return False
     require(tree is not None and tree.is_dir(), "the pull request's tree was not read, so the storage format guard "
-            "of the target branch could not judge it (FMT-1): run the check again")
+            "of the default branch could not judge it (FMT-1): run the check again")
     try:
         found = format_problems(tree, load_manifest(tree), now)
     except (OSError, ValueError, RecursionError) as error:
-        raise PolicyError(f"the storage format guard of the target branch could not read the pull request's tree: "
+        raise PolicyError(f"the storage format guard of the default branch could not read the pull request's tree: "
                           f"{type(error).__name__}: {error}") from error
-    require(not found, "the storage format guard of the target branch refuses the pull request's tree:\n"
+    require(not found, "the storage format guard of the default branch refuses the pull request's tree:\n"
             + "\n".join(found))
     return True
 
 
 # The control files: what decides which checks a pull request's CI runs and how they pass, how the pull request's
 # review is judged, and what agents are told. The workflows (every one, since a job may report a required check's
-# name), the guard registry and its runner, the change classifier, the JDK set-up, the test shards' planner, the
-# scripts' test runner and the sbt launcher; the checks of their own required jobs (the crypto guard and its Semgrep
-# rules, the fuzz gate's verdict, the CDDL cross-check); this policy, the merge queue's and the promotion's, and
-# the review script; and the agents' instructions. The storage format guard is not among them: FMT-1 holds it
-# (`FREEZE_PATHS`). Each guard's own rules and data are not either: they change with the code they check.
+# name), the guard registry and its runner, the change classifier, the test shards' planner and the scripts' test
+# runner; the checks of their own required jobs and what they read (the crypto guard, the Semgrep rules, ignore
+# file and pinned Semgrep, the fuzz gate's verdict, the CDDL cross-check and its tool's image); this policy, the merge
+# queue's and the promotion's, and the review script; and the agents' instructions. The storage format guard is not
+# among them: FMT-1 holds it (`FREEZE_PATHS`). Each guard's own rules and data are not either: they change with the
+# code they check. Nor are the JDK set-up and the sbt launcher: the jobs they start run the pull request's own build
+# definition, and their pins change with the JDK image's and the build's (#2073).
 CONTROL_PATHS = (
     ".github/workflows/**", ".github/actions/**", ".github/actionlint.yaml",
     "scripts/guards.py", "scripts/guards.json",
-    "scripts/ci_changes.py", "scripts/ci_jdk.py", "scripts/ci_test_shards.py", "scripts/script_tests.py",
-    "scripts/sbtw",
-    "scripts/check_crypto_guard.py", ".semgrep/**", "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py",
+    "scripts/ci_changes.py", "scripts/ci_test_shards.py", "scripts/script_tests.py",
+    "scripts/check_crypto_guard.py", ".semgrep/**", ".semgrepignore", "**/.semgrepignore", "scripts/security/**",
+    "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
     "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/promote_main.py", "scripts/codex_review.py",
     "AGENTS.md", "CLAUDE.md",
 )
-CONTROL = tuple(pattern(glob) for glob in CONTROL_PATHS)
+# A path is matched whole, a line break in it included.
+CONTROL = tuple(re.compile(pattern(glob).pattern, re.DOTALL) for glob in CONTROL_PATHS)
 GUARDS_REGISTRY = "scripts/guards.json"
-# What a control change may touch besides control files: documentation, and the rest of `scripts/` and `.github/`,
-# none of which is built into Scarab.
-CONTROL_COMPANIONS = re.compile(r"(?:scripts|\.github)/.*")
+# What Python imports in place of a module, in a directory it searches first: `scripts/`, a script's own directory,
+# and the checkout's top level, the working directory of `python3 -c` and `python3 -m` (`importable`).
+IMPORTABLE = re.compile(r"__pycache__/.*|([^/.]+)(?:\.(?:py[cdw]?|(?:[^/]*\.)?so)|/.*)", re.DOTALL)
+SHADOWED = frozenset(sys.stdlib_module_names) | {"sitecustomize", "usercustomize"}
+# The files under `scripts/` that Scarab ships: the release image's launcher and the Nix app's program.
+SHIPPED = ("scripts/scarab-jvm", "scripts/nix-network")
+# What a control change may touch besides control files: documentation, and the rest of `scripts/` and `.github/`
+# but what Scarab ships.
+CONTROL_COMPANIONS = re.compile(r"(?:scripts|\.github)/.*", re.DOTALL)
 CONTROL_TITLE = re.compile(r"ci(?:\([^\s():!]+\))?!?: \S[^\r\n]*")
 
 
@@ -848,10 +857,9 @@ def named_control(path):
     return path not in FREEZE_PATHS and any(p.fullmatch(path) for p in CONTROL)
 
 
-def imported_modules(root, path):
-    """The modules under `scripts/` that the Python file `path` of `root` imports, as paths of `root`: read with
-    `ast`, never run. A module is found as `scripts/<name>.py` or a package's `__init__.py`, and the target of a
-    relative import beside the file; anything else (the standard library, an installed package) is no path here."""
+def imports(root, path):
+    """What the Python file `path` of `root` imports: (the directory it is looked for in, its dotted name's parts)
+    for each module named, and whether the import is absolute. Read with `ast`, never run."""
     try:
         tree = ast.parse((root / path).read_bytes(), filename=path)
     except (OSError, SyntaxError, ValueError, RecursionError) as error:
@@ -860,37 +868,63 @@ def imported_modules(root, path):
     named = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            named += [(Path("scripts"), alias.name.split(".")) for alias in node.names]
+            named += [(Path("scripts"), alias.name.split("."), True) for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
             parents = Path(path).parents
             if node.level > len(parents):
                 continue
             within = parents[node.level - 1] if node.level else Path("scripts")
             module = node.module.split(".") if node.module else []
-            named += [(within, module)] if module else []
-            named += [(within, module + [alias.name]) for alias in node.names if alias.name != "*"]
+            named += [(within, module, not node.level)] if module else []
+            named += [(within, module + [alias.name], not node.level) for alias in node.names if alias.name != "*"]
+    return named
+
+
+def imported_modules(root, path):
+    """The modules under `scripts/` that the Python file `path` of `root` imports, as paths of `root`: a module is
+    found as `scripts/<name>.py` or a package's `__init__.py`, and the target of a relative import beside the file;
+    anything else (the standard library, an installed package) is no path here."""
     found = set()
-    for within, parts in named:
+    for within, parts, _ in imports(root, path):
         for candidate in (within.joinpath(*parts).with_suffix(".py"), within.joinpath(*parts, "__init__.py")):
             if candidate.parts[:1] == ("scripts",) and (root / candidate).is_file():
                 found.add(candidate.as_posix())
     return found
 
 
-def control_files(root=ROOT):
-    """The control files of `root`, the target branch's checkout: the Python scripts `CONTROL_PATHS` names, with every
-    module under `scripts/` they import, down the chain (`imported_modules`). A path `CONTROL_PATHS` names is a
-    control file whether or not it exists."""
+def control_closure(root=ROOT):
+    """The control scripts of `root`, the target branch's checkout, and the top-level names of the modules they load.
+    The scripts are the Python files `CONTROL_PATHS` names, with every module under `scripts/` they import, down the
+    chain (`imported_modules`); the names are those they import absolutely, whether found or not, and every module of
+    the standard library, which imports its own."""
     queue = sorted(p.relative_to(root).as_posix() for p in (root / "scripts").rglob("*.py")
                    if named_control(p.relative_to(root).as_posix()))
-    seen = set()
+    seen, names = set(), set(SHADOWED)
     while queue:
         path = queue.pop()
         if path in seen:
             continue
         seen.add(path)
+        names |= {parts[0] for _, parts, absolute in imports(root, path) if absolute and parts}
         queue.extend(sorted(imported_modules(root, path) - seen))
-    return frozenset(seen)
+    return frozenset(seen), frozenset(names)
+
+
+def control_files(root=ROOT):
+    """The control scripts of `root` (`control_closure`). A path `CONTROL_PATHS` names is a control file whether or not
+    it exists."""
+    return control_closure(root)[0]
+
+
+def importable(path, names):
+    """Whether Python, running a control script, could load `path` in place of a module named in `names`: a module
+    file of one of those names (source, bytecode or an extension), a package or directory of one, or a bytecode cache,
+    at the checkout's top level or in `scripts/`. A new file there changes what the target branch's script runs."""
+    for within in ("", "scripts/"):
+        match = IMPORTABLE.fullmatch(path[len(within):]) if path.startswith(within) else None
+        if match is not None and (match.group(1) is None or match.group(1) in names):
+            return True
+    return False
 
 
 def registry_entries(text):
@@ -913,11 +947,13 @@ def adds_guards_only(base_text, head_text):
 
 
 def control_changes(files, head_registry, root=ROOT):
-    """The control files among the changed paths `files`: a path `CONTROL_PATHS` names or a module a control script of
-    the target branch imports (`control_files`), but the guard registry when the pull request only adds guards to it
-    (`head_registry`, its version of the registry, read as data)."""
-    imported = control_files(root)
-    changed = sorted(f for f in files if f not in FREEZE_PATHS and (named_control(f) or f in imported))
+    """The control files among the changed paths `files`: a path `CONTROL_PATHS` names, a module a control script of
+    the target branch imports, or a file Python would load in place of one (`control_closure`, `importable`); but the
+    guard registry when the pull request only adds guards to it (`head_registry`, its version of the registry, read as
+    data)."""
+    scripts, names = control_closure(root)
+    changed = sorted(f for f in files if f not in FREEZE_PATHS
+                     and (named_control(f) or f in scripts or importable(f, names)))
     if GUARDS_REGISTRY in changed:
         base = (root / GUARDS_REGISTRY).read_text(encoding="utf-8") if (root / GUARDS_REGISTRY).is_file() else None
         if adds_guards_only(base, head_registry):
@@ -928,8 +964,8 @@ def control_changes(files, head_registry, root=ROOT):
 def check_control(pr, files, storage, head_registry, root=ROOT):
     """The control files the pull request changes (`control_changes`). A pull request that changes one is a pull
     request of its own: its title's type is `ci`, and it touches nothing but control files, documentation
-    (`DOCUMENTATION`) and the rest of `scripts/` and `.github/`. So the checks of every other pull request are the
-    target branch's: none of its files can change what its CI runs. Empty for a promotion of `dev`, whose changes
+    (`DOCUMENTATION`) and the rest of `scripts/` and `.github/` but what Scarab ships (`SHIPPED`). So no other pull
+    request changes a control file its own CI runs. Empty for a promotion of `dev`, whose changes
     each passed this check as their own pull request, and for a storage format change (`storage`), which FMT-1
     holds to the paths the owner named. A bot's pull request is checked."""
     if promotion(pr) or storage:
@@ -942,10 +978,11 @@ def check_control(pr, files, storage, head_registry, root=ROOT):
             "a pull request that changes a control file is titled with the type ci, for example \"ci(policy): ...\" "
             "(CONTRIBUTING.md, \"Commits and pull requests\"); it changes " + ", ".join(changed))
     outside = sorted(f for f in files if f not in changed and not DOCUMENTATION.fullmatch(f)
-                     and not CONTROL_COMPANIONS.fullmatch(f))
+                     and (not CONTROL_COMPANIONS.fullmatch(f) or f in SHIPPED))
     require(not outside, "a pull request that changes a control file (" + ", ".join(changed) + ") is a pull request "
-            "of its own: it touches only control files, documentation and the rest of scripts/ and .github/, and "
-            "these are outside them: " + ", ".join(outside) + " (CONTRIBUTING.md, \"Commits and pull requests\")")
+            "of its own: it touches only control files, documentation and the rest of scripts/ and .github/ but what "
+            "Scarab ships, and these are outside them: " + ", ".join(outside) +
+            " (CONTRIBUTING.md, \"Commits and pull requests\")")
     return changed
 
 

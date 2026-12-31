@@ -174,6 +174,17 @@ class MergeGroupPolicyTests(unittest.TestCase):
                         self.check(q, Api(q), tmp=tmp)
                 else:
                     self.assertEqual(len(self.check(q, Api(q), tmp=tmp)["pullRequests"]), 2)
+        real = group_policy.Git.run
+
+        def unreadable(git, *args, **kwargs):
+            if args[:1] == ("show",) and args[1].endswith(":" + policy.GUARDS_REGISTRY):
+                raise policy.PolicyError("git show failed: the blob was not fetched")
+            return real(git, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(group_policy.Git, "run", unreadable):
+            q = Queue(tmp, nine={policy.GUARDS_REGISTRY: json.dumps(registry)})
+            with self.assertRaisesRegex(policy.PolicyError, "git show failed"):
+                self.check(q, Api(q), tmp=tmp)
 
     def test_evidence_deleted_after_queuing_fails_the_group(self):
         with tempfile.TemporaryDirectory() as tmp:

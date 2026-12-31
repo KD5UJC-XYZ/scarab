@@ -213,10 +213,12 @@ def check_pull_request(api, git, repository, repository_id, mode, target, target
                                          text=False).stdout)
     policy.check_file_list(pr, files)
     storage = policy.check_storage_format(pr, files, now, queued=True)
-    registry = (git.run("show", f"{head}:{policy.GUARDS_REGISTRY}", check=False)
-                if policy.GUARDS_REGISTRY in files else None)
-    policy.check_control(pr, files, storage, registry.stdout if registry is not None and registry.returncode == 0
-                         else None)
+    # The head's guard registry, None when the pull request removes it; a registry there that cannot be read fails.
+    registry = (git.run("show", f"{head}:{policy.GUARDS_REGISTRY}").stdout
+                if policy.GUARDS_REGISTRY in files and git.run("ls-tree", "--name-only", head, "--",
+                                                               policy.GUARDS_REGISTRY).stdout.strip()
+                else None)
+    policy.check_control(pr, files, storage, registry)
     if policy.GUARD in files and not policy.promotion(pr):
         guard = git.run("show", f"{head}:{policy.GUARD}").stdout
         states = {}
