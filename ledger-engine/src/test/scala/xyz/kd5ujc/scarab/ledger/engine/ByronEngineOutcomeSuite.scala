@@ -2,15 +2,16 @@
 package xyz.kd5ujc.scarab.ledger.engine
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.witness.{VerificationError, WitnessInputError}
-import xyz.kd5ujc.scarab.ledger.ProviderDefect
+import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, PreprodDeepTx, ProviderDefect}
 import xyz.kd5ujc.scarab.ledger.byron.{
   ByronCbor,
   ByronError,
   ByronLedger,
   ByronLedgerState,
   ByronOut,
+  ByronPayload,
   ByronSig
 }
 import xyz.kd5ujc.scarab.ledger.state.SlotNo
@@ -117,6 +118,31 @@ class ByronEngineOutcomeSuite extends FunSuite:
         case verdict                          => fail(s"${raw.hex}: $verdict")
       }
     }
+  }
+
+  test("bytes nested however deep are malformed, on a small stack too") {
+    val session = ok(ByronSession.at(genesis, slotNo(1), context))
+    val nested = Bytes.fromArray(Array.fill[Byte](200000)(0x81.toByte)) ++ ByronCbor.of(0x00)
+    val payload = ByronCbor.of(0x82, 0x00) ++ nested
+    PreprodDeepTx
+      .onSmallStack(
+        Vector(ByronEngine.submit(session, payload), ByronEngine.inBlock(session, nested))
+      )
+      .foreach {
+        case Right(ByronVerdict.Malformed(_)) => ()
+        case verdict                          => fail(verdict.toString)
+      }
+  }
+
+  test("an exhausted stack of the reader is no verdict, reported or thrown") {
+    val exhausted = LedgerDecodeError.Syntax(Cbor.Error.StackExhausted)
+    def read(result: => Either[ByronPayload.Unread, Unit]) =
+      ByronEngine.read(result)(_ => fail("judged"))
+    Vector(
+      read(Left(ByronPayload.Unread.Refused(exhausted))),
+      read(Left(ByronPayload.Unread.Admitted(exhausted))),
+      read(throw new StackOverflowError)
+    ).foreach(assertEquals(_, Left(NoVerdict.Unreadable(ReaderLimit.Stack))))
   }
 
   test("a session is at the state's last slot or after it") {

@@ -66,7 +66,7 @@ object ByronEngine:
   def inBlock(session: ByronSession, tx: Bytes): Either[NoVerdict, ByronVerdict] =
     read(ByronPayload.inBlock(tx))(payment(session, _))
 
-  private def read[A](result: => Either[ByronPayload.Unread, A])(
+  private[engine] def read[A](result: => Either[ByronPayload.Unread, A])(
       judged: A => Either[NoVerdict, ByronVerdict]
   ): Either[NoVerdict, ByronVerdict] =
     LedgerEngine

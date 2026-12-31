@@ -356,9 +356,9 @@ fault.
 
 | Suite | What it compares |
 |---|---|
-| `ByronEngineReferenceSuite` | 94 payloads of the four kinds with the unchanged released ledger ([oracle](../../scripts/oracle/byron-mempool-payload/README.md)): canonical bytes, id, verdict, the error's constructor, the whole state after. Then 134 payloads with one head written longer: 127 are read, to the same canonical bytes and verdict, and 7 are not. And a block's payment in 47 encodings ([oracle](../../scripts/oracle/byron-block-payment/README.md)), through `inBlock` |
+| `ByronEngineReferenceSuite` | 94 payloads of the four kinds with the unchanged released ledger ([oracle](../../scripts/oracle/byron-mempool-payload/README.md)): canonical bytes, id, verdict, the error's constructor, and the outputs, delegation and update state after (not the tip, which the reference's call does not have). Then 134 payloads with one head written longer: 127 are read, to the same canonical bytes and verdict, and 7 are not. And a block's payment in 47 encodings ([oracle](../../scripts/oracle/byron-block-payment/README.md)), through `inBlock` |
 | `ByronEngineRecordedSuite` | Six payments of recorded mainnet blocks, through both entries, on the outputs an explorer reports. Preprod's two proposals and fourteen votes, submitted in order at their slots from its genesis, with the votes and proposals its blocks leave. The recorded bytes are their own canonical encoding |
-| `ByronEngineOutcomeSuite` | No session and no verdict: a provider that fails or throws, a stored address that does not decode, a slot before the state, a genesis the reference panics on |
+| `ByronEngineOutcomeSuite` | No session and no verdict: a provider that fails or throws, a stored address that does not decode, an exhausted stack, a slot before the state, a genesis the reference panics on |
 
 **What these do not show.**
 

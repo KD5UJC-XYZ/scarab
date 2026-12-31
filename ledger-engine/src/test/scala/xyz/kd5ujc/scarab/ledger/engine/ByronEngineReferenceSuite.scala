@@ -29,7 +29,9 @@ class ByronEngineReferenceSuite extends FunSuite:
   private val genesis: ByronLedgerState =
     ByronLedger.initial(ByronVectors.config).fold(e => fail(e.toString), identity)
 
-  /** The reference's own state after each accepted case, and the two it starts from. */
+  /** The state after each accepted case, its outputs, delegation and update state the reference's,
+    * and the two it starts from.
+    */
   private val states: Map[Option[String], ByronLedgerState] =
     ByronVectors.cases.foldLeft(
       Map[Option[String], ByronLedgerState](
