@@ -77,7 +77,7 @@ class ChangeBaseTest(unittest.TestCase):
         event.write_text(json.dumps({"before": self.first}))
         self.assertEqual(change_base.base(self.root, push), self.first, "not origin/main, which is the pushed commit")
         event.write_text(json.dumps({"before": "0" * 40}))
-        self.assertIsInstance(change_base.base(self.root, push), change_base.NoBase)
+        self.assertTrue(change_base.base(self.root, push).missing)
         self.git("reset", "-q", "--soft", self.first)
         self.assertTrue(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": "merge_group"}).missing)
 

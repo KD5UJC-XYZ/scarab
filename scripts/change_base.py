@@ -43,20 +43,20 @@ def is_promotion(environment: Mapping[str, str]) -> bool:
 
 def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:
     """The commit a guard compares the change with. In CI, on a pull request and in the merge queue, it is the first
-    parent of the commit checked out, which must be there. On a push it is where the branch stood before, if the checkout
-    reaches it: `origin/main` is the pushed commit already. A promotion has none."""
+    parent of the commit checked out, which must be there. On a push it is where the branch stood before, which must be
+    there too: `origin/main` is the pushed commit already. A promotion has none."""
     if environment.get("GITHUB_ACTIONS") == "true":
         if is_promotion(environment):
             return NoBase("a promotion: each change was compared with its base when it entered dev")
         if environment.get("GITHUB_EVENT_NAME") in ("pull_request", "merge_group"):
             parent = git(root, "rev-parse", "--verify", "--quiet", "HEAD^1")
             return parent.stdout.strip() if parent.returncode == 0 else NoBase(
-                "the pull request's target is not in this checkout: check it out two commits deep", missing=True)
+                "the pull request's target is not in this checkout: check out the whole history", missing=True)
         if environment.get("GITHUB_EVENT_NAME") == "push":
             before = json.loads(Path(environment["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")).get("before", "")
             known = git(root, "rev-parse", "--verify", "--quiet", f"{before}^{{commit}}")
             return known.stdout.strip() if known.returncode == 0 else NoBase(
-                "a push from a commit this checkout does not reach: each change was compared on its pull request")
+                "the commit this push started from is not in this checkout: check out the whole history", missing=True)
     return merge_base(root) or NoBase("no history of origin/main here")
 
 

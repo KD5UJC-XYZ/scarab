@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -114,17 +115,32 @@ class CommitCase(unittest.TestCase):
             (place / "docs/roadmap.md").write_text(states)
         self.git("init", "-q", "-b", "main")
         self.git("add", "docs")
-        self.git(*rs.COMMITTER, "commit", "-q", "-m", "base")
+        self.git("commit", "-q", "-m", "base")
         self.base = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/remotes/origin/dev", self.base)
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True,
+                              env={**os.environ, **rs.COMMITTER}).stdout.strip()
 
     def test_it_commits_the_two_files_on_the_commit_they_were_rendered_from(self):
         made = rs.commit(self.files, self.base, "dev", self.root)
         self.assertEqual(self.git("rev-parse", f"{made}^"), self.base)
         self.assertEqual(set(self.git("diff", "--name-only", self.base, made).splitlines()), rs.SYNC_FILES)
+        self.assertEqual(self.git("show", f"{made}:docs/data/issue-states.json"), '{"1": "open"}')
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), (self.base, ""))
+
+    def test_a_link_in_the_target_s_tree_leads_no_write_elsewhere(self):
+        outside = self.files.parent / "outside"
+        outside.write_text("untouched")
+        (self.root / "docs/roadmap.md").unlink()
+        (self.root / "docs/roadmap.md").symlink_to(outside)
+        self.git("add", "docs")
+        self.git("commit", "-q", "-m", "link")
+        self.git("update-ref", "refs/remotes/origin/dev", "HEAD")
+        made = rs.commit(self.files, self.git("rev-parse", "HEAD"), "dev", self.root)
+        self.assertEqual(outside.read_text(), "untouched")
+        self.assertTrue(self.git("ls-tree", made, "docs/roadmap.md").startswith("100644 blob"))
 
     def test_anything_else_is_refused(self):
         def extra():
@@ -144,7 +160,7 @@ class CommitCase(unittest.TestCase):
                     rs.commit(self.files, self.base, "dev", self.root)
                 self.assertEqual(self.git("rev-parse", "HEAD"), self.base)
         self.setUp()
-        self.git(*rs.COMMITTER, "commit", "-q", "--allow-empty", "-m", "elsewhere")
+        self.git("commit", "-q", "--allow-empty", "-m", "elsewhere")
         with self.assertRaisesRegex(RuntimeError, "merge-base"):
             rs.commit(self.files, self.git("rev-parse", "HEAD"), "dev", self.root)
 
