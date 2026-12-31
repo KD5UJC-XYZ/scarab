@@ -8,7 +8,14 @@ import io.circe.syntax.*
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import scalus.cardano.ledger.{CostModels, Language as ScalusLanguage, MajorProtocolVersion}
-import scalus.uplc.{DeBruijnedProgram, Program as ScalusProgram, ProgramFlatCodec, Term, UplcParser}
+import scalus.uplc.{
+  BuiltinSemanticsVariant,
+  DeBruijnedProgram,
+  Program as ScalusProgram,
+  ProgramFlatCodec,
+  Term,
+  UplcParser
+}
 import scalus.uplc.eval.{
   BudgetSpender,
   CountingBudgetSpender,
@@ -965,8 +972,10 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
   // ---------------------------------------------------------------------------
 
   test("Axis 1: a builtin refuses an empty list of another element type (scalus#589)") {
+    // by the version its jar states: any other artifact must have the fix, whatever else it has
+    val resolved = Option(classOf[BuiltinSemanticsVariant].getPackage.getImplementationVersion)
     assume(
-      ScalusSupport.supportsPlutus1_73,
+      !resolved.contains("1.5.0"),
       "Scalus 1.5.0 takes an empty list of any element type (scalus#589, fixed after it)"
     )
     val g1 = "(con (list bls12_381_G1_element) [])"
