@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# The inventory: the nodes and hosts this deployment expects to report (docs/running/monitoring.md, "The inventory").
+# The absence alerts of rules/pool.yml test against it. A listed node or host that sends nothing fires
+# PoolNodeMetricsMissing or HostMetricsMissing for as long as it is listed and silent, with no time limit. One that
+# reports without being listed fires NodeNotInInventory or HostNotInInventory. Taking a node out of service is
+# removing its entry here, in a reviewed change, and deploying it.
+#
+# Each entry is a recording rule of value 1, so that the alert rules and any reader of Prometheus see the same list.
+# - scarab_inventory_node{host, container, role}: a node the agent scrapes (job "scarab"), with the three labels its
+#   `up` series carries: `host` the agent's SCARAB_HOST, `container` the container's name, `role` its `scarab.role`
+#   label (ops/monitoring/README.md, "Runs"). A node that reports with another role counts as missing.
+# - scarab_inventory_host{host}: a host whose agent pushes host metrics (node exporter, job "integrations/unix").
+#
+# Another deployment replaces these entries with its own in its checkout: deploy.sh ships the checkout's tracked
+# files, this one with them.
+groups:
+  - name: inventory
+    rules:
+      # the producer the dashboards select by default (ops/monitoring/README.md, "Dashboards")
+      - record: scarab_inventory_node
+        expr: vector(1)
+        labels: {host: pascal, container: scarab-preprod, role: pool}
+      # the host of that producer, whose agent scrapes it
+      - record: scarab_inventory_host
+        expr: vector(1)
+        labels: {host: pascal}

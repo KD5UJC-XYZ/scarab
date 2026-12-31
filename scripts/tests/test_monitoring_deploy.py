@@ -178,10 +178,10 @@ class DeployServerTest(unittest.TestCase):
         self.deploy(container_config="")
         self.assertEqual((self.remote / "prometheus" / "prometheus.yml").read_text(), repository)
 
-    def assert_refused(self, live: dict[str, str], code: int, named: str = "") -> None:
+    def assert_refused(self, live: dict[str, str], code: int, named: str = "", **env: str) -> None:
         """deploy.sh stops with that code before copying anything, and the server's files are as they were."""
         write(self.remote, live)
-        done = self.run_deploy()
+        done = self.run_deploy(**env)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         self.assertIn(named, done.stderr)
         self.assertFalse((self.remote / "compose.yaml").exists(), "a refused deploy copied files")
@@ -201,6 +201,22 @@ class DeployServerTest(unittest.TestCase):
             self.assert_refused({"prometheus/prometheus.yml": repository + "  - job_name: private\n",
                                  "prometheus/scrape.d/other.yml":
                                      "scrape_configs:\n  - job_name: other # formerly job_name: private\n"}, 3, "private")
+
+    def test_a_scrape_job_of_the_operators_that_the_repository_now_names_stops_the_deploy(self):
+        """A job of scrape.d/ under a name the repository's prometheus.yml has taken (#2072 added `alertmanager`):
+        Prometheus would refuse the configuration the deploy restarts it with. DEPLOY_DROP_JOBS=1 drops jobs of the
+        server's prometheus.yml, not this one, and a first install, with no prometheus.yml yet, is checked too."""
+        repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        clash = "scrape_configs:\n  - job_name: alertmanager\n    static_configs:\n      - targets: ['192.0.2.3:9093']\n"
+        with self.subTest("an upgrade"):
+            self.assert_refused({"prometheus/prometheus.yml": repository, "prometheus/scrape.d/old.yml": clash}, 5,
+                                "alertmanager")
+        with self.subTest("an upgrade that drops jobs"):
+            self.assert_refused({"prometheus/prometheus.yml": repository, "prometheus/scrape.d/old.yml": clash}, 5,
+                                "alertmanager", DEPLOY_DROP_JOBS="1")
+        (self.remote / "prometheus" / "prometheus.yml").unlink()
+        with self.subTest("a first install"):
+            self.assert_refused({"prometheus/scrape.d/old.yml": clash}, 5, "alertmanager")
 
     def test_a_document_the_check_cannot_read_stops_the_deploy(self):
         """Fail closed: a server file outside the reader's YAML subset is not guessed at."""

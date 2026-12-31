@@ -164,7 +164,124 @@ tests:
               summary: "p: following, but no slot was checked for leadership in 15 minutes"
               description: A following node checks about one slot per second; none means the forger is not running.
 
-  # series that stop arriving: a labelled node whose container is gone, and a host whose agent stopped
+  # the inventory (rules/inventory.yml, its recorded series given here as input): a listed node whose container is
+  # gone fires past the 7 days that ended the alert before, as does one never seen and one that reports with another
+  # role; a listed node that reports is quiet. Hosts likewise. A sample every 4 minutes keeps each series within the
+  # 5-minute lookback and the 7-day windows under promtool's limit of 10,000 samples a query.
+  - interval: 4m
+    input_series:
+      - series: 'scarab_inventory_node{container="gone", host="h", role="pool"}'
+        values: '1x2900'
+      - series: 'scarab_inventory_node{container="never", host="h", role="pool"}'
+        values: '1x2900'
+      - series: 'scarab_inventory_node{container="relabelled", host="h", role="pool"}'
+        values: '1x2900'
+      - series: 'scarab_inventory_node{container="present", host="h", role="pool"}'
+        values: '1x2900'
+      - series: 'up{job="scarab", container="gone", host="h", role="pool", instance="a:1"}'
+        values: '1x15'
+      - series: 'up{job="scarab", container="relabelled", host="h", role="relay", instance="b:1"}'
+        values: '1x2900'
+      - series: 'up{job="scarab", container="present", host="h", role="pool", instance="c:1"}'
+        values: '1x2900'
+      - series: 'scarab_inventory_host{host="g"}'
+        values: '1x2900'
+      - series: 'scarab_inventory_host{host="never"}'
+        values: '1x2900'
+      - series: 'scarab_inventory_host{host="h"}'
+        values: '1x2900'
+      - series: 'up{job="integrations/unix", host="g", instance="g"}'
+        values: '1x15'
+      - series: 'up{job="integrations/unix", host="h", instance="h"}'
+        values: '1x2900'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PoolNodeMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, container: never, host: h, role: pool}
+            exp_annotations:
+              summary: "never: no metrics from this node"
+              description: >-
+                No `up` series has the node's labels, so PoolNodeDown (`up == 0`) cannot fire for it: the container is
+                gone, lost or changed its labels, or the agent stopped scraping it. A node of the inventory
+                (rules/inventory.yml) fires until it reports again with its listed host, container and role, or its
+                entry is removed. A node not listed fires only if it had a `scarab.role` label in the last 7 days, and
+                stops 7 days after its last sample.
+          - exp_labels: {severity: critical, container: relabelled, host: h, role: pool}
+            exp_annotations:
+              summary: "relabelled: no metrics from this node"
+              description: >-
+                No `up` series has the node's labels, so PoolNodeDown (`up == 0`) cannot fire for it: the container is
+                gone, lost or changed its labels, or the agent stopped scraping it. A node of the inventory
+                (rules/inventory.yml) fires until it reports again with its listed host, container and role, or its
+                entry is removed. A node not listed fires only if it had a `scarab.role` label in the last 7 days, and
+                stops 7 days after its last sample.
+      - eval_time: 8d
+        alertname: PoolNodeMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, container: gone, host: h, role: pool}
+            exp_annotations:
+              summary: "gone: no metrics from this node"
+              description: >-
+                No `up` series has the node's labels, so PoolNodeDown (`up == 0`) cannot fire for it: the container is
+                gone, lost or changed its labels, or the agent stopped scraping it. A node of the inventory
+                (rules/inventory.yml) fires until it reports again with its listed host, container and role, or its
+                entry is removed. A node not listed fires only if it had a `scarab.role` label in the last 7 days, and
+                stops 7 days after its last sample.
+          - exp_labels: {severity: critical, container: never, host: h, role: pool}
+            exp_annotations:
+              summary: "never: no metrics from this node"
+              description: >-
+                No `up` series has the node's labels, so PoolNodeDown (`up == 0`) cannot fire for it: the container is
+                gone, lost or changed its labels, or the agent stopped scraping it. A node of the inventory
+                (rules/inventory.yml) fires until it reports again with its listed host, container and role, or its
+                entry is removed. A node not listed fires only if it had a `scarab.role` label in the last 7 days, and
+                stops 7 days after its last sample.
+          - exp_labels: {severity: critical, container: relabelled, host: h, role: pool}
+            exp_annotations:
+              summary: "relabelled: no metrics from this node"
+              description: >-
+                No `up` series has the node's labels, so PoolNodeDown (`up == 0`) cannot fire for it: the container is
+                gone, lost or changed its labels, or the agent stopped scraping it. A node of the inventory
+                (rules/inventory.yml) fires until it reports again with its listed host, container and role, or its
+                entry is removed. A node not listed fires only if it had a `scarab.role` label in the last 7 days, and
+                stops 7 days after its last sample.
+      - eval_time: 30m
+        alertname: HostMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, host: never}
+            exp_annotations:
+              summary: "never: the agent has pushed nothing"
+              description: >-
+                The host's agent pushes no host metrics: the host is down, off the network, or its agent stopped. Every
+                alert of its nodes is blind until it returns. A host of the inventory (rules/inventory.yml) fires until
+                it reports again or its entry is removed; a host not listed stops 7 days after its last sample.
+      - eval_time: 8d
+        alertname: HostMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, host: g}
+            exp_annotations:
+              summary: "g: the agent has pushed nothing"
+              description: >-
+                The host's agent pushes no host metrics: the host is down, off the network, or its agent stopped. Every
+                alert of its nodes is blind until it returns. A host of the inventory (rules/inventory.yml) fires until
+                it reports again or its entry is removed; a host not listed stops 7 days after its last sample.
+          - exp_labels: {severity: critical, host: never}
+            exp_annotations:
+              summary: "never: the agent has pushed nothing"
+              description: >-
+                The host's agent pushes no host metrics: the host is down, off the network, or its agent stopped. Every
+                alert of its nodes is blind until it returns. A host of the inventory (rules/inventory.yml) fires until
+                it reports again or its entry is removed; a host not listed stops 7 days after its last sample.
+      - eval_time: 8d
+        alertname: NodeNotInInventory
+        exp_alerts: []
+      - eval_time: 8d
+        alertname: HostNotInInventory
+        exp_alerts: []
+
+  # nodes and hosts the inventory does not list: absence is inferred from the last 7 days of `up`, as before, and ends
+  # 7 days after the last sample; one that reports is named for listing. A run without a role is neither.
   - interval: 1m
     input_series:
       - series: 'up{job="scarab", container="p", host="h", role="pool", instance="a:1"}'
@@ -172,7 +289,7 @@ tests:
       - series: 'up{job="scarab", container="q", host="h", role="pool", instance="b:1"}'
         values: '1x120'
       - series: 'up{job="scarab", container="run", host="h", instance="c:1"}'
-        values: '1x60'
+        values: '1x120'
       - series: 'up{job="integrations/unix", host="g", instance="g"}'
         values: '1x60'
       - series: 'up{job="integrations/unix", host="h", instance="h"}'
@@ -188,9 +305,11 @@ tests:
             exp_annotations:
               summary: "p: no metrics from this node"
               description: >-
-                A node with a `scarab.role` label reported in the last 7 days and has no series now, so PoolNodeDown
-                (`up == 0`) cannot fire: the container is gone, lost its labels, or the agent stopped scraping it. Fires
-                for 7 days after a node is removed on purpose; silence it then.
+                No `up` series has the node's labels, so PoolNodeDown (`up == 0`) cannot fire for it: the container is
+                gone, lost or changed its labels, or the agent stopped scraping it. A node of the inventory
+                (rules/inventory.yml) fires until it reports again with its listed host, container and role, or its
+                entry is removed. A node not listed fires only if it had a `scarab.role` label in the last 7 days, and
+                stops 7 days after its last sample.
       - eval_time: 90m
         alertname: HostMetricsMissing
         exp_alerts:
@@ -198,8 +317,110 @@ tests:
             exp_annotations:
               summary: "g: the agent has pushed nothing"
               description: >-
-                The host's agent reported in the last 7 days and has pushed no host metrics since: the host is down,
-                off the network, or its agent stopped. Every alert of its nodes is blind until it returns.
+                The host's agent pushes no host metrics: the host is down, off the network, or its agent stopped. Every
+                alert of its nodes is blind until it returns. A host of the inventory (rules/inventory.yml) fires until
+                it reports again or its entry is removed; a host not listed stops 7 days after its last sample.
+      - eval_time: 7d2h10m
+        alertname: PoolNodeMetricsMissing
+        exp_alerts: []
+      - eval_time: 7d2h10m
+        alertname: HostMetricsMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: NodeNotInInventory
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: NodeNotInInventory
+        exp_alerts:
+          - exp_labels: {severity: warning, container: q, host: h, role: pool}
+            exp_annotations:
+              summary: "q: a node with a role that the inventory does not list"
+              description: >-
+                The node has a `scarab.role` label and rules/inventory.yml has no entry for its host and container: if it
+                stops reporting, PoolNodeMetricsMissing fires for 7 days only. List it, or take the label off a short run.
+      - eval_time: 90m
+        alertname: HostNotInInventory
+        exp_alerts:
+          - exp_labels: {severity: warning, host: h}
+            exp_annotations:
+              summary: "h: a host whose agent reports that the inventory does not list"
+              description: >-
+                rules/inventory.yml has no entry for the host: if its agent stops, HostMetricsMissing fires for 7 days
+                only. List it.
+      # no Alertmanager series at all: the delivery rule is blind, and says so
+      - eval_time: 30m
+        alertname: AlertmanagerMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: alertmanager}
+            exp_annotations:
+              summary: "the Alertmanager's metrics are not scraped"
+              description: >-
+                Prometheus has not scraped the Alertmanager for 10 minutes, so AlertmanagerNotificationsFailing cannot
+                fire. If the Alertmanager is down nothing is sent at all, and only the outside check of
+                MonitoringHeartbeat notices.
+
+  # the Alertmanager's delivery: a notification it gave up on fires, until 15 minutes have passed without another; a
+  # counter reset at its restart does not; a scrape that fails is reported; the heartbeat fires at all times
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="alertmanager:9093", integration="webhook", reason="clientError"}'
+        values: '0x10 1x50'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="alertmanager:9093", integration="email", reason="other"}'
+        values: '5x20 0x40'
+      - series: 'up{job="alertmanager", instance="alertmanager:9093"}'
+        values: '1x30 0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, integration: webhook, reason: clientError}
+            exp_annotations:
+              summary: "notifications through webhook failed (clientError)"
+              description: >-
+                The Alertmanager gave up on at least one notification through this integration in 15 minutes: after its
+                retries, or at once when it was refused (`clientError` is a 4xx answer, which is not retried). The alerts
+                in it did not arrive that way, and may not have arrived at all. The Alertmanager's log has the answer it
+                got. The example configuration also routes this alert to a second destination of its own (`delivery`), so
+                that it can arrive while the usual one refuses.
+      - eval_time: 30m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AlertmanagerMetricsMissing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AlertmanagerMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: alertmanager, instance: "alertmanager:9093"}
+            exp_annotations:
+              summary: "the Alertmanager's metrics are not scraped"
+              description: >-
+                Prometheus has not scraped the Alertmanager for 10 minutes, so AlertmanagerNotificationsFailing cannot
+                fire. If the Alertmanager is down nothing is sent at all, and only the outside check of
+                MonitoringHeartbeat notices.
+      - eval_time: 0m
+        alertname: MonitoringHeartbeat
+        exp_alerts:
+          - exp_labels: {severity: info}
+            exp_annotations:
+              summary: "the monitoring server's heartbeat"
+              description: >-
+                Always firing. The example configuration sends it about every 5 minutes to a check outside the monitoring
+                server, which raises its own alarm when it stops arriving: Prometheus or its rules stopped, the
+                Alertmanager is down or cannot reach out, or the host is gone. Never silence or inhibit it.
+      - eval_time: 45m
+        alertname: MonitoringHeartbeat
+        exp_alerts:
+          - exp_labels: {severity: info}
+            exp_annotations:
+              summary: "the monitoring server's heartbeat"
+              description: >-
+                Always firing. The example configuration sends it about every 5 minutes to a check outside the monitoring
+                server, which raises its own alarm when it stops arriving: Prometheus or its rules stopped, the
+                Alertmanager is down or cannot reach out, or the host is gone. Never silence or inhibit it.
 
   # a lost block while earlier blocks were adopted: increase() over a window extrapolated forged further back
   # than didnt_adopt, which starts the window at zero, and fired on the fraction left with nothing missing
