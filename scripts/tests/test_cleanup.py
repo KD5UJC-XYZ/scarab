@@ -141,6 +141,10 @@ class MergeStateTest(unittest.TestCase):
         self.assertIsNone(self.state({"main": False, "dev": None})[0], "GitHub did not say")
         self.assertIsNone(self.state({"main": False, "dev": False}, by_request=None)[0])
 
+    def test_a_head_that_only_github_s_branch_holds_is_in_it(self):
+        self.assertEqual(self.state({"main": False, "dev": True}, ancestor=False)[0], cleanup.IN_MAIN)
+        self.assertEqual(self.state({}, ancestor=False)[0], cleanup.UNMERGED, "GitHub does not know a commit never pushed")
+
     def test_offline_and_a_merged_pull_request_ask_nothing_more(self):
         self.assertEqual(self.state({}, offline=True), (cleanup.IN_MAIN, []))
         self.assertEqual(self.state({}, offline=True, ancestor=False), (cleanup.UNMERGED, []))
