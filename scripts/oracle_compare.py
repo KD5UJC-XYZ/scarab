@@ -32,7 +32,9 @@ def layout_of(args):
 def project(args):
     if args.full:
         s = ledger.Snapshot(args.snapshot, layout_of(args))
-        print(json.dumps(s.projection(with_utxo=False), indent=1))
+        s.table_entries()  # the UTxO is not printed, but its file has to be whole
+        view = s.projection(with_utxo=False)
+        print(json.dumps({**view, **({"notProjected": s.not_projected} if s.not_projected else {})}, indent=1))
     else:
         print(json.dumps(ledger.reduced(args.snapshot, layout=layout_of(args)), indent=1))
 
@@ -54,7 +56,7 @@ def reference_cmd(args):
         raise SystemExit(str(error)) from error
     try:
         rows = reference_rows(args, release)
-    except (reference.OtherSource, reference.UnsafeSource) as error:
+    except (reference.OtherSource, reference.UnsafeSource, ledger.OldProjection) as error:
         raise SystemExit(str(error)) from error
     except reference.NotProjected as error:
         print(json.dumps({"failed": error.args[0]}), flush=True)
@@ -83,7 +85,10 @@ def export_cmd(args):
 
 
 def diff_cmd(args):
-    summary = compare.compare_dirs(args.reference, args.dump, args.results, args.expected_epochs)
+    try:
+        summary = compare.compare_dirs(args.reference, args.dump, args.results, args.expected_epochs)
+    except ledger.OldProjection as error:
+        raise SystemExit(str(error)) from error
     print(json.dumps(summary, indent=1))
     passed = summary["complete"] if args.require_complete or args.expected_epochs is not None else summary["mismatched"] == 0
     sys.exit(0 if passed else 1)

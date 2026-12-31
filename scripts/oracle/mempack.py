@@ -227,7 +227,7 @@ def table_entries(buf):
     if buf[1] == 0xbf:
         pos, n = 2, None
     else:
-        pos, n = _head(buf, 1)
+        pos, n = _head(buf, 1, 5)
     while True:
         if pos >= len(buf) and len(offsets) != n:
             raise ValueError("tables: the file ends inside the map")
@@ -237,9 +237,9 @@ def table_entries(buf):
                 raise ValueError(f"tables: {len(buf) - end} bytes after the map")
             return offsets, pos
         offsets.append(pos)
-        pos, klen = _head(buf, pos)
+        pos, klen = _head(buf, pos, 2)
         pos += klen
-        pos, vlen = _head(buf, pos)
+        pos, vlen = _head(buf, pos, 2)
         pos += vlen
 
 
@@ -247,18 +247,24 @@ def read_entries(buf, start, end):
     """Yield (txin text, raw value) of the entries in the byte range [start, end) of a `tables` file."""
     pos = start
     while pos < end:
-        pos, klen = _head(buf, pos)
+        pos, klen = _head(buf, pos, 2)
         key = buf[pos:pos + klen]
         pos += klen
-        pos, vlen = _head(buf, pos)
+        pos, vlen = _head(buf, pos, 2)
         yield f"{key[:32].hex()}#{int.from_bytes(key[32:], 'big')}", buf[pos:pos + vlen]
         pos += vlen
 
 
-def _head(buf, pos):
+def _head(buf, pos, major):
+    """(position after it, its number) of the CBOR head at `pos`; ValueError unless it is of the type `major` with a
+    definite length."""
+    if pos >= len(buf):
+        raise ValueError("tables: the file ends inside the map")
     b = buf[pos]
     info = b & 31
     pos += 1
+    if b >> 5 != major or info > 27:
+        raise ValueError(f"tables: a CBOR item of major type {major} expected at byte {pos - 1}, found {b:#04x}")
     if info < 24:
         return pos, info
     size = 1 << (info - 24)

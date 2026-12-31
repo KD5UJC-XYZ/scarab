@@ -187,10 +187,38 @@ class CompareTest(unittest.TestCase):
         both = {"params": {"decentralization": 0, "dRepDeposit": 0, "txFeeFixed": 1}, "format": "f", "gov": {}, "mir": {},
                 "ppup": {}, "other": 1}
         self.assertEqual(found("shelley", both), ["/gov", "/mir", "/other", "/params/decentralization", "/params/txFeeFixed", "/ppup"])
-        self.assertEqual(found("conway", both), ["/gov", "/mir", "/other", "/params/dRepDeposit", "/params/txFeeFixed"])
+        self.assertEqual(found("conway", both), ["/gov", "/mir", "/other", "/params/dRepDeposit", "/params/txFeeFixed", "/ppup"])
+        self.assertEqual(found("dijkstra", both), found("conway", both))
         self.assertEqual(compare.diff({"gov": {"donation": 0}}, {"gov": {"donation": 1, "proposals": [], "ratify": None}},
                                       compare.scala_only("babbage")), [("/gov/donation", 0, 1)])
-        self.assertEqual(found("dijkstra", both), found("conway", both))
+
+    def test_a_field_of_another_era_has_the_empty_value_only(self):
+        def found(era, reference, scala):
+            return [path for path, _, _ in compare.diff(reference, scala, compare.scala_only(era))]
+        for era in ("conway", "dijkstra"):
+            self.assertEqual(found(era, {}, {"ppup": {"current": {}, "future": {}}}), [])
+            self.assertEqual(found(era, {}, {"ppup": {"current": {"g": {}}, "future": {}}}), ["/ppup"])
+        empty = {"donation": 0, **compare.NO_GOV}
+        self.assertEqual(found("babbage", {"gov": {"donation": 0}}, {"gov": empty}), [])
+        for field, value in (("proposals", [{}]), ("committee", {}), ("committeeState", {"c": 1}), ("drepDistr", {}),
+                             ("ratify", {}), ("prevGovActionIds", {}), ("constitution", None)):
+            with self.subTest(field):
+                self.assertEqual(found("babbage", {"gov": {"donation": 0}}, {"gov": {**empty, field: value}}), [f"/gov/{field}"])
+
+    def test_proposed_cost_models_are_compared_by_value(self):
+        def verdict(reference, scala):
+            with tempfile.TemporaryDirectory() as t:
+                path = pathlib.Path(t) / "digest.json"
+                path.write_text(json.dumps({"ppup": {"current": {"g": {"18": scala}}, "future": {}}}))
+                return compare.compare_files({"era": "babbage", "ppup": {"current": {"g": {"18": reference}}, "future": {}}}, path)
+        self.assertEqual(verdict("a1008101", "a1009f01ff"), [])
+        self.assertEqual(verdict("a1008101", "bf008101ff"), [])
+        self.assertEqual(verdict("a1008101", "a1009f02ff"), [("/ppup/current/g/18/0[0]", 1, 2)])
+
+    def test_a_rational_is_rounded_as_the_scala_projection_rounds_it(self):
+        # what Scala 3.9.0's BigDecimal(n) / BigDecimal(d, DECIMAL64) gave
+        for n, d, double in ((2, 3, 0.6666666666666666), (1, 3, 0.3333333333333333), (0, 1, 0.0), (577, 10000, 0.0577)):
+            self.assertEqual(ledger.double(Fraction(n, d)), double)
 
     def test_a_scala_digest_of_every_era_has_no_other_field(self):
         """The fields `Projection.params` writes, whatever the era, are those of the eras' parameters."""
@@ -269,9 +297,21 @@ class LayoutTest(unittest.TestCase):
             return [stake, 1, [], 0, b"vrf", [], 1, 2, 3, delegators, b"r"]
         stake = {(0, b"a"): [5, b"p"], (0, b"b"): [6, b"p"], (0, b"c"): [2, b"q"]}
         pools = {b"p": pool(11, 2), b"q": pool(2, 1), b"no delegator": pool(0, 0)}
-        self.assertEqual(self.NODE_12.stake_distribution([], [stake, pools]),
+        self.assertEqual(self.NODE_12.stake_distribution([], [stake, pools])[0],
                          {"total": 13, "pools": {b"p".hex(): 11, b"q".hex(): 2}})
-        self.assertEqual(self.NODE_12.stake_distribution([], [{}, {}]), {"total": 1, "pools": {}})
+        self.assertEqual(self.NODE_12.stake_distribution([], [{}, {}])[0], {"total": 1, "pools": {}})
+
+
+class LeaderKeyTest(unittest.TestCase):
+    def test_a_bls_key_in_the_leaders_distribution_of_11_2_is_refused(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "fixtures/haskell-state-11.2/conway-3184"
+        snapshot = ledger.Snapshot(fixture, ledger.Layout.NODE_11_2)
+        snapshot.projection(with_utxo=False)
+        pools = snapshot.state[1][5][0]
+        pool = next(iter(pools))
+        pools[pool] = [*pools[pool], [b"key"]]
+        with self.assertRaisesRegex(ValueError, "a pool's BLS key: no era before Dijkstra has it"):
+            snapshot.projection(with_utxo=False)
 
 
 class InstantaneousRewardsTest(unittest.TestCase):
@@ -963,6 +1003,34 @@ class WholeFilesTest(unittest.TestCase):
             with self.subTest(raw.hex()), self.assertRaises(ValueError):
                 mempack.table_entries(raw)
 
+    def test_keys_and_values_have_to_be_byte_strings(self):
+        self.assertEqual(len(mempack.table_entries(b"\x81\xa1\x41k\x41v")[0]), 1)
+        for raw in (b"\x81\xa1\x61k\x41v", b"\x81\xa1\x41k\x61v", b"\x81\xa1\x5fk\x41v"):
+            with self.subTest(raw.hex()), self.assertRaisesRegex(ValueError, "major type 2 expected"):
+                mempack.table_entries(raw)
+
+    def test_a_full_projection_checks_the_tables_and_says_what_it_leaves_out(self):
+        import contextlib
+        import io
+        import oracle_compare
+
+        def full(directory):
+            out = io.StringIO()
+            command = ["oracle_compare.py", "project", str(directory), "--full", "--reference-build", "12.0"]
+            with contextlib.redirect_stdout(out), unittest.mock.patch.object(sys, "argv", command):
+                oracle_compare.main()
+            return json.loads(out.getvalue())
+
+        def longer(directory):
+            with (directory / "tables").open("ab") as stream:
+                stream.write(b"\x00")
+        self.assertEqual(full(self.FIXTURES / "haskell-state-12.0/dijkstra-341")["notProjected"],
+                         sorted([ledger.PARAMETERS, ledger.COMMITTEE]))
+        with tempfile.TemporaryDirectory() as root:
+            copy = self.damaged(root, "haskell-state-12.0/dijkstra-341", longer, True)
+            with self.assertRaisesRegex(ValueError, "1 bytes after the map"):
+                full(copy)
+
 
 class NeverComparedTest(unittest.TestCase):
     ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -981,7 +1049,7 @@ class NeverComparedTest(unittest.TestCase):
         reference = ledger.reduced(fixture, layout=ledger.Layout.NODE_12_0)
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
-            row = {"epoch": 1, "slot": 341, "hash": "aa", "era": "dijkstra", "utxoSize": 14}
+            row = {"projection": ledger.PROJECTION, "epoch": 1, "slot": 341, "hash": "aa", "era": "dijkstra", "utxoSize": 14}
             for directory in ("ref", "dump"):
                 (root / directory).mkdir()
                 (root / directory / f"{341:012d}-aa.json").write_text(json.dumps(reference))
@@ -1010,7 +1078,7 @@ class CompareDirsTest(unittest.TestCase):
         rows = []
         for epoch in epochs:
             h, slot = f"{epoch:064x}", epoch * 100
-            row = {"epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1}
+            row = {"projection": ledger.PROJECTION, "epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1}
             rows.append(row)
             name = f"{slot:012d}-{h}.json"
             (ref / name).write_text(json.dumps({"treasury": epoch, "era": "babbage"}))
@@ -1026,6 +1094,18 @@ class CompareDirsTest(unittest.TestCase):
                 summary = compare.compare_dirs(ref, dump, result, expected)
                 self.assertEqual(summary["complete"], complete)
                 self.assertEqual(summary["duplicateEpochs"], len(epochs) - len(set(epochs)))
+
+    def test_projections_of_another_version_are_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            row = {"epoch": 1, "slot": 100, "hash": "aa", "era": "babbage", "utxoSize": 1}
+            for version in ({}, {"projection": ledger.PROJECTION - 1}):
+                (root / "index.jsonl").write_text(json.dumps({**row, **version}) + "\n")
+                for use in (lambda: compare.compare_dirs(root, root, root / "results.json"), lambda: reference.Index(root)):
+                    with self.subTest(version), self.assertRaisesRegex(ledger.OldProjection, "regenerate them"):
+                        use()
+            (root / "index.jsonl").write_text(json.dumps({**row, "projection": ledger.PROJECTION}) + "\n")
+            self.assertEqual(list(reference.Index(root).rows), [1])
 
     def test_complete_rejects_missing_or_wrong_block_even_when_projection_matches(self):
         for wrong_hash in (False, True):
@@ -1062,7 +1142,7 @@ class CompareDirsTest(unittest.TestCase):
             rows = []
             for epoch, slot, treasury in ((1, 100, 5), (2, 200, 6), (3, 300, 7)):
                 h = f"{epoch:064x}"
-                rows.append({"epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1})
+                rows.append({"projection": ledger.PROJECTION, "epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1})
                 (ref / f"{slot:012d}-{h}.json").write_text(json.dumps({"treasury": treasury, "era": "babbage"}))
             (ref / "index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             (dump / f"{100:012d}-{1:064x}.json").write_text(json.dumps({"treasury": 5, "format": "f"}))

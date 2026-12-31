@@ -14,7 +14,7 @@ import json
 import pathlib
 import sys
 import zlib
-from decimal import Decimal, ROUND_HALF_EVEN, getcontext
+from decimal import Context, Decimal, ROUND_HALF_EVEN
 from fractions import Fraction
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -54,11 +54,11 @@ def ratio(f):
 
 
 def double(f):
-    """`Projection.double`: numerator / denominator in decimal64 (16 digits, half even), as a double."""
+    """`Projection.double`: the numerator divided by the denominator in decimal64 (16 digits, half even), with the 34
+    digits of decimal128, as a double."""
     f = Fraction(f[0], f[1]) if isinstance(f, (list, tuple)) else Fraction(f)
-    getcontext().prec = 16
-    getcontext().rounding = ROUND_HALF_EVEN
-    return float(Decimal(f.numerator) / Decimal(f.denominator))
+    denominator = Context(prec=16, rounding=ROUND_HALF_EVEN).create_decimal(f.denominator)
+    return float(Context(prec=34, rounding=ROUND_HALF_EVEN).divide(Decimal(f.numerator), denominator))
 
 
 def strict_maybe(x):
@@ -132,16 +132,33 @@ def params_absent(era):
     return ever - set(ERA_PP[era]) - {"costModels"}
 
 
+# ---------------------------------------------------------------- the version of the projection
+
+PROJECTION = 2  # raised when a projection of the same state changes; 1, which no row names, had no `mir` or `gov` in some eras
+
+
+class OldProjection(ValueError):
+    """A kept projection is of another version than the one this program makes."""
+
+
+def require_current(rows, where):
+    """OldProjection when an index row of `where` is of another version of the projection (`PROJECTION`)."""
+    old = [row["epoch"] for row in rows if row.get("projection") != PROJECTION]
+    if old:
+        raise OldProjection(f"{where}: {len(old)} projections (epoch {old[0]} first) are not of version {PROJECTION}, which this "
+                            "program makes and compares: regenerate them into an empty directory (`oracle_compare.py reference`)")
+
+
 # ---------------------------------------------------------------- what no comparison judges
 
 NO_FIELD = "the Scala digest has no field for it"
-# (part of the state, reason): the parts of a `state` file that no result speaks of, in any era that has them. What only
-# a Dijkstra state can hold is named for the state that holds it (`Snapshot.not_projected`). docs/running/oracle.md has
-# the same list, which a test compares.
+# (part of the state, reason): the parts known to be left out, in any era that has them. The comparison is of a projection,
+# so the list does not claim to be complete. What of Dijkstra's own parts the reference held is named for the state that
+# held it (`Snapshot.not_projected`). docs/running/oracle.md has the same list, which a test compares.
 NEVER_COMPARED = (
     ("the block number of the tip", NO_FIELD),
     ("the tip in the header state", "only the ledger state's own tip is projected"),
-    ("the slots and times at which the eras began and ended", NO_FIELD),
+    ("the slot, time, epoch and Peras round at which each era began and ended", NO_FIELD),
     ("the transition counter of the hard fork", NO_FIELD),
     ("the Peras state", NO_FIELD),
     ("the last slot of the protocol state", NO_FIELD),
@@ -149,25 +166,29 @@ NEVER_COMPARED = (
     ("the slot of the last tick", NO_FIELD),
     ("the AVVM addresses set aside for Allegra", NO_FIELD),
     ("a reward update still in progress", "projected as null, as the Scala node projects its own"),
-    ("the non-myopic pot, in the epoch state and in a reward update", NO_FIELD),
+    ("the non-myopic likelihoods of the pools and their pot, in the epoch state and in a reward update", NO_FIELD),
     ("the pool and the kind of each part of a reward, and a reward of zero", "both sides write the amount a credential is paid, where there is one"),
     ("the instant stake", NO_FIELD),
-    ("the cost models", NO_FIELD),
+    ("the cost models of the parameters", NO_FIELD),
+    ("the encoding of the cost models proposed before Conway", "their values are compared"),
     ("the parameters of the previous epoch and those of the next", NO_FIELD),
-    ("the digits of a rational parameter past the 16th", "both sides write a double"),
-    ("the values a parameter change proposes", "both sides write the keys it sets"),
+    ("what a rational parameter has beyond a double", "both sides write a double"),
+    ("the values a parameter change proposes, from Conway", "both sides write the keys it sets"),
     ("the parameters of the enact state but the protocol version, and its treasury", NO_FIELD),
     ("the actions the governance pulser enacts, but for their ids", "both sides write the ids"),
     ("the proposals, DRep states and pool distribution saved for the governance pulser", NO_FIELD),
     ("a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, "
-     "cost, margin, number of delegators and account", "the Scala digest has the pools' ids only"),
-    ("the stake ratio and VRF key of a pool in the leaders' distribution", NO_FIELD),
+     "cost, margin, number of delegators and account", "the Scala digest has the pools' ids only; under 12.0 the set "
+     "snapshot's pools with a delegator, and their stake, are compared as `stakeDistrib`"),
+    ("the stake ratio and VRF key of a pool in the leaders' distribution, which 11.1 and 11.2 store", NO_FIELD),
     ("the epoch of the mark snapshot", NO_FIELD),
     ("the index of the pools' VRF keys", NO_FIELD),
-    ("the VRF key of a pending re-registration", NO_FIELD),
+    ("the operator and the VRF key in a pending re-registration", NO_FIELD),
     ("a pool's relays, metadata and delegators", NO_FIELD),
     ("the network of a reward account, and whether a pool's is a key's or a script's", NO_FIELD),
     ("the certificate pointers of the accounts before Conway", NO_FIELD),
+    ("what the Scala node alone holds of Dijkstra's own parts: its parameters, the pools' BLS keys, the Leios committee and the "
+     "endorser-block announcements", "the Scala digest has no field for them; `notProjected` names what the reference held"),
 )
 
 
@@ -225,13 +246,18 @@ class Layout(enum.Enum):
         return fields(nes, 7, "NewEpochState")[1:6] if self is Layout.NODE_12_0 else nes[:5]
 
     def stake_distribution(self, nes, set_):
-        """The pool distribution leaders are elected with. 12.0.0 stores none and derives it from the set snapshot: the
+        """The pool distribution leaders are elected with, and what it holds that is not projected: 11.2.4 writes a
+        pool's BLS key as a fourth field (`PoolDistr.hs:86-98` of `95b36905`). 12.0.0 stores none and derives it from the set snapshot: the
         stake of each pool that has a delegator, and the sum of the active stake, or 1 when there is none
         (`SnapShots.hs:689-704` and `Stake.hs:157-160` of `48bf9494`)."""
         if self is not Layout.NODE_12_0:
-            return {"total": nes[5][1], "pools": {p.hex(): v[1] for p, v in nes[5][0].items()}}
+            keyed = self is Layout.NODE_11_2 and any(len(v) == 4 for v in nes[5][0].values())
+            for v in nes[5][0].values():
+                fields(v, 4 if keyed and len(v) == 4 else 3, "a pool of the leaders' distribution")
+            return ({"total": nes[5][1], "pools": {p.hex(): v[1] for p, v in nes[5][0].items()}},
+                    {BLS_KEY} if keyed else set())
         return {"total": sum(coin for coin, _ in set_[0].values()) or 1,
-                "pools": {p.hex(): v[0] for p, v in set_[1].items() if v[9] > 0}}
+                "pools": {p.hex(): v[0] for p, v in set_[1].items() if v[9] > 0}}, set()
 
     def ledger_state(self, ls):
         """[certificate state, UTxO state] of a `LedgerState`, and what it holds that is not projected: 12.0.0's last
@@ -538,10 +564,14 @@ class Snapshot:
         buf = (self.path / "tables").read_bytes()
         return {key: mempack.tx_out(self.era, value, self.layout.packed) for key, value in mempack.read_tables(buf)}
 
+    def table_entries(self):
+        """(bytes, offsets of the entries, their end) of `tables`; ValueError unless the file is whole."""
+        buf = (self.path / "tables").read_bytes()
+        return buf, *mempack.table_entries(buf)
+
     def utxo_digest(self, workers=1):
         """The digest of the UTxO; `workers` > 1 splits the file into byte ranges digested in processes."""
-        buf = (self.path / "tables").read_bytes()
-        offsets, end = mempack.table_entries(buf)
+        buf, offsets, end = self.table_entries()
         if workers <= 1 or len(offsets) < 20000:
             d = digest.Digest()
             for key, value in mempack.read_entries(buf, offsets[0] if offsets else end, end):
@@ -569,7 +599,8 @@ class Snapshot:
         (mark, set_, go), seated = self.layout.snapshots(snaps)
         (pools, future, retiring), keyed = self.layout.pool_states(cert[1] if era >= CONWAY else cert[0])
         protocol, certifiable = chain_dep_state(self.dep, era)
-        self.left_out(announced, seated, keyed, certifiable, {PARAMETERS} if era == DIJKSTRA else set())
+        leaders, leader_keys = self.layout.stake_distribution(nes, set_)
+        self.left_out(announced, seated, keyed, leader_keys, certifiable, {PARAMETERS} if era == DIJKSTRA else set())
         view = {
             "point": {"slot": tip[0][0], "hash": tip[0][2].hex()},
             "epoch": epoch,
@@ -579,7 +610,7 @@ class Snapshot:
             "snapshots": {"mark": snapshot(mark), "set": snapshot(set_), "go": snapshot(go),
                           "fee": snaps[3]},
             "rewardUpdate": reward_update(ru, govs, era),
-            "stakeDistrib": self.layout.stake_distribution(nes, set_),
+            "stakeDistrib": leaders,
             "protocolState": protocol,
         }
         if era >= 6:

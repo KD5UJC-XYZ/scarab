@@ -4,6 +4,7 @@ import json
 import pathlib
 
 from . import digest, ledger
+from devnet import eraview
 
 DIGEST_KEYS = {"count", "digest", "buckets"}
 
@@ -18,17 +19,21 @@ def as_digest(x):
 
 
 ABSENT = "<absent>"
+ANY = object()
+NO_PPUP = {"current": {}, "future": {}}
+NO_GOV = {"proposals": [], "committee": None, "constitution": {"anchor": {"url": "", "hash": "00" * 32}, "script": None},
+          "committeeState": {}, "prevGovActionIds": dict.fromkeys(("ParamUpdate", "HardFork", "Committee", "Constitution")),
+          "ratify": None, "drepDistr": None}
 
 
 def scala_only(era):
-    """{path of a record: the fields only the Scala projection has there}, for a state of the era named `era`. They are of
-    other eras: `Projection.node` writes one form for all (`Query.scala`), and `format` is the digest's own
-    (`StateDump.scala`). Every other object, and every ledger map, has the same keys on both sides."""
+    """{path of a record: {field: its value}} of the fields only the Scala projection has there, for a state of the era
+    named `era`; the value is `ANY`, or the empty one the Scala side can only write. They are of other eras: `Projection.node`
+    writes one form for all (`Query.scala`), and `format` is the digest's own (`StateDump.scala`). Every other object, and
+    every ledger map, has the same keys on both sides."""
     index = ledger.ERA_NAMES.index(era)
-    before_conway = {"/gov": {"proposals", "committee", "constitution", "committeeState", "prevGovActionIds", "ratify",
-                              "drepDistr"}}
-    return {"": {"format", "ppup"} if index >= ledger.CONWAY else {"format"}, "/params": ledger.params_absent(index),
-            **(before_conway if index < ledger.CONWAY else {})}
+    other_eras = {"": {"format": ANY, "ppup": NO_PPUP}} if index >= ledger.CONWAY else {"": {"format": ANY}, "/gov": NO_GOV}
+    return {**other_eras, "/params": dict.fromkeys(ledger.params_absent(index), ANY)}
 
 
 def diff(reference, scala, extra=None, path=""):
@@ -43,7 +48,10 @@ def diff(reference, scala, extra=None, path=""):
                 out.append((path, f"{r['count']} entries, buckets {bad} differ",
                             f"{s['count']} entries, digest {s['digest'][:16]}"))
             return out
-        for k in sorted(set(reference) | set(scala) - extra.get(path, set())):
+        allowed = extra.get(path, {})
+        for k in sorted(set(reference) | set(scala)):
+            if k not in reference and k in allowed and (allowed[k] is ANY or allowed[k] == scala[k]):
+                continue
             if k not in scala or k not in reference:
                 out.append((f"{path}/{k}", reference.get(k, ABSENT), scala.get(k, ABSENT)))
             else:
@@ -71,8 +79,9 @@ def not_projected(reference):
 
 
 def never_compared():
-    """What no result speaks of (`ledger.NEVER_COMPARED`), for a summary."""
-    return [{"part": part, "reason": reason} for part, reason in ledger.NEVER_COMPARED]
+    """What a match does not say, with the known omissions (`ledger.NEVER_COMPARED`), for a summary."""
+    return {"scope": "a projection of the state is compared: a match is not equality of the whole state",
+            "knownOmissions": [{"part": part, "reason": reason} for part, reason in ledger.NEVER_COMPARED]}
 
 
 def compare_files(reference, scala_path):
@@ -80,6 +89,9 @@ def compare_files(reference, scala_path):
     ref = dict(reference)
     for said in ("era", "notProjected"):  # of the reading, not of the state
         ref.pop(said, None)
+    for side in (ref, scala):  # cost models by their values: Scala keeps the bytes that were signed
+        if "ppup" in side:
+            side["ppup"] = eraview.proposal_values(side["ppup"])[0]
     return diff(ref, scala, scala_only(reference["era"]))
 
 
@@ -88,6 +100,7 @@ def compare_dirs(ref_dir, dump_dir, results, expected_epochs=None):
     by block, compare them and write `results` (JSON: a summary and one row per epoch). Returns the summary."""
     ref_dir = pathlib.Path(ref_dir)
     index = [json.loads(line) for line in (ref_dir / "index.jsonl").read_text().splitlines()]
+    ledger.require_current(index, ref_dir / "index.jsonl")
     dumps = load_dumps(dump_dir)
     rows, waiting = [], []
     for r in sorted({r["epoch"]: r for r in index}.values(), key=lambda r: r["epoch"]):

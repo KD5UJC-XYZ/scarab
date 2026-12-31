@@ -150,6 +150,7 @@ class Index:
             for line in self.file.read_text().splitlines():
                 r = json.loads(line)
                 self.rows[r["epoch"]] = r
+            ledger.require_current(self.rows.values(), self.file)
 
     def add(self, row):
         with self.lock:
@@ -251,7 +252,7 @@ def project_into(snapshot, out, epoch, target, started, utxo_workers, layout=OWN
     reference = ledger.reduced(snapshot, workers=utxo_workers, layout=layout)
     name = f"{reference['point']['slot']:012d}-{reference['point']['hash']}.json"
     write(pathlib.Path(out) / name, reference)
-    return {"epoch": epoch, "target": target, "slot": reference["point"]["slot"], "hash": reference["point"]["hash"],
+    return {"projection": ledger.PROJECTION, "epoch": epoch, "target": target, "slot": reference["point"]["slot"], "hash": reference["point"]["hash"],
             "era": reference["era"], "ledgerEpoch": reference["epoch"], "utxoSize": reference["utxo"]["count"],
             "projectSeconds": round(time.monotonic() - t, 1), "totalSeconds": round(time.monotonic() - started, 1)}
 

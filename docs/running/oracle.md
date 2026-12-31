@@ -60,7 +60,9 @@ python3 scripts/oracle_compare.py diff --reference "$D/preview-ref" --dump "$D/p
 segment of that many epochs then continues from its seed in a worker of its own. Each epoch costs one
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
-`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index.
+`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. Each line names the
+version of the projection (`PROJECTION`, [`scripts/oracle/ledger.py`](../../scripts/oracle/ledger.py)): `reference` and `diff` refuse an
+index with a line of another version or of none, whose projections have to be made again.
 `<out>/source.json` has what the rows were made of: a hash of the database's `secondary` files, one of `config.json`
 and the genesis files it names, the analyser's release,
 `--live`, `--full-ledger-validation`, `--threshold` and the epoch lengths. An `--out` whose rows are of another source,
@@ -127,20 +129,20 @@ the follower. A build without an analyser of its own is refused. `oracle_compare
 `--reference-build 11.2` and `12.0` too, `reference` with the same `--analyser`.
 
 The projection and the digest must have the same fields, and every ledger map the same keys. Only the Scala digest may have more, and
-only the fields its one form for all eras has for another era: `ppup` from Conway, `gov` before it but for its `donation`, the
-parameters the era does not have, and `format`, the digest's own (`scala_only`, [`scripts/oracle/compare.py`](../../scripts/oracle/compare.py)).
+only the fields its one form for all eras has for another era: `ppup` from Conway and `gov` before it but for its `donation`, both
+only with the empty value the Scala node can write there, the parameters the era does not have, and `format`, the digest's own (`scala_only`, [`scripts/oracle/compare.py`](../../scripts/oracle/compare.py)).
 A snapshot is read only when its `state` and `tables` end where their content does and have the checksum in `meta`, which the
 three releases compute alike.
 
-**A match is not equality of the whole state.** These parts are in a `state` file and no result speaks of them, in any era
-that has them. The list is `NEVER_COMPARED` in [`scripts/oracle/ledger.py`](../../scripts/oracle/ledger.py), and each summary
-has it once, under `neverCompared`:
+**A match is not equality of the whole state.** What is compared is a projection of it. The table names the omissions known, in any
+era that has the part; it does not claim to be complete. The list is `NEVER_COMPARED` in
+[`scripts/oracle/ledger.py`](../../scripts/oracle/ledger.py), and each summary has it once, under `neverCompared`:
 
 | Never compared | Why |
 |---|---|
 | the block number of the tip | the Scala digest has no field for it |
 | the tip in the header state | only the ledger state's own tip is projected |
-| the slots and times at which the eras began and ended | the Scala digest has no field for it |
+| the slot, time, epoch and Peras round at which each era began and ended | the Scala digest has no field for it |
 | the transition counter of the hard fork | the Scala digest has no field for it |
 | the Peras state | the Scala digest has no field for it |
 | the last slot of the protocol state | the Scala digest has no field for it |
@@ -148,24 +150,26 @@ has it once, under `neverCompared`:
 | the slot of the last tick | the Scala digest has no field for it |
 | the AVVM addresses set aside for Allegra | the Scala digest has no field for it |
 | a reward update still in progress | projected as null, as the Scala node projects its own |
-| the non-myopic pot, in the epoch state and in a reward update | the Scala digest has no field for it |
+| the non-myopic likelihoods of the pools and their pot, in the epoch state and in a reward update | the Scala digest has no field for it |
 | the pool and the kind of each part of a reward, and a reward of zero | both sides write the amount a credential is paid, where there is one |
 | the instant stake | the Scala digest has no field for it |
-| the cost models | the Scala digest has no field for it |
+| the cost models of the parameters | the Scala digest has no field for it |
+| the encoding of the cost models proposed before Conway | their values are compared |
 | the parameters of the previous epoch and those of the next | the Scala digest has no field for it |
-| the digits of a rational parameter past the 16th | both sides write a double |
-| the values a parameter change proposes | both sides write the keys it sets |
+| what a rational parameter has beyond a double | both sides write a double |
+| the values a parameter change proposes, from Conway | both sides write the keys it sets |
 | the parameters of the enact state but the protocol version, and its treasury | the Scala digest has no field for it |
 | the actions the governance pulser enacts, but for their ids | both sides write the ids |
 | the proposals, DRep states and pool distribution saved for the governance pulser | the Scala digest has no field for it |
-| a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, cost, margin, number of delegators and account | the Scala digest has the pools' ids only |
-| the stake ratio and VRF key of a pool in the leaders' distribution | the Scala digest has no field for it |
+| a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, cost, margin, number of delegators and account | the Scala digest has the pools' ids only; under 12.0 the set snapshot's pools with a delegator, and their stake, are compared as `stakeDistrib` |
+| the stake ratio and VRF key of a pool in the leaders' distribution, which 11.1 and 11.2 store | the Scala digest has no field for it |
 | the epoch of the mark snapshot | the Scala digest has no field for it |
 | the index of the pools' VRF keys | the Scala digest has no field for it |
-| the VRF key of a pending re-registration | the Scala digest has no field for it |
+| the operator and the VRF key in a pending re-registration | the Scala digest has no field for it |
 | a pool's relays, metadata and delegators | the Scala digest has no field for it |
 | the network of a reward account, and whether a pool's is a key's or a script's | the Scala digest has no field for it |
 | the certificate pointers of the accounts before Conway | the Scala digest has no field for it |
+| what the Scala node alone holds of Dijkstra's own parts: its parameters, the pools' BLS keys, the Leios committee and the endorser-block announcements | the Scala digest has no field for them; `notProjected` names what the reference held |
 
 The state queries of `soak` do compare the whole new-epoch state, byte for byte: `DebugNewEpochState`, asked of both nodes at the
 same point while the network runs ([`scripts/devnet/ledgercompare.py`](../../scripts/devnet/ledgercompare.py)).

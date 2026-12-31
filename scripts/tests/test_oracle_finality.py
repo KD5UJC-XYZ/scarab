@@ -672,7 +672,8 @@ class AnalyserTest(unittest.TestCase):
             summary, failures, _, _ = self.compared_run("12.0", self.analyser(version="12.0.0"), logged, **said)
             with self.subTest(said):
                 self.assertEqual((failures, summary["matched"]), ([], 1))
-                self.assertEqual(summary["neverCompared"],
+                self.assertIn("not equality of the whole state", summary["neverCompared"]["scope"])
+                self.assertEqual(summary["neverCompared"]["knownOmissions"],
                                  [{"part": part, "reason": reason} for part, reason in ledger.NEVER_COMPARED])
                 for row in (summary["results"][0], logged[-1]):
                     self.assertEqual({k: v for k, v in row.items() if k == "notProjected"}, said)
