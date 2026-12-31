@@ -20,7 +20,8 @@ python3 -I scripts/oracle/plutus/bls/run.py --evidence <a directory outside the 
 
 `BlsOracleSuite` holds the Scarab VM's operations to every answer, `ScalusBlsThreeWaySuite` Scalus's. Each case is replayed
 twice: with every node of its expression computed afresh, and with equal expressions computed once and their value used
-again, which finds a library that writes to its operands (the `reuse` cases are for that).
+again, and then compares each value with a fresh one, which finds a library that writes to its operands (the `reuse` cases
+are for that).
 
 What it does not show: a script's verdict or budget (the scripts of `ScalusBlsThreeWaySuite` compare those between the two
 machines); a Miller loop's bytes, which two correct libraries may represent differently, so only `finalVerify` tells two

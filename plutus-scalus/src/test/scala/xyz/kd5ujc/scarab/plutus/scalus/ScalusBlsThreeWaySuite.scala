@@ -50,8 +50,9 @@ import xyz.kd5ujc.scarab.uplc.oracle.SplitRng
   * on fresh random cases; then both evaluators on small scripts that call each of the builtins, so
   * that the machines' dispatch, costs and bounds are compared and not only the libraries.
   *
-  * Of a script that fails, Scarab's error is compared whole (the builtin, its failure and the log
-  * line). Scalus's evaluator gives one failure for every builtin and no log, so only that is asked
+  * Of a script that fails, Scarab's error is compared: the builtin, its failure and the log line,
+  * and for an argument of the wrong type the builtin, the position and the type it had, but not the
+  * type that was expected. Scalus's evaluator gives one failure for every builtin and no log, so only that is asked
   * of it here; [[ScalusBls]] compares the whole text of its refusals. Scalus's budget of a failing
   * script is not compared exactly ([[budgetsFit]]). No budget of the reference is read here. Those
   * of its conformance cases are compared with Scarab's in `CekConformanceSuite` and with Scalus's

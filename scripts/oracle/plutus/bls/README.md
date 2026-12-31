@@ -50,6 +50,10 @@ docker build -f scripts/oracle/plutus/bls/Dockerfile -t scarab-plutus-bls-oracle
 python3 -I scripts/oracle/plutus/bls/run.py --evidence <a directory outside the checkout>
 ```
 
+The digest is the image's `.Id` where Docker keeps images in the containerd store, where that is the manifest's digest. With
+the older store it is the configuration's, `FROM` does not find it, and the build fails; the fixture was recorded with the
+containerd store.
+
 `run.py` reads `requests.jsonl` in `fixtures/reference/plutus-bls` (or `--fixtures <directory>`) and writes `answers.jsonl`,
 `manifest.json` and `provenance.json` there. It resolves the image's tag once, runs that id, and takes the versions and the
 parent image from the record inside it. It fails, and writes none of the three, on:
@@ -58,7 +62,7 @@ parent image from the record inside it. It fails, and writes none of the three, 
 - an answer its query cannot have: a point of the group's length for `compress`, a boolean for the other two, or a refusal that
   some node of the query can give (`uncompress` the three of the encoding, `hash` `DstTooBig`, `mulBounded` and `msm`
   `ScalarOutOfBounds`). It does not judge whether that node's own argument earns the refusal;
-- an image built from another `Main.hs` or `record.pl`.
+- an image built from another `Main.hs`, `record.pl` or `Dockerfile`.
 
 ## What it does and does not show
 

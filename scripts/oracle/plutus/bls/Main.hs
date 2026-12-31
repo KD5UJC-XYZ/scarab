@@ -286,7 +286,7 @@ refused = Uncompress ""
 
 selfTest :: IO ()
 selfTest = do
-  failures <- concat <$> traverse check (concat [ofGroup1, ofGroup2, ofPairing])
+  failures <- (<>) <$> (concat <$> traverse check (concat [ofGroup1, ofGroup2, ofPairing])) <*> (concat <$> traverse checkLast lasts)
   unless (null failures) (die (unlines failures))
   putStrLn "self-test passed"
   where
@@ -316,6 +316,20 @@ selfTest = do
       [ ("mulMl", FinalVerify (MulMl e (Loop refused good)) loop, FinalVerify (MulMl (Loop refused good) e) loop)
       , ("finalVerify", FinalVerify e (Loop refused good), FinalVerify (Loop refused good) e)
       ]
+    -- The operations that end a case, whose results nothing follows.
+    lasts =
+      [ ("compress G1", respond reference {lG1 = group1 {gCompress = const raising}}, Compress G1 good)
+      , ("compress G2", respond reference {lG2 = group2 {gCompress = const raising}}, Compress G2 good)
+      , ("equal G1", respond reference {lG1 = group1 {gEqual = \_ _ -> raising}}, Equal G1 good good)
+      , ("equal G2", respond reference {lG2 = group2 {gEqual = \_ _ -> raising}}, Equal G2 good good)
+      , ("finalVerify", respond reference {lFinalVerify = \_ _ -> raising}, FinalVerify loop loop)
+      ]
+    checkLast (name, faulty, q) = do
+      seen <- run faulty q
+      sound <- run (respond reference) q
+      pure $
+        [name <> ": the exception was not seen: " <> BL.unpack seen | seen /= raisedLine]
+          <> [name <> ": no answer without the exception" | sound == raisedLine]
     check (name, faulty, places) = concat <$> traverse (checkPlace name faulty) places
     checkPlace :: String -> (Text -> Query -> Value) -> (String, Query, Query) -> IO [String]
     checkPlace name faulty (place, before, after) = do

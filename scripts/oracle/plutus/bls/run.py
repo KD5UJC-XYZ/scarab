@@ -45,7 +45,7 @@ def container(image, owner, entrypoint, *arguments):
 
 def check_harness(image, harness, owner):
     """The image must hold the harness whose hashes the manifest records."""
-    built = {path.name: f"{IN_IMAGE}/{path.name}" for path in harness if path.name in ("Main.hs", "record.pl")}
+    built = {path.name: f"{IN_IMAGE}/{path.name}" for path in harness if path.name != "run.py"}
     lines = subprocess.check_output(container(image, owner, "sha256sum", *built.values()), text=True).splitlines()
     for path, line in zip((path for path in harness if path.name in built), lines, strict=True):
         if line.split()[0] != sha256(path):

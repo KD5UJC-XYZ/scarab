@@ -54,22 +54,47 @@ trait BlsBackend:
 
   /** The answer to a case when equal expressions are one value, as a script's bound variable is:
     * each is computed once, and every operation that takes it is given the same `P1`, `P2` or `Ml`.
-    * The last operation is asked twice with the same values. An operation that changes an operand
-    * so gives another answer, or a fault where the two askings differ, though [[answer]] may be
-    * right.
+    * The last operation is asked twice with the same values, and then each value must still be what
+    * its expression gives afresh ([[unchanged]]). An operation that changes an operand so gives
+    * another answer or a fault, though [[answer]] may be right.
     */
   final def answerSharing(query: BlsQuery): BlsAnswer =
     answered(
       (asked(query), asked(query)).tupled
-        .runA(Made(shares = true))
-        .flatMap((first, again) =>
-          Either.cond(
-            first == again,
-            first,
-            BlsFault(s"$first, then $again when asked again with the same values")
-          )
-        )
+        .run(Made(shares = true))
+        .flatMap { case (made, (first, again)) =>
+          Either
+            .cond(
+              first == again,
+              first,
+              BlsFault(s"$first, then $again when asked again with the same values")
+            )
+            .flatTap(_ => unchanged(made))
+        }
     )
+
+  /** A fault if a value that was made and used is no longer the value of its expression. Points are
+    * compared by their encodings and Miller results by `finalVerify`.
+    */
+  private def unchanged(made: Made): Result[Unit] =
+    def same(what: String, equal: Result[Boolean]): Result[Unit] =
+      equal.flatMap(Either.cond(_, (), BlsFault(s"$what was changed by an operation that took it")))
+    def point[P](group: BlsGroup[P], used: P, afresh: Eval[P]): Result[Boolean] =
+      for
+        expected <- afresh.runA(Made(shares = false))
+        a <- group.compress(used)
+        b <- group.compress(expected)
+      yield a == b
+    for
+      _ <- made.points1.toVector.traverse_((e, p) => same("a G1 point", point(g1, p, point1(e))))
+      _ <- made.points2.toVector.traverse_((e, p) => same("a G2 point", point(g2, p, point2(e))))
+      _ <- made.loops.toVector.traverse_((e, l) =>
+        same(
+          "a Miller result",
+          miller(e).runA(Made(shares = false)).flatMap(finalVerify(l, _))
+        )
+      )
+    yield ()
 
   private def answered(result: Result[BlsAnswer]): BlsAnswer = result.fold(
     {

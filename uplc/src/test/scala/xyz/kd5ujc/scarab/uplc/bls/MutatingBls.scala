@@ -18,6 +18,9 @@ object MutatingBls:
     def value: A = held.get
     def write(a: A): Unit = held.set(a)
 
+  /** The points from which blst sums with buckets. */
+  private val LongSum = 32
+
   /** The operand that is written to. */
   private enum Spoils:
     case Compressed(group: Group)
@@ -27,7 +30,9 @@ object MutatingBls:
     case EqualFirst(group: Group)
     case EqualSecond(group: Group)
     case Multiplied(group: Group)
+    case EqualBoth(group: Group)
     case SumFirst(group: Group)
+    case LongSumFirst(group: Group)
     case SumLast(group: Group)
     case LoopG1
     case LoopG2
@@ -66,6 +71,11 @@ object MutatingBls:
       val difference = right.neg(b.value).flatMap(right.add(a.value, _))
       spoil(Spoils.EqualFirst(group), a, difference)
       spoil(Spoils.EqualSecond(group), b, difference)
+      if spoils == Spoils.EqualBoth(group) then
+        // both are computed before either is written, so that one value given twice is negated once
+        val negated = (right.neg(a.value), right.neg(b.value))
+        negated._1.foreach(a.write)
+        negated._2.foreach(b.write)
       verdict
     def scalarMul(k: BigInt, a: Cell[P], bounded: Boolean): Result[Cell[P]] =
       val product = right.scalarMul(k, a.value, bounded)
@@ -75,6 +85,7 @@ object MutatingBls:
       val sum = right.multiScalarMul(ks, ps.map(_.value))
       ps.headOption.foreach(spoil(Spoils.SumFirst(group), _, sum))
       ps.lastOption.foreach(spoil(Spoils.SumLast(group), _, sum))
+      if ps.sizeIs >= LongSum then ps.headOption.foreach(spoil(Spoils.LongSumFirst(group), _, sum))
       made(sum)
 
   private final class Mutating(val name: String, spoils: Spoils) extends BlsBackend:
@@ -132,4 +143,14 @@ object MutatingBls:
     of(Bls12_381_mulMlResult, "the second operand", Spoils.ProductSecond),
     of(Bls12_381_finalVerify, "the first operand", Spoils.VerifiedFirst),
     of(Bls12_381_finalVerify, "the second operand", Spoils.VerifiedSecond)
+  )
+
+  /** Those whose answers stay right even when they are asked twice, since no case uses the operand
+    * again in a way that shows it: only comparing the operands themselves finds them.
+    */
+  val silent: Vector[WrongBls.Wrong] = Vector(
+    of(Bls12_381_G1_equal, "both operands", Spoils.EqualBoth(Group.G1)),
+    of(Bls12_381_G2_equal, "both operands", Spoils.EqualBoth(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G2))
   )

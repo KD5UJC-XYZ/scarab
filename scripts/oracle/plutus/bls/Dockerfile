@@ -8,8 +8,10 @@ LABEL xyz.kd5ujc.scarab.kind=oracle
 COPY scripts/oracle/plutus/bls/Main.hs /source/scarab-oracle/Main.hs
 COPY scripts/oracle/plutus/bls/record.pl /source/scarab-oracle/record.pl
 RUN sed -i "s/base, aeson/base, cardano-crypto-class, aeson/" /source/scarab-oracle/scarab-plutus-oracle.cabal
-RUN git -C /tmp/blst diff --exit-code \
- && git diff --exit-code -- plutus-core plutus-ledger-api plutus-tx \
+COPY scripts/oracle/plutus/bls/Dockerfile /source/scarab-oracle/Dockerfile
+# Against the commit, so that a staged change counts too; an untracked file under the packages is refused as well.
+RUN git -C /tmp/blst diff HEAD --exit-code \
+ && test -z "$(git status --porcelain -- plutus-core plutus-ledger-api plutus-tx)" \
  && cabal build scarab-plutus-oracle --offline --jobs=2 \
  && cp "$(cabal list-bin scarab-plutus-oracle)" /usr/local/bin/scarab-plutus-oracle \
  && scarab-plutus-oracle --self-test \

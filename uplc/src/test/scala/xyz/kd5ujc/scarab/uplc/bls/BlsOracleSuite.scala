@@ -115,10 +115,21 @@ abstract class BlsOracleGate(directory: Path) extends munit.FunSuite:
     }
   }
 
+  test("a library whose answers stay right though it writes to an operand is told apart") {
+    MutatingBls.silent.foreach { wrong =>
+      val first = BlsReplay.disagreements(wrong.backend, running(wrong)).nextOption
+      assert(
+        first.exists(d => d.contains("with shared values") && d.contains("was changed by")),
+        s"${wrong.backend.name}: $first"
+      )
+    }
+  }
+
   test("the wrong libraries are all there: each builtin has some of both kinds") {
     assertEquals(WrongBls.all.map(_.backend.name).distinct.size, 166)
     assertEquals(Builtins -- WrongBls.all.map(_.operation), Set.empty[DefaultFun])
     assertEquals(MutatingBls.all.map(_.backend.name).distinct.size, 24)
+    assertEquals(MutatingBls.silent.map(_.backend.name).distinct.size, 4)
     // an uncompressed or hashed point has no operand that is a point
     assertEquals(
       Builtins -- MutatingBls.all.map(_.operation),
