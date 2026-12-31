@@ -1,0 +1,13 @@
+run	case	what	scarab	dingo	same_bytes_to_both	cause	txid
+s1	B-44-D-8+9	plutus spend, validity end 600 slots ahead, past the epoch after next	refused	refused	yes	validity end beyond the time horizon	08513e567c39f7e5bba273af05486bb452e2234e8f1e0641da77504228699d0a
+s1	B-44-S-10-steps-1	plutus spend declaring one step unit less than used	refused	refused	yes	out of budget	c6cb10addc16ad3461843d8c56681b2a10f2bdcbebf3653e815d913a417826e2
+s1	B-44-S-11-mem-1	plutus spend declaring one memory unit less than used	refused	refused	yes	out of budget	ad8eab3678e1ebbca2e3011b9c6666f857dd4d21fcab290d06eea46974531976
+s1	A-44-bound-from-index	index 100000 at slot 953, validity start 100000	refused	refused	yes	outside the validity interval	a24ec6bc09d48652314576501cbf32557cc96817132ccc18776b8884094e72b7
+s1	A-44-bound-from-tip	index 100000 at slot 953, validity start 900	refused	refused	yes	native script not satisfied	3759367f5600e9ca0c46a4aaa7d36b2e042bf82d98939a63645eb75e0739ae8f
+s1	A-44-stake20-no-start	index 20, no validity start	refused	refused	yes	native script not satisfied	9993d7ac84980724b1561e6715d2aef7859c6e20ddf680e77ed319ee0923f0c7
+s1	A-44-stake20-start-below	index 20, validity start 19	refused	refused	yes	native script not satisfied	ec354ffac8ab4e59b2f6157c79afe3d43ea7730b75605fbe4d84407eb4e05182
+s2	neg-other-key	salted child, right script, signed by another key	refused	refused	yes	native script not satisfied	4c8ab4296ac819844f023b1356a20b33372f75228dfc70cc5b3bff65e2f90a34
+s2	neg-wrong-index-script	salted child 41, script of child 42 revealed	refused	refused	yes	script witness missing for the input's hash	79a72a94f448a0cdf52a877ad7409f85063be25d58aa34fdbeee0660e8dc2976
+s2	neg-other-key-script	salted child, script naming another key with the same salt, signed by that key	refused	refused	yes	script witness missing for the input's hash	addd74c2211c84c9d9521ac6d95f3e5fe1dd0db291078d45448409b7d6c34425
+s2	coll-native-noscript	plutus spend, collateral at a salted child, its script not in the witness set	refused	refused	yes	collateral not key-locked	a9ad3d63cb0ae4b8ec1e11ee7b3a2a7ab31ca43cd68f5765a606f3ec3cf7caf3
+s2	coll-native-script	plutus spend, collateral at a salted child, its script in the witness set	refused	refused	yes	collateral not key-locked	055dd79bbc461b33e5999e6d5c0c268bbdb724c97439726930a230c1dbaac85b

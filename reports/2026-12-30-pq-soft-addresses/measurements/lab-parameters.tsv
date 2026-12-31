@@ -1,0 +1,13 @@
+parameter	value	genesis_file
+networkMagic	42	shelley
+slotLength	1	shelley
+epochLength	600	shelley
+activeSlotsCoeff	0.1	shelley
+securityParam	5	shelley
+minFeeA	44	shelley
+minFeeB	155381	shelley
+maxTxSize	65536	shelley
+keyDeposit	2000000	shelley
+priceMemory	577/10000	alonzo
+priceSteps	721/10000000	alonzo
+collateralPercentage	150	alonzo

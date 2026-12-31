@@ -1,0 +1,116 @@
+run	case	kind	scheme	variant	inputs	submitted_to	txid	tx_bytes	size	fee	witnesses	witness_bytes	script_bytes	ex_mem	ex_steps	result	nodes_holding	forged_by	slot	note
+s1	plain1-44-S	spend	mldsa44	plain	1	Scarab	af69a574479dedb8bdda3f96cdd9e428dfbe8343dbe9235ee6b496d24cc568f4	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	425	
+s1	A-44-S-0	spend	mldsa44	index	1	Scarab	4271e00e26b1a155b905236064a446dd027e356d82ea0dfd2eb692191952c82e	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	443	
+s1	A-44-D-5	spend	mldsa44	index	1	Dingo	ae08e2acf555e18c06b45e81aeda2fd2d666a78d5a9a4c0d794487ed6a53f5fd	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	463	
+s1	B-44-S-0	spend	mldsa44	plutus	1	Scarab	01f4f1fbb1094d755eb661892eb22e547b669caf4fe2125cf88310d8715cbfc6	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Dingo	476	
+s1	B-44-D-5	spend	mldsa44	plutus	1	Dingo	ac1e6cad6ca49999bcab082fb8d66e36ca806b70bbd4161ee20c8c86133374c1	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Dingo	479	
+s1	A-44-S-1	spend	mldsa44	index	1	Scarab	7898b62eb3a26700c68dac52a91da67e3a36bce23cc6ce567bbff18809fd3134	3894	3893	326673	1	3740	38	0	0	in a block	5	Scarab	490	
+s1	A-44-S-2	spend	mldsa44	index	1	Scarab	9617620ac96f757bac9a2bd1f13e6d819d90c556bb4d035fba5159397f0fa7a7	3894	3893	326673	1	3740	38	0	0	in a block	5	Scarab	500	
+s1	A-44-S-3+4	spend	mldsa44	index	2	Scarab	5ac5b044ff80178cd758af54cf8cf7b0352bf8d3782ccfe5a3f223ddd65ef989	3968	3967	329929	1	3740	76	0	0	in a block	5	Scarab	503	
+s1	A-44-D-6	spend	mldsa44	index	1	Dingo	797451477de35a89aae98591b0e72a5bc6da01382162e9c221cc854749cff429	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	506	
+s1	A-44-D-7	spend	mldsa44	index	1	Dingo	85e9b8a2e4bfdf7bffc67a8d05ab481d69c6c949eb161fabfc92ea2ac43d9898	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	529	
+s1	A-44-D-8+9	spend	mldsa44	index	2	Dingo	3bc14568304f1f3edcdf101eaca6982aabfa35b3c507d889cbcb0a7db09a86c2	3968	3967	329929	1	3740	76	0	0	in a block	5	Scarab	552	
+s1	B-44-S-1	spend	mldsa44	plutus	1	Scarab	181b7d1e0c6ea33a8772532bfa4d489605916d2cbe30f5a77a31e20cd5e2299b	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Scarab	554	
+s1	B-44-S-2	spend	mldsa44	plutus	1	Scarab	955092d1f1e43ab43294d2f09deba27df401dc0e30d84a4f4f8a957f8bd8fc13	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Scarab	565	
+s1	B-44-S-3+4	spend	mldsa44	plutus	2	Scarab	c4330f988a3eac90611da429351db8f807b8110cc71f2e07b99874c766c2d139	4271	4270	344821	1	3740	232	19556	5952374	in a block	5	Dingo	577	
+s1	B-44-D-6	spend	mldsa44	plutus	1	Dingo	38d1dfe3499396e9459c082c3311d4eb8d7cf9a079850849d14311ba975c24ae	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Dingo	585	
+s1	B-44-D-7	spend	mldsa44	plutus	1	Dingo	27655f37b57773265d5132db2c51c108d43f72b4bfad9b73dd16e4690265e770	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Dingo	601	
+s1	B-44-D-8+9b	spend	mldsa44	plutus	2	Dingo	0cd4c361c691d8c01c6c011ecd5b0bc7f0f1f704af0f7708dc04b73614835c35	4271	4270	344821	1	3740	232	19556	5952374	in a block	5	Dingo	709	
+s1	C-44-S-0	spend	mldsa44	per-child	1	Scarab	d8aa28d6ad0bc5947dc7f4598c6066625f28a235630fe0f1781ed24b543e689d	3849	3848	324693	1	3740	0	0	0	in a block	5	Dingo	740	
+s1	C-44-S-1	spend	mldsa44	per-child	1	Scarab	992802e95278ea26680eecafacdc6d2534dc38f58e8bee422d901018a1f31ef0	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	769	
+s1	C-44-S-2	spend	mldsa44	per-child	1	Scarab	bff6e129b21bb28d19b8b1372fe56489e953c523e72abc31a409847b6f3e2999	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	782	
+s1	C-44-S-3+4	spend	mldsa44	per-child	2	Scarab	2b61b9575bd730906f6683148d0614872e427cdeb2ac5cae76b14712553c35de	7632	7631	491145	2	7480	0	0	0	in a block	5	Dingo	784	
+s1	C-44-D-5	spend	mldsa44	per-child	1	Dingo	25357cef9b12679d88c5033c777647a6995435780959c35d5a91d2e33163e96b	3849	3848	324693	1	3740	0	0	0	in a block	5	Dingo	787	
+s1	C-44-D-6	spend	mldsa44	per-child	1	Dingo	8f6c7864c9b1832b171c6bb436d18e9cffc4a591607f05cacb8e8ed884365248	3849	3848	324693	1	3740	0	0	0	in a block	5	Dingo	794	
+s1	C-44-D-7	spend	mldsa44	per-child	1	Dingo	a7bb5698fc3bbe3a69a30b2cdff2afa8713f071464b5d1bf5c15f27e9c73b6ea	3849	3848	324693	1	3740	0	0	0	in a block	5	Dingo	808	
+s1	C-44-D-8+9	spend	mldsa44	per-child	2	Dingo	4f79ff12dba4804ddc271b7e5808dbe961eb0501fdbfa008a797f8ae5834a5a9	7632	7631	491145	2	7480	0	0	0	in a block	5	Scarab	813	
+s1	plain1-44-D	spend	mldsa44	plain	1	Dingo	910b0b764c13d8cad4a75e96b09d88413de85d1dcf13da461e68879ed9feb884	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	909	
+s1	plain2-44-S	spend	mldsa44	plain	2	Scarab	e74ab4150282fdafbd1ea702d8ba166e2447e587e70d938d10a482a4f5630603	3885	3884	326277	1	3740	0	0	0	in a block	5	Dingo	919	
+s1	plain2-44-D	spend	mldsa44	plain	2	Dingo	c29e088b9cdd4b071cd153519951d379fa7cbbe9f4f90391e04f22baa6305075	3885	3884	326277	1	3740	0	0	0	in a block	5	Dingo	927	
+s1	plain1-fn-S	spend	fndsa512	plain	1	Scarab	555da33a17d2502144128ff38bebb1aa100e58102a21246b23b02372e52ac858	1680	1679	229257	1	1571	0	0	0	in a block	5	Dingo	952	
+s1	plain2-fn-D	spend	fndsa512	plain	2	Dingo	0e6cd48b8bad44a08746ccc0dacf1e2987036d478e0fe39db4486afe7597d671	1716	1715	230841	1	1571	0	0	0	in a block	5	Dingo	971	
+s1	stakereg-44-S	stake registration	mldsa44	index	1	Scarab	4274d03b100d65b796510bf7352ab63584765018e03822466a3ff02f6b6c90dd	4033	4032	332789	1	3740	32	0	0	in a block	5	Dingo	978	
+s1	A-fn-S-0	spend	fndsa512	index	1	Scarab	db7d71fd9f08ab558114c160da322e6f4c15499a0babb6db587412d6fd1f8d4a	1725	1724	231237	1	1571	38	0	0	in a block	5	Dingo	978	
+s1	Astake-44-S-20	spend	mldsa44	index	1	Scarab	fd56cc686fe64eda080fc32e988ad781676f25ccdf9e2f7a86aec27e58348e68	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	982	base address
+s1	A-fn-S-1+2	spend	fndsa512	index	2	Scarab	c40d11b7c1a6a041d311c532a20b289eaa49bf2f87a35a44371c7c4c677843ca	1799	1798	234493	1	1571	76	0	0	in a block	5	Dingo	982	
+s1	Astake-44-D-21	spend	mldsa44	index	1	Dingo	c5fb1f5128e25a7888601930fe064fcfc49a373f31f998bda043eaf5011d74c4	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	998	base address
+s1	A-fn-D-3	spend	fndsa512	index	1	Dingo	1cc6264a5a9c7f7ac8030057a5587c6bd1450cdca12da6ece631c157318bae6e	1725	1724	231237	1	1571	38	0	0	in a block	5	Dingo	998	
+s1	A-fn-D-4+5	spend	fndsa512	index	2	Dingo	469140ffb84dd8092e3a19c0074a8dcf4d3ec94255f3fc87feae317fcd2fb5ce	1799	1798	234493	1	1571	76	0	0	in a block	5	Dingo	1017	
+s1	B-fn-S-0	spend	fndsa512	plutus	1	Scarab	982d18f8fd60a9a088705fa21f204879491ee5781c4bdac476c4df97aaabb0c8	1932	1931	241125	1	1571	116	9778	2976187	in a block	5	Dingo	1022	
+s1	B-fn-S-1+2	spend	fndsa512	plutus	2	Scarab	c74046e4e2b2d5a6b1dc4759b2c7c4d54a6d5d326c76dee51b4f49cc9c6b388e	2102	2101	249385	1	1571	232	19556	5952374	in a block	5	Dingo	1027	
+s1	B-fn-D-3	spend	fndsa512	plutus	1	Dingo	f53d75a4506e5f04d958efaa9051c07c3275c21655775dff556db72cd9883930	1932	1931	241125	1	1571	116	9778	2976187	in a block	5	Dingo	1032	
+s1	B-fn-D-4+5	spend	fndsa512	plutus	2	Dingo	8162bc74bbf6ef0845242669622417ecebb28be84a2d0e328d873b7e5eaa9caa	2102	2101	249385	1	1571	232	19556	5952374	in a block	5	Dingo	1035	
+s1	C-fn-S-0	spend	fndsa512	per-child	1	Scarab	e957a9558b2a21c035dcb4067ce297aa6ff04fd2753f323ab7f843676a415be1	1680	1679	229257	1	1571	0	0	0	in a block	5	Dingo	1042	
+s1	C-fn-S-1+2	spend	fndsa512	per-child	2	Scarab	eb2b83fd515c61aab85a63f5afc8c26629599e712c741ed811a82b696b7602a6	3294	3293	300273	2	3142	0	0	0	in a block	5	Scarab	1055	
+s1	C-fn-D-3	spend	fndsa512	per-child	1	Dingo	5a950f6a947254891c83c03e5a59ecd3457050d173503f5ac7ea3795ce5f7167	1680	1679	229257	1	1571	0	0	0	in a block	5	Dingo	1070	
+s1	C-fn-D-4+5	spend	fndsa512	per-child	2	Dingo	36a37180009980098274cb107cea7145d2a35bc3e288588fd2b07fb81f43a41e	3294	3293	300273	2	3142	0	0	0	in a block	5	Dingo	1080	
+s1	plain1-slh-S	spend	slhdsa128s	plain	1	Scarab	71d1f1eaea7a2d19ccce8a894ab494439ed87f7c87851f133826169a80327fc5	8004	8003	507513	1	7896	0	0	0	in a block	5	Dingo	1094	
+s1	plain2-slh-D	spend	slhdsa128s	plain	2	Dingo	0042a1c5aa2ac6da72cb66669799a488d453db9885db7f0ad6fa62fbcdc4fe32	8040	8039	509097	1	7896	0	0	0	in a block	5	Scarab	1102	
+s1	A-slh-S-0	spend	slhdsa128s	index	1	Scarab	c9919e0c7d6aa64fb18b1034f6ab7701cd03cf4c2a2c6d2f6b397b8ef06425a0	8049	8048	509493	1	7896	38	0	0	in a block	5	Dingo	1121	
+s1	A-slh-S-1+2	spend	slhdsa128s	index	2	Scarab	44866971752cd667600259e57afbd9e96158e6f9652eb23f5b6aca643549f790	8123	8122	512749	1	7896	76	0	0	in a block	5	Dingo	1127	
+s1	A-slh-D-3	spend	slhdsa128s	index	1	Dingo	bdd85f0065e83805b7a42239a03515f2bcd1f8193c2a7dee2034181c9e45782f	8049	8048	509493	1	7896	38	0	0	in a block	5	Scarab	1140	
+s1	A-slh-D-4+5	spend	slhdsa128s	index	2	Dingo	0cbb07e7b07b6290ab41592a6c18c039f926224da4617199dc160a7356d3ad42	8123	8122	512749	1	7896	76	0	0	in a block	5	Dingo	1163	
+s1	B-slh-S-0	spend	slhdsa128s	plutus	1	Scarab	105120e37b5723a2d2729f0c59544220e5f1cf1a779b1980fa86e934566cef4e	8256	8255	519381	1	7896	116	9778	2976187	in a block	5	Scarab	1228	
+s1	B-slh-S-1+2	spend	slhdsa128s	plutus	2	Scarab	030979e5b54bb0c6fed61ce1fc1ff772f759535bc4e12ec697a894fd53ebc3a0	8426	8425	527641	1	7896	232	19556	5952374	in a block	5	Scarab	1234	
+s1	B-slh-D-3	spend	slhdsa128s	plutus	1	Dingo	4b0a6441b58cbd85cf6fc31cd9b7c92acaa2e1ea3711b33e64018bc7d3e7b3b4	8256	8255	519381	1	7896	116	9778	2976187	in a block	5	Dingo	1247	
+s1	B-slh-D-4+5	spend	slhdsa128s	plutus	2	Dingo	4f8c0b72331fc6837a6dae951cfd9781f147145386bb98df15c581365d8573b1	8426	8425	527641	1	7896	232	19556	5952374	in a block	5	Dingo	1272	
+s1	C-slh-S-0	spend	slhdsa128s	per-child	1	Scarab	4819a66717b1d5cd02342a60d335cf24798397f0e8116d391d5f2063b683151d	8004	8003	507513	1	7896	0	0	0	in a block	5	Dingo	1290	
+s1	C-slh-S-1+2	spend	slhdsa128s	per-child	2	Scarab	7b4bf60dbe97a66690f2e766d72db96edceae8fecc0e3beccc0a914675a1ff62	15942	15941	856785	2	15792	0	0	0	in a block	5	Dingo	1334	
+s1	C-slh-D-3	spend	slhdsa128s	per-child	1	Dingo	b2094ee867478918d52a813985fe4d6a44e314b21c5942d9a97e5ecfbc007ef4	8004	8003	507513	1	7896	0	0	0	in a block	5	Dingo	1355	
+s1	C-slh-D-4+5	spend	slhdsa128s	per-child	2	Dingo	0c5ac0751c02535c096b65041087b789e8f40cbfb42939a2f708cc2fae3f73dc	15942	15941	856785	2	15792	0	0	0	in a block	5	Scarab	1366	
+s2	plain1-m44-S	spend	mldsa44	plain	1	Scarab	8fa829d474028be397526c13cb9f356f090d700f4e82aff00751a8de486cf8e5	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	209	
+s2	plain2-m44-D	spend	mldsa44	plain	2	Dingo	7f053bbed1a65870db11ae3bb28148ec92c3c98121f81f0b28e0024f85e492d1	3885	3884	326277	1	3740	0	0	0	in a block	5	Dingo	223	
+s2	A2-m44-S-1in	spend	mldsa44	salted	1	Scarab	b7197fe35af66d8690a1d7c5a265550c9d07e73473c56eb90c8f1071d73498fc	3925	3924	328037	1	3740	71	0	0	in a block	5	Scarab	229	
+s2	A2-m44-S-2in	spend	mldsa44	salted	2	Scarab	81b03c1b222337be9adb77b31a10b45464d149b3092a34e0b2e780585020f00d	4032	4031	332745	1	3740	142	0	0	in a block	5	Dingo	238	
+s2	A2-m44-D-1in	spend	mldsa44	salted	1	Dingo	9f696559eaab4d1adcc1a566663b581fc9f10de56f9ab32969e42cdeb1becf8e	3925	3924	328037	1	3740	71	0	0	in a block	5	Dingo	246	
+s2	A2-m44-D-2in	spend	mldsa44	salted	2	Dingo	ce268e643f228f2d82bc3b25f40e420c7a5038362de19e38e02f824ea957c877	4032	4031	332745	1	3740	142	0	0	in a block	5	Scarab	259	
+s2	A2-m44-S-5in	spend	mldsa44	salted	5	Scarab	9bafb06e2c1c1635bc673112896917beb54413c4951f4d515108d140a8f8c8b5	4353	4352	346869	1	3740	355	0	0	in a block	5	Scarab	264	
+s2	vec-A2-1in	spend	mldsa44	salted	1	Scarab	13c13f3c6b7da1a515361d8c3e30b109473f8fb199a409dbbf9d1fdd95bce21e	3925	3924	328037	1	3740	71	0	0	in a block	5	Dingo	301	test vector key
+s2	A2-m44-D-20in	spend	mldsa44	salted	20	Dingo	42702985cc16cfb11c8a6da927df598568b4496b8b0ceeec358674cd5f000672	5965	5964	417797	1	3740	1420	0	0	in a block	5	Dingo	301	
+s2	C-m44-S-1in	spend	mldsa44	per-child	1	Scarab	41e8d21db48a4b0cd793a0688274c6fccc35bdaa1ce5b1965907e8c5bd54e764	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	321	
+s2	vec-A2-2in	spend	mldsa44	salted	2	Dingo	797ece92f657eb20e1284c0e2dcdd02dee0791dc9bcd55d950146a65928d045a	4032	4031	332745	1	3740	142	0	0	in a block	5	Scarab	321	test vector key
+s2	C-m44-S-2in	spend	mldsa44	per-child	2	Scarab	0547aa595734afe930f24add0009dd71fb373e3534156a763fd53daa8140b959	7632	7631	491145	2	7480	0	0	0	in a block	5	Dingo	332	
+s2	vec-A-1in	spend	mldsa44	index	1	Scarab	f342a5103050b16bdd43cd4bec6c3f08be6f02f5a2c70ba7fd6f4ea313c61b3d	3894	3893	326673	1	3740	38	0	0	in a block	5	Dingo	332	test vector key
+s2	vec-A-2in	spend	mldsa44	index	2	Dingo	c487809560fdda6e75b576f0c928baa53e152b7b4d7703d6931a78e79f1185e1	3968	3967	329929	1	3740	76	0	0	in a block	5	Scarab	342	test vector key
+s2	C-m44-D-1in	spend	mldsa44	per-child	1	Dingo	bd1f9997222e70646dbca92a40c78de2e2a17e46a2bb5627017081b9a6df4325	3849	3848	324693	1	3740	0	0	0	in a block	5	Scarab	342	
+s2	C-m44-D-2in	spend	mldsa44	per-child	2	Dingo	93f729b2eddf9d1b4d75bfc34bb80f35cbcc31be65204ec61d2bb4c849dcdda7	7632	7631	491145	2	7480	0	0	0	in a block	5	Dingo	345	
+s2	C-m44-D-5in	spend	mldsa44	per-child	5	Dingo	84c6b7b8765dbf9d96992aa15835de50c5990be76c11d1c450d04a2fa001d22e	18981	18980	990501	5	18700	0	0	0	in a block	5	Dingo	348	
+s2	C-m44-20in-built	spend	mldsa44	per-child	20		bc8dc9c576f4e3b3ffb34b87be322815e95d3c8eeb36b9e0b5f351ea989cd66f	75733	75732	3487589	20	74800	0	0	0	not submitted	0			exceeds maxTxSize 65536
+s2	plain1-mfn-S	spend	fndsa512	plain	1	Scarab	514d92c673fda911605ec467b8116ceeea8aa04d3490659bff1bfb424ef16de8	1680	1679	229257	1	1571	0	0	0	in a block	5	Dingo	362	
+s2	plain2-mfn-D	spend	fndsa512	plain	2	Dingo	981c053b1b8bbbebe5933b72bce7b7fa9c104aef893c3c11a01edaa7904b527a	1716	1715	230841	1	1571	0	0	0	in a block	5	Scarab	367	
+s2	A2-mfn-S-1in	spend	fndsa512	salted	1	Scarab	d855ed36cc924fa01dcbd9629ac8d720fb8e4c76a3a55e1c3fb3ca90549cefac	1756	1755	232601	1	1571	71	0	0	in a block	5	Dingo	377	
+s2	A2-mfn-S-2in	spend	fndsa512	salted	2	Scarab	bdfa504297cd9d32395fe921761384cb8ae4fc30aa6cb71e5af5b02197841701	1863	1862	237309	1	1571	142	0	0	in a block	5	Dingo	389	
+s2	A2-m44-S-stray	spend	mldsa44	salted	1	Scarab	c699da0a0b4cf67cd33e7dbe6119d384044b728d5e71c59fd1ec8e9ac18a57bc	7672	7671	492905	2	7480	71	0	0	in a block	5	Dingo	389	second, unneeded witness
+s2	A2-mfn-D-1in	spend	fndsa512	salted	1	Dingo	8a2a543f2cb6989d7bea07ad34218942d89c987715b852c772174d6375725c63	1756	1755	232601	1	1571	71	0	0	in a block	5	Scarab	392	
+s2	A2-m44-D-stray	spend	mldsa44	salted	1	Dingo	9f191d16b43a6111f3a92b182d2cc80ee8166f6c74fd1aa88c35813053693922	7672	7671	492905	2	7480	71	0	0	in a block	5	Scarab	392	second, unneeded witness
+s2	A2-mfn-D-2in	spend	fndsa512	salted	2	Dingo	12e49b7a9b139de61fe3a190c8970d20c1406271f1ccb74a399ae71f5f907126	1863	1862	237309	1	1571	142	0	0	in a block	5	Scarab	402	
+s2	A2-mfn-S-5in	spend	fndsa512	salted	5	Scarab	ea035c8b2c69fa2606170019aa53e504fc58c4a35a235f2c1f1527f050bd472e	2184	2183	251433	1	1571	355	0	0	in a block	5	Scarab	416	
+s2	coll-key-S	spend	mldsa44	plutus	1	Scarab	d29bb233bdc8861c79c0c39976cef7975c0e714f63333551c9c2c26e339b1252	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Scarab	416	collateral at the key's own address
+s2	coll-key-D	spend	mldsa44	plutus	1	Dingo	65a43d82d0a8a7c03c070368793d81f8724149a32646c1f1dbb78e72a7d9e239	4101	4100	336561	1	3740	116	9778	2976187	in a block	5	Dingo	420	collateral at the key's own address
+s2	A2-mfn-D-20in	spend	fndsa512	salted	20	Dingo	bfe80177736f8f1087e919dcf1f601c560a7bdc4c52fa597ac8ec63eeccd6422	3796	3795	322361	1	1571	1420	0	0	in a block	5	Dingo	420	
+s2	stakereg-shared	stake registration	mldsa44	salted	1	Scarab	d9b467ffc59a169af0ff4633b46433ba8270918280eb8da69cf27dea4b464c20	4072	4071	334505	1	3740	71	0	0	in a block	5	Scarab	446	
+s2	C-mfn-S-1in	spend	fndsa512	per-child	1	Scarab	b6b33819f63aad2ba090f49a2a46e124bf96a483b3a3458d7cb9fd9522934c52	1680	1679	229257	1	1571	0	0	0	in a block	5	Scarab	446	
+s2	A2-m44-shared-S-1in	spend	mldsa44	salted	1	Scarab	44770ccc167864330084800eebe6f539a280b02ad4138fd6faacb7922cdcd6b9	3925	3924	328037	1	3740	71	0	0	in a block	5	Dingo	467	base address
+s2	C-mfn-S-2in	spend	fndsa512	per-child	2	Scarab	e91b84fb113ae28a5aec85879f35780233ace9c2b131cc477d62088fb665600b	3294	3293	300273	2	3142	0	0	0	in a block	5	Dingo	467	
+s2	A2-m44-shared-D-2in	spend	mldsa44	salted	2	Dingo	af979b4ec6006d98bbd671088d198aa4c64d79b968e0c6f74a225b8f0ee9d478	4032	4031	332745	1	3740	142	0	0	in a block	5	Dingo	471	base address
+s2	C-mfn-D-1in	spend	fndsa512	per-child	1	Dingo	15d60b8ce1399305a8791e26d8256789ba60c3a8908d0acc3b5ca4ae7d6adf64	1680	1679	229257	1	1571	0	0	0	in a block	5	Dingo	471	
+s2	A2-m44-perchild-S-1in	spend	mldsa44	salted	1	Scarab	31e0910fc572ac30760595581e5d15fadf0114772f02dcb6e6df422aadba1a54	3925	3924	328037	1	3740	71	0	0	in a block	5	Scarab	486	base address
+s2	C-mfn-D-2in	spend	fndsa512	per-child	2	Dingo	763d455d08e146588465cd54de7ecb8c6e10c2f9816660302e4814ffee9df3fd	3294	3293	300273	2	3142	0	0	0	in a block	5	Scarab	486	
+s2	A2-m44-perchild-D-2in	spend	mldsa44	salted	2	Dingo	654828ed17ab81860f4d571490bc6c9535400d7d4794fd5df46c3be2afb62ab3	4032	4031	332745	1	3740	142	0	0	in a block	5	Dingo	496	base address
+s2	C-mfn-D-5in	spend	fndsa512	per-child	5	Dingo	3bf5b77aecc1ed8c8b25bebb1303a261260783e1be9c045d2c4b5863056f18c0	8136	8135	513321	5	7855	0	0	0	in a block	5	Dingo	496	
+s2	C-mfn-S-20in	spend	fndsa512	per-child	20	Scarab	5d81a81566bcd73af16ef1d3219c98385c8d5f90e055ea8e1e7c2c0a58afe855	32353	32352	1578869	20	31420	0	0	0	in a block	5	Dingo	514	
+s2	plain1-mslh-S	spend	slhdsa128s	plain	1	Scarab	5c2314b4cbd380f4cc4dd2e46cec0bf0a3186dcebe6ccacc2f7c8621aad65c2c	8004	8003	507513	1	7896	0	0	0	in a block	5	Scarab	519	
+s2	plain2-mslh-D	spend	slhdsa128s	plain	2	Dingo	64e389e95ee697bba4860a65d41c49a0842d3442a462023b2f5db59ed1fdfd8d	8040	8039	509097	1	7896	0	0	0	in a block	5	Dingo	531	
+s2	stakereg-perchild	stake registration	mldsa44	salted	1	Dingo	1232fd19bef7a38dbc3be78604cd43c31ba99bae5ff42619d4b0141cd253e8b0	4420	4419	349817	1	3740	213	0	0	in a block	5	Dingo	531	
+s2	A2-mslh-S-1in	spend	slhdsa128s	salted	1	Scarab	91d59d51f570a33f07c550002e6e377d9bb5fa4b33c26cd212a2504d4e92ba1c	8080	8079	510857	1	7896	71	0	0	in a block	5	Dingo	536	
+s2	A2-mslh-S-2in	spend	slhdsa128s	salted	2	Scarab	4793d4034fa97067e29e00948de28af502656d20f4c1cb340f8f4b8924e8940b	8187	8186	515565	1	7896	142	0	0	in a block	5	Dingo	542	
+s2	A2-mslh-D-1in	spend	slhdsa128s	salted	1	Dingo	f2f95105404ee9502e4898eeaec104cfc6c064c533ca4b8257337ec27a2cf847	8080	8079	510857	1	7896	71	0	0	in a block	5	Scarab	564	
+s2	A2-mslh-D-2in	spend	slhdsa128s	salted	2	Dingo	478428763e6980837f05b204efb59c393090af994e20fc4a0f38c28a9d587ca1	8187	8186	515565	1	7896	142	0	0	in a block	5	Scarab	572	
+s2	A2-mslh-S-5in	spend	slhdsa128s	salted	5	Scarab	5684311aee856a836fe8cfbbbc1a640a8d78ac0b282ce93f42c4ab4b2bf44d54	8508	8507	529689	1	7896	355	0	0	in a block	5	Dingo	576	
+s2	A2-mslh-D-20in	spend	slhdsa128s	salted	20	Dingo	79bb8ec3e834f170dfa3566f312ed2b9dccba523d06817d6c37a09932d228729	10120	10119	600617	1	7896	1420	0	0	in a block	5	Dingo	581	
+s2	C-mslh-S-1in	spend	slhdsa128s	per-child	1	Scarab	6f5136a0ad92d33eb0ce22366c28a9b9f043a4c0feffd27f612b62f88a7c4151	8004	8003	507513	1	7896	0	0	0	in a block	5	Dingo	591	
+s2	C-mslh-S-2in	spend	slhdsa128s	per-child	2	Scarab	ce018f4db110ddceda8aa2bc18364b0f90deae872287d958de7544101eb94f4f	15942	15941	856785	2	15792	0	0	0	in a block	5	Scarab	615	
+s2	C-mslh-D-1in	spend	slhdsa128s	per-child	1	Dingo	47136adc1d47baf87fd1fdb5636e5afb311c193359f576d71b70230ef12284af	8004	8003	507513	1	7896	0	0	0	in a block	5	Dingo	622	
+s2	C-mslh-D-2in	spend	slhdsa128s	per-child	2	Dingo	6f645af072ff5f7773095450ec3b9a872e3ab1f1e7f2a1eece96fcc6ee4400aa	15942	15941	856785	2	15792	0	0	0	in a block	5	Dingo	635	
+s2	C-mslh-D-5in	spend	slhdsa128s	per-child	5	Dingo	41cce84d4ae0e973b6f01bec04ef80574d9a221b94afc1391aad83bca88027eb	39756	39755	1904601	5	39480	0	0	0	in a block	5	Scarab	667	
+s2	C-mslh-20in-built	spend	slhdsa128s	per-child	20		67d35dfdda763f779092d866d5cdf3c19cd9d7579c867b6d1aaae747a7c69c50	158833	158832	7143989	20	157920	0	0	0	not submitted	0			exceeds maxTxSize 65536

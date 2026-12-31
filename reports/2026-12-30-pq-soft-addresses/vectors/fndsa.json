@@ -1,0 +1,63 @@
+{
+  "note": "PUBLIC TEST VECTOR of a throwaway test account. Public values only: no seed and no signing key. The chain code is watch-only material. Never use for funds.",
+  "scheme": "FN-DSA-512",
+  "path": "m/1852'/1815'/0'",
+  "chainCode": "ec87479ba2fd4783bbaf962516f0459692b527802df046e3b58a63e308a91027",
+  "keyObject": "01f0010109cf56c3d26cb967295fb6a50584ab854c0d811072828741cd49bf267e96d20760a78c456ce9e649bdce5c8b815fa73b058d3a69bc737136ad8f259d8b37513d7fec292bc4f156a56502b57cad1800e6c435ce0e708c6aa54aabca4148940a1928bc5e7c166af022aa0011ce74928fe235f043f5b75d91a41a5fcbe7367c8d6dcd45c9ed81aa3b2565807b7d1c869c886985d09bb98bb8a7c76da5aea73cc91b7d72a2554032e250178b4427b925d0402dc2ba7553d4678be5a049534664216859c7ab2217b7461fa52a52771ac26c4690e904418e9a288bb62c62528f4b0a99915ea500f17a0cb818c679756726a3796dad88054022b3474e9776105bfc587036339e81c5179126de9935a7ac46087b329b546ea0b55db12e37c41e37c7445f2019f71986f27fe065a10412d259e3a009024f521630d930693c92a0b260d9f91f6523060fc082b18621a480a7c14ba90de12d3bc9e8a603df56a4284b8454111f1c232bb91daa40d1c9a3debea8eb5166f0466e7729ab8416966dd0597598e5066a9dd4a54b79b400c66a948814b25aa6d2e413b5c44fc1a3bbf2b6e9ad45d9ec04cf0048c95e37e5499eb55f4d0fa7f042a94c0eaa168e743a60051b9534648e48ec6e3babec4cd4c9fc44a331b92dc4e4eab3e6b9ba5acb37e3252e25cfbb9398e11ea32662120c2809189009f1c93caf7c845dc3720617abd6b964280503342a49aa353106ff0d6745b5097cd15bc5b6724a7dbe43d4e3b7d20b3dca73b9fb6118a6c7c1035d6a58904f85aa398a3cc6de73f0e33d92a7642da9d1b2b3b2a2fd3860087f2b2333fa01541b2582d905e03c0400ef8ce61f808be99835b9cb666dc89db5f0c636193169ef98c8d81e09c13a84626eac861fa6e4a8314b94128b98f991529c5a7f257ae2587ded57d1f13148ced4100687b668d4e5e352d10920cae8a444cb6cb2440a296632302e2b52e798623a7a35000e72812988290ea2a395852f301000159a811bc1946b18e2acbaa92210746e3dba0d6e7f86a9c6610341adc248289f378c58b3d2368eb5e1279a6ca2ab4a6e91916b162e69cf282a916c4f894449c10d19713b8ebba079c5510e28e9c58e491f721c3121e63c6b2ae4ddb61c42a5572fd2e225ae40a519590342e546ad48e32116aeb0b4c4ed79422c3a6dd2d9048526b6ec6b3f305b8a164baaafa9aa1d709ec830d25652085f29f3d88ad44ea1414d73acc8ba88d55cd63dbd1215cc6c39c6f26afed45474059a0c",
+  "keyHash": "2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54",
+  "sharedStakeSalt": "2fbdba272d443d1c33e8e03042e570623811450cdaad8d2c6522af58",
+  "sharedStakeScript": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54830300818200581c2fbdba272d443d1c33e8e03042e570623811450cdaad8d2c6522af58",
+  "sharedStakeHash": "f118a0e091696fe38eda9b17f719682e37d79e9a919e0203bdbbd0fe",
+  "children": [
+    {
+      "index": 0,
+      "salt": "86755391507d5e30d7cb25db312bcf65c18dee7afd01be63729a6419",
+      "script": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54830300818200581c86755391507d5e30d7cb25db312bcf65c18dee7afd01be63729a6419",
+      "scriptHash": "52c7e6bb607a0e173b3327cbf917bf3ea3cb20d742ed9c4558133e1c",
+      "address": "addr_test1wpfv0e4mvpaqu9emxvnuh7ghhul28jeq6apwm8z9tqfnu8qmhjcux",
+      "baseAddressSharedStake": "addr_test1xpfv0e4mvpaqu9emxvnuh7ghhul28jeq6apwm8z9tqfnu883rzswpytfdl3cak5mzlm3j6pwxlteax53ncpq80dm6rlqeujlss",
+      "indexVariantScript": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54820400",
+      "indexVariantAddress": "addr_test1wru9vecmdrajwaspkmeckpfp6egqn6vzx2sgxlxslpa3j8cyk4cks"
+    },
+    {
+      "index": 1,
+      "salt": "aab9d053bc3c7a28a285d51acb9f9e19b0d3a90091ea7187c8c27747",
+      "script": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54830300818200581caab9d053bc3c7a28a285d51acb9f9e19b0d3a90091ea7187c8c27747",
+      "scriptHash": "71ed1713b9c7608cf0be89c2af6a9c3549d423bd261e9c0864dcec27",
+      "address": "addr_test1wpc769cnh8rkpr8sh6yu9tm2ns65n4prh5npa8qgvnwwcfcv2y7nx",
+      "baseAddressSharedStake": "addr_test1xpc769cnh8rkpr8sh6yu9tm2ns65n4prh5npa8qgvnwwcfl3rzswpytfdl3cak5mzlm3j6pwxlteax53ncpq80dm6rlqreamsx",
+      "indexVariantScript": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54820401",
+      "indexVariantAddress": "addr_test1wqlk8ljl3nzdqfjrj6qcj6dx8863l6c5kut260fpdjan47spjdutc"
+    },
+    {
+      "index": 2,
+      "salt": "3b2936fe79898067583f9152cce0915e3d8b1d48a40ac72018ee6bf3",
+      "script": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54830300818200581c3b2936fe79898067583f9152cce0915e3d8b1d48a40ac72018ee6bf3",
+      "scriptHash": "dc4b62513f5b60d695c19fec1d22545c2ca6728f776dfec4a3c5b0bf",
+      "address": "addr_test1wrwykcj38adkp454cx07c8fz23wzefnj3amkmlky50zmp0c9nfdlt",
+      "baseAddressSharedStake": "addr_test1xrwykcj38adkp454cx07c8fz23wzefnj3amkmlky50zmp0l3rzswpytfdl3cak5mzlm3j6pwxlteax53ncpq80dm6rlqtyd9cd",
+      "indexVariantScript": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54820402",
+      "indexVariantAddress": "addr_test1wr9654aqagyxvfgtd5a5nfu5l9ptg6zlw2nl7qstszq7d2syykjcw"
+    },
+    {
+      "index": 3,
+      "salt": "824f5a834090fa08fa83a21fe5dc548a54bed5477ba077200454d012",
+      "script": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54830300818200581c824f5a834090fa08fa83a21fe5dc548a54bed5477ba077200454d012",
+      "scriptHash": "0cdb308d9910b4a8426ebd669d9354b6bcfa68f8ddde4711b937e8f4",
+      "address": "addr_test1wqxdkvydnygtf2zzd67kd8vn2jmte7nglrwau3c3hym73aq2ttwgx",
+      "baseAddressSharedStake": "addr_test1xqxdkvydnygtf2zzd67kd8vn2jmte7nglrwau3c3hym73a83rzswpytfdl3cak5mzlm3j6pwxlteax53ncpq80dm6rlqyucqg2",
+      "indexVariantScript": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54820403",
+      "indexVariantAddress": "addr_test1wrjsvhhkc47k0sq5h9rgy3a0k7hv9fmyazmeycnpp93345q6nmfwk"
+    },
+    {
+      "index": 4,
+      "salt": "ba6656920967f176ba17341bdbb6a25f213e6ff57d2579c68d80d991",
+      "script": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54830300818200581cba6656920967f176ba17341bdbb6a25f213e6ff57d2579c68d80d991",
+      "scriptHash": "de3baae889793cf981af106f9bc10ed4fc5a8e344ea80bc5c1b415d6",
+      "address": "addr_test1wr0rh2hg39une7vp4ugxlx7ppm20ck5wx382sz79cx6pt4sc8wz69",
+      "baseAddressSharedStake": "addr_test1xr0rh2hg39une7vp4ugxlx7ppm20ck5wx382sz79cx6pt4h3rzswpytfdl3cak5mzlm3j6pwxlteax53ncpq80dm6rlqa75fd3",
+      "indexVariantScript": "8201828200581c2c4628e2daf2a70cdd859c1a75fa3c3b2c3437d271f740b421e9bb54820404",
+      "indexVariantAddress": "addr_test1wzvqfc5yaj94effhxdv0faq3kulzly3pcfx3pw05ch59qvqf9ms3m"
+    }
+  ]
+}
