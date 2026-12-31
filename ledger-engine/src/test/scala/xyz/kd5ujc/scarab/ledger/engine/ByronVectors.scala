@@ -76,12 +76,14 @@ object ByronVectors:
         xyz.kd5ujc.scarab.ledger.LedgerDecodeError,
         A
       ]
-  ): Either[String, A] =
-    CborRead.decode(raw).flatMap(decode).leftMap(_.toString)
+  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDecodeError, A] =
+    CborRead.decode(raw).flatMap(decode)
 
   // the encoding of an update that sets every parameter
   private given Decoder[ByronParams] =
-    Decoder[Bytes].emap(record(_)(ByronParamsUpdate.decode).map(_.apply(ByronTestKit.params)))
+    Decoder[Bytes].emap(
+      record(_)(ByronParamsUpdate.decode).bimap(_.toString, _.apply(ByronTestKit.params))
+    )
 
   private given Decoder[ByronVersion] =
     Decoder[(BigInt, BigInt, BigInt)].emap(ByronVersion.from(_, _, _).leftMap(_.message))

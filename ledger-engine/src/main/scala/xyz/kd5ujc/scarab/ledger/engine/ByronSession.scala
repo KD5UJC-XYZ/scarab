@@ -47,9 +47,9 @@ enum ByronContextError extends WordedError:
 
 object ByronContext:
   /** The context of a Byron genesis, one as [[xyz.kd5ujc.scarab.ledger.ByronGenesisFile]] reads it.
-    * Of a genesis made by hand only what [[ByronContextError]] names is checked: that each parameter
-    * is a value the reference's types hold (a size is a `Natural`, an amount a `Lovelace`) is the
-    * caller's to see to.
+    * Of a genesis made by hand only what [[ByronContextError]] names is checked: that each
+    * parameter is a value the reference's types hold (a size is a `Natural`, an amount a
+    * `Lovelace`) is the caller's to see to.
     */
   def of(config: ByronLedger.Config): Either[ByronContextError, ByronContext] =
     val keys = config.genesisKeys.size
