@@ -26,8 +26,8 @@ rebase past changes that touch none of the pull request's files carries the revi
 (`check_posted_review`):
 `--print-carry-ranges` prints the ranges of commits to compare, `scripts/patch_series.py` reads their patch series in
 the workflow, and `--patch-series` hands them back. An older pull request keeps the rule of the paragraph above. A bot's pull request (a release
-proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
-(`promote_main.py`) calls `evaluate` only, never the body checks.
+proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these: each pull request of a
+promotion was checked when it entered `dev`, and `promotion_evidence.py` checks the promotion.
 
 A storage format change (FMT-1, docs/design-rules.md) is a pull request that changes the format manifest
 `docs/data/storage-format.json` or its guard `scripts/check_storage_format.py`. It is a pull request of its own: its

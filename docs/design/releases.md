@@ -78,7 +78,7 @@ authorize deployment.
 
 | PR target | Permitted PR source | Intended use |
 |---|---|---|
-| `main` | Only `dev` from this same repository | Reviewed promotion of integrated work |
+| `main` | Only a snapshot of `dev` from this same repository, whose tests passed | Reviewed promotion of integrated work |
 | `dev` | Any branch | Normal feature integration and reconciliation |
 | `release/alpha` | Any branch; normally `dev` | Reviewed early testing release |
 | `release/beta` | Any branch; normally `dev` | Reviewed beta preparation |
@@ -88,11 +88,9 @@ authorize deployment.
 
 Require checks and PRs for protected integration/release branches; review follows the
 [review model](#review-model) below (#161). A trusted metadata-only
-check reports the `dev` head name and source repository for PRs to `main`. Because required
-checks are commit-bound and two PRs can share a commit, the source restriction is enforced by
-the [live promotion controller and separate main update rule](../promotion-cutover.md), not a
-named green check alone. After cutover the reviewed promotion workflow replaces main's ordinary
-merge button; the dedicated App cannot bypass PR review or required checks. Never execute untrusted PR code with publisher
+check requires that a PR to `main` is a [promotion](../promotion-cutover.md). Because required
+checks are commit-bound and two PRs can share a commit, `main`'s merge queue checks the actual
+PR again on the commit it is about to merge; no App and no bypass is involved. Never execute untrusted PR code with publisher
 credentials. Required checks must actually run for each protected target, including changes to
 PR base/head and merge-queue use if enabled. The owner controls bypasses and their audit trail.
 
@@ -110,7 +108,7 @@ every protected step. Each actor has one role:
 | Step | Who does it | Who approves it |
 |---|---|---|
 | A pull request to `dev`, `main` or a `release/*` branch | an agent writes and pushes it under the repository's bot account (an owner's own change is handed to an agent to open); a release preparation pull request is written by the release App | the review [CONTRIBUTING](../../CONTRIBUTING.md#independent-review) requires before it leaves draft (an App-written preparation pull request is reviewed as agent work); the owner gives the required approving review |
-| A promotion of `dev` to `main` (**Promote dev to main**) | an agent dispatches it under the bot account | the owner, in `promotion-main` |
+| A promotion of `dev` to `main` | an agent opens it under the bot account, with `scripts/open_promotion.py` | the owner, on its pull request |
 | A release preparation or publication run | an agent dispatches it under the bot account; the release App dispatches the run at a reserved tag | the owner, in `scarab-release-pr` or the `release-*` environment |
 
 `prevent self-review` stays on in every protected environment and the owner is its only reviewer, so the account
