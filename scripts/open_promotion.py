@@ -8,8 +8,9 @@
 
 It makes the branch `promote/<commit>`, starts `promotion-tests.yml` on it, waits for the run, and opens the pull request
 only when `promotion_evidence.check_commit` accepts it; the owner approves, and the queue of `main` merges. Each step is
-skipped when it is already done, so an interrupted call is repeated as it was. A run that failed is reported and not
-repeated unless `--test-again` asks for it: look at the failure first. The pull request names the latest nightly runs.
+skipped when it is already done, so an interrupted call is taken up again with the command it prints first, which names
+the commit, as `dev` may have moved. One call at a time for a commit. A run that failed is reported and not repeated
+unless `--test-again` asks for it: look at the failure first. The pull request names the latest nightly runs.
 
 Run it under the repository's bot account, so that the owner can approve. Standard library and `gh`.
 """
@@ -65,8 +66,12 @@ def nightlies(api, repository):
     """One line for each nightly test: its newest scheduled run that ended."""
     lines = []
     for name in sorted(evidence.TESTS):
-        found = evidence.read(api, f"the nightly runs of {name}", f"repos/{repository}/actions/workflows/"
-                              f"{name}.yml/runs?event=schedule&status=completed&per_page=1")["workflow_runs"]
+        try:
+            found = evidence.read(api, f"the nightly runs of {name}", f"repos/{repository}/actions/workflows/"
+                                  f"{name}.yml/runs?event=schedule&status=completed&per_page=1")["workflow_runs"]
+        except policy.PolicyError:
+            lines.append(f"- {name}: could not be read")
+            continue
         lines += [f"- {name}: {run['conclusion']}, {run['created_at'][:10]}, {run['html_url']}" for run in found
                   ] or [f"- {name}: no nightly run"]
     return "\n".join(lines)
@@ -78,6 +83,7 @@ def promote(api, repository, commit=None, *, again=False, timeout=2 * 3600, slee
     evidence.check_on_dev(api, repository, commit)
     ahead = evidence.read(api, "the comparison with main", f"repos/{repository}/compare/main...{commit}?per_page=1")
     require(ahead["ahead_by"] > 0, f"main already holds {commit[:9]}")
+    print(f"to take this up again: python3 scripts/open_promotion.py --commit {commit}", file=sys.stderr)
     snapshot(api, repository, commit)
     run = tested(api, repository, commit, again, timeout, sleep, clock)
     owner = repository.split("/", 1)[0]

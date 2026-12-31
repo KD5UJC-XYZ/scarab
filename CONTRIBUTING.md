@@ -385,11 +385,12 @@ order must be the chain of the queue's commits), checks that each entry's commit
 stands, squashed, and runs the policy again on each of them as it stands. The check binds the merged content, not
 the head's name: a head reworded with the same content passes, one whose content changed after queuing fails. A
 review deleted before the check reads it fails the group too, and so does anything it cannot read.
-The queue needs two settings for that: the squash merge method, one commit for each pull request (the policy binds
+The queue of `dev` needs two settings for that: the squash merge method, one commit for each pull request (the policy binds
 each entry to its head through it, and the scripts job, which may not read the event, compares the commit with its
 first parent); and "Only merge non-failing pull requests", so that every entry of a group passes its own checks: with
 the other setting, a group merges when its last entry passes, and a later entry that changes only documentation can
-pass where an earlier one fails the checks its own change selects.
+pass where an earlier one fails the checks its own change selects. The queue of `main` takes promotions, one at a
+time, and merges them ([how](docs/promotion-cutover.md#what-is-checked)).
 
 Only the owner can waive an outstanding local gate, by explicitly confirming the particular case in
 the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,

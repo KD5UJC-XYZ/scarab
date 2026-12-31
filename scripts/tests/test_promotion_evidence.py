@@ -18,7 +18,7 @@ SHA, OTHER = "a" * 40, "b" * 40
 def run(number=1, **changes):
     return {"id": number, "head_branch": f"promote/{SHA}", "head_sha": SHA, "event": "workflow_dispatch",
             "path": ".github/workflows/promotion-tests.yml", "status": "completed", "conclusion": "success",
-            "head_repository": {"full_name": "example/scarab"}, **changes}
+            "run_attempt": 1, "head_repository": {"full_name": "example/scarab"}, **changes}
 
 
 def job(name, conclusion="success"):
@@ -27,7 +27,8 @@ def job(name, conclusion="success"):
 
 def passed():
     return [job(f"{test} / {part}") for test in sorted(evidence.TESTS) for part in ("source / commit under test", "run")
-            ] + [job(name, "skipped") for name in sorted(evidence.MAY_SKIP)]
+            ] + [job(name) for name in sorted(evidence.PREPARES)
+                 ] + [job(name, "skipped") for name in sorted(evidence.MAY_SKIP)]
 
 
 class Api:
@@ -41,7 +42,7 @@ class Api:
         if "/workflows/" in path:
             return json.dumps({"total_count": len(self.runs), "workflow_runs": self.runs})
         jobs = self.jobs[int(path.split("/runs/")[1].split("/")[0])]
-        assert "filter=latest" in path
+        assert "/attempts/1/jobs?" in path
         at = (int(path.rsplit("page=", 1)[1]) - 1) * self.page
         return json.dumps({"total_count": self.total or len(jobs), "jobs": jobs[at:at + self.page]})
 
@@ -74,6 +75,15 @@ class PromotionEvidenceTest(unittest.TestCase):
         self.assertEqual(self.check(runs=[run(2), run(1)], jobs={1: failed, 2: passed()}), 2)
         self.refused("still running", runs=[run(1), run(2, status="in_progress", conclusion=None)])
 
+    def test_a_run_that_was_run_again_does_not_count(self):
+        self.refused("only a first attempt counts", runs=[run(run_attempt=2)])
+        self.refused("only a first attempt counts", runs=[run(1), run(2, run_attempt=2)])
+
+    def test_an_incomplete_record_hides_nothing(self):
+        for change in ({"head_sha": None}, {"id": "2"}, {"path": None}, {"run_attempt": None}):
+            with self.subTest(change):
+                self.refused("incomplete", runs=[run(1), run(2) | change])
+
     def test_every_job_counts_whatever_the_run_says(self):
         for conclusion in ("failure", "cancelled", "skipped", "timed_out", None):
             with self.subTest(conclusion):
@@ -81,7 +91,8 @@ class PromotionEvidenceTest(unittest.TestCase):
         self.refused("ended failure", runs=[run(conclusion="failure")])
 
     def test_a_missing_test_or_one_with_only_its_first_job(self):
-        for keep in (lambda name: not name.startswith("fuzz"), lambda name: name != "fuzz / run"):
+        for keep in (lambda name: not name.startswith("fuzz"), lambda name: name != "fuzz / run",
+                     lambda name: name != "e2e / run"):
             self.refused("held other tests", jobs=[j for j in passed() if keep(j["name"])])
 
     def test_jobs_that_were_not_all_read(self):
@@ -93,6 +104,9 @@ class PromotionEvidenceTest(unittest.TestCase):
         conformance = check_ci_parity.read_yaml((WORKFLOWS / "conformance.yml").read_text(encoding="utf-8"))["jobs"]
         self.assertEqual({f"conformance / {conformance[key]['name']}" for key in ("drift", "turbo", "publish")},
                          evidence.MAY_SKIP)
+        plans = {test: check_ci_parity.read_yaml((WORKFLOWS / f"{test}.yml").read_text(encoding="utf-8"))["jobs"]["plan"]
+                 for test in ("e2e", "fuzz")}
+        self.assertEqual({f"{test} / {plan['name']}" for test, plan in plans.items()}, evidence.PREPARES)
 
 
 if __name__ == "__main__":

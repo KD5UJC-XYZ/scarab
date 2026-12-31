@@ -8,9 +8,11 @@
 A promotion comes from `promote/<commit>`, an unmoving snapshot of `dev` (`pr_policy.promotion`). Its evidence is the
 newest run of `.github/workflows/promotion-tests.yml` started by hand on that branch at that commit, as GitHub recorded
 the run: a run on another branch, by another event or of another commit does not count, and an older run that passed does
-not outweigh a newer one that did not. Every job of it is read, each at its latest attempt, and must have succeeded: a
-run's own conclusion can turn green when only some of its failed jobs were run again. Only `MAY_SKIP` may be skipped, and
-each test of `TESTS` must have a job that ran.
+not outweigh a newer one that did not. It counts at its first attempt only, whole: after "Re-run failed jobs" a run's
+conclusion speaks for some of its jobs, so a failure is repeated as a new run (`open_promotion.py --test-again`). Every
+job must have succeeded; only `MAY_SKIP` may be skipped, and each test of `TESTS` must have a job that ran, not counting
+those that only prepare it (`PREPARES`). The run executes the workflows of the snapshot itself: they are `dev`'s, reviewed
+there, and `scripts/tests/test_nightly_source.py`, part of a required check of `dev`, holds them to the nightly tests.
 
 Every read fails closed. Read-only `gh api` calls; pure standard library.
 """
@@ -32,6 +34,8 @@ TESTS = frozenset({"e2e", "fuzz", "faults", "conformance", "secret-timing", "dev
 # what conformance.yml does for its nightly run or a publication alone
 MAY_SKIP = frozenset({"conformance / the published score is current", "conformance / measure uplc-turbo",
                       "conformance / publish to the reports repository"})
+# jobs that choose what to test and test nothing
+PREPARES = frozenset({"e2e / Scenarios", "fuzz / seeds"})
 SOURCE = " / source / "
 
 
@@ -52,10 +56,12 @@ def runs(api, repository, commit):
     found = listed.get("workflow_runs") if isinstance(listed, dict) else None
     require(isinstance(found, list) and listed.get("total_count") == len(found),
             "the promotion's test runs were not all read")
-    return [run for run in found if isinstance(run, dict) and type(run.get("id")) is int
-            and run.get("head_branch") == branch and run.get("head_sha") == commit
-            and run.get("event") == "workflow_dispatch"
-            and str(run.get("path", "")).split("@", 1)[0] == f".github/workflows/{WORKFLOW}"
+    require(all(isinstance(run, dict) and type(run.get("id")) is int and type(run.get("run_attempt")) is int
+                and all(isinstance(run.get(key), str) for key in ("head_branch", "head_sha", "event", "path", "status"))
+                for run in found), "a record of the promotion's test runs is incomplete")
+    return [run for run in found if run["head_branch"] == branch and run["head_sha"] == commit
+            and run["event"] == "workflow_dispatch"
+            and run["path"].split("@", 1)[0] == f".github/workflows/{WORKFLOW}"
             and (run.get("head_repository") or {}).get("full_name") == repository]
 
 
@@ -65,8 +71,9 @@ def check_jobs(jobs):
            if job.get("conclusion") != "success"
            and not (job.get("conclusion") == "skipped" and job.get("name") in MAY_SKIP)]
     require(not bad, "the promotion's tests did not all pass: " + "; ".join(sorted(bad)))
-    ran = {str(job["name"]).split(" / ", 1)[0] for job in jobs
-           if job.get("conclusion") == "success" and SOURCE not in str(job["name"])}
+    ran = {job["name"].split(" / ", 1)[0] for job in jobs
+           if job.get("conclusion") == "success" and SOURCE not in job["name"]
+           and job["name"] not in PREPARES}
     require(ran == TESTS, f"the promotion's run held other tests than {sorted(TESTS)}: {sorted(ran)}")
 
 
@@ -84,11 +91,13 @@ def check_commit(api, repository, commit):
     require(found, f"the promotion's tests have not run on promote/{commit}: "
             "scripts/open_promotion.py runs them and then opens the pull request")
     run = max(found, key=lambda run: run["id"])
-    require(run.get("status") == "completed", f"the promotion's tests are still running (run {run['id']})")
+    require(run["run_attempt"] == 1, f"run {run['id']} was run again, in part or whole: only a first attempt counts, so "
+            "start a new one with scripts/open_promotion.py --test-again")
+    require(run["status"] == "completed", f"the promotion's tests are still running (run {run['id']})")
     jobs, page = [], 1
     while True:
         answer = read(api, "the jobs of the promotion's tests",
-                      f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={page}")
+                      f"repos/{repository}/actions/runs/{run['id']}/attempts/1/jobs?per_page=100&page={page}")
         batch = answer.get("jobs") if isinstance(answer, dict) else None
         require(isinstance(batch, list) and all(isinstance(job, dict) and isinstance(job.get("name"), str)
                                                 for job in batch) and type(answer.get("total_count")) is int,
