@@ -1,10 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
 -- | Answers BLS12-381 expressions with the reference's own builtin modules: one JSON request a line
--- on standard input, one answer a line on standard output, in the same order.
+-- on standard input, one answer a line on standard output, in the same order. With @--self-test@ it reads
+-- nothing and checks instead that an exception in any computation reached becomes a tool error.
 module Main (main) where
 
-import Control.Exception (SomeException, displayException, evaluate, try)
+import Control.Exception (Exception, SomeException (..), displayException, evaluate, throw, try)
 import Control.Monad (unless, (>=>))
 import Data.Aeson (Value (..), eitherDecode, encode, object, parseJSON, withArray, withObject, withText, (.:), (.=))
 import qualified Data.Aeson.Key as Key
@@ -18,6 +19,8 @@ import Data.Foldable (toList, traverse_)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
+import System.Environment (getArgs)
+import System.Exit (die)
 import System.IO (BufferMode (..), hFlush, hSetBuffering, stdout)
 
 import Cardano.Crypto.EllipticCurve.BLS12_381 (BLSTError (..))
@@ -121,6 +124,7 @@ type Result = Either Stop
 data Group p = Group
   { gUncompress :: BS.ByteString -> Either BLSTError p
   , gCompress :: p -> BS.ByteString
+  , gEqual :: p -> p -> Bool
   , gAdd :: p -> p -> p
   , gNeg :: p -> p
   , gMul :: Integer -> p -> p
@@ -131,13 +135,30 @@ data Group p = Group
   }
 
 group1 :: Group G1.Element
-group1 = Group G1.uncompress G1.compress G1.add G1.neg G1.scalarMul G1.scalarMulE G1.multiScalarMul G1.hashToGroup "G1"
+group1 = Group G1.uncompress G1.compress (==) G1.add G1.neg G1.scalarMul G1.scalarMulE G1.multiScalarMul G1.hashToGroup "G1"
 
 group2 :: Group G2.Element
-group2 = Group G2.uncompress G2.compress G2.add G2.neg G2.scalarMul G2.scalarMulE G2.multiScalarMul G2.hashToGroup "G2"
+group2 = Group G2.uncompress G2.compress (==) G2.add G2.neg G2.scalarMul G2.scalarMulE G2.multiScalarMul G2.hashToGroup "G2"
+
+-- | The builtins of both groups and of the pairing.
+data Library p1 p2 ml = Library
+  { lG1 :: Group p1
+  , lG2 :: Group p2
+  , lMillerLoop :: p1 -> p2 -> ml
+  , lMulMlResult :: ml -> ml -> ml
+  , lFinalVerify :: ml -> ml -> Bool
+  }
+
+reference :: Library G1.Element G2.Element Pairing.MlResult
+reference = Library group1 group2 Pairing.millerLoop Pairing.mulMlResult Pairing.finalVerify
+
+-- | A computed value, evaluated before the evaluation goes on: a refusal later in the case must not
+-- discard a computation that would have raised an exception.
+reached :: a -> Result a
+reached a = a `seq` Right a
 
 decoded :: Either BLSTError p -> Result p
-decoded = either (Left . refusal) Right
+decoded = either (Left . refusal) reached
   where
     refusal BLST_BAD_ENCODING = Refused BadEncoding
     refusal BLST_POINT_NOT_ON_CURVE = Refused PointNotOnCurve
@@ -145,7 +166,7 @@ decoded = either (Left . refusal) Right
     refusal other = Unmapped ("uncompress: " <> show other)
 
 hashed :: Either BLS12_381_Error p -> Result p
-hashed (Right p) = Right p
+hashed (Right p) = reached p
 hashed (Left HashToCurveDstTooBig) = Left (Refused DstTooBig)
 hashed (Left BadCompressedData) = Left (Unmapped "hashToGroup: BadCompressedData")
 
@@ -153,49 +174,80 @@ hashed (Left BadCompressedData) = Left (Unmapped "hashToGroup: BadCompressedData
 -- line, which 'fail' writes. Only that constructor with exactly the operation's line is the refusal.
 bounded :: Text -> BuiltinResult p -> Result p
 bounded operation result = case result of
-  BuiltinSuccess p -> Right p
+  BuiltinSuccess p -> reached p
   BuiltinSuccessWithLogs logs _ -> Left (Unmapped (Text.unpack operation <> " logged " <> show (toList logs)))
   BuiltinFailure logs BuiltinEvaluationFailure
     | toList logs == ["Scalar exceeds 512-byte bound for " <> operation] -> Left (Refused ScalarOutOfBounds)
   BuiltinFailure logs err -> Left (Unmapped (Text.unpack operation <> ": " <> show err <> " " <> show (toList logs)))
 
+-- | Arguments first, from left to right, each evaluated before the next; the first refusal ends it.
 evalPoint :: Group p -> PointExpr -> Result p
 evalPoint g = go
   where
     go expr = case expr of
       Uncompress b -> decoded (gUncompress g b)
-      Add a b -> gAdd g <$> go a <*> go b
-      Neg a -> gNeg g <$> go a
-      Mul k a -> gMul g k <$> go a
+      Add a b -> do
+        p <- go a
+        q <- go b
+        reached (gAdd g p q)
+      Neg a -> go a >>= reached . gNeg g
+      Mul k a -> go a >>= reached . gMul g k
       MulBounded k a -> go a >>= bounded (gName g <> ".scalarMul") . gMulBounded g k
       Msm ks ps -> traverse go ps >>= bounded (gName g <> ".multiScalarMul") . gMsm g ks
       Hash message dst -> hashed (gHash g message dst)
 
-evalMiller :: MillerExpr -> Result Pairing.MlResult
-evalMiller (Loop a b) = Pairing.millerLoop <$> evalPoint group1 a <*> evalPoint group2 b
-evalMiller (MulMl a b) = Pairing.mulMlResult <$> evalMiller a <*> evalMiller b
-
-evalQuery :: Query -> Result Value
-evalQuery q = case q of
-  Compress G1 p -> compressed group1 p
-  Compress G2 p -> compressed group2 p
-  Equal G1 a b -> equal group1 a b
-  Equal G2 a b -> equal group2 a b
-  FinalVerify a b -> verdict <$> (Pairing.finalVerify <$> evalMiller a <*> evalMiller b)
+evalMiller :: Library p1 p2 ml -> MillerExpr -> Result ml
+evalMiller l = go
   where
-    compressed g p = (\e -> object ["point" .= Text.decodeUtf8 (Hex.encode (gCompress g e))]) <$> evalPoint g p
-    equal g a b = verdict <$> ((==) <$> evalPoint g a <*> evalPoint g b)
+    go (Loop a b) = do
+      p <- evalPoint (lG1 l) a
+      q <- evalPoint (lG2 l) b
+      reached (lMillerLoop l p q)
+    go (MulMl a b) = do
+      x <- go a
+      y <- go b
+      reached (lMulMlResult l x y)
+
+evalQuery :: Library p1 p2 ml -> Query -> Result Value
+evalQuery l q = case q of
+  Compress G1 p -> compressed (lG1 l) p
+  Compress G2 p -> compressed (lG2 l) p
+  Equal G1 a b -> equal (lG1 l) a b
+  Equal G2 a b -> equal (lG2 l) a b
+  FinalVerify a b -> do
+    x <- evalMiller l a
+    y <- evalMiller l b
+    verdict <$> reached (lFinalVerify l x y)
+  where
+    compressed g e = do
+      p <- evalPoint g e
+      encoded <- reached (gCompress g p)
+      pure (object ["point" .= Text.decodeUtf8 (Hex.encode encoded)])
+    equal g a b = do
+      p <- evalPoint g a
+      q' <- evalPoint g b
+      verdict <$> reached (gEqual g p q')
     verdict v = object ["verdict" .= (v :: Bool)]
 
-answer :: BL.ByteString -> Value
+respond :: Library p1 p2 ml -> Text -> Query -> Value
+respond l ident q = case evalQuery l q of
+  Right result -> object ["id" .= ident, "answer" .= result]
+  Left (Refused r) -> object ["id" .= ident, "answer" .= object ["refused" .= show r]]
+  Left (Unmapped detail) -> toolError (String ident) detail
+
+-- | The line of an answer, computed and encoded in full; an exception on the way is a tool error.
+settle :: Value -> Value -> IO BL.ByteString
+settle ident value = either raised id <$> try (evaluate (BL.length encoded `seq` encoded))
+  where
+    encoded = encode value
+    raised (SomeException err) = encode (toolError ident (displayException err))
+
+answer :: BL.ByteString -> IO BL.ByteString
 answer line = case eitherDecode line of
-  Left err -> toolError Null err
-  Right value -> case parseEither request value of
+  Left err -> settle Null (toolError Null err)
+  Right value -> settle (identifier value) $ case parseEither request value of
     Left err -> toolError (identifier value) err
-    Right (ident, q) -> case evalQuery q of
-      Right result -> object ["id" .= ident, "answer" .= result]
-      Left (Refused r) -> object ["id" .= ident, "answer" .= object ["refused" .= show r]]
-      Left (Unmapped detail) -> toolError (String ident) detail
+    Right (ident, q) -> respond reference ident q
 
 toolError :: Value -> String -> Value
 toolError ident detail = object ["id" .= ident, "toolError" .= detail]
@@ -205,15 +257,85 @@ identifier :: Value -> Value
 identifier (Object o) = maybe Null id (KeyMap.lookup "id" o)
 identifier _ = Null
 
-main :: IO ()
-main = do
-  hSetBuffering stdout LineBuffering
-  BL.getContents >>= traverse_ one . BL.lines
-  hFlush stdout
+-- | The self-test: the reference with one operation whose result raises an exception when evaluated.
+-- Every such operation is reached in a case that a later operand refuses, where only 'reached' sees it.
+data Raised = Raised
+  deriving Show
+
+instance Exception Raised
+
+raising :: a
+raising = throw Raised
+
+-- | Each operation of a group made to raise, with an expression that calls it. Refusals stay.
+faults :: [(String, Group p -> Group p, PointExpr)]
+faults =
+  [ ("uncompress", \g -> g {gUncompress = fmap (const raising) . gUncompress g}, Uncompress infinity)
+  , ("add", \g -> g {gAdd = \_ _ -> raising}, Add good good)
+  , ("neg", \g -> g {gNeg = const raising}, Neg good)
+  , ("mul", \g -> g {gMul = \_ _ -> raising}, Mul 2 good)
+  , ("mulBounded", \g -> g {gMulBounded = \k p -> raising <$ gMulBounded g k p}, MulBounded 2 good)
+  , ("msm", \g -> g {gMsm = \ks ps -> raising <$ gMsm g ks ps}, Msm [2] [good])
+  , ("hash", \g -> g {gHash = \m d -> raising <$ gHash g m d}, good)
+  ]
+  where infinity = BS.cons 0xc0 (BS.replicate 47 0)
+
+good, refused :: PointExpr
+good = Hash "" ""
+refused = Uncompress ""
+
+selfTest :: IO ()
+selfTest = do
+  failures <- concat <$> traverse check (concat [ofGroup1, ofGroup2, ofPairing])
+  unless (null failures) (die (unlines failures))
+  putStrLn "self-test passed"
   where
-    -- The answer is computed and encoded in full before any of its line is written.
-    one line = do
-      result <- try (evaluate (forced (encode (answer line))))
-      BL.putStrLn (either (raised line) id result)
-    raised line err = encode (toolError (either (const Null) identifier (eitherDecode line)) (displayException (err :: SomeException)))
-    forced encoded = BL.length encoded `seq` encoded
+    ofGroup1 = [(name, respond reference {lG1 = fault group1}, atG1 e) | (name, fault, e) <- faults]
+    ofGroup2 =
+      [ (name, respond reference {lG2 = fault group2}, atG2 (widen e)) | (name, fault, e) <- faults]
+    ofPairing =
+      [ ("loop", respond reference {lMillerLoop = \_ _ -> raising}, atMiller loop)
+      , ("mulMl", respond reference {lMulMlResult = \_ _ -> raising}, atMiller (MulMl loop loop))
+      ]
+    loop = Loop good good
+    -- Infinity is twice as long in G2.
+    widen (Uncompress b) = Uncompress (b <> BS.replicate 48 0)
+    widen e = e
+    atG1 e = atGroup G1 e
+      <> [("loop", FinalVerify (Loop e refused) loop, FinalVerify (Loop refused refused) loop)]
+    atG2 e = atGroup G2 e
+      <> [("finalVerify", FinalVerify (Loop good e) (Loop refused good), FinalVerify (Loop refused e) loop)]
+    -- A case that reaches the expression before a refusal, and one refused before it.
+    atGroup c e =
+      [ ("add", Compress c (Add e refused), Compress c (Add refused e))
+      , ("equal", Equal c e refused, Equal c refused e)
+      , ("msm", Compress c (Msm [1, 1] [e, refused]), Compress c (Msm [1, 1] [refused, e]))
+      , ("bound", Compress c (Add (MulBounded (2 ^ (4096 :: Int)) e) good), Compress c (Neg refused))
+      ]
+    atMiller e =
+      [ ("mulMl", FinalVerify (MulMl e (Loop refused good)) loop, FinalVerify (MulMl (Loop refused good) e) loop)
+      , ("finalVerify", FinalVerify e (Loop refused good), FinalVerify (Loop refused good) e)
+      ]
+    check (name, faulty, places) = concat <$> traverse (checkPlace name faulty) places
+    checkPlace :: String -> (Text -> Query -> Value) -> (String, Query, Query) -> IO [String]
+    checkPlace name faulty (place, before, after) = do
+      seen <- run faulty before
+      sound <- run (respond reference) before
+      unreached <- run faulty after
+      pure $
+        [name <> " in " <> place <> ": the exception was not seen: " <> BL.unpack seen | seen /= raisedLine]
+          <> [name <> " in " <> place <> ": no refusal without the exception" | not (isRefusal sound)]
+          <> [name <> " in " <> place <> ": evaluated after a refusal" | not (isRefusal unreached)]
+    run respondWith q = settle (String "self-test") (respondWith "self-test" q)
+    isRefusal line = line `elem` [encode (object ["id" .= ident, "answer" .= object ["refused" .= show r]]) | r <- [BadEncoding, ScalarOutOfBounds]]
+    raisedLine = encode (toolError (String ident) (displayException Raised))
+    ident = "self-test" :: Text
+
+main :: IO ()
+main = getArgs >>= \args -> case args of
+  [] -> do
+    hSetBuffering stdout LineBuffering
+    BL.getContents >>= traverse_ (answer >=> BL.putStrLn) . BL.lines
+    hFlush stdout
+  ["--self-test"] -> selfTest
+  _ -> die "usage: scarab-plutus-oracle [--self-test]"
