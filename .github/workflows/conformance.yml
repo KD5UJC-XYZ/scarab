@@ -85,9 +85,8 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/scarab
-          key: sbt-conformance-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          key: sbt-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
-            sbt-conformance-${{ runner.os }}-
             sbt-${{ runner.os }}-
 
       - name: Write and check the reports
@@ -215,9 +214,8 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/scarab
-          key: sbt-conformance-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          key: sbt-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
-            sbt-conformance-${{ runner.os }}-
             sbt-${{ runner.os }}-
 
       # run.py probes the CPU in the image before it builds the tools: off the reference CPU, and without
@@ -358,3 +356,14 @@ jobs:
             --repo-url git@github.com:KD5UJC-XYZ/scarab-conformance.git \
             --identity 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' \
             "${runs[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  verdict:
+    needs: [source, reports]
+    if: ${{ !cancelled() && needs.source.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.ledger-rules && inputs.uplc-conformance && inputs.cbor-decoding) }}
+    permissions:
+      statuses: write
+    uses: ./.github/workflows/nightly-verdict.yml
+    with:
+      name: conformance
+      sha: ${{ needs.source.outputs.sha }}
+      passed: ${{ needs.reports.result == 'success' }}

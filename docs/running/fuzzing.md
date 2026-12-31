@@ -86,9 +86,9 @@ fuzz target address-and-output failed with seed 1 (reproduce: fuzz 3000 1 1 addr
 Run that command to see it again (the shrinking removes chunks of the input, then zeroes bytes). To keep it, paste
 the hex into a regression test next to the decoder (see `DecoderRobustnessSuite`), minimise it by hand if the
 shrunk input is still large, and record the finding in [findings.md](../findings.md). The nightly workflow
-`.github/workflows/fuzz.yml` runs `fuzz 60000 <date-based seed> 8` and keeps the log of a failing run for 30 days;
-start it by hand with other values from the Actions tab (`cases`, `first-seed`, `seeds`). The nightly keeps its
-rotating seeds. The pull-request workflow [fuzz-gate.yml](../../.github/workflows/fuzz-gate.yml)
+`.github/workflows/fuzz.yml` runs `fuzz 60000` over eight date-based seeds, in four jobs of two seeds, and keeps the logs for 30 days; start it by
+hand with other values from the Actions tab (`cases`, `first-seed`, `seeds`). The nightly keeps its rotating seeds, and
+"Re-run failed jobs" repeats the same ones. The pull-request workflow [fuzz-gate.yml](../../.github/workflows/fuzz-gate.yml)
 runs the fixed-seed command `fuzz 100000 1 4` when its detection step's path list matches the change.
 The workflow maintains that list, including storage and node readers, fuzz inputs and build tooling.
 The job always reports; when no selected path changes, it skips the fuzz steps and passes. Manual
