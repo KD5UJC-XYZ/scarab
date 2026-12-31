@@ -1,189 +1,191 @@
 # SPDX-License-Identifier: Apache-2.0
-import copy
-import hashlib
-import os
+"""The rulesets of the cutover, their owner's audit, and the tool that opens a promotion."""
+import json
 from pathlib import Path
 import sys
-import subprocess
-import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import open_promotion
 from pr_policy import PolicyError
 import promotion_rules as rules
-from promote_main import promote
-from promotion_audit import approved_bytes
-from publication_common import canonical
-from test_pr_policy import pull_request
+from test_promotion_evidence import OTHER, SHA, job, passed, run
+
+REPO = "example/scarab"
 
 
-class GitHubFixture:
-    def __init__(self):
-        self.pr = pull_request()
-        self.rules = [dict(rule, id=index) for index, rule in enumerate(rules.rulesets(100, 200), 1)]
-        for rule, mode in zip(self.rules, ["never", "pull_requests_only", "never", "never"]):
-            rule.update(updated_at="2026-10-21T12:00:00Z", source_type="Repository",
-                        source="example/scarab", current_user_can_bypass=mode)
-        self.base = "b" * 40
-        self.mutations = []
-
-    def request(self, method, path, body=None):
-        if method == "PUT":
-            self.mutations.append((path, body))
-            return {"merged": True, "sha": "c" * 40}
-        if path.endswith("/rulesets?includes_parents=true&per_page=100"):
-            return [{"id": rule["id"]} for rule in self.rules]
-        if "/rulesets/" in path:
-            return next(rule for rule in self.rules if rule["id"] == int(path.rsplit("/", 1)[1]))
-        if path.endswith("/pulls/8"):
-            return copy.deepcopy(self.pr)
-        if path.endswith("/git/ref/heads/main"):
-            return {"object": {"sha": self.base}}
-        if path == "/repos/example/scarab":
-            return {"id": 42, "default_branch": "main"}
-        raise AssertionError("unexpected request " + path)
+def installed():
+    """The rulesets as GitHub returns them to the owner."""
+    return [dict(rule, id=index, updated_at="2026-10-21T12:00:00Z", source_type="Repository", source=REPO,
+                 current_user_can_bypass="always" if rule["bypass_actors"] else "never")
+            for index, rule in enumerate(rules.rulesets(200), 1)]
 
 
-class PromotionTests(unittest.TestCase):
-    def run_promotion(self, fixture, **overrides):
-        args = dict(repository="example/scarab", repository_id=42, number=8, expected_head="a" * 40,
-                    expected_base="b" * 40, promotion_app_id=100, release_app_id=200,
-                    mode="dev-only-main", invocation_ref="refs/heads/main", invocation_sha="b" * 40)
-        args.update(overrides)
-        return promote(fixture, **args)
+def redacted(actual):
+    """As GitHub returns them to an App without administration."""
+    return [{key: value for key, value in rule.items() if key != "bypass_actors"} for rule in actual]
 
-    def test_merge_uses_explicit_head_cas_and_no_bypass(self):
-        api = GitHubFixture()
-        result = self.run_promotion(api)
-        self.assertTrue(result["merged"])
-        self.assertEqual(api.mutations, [("/repos/example/scarab/pulls/8/merge",
-                                         {"sha": "a" * 40, "merge_method": "merge"})])
 
-    def test_shared_green_sha_does_not_authorize_feature_to_main(self):
-        api = GitHubFixture()
-        self.run_promotion(api)
-        api.mutations.clear()
-        api.pr = pull_request(head="feature")
-        with self.assertRaisesRegex(PolicyError, "only dev"):
-            self.run_promotion(api)
-        self.assertFalse(api.mutations)
+def named(name):
+    return next(rule for rule in rules.rulesets(200) if rule["name"] == name)
 
-    def test_no_merge_before_cutover_or_from_an_untrusted_workflow(self):
-        for override in [{"mode": "transition"}, {"invocation_ref": "refs/heads/feature"},
-                         {"expected_head": "d" * 40}, {"expected_base": "e" * 40},
-                         {"invocation_sha": "e" * 40}]:
-            api = GitHubFixture()
-            with self.subTest(override=override), self.assertRaises(PolicyError):
-                self.run_promotion(api, **override)
-            self.assertFalse(api.mutations)
 
-    def test_changed_rules_or_bypass_actors_refuse_before_merge(self):
-        for mutate in [lambda r: r[0].update(enforcement="disabled"),
-                       lambda r: r[0]["bypass_actors"].append({"actor_id": 100, "actor_type": "Integration", "bypass_mode": "always"}),
-                       lambda r: r[1]["bypass_actors"][0].update(bypass_mode="always"),
-                       lambda r: r[3]["bypass_actors"].append({"actor_id": 200, "actor_type": "Integration", "bypass_mode": "always"})]:
-            api = GitHubFixture()
-            mutate(api.rules)
-            with self.assertRaisesRegex(PolicyError, "ruleset"):
-                self.run_promotion(api)
-            self.assertFalse(api.mutations)
+class RulesetTests(unittest.TestCase):
+    def test_only_the_release_app_bypasses_and_only_the_creation_of_a_tag(self):
+        self.assertEqual([(rule["name"], actor["actor_id"], [r["type"] for r in rule["rules"]])
+                          for rule in rules.rulesets(200) for actor in rule["bypass_actors"]],
+                         [("Scarab authorized release tags", 200, ["creation"])])
+        for app in (0, None, "200", rules.ACTIONS_APP_ID):
+            with self.subTest(app), self.assertRaises(PolicyError):
+                rules.rulesets(app)
 
-    def test_stale_draft_closed_pending_or_blocked_pr_never_merges(self):
-        for patch in [{"draft": True}, {"state": "closed"}, {"mergeable": None},
-                      {"mergeable_state": "blocked"}, {"base": dict(pull_request()["base"], ref="dev")}]:
-            api = GitHubFixture()
-            api.pr.update(patch)
-            with self.subTest(patch=patch), self.assertRaises(PolicyError):
-                self.run_promotion(api)
-            self.assertFalse(api.mutations)
-        api = GitHubFixture()
-        api.base = "d" * 40
-        with self.assertRaisesRegex(PolicyError, "advanced"):
-            self.run_promotion(api)
-        self.assertFalse(api.mutations)
+    def test_every_reviewed_branch_is_in_one_ruleset_with_every_check(self):
+        reviewed = [rule for rule in rules.rulesets(200) if any(r["type"] == "pull_request" for r in rule["rules"])]
+        self.assertEqual(sorted(ref for rule in reviewed for ref in rule["conditions"]["ref_name"]["include"]),
+                         sorted("refs/heads/" + branch for branch in rules.BRANCHES))
+        for rule in reviewed:
+            by_type = {r["type"]: r.get("parameters") for r in rule["rules"]}
+            queue = by_type.get("merge_queue")
+            with self.subTest(rule["name"]):
+                self.assertEqual([c["context"] for c in by_type["required_status_checks"]["required_status_checks"]],
+                                 rules.CHECKS)
+                self.assertEqual(by_type["required_status_checks"]["strict_required_status_checks_policy"],
+                                 queue is None, "a queue tests the merged commit; without one the head must be current")
+                if queue is not None:
+                    self.assertEqual([queue["merge_method"].lower()], by_type["pull_request"]["allowed_merge_methods"])
 
-    def test_redacted_bypass_requires_reviewed_unchanged_owner_snapshot(self):
-        api = GitHubFixture()
-        audit = rules.owner_audit(api.rules, 100, 200, "example/scarab")
-        for rule in api.rules:
-            del rule["bypass_actors"]
+    def test_main_merges_one_promotion_at_a_time(self):
+        queue = next(r["parameters"] for r in named("Scarab main")["rules"] if r["type"] == "merge_queue")
+        self.assertEqual((queue["merge_method"], queue["max_entries_to_build"], queue["max_entries_to_merge"]),
+                         ("MERGE", 1, 1))
+
+    def verify(self, actual, audit=None, role="release"):
+        rules.verify_rulesets(actual, 200, audit=audit, actor_role=role, repository=REPO)
+
+    def test_the_release_app_reads_redacted_rules_against_the_owners_audit(self):
+        actual = installed()
+        audit = rules.owner_audit(actual, 200, REPO)
+        self.verify(actual)
+        self.verify(redacted(actual), audit)
         with self.assertRaisesRegex(PolicyError, "owner-reviewed"):
-            self.run_promotion(api)
-        self.assertFalse(api.mutations)
-        self.assertTrue(self.run_promotion(api, ruleset_audit=audit)["merged"])
+            self.verify(redacted(actual))
 
-    def test_audited_identity_version_and_actual_app_authority_must_match(self):
-        for patch in [{"id": 90}, {"updated_at": "2026-10-21T12:00:01Z"},
-                      {"source": "other/scarab"}, {"current_user_can_bypass": "always"}]:
-            api = GitHubFixture()
-            audit = rules.owner_audit(api.rules, 100, 200, "example/scarab")
-            for rule in api.rules:
-                del rule["bypass_actors"]
-            api.rules[0].update(patch)
-            with self.subTest(patch=patch), self.assertRaises(PolicyError):
-                self.run_promotion(api, ruleset_audit=audit)
-            self.assertFalse(api.mutations)
-
-    def test_snapshot_is_not_an_override_for_visible_wrong_actors(self):
-        api = GitHubFixture()
-        audit = rules.owner_audit(api.rules, 100, 200, "example/scarab")
-        api.rules[0]["bypass_actors"].append(
-            {"actor_id": 200, "actor_type": "Integration", "bypass_mode": "always"})
+    def test_a_changed_rule_or_authority_is_refused(self):
+        for index, patch in [(0, {"id": 90}), (0, {"updated_at": "2026-10-21T12:00:01Z"}), (0, {"source": "o/s"}),
+                             (0, {"enforcement": "disabled"}), (0, {"current_user_can_bypass": "always"}),
+                             (4, {"current_user_can_bypass": "never"}), (5, {"current_user_can_bypass": "always"})]:
+            actual = installed()
+            audit = rules.owner_audit(actual, 200, REPO)
+            actual[index].update(patch)
+            with self.subTest(patch), self.assertRaises(PolicyError):
+                self.verify(redacted(actual), audit)
+        actual = installed()
+        audit = rules.owner_audit(actual, 200, REPO)
+        actual[0]["bypass_actors"] = [{"actor_id": 200, "actor_type": "Integration", "bypass_mode": "always"}]
         with self.assertRaises(PolicyError):
-            self.run_promotion(api, ruleset_audit=audit)
-        self.assertFalse(api.mutations)
+            self.verify(actual, audit)
 
-    def test_owner_snapshot_requires_real_repository_metadata_and_complete_actors(self):
-        for field in ["bypass_actors", "id", "updated_at", "source", "source_type"]:
-            api = GitHubFixture()
-            del api.rules[0][field]
-            with self.subTest(field=field), self.assertRaises(PolicyError):
-                rules.owner_audit(api.rules, 100, 200, "example/scarab")
+    def test_the_audit_needs_the_servers_identity_and_the_actors(self):
+        for field in ("bypass_actors", "id", "updated_at", "source", "source_type"):
+            actual = installed()
+            del actual[0][field]
+            with self.subTest(field), self.assertRaises(PolicyError):
+                rules.owner_audit(actual, 200, REPO)
 
-    def test_release_app_requires_separate_creation_only_authority(self):
-        api = GitHubFixture()
-        audit = rules.owner_audit(api.rules, 100, 200, "example/scarab")
-        for rule, mode in zip(api.rules, ["never", "never", "always", "never"]):
-            del rule["bypass_actors"]
-            rule["current_user_can_bypass"] = mode
-        rules.verify_rulesets(api.rules, 100, 200, audit=audit, actor_role="release", repository="example/scarab")
-        api.rules[3]["current_user_can_bypass"] = "always"
-        with self.assertRaisesRegex(PolicyError, "authority"):
-            rules.verify_rulesets(api.rules, 100, 200, audit=audit, actor_role="release", repository="example/scarab")
 
-    def test_approval_input_is_strict_bounded_data_and_cannot_change_policy(self):
-        audit = rules.owner_audit(GitHubFixture().rules, 100, 200, "example/scarab")
-        self.assertEqual(approved_bytes(canonical(audit), "example/scarab", 100, 200), canonical(audit))
-        for encoded in [b'{"schemaVersion":1,"schemaVersion":1}', b' ' * 65537,
-                        canonical(dict(audit, repository="other/scarab"))]:
-            with self.subTest(encoded=encoded[:80]), self.assertRaises(ValueError):
-                approved_bytes(encoded, "example/scarab", 100, 200)
-        audit['rulesets'][0]['bypass_actors'] = [
-            {"actor_id": 100, "actor_type": "Integration", "bypass_mode": "always"}]
-        with self.assertRaises(PolicyError):
-            approved_bytes(canonical(audit), "example/scarab", 100, 200)
+class GitHub:
+    """dev at SHA, `ahead` commits before main; a dispatched run ends after `ends` more looks with `jobs`."""
 
-    def test_preflight_retains_exact_digest_and_changed_artifact_refuses_before_key(self):
-        audit = rules.owner_audit(GitHubFixture().rules, 100, 200, "example/scarab")
-        tool = Path(__file__).resolve().parents[1] / 'promotion_audit.py'
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            artifact = root / 'audit.json'
-            environment = dict(os.environ, RULESET_AUDIT=canonical(audit).decode(),
-                               GITHUB_OUTPUT=str(root / 'outputs'), GITHUB_STEP_SUMMARY=str(root / 'summary'))
-            command = [sys.executable, str(tool), '--repository', 'example/scarab',
-                       '--promotion-app-id', '100', '--release-app-id', '200']
-            subprocess.run([*command, '--output', str(artifact)], env=environment, check=True,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-            self.assertEqual((root / 'outputs').read_text(), 'sha256=' + digest + '\n')
-            self.assertIn(digest, (root / 'summary').read_text())
-            verify = [*command, '--input', str(artifact), '--expected-sha256', digest]
-            subprocess.run(verify, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            artifact.write_bytes(artifact.read_bytes() + b' ')
-            refused = subprocess.run(verify, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn(b'artifact digest differs', refused.stderr)
+    def __init__(self, runs=(), jobs=None, branch=None, pulls=(), ahead=3, base=SHA, ends=2):
+        self.runs, self.jobs, self.branch, self.pulls = list(runs), jobs or {}, branch, list(pulls)
+        self.ahead, self.base, self.ends, self.did, self.slept = ahead, base, ends, [], 0
+
+    def __call__(self, *args):
+        if args[:2] == ("-X", "POST"):
+            fields = dict(a.split("=", 1) for a in args[3:] if a != "-f")
+            self.did.append(args[2].removeprefix(f"repos/{REPO}/"))
+            if args[2].endswith("/git/refs"):
+                self.branch = fields["sha"]
+            elif args[2].endswith("/dispatches"):
+                assert fields == {"ref": f"promote/{SHA}"}
+                self.runs.append(run(len(self.runs) + 1, status="in_progress", conclusion=None))
+            else:
+                self.pull = fields
+                return json.dumps({"html_url": "new"})
+            return ""
+        path, = args
+        if path.endswith("/git/ref/heads/dev"):
+            return json.dumps({"object": {"sha": SHA}})
+        if "/compare/main..." in path:
+            return json.dumps({"ahead_by": self.ahead})
+        if "/compare/" in path:
+            return json.dumps({"merge_base_commit": {"sha": self.base}})
+        if "/matching-refs/" in path:
+            return json.dumps([{"ref": f"refs/heads/promote/{SHA}", "object": {"sha": self.branch}}]
+                              if self.branch else [])
+        if "/workflows/promotion-tests.yml/" in path:
+            return json.dumps({"total_count": len(self.runs), "workflow_runs": self.runs})
+        if "/workflows/" in path:
+            return json.dumps({"workflow_runs": [{"conclusion": "failure", "created_at": "2026-12-30T01:00:00Z",
+                                                  "html_url": "nightly"}]})
+        if "/jobs?" in path:
+            jobs = self.jobs.get(int(path.split("/runs/")[1].split("/")[0]), passed())
+            return json.dumps({"total_count": len(jobs), "jobs": jobs})
+        assert "/pulls?" in path, path
+        return json.dumps(self.pulls)
+
+    def sleep(self, seconds):
+        self.slept += seconds
+        if self.slept >= 60 * self.ends:
+            self.runs[-1].update(status="completed", conclusion="success")
+
+    def promote(self, **kwargs):
+        return open_promotion.promote(self, REPO, sleep=self.sleep, clock=lambda: self.slept, **kwargs)
+
+
+class OpenPromotionTests(unittest.TestCase):
+    ALL = ["git/refs", "actions/workflows/promotion-tests.yml/dispatches", "pulls"]
+
+    def test_from_nothing_it_makes_the_branch_tests_it_and_opens_the_pull_request(self):
+        api = GitHub()
+        self.assertEqual(api.promote(), "new")
+        self.assertEqual(api.did, self.ALL)
+        self.assertEqual((api.pull["base"], api.pull["head"]), ("main", f"promote/{SHA}"))
+        self.assertIn("/actions/runs/1", api.pull["body"])
+        self.assertIn("- fuzz: failure, 2026-12-30, nightly", api.pull["body"])
+
+    def test_what_is_done_is_not_done_again(self):
+        api = GitHub(runs=[run()], branch=SHA)
+        api.promote()
+        self.assertEqual(api.did, ["pulls"])
+        api = GitHub(runs=[run()], branch=SHA, pulls=[{"html_url": "there"}])
+        self.assertEqual((api.promote(), api.did), ("there", []))
+        api = GitHub(runs=[run(status="in_progress", conclusion=None)], branch=SHA)
+        api.promote()
+        self.assertEqual(api.did, ["pulls"], "a run that is going is waited for")
+
+    def test_a_failure_opens_nothing_and_is_repeated_only_when_asked(self):
+        failed = {1: [job("e2e / run", "failure")]}
+        api = GitHub(runs=[run(conclusion="failure")], jobs=failed, branch=SHA)
+        with self.assertRaisesRegex(PolicyError, "did not all pass"):
+            api.promote()
+        self.assertEqual(api.did, [])
+        api.promote(again=True)
+        self.assertEqual(api.did, self.ALL[1:])
+
+    def test_what_cannot_be_promoted_is_refused_before_anything_is_made(self):
+        for kwargs, message in [(dict(base=OTHER), "not a commit of dev"), (dict(ahead=0), "already holds"),
+                                (dict(branch=OTHER), "not at its commit")]:
+            api = GitHub(**kwargs)
+            with self.subTest(message), self.assertRaisesRegex(PolicyError, message):
+                api.promote()
+            self.assertEqual(api.did, [])
+
+    def test_a_run_that_does_not_end_opens_nothing(self):
+        api = GitHub(ends=1000)
+        with self.assertRaisesRegex(PolicyError, "not ended in time"):
+            api.promote(timeout=300)
+        self.assertEqual(api.did, self.ALL[:2])
 
 
 if __name__ == "__main__":

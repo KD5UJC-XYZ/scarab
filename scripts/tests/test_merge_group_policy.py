@@ -356,6 +356,10 @@ class PromotionGroupTests(unittest.TestCase):
     def test_before_the_cutover_main_squashes_as_before(self):
         self.refused("the queue must squash", mode="transition")
 
+    def test_before_the_cutover_a_promotion_does_not_pass_as_a_squashed_entry(self):
+        squashed = self.merge(self.base, tree=self.snapshot + "^{tree}")
+        self.refused("after the cutover only", head=squashed, mode="transition")
+
 
 if __name__ == "__main__":
     unittest.main()

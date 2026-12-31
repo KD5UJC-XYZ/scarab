@@ -235,6 +235,9 @@ def check_pull_request(api, git, repository, repository_id, mode, target, target
                 f"#{number}: the queue's commit {entry['head'][:9]} does not merge its promote/<commit> branch")
         promotion_evidence.check_commit(api, repository, entry["snapshot"])
     else:
+        # its tests are read only for a merged entry, and `pr_policy` leaves a promotion's body and files unchecked
+        require(not policy.promotion(pr),
+                f"#{number}: a promotion is merged by the queue of main, after the cutover only")
         check_entry_holds_head(git, entry, pr)
     policy.evaluate(pr, repository, repository_id, mode)
     head = pr["head"]["sha"]

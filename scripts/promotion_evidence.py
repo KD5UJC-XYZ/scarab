@@ -43,23 +43,20 @@ def read(api, what, *args):
         raise policy.PolicyError(f"the API's answer for {what} is not JSON") from error
 
 
-def newest_run(api, repository, commit):
-    """The newest run of the promotion's tests on `promote/<commit>` at `commit`."""
+def runs(api, repository, commit):
+    """The runs of the promotion's tests started by hand on `promote/<commit>` at `commit`."""
     branch = f"promote/{commit}"
     listed = read(api, "the promotion's test runs",
                   f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
                   f"?event=workflow_dispatch&branch={branch}&head_sha={commit}&per_page=100")
-    runs = listed.get("workflow_runs") if isinstance(listed, dict) else None
-    require(isinstance(runs, list) and listed.get("total_count") == len(runs),
+    found = listed.get("workflow_runs") if isinstance(listed, dict) else None
+    require(isinstance(found, list) and listed.get("total_count") == len(found),
             "the promotion's test runs were not all read")
-    mine = [run for run in runs if isinstance(run, dict) and type(run.get("id")) is int
+    return [run for run in found if isinstance(run, dict) and type(run.get("id")) is int
             and run.get("head_branch") == branch and run.get("head_sha") == commit
             and run.get("event") == "workflow_dispatch"
             and str(run.get("path", "")).split("@", 1)[0] == f".github/workflows/{WORKFLOW}"
             and (run.get("head_repository") or {}).get("full_name") == repository]
-    require(mine, f"the promotion's tests have not run on {branch}: "
-            f"gh workflow run {WORKFLOW} --ref {branch}, then run this check again")
-    return max(mine, key=lambda run: run["id"])
 
 
 def check_jobs(jobs):
@@ -73,13 +70,20 @@ def check_jobs(jobs):
     require(ran == TESTS, f"the promotion's run held other tests than {sorted(TESTS)}: {sorted(ran)}")
 
 
-def check_commit(api, repository, commit):
-    """The id of the run that shows `commit` may be promoted; `PolicyError` with the reason otherwise."""
+def check_on_dev(api, repository, commit):
     require(isinstance(commit, str) and policy.COMMIT.fullmatch(commit), "missing full source commit")
     compared = read(api, "the comparison with dev", f"repos/{repository}/compare/{commit}...dev?per_page=1")
     require(((compared.get("merge_base_commit") or {}) if isinstance(compared, dict) else {}).get("sha") == commit,
             f"{commit[:9]} is not a commit of dev")
-    run = newest_run(api, repository, commit)
+
+
+def check_commit(api, repository, commit):
+    """The id of the run that shows `commit` may be promoted; `PolicyError` with the reason otherwise."""
+    check_on_dev(api, repository, commit)
+    found = runs(api, repository, commit)
+    require(found, f"the promotion's tests have not run on promote/{commit}: "
+            "scripts/open_promotion.py runs them and then opens the pull request")
+    run = max(found, key=lambda run: run["id"])
     require(run.get("status") == "completed", f"the promotion's tests are still running (run {run['id']})")
     jobs, page = [], 1
     while True:
