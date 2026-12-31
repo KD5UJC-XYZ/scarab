@@ -98,7 +98,7 @@
    "evidence": [
     "MuxEgressSuite"
    ],
-   "note": "the job's wait for an empty Wanton, from which the muxer takes a fragment before it writes it; under 11.2",
+   "note": "the job's wait for an empty Wanton, from which the muxer takes a fragment before it writes it; under 11.2 and 12.0 (the same wait at ouroboros-network e1d9cb90)",
    "structure": "same",
    "upstream": [
     {
