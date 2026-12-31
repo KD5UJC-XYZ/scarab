@@ -476,6 +476,19 @@ A claim of compatibility needs evidence a reader can check:
   (decided 2026-10-29, [#400](https://github.com/KD5UJC-XYZ/scarab/issues/400#issuecomment-6506671003); both
   sections required from level 1, owner decision 2026-11-04 — [decisions register](docs/decisions.md#process),
   [#778](https://github.com/KD5UJC-XYZ/scarab/pull/778)).
+- A pull request that changes a control file is a pull request of its own, titled with the type `ci`
+  (`ci(policy): ...`), that touches nothing but control files, documentation and the rest of `scripts/` and
+  `.github/`. The control files decide which checks a pull request's CI runs and how they pass, how its review is
+  judged, and what agents are told: the workflows, the guard registry and its runner, the change classifier, the
+  test shards' planner and the other scripts the required jobs rest on, this policy and the review script, and
+  `AGENTS.md` (`CONTROL_PATHS` in `scripts/pr_policy.py`), with every module under `scripts/` that one of them
+  imports. A pull request's other checks run its own workflows and scripts, so every other pull request is judged
+  by the target branch's. The guard registry may gain guards with the code they check; leaving one out or changing
+  one is a control change. A guard's own rules and data are not control files: they change with the code they check.
+  The policy also runs the storage format guard as the target branch holds it over the pull request's files, read as
+  data, unless the pull request changes the guard, which makes it a storage format change. A promotion of `dev` and
+  a storage format change are not held to the control rule; a bot's pull request is
+  ([#2073](https://github.com/KD5UJC-XYZ/scarab/issues/2073)).
 
 A persisted-format change starts by asking the owner ([FMT-1](docs/design-rules.md#fmt-1)); only with the owner's
 approval, given in the chat session doing the work, does it follow the
