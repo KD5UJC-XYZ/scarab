@@ -45,10 +45,7 @@
   "def consensus.ShelleyHeaderRules.refuseByron": {
    "class": "Gap",
    "digest": "56f17137470feb08",
-   "evidence": [
-    "HeaderRulesSuite"
-   ],
-   "note": "A Byron header under a ledger of a Shelley-based era: the forecast's range, the envelope of every era, then the mismatch of the eras, which always holds, as no forecast goes back to Byron. The forecast's bound is a BigInt sum, where the reference's Word64 one wraps within a stability window of slot 2^64",
+   "note": "A Byron header under a ledger of a Shelley-based era: the forecast's range, the envelope of every era, then the mismatch of the eras, which always holds, as no forecast goes back to Byron. The forecast's bound is a BigInt sum, where the reference's Word64 one wraps within a stability window of slot 2^64. No verdict of the reference on such a header is recorded",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
    "structure": "differs",
    "upstream": [

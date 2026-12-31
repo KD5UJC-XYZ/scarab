@@ -14,7 +14,7 @@ enum ByronForecast:
     *
     * @param bound
     *   exclusive: `2k` slots past the slot after the ledger's last one, which is 0 at the origin
-    *   (`ledgerViewForecastAt`, `Byron/Ledger/Ledger.hs:297-320`)
+    *   (`ledgerViewForecastAt`, `Byron/Ledger/Ledger.hs:297-320`, ouroboros-consensus 82ecba32)
     */
   case InByron(epoch: BigInt, bound: BigInt)
 
@@ -22,7 +22,8 @@ enum ByronForecast:
     *
     * @param bound
     *   exclusive: Shelley's stability window past its first slot
-    *   (`crossEraForecastByronToShelleyWrapper`, `Cardano/CanHardFork.hs:421-470`)
+    *   (`crossEraForecastByronToShelleyWrapper`, `Cardano/CanHardFork.hs:421-470`,
+    *   ouroboros-consensus 82ecba32)
     * @param geometry
     *   resolved for `first`
     */

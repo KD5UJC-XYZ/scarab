@@ -257,4 +257,9 @@ class ByronAnchorHeaderRulesSuite extends FunSuite:
       Outcome.Invalid(HeaderError.Structure(HeaderStructureProblem.UnexpectedBoundarySlot(10, 50)))
     )
     assertEquals(decided(judged(210)), inShelley)
+    // it needs no state of the parent, so it is refused after a Shelley parent too
+    assertEquals(
+      r.validate(anchor, None, shelleyParent(Some(4)), boundary(10, parent.blockNo + 1)),
+      judged(10)
+    )
   }
