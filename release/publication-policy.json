@@ -8,5 +8,6 @@
   "imageRepository": "ghcr.io/kd5ujc-xyz/scarab",
   "bootstrap": null,
   "publishedBaselines": {},
-  "environments": {}
+  "environments": {},
+  "publishEnvironments": {}
 }

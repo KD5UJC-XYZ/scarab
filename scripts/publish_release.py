@@ -21,7 +21,7 @@ def execute(args):
     require(args.repository == 'KD5UJC-XYZ/scarab', 'publisher is scoped to the Scarab repository')
     publication_authority.control_plane(github, args.source, args.trusted_source)
     publication_authority.rules(github, policy, load_json(args.ruleset_audit) if args.ruleset_audit else None)
-    snapshot = environment_snapshot(github, args.channel, policy)
+    snapshot = environment_snapshot(github, args.channel, policy, args.operation)
     require(snapshot == load_json(args.environment_snapshot), 'environment policy changed after protected approval')
     require(policy['imageRepository'] == args.image_repository, 'image repository differs from reviewed policy')
     if args.operation == 'reserve':

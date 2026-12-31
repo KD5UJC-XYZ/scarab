@@ -18,14 +18,16 @@ class PublicationPolicyTests(unittest.TestCase):
         self.policy = {"schemaVersion": 1, "enabled": True, "repository": "example/scarab",
                        "environments": {channel: {"name": "release-" + channel,
                                                 "reviewers": [{"type": "User", "id": 42}],
-                                                "branches": [{"type": "branch", "name": "main"},
-                                                             {"type": "tag", "name": "v*"}]}
-                                        for channel in ["alpha", "beta", "preprod", "prod"]}}
+                                                "branches": [{"type": "branch", "name": "main"}]}
+                                        for channel in ["alpha", "beta", "preprod", "prod"]},
+                       "publishEnvironments": {channel: {"name": f"release-{channel}-publish",
+                                                         "branches": [{"type": "tag", "name": "v*"}]}
+                                               for channel in ["alpha", "beta", "preprod", "prod"]}}
         self.environment = {"id": 27, "name": "release-preprod", "can_admins_bypass": False,
                             "protection_rules": [{"type": "required_reviewers", "prevent_self_review": True,
                                                   "reviewers": [{"type": "User", "reviewer": {"id": 42}}]}],
                             "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}
-        self.branches = [{"type": "branch", "name": "main"}, {"type": "tag", "name": "v*"}]
+        self.branches = [{"type": "branch", "name": "main"}]
         self.status = 200
         self.requests = []
         owner = self
@@ -59,7 +61,7 @@ class PublicationPolicyTests(unittest.TestCase):
         self.assertFalse(self.thread.is_alive(), "owned HTTP worker must terminate")
 
     def snapshot(self):
-        return environment_snapshot(self.client, "preprod", self.policy)
+        return environment_snapshot(self.client, "preprod", self.policy, "reserve")
 
     def test_live_policy_response_is_required_and_snapshot_is_deterministic(self):
         first = self.snapshot()
@@ -67,6 +69,27 @@ class PublicationPolicyTests(unittest.TestCase):
         self.assertEqual(first["environmentId"], 27)
         self.assertTrue(self.requests)
         self.assertTrue(all(method == "GET" for method, _ in self.requests), "preflight must never create policy")
+
+    def test_publishing_asks_nobody_and_runs_from_a_release_tag_alone(self):
+        self.environment.update(name="release-preprod-publish", protection_rules=[])
+        self.branches = [{"type": "tag", "name": "v*"}]
+        result = environment_snapshot(self.client, "preprod", self.policy, "publish")
+        self.assertEqual((result["environment"], result["reviewers"]), ("release-preprod-publish", []))
+        self.branches = [{"type": "tag", "name": "v*"}, {"type": "branch", "name": "main"}]
+        with self.assertRaisesRegex(PublicationError, "branch/tag"):
+            environment_snapshot(self.client, "preprod", self.policy, "publish")
+        for table, branches in (("environments", [{"type": "tag", "name": "v*"}]),
+                                ("publishEnvironments", [{"type": "branch", "name": "main"}])):
+            changed = deepcopy(self.policy)
+            changed[table]["preprod"]["branches"] = branches
+            with self.subTest(table), self.assertRaisesRegex(PublicationError, "main alone"):
+                environment_snapshot(self.client, "preprod", changed, "reserve" if table == "environments" else "publish")
+
+    def test_an_approval_without_a_reviewer_is_refused(self):
+        self.environment["protection_rules"] = []
+        self.policy["environments"]["preprod"]["reviewers"] = []
+        with self.assertRaisesRegex(PublicationError, "review is absent"):
+            self.snapshot()
 
     def test_missing_environment_is_refused_without_creation(self):
         self.status = 404
@@ -111,14 +134,14 @@ class PublicationPolicyTests(unittest.TestCase):
     def test_disabled_missing_or_wrong_repository_policy_never_contacts_api(self):
         for change in [{"enabled": False}, {"repository": "other/scarab"}, {"environments": {}}]:
             with self.subTest(change=change), self.assertRaises(PublicationError):
-                environment_snapshot(self.client, "preprod", dict(self.policy, **change))
+                environment_snapshot(self.client, "preprod", dict(self.policy, **change), "reserve")
         self.assertEqual(self.requests, [])
 
     def test_policy_revision_changes_are_visible_after_approval(self):
         before = self.snapshot()
         revised = deepcopy(self.policy)
         revised["reviewedEpoch"] = 2
-        self.assertNotEqual(environment_snapshot(self.client, "preprod", revised)["snapshotSha256"], before["snapshotSha256"])
+        self.assertNotEqual(environment_snapshot(self.client, "preprod", revised, "reserve")["snapshotSha256"], before["snapshotSha256"])
 
     def test_shared_app_environment_preflight_accepts_only_reviewed_main_policy(self):
         name = "scarab-release-pr"

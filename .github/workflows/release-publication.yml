@@ -119,7 +119,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/publication_policy.py --repository "$GITHUB_REPOSITORY"
-          --channel "$RELEASE_CHANNEL" --policy release/publication-policy.json
+          --channel "$RELEASE_CHANNEL" --operation "$RELEASE_OPERATION" --policy release/publication-policy.json
           --previous "$RUNNER_TEMP/preflight/environment.json" --output "$RUNNER_TEMP/approved-environment.json"
       - name: Recheck retained audit template and reviewer digest before credentials
         run: python3 scripts/publication_job.py approved-audit
@@ -248,7 +248,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/publication_policy.py --repository "$GITHUB_REPOSITORY"
-          --channel "$RELEASE_CHANNEL" --policy release/publication-policy.json
+          --channel "$RELEASE_CHANNEL" --operation "$RELEASE_OPERATION" --policy release/publication-policy.json
           --previous "$RUNNER_TEMP/preflight/environment.json" --output "$RUNNER_TEMP/approved-environment.json"
       - name: Recheck retained audit template and reviewer digest before credentials
         run: python3 scripts/publication_job.py approved-audit
@@ -351,7 +351,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/publication_policy.py --repository "$GITHUB_REPOSITORY"
-          --channel "$RELEASE_CHANNEL" --policy release/publication-policy.json
+          --channel "$RELEASE_CHANNEL" --operation "$RELEASE_OPERATION" --policy release/publication-policy.json
           --previous "$RUNNER_TEMP/preflight/environment.json" --output "$RUNNER_TEMP/approved-environment.json"
       - name: Authenticate registry transport
         env:
@@ -423,7 +423,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/publication_policy.py --repository "$GITHUB_REPOSITORY"
-          --channel "$RELEASE_CHANNEL" --policy release/publication-policy.json
+          --channel "$RELEASE_CHANNEL" --operation "$RELEASE_OPERATION" --policy release/publication-policy.json
           --previous "$RUNNER_TEMP/preflight/environment.json" --output "$RUNNER_TEMP/approved-environment.json"
       - name: Recheck retained audit template and reviewer digest before credentials
         run: python3 scripts/publication_job.py approved-audit
@@ -550,7 +550,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           python3 scripts/publication_policy.py --repository "$GITHUB_REPOSITORY"
-          --channel "$RELEASE_CHANNEL" --policy release/publication-policy.json
+          --channel "$RELEASE_CHANNEL" --operation "$RELEASE_OPERATION" --policy release/publication-policy.json
           --previous "$RUNNER_TEMP/preflight/environment.json" --output "$RUNNER_TEMP/approved-environment.json"
       - name: Recheck retained audit template and reviewer digest before credentials
         run: python3 scripts/publication_job.py approved-audit
