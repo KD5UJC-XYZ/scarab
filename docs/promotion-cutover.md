@@ -34,11 +34,16 @@ The required check **PR title and promotion source** (`pr-policy.yml`) runs trus
 
 - **On the pull request:** `main` accepts only `promote/<commit>` of this repository, at the commit it names
   (`scripts/pr_policy.py`). The commit must be on `dev`, and the newest run of the promotion's tests, started by hand on
-  that branch at that commit, must have passed in every job at its latest attempt (`scripts/promotion_evidence.py`).
+  that branch at that commit, must have passed in every job at its first attempt (`scripts/promotion_evidence.py`):
+  a failure is repeated as a new run, never by "Re-run failed jobs".
   A nightly run is not evidence: it is recorded on another commit, and it shows only beside the promotion.
 - **In the queue of `main`:** a green check is bound to a commit, not to a pull request, and another pull request can
   share the commit. So the queue's own commit is checked (`scripts/merge_group_policy.py`): a merge of `main` and the
   snapshot, with exactly the snapshot's content, whose entry in the queue is the promotion. The evidence is read again.
+
+The queue's workflow and the tests are the snapshot's own, so they are as good as the review that let them into `dev`:
+that review and the owner's approval of the promotion are what they rest on. Before the cutover a promotion is refused,
+as `dev` is not yet where reviewed work lands.
 
 A failed check does not run again by itself when a test run ends: run it again on the pull request.
 `SCARAB_PROMOTION_POLICY` is a repository variable: absent or `transition` until the cutover, then `dev-only-main`; an
