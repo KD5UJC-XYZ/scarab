@@ -120,6 +120,8 @@ publishes the release as a pre-release.
 - Component versions: node 12.0.0, CLI 12.0.0.0, testnet 12.0.0 (its version output calls itself
   `cardano-node` and has a zero git stamp; it links API 12.0.0.0).
 - The pinned base image is the same as 11.1.3's, and the same checks apply.
+- The image's `db-analyser` is 11.1.3's here too. `--release 12.0.0 --analyser <directory>` writes the one of the
+  12.0.0 archive to `<directory>/db-analyser` and builds no image.
 
 ```sh
 python3 scripts/prepare_reference_image.py --release 12.0.0 /absolute/path/cardano-node-12.0.0-linux-amd64.tar.gz

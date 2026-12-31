@@ -418,7 +418,7 @@ def main():
     e2.add_argument("--oracle", action="store_true",
                     help="the follower writes a state digest at every epoch boundary; afterwards db-analyser "
                          "states of the reference node are compared with them (needs a reference container still up); "
-                         "a --reference-build 11.2 needs --analyser, and any other than 11.1 is refused")
+                         "a --reference-build 11.2 needs --analyser, and a build without an analyser is refused")
     e2.add_argument("--plutus-vm", action="append", choices=PLUTUS_VMS, dest="plutus_vms",
                     help="Plutus evaluator to run (`--plutus-vm` of the node); repeatable to run one follower per "
                          "evaluator in the same cluster and cross-check them against each other")
@@ -497,8 +497,8 @@ def main():
                     help="the governance load also runs the extended scenarios (about 16 epochs of 500 slots; use --seconds 900)")
     sk.add_argument("--oracle", action="store_true",
                     help="follower writes epoch-boundary state digests; compared with db-analyser at the end; needs "
-                         "--analyser with --reference-build 11.2, is refused for any other than 11.1, and when pool 1 "
-                         "does not run a node of that build")
+                         "--analyser with --reference-build 11.2 or 12.0, is refused for a build without an analyser, "
+                         "and when pool 1 does not run a node of that build")
     sk.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
                     help="pool N (every pool without N=) runs the cardano-node of IMAGE, as with up --node-image")
     sk.set_defaults(run=soak)
@@ -715,8 +715,8 @@ def main():
     oc.set_defaults(run=oracle)
     for judged in (sk, e2, oc):
         judged.add_argument("--analyser", metavar="FILE",
-                            help="for the oracle: the db-analyser of 11.2.4, which no reference image has "
-                                 "(`prepare_reference_image.py --release 11.2.4 --analyser <directory>`)")
+                            help="for the oracle: the db-analyser of 11.2.4 or 12.0.0, which no reference image has "
+                                 "(`prepare_reference_image.py --release <version> --analyser <directory>`)")
     sub.add_parser("down", help="remove the containers and the run directory").set_defaults(run=down)
     for scenario in (f, sk, rl, e2, sub.choices["restart"]):
         scenario.add_argument("--consensus-mode", choices=["PraosMode", "GenesisMode"],

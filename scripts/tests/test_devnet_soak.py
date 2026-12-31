@@ -140,8 +140,9 @@ class SoakTranscriptTests(unittest.TestCase):
 
     def test_an_oracle_run_of_another_build_is_refused_before_its_cluster_starts(self):
         with patch.object(soak, "up", side_effect=AssertionError("the cluster started")), \
-                self.assertRaisesRegex(SystemExit, "no db-analyser is known for 12.0; there is one for 11.1, 11.2"):
-            soak.soak(SimpleNamespace(name="test", oracle=True, reference_build="12.0", node_image=None))
+                self.assertRaisesRegex(SystemExit, "no db-analyser is known for leios-rc-2026w51; there is one for "
+                                                   "11.1, 11.2, 12.0"):
+            soak.soak(SimpleNamespace(name="test", oracle=True, reference_build="leios-rc-2026w51", node_image=None))
 
     def test_no_complete_comparison_fails_the_gate(self):
         code, summary, output = self.run_gate([], whole={"skipped": "the Scala node has no node-to-client socket"})

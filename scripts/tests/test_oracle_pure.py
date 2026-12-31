@@ -4,6 +4,7 @@
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import pathlib
+import re
 import json
 import shutil
 import struct
@@ -11,6 +12,7 @@ import sys
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 import zlib
 from fractions import Fraction
 
@@ -94,6 +96,41 @@ class MemPackTest(unittest.TestCase):
         self.assertEqual(out["lovelace"], 5)
         self.assertEqual(out["assets"], {policy.hex(): {b"ab".hex(): 7, "": 9}})
 
+    def packed(self, rep):
+        """The assets of a Conway output of 12.0.0 whose multi-asset is `rep`."""
+        addr = bytes([0x61]) + bytes(28)
+        value = bytes([0, len(addr)]) + addr + bytes([1, 5, len(rep)]) + rep
+        return mempack.tx_out(6, value, packed=True)["assets"]
+
+    def test_packed_multi_asset_value(self):
+        high, low = b"\x02" * 28, b"\x01" * 28
+        rep = (bytes([2]) + high + bytes([2, 2 << 2 | 1, 0x34, 0x12]) + b"ab" + bytes([0, 7])
+               + low + bytes([2, 1 << 2 | 3]) + (2**64 - 1).to_bytes(8, "little") + b"b"
+               + bytes([1 << 2 | 2]) + (65536).to_bytes(4, "little") + b"a")
+        self.assertEqual(self.packed(rep), {high.hex(): {b"ab".hex(): 0x1234, "": 7},
+                                            low.hex(): {b"b".hex(): 2**64 - 1, b"a".hex(): 65536}})
+
+    def test_a_packed_multi_asset_the_reference_does_not_write_is_refused(self):
+        policy = b"\x01" * 28
+        one = bytes([1]) + policy + bytes([1, 0, 7])
+        self.assertEqual(self.packed(one), {policy.hex(): {"": 7}})
+        for name, rep, why in (("no policy", bytes([0]), "no entries"),
+                               ("no asset", bytes([1]) + policy + bytes([0]), "no entries"),
+                               ("a policy twice", bytes([2]) + one[1:] * 2, "descending"),
+                               ("names that ascend", bytes([1]) + policy + bytes([2, 0, 7, 1 << 2, 7]) + b"a", "descending"),
+                               ("a quantity of zero", one[:-1] + bytes([0]), "zero"),
+                               ("bytes after it", one + bytes([0]), "bytes after"),
+                               ("bytes missing", one[:-1], "ended early")):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, why):
+                self.packed(rep)
+
+    def test_dijkstra_has_a_fourth_plutus_version(self):
+        addr = bytes([0x61]) + bytes(28)
+        value = bytes([5, len(addr)]) + addr + bytes([0, 9, 0, 1, 3, 1, 0x42])
+        self.assertEqual(mempack.tx_out(7, value, packed=True)["scriptRef"], mempack.blake2b224(bytes([4, 0x42])))
+        with self.assertRaisesRegex(ValueError, "PlutusScript tag"):
+            mempack.tx_out(6, value, packed=True)
+
     def test_reference_script_hash_uses_the_language_prefix(self):
         addr = bytes([0x61]) + bytes(28)
         # AlonzoScript tag 1 (Plutus), PlutusV2 (tag 1), five bytes
@@ -119,14 +156,90 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("buckets", found[0][1])
 
+    def test_proposals_reduced_to_a_digest_are_compared_as_one(self):
+        proposals = {f"{i:056x}": {"0": "01"} for i in range(65)}
+        other = {**proposals, f"{0:056x}": {"0": "02"}}
+        reference = {"era": "babbage", "ppup": {"current": digest.digest_of(proposals.items()), "future": {}}}
+        with tempfile.TemporaryDirectory() as root:
+            scala = pathlib.Path(root) / "scala.json"
+            for theirs, differences in ((proposals, 0), (other, 1)):
+                scala.write_text(json.dumps({"ppup": {"current": digest.digest_of(theirs.items()), "future": {}}}))
+                self.assertEqual(len(compare.compare_files(reference, scala)), differences)
+
     def test_a_digest_is_compared_with_an_unreduced_object(self):
         plain = {"a": 1, "b": 2}
         self.assertEqual(compare.diff({"m": digest.digest_of(plain.items())}, {"m": plain}), [])
         self.assertEqual(len(compare.diff({"m": digest.digest_of(plain.items())}, {"m": {"a": 1}})), 1)
 
-    def test_the_scala_projection_may_have_more_keys_but_not_fewer(self):
-        self.assertEqual(compare.diff({"x": 1}, {"x": 1, "y": 2}), [])
-        self.assertEqual(compare.diff({"x": 1, "y": 2}, {"x": 1}), [("/y", 2, "<absent>")])
+    def test_what_a_reading_says_of_itself_is_no_part_of_the_state(self):
+        with tempfile.TemporaryDirectory() as t:
+            scala = pathlib.Path(t) / "digest.json"
+            scala.write_text('{"epoch": 1}')
+            reference = {"era": "dijkstra", "notProjected": ["x"], "epoch": 1}
+            self.assertEqual(compare.compare_files(reference, scala), [])
+            self.assertEqual(compare.not_projected(reference), {"notProjected": ["x"]})
+
+    def test_a_key_of_one_side_only_is_a_difference(self):
+        self.assertEqual(compare.diff({"x": 1, "y": 2}, {"x": 1}), [("/y", 2, compare.ABSENT)])
+        self.assertEqual(compare.diff({"x": 1}, {"x": 1, "y": 2}), [("/y", compare.ABSENT, 2)])
+        for path in ("pools", "accounts", "dreps", "retiring", "blocksCurrent"):
+            with self.subTest(path):
+                self.assertEqual(compare.diff({path: {}}, {path: {"a": 1}}, compare.scala_only("conway")),
+                                 [(f"/{path}/a", compare.ABSENT, 1)])
+        nested = compare.diff({"gov": {"proposals": [{"drepVotes": {}}]}, "stakeDistrib": {"pools": {}}},
+                              {"gov": {"proposals": [{"drepVotes": {"d": "Yes"}}]}, "stakeDistrib": {"pools": {"p": 1}}},
+                              compare.scala_only("conway"))
+        self.assertEqual([path for path, _, _ in nested], ["/gov/proposals[0]/drepVotes/d", "/stakeDistrib/pools/p"])
+
+    def test_only_the_fields_of_other_eras_may_be_the_scala_sides_alone(self):
+        def found(era, scala):
+            return [path for path, _, _ in compare.diff({"params": {}}, scala, compare.scala_only(era))]
+        both = {"params": {"decentralization": 0, "dRepDeposit": 0, "txFeeFixed": 1}, "format": "f", "gov": {}, "mir": {},
+                "ppup": {}, "other": 1}
+        self.assertEqual(found("shelley", both), ["/gov", "/mir", "/other", "/params/decentralization", "/params/txFeeFixed", "/ppup"])
+        self.assertEqual(found("conway", both), ["/gov", "/mir", "/other", "/params/dRepDeposit", "/params/txFeeFixed", "/ppup"])
+        self.assertEqual(found("dijkstra", both), found("conway", both))
+        self.assertEqual(compare.diff({"gov": {"donation": 0}}, {"gov": {"donation": 1, "proposals": [], "ratify": None}},
+                                      compare.scala_only("babbage")), [("/gov/donation", 0, 1)])
+
+    def test_a_field_of_another_era_has_the_empty_value_only(self):
+        def found(era, reference, scala):
+            return [path for path, _, _ in compare.diff(reference, scala, compare.scala_only(era))]
+        for era in ("conway", "dijkstra"):
+            self.assertEqual(found(era, {}, {"ppup": {"current": {}, "future": {}}}), [])
+            self.assertEqual(found(era, {}, {"ppup": {"current": {"g": {}}, "future": {}}}), ["/ppup"])
+        empty = {"donation": 0, **compare.NO_GOV}
+        self.assertEqual(found("babbage", {"gov": {"donation": 0}}, {"gov": empty}), [])
+        for field, value in (("proposals", [{}]), ("committee", {}), ("committeeState", {"c": 1}), ("drepDistr", {}),
+                             ("ratify", {}), ("prevGovActionIds", {}), ("constitution", None)):
+            with self.subTest(field):
+                self.assertEqual(found("babbage", {"gov": {"donation": 0}}, {"gov": {**empty, field: value}}), [f"/gov/{field}"])
+
+    def test_proposed_cost_models_are_compared_by_value(self):
+        def verdict(reference, scala):
+            with tempfile.TemporaryDirectory() as t:
+                path = pathlib.Path(t) / "digest.json"
+                path.write_text(json.dumps({"ppup": {"current": {"g": {"18": scala}}, "future": {}}}))
+                return compare.compare_files({"era": "babbage", "ppup": {"current": {"g": {"18": reference}}, "future": {}}}, path)
+        self.assertEqual(verdict("a1008101", "a1009f01ff"), [])
+        self.assertEqual(verdict("a1008101", "bf008101ff"), [])
+        self.assertEqual(verdict("a1008101", "a1009f02ff"), [("/ppup/current/g/18/0[0]", 1, 2)])
+
+    def test_a_rational_is_rounded_as_the_scala_projection_rounds_it(self):
+        # what Scala 3.9.0's BigDecimal(n) / BigDecimal(d, DECIMAL64) gave
+        for n, d, double in ((2, 3, 0.6666666666666666), (1, 3, 0.3333333333333333), (0, 1, 0.0), (577, 10000, 0.0577)):
+            self.assertEqual(ledger.double(Fraction(n, d)), double)
+
+    def test_a_scala_digest_of_every_era_has_no_other_field(self):
+        """The fields `Projection.params` writes, whatever the era, are those of the eras' parameters."""
+        source = (pathlib.Path(__file__).resolve().parents[2] / "node/src/main/scala/xyz/kd5ujc/scarab/node/Query.scala").read_text()
+        body = source.split("def params(p: ProtocolParams): Json = Json.obj(", 1)[1].split("\n  )\n", 1)[0]
+        written = set(re.findall(r'^    "(\w+)" ->', body, re.M))
+        for era in range(1, 8):
+            own = {name for name in ledger.ERA_PP[era] if name and name != "costModels"}
+            with self.subTest(ledger.ERA_NAMES[era]):
+                self.assertEqual(written - own, ledger.params_absent(era))
+                self.assertEqual(own - written, set())
 
     def test_doubles_are_compared_without_a_rounding_tolerance(self):
         self.assertEqual(compare.diff({"d": 0.3333333333}, {"d": 0.33333333333333}),
@@ -135,19 +248,22 @@ class CompareTest(unittest.TestCase):
 
 
 class LayoutTest(unittest.TestCase):
-    """The records 11.2.4 writes differently (`ledger.Layout`), as cardano-ledger 95b36905 encodes them."""
-    OLD, NEW = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2
+    """The records 11.2.4 and 12.0.0 write differently (`ledger.Layout`), as cardano-ledger 95b36905 and 89d02d31 (its
+    core package 48bf9494) encode them."""
+    OLD, NEW, NODE_12 = ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2, ledger.Layout.NODE_12_0
     SNAPSHOT = [{(0, b"a"): [5, b"p"]}, {b"p": []}]
     SNAPSHOT_NEW = [SNAPSHOT[0], {b"p": [5, 1, [], 0, b"vrf", [], 1, 2, 3, 1, b"r"]}]
     POOL = [b"vrf", 1, 2, Fraction(1, 2), [0, b"r"], [], [], None, 500, []]
 
     def test_each_layout_reads_its_own_snapshots_and_pools(self):
         plain, committee = [self.SNAPSHOT] * 3, []
-        self.assertEqual(self.OLD.snapshots([*plain, 7]), plain)
+        self.assertEqual(self.OLD.snapshots([*plain, 7]), (plain, set()))
         new = self.SNAPSHOT_NEW
-        self.assertEqual(self.NEW.snapshots([[new, 4, 0], [new, committee], [new], 7]), [new] * 3)
-        self.assertEqual(self.OLD.pool_state(self.POOL), self.POOL)
-        self.assertEqual(self.NEW.pool_state([self.POOL[0], [], *self.POOL[1:]]), self.POOL)
+        self.assertEqual(self.NEW.snapshots([[new, 4, 0], [new, committee], [new], 7]), ([new] * 3, set()))
+        self.assertEqual(self.NODE_12.snapshots([[new, 4, 0, 0], [new, committee], [new], 7]), ([new] * 3, set()))
+        self.assertEqual(self.OLD.pool_state(self.POOL), (self.POOL, set()))
+        for layout in (self.NEW, self.NODE_12):
+            self.assertEqual(layout.pool_state([self.POOL[0], [], *self.POOL[1:]]), (self.POOL, set()))
 
     def test_a_layout_refuses_the_other_ones_records(self):
         wrapped = [[self.SNAPSHOT, 4, 0], [self.SNAPSHOT, []], [self.SNAPSHOT], 7]
@@ -158,20 +274,174 @@ class LayoutTest(unittest.TestCase):
             with self.subTest(layout), self.assertRaisesRegex(ValueError, "expected"):
                 layout.pool_state(pool)
 
-    def test_what_the_projection_would_lose_is_refused(self):
-        snapshot = self.SNAPSHOT
-        for snapshots in ([[snapshot, 4, 9], [snapshot, []], [snapshot], 7], [[snapshot, 4, 0], [snapshot, [[1, []]]], [snapshot], 7]):
-            with self.assertRaisesRegex(ValueError, "Leios committee"):
-                self.NEW.snapshots(snapshots)
-        new = self.SNAPSHOT_NEW
-        keyed = [new[0], {b"p": [*new[1][b"p"][:5], [b"k"], *new[1][b"p"][6:]]}]
-        for mark, set_, go in ((keyed, new, new), (new, keyed, new), (new, new, keyed)):
-            with self.assertRaisesRegex(ValueError, "BLS key"):
-                self.NEW.snapshots([[mark, 4, 0], [set_, []], [go], 7])
-        with self.assertRaisesRegex(ValueError, "expected 11"):
-            self.NEW.snapshots([[self.SNAPSHOT, 4, 0], [new, []], [new], 7])
-        with self.assertRaisesRegex(ValueError, "BLS key"):
-            self.NEW.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]])
+    def test_what_the_projection_would_lose_is_named(self):
+        new, keyed = self.SNAPSHOT_NEW, self.keyed(self.SNAPSHOT_NEW)
+        for layout, more in ((self.NEW, []), (self.NODE_12, [0])):
+            for mark, committee in (([new, 4, 9, *more], []), ([new, 4, 0, *more], [[1, []]])):
+                self.assertEqual(layout.snapshots([mark, [new, committee], [new], 7]), ([new] * 3, {ledger.COMMITTEE}))
+            for parts in ((keyed, new, new), (new, keyed, new), (new, new, keyed)):
+                mark, set_, go = parts
+                self.assertEqual(layout.snapshots([[mark, 4, 0, *more], [set_, []], [go], 7]),
+                                 (list(parts), {ledger.BLS_KEY}))
+            with self.assertRaisesRegex(ValueError, "expected 11"):
+                layout.snapshots([[self.SNAPSHOT, 4, 0, *more], [new, []], [new], 7])
+            self.assertEqual(layout.pool_state([self.POOL[0], [[[b"k", b"s"], 3]], *self.POOL[1:]]),
+                             (self.POOL, {ledger.BLS_KEY}))
+        self.assertEqual(self.NODE_12.snapshots([[new, 4, 0, 5], [new, []], [new], 7])[1], {ledger.COMMITTEE})
+
+    @staticmethod
+    def keyed(snapshot):
+        return [snapshot[0], {p: [*v[:5], [b"k"], *v[6:]] for p, v in snapshot[1].items()}]
+
+    def test_future_parameters_have_a_key_only_in_12_0(self):
+        params = [b"id", b"vrf", 1, 2, Fraction(1, 2), b"\xe0r", [], [], None]
+        with_key = [*params[:2], [b"k", b"s"], *params[2:]]
+        for layout in (self.OLD, self.NEW, self.NODE_12):
+            self.assertEqual(layout.future_pool(params), (params, set()))
+        self.assertEqual(self.NODE_12.future_pool(with_key), (params, {ledger.BLS_KEY}))
+        with self.assertRaisesRegex(ValueError, "expected 9"):
+            self.NEW.future_pool(with_key)
+
+    def test_12_0_derives_the_pool_distribution_from_the_set_snapshot(self):
+        def pool(stake, delegators):
+            return [stake, 1, [], 0, b"vrf", [], 1, 2, 3, delegators, b"r"]
+        stake = {(0, b"a"): [5, b"p"], (0, b"b"): [6, b"p"], (0, b"c"): [2, b"q"]}
+        pools = {b"p": pool(11, 2), b"q": pool(2, 1), b"no delegator": pool(0, 0)}
+        self.assertEqual(self.NODE_12.stake_distribution([], [stake, pools])[0],
+                         {"total": 13, "pools": {b"p".hex(): 11, b"q".hex(): 2}})
+        self.assertEqual(self.NODE_12.stake_distribution([], [{}, {}])[0], {"total": 1, "pools": {}})
+
+
+class LeaderKeyTest(unittest.TestCase):
+    def test_a_bls_key_in_the_leaders_distribution_of_11_2_is_refused(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "fixtures/haskell-state-11.2/conway-3184"
+        snapshot = ledger.Snapshot(fixture, ledger.Layout.NODE_11_2)
+        snapshot.projection(with_utxo=False)
+        pools = snapshot.state[1][5][0]
+        pool = next(iter(pools))
+        three = pools[pool]
+        pools[pool] = [*three, []]
+        snapshot.projection(with_utxo=False)
+        pools[pool] = [*three, [b"key"]]
+        with self.assertRaisesRegex(ValueError, "a pool's BLS key: no era before Dijkstra has it"):
+            snapshot.projection(with_utxo=False)
+
+
+class InstantaneousRewardsTest(unittest.TestCase):
+    def test_they_are_projected_in_every_era_an_entry_of_zero_included(self):
+        fixtures = pathlib.Path(__file__).resolve().parents[2] / "fixtures"
+        for name, layout in (("haskell-state/shelley-1000", ledger.Layout.NODE_11_1),
+                             ("haskell-state/babbage-4000", ledger.Layout.NODE_11_1),
+                             ("haskell-state-11.2/conway-317", ledger.Layout.NODE_11_2),
+                             ("haskell-state-12.0/conway-43", ledger.Layout.NODE_12_0),
+                             ("haskell-state-12.0/dijkstra-341", ledger.Layout.NODE_12_0)):
+            with self.subTest(name):
+                snapshot = ledger.Snapshot(fixtures / name, layout)
+                self.assertEqual(snapshot.projection(with_utxo=False)["mir"],
+                                 {"reserves": {}, "treasury": {}, "deltaReserves": 0, "deltaTreasury": 0})
+                epoch_state = snapshot.layout.new_epoch(snapshot.state[1])[3]
+                epoch_state[1][0][-1][3] = [{(0, b"a"): 0}, {(0, b"b"): 5}, -7, 7]
+                self.assertEqual(snapshot.projection(with_utxo=False)["mir"],
+                                 {"reserves": {"keyHash-61": 0}, "treasury": {"keyHash-62": 5},
+                                  "deltaReserves": -7, "deltaTreasury": 7})
+
+
+class Node12StateTest(unittest.TestCase):
+    """`ledger.Snapshot` over the files cardano-node 12.0.0 itself wrote (`fixtures/haskell-state-12.0`)."""
+    FIXTURES = pathlib.Path(__file__).resolve().parents[2] / "fixtures" / "haskell-state-12.0"
+    LAYOUT = ledger.Layout.NODE_12_0
+
+    def read(self, name):
+        snapshot = ledger.Snapshot(self.FIXTURES / name, self.LAYOUT)
+        return snapshot, snapshot.projection()
+
+    def altered(self, name, change):
+        """The snapshot `name` after `change` of [ledger state, protocol state]; a fresh one each time."""
+        snapshot = ledger.Snapshot(self.FIXTURES / name, self.LAYOUT)
+        change(snapshot)
+        return snapshot
+
+    def test_a_conway_state_is_projected_whole(self):
+        for name, epoch, proposals in (("conway-43", 0, 0), ("conway-239", 0, 1)):
+            with self.subTest(name):
+                snapshot, view = self.read(name)
+                self.assertEqual((snapshot.era, view["epoch"], snapshot.not_projected), (6, epoch, []))
+                self.assertEqual(view["point"]["slot"], int(name.split("-")[1]))
+                self.assertEqual((view["params"]["protocolVersion"]["major"], len(view["gov"]["proposals"])),
+                                 (10, proposals))
+                self.assertEqual(set(view["stakeDistrib"]["pools"]), set(view["snapshots"]["set"]["pools"]))
+                self.assertEqual(sum(view["stakeDistrib"]["pools"].values()), view["stakeDistrib"]["total"])
+                self.assertEqual(view["utxo"]["count"], 14)
+        self.assertEqual(len(view["futurePools"]), 2)  # of conway-239, whose README says what was re-registered
+
+    def test_a_dijkstra_state_names_what_it_holds_beyond_the_projection(self):
+        for name, epoch, more in (("dijkstra-341", 1, []), ("dijkstra-1259", 4, [ledger.BLS_KEY])):
+            with self.subTest(name):
+                snapshot, view = self.read(name)
+                self.assertEqual((snapshot.era, view["epoch"]), (7, epoch))
+                self.assertEqual(snapshot.not_projected, sorted([ledger.PARAMETERS, ledger.COMMITTEE, *more]))
+                self.assertEqual(set(view["params"]), set(ledger.CONWAY_PP) - {"costModels"})
+        reduced = ledger.reduced(self.FIXTURES / "dijkstra-341", layout=self.LAYOUT)
+        self.assertEqual((reduced["era"], reduced["notProjected"]), ("dijkstra", sorted([ledger.PARAMETERS, ledger.COMMITTEE])))
+
+    def test_the_announcements_are_named_and_stop_a_conway_state(self):
+        def announce(snapshot):
+            snapshot.state[1][4][1][2] = [[b"announcement", 1, b"hash", False]]
+
+        def certifiable(snapshot):
+            snapshot.dep[8] = [2, [b"announcement"]]
+        for change, part in ((announce, ledger.ANNOUNCEMENT), (certifiable, ledger.CERTIFIABLE)):
+            snapshot = self.altered("dijkstra-341", change)
+            snapshot.projection(with_utxo=False)
+            self.assertIn(part, snapshot.not_projected)
+        with self.assertRaisesRegex(ValueError, "last endorser-block announcement: no era before Dijkstra"):
+            self.altered("conway-43", announce).projection(with_utxo=False)
+
+    def test_what_only_dijkstra_has_stops_a_conway_state(self):
+        def committee(snapshot):
+            snapshot.state[1][4][2][0][2] = 9
+
+        def keyed(snapshot):
+            mark = snapshot.state[1][4][2][0]
+            mark[0] = LayoutTest.keyed(mark[0])
+
+        def key_hash(snapshot):
+            snapshot.state[1][4][1][0][1][4] = [b"hash"]
+        for change, part in ((committee, ledger.COMMITTEE), (keyed, ledger.BLS_KEY), (key_hash, ledger.BLS_KEY)):
+            with self.subTest(change.__name__), self.assertRaisesRegex(ValueError, f"{part}: no era before Dijkstra"):
+                self.altered("conway-43", change).projection(with_utxo=False)
+
+    def test_a_committee_stops_a_state_of_11_2_too(self):
+        snapshot = ledger.Snapshot(self.FIXTURES.parent / "haskell-state-11.2" / "conway-317", ledger.Layout.NODE_11_2)
+        snapshot.projection(with_utxo=False)
+        snapshot.state[1][3][2][0][2] = 9
+        with self.assertRaisesRegex(ValueError, f"{ledger.COMMITTEE}: no era before Dijkstra"):
+            snapshot.projection(with_utxo=False)
+
+    def test_every_quantity_and_name_of_the_packed_assets_is_read(self):
+        # the README lists the names and quantities that were minted
+        snapshot, _ = self.read("conway-43")
+        assets = [names for out in snapshot.utxo_map().values() for names in out.get("assets", {}).values()]
+        self.assertEqual(sum(map(len, assets)), 18)
+        self.assertEqual({len(name) // 2 for names in assets for name in names}, {0, 1, 2, 5, 31, 32})
+        self.assertLessEqual({1, 255, 256, 65535, 65536, 2**32 - 1, 2**32, 2**63 - 1},
+                             {quantity for names in assets for quantity in names.values()})
+
+    def test_no_layout_reads_the_files_of_another(self):
+        for layout in (ledger.Layout.NODE_11_1, ledger.Layout.NODE_11_2):
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "ExtLedgerState version 3"):
+                ledger.Snapshot(self.FIXTURES / "conway-43", layout)
+        with self.assertRaisesRegex(ValueError, "ExtLedgerState version 1"):
+            ledger.Snapshot(self.FIXTURES.parent / "haskell-state-11.2" / "conway-317", self.LAYOUT)
+
+    def test_only_the_eras_a_layout_is_read_in(self):
+        def decoded(version, eras, parts):
+            state = [[], [], []]
+            return [version, [[*[[]] * (eras - 1), [0, state]], [[], [[0, [0, []]]]], []][:parts]]
+        for layout, version, parts, eras in ((self.LAYOUT, 3, 3, 6), (ledger.Layout.NODE_11_2, 1, 3, 8),
+                                             (ledger.Layout.NODE_11_1, 1, 2, 8)):
+            with self.subTest(layout), self.assertRaisesRegex(ValueError, "is not read in"):
+                layout.states(decoded(version, eras, parts))
 
 
 class ReferenceRunTest(unittest.TestCase):
@@ -243,8 +513,9 @@ class ReferenceRunTest(unittest.TestCase):
         return ended[0]
 
     def test_a_fresh_run_projects_every_epoch_with_the_analyser_of_its_release(self):
-        given = analyse.ANALYSERS[analyse.NodeBuild.RELEASE_11_2]
-        for release, analyser in ((reference.OWN, None), (given, "/files/db-analyser")):
+        given = [(analyse.ANALYSERS[build], "/files/db-analyser")
+                 for build in (analyse.NodeBuild.RELEASE_11_2, analyse.NodeBuild.RELEASE_12_0)]
+        for release, analyser in ((reference.OWN, None), *given):
             with self.subTest(release.version):
                 self.launched.clear()
                 shutil.rmtree(self.root / "out", ignore_errors=True)
@@ -686,6 +957,134 @@ class ScalaIndexMagicTest(unittest.TestCase):
             list(export.scala_blocks(self.directory(b"SCRBIDX9")))
 
 
+class WholeFilesTest(unittest.TestCase):
+    """A snapshot whose files are damaged is refused, in the layout of every release."""
+    FIXTURES = pathlib.Path(__file__).resolve().parents[2] / "fixtures"
+    ONE_EACH = (("haskell-state/babbage-4000", ledger.Layout.NODE_11_1), ("haskell-state-11.2/conway-317", ledger.Layout.NODE_11_2),
+                ("haskell-state-12.0/conway-43", ledger.Layout.NODE_12_0))
+
+    def damaged(self, root, name, change, checked):
+        """A copy of the fixture `name` after `change` of its directory; `checked` gives it the checksum of its files."""
+        copy = pathlib.Path(root) / name.replace("/", "-")
+        shutil.copytree(self.FIXTURES / name, copy)
+        change(copy)
+        if checked:
+            meta = json.loads((copy / "meta").read_text())
+            (copy / "meta").write_text(json.dumps({**meta, "checksum": ledger.snapshot_checksum(copy)}))
+        return copy
+
+    def test_the_checksum_is_the_one_every_fixture_has(self):
+        metas = sorted(self.FIXTURES.glob("haskell-state*/*/meta"))
+        self.assertGreaterEqual(len(metas), 14)
+        for meta in metas:
+            with self.subTest(meta.parent.name):
+                self.assertEqual(json.loads(meta.read_text())["checksum"], ledger.snapshot_checksum(meta.parent))
+
+    def test_a_changed_file_is_refused_by_its_checksum(self):
+        def flip(part):
+            def change(directory):
+                raw = bytearray((directory / part).read_bytes())
+                raw[-2] ^= 1
+                (directory / part).write_bytes(raw)
+            return change
+        for name, layout in self.ONE_EACH:
+            for part in ("state", "tables"):
+                with self.subTest(name=name, part=part), tempfile.TemporaryDirectory() as root:
+                    with self.assertRaisesRegex(ValueError, "is damaged"):
+                        ledger.reduced(self.damaged(root, name, flip(part), False), layout=layout)
+
+    def test_bytes_after_the_content_are_refused_whatever_the_checksum_says(self):
+        def longer(part):
+            def change(directory):
+                with (directory / part).open("ab") as stream:
+                    stream.write(b"\x00")
+            return change
+        for name, layout in self.ONE_EACH:
+            for part, said in (("state", "1 bytes after the state"), ("tables", "1 bytes after the map")):
+                with self.subTest(name=name, part=part), tempfile.TemporaryDirectory() as root:
+                    copy = self.damaged(root, name, longer(part), True)
+                    with self.assertRaisesRegex(ValueError, said):
+                        ledger.reduced(copy, layout=layout)
+                    if part == "tables":
+                        with self.assertRaisesRegex(ValueError, said):
+                            ledger.Snapshot(copy, layout).utxo_map()
+
+    def test_tables_that_end_early_or_late_are_refused(self):
+        for raw in (b"\x81\xa0", b"\x81\xbf\xff"):
+            self.assertEqual(list(mempack.table_entries(raw)[0]), [])
+        for raw in (b"", b"\x81", b"\x81\xbf", b"\x81\xa1", b"\x81\xa0\x00", b"\x81\xbf\xff\x00", b"\x82\xa0\xa0"):
+            with self.subTest(raw.hex()), self.assertRaises(ValueError):
+                mempack.table_entries(raw)
+
+    def test_keys_and_values_have_to_be_byte_strings(self):
+        key = b"\x58\x22" + bytes(34)
+        self.assertEqual(len(mempack.table_entries(b"\x81\xa1" + key + b"\x41v")[0]), 1)
+        with self.assertRaisesRegex(ValueError, "a key of 35 bytes"):
+            mempack.table_entries(b"\x81\xa1\x58\x23" + bytes(35) + b"\x41v")
+        for raw in (b"\x81\xa1\x61k\x41v", b"\x81\xa1" + key + b"\x61v", b"\x81\xa1\x5fk\x41v"):
+            with self.subTest(raw.hex()), self.assertRaisesRegex(ValueError, "major type 2 expected"):
+                mempack.table_entries(raw)
+
+    def test_a_full_projection_checks_the_tables_and_says_what_it_leaves_out(self):
+        import contextlib
+        import io
+        import oracle_compare
+
+        def full(directory):
+            out = io.StringIO()
+            command = ["oracle_compare.py", "project", str(directory), "--full", "--reference-build", "12.0"]
+            with contextlib.redirect_stdout(out), unittest.mock.patch.object(sys, "argv", command):
+                oracle_compare.main()
+            return json.loads(out.getvalue())
+
+        def longer(directory):
+            with (directory / "tables").open("ab") as stream:
+                stream.write(b"\x00")
+        self.assertEqual(full(self.FIXTURES / "haskell-state-12.0/dijkstra-341")["notProjected"],
+                         sorted([ledger.PARAMETERS, ledger.COMMITTEE]))
+        with tempfile.TemporaryDirectory() as root:
+            copy = self.damaged(root, "haskell-state-12.0/dijkstra-341", longer, True)
+            with self.assertRaisesRegex(ValueError, "1 bytes after the map"):
+                full(copy)
+
+
+class NeverComparedTest(unittest.TestCase):
+    ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+    def test_the_document_has_the_same_list(self):
+        text = (self.ROOT / "docs/running/oracle.md").read_text()
+        table = text.split("| Never compared | Why |\n|---|---|\n", 1)[1].split("\n\n", 1)[0]
+        rows = [tuple(cell.strip() for cell in line.strip("|").split("|")) for line in table.splitlines()]
+        self.assertEqual(rows, [tuple(row) for row in ledger.NEVER_COMPARED])
+
+    def test_the_commands_say_what_they_did_not_compare(self):
+        import contextlib
+        import io
+        import oracle_compare
+        fixture = self.ROOT / "fixtures/haskell-state-12.0/dijkstra-341"
+        reference = ledger.reduced(fixture, layout=ledger.Layout.NODE_12_0)
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            row = {"projection": ledger.PROJECTION, "epoch": 1, "slot": 341, "hash": "aa", "era": "dijkstra", "utxoSize": 14}
+            for directory in ("ref", "dump"):
+                (root / directory).mkdir()
+                (root / directory / f"{341:012d}-aa.json").write_text(json.dumps(reference))
+            (root / "ref" / "index.jsonl").write_text(json.dumps(row) + "\n")
+            scala = root / "dump" / f"{341:012d}-aa.json"
+            scala.write_text(json.dumps({k: v for k, v in reference.items() if k not in ("era", "notProjected")}))
+            for command in (["compare", str(fixture), str(scala), "--reference-build", "12.0"],
+                            ["diff", "--reference", str(root / "ref"), "--dump", str(root / "dump"), "--results",
+                             str(root / "results.json")]):
+                out = io.StringIO()
+                with self.subTest(command[0]), contextlib.redirect_stdout(out), \
+                        unittest.mock.patch.object(sys, "argv", ["oracle_compare.py", *command]), \
+                        self.assertRaises(SystemExit) as ended:
+                    oracle_compare.main()
+                said = json.loads(out.getvalue())
+                self.assertEqual((ended.exception.code, said["notProjected"]), (0, reference["notProjected"]))
+                self.assertEqual(said["neverCompared"], compare.never_compared())
+
+
 class CompareDirsTest(unittest.TestCase):
     def corpus(self, epochs=(1, 2)):
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -695,12 +1094,11 @@ class CompareDirsTest(unittest.TestCase):
         rows = []
         for epoch in epochs:
             h, slot = f"{epoch:064x}", epoch * 100
-            row = {"epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1}
+            row = {"projection": ledger.PROJECTION, "epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1}
             rows.append(row)
             name = f"{slot:012d}-{h}.json"
-            content = json.dumps({"treasury": epoch})
-            (ref / name).write_text(content)
-            (dump / name).write_text(content)
+            (ref / name).write_text(json.dumps({"treasury": epoch, "era": "babbage"}))
+            (dump / name).write_text(json.dumps({"treasury": epoch}))
         (ref / "index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         return ref, dump, root / "results.json"
 
@@ -712,6 +1110,22 @@ class CompareDirsTest(unittest.TestCase):
                 summary = compare.compare_dirs(ref, dump, result, expected)
                 self.assertEqual(summary["complete"], complete)
                 self.assertEqual(summary["duplicateEpochs"], len(epochs) - len(set(epochs)))
+
+    def test_projections_of_another_version_are_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = pathlib.Path(t)
+            row = {"epoch": 1, "slot": 100, "hash": "aa", "era": "babbage", "utxoSize": 1}
+            for version in ({}, {"projection": ledger.PROJECTION - 1}):
+                (root / "index.jsonl").write_text(json.dumps({**row, **version}) + "\n")
+                for use in (lambda: compare.compare_dirs(root, root, root / "results.json"), lambda: reference.Index(root)):
+                    with self.subTest(version), self.assertRaisesRegex(ledger.OldProjection, "regenerate them"):
+                        use()
+            now = json.dumps({**row, "projection": ledger.PROJECTION}) + "\n"
+            (root / "index.jsonl").write_text(json.dumps(row) + "\n" + now)
+            with self.assertRaises(ledger.OldProjection):
+                reference.Index(root)
+            (root / "index.jsonl").write_text(now)
+            self.assertEqual(list(reference.Index(root).rows), [1])
 
     def test_complete_rejects_missing_or_wrong_block_even_when_projection_matches(self):
         for wrong_hash in (False, True):
@@ -748,10 +1162,10 @@ class CompareDirsTest(unittest.TestCase):
             rows = []
             for epoch, slot, treasury in ((1, 100, 5), (2, 200, 6), (3, 300, 7)):
                 h = f"{epoch:064x}"
-                rows.append({"epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1})
+                rows.append({"projection": ledger.PROJECTION, "epoch": epoch, "slot": slot, "hash": h, "era": "babbage", "utxoSize": 1})
                 (ref / f"{slot:012d}-{h}.json").write_text(json.dumps({"treasury": treasury, "era": "babbage"}))
             (ref / "index.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-            (dump / f"{100:012d}-{1:064x}.json").write_text(json.dumps({"treasury": 5, "extra": 1}))
+            (dump / f"{100:012d}-{1:064x}.json").write_text(json.dumps({"treasury": 5, "format": "f"}))
             (dump / f"{200:012d}-{2:064x}.json").write_text(json.dumps({"treasury": 99}))
             summary = compare.compare_dirs(ref, dump, t / "results.json")
             self.assertEqual((summary["compared"], summary["matched"], summary["mismatched"],

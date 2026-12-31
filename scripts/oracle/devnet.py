@@ -78,7 +78,8 @@ def provide_analyser(name, release, file, container=None):
 def analyser_config(name, release, container=None):
     """The node configuration the analyser of `release` reads. 11.2.4's refuses one that names a genesis file without
     its hash (`key "ByronGenesisHash" not found`), and cardano-testnet writes none, so it gets a copy of the cluster's
-    with the hash of each genesis file filled in; the nodes' own file is left as it is."""
+    with the hash of each genesis file filled in; the nodes' own file is left as it is. 12.0.0's takes either and gets
+    the same copy."""
     if release.program == IN_IMAGE:
         return CONFIG
     target = container or ref(name)
@@ -391,12 +392,14 @@ def run(name, root, log=print, wait_seconds=240, ref_container=None, analyser=No
         results.append(entry)
         log({"oracle": dump.slot, "hash": dump.hash[:16], "verdict": verdict.value, "epoch": entry.get("epoch"),
              "era": entry.get("era"), "matched": entry.get("matched"), "differences": entry.get("differenceCount"),
-             "error": entry.get("error")})
+             "error": entry.get("error"),
+             **compare.not_projected(entry)})
     summary, failures = finality.summarize(results, len(dumps), k, tip, follower.tip, agree)
     summary["boundaries"], missing = finality.boundary_coverage(results, follower.blocks, of_run(root),
                                                                 matched_slots(root / "compare.jsonl"))
     failures += missing
     summary["analyser"] = used
+    summary["neverCompared"] = compare.never_compared()
     (root / "oracle-summary.json").write_text(json.dumps(summary, indent=2))
     return summary, failures
 
@@ -424,6 +427,7 @@ def compare_one(analyser, name, dump, previous, scratch, ref_container=None, lay
         entry["era"] = reference["era"]
         entry["ledgerEpoch"] = reference["epoch"]
         entry["utxoSize"] = reference["utxo"]["count"]
+        entry.update(compare.not_projected(reference))
         entry["matched"] = not differences and "error" not in entry
         entry["differenceCount"] = len(differences)
         entry["differences"] = [{"path": p, "reference": str(a)[:300], "scala": str(b)[:300]}

@@ -11,7 +11,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from oracle import compare, finality  # noqa: E402
+from oracle import compare, finality, ledger  # noqa: E402
 from oracle.finality import Block, Cause, ChainRebuildError, Dump, FollowerChain, Verdict  # noqa: E402
 
 K = 3
@@ -454,8 +454,8 @@ class AnalyserTest(unittest.TestCase):
                 "12.0": "d9ee5c7aae585c611c1f16111da100955451b998",
                 "11.2.1": "90bc1cd9380a78a63091ff673f8c5693152c8f60"}
 
-    def analyser(self, content=b"the analyser of 11.2.4"):
-        """A file for `--analyser`, and the table with that content's hash as 11.2.4's."""
+    def analyser(self, content=None, version="11.2.4"):
+        """A file for `--analyser`, by default the analyser of `version`, whose hash the table then has."""
         import dataclasses
         import hashlib
         from unittest.mock import patch
@@ -464,10 +464,11 @@ class AnalyserTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         file = pathlib.Path(directory.name) / "db-analyser"
-        file.write_bytes(content)
-        entry = dataclasses.replace(analyse.ANALYSERS[NodeBuild.RELEASE_11_2],
-                                    sha256=hashlib.sha256(b"the analyser of 11.2.4").hexdigest())
-        table = patch.dict(analyse.ANALYSERS, {NodeBuild.RELEASE_11_2: entry})
+        own = f"the analyser of {version}".encode()
+        file.write_bytes(own if content is None else content)
+        build = {"11.2.4": NodeBuild.RELEASE_11_2, "12.0.0": NodeBuild.RELEASE_12_0}[version]
+        entry = dataclasses.replace(analyse.ANALYSERS[build], sha256=hashlib.sha256(own).hexdigest())
+        table = patch.dict(analyse.ANALYSERS, {build: entry})
         table.start()
         self.addCleanup(table.stop)
         return str(file)
@@ -484,13 +485,16 @@ class AnalyserTest(unittest.TestCase):
 
     def test_a_run_of_another_build_or_node_is_refused(self):
         from oracle.analyse import REFERENCE_IMAGE as own
-        given = self.analyser()
+        given, given_12 = self.analyser(), self.analyser(version="12.0.0")
         for build, images in ((None, None), ("11.1", None), ("11.1", ["2=ref:12.0"]), ("11.1", [own]),
                               (None, [f"1={own}"]), (None, ["ref:12.0", f"1={own}"])):
             self.require(build, images)
         self.require("11.2", ["ref:11.2"], given)
+        self.require("12.0", ["ref:12.0"], given_12)
         for build, images, analyser in (
                 ("12.0", ["ref:12.0"], None), ("12.0", ["ref:12.0"], given), ("12.0", None, None),
+                ("12.0", None, given_12), ("12.0", ["2=ref:12.0"], given_12), ("12.0", ["ref:11.2"], given_12),
+                ("11.2", ["ref:11.2"], given_12), ("leios-rc-2026w47", ["ref:12.0"], given_12),
                 ("leios-rc-2026w47", ["ref:11.2"], given), (None, ["ref:12.0"], None), (None, ["1=ref:12.0"], None),
                 ("11.2", ["ref:11.2"], None), ("11.2", None, given), ("11.2", ["2=ref:11.2"], given),
                 ("11.2", ["ref:12.0"], given), ("11.1", None, given), ("11.2", ["ref:11.2"], given + "-absent")):
@@ -605,12 +609,14 @@ class AnalyserTest(unittest.TestCase):
 
     def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
         self.assertIn("give --analyser", self.refused_run(self.start("11.1"), "11.2"))
-        self.assertIn("no db-analyser is known for 12.0", self.refused_run(self.start("12.0"), "12.0"))
-        self.assertIn("the follower's log names", self.refused_run(self.start("11.1"), "11.2", self.analyser()))
+        self.assertIn("give --analyser, the one of 12.0.0", self.refused_run(self.start("12.0"), "12.0"))
+        for node, version in (("11.2", "11.2.4"), ("12.0", "12.0.0")):
+            self.assertIn("the follower's log names",
+                          self.refused_run(self.start("11.1"), node, self.analyser(version=version)))
 
-    def compared_run(self, build, analyser):
+    def compared_run(self, build, analyser, logged=None, **said):
         """`run` over one digest of a chain of two epochs: (summary, failures, the programs the container ran, the
-        layout its states were read in)."""
+        layout its states were read in). `said` is what the reading says beside the state; `logged` gets the log."""
         from types import SimpleNamespace
         from unittest.mock import patch
         from oracle import analyse, compare, devnet
@@ -635,7 +641,7 @@ class AnalyserTest(unittest.TestCase):
 
         def reduced(_, layout):
             layouts.append(layout)
-            return {"point": {"hash": h(1)}, "era": "Conway", "epoch": 1, "utxo": {"count": 1}}
+            return {"point": {"hash": h(1)}, "era": "Conway", "epoch": 1, "utxo": {"count": 1}, **said}
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
             for directory in ("dump", "genesis"):
@@ -651,43 +657,59 @@ class AnalyserTest(unittest.TestCase):
                     patch.object(analyse.subprocess, "run", side_effect=process), \
                     patch.object(devnet.ledger, "reduced", side_effect=reduced), \
                     patch.object(compare, "compare_files", return_value=[]):
-                summary, failures = devnet.run("n", root, log=lambda _: None, analyser=analyser, wait_seconds=0)
+                summary, failures = devnet.run("n", root, log=(lambda _: None) if logged is None else logged.append,
+                                               analyser=analyser, wait_seconds=0)
         return summary, failures, set(ran), layouts
 
     def test_a_run_is_compared_with_the_analyser_of_its_own_release(self):
         from oracle.analyse import GIVEN, IN_IMAGE
         from oracle.ledger import Layout
-        given = self.analyser()
+        given, given_12 = self.analyser(), self.analyser(version="12.0.0")
         for build, analyser, version, program, layout in (
-                ("11.1", None, "11.1.3", IN_IMAGE, Layout.NODE_11_1), ("11.2", given, "11.2.4", GIVEN, Layout.NODE_11_2)):
+                ("11.1", None, "11.1.3", IN_IMAGE, Layout.NODE_11_1), ("11.2", given, "11.2.4", GIVEN, Layout.NODE_11_2),
+                ("12.0", given_12, "12.0.0", GIVEN, Layout.NODE_12_0)):
             summary, failures, ran, layouts = self.compared_run(build, analyser)
             with self.subTest(build):
                 self.assertEqual((failures, summary["matched"], summary["analyser"]["version"]), ([], 1, version))
                 self.assertEqual((ran, layouts), ({program}, [layout]))
                 self.assertEqual(summary["boundaries"], {"matched": [1], "notMatched": {}})
 
-    def test_the_analyser_of_11_2_reads_a_configuration_with_every_genesis_hash(self):
+    def test_a_result_says_what_was_not_compared(self):
+        for said in ({}, {"notProjected": ["a pool's BLS key"]}):
+            logged = []
+            summary, failures, _, _ = self.compared_run("12.0", self.analyser(version="12.0.0"), logged, **said)
+            with self.subTest(said):
+                self.assertEqual((failures, summary["matched"]), ([], 1))
+                self.assertIn("not equality of the whole state", summary["neverCompared"]["scope"])
+                self.assertEqual(summary["neverCompared"]["knownOmissions"],
+                                 [{"part": part, "reason": reason} for part, reason in ledger.NEVER_COMPARED])
+                for row in (summary["results"][0], logged[-1]):
+                    self.assertEqual({k: v for k, v in row.items() if k == "notProjected"}, said)
+
+    def test_a_given_analyser_reads_a_configuration_with_every_genesis_hash(self):
         from types import SimpleNamespace
         from unittest.mock import patch
         from devnet.nodebuilds import NodeBuild
         from oracle import analyse, devnet
         node = {"ByronGenesisFile": "byron-genesis.json", "ShelleyGenesisFile": "shelley-genesis.json",
-                "ConwayGenesisFile": "conway-genesis.json", "ConwayGenesisHash": "kept", "PeerSharing": False}
+                "ConwayGenesisFile": "conway-genesis.json", "ConwayGenesisHash": "kept",
+                "DijkstraGenesisFile": "dijkstra-genesis.json", "PeerSharing": False}
 
         def docker(*args, **_):
             return SimpleNamespace(stdout=json.dumps(node) if args[2] == "cat" else f"{args[3]}:{args[-1]}\n")
         with patch.object(devnet, "docker", side_effect=docker), patch.object(devnet, "put_file") as written:
             self.assertEqual(devnet.analyser_config("n", analyse.ANALYSERS[NodeBuild.RELEASE_11_1]), devnet.CONFIG)
             written.assert_not_called()
-            path = devnet.analyser_config("n", analyse.ANALYSERS[NodeBuild.RELEASE_11_2])
-        self.assertNotEqual(path, devnet.CONFIG)
-        self.assertEqual((written.call_args.args[1], json.loads(written.call_args.args[2])), (path, {
-            **node, "ByronGenesisHash": f"byron:{devnet.ENV}/byron-genesis.json",
-            "ShelleyGenesisHash": f"hash:{devnet.ENV}/shelley-genesis.json"}))
+            for build in (NodeBuild.RELEASE_11_2, NodeBuild.RELEASE_12_0):
+                path = devnet.analyser_config("n", analyse.ANALYSERS[build])
+                self.assertNotEqual(path, devnet.CONFIG)
+                self.assertEqual((written.call_args.args[1], json.loads(written.call_args.args[2])), (path, {
+                    **node, "ByronGenesisHash": f"byron:{devnet.ENV}/byron-genesis.json",
+                    "ShelleyGenesisHash": f"hash:{devnet.ENV}/shelley-genesis.json",
+                    "DijkstraGenesisHash": f"hash:{devnet.ENV}/dijkstra-genesis.json"}))
 
     def test_another_program_in_the_container_judges_nothing(self):
-        given = self.analyser()
-        for build, analyser in (("11.1", None), ("11.2", given)):
+        for build, analyser in (("11.1", None), ("11.2", self.analyser()), ("12.0", self.analyser(version="12.0.0"))):
             with self.subTest(build):
                 self.assertIn("the container's /bin/db-analyser is not the db-analyser of",
                               self.refused_run(self.start(build), build, analyser, in_container=h(5)))

@@ -1275,8 +1275,10 @@ class ReleaseVerificationTest(unittest.TestCase):
         import prepare_reference_image as pri
         from oracle.analyse import ANALYSERS
         pinned = {a.version: a.sha256 for a in ANALYSERS.values()}
-        self.assertEqual(pri.analyser_hashes(pri.RELEASES["11.2.4"]), {"db-analyser": pinned["11.2.4"]})
-        for version in sorted(set(pri.RELEASES) - {"11.2.4"}):
+        supplied = {"11.2.4", "12.0.0"}
+        for version in sorted(supplied):
+            self.assertEqual(pri.analyser_hashes(pri.RELEASES[version]), {"db-analyser": pinned[version]})
+        for version in sorted(set(pri.RELEASES) - supplied):
             with self.subTest(version), self.assertRaisesRegex(ValueError, f"for the archive of {version}"):
                 pri.analyser_hashes(pri.RELEASES[version])
 

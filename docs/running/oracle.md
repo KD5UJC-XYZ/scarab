@@ -5,14 +5,15 @@ Part of [Running the node and the devnet scenarios](../running.md).
 
 ## Ledger state against the Haskell node (the oracle, roadmap K1)
 
-Following a chain shows that valid blocks are accepted. The oracle shows that the ledger state is the
-same: at the first block of every epoch the Scala node writes a digest of its state (`--dump-state`), the
+Following a chain shows that valid blocks are accepted. The oracle compares the ledger state too, in a
+projection (what that leaves out is listed below): at the first block of every epoch the Scala node
+writes a digest of its state (`--dump-state`), the
 reference image's `db-analyser` stores the Haskell ledger state after the same block, and
 `scripts/oracle_compare.py` decodes that snapshot (`scripts/oracle/`) into the same projection and
 compares. The projection is the one the devnet comparison uses (`Projection.node`): UTxO, fees,
 deposits, treasury, reserves, accounts, pools and their parameters, DReps, the three stake snapshots,
 the reward update, the pool distribution, protocol parameters, block counts, the Praos nonces and
-opcert counters and, from Conway, the whole governance state (proposals and votes, committee, constitution,
+opcert counters and, from Conway, the governance state (proposals and votes, committee, constitution,
 ratification state, DRep distribution, committee hot keys, donations).
 
 A map with more than 64 entries is reduced to its entry count and the sum, modulo 2^256, of the
@@ -60,7 +61,9 @@ python3 scripts/oracle_compare.py diff --reference "$D/preview-ref" --dump "$D/p
 segment of that many epochs then continues from its seed in a worker of its own. Each epoch costs one
 snapshot load, one epoch of blocks and one snapshot write (5 s with a tiny state, about 30 s at one
 million UTxO entries); the snapshot is projected, the previous one deleted, and the projection written to
-`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index.
+`<out>/<slot>-<hash>.json` with a line in `<out>/index.jsonl`; a restart skips the epochs in the index. Each line names the
+version of the projection (`PROJECTION`, [`scripts/oracle/ledger.py`](../../scripts/oracle/ledger.py)): `reference` and `diff` refuse an
+index with a line of another version or of none, whose projections have to be made again.
 `<out>/source.json` has what the rows were made of: a hash of the database's `secondary` files, one of `config.json`
 and the genesis files it names, the analyser's release,
 `--live`, `--full-ledger-validation`, `--threshold` and the epoch lengths. An `--out` whose rows are of another source,
@@ -103,24 +106,83 @@ compares at every epoch boundary the follower digested (`scripts/oracle/devnet.p
 `oracle-summary.json` of the run directory and in the `oracle` block of `e2e-summary.json`.
 An analyser applies its own release's rules and writes that release's `state` layout, so each build is judged by
 one of its own (`ANALYSERS`, [`scripts/oracle/analyse.py`](../../scripts/oracle/analyse.py)): the `11.1` build by the
-one every reference image has, 11.1.3's, and the `11.2` build by 11.2.4's, which no image has. Take that one out of
-the pinned release archive once and name it in the run:
+one every reference image has, 11.1.3's, the `11.2` build by 11.2.4's and the `12.0` build by 12.0.0's. No image has the
+last two. Take the one you need out of its pinned release archive once and name it in the run:
 
 ```sh
 python3 scripts/prepare_reference_image.py --release 11.2.4 --download --analyser "$D/analyser-11.2.4"
 python3 scripts/devnet.py e2e --node-image cardano-reference-11.2.4:local --reference-build 11.2 \
   --oracle --analyser "$D/analyser-11.2.4/db-analyser"
+
+python3 scripts/prepare_reference_image.py --release 12.0.0 --download --analyser "$D/analyser-12.0.0"
+python3 scripts/devnet.py soak --node-image cardano-reference-12.0.0:local --reference-build 12.0 \
+  --oracle --analyser "$D/analyser-12.0.0/db-analyser"
 ```
+
+`e2e` runs no pool of 12.0.0, so the `12.0` build is judged in `soak`, whose chain is in Conway.
 
 The comparison checks the SHA-256 of the program the container runs and records it under `analyser` in the summary.
 11.2.4's refuses a node configuration that names a genesis file without its hash, and `cardano-testnet` writes none, so
-on a devnet it reads a copy of the configuration with the hashes filled in.
+on a devnet it reads a copy of the configuration with the hashes filled in. 12.0.0's gets the same copy, and would do without the hashes.
 It compares nothing when pool 1's node is not of the analyser's own release (11.2.1's is not 11.2.4's, although both
 are build 11.2) or a start in the follower's log is not of its build; `devnet.py oracle` finds that out before it stops
 the follower. A build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
-`--reference-build 11.2` too, `reference` with the same `--analyser`. What the projection has no field for is
-not compared: the Peras state, the epoch and committee size of the mark snapshot, and a pool's BLS key; a committee
-or a key, which no era before Dijkstra has, stops the comparison with an error.
+`--reference-build 11.2` and `12.0` too, `reference` with the same `--analyser`.
+
+The projection and the digest must have the same fields, and every ledger map the same keys. Only the Scala digest may have more, and
+only the fields its one form for all eras has for another era: `ppup` from Conway and `gov` before it but for its `donation`, both
+only with the empty value the Scala node can write there, the parameters the era does not have, and `format`, the digest's own (`scala_only`, [`scripts/oracle/compare.py`](../../scripts/oracle/compare.py)).
+A snapshot is read only when its `state` and `tables` end where their content does and have the checksum in `meta`, which the
+three releases compute alike.
+
+**A match is not equality of the whole state.** What is compared is a projection of it. The table names the omissions known, in any
+era that has the part; it does not claim to be complete. The list is `NEVER_COMPARED` in
+[`scripts/oracle/ledger.py`](../../scripts/oracle/ledger.py), and each summary has it once, under `neverCompared`:
+
+| Never compared | Why |
+|---|---|
+| the block number of the tip | the Scala digest has no field for it |
+| the tip in the header state | only the ledger state's own tip is projected |
+| the slot, time, epoch and Peras round at which each era began and ended | the Scala digest has no field for it |
+| the transition counter of the hard fork | the Scala digest has no field for it |
+| the Peras state | the Scala digest has no field for it |
+| the last slot of the protocol state | the Scala digest has no field for it |
+| the nonce of the previous epoch | the Scala digest has no field for it |
+| the slot of the last tick | the Scala digest has no field for it |
+| the AVVM addresses set aside for Allegra | the Scala digest has no field for it |
+| a reward update still in progress | projected as null, as the Scala node projects its own |
+| the non-myopic likelihoods of the pools and their pot, in the epoch state and in a reward update | the Scala digest has no field for it |
+| the pool and the kind of each part of a reward, and a reward of zero | both sides write the amount a credential is paid, where there is one |
+| the instant stake | the Scala digest has no field for it |
+| the cost models of the parameters | the Scala digest has no field for it |
+| the encoding of the cost models proposed before Conway | their values are compared |
+| the parameters of the previous epoch and those of the next | the Scala digest has no field for it |
+| what a rational parameter has beyond a double | both sides write a double |
+| the values a parameter change proposes, from Conway | both sides write the keys it sets |
+| the parameters of the enact state but the protocol version, and its treasury | the Scala digest has no field for it |
+| the actions the governance pulser enacts, but for their ids | both sides write the ids |
+| the proposals, DRep states and pool distribution saved for the governance pulser | the Scala digest has no field for it |
+| a pool's record in a stake snapshot: its stake and stake ratio, its owners and their stake, its VRF key, pledge, cost, margin, number of delegators and account | the Scala digest has the pools' ids only; under 12.0 the set snapshot's pools with a delegator, and their stake, are compared as `stakeDistrib` |
+| the stake ratio and VRF key of a pool in the leaders' distribution, which 11.1 and 11.2 store | the Scala digest has no field for it |
+| the epoch of the mark snapshot | the Scala digest has no field for it |
+| the index of the pools' VRF keys | the Scala digest has no field for it |
+| the operator and the VRF key in a pending re-registration | the Scala digest has no field for it |
+| a pool's relays, metadata and delegators | the Scala digest has no field for it |
+| the network of a reward account, and whether a pool's is a key's or a script's | the Scala digest has no field for it |
+| the certificate pointers of the accounts before Conway | the Scala digest has no field for it |
+| what the Scala node alone holds of Dijkstra's own parts: its parameters, the pools' BLS keys, the Leios committee and the endorser-block announcements | the Scala digest has no field for them; `notProjected` names what the reference held |
+
+The state queries of `soak` do compare the whole new-epoch state, byte for byte: `DebugNewEpochState`, asked of both nodes at the
+same point while the network runs ([`scripts/devnet/ledgercompare.py`](../../scripts/devnet/ledgercompare.py)).
+
+What only a Dijkstra state can hold is named for the state that holds it: Dijkstra's own protocol parameters, a pool's BLS key,
+the Leios committee with its size and the age limit of its keys, and the two endorser-block announcements. Any of it in a state before
+Dijkstra stops the comparison with an error. A Dijkstra state, which only 12.0.0's layout is read in, is compared
+without it, and the digest's log line, its row in `oracle-summary.json` and the output of `compare` and `diff` list what the state held of it
+under `notProjected`: a match there says nothing about those parts. 12.0.0's files are read in Conway and Dijkstra only. They hold no
+pool distribution, so `stakeDistrib` is derived from the set snapshot as 12.0.0 derives it. The commands do not
+copy a node's endorser-block store (`leios.*.db`), without which `db-analyser` cannot apply a block that certifies an
+endorser block.
 
 The first epoch of a chain the follower started in Byron has no digest (the follower digests an epoch
 when it sees the epoch number change in Shelley-based blocks).

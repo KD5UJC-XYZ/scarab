@@ -47,6 +47,8 @@ ANALYSERS = {
         NodeRelease.V11_1_3, "c1b81d4fdaabe49db6b1fc95df54426ec97939649d075fd0b5d03db772737e3a", Layout.NODE_11_1, IN_IMAGE),
     NodeBuild.RELEASE_11_2: Release(
         NodeRelease.V11_2_4, "1b9d2446c4f0184d5a8d5bae8985d19a623f6eb48f642c35421e72aaaa045447", Layout.NODE_11_2, GIVEN),
+    NodeBuild.RELEASE_12_0: Release(
+        NodeRelease.V12_0_0, "c6b5927f3580b3f033b19ce4d7103dad77437438bb9cdc2908da3005c73f9612", Layout.NODE_12_0, GIVEN),
 }
 
 
