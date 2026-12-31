@@ -263,10 +263,10 @@ one, the engine's compatibility entry says so.
 **What stage 1 must not fix in its types**, so that the later stages only add:
 
 - A checkpoint holds a closed header state whose Byron and Praos2 cases join later. Byron's is more than a protocol state:
-  the tip with its boundary flag as well. The learned first Shelley epoch stays in the Shelley checkpoints after the
-  handover, or the first rollback across the boundary would lose it. The Shelley forecast of a Byron ledger does not: it is
-  made from the anchor each time (section 6.1). A boundary block leaves PBFT's last signed slot as it was, so the check of
-  the last slot is of the Shelley-based case only.
+  the tip with its boundary flag as well. The learned first Shelley epoch belongs to the checkpoints on the Shelley
+  side: a rollback into Byron drops it, so that another branch learns its own. The Shelley forecast of a Byron ledger does not: it is
+  made from the anchor each time (section 6.1). The state's last slot is the block's at every checkpoint but Origin's and a
+  Byron boundary block's, which leaves PBFT's last signed slot as it was: none, or an earlier one.
 - The resolved epoch geometry belongs to a checkpoint, not to the context: two branches can learn different first Shelley
   epochs.
 - The ledger anchor is a closed type from the start, with one case in stage 1, since the three kinds need different input.
@@ -309,13 +309,16 @@ header has to be (`oneForecast`, `HardFork/Combinator/Ledger.hs:499-524`):
 The two bounds are separate: with a configured end, slots between Byron's bound and the first Shelley slot can have no
 view while later ones have one. At Origin the Byron ledger's last slot is 0, and after a boundary block it is that block's
 slot, while PBFT's last signed slot stays where it was (`Chain/Block/Validation.hs:181-189`, cardano-ledger). The
-bounds are 64-bit sums; where one does not fit the engine answers out of range, as it does for Shelley's. A slot before
-the ledger's last one has no forecast (`Forecast.hs:24-28`).
+bounds are 64-bit sums, and the first Shelley slot a 64-bit product. Where one does not fit the engine answers out of range,
+as it does for Shelley's; the product is checked before it decides between the two views. Asking for a slot before the
+ledger's last one breaks the forecast's precondition (`Forecast.hs:24-28`): the engine answers such a header from the
+envelope, as for a Shelley ledger (section 2).
 
 Past the bound the ChainSync client does not simply wait: it waits with its patience paused only while the validated part
 of the candidate is preferred to our chain, and otherwise ends the session (`CandidateTooSparse`,
 `MiniProtocol/ChainSync/Client.hs:1794-1889`). The engine answers that there is no forecast and leaves that decision to its
-caller, as the node's header gate already does.
+caller, as the node's header gate already does. If our chain leaves the candidate during the wait, the client looks for a
+new intersection instead.
 
 Within the bound the envelope comes first: number, slot, previous hash, checkpoint, then the era
 (`HeaderValidation.hs:364-376`; `HardForkEnvelopeErrWrongEra`, `HardFork/Combinator/Ledger.hs:339-349`), then the era's own
@@ -336,7 +339,7 @@ epoch nonce, and the two others neutral (`Cardano/CanHardFork.hs:381-419`).
 | Shelley-based, end not known, before B | No forecast | Refused, for its era at the latest |
 | Shelley-based, end known, before F, from B on | Refused | No forecast |
 | Shelley-based, end known, before F and B | Refused as a transition, before the envelope | Refused by the envelope's first failure, for its era at the latest |
-| A boundary block with a wrong slot, of the wrong era | Refused for the slot | Refused for the era |
+| A boundary block with a wrong slot, of the wrong era, with a forecast in both and no earlier failure | Refused for the slot | Refused for the era |
 
 Where the node has no forecast it can also end the session as too sparse, so the rows matter for a peer in both
 directions. Dijkstra headers of the Leios and 12.0 builds already take the right bound (`Praos2Headers.fromByron`), and keep
@@ -347,7 +350,11 @@ Two further corrections:
 - **A Byron header after a Shelley parent** is refused at once for want of a Byron ledger, also where the anchor is a Byron
   ledger or the slot is past the forecast. It gets the same treatment as above, from the anchor's forecast. Its envelope
   needs to know that the parent is of a later era: a boundary block then takes the next number, not the parent's
-  (`HardFork/Combinator/Block.hs:248-268`).
+  (`HardFork/Combinator/Block.hs:248-268`). If the anchor's view is Byron's and the envelope holds, there is no PBFT state of
+  the parent to go on from, and no verdict: the anchor is behind the parent. The anchor's own PBFT state is never used for it.
+- **The Byron epoch's length where a chain starts in Shelley.** The node then decodes a peer's Byron header with epochs of
+  one slot (`ByronSpan.Absent`), where the reference takes the length from the Byron genesis, so the slot and with it the
+  answer can differ. The length of the genesis goes to the decoder.
 - **The Shelley view is made from the anchor each time.** The node keeps the translated Shelley ledger and the learned end in
   the header state and falls back on them while the anchor is in Byron. The reference keeps nothing and forecasts from the
   present intersection, which moves back when our chain switches forks; a Byron ledger there may not know the end yet, and
@@ -373,7 +380,7 @@ is a defect of the node of its own, not of stage 2, and is corrected first in a 
 **In the engine**, cases are added and none changes:
 
 - `LedgerAnchor.Byron(tip, ledger)` with a `ByronLedgerState`. Its tip carries the boundary flag, and its slot and number
-  are the ledger's, except at Origin.
+  are the ledger's. At Origin there is no tip, and the ledger's slot and number are 0.
 - `ChainState.Byron(pbft)`: the reference's chain-dependent state. The tip and its flag are the checkpoint's. At Origin no
   block is signed; at a main block the last signed slot is the block's; at a boundary block it is none or an earlier one.
   The window holds at most k signers, and its counts are made from it, not taken.
@@ -390,8 +397,8 @@ is a defect of the node of its own, not of stage 2, and is corrected first in a 
 - `Selection.start` takes a Byron tip, and Origin with the PBFT state that has no signer. A fork configured at epoch 0 starts
   in the era it leads to, as now.
 - An anchor in Byron behind a Shelley parent is judged from what that anchor knows, by the rule above.
-- A Byron header under a Shelley anchor is refused within the anchor's forecast, for its era at the latest, and gets no
-  verdict past it.
+- With Byron configured, a Byron header under a Shelley anchor is refused within the anchor's forecast, for its era at the
+  latest, and gets no verdict past it.
 
 A selection holds both eras while the boundary is among its last blocks, so a rollback over it restores the PBFT state. Two
 branches can learn different first Shelley epochs, which is why the epoch is the checkpoint's.
@@ -402,9 +409,9 @@ branches can learn different first Shelley epochs, which is why the epoch is the
 |---|---|---|
 | `fixtures/chain-dep`: all 789 headers from Origin on one selection | All valid, and the state equal to the reference's at the 43 recorded points, which are all Shelley or later: the PBFT states have no recorded answer | the reference, 11.1.3 |
 | The Byron headers of `fixtures/preprod` and `fixtures/eras`, and preprod's first Shelley headers | All valid, with the node's states | the headers: the public network and the reference; the states: a regression check |
-| Headers of both eras at F, B and S and one slot before each, with B before and after S, at Origin and after a boundary block, the end known and not | The table's era and bound; at the header gate, with a preferred and a not preferred candidate | the source |
+| Headers of both eras at F, B and S and one slot before each, with B before and after S, at Origin and after a boundary block that follows a signed one, the end known and not | The table's era and bound; at the header gate, with a preferred and a not preferred candidate | the source |
 | Byron main headers signed again with one part wrong, then two at once | The failure, and the order signature, last signed slot, delegate, threshold (`Protocol/PBFT.hs:333-363`). The last signed slot is tested at the rule: the envelope refuses first | the source |
-| A Shelley parent with an anchor that moved back into Byron | The verdict of that anchor alone | the source |
+| A Shelley parent with an anchor that moved back into Byron | Shelley headers: the view that anchor gives, or none. Byron headers: the envelope's failure, or no verdict as the anchor is behind the parent | the source |
 | A rollback from Shelley into Byron, and another branch taken | The state and learned epoch of a replay of that branch alone | the engine |
 | The node's header suites after the move, changed in imports only; its forge and follower suites; an `e2e` devnet from Byron | Pass | the move changes nothing |
 
