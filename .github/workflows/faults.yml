@@ -79,9 +79,8 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/scarab
-          key: sbt-e2e-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
+          key: sbt-${{ runner.os }}-${{ hashFiles('build.sbt', 'project/*.sbt', 'project/build.properties', 'project/repositories', 'project/*.scala', 'scripts/sbtw') }}
           restore-keys: |
-            sbt-e2e-${{ runner.os }}-
             sbt-${{ runner.os }}-
 
       - name: Build the JDK image (digest-pinned Temurin)
@@ -164,3 +163,14 @@ jobs:
           python3 scripts/devnet.py --name "$DEVNET_NAME" down > /dev/null 2>&1 || true
           docker ps -aq | xargs -r docker rm -f > /dev/null 2>&1 || true
           rm -rf "$SCARAB_DATA_DIR"
+
+  verdict:
+    needs: [source, faults]
+    if: ${{ !cancelled() && needs.source.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.seed == '' && inputs.duration == '600') }}
+    permissions:
+      statuses: write
+    uses: ./.github/workflows/nightly-verdict.yml
+    with:
+      name: faults
+      sha: ${{ needs.source.outputs.sha }}
+      passed: ${{ needs.faults.result == 'success' }}

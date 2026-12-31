@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every scheduled workflow either tests the commit `nightly-source.yml` resolves, the same one in each of its jobs,
-or is listed in `ON_MAIN` with the reason it stays on `main`; a job on the resolved commit cannot write the caches a
-release build reads; and the resolution itself picks the right commit."""
+or is listed in `ON_MAIN` with the reason it stays on `main`; each nightly records its verdict on that commit; a job on
+the resolved commit cannot write the caches a release build reads; and the resolution itself picks the right commit."""
+import copy
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,6 +16,7 @@ import check_ci_parity
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 SOURCE = "./.github/workflows/nightly-source.yml"
+VERDICT = "./.github/workflows/nightly-verdict.yml"
 RESOLVED = "${{ needs.source.outputs.sha }}"
 # scheduled workflow -> why its schedule reads `main`
 ON_MAIN = {
@@ -26,7 +29,19 @@ ON_MAIN = {
     "triage.yml": "works on issues and the roadmap snapshot with write access, from main only",
 }
 # (workflow, job) -> why a job of a workflow that uses the resolved commit checks out the run's own
+# workflow -> why it records no verdict on the tested commit
+NO_VERDICT = {"release-candidate-weekly.yml": "weekly, so a commit seldom has one; the release builds its own candidate"}
+# (workflow, job) -> why the verdict does not read the job
+NOT_JUDGED = {
+    ("conformance.yml", "turbo"): "a measurement that never turns the run red",
+    ("conformance.yml", "drift"): "red when upstream moves, with nothing changed in Scarab",
+    ("conformance.yml", "publish"): "publishes what the judged jobs wrote",
+}
 OWN_COMMIT = {("conformance.yml", "publish"): "publishes a run started by hand from main, never a scheduled one"}
+
+
+# inputs that never make a run test less than the nightly run does
+NOT_NARROWING = {"repeat", "uplc-turbo", "uplc-turbo-any-cpu", "drift", "publish"}
 
 
 def workflows():
@@ -44,6 +59,36 @@ def needs(job):
     return [value] if isinstance(value, str) else value
 
 
+def verdict_problems(name, workflow):
+    """Why a nightly workflow's verdict may miss a job, or be written for a run that tested less."""
+    jobs = workflow["jobs"]
+    verdict = jobs.get("verdict", {})
+    if verdict.get("uses") != VERDICT:
+        return [f"{name}: no job `verdict` that uses {VERDICT}"]
+    judged = {job for job in jobs if job not in ("source", "verdict") and (name, job) not in NOT_JUDGED}
+    values, found = verdict.get("with", {}), []
+    if set(needs(verdict)) != judged | {"source"}:
+        found.append(f"{name}: the verdict does not need exactly the judged jobs {sorted(judged)}")
+    passed = values.get("passed", "").removeprefix("${{ ").removesuffix(" }}").split(" && ")
+    if sorted(passed) != sorted(f"needs.{job}.result == 'success'" for job in judged):
+        found.append(f"{name}: the verdict does not pass exactly when every judged job does")
+    if values.get("sha") != RESOLVED or values.get("name") != name.removesuffix(".yml"):
+        found.append(f"{name}: the verdict is not on the resolved commit under the workflow's name")
+    condition = verdict.get("if", "")
+    if not condition.startswith("${{ !cancelled() && needs.source.result == 'success' && "
+                                "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"):
+        found.append(f"{name}: the verdict may be written for another event or a cancelled run")
+    narrowing = {"scenarios", "repetitions", "measurements", "cases", "first-seed", "seeds", "seed", "duration",
+                 "ledger-rules", "uplc-conformance", "cbor-decoding"}
+    offered = set(((workflow["on"].get("workflow_dispatch") or {}).get("inputs") or {}))
+    read = set(re.findall(r"inputs\.([a-z-]+)", condition))
+    if unread := sorted((offered & narrowing) - read):
+        found.append(f"{name}: a run narrowed by {unread} would record a verdict")
+    if unknown := sorted(offered - narrowing - NOT_NARROWING):
+        found.append(f"{name}: say whether {unknown} makes a run test less")
+    return found
+
+
 def problems(name, workflow):
     """Why a scheduled workflow's jobs may not all test the resolved commit."""
     jobs, found = workflow["jobs"], []
@@ -51,7 +96,7 @@ def problems(name, workflow):
         return [f"{name}: no job `source` that uses {SOURCE}, and not listed in ON_MAIN"]
     used = False
     for key, job in jobs.items():
-        if key == "source" or (name, key) in OWN_COMMIT:
+        if key == "source" or job.get("uses") == VERDICT or (name, key) in OWN_COMMIT:
             continue
         refs = [(step.get("with") or {}).get("ref") for step in job.get("steps", [])
                 if str(step.get("uses", "")).startswith("actions/checkout@")]
@@ -76,13 +121,34 @@ class ScheduledWorkflowsTest(unittest.TestCase):
                 with self.subTest(name):
                     self.assertEqual(problems(name, workflow), [])
 
+    def test_each_nightly_records_its_verdict(self):
+        for name, workflow in workflows().items():
+            if scheduled(workflow) and name not in ON_MAIN and name not in NO_VERDICT:
+                with self.subTest(name):
+                    self.assertEqual(verdict_problems(name, workflow), [])
+
+    def test_a_verdict_that_misses_a_job_or_an_input_is_found(self):
+        good = workflows()["e2e.yml"]
+        for change in (lambda w: w["jobs"].update(more={"steps": []}),
+                       lambda w: w["jobs"].pop("verdict"),
+                       lambda w: w["jobs"]["verdict"]["with"].update(passed="${{ needs.devnet.result == 'success' }}"),
+                       lambda w: w["jobs"]["verdict"]["with"].update(sha="${{ github.sha }}"),
+                       lambda w: w["jobs"]["verdict"].update({"if": "${{ always() }}"}),
+                       lambda w: w["on"]["workflow_dispatch"]["inputs"].update(cases={}),
+                       lambda w: w["on"]["workflow_dispatch"]["inputs"].update(other={})):
+            bad = copy.deepcopy(good)
+            change(bad)
+            self.assertNotEqual(verdict_problems("e2e.yml", bad), [])
+
     def test_the_lists_are_current(self):
         found = workflows()
         for name in ON_MAIN:
             with self.subTest(name):
                 self.assertTrue(scheduled(found[name]))
                 self.assertNotIn("source", found[name]["jobs"])
-        for name, job in OWN_COMMIT:
+        for name in NO_VERDICT:
+            self.assertNotIn("verdict", found[name]["jobs"])
+        for name, job in [*OWN_COMMIT, *NOT_JUDGED]:
             with self.subTest(job):
                 self.assertIn(job, found[name]["jobs"])
 

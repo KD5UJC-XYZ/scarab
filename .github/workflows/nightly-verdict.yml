@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Nightly verdict
+
+# A nightly run's result, written as the commit status `nightly/<name>` on the commit it tested: a scheduled run is
+# itself recorded on `main`'s commit (nightly-source.yml), so without this the result would not be on `dev`'s commit.
+# The caller writes it only for a run that tested everything the nightly run tests, on a schedule or by hand, and not
+# for a cancelled one. The latest status of a name is the one that counts. This job runs nothing of the commit.
+on:
+  workflow_call:
+    inputs:
+      name:
+        required: true
+        type: string
+      sha:
+        required: true
+        type: string
+      passed:
+        required: true
+        type: boolean
+
+permissions:
+  statuses: write
+
+jobs:
+  record:
+    name: record the verdict on the tested commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Write the commit status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ inputs.name }}
+          SHA: ${{ inputs.sha }}
+          STATE: ${{ inputs.passed && 'success' || 'failure' }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$NAME" =~ ^[a-z0-9-]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$STATE" -f context="nightly/$NAME" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f description="attempt $GITHUB_RUN_ATTEMPT, $GITHUB_EVENT_NAME" --silent
