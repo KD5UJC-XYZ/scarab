@@ -9,4 +9,5 @@
   chain that starts in Shelley the slot of such a header is still read with the wrong length of a Byron epoch, so the
   answer can differ there.
 - A header of the era the node's ledger forecasts, after a block of a later era, waits for the ledger to advance once it
-  passes the envelope checks, those of every era and its own era's. The node judged it with the later era's state.
+  passes the envelope checks, those of every era and its own era's. The node judged a
+  Shelley-based one with the later era's state.

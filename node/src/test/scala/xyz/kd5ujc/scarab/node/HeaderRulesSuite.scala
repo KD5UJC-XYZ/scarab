@@ -597,12 +597,12 @@ class HeaderRulesSuite extends ScalaCheckSuite:
   ) {
     val last = forged.headers.size - 1
     val (state, tip) = (forged.states(last), ref(forged.headers(last)))
+    // epochs of one slot: a boundary header of epoch 0 names the genesis, not a block
     def byron(boundary: Boolean, slot: BigInt, number: BigInt) = Header
       .UnsizedByron(
         Bytes(Vector.fill(1)(1.toByte)),
         Bytes(Vector.fill(32)(9.toByte)),
         boundary,
-        // a boundary header of epoch 0 names the genesis, not a block
         epoch = slot,
         slotInEpoch = 0,
         epochSlots = 1,
