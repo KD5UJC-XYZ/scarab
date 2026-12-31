@@ -90,6 +90,15 @@ class ScheduledWorkflowsTest(unittest.TestCase):
         for key, job in promotion["jobs"].items():
             with self.subTest(key):
                 self.assertEqual(set(job) - {"name", "permissions"}, {"uses"}, "no condition and no input")
+            # a called workflow is told from its own runs by the caller's name, so no other run can replace it in its queue
+            group = str((found[job["uses"].rsplit("/", 1)[1]].get("concurrency") or {}).get("group", "github.run_id"))
+            with self.subTest(f"{key} group"):
+                self.assertIn("github.run_id", group)
+                self.assertTrue("github.workflow" not in group or f"github.workflow == '{promotion['name']}'" in group)
+        self.assertEqual({key: spec["default"] for key, spec in
+                          found["conformance.yml"]["on"]["workflow_call"]["inputs"].items()},
+                         {"ledger-rules": True, "uplc-conformance": True, "cbor-decoding": True},
+                         "a scenario left out is not run, and the job still passes")
         for name in nightly:
             call = found[name]["on"]["workflow_call"] or {}
             by_hand = (found[name]["on"]["workflow_dispatch"] or {}).get("inputs") or {}

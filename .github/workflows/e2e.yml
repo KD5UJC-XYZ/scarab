@@ -30,7 +30,7 @@ permissions:
 
 concurrency:
   # A promotion's run (promotion-tests.yml) has a group of its own: a group keeps one waiting run and cancels others.
-  group: e2e${{ startsWith(github.ref_name, 'promote/') && format('-{0}', github.ref_name) || '' }}
+  group: ${{ github.workflow == 'Promotion tests' && format('promotion-e2e-{0}', github.run_id) || 'e2e' }}
   cancel-in-progress: false
 
 jobs:
