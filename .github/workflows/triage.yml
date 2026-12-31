@@ -215,9 +215,11 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: roadmap-sync
-          path: ${{ runner.temp }}/roadmap-sync
-      # On the commit they were rendered from, which must be one of the target's; the files are data here, never run.
+          path: ${{ runner.temp }}/roadmap-sync/docs  # the artifact's root is what its two paths share, docs/
+      # On the commit they were rendered from, which must be one of the target's. The files are data here, never run,
+      # and the target's tree is never checked out beside the key.
       - name: Commit the two generated files, and nothing else
+        id: commit
         run: python3 scripts/roadmap_sync.py commit --files "$RUNNER_TEMP/roadmap-sync" --base "$BASE" --target "$TARGET"
       - name: Mint the sync App token
         id: app
@@ -232,17 +234,21 @@ jobs:
       - name: Propose the refreshed snapshot
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
         run: |
           branch=bot/roadmap-sync
+          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          # One from before work landed on the target of now is pointed at it first: the push below then runs its checks
+          # against the right branch, which a change of the base alone does not.
+          if [ -n "$number" ] && [ "$(gh pr view "$number" --json baseRefName --jq .baseRefName)" != "$TARGET" ]; then
+            gh pr edit "$number" --base "$TARGET"
+          fi
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           old=$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)
-          git push --force-with-lease="refs/heads/$branch:$old" "$remote" "HEAD:refs/heads/$branch"
-          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          git push --force-with-lease="refs/heads/$branch:$old" "$remote" "$COMMIT:refs/heads/$branch"
           if [ -z "$number" ]; then
             gh pr create --head "$branch" --base "$TARGET" --title "docs(roadmap): refresh the issue-state snapshot" \
               --body "The nightly [triage workflow]($RUN_URL) refreshed \`docs/data/issue-states.json\` from the issues and rendered \`docs/roadmap.md\` again (\`python3 scripts/render_roadmap.py --refresh-states --all\`). Generated files only. The next run merges it once every check has passed (\`scripts/roadmap_sync.py\`), or replaces it with a newer refresh."
             number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
-          elif [ "$(gh pr view "$number" --json baseRefName --jq .baseRefName)" != "$TARGET" ]; then
-            gh pr edit "$number" --base "$TARGET"  # one from before work landed on the target of now
           fi
           echo "roadmap sync: proposed in #$number." >> "$GITHUB_STEP_SUMMARY"

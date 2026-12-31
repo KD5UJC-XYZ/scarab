@@ -27,7 +27,8 @@ again, a few seconds apart, until GitHub has an answer or the attempts run out.
 
 `commit` runs beside the App's key and takes the two files from a job that ran the target's own renderer: it accepts
 exactly those two regular files, of a sane size, the snapshot being JSON, and commits them on the commit they were
-rendered from, which must be the target's.
+rendered from, which must be the target's. It makes the commit from Git objects alone: checking the target out would let
+a link in its tree lead a write elsewhere.
 
 The merge is a squash pinned to the head commit it checked (`--match-head-commit`), so a push in between cannot ride
 along. The repository's auto-merge setting is not used: no other pull request can be merged this way. `--admin` lets
@@ -42,6 +43,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -57,7 +59,8 @@ SELECTED_BRANCHES = {"protected_branches": False, "custom_branch_policies": True
 SYNC_FILES = frozenset({"docs/data/issue-states.json", "docs/roadmap.md"})
 PASSED = frozenset({"SUCCESS", "SKIPPED", "NEUTRAL"})
 MAX_FILE_BYTES = 8 * 1024 * 1024
-COMMITTER = ("-c", "user.name=scarab-sync[bot]", "-c", "user.email=scarab-sync[bot]@users.noreply.github.com")
+COMMITTER = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+             for what, value in (("NAME", "scarab-sync[bot]"), ("EMAIL", "scarab-sync[bot]@users.noreply.github.com"))}
 MERGEABLE_ATTEMPTS = 6
 MERGEABLE_WAIT_SECONDS = 10.0
 
@@ -163,12 +166,13 @@ def merge(slug: str, target: str, dry_run: bool, run: Run = gh, sleep: Sleep = t
 
 
 def commit(files: Path, base: str, target: str, root: Path) -> str:
-    """Commit the rendered files on `base`, a commit of `origin/<target>`; the new commit, which HEAD is then at."""
-    def git(*args: str) -> str:
-        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+    """The commit of the rendered files on `base`, a commit of `origin/<target>`. The checkout is neither read nor changed."""
+    def git(*args: str, data: bytes = b"", index: str | None = None) -> str:
+        environment = {**os.environ, **COMMITTER, **({"GIT_INDEX_FILE": index} if index else {})}
+        done = subprocess.run(["git", "-C", str(root), *args], input=data, capture_output=True, check=False, env=environment)
         if done.returncode != 0:
-            raise RuntimeError(f"git {args[0]}: {done.stderr.strip()}")
-        return done.stdout.strip()
+            raise RuntimeError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
+        return done.stdout.decode().strip()
     found = {str(path.relative_to(files)) for path in files.rglob("*") if path.is_symlink() or not path.is_dir()}
     if found != SYNC_FILES:
         raise RuntimeError(f"the rendered files are {sorted(found)}, not {sorted(SYNC_FILES)}")
@@ -186,12 +190,14 @@ def commit(files: Path, base: str, target: str, root: Path) -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", base):
         raise RuntimeError("the base is not a full commit")
     git("merge-base", "--is-ancestor", base, f"refs/remotes/origin/{target}")
-    git("checkout", "--quiet", "--detach", base)
-    for name, content in contents.items():
-        (root / name).write_bytes(content)
-    git("add", "--", *contents)
-    git(*COMMITTER, "commit", "--quiet", "-m", "docs(roadmap): refresh the issue-state snapshot (#400)")
-    return git("rev-parse", "HEAD")
+    with tempfile.TemporaryDirectory() as scratch:
+        index = str(Path(scratch) / "index")
+        git("read-tree", base, index=index)
+        for name, content in contents.items():
+            made = git("hash-object", "-w", "--stdin", data=content)
+            git("update-index", "--add", "--cacheinfo", f"100644,{made},{name}", index=index)
+        tree = git("write-tree", index=index)
+    return git("commit-tree", tree, "-p", base, "-m", "docs(roadmap): refresh the issue-state snapshot (#400)")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -211,7 +217,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "merge":
             print(merge(args.app_slug, args.target, args.dry_run))
         elif args.command == "commit":
-            print(f"roadmap sync: {commit(args.files, args.base, args.target, Path.cwd())}")
+            made = commit(args.files, args.base, args.target, Path.cwd())
+            print(f"roadmap sync: {made}")
+            if output := os.environ.get("GITHUB_OUTPUT"):
+                with open(output, "a", encoding="utf-8") as stream:
+                    stream.write(f"commit={made}\n")
         else:
             decided = environment()
             print(f"roadmap sync: {decided.reason}")

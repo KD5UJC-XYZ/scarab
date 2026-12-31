@@ -388,8 +388,8 @@ PULL_REQUEST, IN_MAIN, UNMERGED = "pull request", "in main", "unmerged"
 
 
 def merge_state(offline: bool) -> Callable[[str, str | None], str | None]:
-    """How a head reached main (see `worktree_verdict`). Answers are remembered, so a recheck before removal does
-    not ask GitHub again."""
+    """How a head reached main (see `worktree_verdict`). Its answers are remembered; the
+    recheck before a removal makes a new one."""
     repo = None if offline else github_repo()
     known: dict[tuple[str, str | None], str | None] = {}
 
@@ -1096,7 +1096,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Fresh facts for this one resource, immediately before its removal: anything that changed since the
         # report, including through an earlier removal, keeps it.
         key = resource.id if kind == "container" else resource.path
-        fresh = assess(args, merged, {} if args.references else citations(args.data_dir), {kind: [key]})
+        again = merged and merge_state(args.offline)  # GitHub is asked again: a branch may have lost the merge
+        fresh = assess(args, again, {} if args.references else citations(args.data_dir), {kind: [key]})
         if not fresh or not fresh[0][0]:
             print(f"{label(kind, resource)}: kept on recheck ({fresh[0][3] if fresh else 'gone'})")
             continue

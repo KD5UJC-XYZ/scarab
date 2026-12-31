@@ -21,16 +21,27 @@ def pull(number, sha, body, base="dev", merged="2026-12-31T00:00:00Z"):
 class Api:
     def __init__(self, pulls, closed=(), total=None, messages=None):
         self.pulls, self.closed, self.total, self.did = pulls, set(closed), total, []
-        self.messages, self.comments = messages or {}, {}
+        self.messages, self.comments, self.events, self.edited = messages or {}, {}, {}, None
+        self.clock, self.broken = 0, False
+
+    def now(self):
+        self.clock += 1
+        return f"2026-12-31T00:00:{self.clock:02}Z"
 
     def __call__(self, *args):
+        if args[0] == "graphql":
+            return json.dumps({"data": {"repository": {"pullRequest": {"lastEditedAt": self.edited}}}})
         if args[0] == "-X":
+            if args[1] == "PATCH" and self.broken:
+                raise PolicyError("gh: no answer (HTTP 502)")
             self.did.append((args[1], args[2].removeprefix(f"repos/{REPO}/issues/")))
             if args[1] == "PATCH":
                 self.closed.add(int(args[2].rsplit("/", 1)[1]))
+                self.events.setdefault(int(args[2].rsplit("/", 1)[1]), []).append(
+                    {"event": "closed", "created_at": self.now()})
             else:
                 self.comments.setdefault(int(args[2].split("/issues/")[1].split("/")[0]), []).append(
-                    {"body": args[4].removeprefix("body=")})
+                    {"body": args[4].removeprefix("body="), "created_at": self.now()})
             return "{}"
         path, = args
         if "/compare/" in path:
@@ -39,6 +50,9 @@ class Api:
             return json.dumps({"total_commits": self.total or len(self.pulls), "commits": commits})
         if "/commits/" in path:
             return json.dumps(self.pulls[path.split("/commits/")[1].split("/")[0]])
+        if "/events?" in path:
+            number, page = int(path.split("/issues/")[1].split("/")[0]), int(path.rsplit("page=", 1)[1])
+            return json.dumps(self.events.get(number, []) if page == 1 else [])
         if "/comments?" in path:
             number, page = int(path.split("/issues/")[1].split("/")[0]), int(path.rsplit("page=", 1)[1])
             return json.dumps(self.comments.get(number, []) if page == 1 else [])
@@ -68,8 +82,8 @@ class NamedTest(unittest.TestCase):
                                  [6] if body[-1] != "5" else [])
 
 
-    def test_a_nested_list_item_is_read(self):
-        self.assertEqual(close_issues.named("- a\n    - closes #5\n    1. fixes #6", REPO), [5, 6])
+    def test_a_list_item_is_read_and_one_indented_as_code_is_not(self):
+        self.assertEqual(close_issues.named("- a\n  - closes #5\n\n    - closes #6", REPO), [5])
 
 
 class CloseTest(unittest.TestCase):
@@ -79,7 +93,7 @@ class CloseTest(unittest.TestCase):
     def test_every_merged_pull_request_of_the_push(self):
         api = Api({ONE: [pull(1, ONE, "closes #5")], TWO: [pull(2, TWO, "closes #5, fixes #6")]})
         self.assertEqual(self.close(api), [5, 6])
-        self.assertEqual(api.did, [("PATCH", "5"), ("POST", "5/comments"), ("PATCH", "6"), ("POST", "6/comments")])
+        self.assertEqual(api.did, [("POST", "5/comments"), ("PATCH", "5"), ("POST", "6/comments"), ("PATCH", "6")])
 
     def test_only_what_was_merged_into_dev_as_that_commit(self):
         for other in (pull(1, ONE, "closes #5", base="release/alpha"), pull(1, TWO, "closes #5"),
@@ -96,12 +110,27 @@ class CloseTest(unittest.TestCase):
         self.assertIn(f"commit {ONE}", api.comments[6][0]["body"])
 
     def test_a_repeated_run_leaves_an_issue_opened_again_alone(self):
-        api = Api({ONE: [pull(1, ONE, "closes #5")]})
+        api = Api({ONE: [pull(1, ONE, "closes #5")], TWO: [pull(2, TWO, "closes #5")]})
         self.assertEqual(self.close(api), [5])
         api.closed.clear()
-        self.assertEqual(self.close(api), [])
-        api.pulls = {TWO: [pull(2, TWO, "closes #5")]}
-        self.assertEqual(self.close(api), [5], "a later merge closes it again")
+        self.assertEqual(self.close(api), [], "whichever commit of the push names it")
+        self.assertEqual(close_issues.close(api, REPO, TWO, "d" * 40), [5], "a later push closes it again")
+
+    def test_a_closing_that_failed_after_its_record_is_finished(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5")]})
+        api.broken = True
+        with self.assertRaisesRegex(PolicyError, "#5, named by #1"):
+            self.close(api)
+        api.broken = False
+        self.assertEqual(self.close(api), [5])
+        self.assertEqual((len(api.comments[5]), api.closed), (1, {5}))
+
+    def test_a_description_edited_after_the_merge_is_not_read(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5")]}, messages={ONE: "fixes #6"})
+        api.edited = "2026-12-31T00:00:01Z"
+        self.assertEqual(self.close(api), [6])
+        api.edited = "2026-12-30T23:59:59Z"
+        self.assertEqual(self.close(api), [5])
 
     def test_a_failed_read_fails_the_run_after_the_rest(self):
         api = Api({ONE: [pull(1, ONE, "closes #500, closes #6")]})

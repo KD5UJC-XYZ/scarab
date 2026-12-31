@@ -38,7 +38,8 @@ An **inventory** is two files for one re-pin of one build, named `<Build>-<old n
         id and new digest are the same
     python3 scripts/reference_inventory.py verify [--changed-since REV]
         regenerate the latest and the pending inventories of every build from upstream and fail on any difference
-        from the checked-in lists; with `--changed-since`, only when the change since REV touches the inventories,
+        from the checked-in lists; with `--changed-since`, only when the change since REV (`base`: where
+        `change_base.py` says the change starts) touches the inventories,
         the scope, the reader, this script or `ReferenceBuild.scala`
     python3 scripts/reference_inventory.py watch [--output FILE] [--summary FILE] [--apply]
         the items between the newest pins of each build (a pending inventory's, or those in force) and the heads of
@@ -67,6 +68,7 @@ import tempfile
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import change_base  # noqa: E402
 import haskell_definitions  # noqa: E402
 import scala_modules  # noqa: E402
 
@@ -903,7 +905,11 @@ def changed_since(revision: str) -> list[str] | None:
 def verify(args: argparse.Namespace) -> int:
     changed: list[str] | None = None
     if args.changed_since:
-        changed = changed_since(args.changed_since)
+        since = args.changed_since
+        if since == 'base':
+            found_base = change_base.base(ROOT, os.environ)
+            since = found_base if isinstance(found_base, str) else ''  # with nothing to compare with, all is verified
+        changed = changed_since(since) if since else None
         if changed is not None and not any(p.startswith(DIRECTORY + '/') or p in SOURCE_FILES for p in changed):
             print(f'reference inventory: nothing it reads changed since {args.changed_since}; not verified')
             return 0
