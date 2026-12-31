@@ -28,7 +28,7 @@ permissions:
 
 concurrency:
   # A promotion's run (promotion-tests.yml) has a group of its own: a group keeps one waiting run and cancels others.
-  group: fuzz${{ startsWith(github.ref_name, 'promote/') && format('-{0}', github.ref_name) || '' }}
+  group: ${{ github.workflow == 'Promotion tests' && format('promotion-fuzz-{0}', github.run_id) || 'fuzz' }}
   cancel-in-progress: false
 
 jobs:
@@ -158,4 +158,8 @@ jobs:
         env:
           CASES: ${{ needs.plan.outputs.cases }}
           SEEDS: ${{ needs.plan.outputs.seeds }}
-        run: python3 scripts/check_differential_fuzz.py "$RUNNER_TEMP"/logs/fuzz-*.log --cases "$CASES" --seeds "$SEEDS"
+          RUNS: ${{ needs.plan.outputs.runs }}
+        # exactly this plan's logs: an earlier attempt that chose other seeds left its own
+        run: |
+          mapfile -t logs < <(jq -r --arg dir "$RUNNER_TEMP/logs" '.[] | "\($dir)/fuzz-\(.first).log"' <<< "$RUNS")
+          python3 scripts/check_differential_fuzz.py "${logs[@]}" --cases "$CASES" --seeds "$SEEDS"

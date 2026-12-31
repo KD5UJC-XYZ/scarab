@@ -64,7 +64,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ startsWith(github.ref_name, 'promote/') && format('conformance-{0}', github.ref_name) || github.event_name == 'schedule' && 'conformance-nightly' || 'conformance-reports' }}
+  group: ${{ github.workflow == 'Promotion tests' && format('promotion-conformance-{0}', github.run_id) || github.event_name == 'schedule' && 'conformance-nightly' || 'conformance-reports' }}
   cancel-in-progress: false
 
 jobs:

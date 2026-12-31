@@ -61,8 +61,10 @@ Review the range the run names: `git log --first-parent <base>..<head>` and `git
    or written in the body before the cutoff) with each finding's disposition, Deviations and Gaps, and an
    [FMT-1](../design-rules.md#fmt-1) record for a persisted-format change.
 3. **The head is green:** every check that `CHECKS` in `scripts/promotion_rules.py` requires passed at the head; a
-   check CI runs only by hand is not expected. Note the **Promotion tests** run on this head (E2E, fuzzing, faults,
-   conformance, secret timing, the devnet Compose files), or that it has none, and the latest nightly runs.
+   check CI runs only by hand is not expected. The latest **Promotion tests** run
+   (`promotion-tests.yml`) dispatched on `promote/<this head>` at this head passed, read job by job: only conformance's
+   `drift`, `uplc-turbo` and `publish` jobs are skipped there. A run on another branch does not count, though its commit
+   may be the same; without such a run the verdict is **not verified**. Note the latest nightly runs beside it.
 4. **Changelog fragments:** each pull request that needed one ([changes/README.md](../../changes/README.md)) added
    it, in that README's form.
 5. **Nothing private or local in the diff:** read it for host names, IP addresses, home-directory paths and key
