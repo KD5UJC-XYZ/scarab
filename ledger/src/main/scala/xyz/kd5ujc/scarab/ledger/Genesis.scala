@@ -170,8 +170,8 @@ object Genesis:
   /** The Shelley-based eras start at epoch `firstShelleyEpoch` (before it, the Byron epochs apply),
     * or, with none given, at an epoch the Byron ledger's update state decides. Byron's epoch and
     * slot lengths are its genesis's whichever era the chain starts in: a peer can send a Byron
-    * header to a chain that starts in Shelley, and the decoder takes its slot from them
-    * (`byronEpochSlots`, ouroboros-consensus 82ecba32 `Byron/Ledger/Config.hs:65-66`).
+    * header to a chain that starts in Shelley, and the decoder takes its slot from the epoch's
+    * (`mkByronCodecConfig`, ouroboros-consensus 82ecba32 `Byron/Ledger/Config.hs:77-81`).
     */
   def withByronPrefix(
       genesis: ShelleyGenesis,
