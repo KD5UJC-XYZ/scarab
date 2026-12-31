@@ -1177,7 +1177,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       val countingCodec = TxSubmission2Engine
         .fromCodecs[Bytes, Bytes](
           maxOriginalBytes = TxSubmission2.MaxOriginalBytes,
-          maxAdvertisedSize = TxSubmission2.MaxOriginalBytes.toLong + 16L,
+          maxAdvertisedSize = TxSubmission2.MaxAdvertisedSize,
           maxMessageBytes = TxSubmission2.maxMessageBytes,
           encodeId = id => Right(id),
           decodeId = bytes => {

@@ -190,8 +190,9 @@ class TxSubmission2Suite extends munit.FunSuite:
     })
   }
   test("a transaction past the codec's bound is refused at its length, and is not read") {
-    // nothing of a 2,000,000-byte transaction is buffered or handed to the reader: the refusal
-    // is at the byte string's header, so its nesting costs the decoders nothing
+    // the refusal is at the byte string's header, as soon as its length is read: the codec does
+    // not await the 2,000,000 bytes or hand any to the reader, so their nesting costs the decoders
+    // nothing
     val unread = new TxSubmission2.TransactionReader:
       def body(original: Bytes) = fail("the reader was asked for a body")
       def read(original: Bytes) = fail("the reader was asked to read")
@@ -1647,7 +1648,7 @@ class TxSubmission2Suite extends munit.FunSuite:
     val visitedIds = new java.util.concurrent.atomic.AtomicInteger(0)
     val countingProfile = new TxSubmission2Engine.Profile[TxSubmission2.EraTxId, Bytes]:
       def maxOriginalBytes: Int = TxSubmission2.MaxOriginalBytes
-      def maxAdvertisedSize: Long = TxSubmission2.MaxOriginalBytes.toLong + 16L
+      def maxAdvertisedSize: Long = TxSubmission2.MaxAdvertisedSize
       def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
       def writeId(value: TxSubmission2.EraTxId, state: State, writer: ProtocolWire.Writer)(using
           ProtocolWire.Scope
