@@ -13,9 +13,13 @@ object BlsReplay:
   /** Where `requests.jsonl`, `corpus.json` and the reference's `answers.jsonl` are. */
   val Directory: Path = Path.of("fixtures/reference/plutus-bls")
 
-  private final case class Answered(id: String, answer: BlsAnswer)
-  private given Decoder[Answered] =
-    Decoder.forProduct2[Answered, String, BlsAnswer]("id", "answer")(Answered(_, _))
+  private[bls] final case class Answered(id: String, answer: BlsAnswer)
+
+  /** A row with any other key, such as an error of the oracle's harness, is no answer. */
+  private[bls] given Decoder[Answered] =
+    Decoder
+      .forProduct2[Answered, String, BlsAnswer]("id", "answer")(Answered(_, _))
+      .validate(_.keys.exists(_.toSet == Set("id", "answer")), "keys other than id and answer")
 
   private def rows[A: Decoder](path: Path): Vector[A] =
     Files.readString(path).linesIterator.map(decode[A](_).fold(throw _, identity)).toVector
@@ -36,7 +40,9 @@ object BlsReplay:
       )
     asked.zip(answers.map(_.answer))
 
-  /** One line for each case that `backend` answers unlike the reference. */
+  /** One line for each case and way of evaluating it ([[BlsBackend.answer]],
+    * [[BlsBackend.answerSharing]]) that `backend` answers unlike the reference.
+    */
   def differences(backend: BlsBackend, directory: Path = Directory): Vector[String] =
     differences(backend, answered(directory))
 
@@ -45,13 +51,17 @@ object BlsReplay:
 
   /** The differences one after another, each computed when it is asked for. */
   def disagreements(backend: BlsBackend, cases: Vector[(BlsCase, BlsAnswer)]): Iterator[String] =
-    cases.iterator.flatMap { (asked, expected) =>
-      val got = backend.answer(asked.query)
-      Option.when(got != expected)(
-        s"${asked.id}: ${backend.name} gives ${shown(got)}, the reference ${shown(expected)}, " +
-          s"for ${asked.query.asJson.noSpaces}"
-      )
-    }
+    val ways = Vector[(String, BlsQuery => BlsAnswer)](
+      "" -> backend.answer,
+      " with shared values" -> backend.answerSharing
+    )
+    for
+      (asked, expected) <- cases.iterator
+      (way, answer) <- ways.iterator
+      got = answer(asked.query)
+      if got != expected
+    yield s"${asked.id}: ${backend.name}$way gives ${shown(got)}, " +
+      s"the reference ${shown(expected)}, for ${asked.query.asJson.noSpaces}"
 
   private def shown(answer: BlsAnswer): String = answer match
     case BlsAnswer.Point(compressed) => compressed.hex

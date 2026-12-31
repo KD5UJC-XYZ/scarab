@@ -150,6 +150,13 @@ object WrongBls:
             p.right.uncompress(b.take(b.size - 1) ++ Bytes.wrap(Array(0.toByte)))
           else p.right.uncompress(b)
     ),
+    "uncompress ignores bytes 40 to 47 of infinity" -> decoding(
+      [P] =>
+        (p: Parts[P], b: Bytes) =>
+          if b.size == p.curve.size && hasFlags(b, 0xc0) then
+            p.right.uncompress(b.take(40) ++ Bytes.wrap(new Array[Byte](8)) ++ b.drop(48))
+          else p.right.uncompress(b)
+    ),
     "uncompress does not ask for the compression flag" -> decoding(
       [P] => (p: Parts[P], b: Bytes) => p.right.uncompress(flagged(b, 0, 0x80))
     ),
@@ -181,6 +188,19 @@ object WrongBls:
             if bytes.size == 96 then bytes.take(48) ++ flagged(bytes.drop(48), 0xe0, 0) else bytes
           )
     )
+  )
+
+  private val compress = groups(Bls12_381_G1_compress, Bls12_381_G2_compress)(
+    "compress leaves the sign out" -> ([P] =>
+      (p: Parts[P]) =>
+        new Altered[P](p):
+          override def compress(a: P): Result[Bytes] =
+            right.compress(a).map(b => if hasFlags(b, 0x40) then b else flagged(b, 0x20, 0))),
+    "compress gives infinity as zeros" -> ([P] =>
+      (p: Parts[P]) =>
+        new Altered[P](p):
+          override def compress(a: P): Result[Bytes] =
+            right.compress(a).map(b => if hasFlags(b, 0x40) then flagged(b, 0xff, 0) else b))
   )
 
   private val add = groups(Bls12_381_G1_add, Bls12_381_G2_add)(
@@ -351,6 +371,15 @@ object WrongBls:
       "multiScalarMul loses bit 254 of 64 to 127 terms" -> sizes(64, 127)(_ & mask(254)),
       "multiScalarMul loses bit 254 of 128 to 255 terms" -> sizes(128, 255)(_ & mask(254)),
       "multiScalarMul loses bit 254 of 256 terms or more" -> sizes(256, 5000)(_ & mask(254)),
+      "multiScalarMul loses a last full stride of affine points" -> summing(
+        [P] =>
+          (p: Parts[P], terms: Vector[(BigInt, P)]) =>
+            val stride = p.group match
+              case Group.G1 => 1536
+              case Group.G2 => 768
+            val live = if terms.size < stride then terms else kept(p, terms)
+            if live.nonEmpty && live.size % stride == 0 then live.dropRight(stride) else terms
+      ),
       "multiScalarMul takes absolute values" -> summing(
         [P] => (_: Parts[P], terms: Vector[(BigInt, P)]) => terms.map((k, a) => (k.abs, a))
       ),
@@ -549,4 +578,5 @@ object WrongBls:
   )
 
   val all: Vector[Wrong] =
-    uncompress ++ add ++ neg ++ equal ++ scalarMul ++ multiScalarMul ++ hashToGroup ++ pairing
+    uncompress ++ compress ++ add ++ neg ++ equal ++ scalarMul ++ multiScalarMul ++ hashToGroup ++
+      pairing

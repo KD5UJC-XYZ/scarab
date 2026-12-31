@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.uplc.bls
+
+import java.util.concurrent.atomic.AtomicReference
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.uplc.DefaultFun
+import xyz.kd5ujc.scarab.uplc.DefaultFun.*
+
+/** Libraries over the production one whose points and Miller results are mutable, as jblst's and
+  * blst's are, and each of which has one operation write to an operand after it has computed the
+  * right result. [[BlsBackend.answer]] cannot tell one from a right library, since no value is used
+  * twice there; [[BlsBackend.answerSharing]] must.
+  */
+object MutatingBls:
+  /** A value that an operation can write to. */
+  private final class Cell[A](initial: A):
+    private val held = AtomicReference(initial)
+    def value: A = held.get
+    def write(a: A): Unit = held.set(a)
+
+  /** The operand that is written to. */
+  private enum Spoils:
+    case Compressed(group: Group)
+    case AddFirst(group: Group)
+    case AddSecond(group: Group)
+    case Negated(group: Group)
+    case EqualFirst(group: Group)
+    case EqualSecond(group: Group)
+    case Multiplied(group: Group)
+    case SumFirst(group: Group)
+    case SumLast(group: Group)
+    case LoopG1
+    case LoopG2
+    case ProductFirst
+    case ProductSecond
+    case VerifiedFirst
+    case VerifiedSecond
+
+  private final class CellGroup[P](
+      right: BlsGroup[P],
+      group: Group,
+      spoils: Spoils
+  ) extends BlsGroup[Cell[P]]:
+    private def spoil(at: Spoils, cell: Cell[P], other: => Result[P]): Unit =
+      if at == spoils then other.foreach(cell.write)
+    private def made(p: Result[P]): Result[Cell[P]] = p.map(Cell(_))
+
+    def uncompress(bytes: Bytes): Result[Cell[P]] = made(right.uncompress(bytes))
+    def hashToGroup(message: Bytes, dst: Bytes): Result[Cell[P]] =
+      made(right.hashToGroup(message, dst))
+    def compress(p: Cell[P]): Result[Bytes] =
+      val bytes = right.compress(p.value)
+      spoil(Spoils.Compressed(group), p, right.neg(p.value))
+      bytes
+    def add(a: Cell[P], b: Cell[P]): Result[Cell[P]] =
+      val sum = right.add(a.value, b.value)
+      spoil(Spoils.AddFirst(group), a, sum)
+      spoil(Spoils.AddSecond(group), b, sum)
+      made(sum)
+    def neg(a: Cell[P]): Result[Cell[P]] =
+      val negated = right.neg(a.value)
+      spoil(Spoils.Negated(group), a, negated)
+      made(negated)
+    def equal(a: Cell[P], b: Cell[P]): Result[Boolean] =
+      val verdict = right.equal(a.value, b.value)
+      val difference = right.neg(b.value).flatMap(right.add(a.value, _))
+      spoil(Spoils.EqualFirst(group), a, difference)
+      spoil(Spoils.EqualSecond(group), b, difference)
+      verdict
+    def scalarMul(k: BigInt, a: Cell[P], bounded: Boolean): Result[Cell[P]] =
+      val product = right.scalarMul(k, a.value, bounded)
+      spoil(Spoils.Multiplied(group), a, product)
+      made(product)
+    def multiScalarMul(ks: Vector[BigInt], ps: Vector[Cell[P]]): Result[Cell[P]] =
+      val sum = right.multiScalarMul(ks, ps.map(_.value))
+      ps.headOption.foreach(spoil(Spoils.SumFirst(group), _, sum))
+      ps.lastOption.foreach(spoil(Spoils.SumLast(group), _, sum))
+      made(sum)
+
+  private final class Mutating(val name: String, spoils: Spoils) extends BlsBackend:
+    type P1 = Cell[G1Element]
+    type P2 = Cell[G2Element]
+    type Ml = Cell[MlResult]
+    val g1: BlsGroup[P1] = CellGroup(ScarabBls.g1, Group.G1, spoils)
+    val g2: BlsGroup[P2] = CellGroup(ScarabBls.g2, Group.G2, spoils)
+
+    def millerLoop(a: P1, b: P2): Result[Ml] =
+      val loop = ScarabBls.millerLoop(a.value, b.value)
+      if spoils == Spoils.LoopG1 then ScarabBls.g1.neg(a.value).foreach(a.write)
+      // the loop's running point ends at a multiple of the operand by the curve's parameter
+      if spoils == Spoils.LoopG2 then
+        ScarabBls.g2.scalarMul(BlsCurve.X, b.value, bounded = false).foreach(b.write)
+      loop.map(Cell(_))
+
+    private def product(first: Spoils, second: Spoils)(a: Ml, b: Ml): Result[MlResult] =
+      val multiplied = ScarabBls.mulMlResult(a.value, b.value)
+      if spoils == first then multiplied.foreach(a.write)
+      if spoils == second then multiplied.foreach(b.write)
+      multiplied
+
+    def mulMlResult(a: Ml, b: Ml): Result[Ml] =
+      product(Spoils.ProductFirst, Spoils.ProductSecond)(a, b).map(Cell(_))
+    def finalVerify(a: Ml, b: Ml): Result[Boolean] =
+      val verdict = ScarabBls.finalVerify(a.value, b.value)
+      product(Spoils.VerifiedFirst, Spoils.VerifiedSecond)(a, b).flatMap(_ => verdict)
+
+  private def of(operation: DefaultFun, what: String, spoils: Spoils): WrongBls.Wrong =
+    WrongBls.Wrong(operation, Mutating(s"$operation that writes to $what", spoils))
+
+  val all: Vector[WrongBls.Wrong] = Vector(
+    of(Bls12_381_G1_compress, "its operand", Spoils.Compressed(Group.G1)),
+    of(Bls12_381_G2_compress, "its operand", Spoils.Compressed(Group.G2)),
+    of(Bls12_381_G1_add, "the first operand", Spoils.AddFirst(Group.G1)),
+    of(Bls12_381_G2_add, "the first operand", Spoils.AddFirst(Group.G2)),
+    of(Bls12_381_G1_add, "the second operand", Spoils.AddSecond(Group.G1)),
+    of(Bls12_381_G2_add, "the second operand", Spoils.AddSecond(Group.G2)),
+    of(Bls12_381_G1_neg, "its operand", Spoils.Negated(Group.G1)),
+    of(Bls12_381_G2_neg, "its operand", Spoils.Negated(Group.G2)),
+    of(Bls12_381_G1_equal, "the first operand", Spoils.EqualFirst(Group.G1)),
+    of(Bls12_381_G2_equal, "the first operand", Spoils.EqualFirst(Group.G2)),
+    of(Bls12_381_G1_equal, "the second operand", Spoils.EqualSecond(Group.G1)),
+    of(Bls12_381_G2_equal, "the second operand", Spoils.EqualSecond(Group.G2)),
+    of(Bls12_381_G1_scalarMul, "its operand", Spoils.Multiplied(Group.G1)),
+    of(Bls12_381_G2_scalarMul, "its operand", Spoils.Multiplied(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "the first point", Spoils.SumFirst(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "the first point", Spoils.SumFirst(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "the last point", Spoils.SumLast(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "the last point", Spoils.SumLast(Group.G2)),
+    of(Bls12_381_millerLoop, "the G1 operand", Spoils.LoopG1),
+    of(Bls12_381_millerLoop, "the G2 operand", Spoils.LoopG2),
+    of(Bls12_381_mulMlResult, "the first operand", Spoils.ProductFirst),
+    of(Bls12_381_mulMlResult, "the second operand", Spoils.ProductSecond),
+    of(Bls12_381_finalVerify, "the first operand", Spoils.VerifiedFirst),
+    of(Bls12_381_finalVerify, "the second operand", Spoils.VerifiedSecond)
+  )

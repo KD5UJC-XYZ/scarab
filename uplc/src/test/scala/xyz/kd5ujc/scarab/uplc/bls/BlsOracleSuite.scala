@@ -90,12 +90,45 @@ abstract class BlsOracleGate(directory: Path) extends munit.FunSuite:
     }
   }
 
+  /** The cases, the short ones first, so that a wrong library is mostly found before the long sums.
+    */
+  private lazy val shortFirst = answered.sortBy((c, _) => c.query.toString.length)
+
+  private def running(wrong: WrongBls.Wrong): Vector[(BlsCase, BlsAnswer)] =
+    shortFirst.filter((c, _) => BlsCorpus.builtins(c.query)(wrong.operation))
+
   test("a library that is wrong in one operation is told apart") {
-    val unseen = WrongBls.all.filter { wrong =>
-      val cases = answered.filter((c, _) => BlsCorpus.builtins(c.query)(wrong.operation))
-      BlsReplay.disagreements(wrong.backend, cases).isEmpty
-    }
+    val unseen =
+      WrongBls.all.filter(wrong => BlsReplay.disagreements(wrong.backend, running(wrong)).isEmpty)
     assertEquals(unseen.map(_.backend.name), Vector.empty[String])
+  }
+
+  test("a library that writes to an operand is told apart, and only where values are shared") {
+    val small = Set("reuse", "random")
+    MutatingBls.all.foreach { wrong =>
+      val cases = running(wrong).filter((c, _) => c.id.split('/').exists(small))
+      def differ(answer: BlsQuery => BlsAnswer): Vector[String] =
+        cases.collect { case (c, expected) if answer(c.query) != expected => c.id }
+      assertEquals(differ(wrong.backend.answer), Vector.empty[String], wrong.backend.name)
+      val shared = differ(wrong.backend.answerSharing)
+      assert(shared.exists(_.contains("/reuse/")), s"${wrong.backend.name}: $shared")
+    }
+  }
+
+  test("the wrong libraries are all there: each builtin has some of both kinds") {
+    assertEquals(WrongBls.all.map(_.backend.name).distinct.size, 166)
+    assertEquals(Builtins -- WrongBls.all.map(_.operation), Set.empty[DefaultFun])
+    assertEquals(MutatingBls.all.map(_.backend.name).distinct.size, 24)
+    // an uncompressed or hashed point has no operand that is a point
+    assertEquals(
+      Builtins -- MutatingBls.all.map(_.operation),
+      Set[DefaultFun](
+        Bls12_381_G1_uncompress,
+        Bls12_381_G2_uncompress,
+        Bls12_381_G1_hashToGroup,
+        Bls12_381_G2_hashToGroup
+      )
+    )
   }
 
 /** `fixtures/reference/plutus-bls`: the answers of the pinned Haskell modules. */
