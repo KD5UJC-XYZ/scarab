@@ -119,8 +119,9 @@ their length (ouroboros-consensus `82ecba32`, `Shelley/Ledger/Mempool.hs:261-266
 that each transaction of a reply was asked for, keeps one per id, and submits to the mempool those whose
 ids it can now acknowledge in order; one the mempool refuses is dropped and the peer kept
 (`TxSubmission/Inbound/V1.hs:255-322`). So the reference reads a transaction past 65,540 bytes and leaves
-its size to the mempool, which refuses it with the ledger's `MaxTxSizeUTxO`
-(ouroboros-consensus `82ecba32`, `Shelley/Ledger/Mempool.hs:402-415`), where Scarab ends the connection
+its size to the mempool, which refuses it with the ledger's `MaxTxSizeUTxO` only if its size to the
+ledger is past `maxTxSize` (ouroboros-consensus `82ecba32`, `Shelley/Ledger/Mempool.hs:402-415`), where
+Scarab ends the connection
 as soon as the transaction's length is read, before it awaits the transaction's bytes or asks the
 transaction reader. The bound stays because the node's decoders index a
 transaction whole before the ledger judges it, at a cost in memory that grows with its nesting.
@@ -148,8 +149,9 @@ up to three bytes and refused with one of five. In the shortest forms the bound 
 `maxTxSize` is 65,539 or more: at 65,539 with the flag and an indefinite list, from 65,540 with the
 flag and a one-byte header.
 
-An offer is asked for while its advertised size is at most `TxSubmission2.MaxAdvertisedSize`, 65,552,
-a number of its own, not derived from the bound; an offer above it is passed over and the peer kept.
+An offer of a transaction the node does not know is asked for while its advertised size is at most
+`TxSubmission2.MaxAdvertisedSize`, 65,552, a number of its own, not derived from the bound; an offer
+above it is passed over and the peer kept.
 The advertised size of a transaction is nine bytes more than its own from 65,536 bytes up
 (`wrapCBORinCBOROverhead`, `Shelley/Ledger/Mempool.hs:507-520`, and the hard-fork combinator's two
 bytes, `HardFork/Combinator/Mempool.hs:328-340`), so the largest transaction carried is advertised at

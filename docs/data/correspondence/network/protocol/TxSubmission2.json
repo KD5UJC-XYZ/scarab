@@ -146,7 +146,7 @@
    "definitions": [
     "val protocol.TxSubmission2.MaxAdvertisedSize"
    ],
-   "reason": "ceiling of Scarab's own on the advertised size of an offer whose transaction is asked for, the number the profiles held as a literal before (#338)"
+   "reason": "ceiling of Scarab's own on the advertised size of an offer whose transaction is asked for; it keeps the value, 65,552, that the profiles derived from the bound on one transaction before that bound was raised (#338)"
   },
   {
    "definitions": [
