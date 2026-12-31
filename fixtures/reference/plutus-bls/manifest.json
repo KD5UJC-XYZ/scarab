@@ -1,31 +1,33 @@
 {
-  "plutusCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
   "blstCommit": "6d960cd05d6fe2b5bc9ba161edf0c1a131b87c4c",
-  "blstVersion": "0.3.15",
   "blstFlags": "-D__BLST_PORTABLE__",
+  "blstVersion": "0.3.15",
   "cardanoCryptoClass": "2.5.0.0",
-  "sourceCommit": "6454149dbe2cf3197ddd1c6ced601e30a289163e",
-  "oracleImage": "sha256:eb475c687beb4efca3586474acc6068a016a55d9c3ae0b4b6b8272b8ad052bb9",
+  "cardanoCryptoClassUnit": "cardano-crypto-class-2.5.0.0-63ffc4ca4e10d359f988f4ed5f273442d13f59c290b3c60b0ab75bbaf2fdc1f1",
   "oracleBaseImage": "sha256:b50784fa61a079153e78ad8b0216ea5d2c35d98f5255f6b920993011007123cb",
-  "requests": 4172,
+  "plutusCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
+  "plutusCore": "1.70.0.0",
+  "sourceCommit": "f667ded3394c21ef05927385a8e8d8ac4af11d0e",
+  "oracleImage": "sha256:1e6a0d0e8db40812e9c39ca88f3fc3febbee589fcf29ad69ef334e2c9b68dfc1",
+  "requests": 4446,
   "queries": {
-    "compress": 2786,
-    "equal": 868,
-    "finalVerify": 518
+    "compress": 2992,
+    "equal": 900,
+    "finalVerify": 554
   },
   "answers": {
-    "point": 2108,
-    "refused/BadEncoding": 285,
+    "point": 2180,
+    "refused/BadEncoding": 419,
     "refused/DstTooBig": 62,
     "refused/PointNotInGroup": 245,
     "refused/PointNotOnCurve": 130,
     "refused/ScalarOutOfBounds": 98,
-    "verdict/False": 532,
-    "verdict/True": 712
+    "verdict/False": 562,
+    "verdict/True": 750
   },
   "answersByQuery": {
-    "compress: point": 2108,
-    "compress: refused/BadEncoding": 259,
+    "compress: point": 2180,
+    "compress: refused/BadEncoding": 393,
     "compress: refused/DstTooBig": 37,
     "compress: refused/PointNotInGroup": 204,
     "compress: refused/PointNotOnCurve": 100,
@@ -35,25 +37,26 @@
     "equal: refused/PointNotInGroup": 13,
     "equal: refused/PointNotOnCurve": 14,
     "equal: refused/ScalarOutOfBounds": 8,
-    "equal: verdict/False": 417,
-    "equal: verdict/True": 394,
+    "equal: verdict/False": 437,
+    "equal: verdict/True": 406,
     "finalVerify: refused/BadEncoding": 15,
     "finalVerify: refused/DstTooBig": 14,
     "finalVerify: refused/PointNotInGroup": 28,
     "finalVerify: refused/PointNotOnCurve": 16,
     "finalVerify: refused/ScalarOutOfBounds": 12,
-    "finalVerify: verdict/False": 115,
-    "finalVerify: verdict/True": 318
+    "finalVerify: verdict/False": 125,
+    "finalVerify: verdict/True": 344
   },
   "sha256": {
-    "requests.jsonl": "27c0ca54a78af60a4f7b7143b7978b97569a7f44c2bca02998abcb550df2b87b",
-    "answers.jsonl": "af391e4b788a976385bd13d3e0b392186316dfbcbacb7bae1836c2be11d25ca9"
+    "requests.jsonl": "36a8953b0237c4dccd4dd8f0f646876a315d3e0b218b2380bb9a65e1fed35cc5",
+    "answers.jsonl": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc"
   },
   "toolSha256": {
-    "scripts/oracle/plutus/bls/Main.hs": "da61b3e6fee001581b4925bdfa64548b650bea71cabbca3cfdf7357ee9915343",
-    "scripts/oracle/plutus/bls/Dockerfile": "ad4f3c55f43414b3bc44ad1e62daa9ec146e6d39376adbadcaae3f2f3ff83d6b",
-    "scripts/oracle/plutus/bls/run.py": "c7f3493438fcceb9381e76091a85cd6b39dffd656ec665c0bd4360a7ae66529d"
+    "scripts/oracle/plutus/bls/Main.hs": "f0961bd12f97ee93100fd18587390353906646f7c7480647583dd3935ff00603",
+    "scripts/oracle/plutus/bls/record.pl": "1fc987fc6e820f9cac0d439f0816da21813f74fcf11b6032dc7fe409dc964b06",
+    "scripts/oracle/plutus/bls/Dockerfile": "6f24d23e57dcc4b6d5aec8f175c8b781fe65b8978cc2a6cd4546d2b8d81e98d6",
+    "scripts/oracle/plutus/bls/run.py": "434497b455bae9df93b6f214ef041faa52dae0b07715da04e68772db15655193"
   },
-  "rawSha256": "af391e4b788a976385bd13d3e0b392186316dfbcbacb7bae1836c2be11d25ca9",
-  "dateUtc": "2026-12-31T02:15:13.383439+00:00"
+  "rawSha256": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc",
+  "dateUtc": "2026-12-31T03:03:39.341329+00:00"
 }

@@ -4,10 +4,10 @@
  "plutusSourceCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
  "measuredAt": "2026-12-31",
  "network": "none",
- "requests": 4172,
- "imageId": "sha256:eb475c687beb4efca3586474acc6068a016a55d9c3ae0b4b6b8272b8ad052bb9",
+ "requests": 4446,
+ "imageId": "sha256:1e6a0d0e8db40812e9c39ca88f3fc3febbee589fcf29ad69ef334e2c9b68dfc1",
  "baseImageId": "sha256:b50784fa61a079153e78ad8b0216ea5d2c35d98f5255f6b920993011007123cb",
- "harnessSha256": "da61b3e6fee001581b4925bdfa64548b650bea71cabbca3cfdf7357ee9915343",
- "requestsSha256": "27c0ca54a78af60a4f7b7143b7978b97569a7f44c2bca02998abcb550df2b87b",
- "answersSha256": "af391e4b788a976385bd13d3e0b392186316dfbcbacb7bae1836c2be11d25ca9"
+ "harnessSha256": "f0961bd12f97ee93100fd18587390353906646f7c7480647583dd3935ff00603",
+ "requestsSha256": "36a8953b0237c4dccd4dd8f0f646876a315d3e0b218b2380bb9a65e1fed35cc5",
+ "answersSha256": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc"
 }
