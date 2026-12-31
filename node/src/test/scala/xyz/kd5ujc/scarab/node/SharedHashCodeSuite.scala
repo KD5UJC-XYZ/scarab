@@ -117,7 +117,7 @@ class SharedHashCodeSuite extends CatsEffectSuite:
 
   // A Conway transaction the mempool reads is read by the flat decoder, then again by Conway's era
   // decoder, before its size is compared with the ledger's limit (UTXO's `MaxTxSizeUTxO`, alone).
-  // TxSubmission2 bounds a relayed transaction at 65,536 bytes (`TxSubmission2.MaxOriginalBytes`),
+  // TxSubmission2 bounds a relayed transaction at 65,540 bytes (`TxSubmission2.MaxOriginalBytes`),
   // so these, beyond it, measure the era decoder the mempool reads with, not the relay.
   // The size is Conway's `sizeTxF`, the transaction without its validity flag, one byte less
   // (`sizeAlonzoTxF`, `toCBORForSizeComputation`, `Alonzo/Tx.hs:324-331, 432-443`, and

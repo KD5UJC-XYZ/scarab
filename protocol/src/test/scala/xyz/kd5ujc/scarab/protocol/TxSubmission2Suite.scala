@@ -161,20 +161,62 @@ class TxSubmission2Suite extends munit.FunSuite:
     )
     assertEquals(TxSubmission2.bodyId(tx)(using undecodable), TxSubmission2.bodyId(tx)(using whole))
     // the size this codec carries is checked before the reader is asked
-    assert(TxSubmission2.bodyId(Bytes(Vector.fill(65537)(0.toByte)))(using whole) match {
+    assert(TxSubmission2.bodyId(Bytes(Vector.fill(65541)(0.toByte)))(using whole) match {
       case Left(ProtocolError.OriginalSizeOutsidePolicy(_, _)) => true
       case _                                                   => false
     })
   }
   test("advertised GenTx size crosses byte-string header widths") {
-    Vector(23 -> 28L, 24 -> 30L, 255 -> 261L, 256 -> 263L, 65535 -> 65542L, 65536 -> 65545L)
+    // `wrapCBORinCBOROverhead` and the hard-fork combinator's two bytes
+    // (`Shelley/Ledger/Mempool.hs:507-520`, `HardFork/Combinator/Mempool.hs:328-340`,
+    // ouroboros-consensus 82ecba32)
+    Vector(
+      23 -> 28L,
+      24 -> 30L,
+      255 -> 261L,
+      256 -> 263L,
+      65535 -> 65542L,
+      65536 -> 65545L,
+      65537 -> 65546L,
+      65540 -> 65549L
+    )
       .foreach { case (n, expected) =>
         assertEquals(TxSubmission2.advertisedSize(n), Right(expected))
       }
-    assert(TxSubmission2.advertisedSize(65537) match {
+    assertEquals(TxSubmission2.MaxOriginalBytes, 65540)
+    assert(TxSubmission2.advertisedSize(65541) match {
       case Left(ProtocolError.OriginalSizeOutsidePolicy(_, _)) => true
       case _                                                   => false
     })
+  }
+  test("a transaction past the codec's bound is refused at its length, and is not read") {
+    // the refusal is at the byte string's header, as soon as its length is read: the codec does
+    // not await the 2,000,000 bytes or hand any to the reader, so their nesting costs the decoders
+    // nothing
+    val unread = new TxSubmission2.TransactionReader:
+      def body(original: Bytes) = fail("the reader was asked for a body")
+      def read(original: Bytes) = fail("the reader was asked to read")
+    val codec = TxSubmission2.eraCodec(unread)
+    def reply(size: Int, payload: Bytes) =
+      hex("82039f8206d8185a") ++
+        Bytes.fromArray(java.nio.ByteBuffer.allocate(4).putInt(size).array()) ++ payload
+    val nested = hex("9fa0a0f5") ++ Bytes.fromArray(Array.fill(1999994)(0x81.toByte)) ++ hex("00ff")
+    assertEquals(nested.size, 2000000)
+    Vector(reply(2000000, Bytes.empty), reply(2000000, nested) ++ hex("ff")).foreach(wire =>
+      assertEquals(
+        codec.decodePrefix(State.Txs, Role.Client, wire),
+        DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+      )
+    )
+    assertEquals(
+      codec.decodePrefix(State.Txs, Role.Client, reply(65541, Bytes.empty)),
+      DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+    )
+    // within the bound the transaction's bytes are awaited
+    assertEquals(
+      codec.decodePrefix(State.Txs, Role.Client, reply(65540, Bytes.empty)),
+      DecodeResult.NeedMore
+    )
   }
   test("blocking request window can exceed available lease; FIFO acknowledgement drains it") {
     val i = TxSubmission2.Inventory.create(Vector(offer)).toOption.get
@@ -1606,7 +1648,7 @@ class TxSubmission2Suite extends munit.FunSuite:
     val visitedIds = new java.util.concurrent.atomic.AtomicInteger(0)
     val countingProfile = new TxSubmission2Engine.Profile[TxSubmission2.EraTxId, Bytes]:
       def maxOriginalBytes: Int = TxSubmission2.MaxOriginalBytes
-      def maxAdvertisedSize: Long = TxSubmission2.MaxOriginalBytes.toLong + 16L
+      def maxAdvertisedSize: Long = TxSubmission2.MaxAdvertisedSize
       def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
       def writeId(value: TxSubmission2.EraTxId, state: State, writer: ProtocolWire.Writer)(using
           ProtocolWire.Scope

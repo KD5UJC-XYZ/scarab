@@ -14,7 +14,24 @@ import ProtocolWire.{attempt, bad, get}
   */
 object TxSubmission2:
   val MiniProtocolId = 4
-  val MaxOriginalBytes = 65536
+
+  /** The most bytes of one transaction this codec carries, a bound of Scarab's own: the reference's
+    * codec bounds a transaction only by the byte limit of the `MsgReplyTxs` around it
+    * (`TxSubmission2/Codec.hs:47-59, 432-436`, ouroboros-network c45735a5). The number is the
+    * reference's `max_TX_SIZE`, the transaction size its request budget and ingress queue are sized
+    * for (`TxSubmission/Inbound/V2/Policy.hs:18-27`), taken here on the transaction's own bytes, so
+    * that a transaction of 65,536 bytes to the ledger is carried in its form with the validity
+    * flag, a byte longer. The difference and its reason: docs/design/network-limits.md.
+    */
+  val MaxOriginalBytes = 65540
+
+  /** The largest advertised size of an offer whose transaction is asked for; an offer above it is
+    * passed over and the peer kept. It is a number of its own, 65,552, not derived from
+    * [[MaxOriginalBytes]]: the advertised size of the largest transaction carried is 65,549
+    * ([[advertisedSize]]), and a higher ceiling would only ask for more transactions whose delivery
+    * ends the connection.
+    */
+  val MaxAdvertisedSize = 65552L
 
   /** The byte limit of a message in `StTxIds` and `StTxs`, the reference's `largeByteLimit`
     * ([[maxMessageBytes]]).
@@ -143,7 +160,7 @@ object TxSubmission2:
     new TxSubmission2Engine.Profile[EraTxId, EraTx]:
       override private[protocol] def bufferedControlTokens: Boolean = true
       def maxOriginalBytes: Int = MaxOriginalBytes
-      def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
+      def maxAdvertisedSize: Long = MaxAdvertisedSize
       def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
       def writeId(value: EraTxId, state: State, writer: ProtocolWire.Writer)(using
           ProtocolWire.Scope
@@ -261,7 +278,7 @@ object TxSubmission2:
 
   private def profile(reader: TransactionReader) = new TxSubmission2Engine.Profile[Bytes, Bytes]:
     def maxOriginalBytes: Int = MaxOriginalBytes
-    def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
+    def maxAdvertisedSize: Long = MaxAdvertisedSize
     def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
     def writeId(value: Bytes, state: State, writer: ProtocolWire.Writer)(using
         ProtocolWire.Scope

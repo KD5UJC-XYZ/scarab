@@ -123,7 +123,7 @@
   },
   "object protocol.TxSubmission2": {
    "class": "Gap",
-   "digest": "504ea1a1d232eaeb",
+   "digest": "28aad9009c6210d8",
    "note": "the node runs eraCodec, which carries the GenTx and GenTxId of every Shelley-based era under the era's index, as the reference's dispatchEncoder and dispatchDecoder do; a Byron GenTx or GenTxId is a protocol error here, where the reference decodes it and its mempool refuses it with the era mismatch. codec, Conway's alone, is the view the Message facade keeps; a message's lists have no bound on their length but the state's byte limit (byteLimitsTxSubmission2), as the reference's codec reads them",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",
@@ -142,6 +142,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "val protocol.TxSubmission2.MaxAdvertisedSize"
+   ],
+   "reason": "ceiling of Scarab's own on the advertised size of an offer whose transaction is asked for; it keeps the value, 65,552, that the profiles derived from the bound on one transaction before that bound was raised (#338)"
+  },
   {
    "definitions": [
     "def protocol.TxSubmission2.TransactionReader#referenceBuild"

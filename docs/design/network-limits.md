@@ -123,6 +123,55 @@ all been asked for is `DuplicateTxIds`, and one with no entry `RequestedUnavaila
 (`TxSubmissionPolicy.BodiesRule`).
 A reply carries its bodies only while it stays within `largeByteLimit` (`TxSubmissionPolicy.replyWithin`).
 
+One transaction of a reply is held to `TxSubmission2.MaxOriginalBytes`, 65,540 bytes, a bound of Scarab's
+own and a difference from the reference that [#338](https://github.com/KD5UJC-XYZ/scarab/issues/338) tracks.
+The reference's codec reads `MsgReplyTxs` as a list of transactions under the state's `largeByteLimit`
+alone (`TxSubmission2/Codec.hs:47-59, 432-436`), and its `GenTx` decoder reads the wrapped bytes whatever
+their length (ouroboros-consensus `82ecba32`, `Shelley/Ledger/Mempool.hs:261-266`; `unwrapCBORinCBOR`,
+`ouroboros-network/api/lib/Ouroboros/Network/Block.hs:465-485`). Its default inbound side
+(`TxSubmissionLogicV1`, `cardano-diffusion/lib/Cardano/Network/Diffusion/Configuration.hs:99-100`) checks
+that each transaction of a reply was asked for, keeps one per id, and submits to the mempool those whose
+ids it can now acknowledge in order; one the mempool refuses is dropped and the peer kept
+(`TxSubmission/Inbound/V1.hs:255-322`). So the reference reads a transaction past 65,540 bytes and leaves
+its size to the mempool, which refuses it with the ledger's `MaxTxSizeUTxO` only if its size to the
+ledger is past `maxTxSize` (ouroboros-consensus `82ecba32`, `Shelley/Ledger/Mempool.hs:402-415`), where
+Scarab ends the connection
+as soon as the transaction's length is read, before it awaits the transaction's bytes or asks the
+transaction reader. The bound stays because the node's decoders index a
+transaction whole before the ledger judges it, at a cost in memory that grows with its nesting.
+
+The number is the reference's `max_TX_SIZE` (`TxSubmission/Inbound/V2/Policy.hs:18-27`), the transaction
+size its V2 request budget and its ingress queue are sized for (`Policy.hs:95`,
+`cardano-diffusion/lib/Cardano/Network/NodeToNode.hs:430-435`); at this pin it bounds no transaction read,
+and it counts a transaction's wrapped `GenTx`, where Scarab's bound counts the transaction's own bytes.
+It is above 65,536 because the codec and the ledger measure different bytes. The ledger's size is the
+body, the witnesses, the auxiliary data and one byte for the list (`sizeTxForFeeCalculation`,
+cardano-ledger `df9c5805` `Core.hs:201-208`; `toCBORForSizeComputation`, `f649f975`
+`Alonzo/Tx.hs:432-443`). The wire form of Alonzo to Conway also holds the validity flag, one byte more,
+and so does Dijkstra's four-part form, which its mempool decoder reads beside the three-part form that
+has no flag (`decodeDijkstraTopTxInMempool`, `Dijkstra/Tx.hs:241-265`). A transaction of exactly
+`maxTxSize` = 65,536 is thus 65,537 bytes on the wire in a form with the flag and the shortest
+definite list header, of one byte (65,538 with an indefinite list, whose closing break is one more
+byte), and is carried.
+
+A transaction the ledger admits can still pass the bound. The ledger counts one byte for the list
+however its header is written, and a definite header may be written wider than it need be, in two,
+three, five or nine bytes, which the node's reader accepts. With the flag and a nine-byte header a
+transaction is nine bytes longer on the wire than to the ledger, so one of 65,532 bytes or more to
+the ledger can be past 65,540 on the wire; a transaction of exactly 65,536 is carried with a header of
+up to three bytes and refused with one of five. In the shortest forms the bound is passed only where
+`maxTxSize` is 65,539 or more: at 65,539 with the flag and an indefinite list, from 65,540 with the
+flag and a one-byte header.
+
+An offer of a transaction the node does not know is asked for while its advertised size is at most
+`TxSubmission2.MaxAdvertisedSize`, 65,552, a number of its own, not derived from the bound; an offer
+above it is passed over and the peer kept.
+The advertised size of a transaction is nine bytes more than its own from 65,536 bytes up
+(`wrapCBORinCBOROverhead`, `Shelley/Ledger/Mempool.hs:507-520`, and the hard-fork combinator's two
+bytes, `HardFork/Combinator/Mempool.hs:328-340`), so the largest transaction carried is advertised at
+65,549. A transaction of 65,541 to 65,543 bytes, advertised at 65,550 to 65,552, is still asked for
+and its delivery ends the connection, as before this bound was raised.
+
 SDU timeout is a transient transport failure. A resource/agency violation is peer misbehaviour.
 Within these mux/transaction scopes, unexpected library failures retain the original
 `NetworkError.Defect`, except an exception thrown by a decoder on the connection's bytes, which is
