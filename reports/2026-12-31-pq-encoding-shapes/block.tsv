@@ -1,0 +1,17 @@
+field	value
+slot	1108414
+slot_start_utc	2026-12-31T04:50:06Z
+block	53724
+hash	ce2cfbbcdc541ae0792dfe279471034270253e8b17b6d3a25450ccac71638003
+issuer_tag	73
+previous_slot	1108398
+previous_hash	ac949384c773e32cdee379d98f9cf7ada2c4dad5caf0bc701c39388c5ce1d3b1
+transactions	17
+body_bytes	259869
+block_bytes	282069
+max_block_body_bytes	262144
+forge_prepared_ms	144
+forged_ms	331
+adopted_ms	404
+submitted_first_utc	2026-12-31T04:49:52.099Z
+submitted_last_utc	2026-12-31T04:49:52.332Z
