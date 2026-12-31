@@ -53,6 +53,7 @@ from .. import cborspan, ledgercompare, ntccli, ntcquery, ntcsafety
 from ..ntclocal import (DIJKSTRA, Session, backlog_follow, compare_follow, first_instruction, live_follow,
                         monitor_rounds, await_wakes, decodes_dijkstra, dijkstra_refused, reads_chunked_ids, tx_id,
                         has_tx_ids, submission_prefixes, submission_answers, byron_submissions)
+from ..nodebuilds import image_build
 from ..refusaltext import names_constructor
 from ..cluster import (create_scala_container, database_mounts, freeze_classes, freeze_classes_owned,
                        log_copy_script, node_images, owns_run_dir, remove_by_cid_or_launch, safe_rmtree_subdir, scala_container,
@@ -495,36 +496,57 @@ def valid_submission(args, root):
     return result
 
 
-def dijkstra_submission(args, root, wallets):
-    """A payment that Dijkstra's and Conway's decoders both read, sent under Dijkstra's index to each node, from an
-    output of its own for each (`wallets`, by node), so that neither node has met the transaction before. Each has to
-    accept it, and both ledgers have to hold its output under the id of its body."""
-    b = Builder(args.name, ntccli.REFERENCE_SOCKET)
+def require_dijkstra_reference(args):
+    """SystemExit when the Scala node is to be sent transactions of Dijkstra (`decodes_dijkstra`) and pool 1, whose
+    answers are the reference, does not run the cardano-node of `--reference-build`."""
+    if not decodes_dijkstra(args.reference_build):
+        return
+    image = node_images(getattr(args, "node_image", None)).get(1, REFERENCE_IMAGE)
+    build = image_build(args.name, image).value
+    if build != args.reference_build:
+        raise SystemExit(f"pool 1 runs a cardano-node of {build} and the Scala node mirrors {args.reference_build}: ntc "
+                         f"compares the two, so give --node-image of a cardano-node {args.reference_build}")
+
+
+ACCEPTED = b"\x81\x01"  # `MsgAcceptTx`, as the reference writes it
+
+
+def dijkstra_submission(openers, txs, holds, seconds=90):
+    """A payment that Dijkstra's and Conway's decoders both read, sent under Dijkstra's index to each node, one of its
+    own to each (`txs`), so that neither node has met the transaction before. Each has to answer it with `MsgAcceptTx`
+    on a connection of `openers`, and within `seconds` both ledgers have to hold its output under the id of its body
+    (`holds(node, output, timeout)`). `openers`, `txs` and the result go by node, "h" and "s"."""
     result = {}
-    for which, opener in (("h", lambda: open_h(args)), ("s", lambda: open_s(root))):
-        tx = b.tx(wallets[which])
-        row = result[which] = {"txid": tx_id_of(tx), "accepted": False, "heldBy": []}
+    for which, opener in openers.items():
+        row = result[which] = {"txid": tx_id_of(txs[which]), "accepted": False, "heldBy": []}
         try:
-            with bounded(opener()) as session:
-                refusal = session.submit(tx, era_index=DIJKSTRA)
-            row["accepted"] = refusal is None
-            if refusal is not None:
-                row["refusal"] = refusal.hex()
+            with opener() as session:
+                refusal = session.submit(txs[which], era_index=DIJKSTRA)
+                row["reply"] = session.last_raw.hex()
+                row["accepted"] = refusal is None and session.last_raw == ACCEPTED
         except (RuntimeError, EOFError, OSError, AssertionError) as error:
             row["error"] = repr(error)
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
-        for row in result.values():
-            row["heldBy"] = [which for which in "hs" if row["accepted"] and holds(args, which, f"{row['txid']}#0")]
-        if all(row["heldBy"] == ["h", "s"] for row in result.values() if row["accepted"]):
-            break
-        time.sleep(1)
+    deadline = time.monotonic() + seconds
+    waiting = [(row, node) for row in result.values() if row["accepted"] for node in "hs"]
+    while waiting and time.monotonic() < deadline:
+        for row, node in list(waiting):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                if holds(node, f"{row['txid']}#0", left):
+                    row["heldBy"] = sorted([*row["heldBy"], node])
+                    waiting.remove((row, node))
+            except subprocess.TimeoutExpired:
+                row["unanswered"] = sorted({*row.get("unanswered", []), node})
+        if waiting:
+            time.sleep(1)
     return result
 
 
-def holds(args, which, txin):
-    """Whether the ledger of the node `which` has the output `txin`; an unanswered query is no."""
-    status, text = cli(args, which, f"query utxo --tx-in {txin} --output-json")
+def holds_output(args, which, txin, timeout):
+    """Whether the ledger of the node `which` has the output `txin`; a query that fails is no."""
+    status, text = cli(args, which, f"query utxo --tx-in {txin} --output-json", timeout=timeout)
     try:
         return status == 0 and txin in json.loads(text)
     except ValueError:
@@ -532,9 +554,16 @@ def holds(args, which, txin):
 
 
 def dijkstra_failures(result):
-    """Failures of a `dijkstra_submission`: a node that did not accept its transaction, or a ledger without it."""
-    return [f"a payment sent as Dijkstra's to the {'reference' if which == 'h' else 'Scala node'} was not accepted and held by both ledgers: {row}"
-            for which, row in result.items() if not (row["accepted"] and row["heldBy"] == ["h", "s"])]
+    """Failures of a `dijkstra_submission`: a node that was sent none or did not accept its own, a ledger without one,
+    or one transaction for both nodes."""
+    failures = []
+    for which, node in (("h", "the reference"), ("s", "the Scala node")):
+        row = result.get(which)
+        if row is None or not (row["accepted"] and row["heldBy"] == ["h", "s"]):
+            failures.append(f"a payment sent as Dijkstra's to {node} was not accepted and held by both ledgers: {row}")
+    if len({row["txid"] for row in result.values()}) != len(result):
+        failures.append(f"both nodes were sent the same payment as Dijkstra's: {result}")
+    return failures
 
 
 def fund_submission_inputs(args):
@@ -820,6 +849,7 @@ def tx_id_of(tx):
 
 
 def ntc(args):
+    require_dijkstra_reference(args)
     root = data_root(args.name)
     ref_launch = uuid.uuid4().hex
     ref_cid = ""
@@ -901,11 +931,13 @@ def ntc(args):
         byron_refused, byron_answered = byron_submissions()
         dijkstra, refused = {}, dict(byron_refused)
         if decodes_dijkstra(args.reference_build):
-            dijkstra = dijkstra_submission(args, root, {w: submission_inputs[f"dijkstra-{w}"] for w in "hs"})
+            payer = Builder(args.name, ntccli.REFERENCE_SOCKET)
+            payments = {w: payer.tx(submission_inputs[f"dijkstra-{w}"]) for w in "hs"}
+            dijkstra = dijkstra_submission({"h": lambda: bounded(open_h(args)), "s": lambda: bounded(open_s(root))},
+                                           payments, lambda *output: holds_output(args, *output))
             failures.extend(dijkstra_failures(dijkstra))
             print(json.dumps({"dijkstraSubmission": dijkstra}), flush=True)
-            payer = Builder(args.name, ntccli.REFERENCE_SOCKET)
-            refused.update(dijkstra_refused(payer.tx(submission_inputs["dijkstra-h"])))
+            refused.update(dijkstra_refused(payments["h"]))
         prefixes, prefix_failures = submission_prefixes(lambda: bounded(open_h(args)), lambda: bounded(open_s(root)),
                                                         refused)
         failures.extend(prefix_failures)

@@ -422,16 +422,96 @@ class DijkstraSubmissionTest(unittest.TestCase):
         (era, wrapped), end = ntcquery.decode(item, 0)
         self.assertEqual((era, wrapped.tag, end), (7, 24, len(item)))
         (body, *rest), _ = ntcquery.decode(wrapped.value, 0)
-        self.assertEqual((body, rest), ({**self.BODY, 6: []}, [{}, True, None]))
+        self.assertEqual((body, rest), ({**self.BODY, 6: [{}, 0]}, [{}, True, None]))
 
-    def test_a_payment_not_accepted_or_not_on_both_ledgers_fails(self):
+    def sent(self, replies=None, holds=lambda node, output, left: True, seconds=90):
+        """(the result, the sends) of `dijkstra_submission` with sessions that record and answer `replies`."""
         from devnet.scenarios import ntc
-        good = {"txid": "aa", "accepted": True, "heldBy": ["h", "s"]}
-        self.assertEqual(ntc.dijkstra_failures({"h": good, "s": good}), [])
-        for bad in ({**good, "accepted": False}, {**good, "heldBy": ["h"]}, {**good, "heldBy": []}):
-            for which in "hs":
-                with self.subTest(bad=bad, which=which):
-                    self.assertEqual(len(ntc.dijkstra_failures({"h": good, "s": good, which: bad})), 1)
+        sends = []
+
+        class Recording:
+            def __init__(self, node):
+                self.node, self.last_raw = node, b""
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def submit(self, tx, era_index):
+                sends.append((self.node, tx, era_index))
+                self.last_raw = (replies or {}).get(self.node, ntc.ACCEPTED)
+                return None if self.last_raw[1] == 1 else self.last_raw[2:]
+        txs = {node: cbor.enc([{**self.BODY, 2: fee}, {}, True, None]) for node, fee in (("h", 7), ("s", 8))}
+        openers = {node: (lambda node=node: Recording(node)) for node in "hs"}
+        return txs, sends, ntc.dijkstra_submission(openers, txs, holds, seconds)
+
+    def test_each_node_is_sent_its_own_and_both_ledgers_are_asked_for_both(self):
+        from devnet.scenarios import ntc
+        asked = []
+        txs, sends, result = self.sent(holds=lambda node, output, left: asked.append((node, output)) or True)
+        self.assertEqual(sends, [("h", txs["h"], 7), ("s", txs["s"], 7)])
+        outputs = [f"{ntc.tx_id_of(txs[node])}#0" for node in "hs"]
+        self.assertEqual(len(set(outputs)), 2)
+        self.assertEqual(asked, [(node, output) for output in outputs for node in "hs"])
+        self.assertEqual(ntc.dijkstra_failures(result), [])
+
+    def test_only_the_accept_message_accepts(self):
+        from devnet.scenarios import ntc
+        for reply in (b"\x82\x01\x00", b"\x82\x02\x81\x00", b"\x9f\x01\xff"):
+            for node in "hs":
+                with self.subTest(reply=reply, node=node):
+                    _, _, result = self.sent(replies={node: reply})
+                    self.assertEqual((result[node]["accepted"], result[node]["reply"]), (False, reply.hex()))
+                    self.assertEqual(len(ntc.dijkstra_failures(result)), 1)
+
+    def test_an_unanswered_ledger_query_is_recorded_and_ends_with_the_wait(self):
+        import subprocess
+        from unittest import mock
+        from devnet.scenarios import ntc
+        now, limits = [0.0], []
+
+        def holds(node, output, left):
+            limits.append(now[0] + left)
+            if node == "h":
+                return True
+            now[0] += left
+            raise subprocess.TimeoutExpired("docker", left)
+        with mock.patch.object(ntc.time, "monotonic", lambda: now[0]), \
+                mock.patch.object(ntc.time, "sleep", lambda s: now.__setitem__(0, now[0] + s)):
+            _, _, result = self.sent(holds=holds)
+        self.assertEqual(set(limits), {90.0})  # every query ends by the one deadline
+        self.assertEqual(result["h"]["unanswered"], ["s"])
+        self.assertEqual(len(ntc.dijkstra_failures(result)), 2)
+
+    def test_a_payment_missing_not_accepted_or_not_on_both_ledgers_fails(self):
+        from devnet.scenarios import ntc
+        good = {"h": {"txid": "aa", "accepted": True, "heldBy": ["h", "s"]},
+                "s": {"txid": "bb", "accepted": True, "heldBy": ["h", "s"]}}
+        self.assertEqual(ntc.dijkstra_failures(good), [])
+        self.assertEqual(len(ntc.dijkstra_failures({})), 2)
+        self.assertEqual(len(ntc.dijkstra_failures({**good, "s": good["h"]})), 1)
+        for which in "hs":
+            self.assertEqual(len(ntc.dijkstra_failures({which: good[which]})), 1)
+            for change in ({"accepted": False}, {"heldBy": ["h"]}, {"heldBy": []}):
+                with self.subTest(change=change, which=which):
+                    self.assertEqual(len(ntc.dijkstra_failures({**good, which: {**good[which], **change}})), 1)
+
+    def test_11_2_needs_an_11_2_node_as_pool_1(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from devnet.nodebuilds import NodeBuild
+        from devnet.scenarios import ntc
+
+        def run(reference_build, build):
+            with mock.patch.object(ntc, "image_build", return_value=build) as asked:
+                ntc.require_dijkstra_reference(SimpleNamespace(name="t", reference_build=reference_build, node_image=None))
+            return asked.call_count
+        self.assertEqual(run("11.2", NodeBuild.RELEASE_11_2), 1)
+        self.assertEqual([run(build, NodeBuild.RELEASE_11_1) for build in (None, "11.1", "12.0")], [0, 0, 0])
+        with self.assertRaisesRegex(SystemExit, "pool 1 runs a cardano-node of 11.1"):
+            run("11.2", NodeBuild.RELEASE_11_1)
 
 
 class SubmissionAnswersTest(unittest.TestCase):

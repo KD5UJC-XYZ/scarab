@@ -453,10 +453,11 @@ def decodes_dijkstra(reference_build):
 
 def dijkstra_refused(tx):
     """{label: `GenTx`} of the Conway transaction `tx` sent as one of Dijkstra with an update proposal in its body,
-    key 6, which Dijkstra's decoder does not know (cardano-ledger 29a7d656 `Dijkstra/TxBody.hs:348-470`)."""
+    key 6, which Dijkstra's decoder does not know (cardano-ledger 29a7d656 `Dijkstra/TxBody.hs:348-470`). The proposal,
+    `[{}, 0]`, is one that Babbage's decoder reads, so the key is all that is wrong."""
     body, *rest = _items(tx)
     entries = _items(body)
-    changed = head(5, len(entries) // 2 + 1) + b"".join(entries) + b"\x06\x80"
+    changed = head(5, len(entries) // 2 + 1) + b"".join(entries) + b"\x06\x82\xa0\x00"
     return {"dijkstra-update-whole": enc([DIJKSTRA, Tag(24, _list([changed, *rest]))])}
 
 
