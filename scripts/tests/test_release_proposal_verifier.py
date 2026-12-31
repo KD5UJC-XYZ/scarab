@@ -260,7 +260,7 @@ class PromotionTests(unittest.TestCase):
         GitHub.tags = {'/git/ref/tags/v0.2.0-alpha.0': self.alpha}
         self.assertIn('reserved for this proposal already', ask())
         fx.git('checkout', '-q', '-B', 'urgent', first)
-        fix = fx.commit({'changes/9-fix.md': '### Fixed (#9)\n\n- Urgent.\n'})
+        fix = fx.commit({'changes/9-fix.md': '### Fixed (node, #9)\n\n- Urgent.\n'})
         tip = merge(first, fix)
         with self.assertRaisesRegex(ValueError, 'brought no new proposal'):
             ask()
@@ -279,9 +279,9 @@ class PromotionTests(unittest.TestCase):
             fx.git('checkout', urgent, '--', '.release/proposals')
             fx.git('commit', '-qm', 'join')
             return proposal, fx.git('rev-parse', 'HEAD')
-        more = {'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'}
+        more = {'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'}
         main = self.main
-        for files in ({**more, 'changes/9-fix.md': '### Fixed (#9)\n\n- Before.\n'}, more):
+        for files in ({**more, 'changes/9-fix.md': '### Fixed (node, #9)\n\n- Before.\n'}, more):
             without, joined = join('0.2.0-alpha.2', files)
             with self.assertRaisesRegex(ValueError, 'made without what .* changes/9-fix.md'):
                 self.check('joined', joined, urgent)
@@ -289,7 +289,7 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'nothing is released.*changes/9-fix.md'):
             ask()
         main = self.main
-        proposal, joined = join('0.2.0-alpha.2', {**more, 'changes/9-fix.md': '### Fixed (#9)\n\n- Urgent.\n'})
+        proposal, joined = join('0.2.0-alpha.2', {**more, 'changes/9-fix.md': '### Fixed (node, #9)\n\n- Urgent.\n'})
         self.assertEqual(self.check('joined', joined, urgent), [proposal])
         main = promote(proposal)
         tip = merge(urgent, joined)
@@ -303,7 +303,7 @@ class PromotionTests(unittest.TestCase):
             ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.1', proposed), ('v0.2.0-alpha.2', proposal)])
 
     def test_two_proposals_travel_in_one_promotion(self):
-        source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})
+        source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'})
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
         self.assertTrue(self.check('dev', beta))
         stale = self.fixture.commit({'.release/proposal.json': self.alpha_receipt})
@@ -365,7 +365,7 @@ class PromotionTests(unittest.TestCase):
             self.check('dev', cut)
 
     def test_resetting_proposal_json_to_an_older_retained_receipt_is_refused(self):
-        source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})
+        source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'})
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
         self.assertTrue(self.check('dev', beta, base=self.alpha))
         cut = self.fixture.commit({'.release/proposal.json': self.alpha_receipt})

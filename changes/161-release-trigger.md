@@ -1,4 +1,4 @@
-### Changed (#161)
+### Changed (release branches, #161)
 
 - A merge into a `release/*` branch starts its release: the version comes from the reviewed proposal in the merged
   commit, and the run waits once for the owner's approval, before the release's tag exists. Publication stays switched
