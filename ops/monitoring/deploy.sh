@@ -31,17 +31,19 @@ dir_form='^[A-Za-z0-9._/][A-Za-z0-9._/-]*$'
 dest_form='^[A-Za-z0-9_][A-Za-z0-9_.@:-]*$'
 
 keeps_hand_added_jobs() { # <dest> <dir>: refuse to replace a live prometheus.yml whose own scrape jobs would be lost
-  [ "${DEPLOY_DROP_JOBS:-}" = 1 ] && return 0
-  local live status=0
+  # (DEPLOY_DROP_JOBS=1 drops them), and to start Prometheus with a job of scrape.d/ under a name prometheus.yml uses
+  local live status=0 drop=()
+  [ "${DEPLOY_DROP_JOBS:-}" = 1 ] && drop=(--drop-jobs)
   live=$(mktemp -d)
-  # the server's prometheus.yml and scrape.d/*.yml, only read there. No directory or no prometheus.yml (a fresh
-  # install) is fine; any other failure to read them stops the deploy before it copies anything.
+  # the server's prometheus.yml and scrape.d/*.yml, only read there. No directory or neither file (a fresh install)
+  # is fine; any other failure to read them stops the deploy before it copies anything.
   ssh_ "$1" "set -e; [ -e '$2' ] || exit 0; cd '$2'
     if [ -e prometheus ] && ! { [ -r prometheus ] && [ -x prometheus ]; }; then echo 'prometheus/ unreadable' >&2; exit 5; fi
-    [ -e prometheus/prometheus.yml ] || exit 0
-    cd prometheus; set -- prometheus.yml
+    [ -e prometheus ] || exit 0
+    cd prometheus; set --
+    if [ -e prometheus.yml ]; then set -- prometheus.yml; fi
     for f in scrape.d/*.yml; do if [ -e \"\$f\" ]; then set -- \"\$@\" \"\$f\"; fi; done
-    tar -cf - -- \"\$@\"" </dev/null > "$live/read.tar" || status=$?
+    [ \$# -eq 0 ] || tar -cf - -- \"\$@\"" </dev/null > "$live/read.tar" || status=$?
   mkdir "$live/server"
   if [ "$status" -eq 0 ] && [ -s "$live/read.tar" ]; then tar -C "$live/server" -xf "$live/read.tar" || status=$?; fi
   if [ "$status" -ne 0 ]; then
@@ -49,7 +51,7 @@ keeps_hand_added_jobs() { # <dest> <dir>: refuse to replace a live prometheus.ym
     echo "deploy.sh: could not read the server's prometheus.yml or prometheus/scrape.d/; stopping before any copy" >&2
     exit 4
   fi
-  python3 -I "$here/scrape_jobs.py" "$here" "$live/server" || status=$?
+  python3 -I "$here/scrape_jobs.py" "${drop[@]}" "$here" "$live/server" || status=$?
   rm -rf "$live"
   [ "$status" -eq 0 ] || exit "$status"
 }

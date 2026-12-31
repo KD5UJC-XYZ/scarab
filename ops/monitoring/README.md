@@ -207,8 +207,11 @@ checks this before it copies anything ([`scrape_jobs.py`](scrape_jobs.py)): it r
 `scrape.d/` holds, and stops (exit 4) when a file cannot be read or a document is outside the YAML its reader takes
 (block collections, quoted and plain scalars, one-line flow collections of scalars: write the file as below).
 It also refuses (exit 5) when a job of the server's `scrape.d/` has the name of one in the repository's
-`prometheus.yml` (it added `alertmanager`), since Prometheus would refuse the configuration it is restarted with.
-`DEPLOY_DROP_JOBS=1` skips the check, dropping such jobs on purpose.
+`prometheus.yml` (it added `alertmanager`), since Prometheus would refuse the configuration it is restarted with; that
+check runs on a first install too. `DEPLOY_DROP_JOBS=1` skips the check of lost jobs, dropping such jobs of the
+server's `prometheus.yml` on purpose; it does not skip reading `scrape.d/` or the check of a job name used twice. A job
+of the server's `prometheus.yml` named like one of the repository's is replaced by the repository's, whatever it
+scraped: rename a job of your own before the repository takes its name.
 
 From a git checkout (`deploy.sh` ships its tracked files only), with ssh access to the hosts:
 
