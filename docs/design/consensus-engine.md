@@ -363,8 +363,8 @@ Two further corrections:
   ledger, which has nothing kept, gets a view from a Byron anchor that knows the end. `NodeHeaderState.Shelley` loses its
   `translated` field. The learned first epoch stays: the epochs' slots need it, and a Shelley ledger does not say it.
 
-A header state read from a ledger state did not name its parent, in any era, so the rules took the anchor's. That
-was a defect of the node of its own, not of stage 2, and was corrected first, in #2058.
+A header state read from a ledger state did not name its parent in full, in any era, and the rules took what was missing
+from the anchor: all of it after a Shelley parent, the block number after a Byron one. That was a defect of the node of its own, not of stage 2, and was corrected first, in #2058.
 
 **As built (the corrections).** `ByronForecast` in `consensus` holds the table of the three views, and every header under a
 Byron anchor goes through it: the range, `HeaderEnvelope`, the era, then Byron's or Shelley's rules. The envelope takes the

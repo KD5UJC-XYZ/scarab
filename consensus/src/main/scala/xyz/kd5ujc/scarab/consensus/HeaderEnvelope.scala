@@ -19,8 +19,7 @@ object HeaderEnvelope:
     case ByronMain, ByronBoundary
 
     /** A header of a Shelley-based era. After it both advance, whatever comes next. A chain does
-      * not go back to Byron: a Byron header that passes this check is refused for its era, or gets
-      * no verdict while the ledger still forecasts Byron.
+      * not go back to Byron, so no Byron header there is accepted, whatever this check says.
       */
     case ShelleyBased
 
