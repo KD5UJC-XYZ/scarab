@@ -124,6 +124,10 @@ class FollowerChainTest(unittest.TestCase):
         chain = FollowerChain.from_events(numbered([started(), connected(), extended(ebb, "Byron"),
                                                     extended(first, "Byron")]), 50)
         self.assertEqual(chain.blocks, [ebb._replace(boundary=True), first])
+        with self.assertRaises(ChainRebuildError) as e:  # only a Byron block shares the slot
+            FollowerChain.from_events(numbered([started(), connected(), extended(ebb, "Byron"),
+                                                extended(first, "Shelley")]), 50)
+        self.assertIs(e.exception.cause, Cause.DISCONTINUOUS)
         with self.assertRaises(ChainRebuildError) as e:
             chain_of([started(), connected(), extended(ebb, "Shelley"), extended(first, "Shelley")])
         self.assertIs(e.exception.cause, Cause.DISCONTINUOUS)

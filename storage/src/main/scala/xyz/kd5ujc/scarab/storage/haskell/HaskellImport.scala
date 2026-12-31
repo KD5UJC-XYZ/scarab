@@ -51,9 +51,12 @@ enum HaskellImportError:
 
   case SlotDisagrees(indexed: Long, block: BigInt)
 
-  /** A block that does not name its predecessor, or breaks the block numbering. */
+  /** A block that does not name its predecessor, breaks the block numbering, or is of an earlier
+    * slot than it may be.
+    */
   case BrokenLink(slot: Long, expected: String, found: String)
   case BlockNumberJump(slot: Long, expected: BigInt, found: BigInt)
+  case SlotTooEarly(slot: Long, minimum: BigInt)
 
   /** The first block does not follow the configured genesis: another network or genesis. */
   case ForeignGenesis(found: String, expected: String)
@@ -79,6 +82,7 @@ enum HaskellImportError:
     case BrokenLink(s, e, f) =>
       s"block at slot $s names $f as its predecessor, expected $e"
     case BlockNumberJump(s, e, f) => s"block at slot $s has number $f, expected $e"
+    case SlotTooEarly(s, m) => s"block at slot $s follows a block that allows none before slot $m"
     case ForeignGenesis(f, e) =>
       s"the first block names $f as its predecessor, the configured genesis requires $e: another network or genesis"
     case TargetNotInSource(s, h) =>
@@ -323,12 +327,19 @@ object HaskellImport:
                       // (`expectedNextBlockNo`, ouroboros-consensus 82ecba32
                       // `Byron/Ledger/HeaderValidation.hs:43-46`, #818)
                       val number = if h.isBoundary && !p.boundary then p.blockNo else p.blockNo + 1
+                      // only a Byron main block may share a boundary block's slot
+                      // (`minimumNextSlotNo`, `Byron/Ledger/HeaderValidation.hs:48-52`); from Byron
+                      // to Shelley the slot advances (`HardFork/Combinator/Block.hs:248-277`, both
+                      // ouroboros-consensus 82ecba32)
+                      val minimum = if p.boundary && h.isByronMain then p.slot else p.slot + 1
                       F.unlessA(h.prevHash.contains(p.hash))(
                         fail[Unit](
                           HaskellImportError.BrokenLink(b.slot, p.hash.hex, show(h.prevHash))
                         )
                       ) *> F.unlessA(h.blockNo == number)(
                         fail[Unit](HaskellImportError.BlockNumberJump(b.slot, number, h.blockNo))
+                      ) *> F.unlessA(h.slot >= minimum)(
+                        fail[Unit](HaskellImportError.SlotTooEarly(b.slot, minimum))
                       )
                   for
                     _ <- link

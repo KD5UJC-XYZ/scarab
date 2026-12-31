@@ -21,5 +21,6 @@ implemented: `Candidate.extend` runs the header rules the node runs, on the head
 - No recorded chain has a fork, so the preference between two chains rests on the reference's source.
 - A header whose slot is before the ledger's block is refused by the envelope alone, in its order: the number, then the slot. There is no verdict where the check reached needs the successor of the parent's number or slot and that is the last of 64 bits. The reference has no forecast there, and its client asks for none.
 - Under a ledger whose forecast is in an era before the parent's, a header the envelope refuses, for its era too, stays refused, as the reference checks that first. Any other header gets no verdict, whatever its own faults.
+- A ledger that throws while the check is prepared gives no verdict, also for a header the envelope would refuse.
 - The engine cannot tell that a ledger is the one its chain produces, that its pools' shares and keys and its genesis delegations could come from a chain, that its count of blocks after the voting deadline is right, or that a checkpoint is a real one.
 - It judges headers only: a body's hash and size, and the clock, are the caller's.

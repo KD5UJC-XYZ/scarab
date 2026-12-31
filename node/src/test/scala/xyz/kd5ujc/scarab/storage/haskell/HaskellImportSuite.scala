@@ -1186,6 +1186,67 @@ class HaskellImportSuite extends FailsOnUncaught:
     }
   }
 
+  /** The first Shelley block of `fixtures/eras`, its header numbered 1 at `slot` after `prev`. Its
+    * signature no longer holds, which the import does not check.
+    */
+  private def shelleyAfter(prev: Bytes, slot: Long): Item =
+    import xyz.kd5ujc.scarab.codec.{Cbor, Node, Value}
+    import xyz.kd5ujc.scarab.protocol.Era
+    def encoded(v: Value): Bytes = Cbor.encode(v).fold(e => fail(e.message), identity)
+    def items(node: Node): Vector[Node] = node.value match
+      case Value.Arr(xs) => xs.toVector
+      case other         => fail(s"expected an array, got $other")
+    // every array here has fewer than 24 items
+    def array(parts: Vector[Bytes]): Bytes =
+      parts.foldLeft(Bytes.wrap(Array((0x80 + parts.size).toByte)))(_ ++ _)
+    val raw = erasRaw
+      .find(Block.decode(_, erasSetup.geometry.byron.epochSlots).exists(_.era == Era.Shelley))
+      .getOrElse(fail("no Shelley block"))
+    val envelope = items(
+      Cbor.decode(raw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    )
+    val block = items(envelope(1))
+    val header = items(block(0))
+    val body = Vector(Value.UInt(1), Value.UInt(slot), Value.ByteString(prev)).map(encoded) ++
+      items(header(0)).drop(3).map(_.original)
+    val changed = array(array(body) +: header.drop(1).map(_.original))
+    val bytes =
+      array(Vector(envelope(0).original, array(changed +: block.drop(1).map(_.original)))).toArray
+    Item(
+      BlockPosition.Regular(slot),
+      bytes,
+      xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(changed),
+      bytes.indexOfSlice(changed.toArray),
+      changed.size
+    )
+
+  test("a Shelley block in the slot of the boundary block before it is refused") {
+    // the slot advances from Byron to Shelley (`HardFork/Combinator/Block.hs:248-277`,
+    // ouroboros-consensus 82ecba32); the Byron block of that slot in the database above is imported
+    val boundary = erasItems.head
+    assertEquals(boundary.position, BlockPosition.Ebb(0L))
+    def imported(slot: Long): IO[(Either[HaskellImportError, Long], Int)] = tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      write(
+        haskell,
+        erasSetup.identity.magic,
+        erasChunk,
+        Vector(boundary, shelleyAfter(boundary.hash, slot))
+      )
+      for
+        result <- attempt(importing(config(haskell, db, erasSetup, erasChunk), _ => IO.unit))
+        held <- stored(db)
+      yield (result.map(_.appended), held.size)
+    }
+    for
+      shared <- imported(0)
+      later <- imported(1)
+    yield
+      assertEquals(shared, (Left(HaskellImportError.SlotTooEarly(0, 1)), 1))
+      assertEquals(later, (Right(2L), 2))
+  }
+
   test("a Dijkstra block is refused before it is stored under a release build") {
     import xyz.kd5ujc.scarab.codec.{Cbor, Value}
     import xyz.kd5ujc.scarab.crypto.Blake2b

@@ -129,8 +129,8 @@ def point_of(n, field):
 def follows(tip, b, era, byron_epoch_slots):
     """`b` as the block after `tip` (None: Origin), marked when it is a Byron epoch boundary block, or None when it
     cannot follow. Scarab's `VolatileChain.extend` rule: a block takes the next number at a later slot; a boundary
-    block repeats its predecessor's number (the genesis one is block 0), and the block after a boundary block may
-    share its slot. The log does not mark boundary blocks, so a Byron block is one when it repeats the number at the
+    block repeats its predecessor's number (the genesis one is block 0), and the Byron block after a boundary block
+    may share its slot. The log does not mark boundary blocks, so a Byron block is one when it repeats the number at the
     first slot of a Byron epoch (`byron_epoch_slots`, ten times the Byron `k`; None: no Byron epochs known)."""
     number = tip.block_no if tip is not None else 0
     if era == "Byron" and byron_epoch_slots and b.slot % byron_epoch_slots == 0 and b.block_no == number and \
@@ -138,7 +138,7 @@ def follows(tip, b, era, byron_epoch_slots):
         return b._replace(boundary=True)
     if tip is None:
         return b if b.block_no == 0 else None
-    later = b.slot > tip.slot or (b.slot == tip.slot and tip.boundary)
+    later = b.slot > tip.slot or (b.slot == tip.slot and tip.boundary and era == "Byron")
     return b if b.block_no == tip.block_no + 1 and later else None
 
 

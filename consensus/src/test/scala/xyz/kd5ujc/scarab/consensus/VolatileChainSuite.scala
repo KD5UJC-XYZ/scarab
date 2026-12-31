@@ -177,6 +177,15 @@ class VolatileChainSuite extends ScalaCheckSuite:
         .getOrElse(fail("size hint"))
     )
 
+  private def shelleyEra(
+      blockNo: BigInt,
+      slot: BigInt,
+      prev: Option[xyz.kd5ujc.scarab.codec.Bytes]
+  ): Header =
+    Fixtures.header(blockNo, slot, prev) match
+      case h: Header.Shelley => h.copy(era = xyz.kd5ujc.scarab.protocol.Era.Shelley)
+      case other             => fail(s"not a Shelley-based header: $other")
+
   test("a Byron boundary block after a boundary block has the next number and slot (#818)") {
     // `expectedNextBlockNo` and `minimumNextSlotNo` (`Byron/Ledger/HeaderValidation.hs:42-52`,
     // ouroboros-consensus 82ecba32): only a boundary block after a main block repeats its number,
@@ -204,7 +213,7 @@ class VolatileChainSuite extends ScalaCheckSuite:
     // the slot advances from Byron to Shelley (`HardFork/Combinator/Block.hs:248-277`,
     // ouroboros-consensus 82ecba32)
     val slot = first.slot
-    val shelley = Fixtures.header(8, slot, prev)
+    val shelley = shelleyEra(8, slot, prev)
     assertEquals(
       chain.extend(shelley, 1),
       Left(
@@ -215,5 +224,5 @@ class VolatileChainSuite extends ScalaCheckSuite:
         )
       )
     )
-    assert(chain.extend(Fixtures.header(8, slot + 1, prev), 1).isRight, "a later slot")
+    assert(chain.extend(shelleyEra(8, slot + 1, prev), 1).isRight, "a later slot")
   }
