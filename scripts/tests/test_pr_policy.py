@@ -99,11 +99,15 @@ class PrPolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             event = Path(tmp) / "event.json"
             event.write_text(json.dumps({"repository": {"id": 42}, "pull_request": dict(pull_request(), title="Docs")}))
+            release = Path(tmp) / "release.json"
+            release.write_text(json.dumps({"pull_request": pull_request(base="release/alpha", head="release-1")}))
             cases = [
                 ("Validate event metadata", "pr_policy.py", [], "Edit the PR title"),
                 ("Check the preflight waiver in GitHub's rendered PR body", "check_preflight_waiver.py",
                  [str(event), str(event)], "rendered PR body differs"),
                 ("Read the evidence of a promotion", "promotion_evidence.py", ["--event", str(event)], "gh api"),
+                ("Read whether a release brings only what main holds", "release_source.py",
+                 ["--event", str(release)], "gh api"),
                 ("Validate the merge group", "merge_group_policy.py", ["--git-dir", tmp], "not both"),
             ]
             enabled = {s["name"] for s in steps if s.get("env", {}).get("SCARAB_REPORT_POLICY_FAILURE") == "true"}
@@ -1493,6 +1497,41 @@ class HeadFormatTests(unittest.TestCase):
     def test_a_change_of_the_guard_and_a_promotion_are_not_judged_by_it(self):
         self.assertFalse(self.check(None, files=[fmt.GUARD, fmt.MANIFEST]))
         self.assertFalse(self.check(None, head=PROMOTION))
+
+
+class ReleaseOfMainTests(unittest.TestCase):
+    """A pull request that brings a release branch only what `main` holds is spared what a promotion is; the word for it
+    is the trusted script's file, bound to the head commit."""
+
+    def run_policy(self, base="release/alpha", source_id=42, on_main="a" * 40, **event):
+        paths = [".github/workflows/ci.yml", "node/src/main/scala/A.scala", fmt.MANIFEST]
+        with tempfile.TemporaryDirectory() as tmp:
+            pr = dict(pull_request(base=base, head="release-1", source_id=source_id), body="", changed_files=len(paths),
+                      user={"type": "User"}, **event)
+            (Path(tmp) / "event.json").write_text(json.dumps({"repository": {"id": 42}, "pull_request": pr}),
+                                                  encoding="utf-8")
+            (Path(tmp) / "files.nul").write_bytes(b"".join(p.encode() + b"\0" for p in paths))
+            argv = ["pr_policy.py", "--event", f"{tmp}/event.json", "--repository", "example/scarab",
+                    "--repository-id", "42", "--files-nul", f"{tmp}/files.nul", "--head-tree", f"{tmp}/absent"]
+            if on_main is not None:
+                (Path(tmp) / "on-main.txt").write_text(on_main + "\n", encoding="utf-8")
+                argv += ["--on-main", f"{tmp}/on-main.txt"]
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(StringIO()) as output:
+                policy.main()
+            return json.loads(output.getvalue())
+
+    def test_its_changes_are_not_judged_as_one(self):
+        result = self.run_policy()
+        self.assertTrue(result["releaseOfMain"])
+        self.assertEqual((result["controlFiles"], result["storageFormatChange"], result["level"]), ([], False, None))
+
+    def test_any_other_is_judged_whole(self):
+        for name, change in {"no answer": {"on_main": None}, "an empty answer": {"on_main": ""},
+                             "another commit": {"on_main": "b" * 40}, "a fork": {"source_id": 900},
+                             "another target": {"base": "dev"}, "main": {"base": "main"},
+                             "the event's own word": {"on_main": "", policy.ON_MAIN: True}}.items():
+            with self.subTest(name), self.assertRaisesRegex(policy.PolicyError, "storage format change"):
+                self.run_policy(**change)
 
 
 def tree_step():

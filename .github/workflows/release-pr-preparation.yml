@@ -77,7 +77,7 @@ jobs:
       - name: Install pinned tools
         run: |
           npm ci --prefix scripts/release-please --ignore-scripts
-          python3 -m venv "$RUNNER_TEMP/release-python"
+          python3 -I -m venv "$RUNNER_TEMP/release-python"
           "$RUNNER_TEMP/release-python/bin/pip" install --require-hashes -r scripts/release/requirements.txt
       - name: Verify proposal branch rule, authority file and same-cut receipt
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
@@ -116,7 +116,7 @@ jobs:
       - name: Install pinned tools
         run: |
           npm ci --prefix scripts/release-please --ignore-scripts
-          python3 -m venv "$RUNNER_TEMP/release-python"
+          python3 -I -m venv "$RUNNER_TEMP/release-python"
           "$RUNNER_TEMP/release-python/bin/pip" install --require-hashes -r scripts/release/requirements.txt
           python3 scripts/install_publication_tools.py --output "$RUNNER_TEMP/release-tools"
       - name: Prepare local preview only
@@ -193,7 +193,7 @@ jobs:
       - name: Install pinned tools before exposing the App token
         run: |
           npm ci --prefix scripts/release-please --ignore-scripts
-          python3 -m venv "$RUNNER_TEMP/release-python"
+          python3 -I -m venv "$RUNNER_TEMP/release-python"
           "$RUNNER_TEMP/release-python/bin/pip" install --require-hashes -r scripts/release/requirements.txt
           python3 scripts/install_publication_tools.py --output "$RUNNER_TEMP/release-tools"
       - name: Validate frozen source and baseline before requesting the App token

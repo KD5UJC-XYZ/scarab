@@ -99,6 +99,10 @@ git checkout origin/release/<channel> -- .release/proposals
 git commit
 ```
 
+The pull request policy does not judge a release that brings only commits of `main`, or such a join, as one change: every
+part of it passed the policy before ([scripts/release_source.py](../scripts/release_source.py)). An urgent fix is judged
+like any pull request, and so is a release whose head holds anything else.
+
 The next proposal on `dev` needs a version that the urgent one did not take (`next_version`), and after an urgent stable
 release its baseline stays the last stable release that `dev` holds.
 

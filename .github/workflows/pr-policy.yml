@@ -69,6 +69,14 @@ jobs:
             GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git -C "$repo" fetch -q --no-tags --depth=1 \
             --filter=blob:none "https://github.com/${GITHUB_REPOSITORY}.git" "$HEAD_SHA" "$base"
           git -C "$repo" diff --name-only --no-renames -z "$base" "$HEAD_SHA" > "$RUNNER_TEMP/files.nul"
+      # A pull request into a release branch that brings only what main holds: its changes each passed this policy as
+      # their own pull request (scripts/release_source.py). The file is empty for any other pull request.
+      - name: Read whether a release brings only what main holds
+        if: github.event_name == 'pull_request_target'
+        env:
+          SCARAB_REPORT_POLICY_FAILURE: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_source.py --event "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/on-main.txt"
       # The pull request's guard is fetched as a file and read with `ast` by the trusted policy, never run, when it is
       # among the changed paths (files.nul, NUL-delimited, from the step before). A read that fails leaves no file, or
       # no state: the validation step refuses what it cannot read.
@@ -121,6 +129,7 @@ jobs:
         run: |
           : > "$RUNNER_TEMP/patch-series.jsonl"
           python3 scripts/pr_policy.py --print-carry-ranges --files-nul "$RUNNER_TEMP/files.nul" \
+            --on-main "$RUNNER_TEMP/on-main.txt" \
             --comments "$RUNNER_TEMP/comments.jsonl" --reviews "$RUNNER_TEMP/reviews.jsonl" \
             --merge-base "$RUNNER_TEMP/merge-base.txt" > "$RUNNER_TEMP/carry-ranges.txt"
           if [ -s "$RUNNER_TEMP/carry-ranges.txt" ]; then
@@ -183,7 +192,8 @@ jobs:
           python3 scripts/pr_policy.py --files-nul "$RUNNER_TEMP/files.nul" --head-guard "$RUNNER_TEMP/head-guard.py" \
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
             --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt" \
-            --patch-series "$RUNNER_TEMP/patch-series.jsonl" --head-tree "$RUNNER_TEMP/head-tree"
+            --patch-series "$RUNNER_TEMP/patch-series.jsonl" --head-tree "$RUNNER_TEMP/head-tree" \
+            --on-main "$RUNNER_TEMP/on-main.txt"
       # A pull request into main from promote/<commit>: the commit is on dev and the promotion's tests passed on it.
       - name: Read the evidence of a promotion
         if: github.event_name == 'pull_request_target'

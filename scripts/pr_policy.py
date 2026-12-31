@@ -27,7 +27,9 @@ rebase past changes that touch none of the pull request's files carries the revi
 `--print-carry-ranges` prints the ranges of commits to compare, `scripts/patch_series.py` reads their patch series in
 the workflow, and `--patch-series` hands them back. An older pull request keeps the rule of the paragraph above. A bot's pull request (a release
 proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these: each pull request of a
-promotion was checked when it entered `dev`, and `promotion_evidence.py` checks the promotion.
+promotion was checked when it entered `dev`, and `promotion_evidence.py` checks the promotion. Wherever this program
+leaves out a promotion of `dev`, it leaves out a pull request that brings a release branch only what `main` holds, for the
+same reason (`integrated`; `release_source.py` finds it out).
 
 A storage format change (FMT-1, docs/design-rules.md) is a pull request that changes the format manifest
 `docs/data/storage-format.json` or its guard `scripts/check_storage_format.py`. It is a pull request of its own: its
@@ -512,7 +514,7 @@ def carry_ranges(pr, files, evidence, merge_base):
     no history is fetched then, or when what they would be read from is missing or malformed (the check itself then
     says what is wrong); otherwise each reviewed range (`reviewed_ranges`) and the commits from the merge base to each
     commit of the head's chain."""
-    if ((pr.get("user") or {}).get("type") == "Bot" or promotion(pr) or pr.get("draft") is True
+    if ((pr.get("user") or {}).get("type") == "Bot" or integrated(pr) or pr.get("draft") is True
             or not posted_review_required(pr)):
         return []
     head = (pr.get("head") or {}).get("sha")
@@ -682,16 +684,30 @@ def approval_record(text):
     return {k: v.strip("`").strip() if k.endswith("_at") else v.lstrip(">").strip() for k, v in record.items()}
 
 
+RELEASE_BRANCHES = ("release/alpha", "release/beta", "release/preprod", "release/prod")
+ON_MAIN = "scarab: release of main"
+
+
+def same_repository(pr):
+    """Whether the pull request comes from a branch of the repository it targets."""
+    base, head = ((pr.get(side) or {}).get("repo") or {} for side in ("base", "head"))
+    return base.get("id") is not None and (head.get("id"), head.get("full_name")) == (base["id"], base.get("full_name"))
+
+
 def promotion(pr):
     """A promotion of `dev` to `main` within the repository: from `promote/<commit>` at that commit, the snapshot of
     `dev` it promotes, so a branch moved after its name was given is none. `scripts/promotion_evidence.py` checks that
     the commit is on `dev` and passed the promotion's tests."""
     base, head = pr.get("base") or {}, pr.get("head") or {}
-    base_repo, head_repo = base.get("repo") or {}, head.get("repo") or {}
     return (isinstance(head.get("sha"), str) and COMMIT.fullmatch(head["sha"]) is not None
-            and head.get("ref") == f"promote/{head['sha']}" and base.get("ref") == "main"
-            and base_repo.get("id") is not None
-            and head_repo.get("id") == base_repo.get("id") and head_repo.get("full_name") == base_repo.get("full_name"))
+            and head.get("ref") == f"promote/{head['sha']}" and base.get("ref") == "main" and same_repository(pr))
+
+
+def integrated(pr):
+    """Whether every change of the pull request passed this policy as its own pull request before: a promotion, or one
+    into a release branch that brings only what `main` holds. The second is `scripts/release_source.py`'s answer, which
+    `main` below puts under `ON_MAIN`, a name GitHub's events do not have, over whatever the event says there."""
+    return promotion(pr) or pr.get(ON_MAIN) is True
 
 
 def check_storage_format(pr, files, now, *, queued=False):
@@ -699,7 +715,7 @@ def check_storage_format(pr, files, now, *, queued=False):
     level 3 or more, with a title that says so and the record of the owner's decision. A bot's pull request is
     checked too. A promotion of `dev` from the same repository is not: its changes each passed this check as their
     own pull request."""
-    if promotion(pr) or not touches_freeze(files):
+    if integrated(pr) or not touches_freeze(files):
         return False
     title = pr.get("title") if isinstance(pr.get("title"), str) else ""
     named = STORAGE_TITLE.fullmatch(title)
@@ -731,7 +747,7 @@ def check_file_list(pr, files):
     """The changed paths are all of them: at least the event's `changed_files` (the list read from git names both sides
     of a rename, so it may hold more, never fewer). A shorter list fails, since the path checks would decide on what it
     leaves out; a promotion of `dev` reads no path and is not checked."""
-    if promotion(pr):
+    if integrated(pr):
         return
     count = pr.get("changed_files")
     require(type(count) is int and len(files) >= count,
@@ -789,7 +805,7 @@ def check_one_off(pr, files, head_guard, states):
     none of them merged; empty when the pull request leaves the guard alone or is a promotion of `dev`. One that
     merged, or whose state is missing, fails: its entry is removed by a follow-up pull request once its pull request
     merges (FMT-1). One that closed without merging may be reopened, so its entry may stay."""
-    if promotion(pr) or GUARD not in files:
+    if integrated(pr) or GUARD not in files:
         return []
     require(head_guard is not None, f"the pull request changes {GUARD}, but its version of the guard was not read")
     keys = one_off_keys(head_guard)
@@ -809,7 +825,7 @@ def check_head_format(pr, files, tree, now):
     ran: not for a promotion of `dev`, and not when the pull request changes the guard, which is then a storage
     format change (`check_storage_format`) whose own guard CI runs, since this one cannot judge a surface the new
     guard defines."""
-    if promotion(pr) or GUARD in files:
+    if integrated(pr) or GUARD in files:
         return False
     require(tree is not None and tree.is_dir(), "the pull request's tree was not read, so the storage format guard "
             "of the default branch could not judge it (FMT-1): run the check again")
@@ -841,8 +857,8 @@ CONTROL_PATHS = (
     "scripts/check_differential_fuzz.py", "scripts/sodium_oracle.py", "scripts/cddl_crosscheck.py",
     "docker/cuddle.Dockerfile",
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
-    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/codex_review.py",
-    "scripts/publication_common.py", "scripts/open_promotion.py",
+    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/release_source.py",
+    "scripts/codex_review.py", "scripts/publication_common.py", "scripts/open_promotion.py",
     "release/publication-policy.json",
     "AGENTS.md", "CLAUDE.md",
 )
@@ -982,7 +998,7 @@ def check_control(pr, files, storage, head_registry, root=ROOT):
     request changes a control file its own CI runs. Empty for a promotion of `dev`, whose changes
     each passed this check as their own pull request, and for a storage format change (`storage`), which FMT-1
     holds to the paths the owner named. A bot's pull request is checked."""
-    if promotion(pr) or storage:
+    if integrated(pr) or storage:
         return []
     changed = control_changes(files, head_registry, root)
     if not changed:
@@ -1007,7 +1023,7 @@ def check_body(pr, files=(), evidence=None, merge_base=None, series=None):
     series read for a rebase (`patch_series`), for `check_review`."""
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
-    if promotion(pr):
+    if integrated(pr):
         return None
     body = pr.get("body") or ""
     level = level_of(body)
@@ -1100,6 +1116,8 @@ def main():
     parser.add_argument("--one-off-states", type=Path, help="the states of the pull requests its ONE_OFF_PATHS names")
     parser.add_argument("--head-tree", type=Path,
                         help="the pull request's tree, its files written as data by scripts/head_tree.py")
+    parser.add_argument("--on-main", type=Path, help="what scripts/release_source.py printed: the head commit of a pull "
+                        "request that brings a release branch only what main holds, or nothing")
     parser.add_argument("--comments", type=Path, help="the pull request's comments, one JSON object per line")
     parser.add_argument("--reviews", type=Path, help="the pull request's reviews, one JSON object per line")
     parser.add_argument("--merge-base", type=Path, help="a file holding the merge base of the pull request's base and head")
@@ -1123,6 +1141,10 @@ def main():
     require("merge_group" not in event, "a merge group carries no pull request: scripts/merge_group_policy.py checks "
             "it, every pull request of the group read anew")
     pr = event.get("pull_request", {})
+    if isinstance(pr, dict):
+        on_main = args.on_main.read_text(encoding="utf-8").strip() if args.on_main is not None else ""
+        pr = dict(pr, **{ON_MAIN: bool(on_main) and on_main == (pr.get("head") or {}).get("sha")
+                         and (pr.get("base") or {}).get("ref") in RELEASE_BRANCHES and same_repository(pr)})
     if args.print_carry_ranges:
         files = changed_paths(args.files_nul.read_bytes()) if args.files_nul and args.files_nul.is_file() else []
         merge_base = (args.merge_base.read_text(encoding="utf-8").strip()
@@ -1159,7 +1181,8 @@ def main():
     except PolicyError as error:
         raise PolicyError("; ".join([str(error)] + series_notes)) from error
     print(json.dumps(dict(result, level=level, storageFormatChange=storage, oneOffPullRequests=one_off,
-                          controlFiles=control, storageGuardOfTarget=head_format), sort_keys=True))
+                          controlFiles=control, storageGuardOfTarget=head_format,
+                          releaseOfMain=pr[ON_MAIN]), sort_keys=True))
 
 
 if __name__ == "__main__":

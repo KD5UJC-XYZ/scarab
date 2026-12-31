@@ -366,6 +366,7 @@ class WorkflowStepTests(unittest.TestCase):
             event.write_text(json.dumps({"repository": {"id": 42}, "pull_request": pull_request(s.r2)}))
             (temp / "files.nul").write_bytes(b"a.txt\0b.txt\0")
             (temp / "merge-base.txt").write_text(s.b1 + "\n")
+            (temp / "on-main.txt").write_text("")
             # a second, older review names a head the remote never had: its range is incomplete, the step goes on
             lost = dict(stamp("f" * 40, s.b0), id=10)
             (temp / "comments.jsonl").write_text(json.dumps(lost) + "\n" + json.dumps(stamp(s.c2, s.b0)) + "\n")
