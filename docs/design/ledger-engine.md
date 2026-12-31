@@ -218,9 +218,7 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 the first stage, not the end.
 
 - **Byron**, built 2026-12-31: all four payloads of its mempool, and a block's payments ([section 9.1](#91-byron)).
-- **Dijkstra**, proposed 2026-12-29, not implemented. The rules and the readers are in `ledger`, and the node's pool runs them for the Leios and
-  12.0 builds, for which the engine takes them too. Forms no reader has yet stay without a
-  verdict, never a refusal. The format still changes upstream, so this era follows the node's pin.
+- **Dijkstra**, proposed, not implemented: the Leios build's, and 12.0's once the node follows its rules ([section 9.2](#92-dijkstra)).
 
 Each era lands beside the same era of
 [`consensus-engine`](consensus-engine.md#6-the-later-eras). A session stays one point: applying a block's body, ticking
@@ -376,3 +374,75 @@ fault.
 - No payload was found that exhausts the reader's stack; that outcome is tested on the mapping itself (`OutcomeMappingSuite`).
 
 No format changes: the session holds `ByronLedgerState` as it is.
+
+### 9.2 Dijkstra
+
+**Status: proposed 2026-12-31, not implemented.** Pins: cardano-ledger 8261c3ff and ouroboros-consensus ee9649b0, those of the Leios
+build. Where the cited code of `ledger` names 9df9f98c, the pin it was ported from, the port re-reads the lines at 8261c3ff.
+
+**Surface.** No new types beside the ones of section 4. Dijkstra has a `NewEpochState`, an index in a block, a phase 2 and a rule that
+lists all its failures, so it is one more `EngineEra`, `InDijkstra`, of the same `Session`, `submit` and `inBlock`. A
+caller that matches on `Failures` or `RuleDefect` gets one more case of each: `InDijkstra`.
+
+**The build.** Only a context whose build enters Dijkstra has a session there: the Leios build today, and 12.0 once the node follows
+its rules. `Session.at` refuses the others with a `SessionError` of its own. The node's 11.2 reads a submitted Dijkstra transaction to answer that it
+is of another era; it has no state to judge it on.
+
+**What is read.** The two entries read two forms, unlike the earlier eras' one:
+
+| Entry | Form | Reader | Validity flag |
+|---|---|---|---|
+| `submit` | `[body, witnesses, auxiliary data]`, or four items with a `true` third (`decodeDijkstraTopTxInMempool`, `Dijkstra/Tx.hs`) | `DijkstraTx.fromSubmission` | Valid; `false` is malformed |
+| `inBlock` | `[body, witnesses, auxiliary data, flag]` (`decodeDijkstraTopTxInBlock`) | `DijkstraTx.inBlockFor` | As written |
+
+So a submission whose scripts fail is refused for its flag (`ValidationTagMismatch`), and is never `Accepted` with
+`Phase2Invalid`. The node corrects a peer's flag and tries again (`applyAlonzoBasedTx`); that stays the node's, as in Conway. The
+bytes hashed and signed are the body's as sent.
+
+**What runs.**
+
+| Entry | Rule | Run in `ledger` | Environment |
+|---|---|---|---|
+| `submit` | MEMPOOL | `DijkstraMempoolRun.mempool` | `mkMempoolEnv`: the slot, no epoch, the least index |
+| `inBlock` | LEDGER, as LEDGERS runs it | `DijkstraRebuilderRun.ledger` | The slot, the state's epoch, the given index |
+
+`DijkstraRebuilderRun` is LEDGER with every failure accumulated and no MEMPOOL before it, which is what `inBlock` needs. Its
+name is of its first caller; it is renamed `DijkstraLedgerRun`, beside `ConwayLedgerRun`, in a commit without other changes.
+
+Both annotate the transaction against the state's outputs (`DijkstraMempoolRun.annotate`) and take the proposals beside the ledger state, from which
+they came and into which they go back. `DijkstraState` in `node` does that with the pool's own types around it. The steps that are the ledger's
+(the outputs of every level's inputs, the environment, the proposals in and out) move to `ledger`, and `node` calls them there, so
+that the engine and the pool cannot differ in them. `submit` does not run the pool's measures (`txMeasurePhase1`, `txMeasurePhase2`), as in Conway.
+
+**A session** keeps every check of `Session.at`. A state in the Leios layout records its last tick, so an unticked state is
+refused here and not only documented. PPUP's checks do not apply, as in Conway. `Point` holds the era's parameters, read from the governance state.
+
+**Outcomes**, in one total match over `DijkstraRuleDefect`:
+
+- `Unavailable`, `UtxoState`, `Ledger`, `Pool` and `Gov` are no verdict, but for the defects of the transaction's own bytes that
+  Conway's mapping makes `Malformed`; the same function decides both.
+- `Leios` and `EndorserBlock` are the block's. A rule that returns one here has a defect.
+- `EraTxError.Decode` and `NotInEra` are `Malformed`, as the node's pool has them; the other cases are `Projection`. A part with no reader
+  yet (`DijkstraNotYet`) stays `Unreadable`.
+
+`NotInEra` is `Projection` in the earlier eras. Dijkstra's decoder removed what the shared reader still admits, so there it is the
+reference's refusal. The port checks each field the case can name against `decodeDijkstraTopTxInMempool` before it takes this over.
+
+**Not covered:** an endorser block's closure, its certificate, votes and announcements. They are judged by the block's rules or by the
+voter, not by MEMPOOL or by one LEDGER step.
+
+**Evidence.** What is recorded today is not enough. `fixtures/reference/dijkstra-rules` has each rule on its own, at 9df9f98c: it
+leaves out LEDGER whole, Plutus scripts, guards and sub-transactions. The devnet chain has one payment.
+
+1. A new oracle, `dijkstra-mempool`, on the unchanged ledger of 8261c3ff: `applyTx` on submitted bytes and LEDGER on
+   block bytes, on states of one small genesis. Per case: the bytes, the slot, the verdict, each failure's encoding, and the state after. The cases:
+   payments, certificates and proposals; a Plutus script of each version that succeeds, and one that fails under either
+   flag; sub-transactions, among them one that fails; guards; direct deposits and balance intervals; reference scripts at the limit;
+   each decoder refusal the two readers can give.
+2. The devnet's payment through both entries, on the reference's own state before its block, with the state after.
+3. The node's pool against the engine on every case of 1: a check that the two agree, and none about the reference.
+
+Until 1 exists the compatibility page calls Dijkstra implemented and unconfirmed. The format still changes upstream: a new Leios pin means
+recording the oracle again, and no stability is promised for this era.
+
+**Order of work:** the moves in `ledger` with `node` calling them, which change no behaviour; the oracle and its fixture; then the engine.
