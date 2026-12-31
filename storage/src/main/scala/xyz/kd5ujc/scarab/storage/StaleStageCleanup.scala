@@ -30,8 +30,8 @@ import xyz.kd5ujc.scarab.ledger.StorageError
   * pinned through removal, acquires a single descriptor-relative POSIX lease
   * ([[DatabaseOwnership.leaseUnderDir]]) on `.scarab-stage-lock` without writing or opening a
   * second descriptor, and publishes `<prefix><digits>`. On release, the stage is drained once
-  * through its retained `SecureDirectoryStream` (unlinking `.scarab-stage-lock` last) and removed
-  * while both the directory descriptor and the POSIX lease remain held.
+  * through a fresh, verified descriptor of the same directory (unlinking `.scarab-stage-lock` last)
+  * and removed while both the retained directory descriptor and the POSIX lease remain held.
   *
   * Sweeps open each candidate descriptor-relatively via `SecureDirectoryStream`, acquire the
   * exclusive POSIX lease directly through `DatabaseOwnership.leaseUnderDir` on that opened
@@ -52,6 +52,10 @@ private[storage] object StaleStageCleanup:
     case SclsImport
     case SclsExport
     case SclsSort
+
+  /** The directory of a held descriptor, opened again relative to it, is another inode. */
+  final class HeldDirectoryReplaced
+      extends IOException("held directory reopened as a different directory")
 
   private final class OpenDir(
       val stream: SecureDirectoryStream[JPath],
@@ -243,11 +247,60 @@ private[storage] object StaleStageCleanup:
     * and deferring any `deferRootFile` (`.scarab-stage-lock`) until all other entries in
     * `rootStream` have been deleted.
     *
-    * When `removeRoot` is provided, it runs after draining `rootStream` while `rootStream` is STILL
-    * open, and `rootStream` is closed immediately after. Ownership of `rootStream` is always
-    * transferred to this method (it always closes `rootStream`).
+    * The entries are listed through a fresh descriptor of the same directory, since `rootStream`
+    * may have been opened before they were created ([[leasedStage]] opens it on the empty stage).
+    *
+    * `removeRoot` runs after draining `rootStream` while `rootStream` is STILL open, and
+    * `rootStream` is closed immediately after. Ownership of `rootStream` is always transferred to
+    * this method (it always closes `rootStream`).
     */
-  private def drainAndRemoveSecureDirectory(
+  private[storage] def drainAndRemoveSecureDirectory(
+      rootStream: SecureDirectoryStream[JPath],
+      deferRootFile: Option[String],
+      removeRoot: () => Either[Throwable, Boolean]
+  ): Either[Throwable, Boolean] =
+    val drained =
+      reopenDirectory(rootStream).flatMap(drainListing(_, deferRootFile, removeRoot))
+    val closed = Either.catchNonFatal(rootStream.close())
+    drained.flatMap(res => closed.as(res))
+
+  /** Open the directory of `held` again, relative to `held` and so whatever its name is by now,
+    * verified to be the same inode. Whether a listing shows the entries created after its
+    * descriptor was opened is up to the file system: btrfs shows none of them (#1990).
+    */
+  private def reopenDirectory(
+      held: SecureDirectoryStream[JPath]
+  ): Either[Throwable, SecureDirectoryStream[JPath]] =
+    def keyOf(stream: SecureDirectoryStream[JPath]): Either[Throwable, Object] =
+      Either
+        .catchNonFatal(
+          stream
+            .getFileAttributeView(classOf[BasicFileAttributeView])
+            .readAttributes()
+            .fileKey()
+        )
+        .flatMap(requireKey(_, "held directory"))
+    keyOf(held).flatMap { heldKey =>
+      Either
+        .catchNonFatal(held.newDirectoryStream(JPath.of("."), LinkOption.NOFOLLOW_LINKS))
+        .flatMap { fresh =>
+          keyOf(fresh)
+            .flatMap(key =>
+              Either.cond(
+                key == heldKey,
+                fresh,
+                new HeldDirectoryReplaced
+              )
+            )
+            .leftMap { err =>
+              val _ = Either.catchNonFatal(fresh.close())
+              err
+            }
+        }
+    }
+
+  /** The drain of [[drainAndRemoveSecureDirectory]] over `rootStream`, a stream opened for it. */
+  private def drainListing(
       rootStream: SecureDirectoryStream[JPath],
       deferRootFile: Option[String],
       removeRoot: () => Either[Throwable, Boolean]
@@ -273,7 +326,7 @@ private[storage] object StaleStageCleanup:
                       .recover { case _: NoSuchFileException => () }
                   }
                   // Keep `rootStream` open through `removeRoot()` so its inode stays pinned.
-                  val removed = drained.flatMap(_ => removeRoot())
+                  val removed = drained.flatMap(_ => Either.catchNonFatal(removeRoot()).flatten)
                   val closed = Either.catchNonFatal(top.stream.close())
                   removed.flatMap(res => closed.as(res))
                 case Some((parentStream, name, nestedKey)) =>
@@ -479,9 +532,9 @@ private[storage] object StaleStageCleanup:
     *      [[DatabaseOwnership.leaseUnderDir]] on that open directory descriptor (before any lease
     *      exists, rollback removes only an empty verified birth directory, never draining);
     *   3. publishes it under `<prefix><digits>`;
-    *   4. on release, drains the retained directory descriptor once (unlinking `.scarab-stage-lock`
-    *      last) and removes the verified empty directory while both the directory descriptor and
-    *      the POSIX lease remain held.
+    *   4. on release, drains the directory once through a fresh, verified descriptor (unlinking
+    *      `.scarab-stage-lock` last) and removes the verified empty directory while both the
+    *      retained directory descriptor and the POSIX lease remain held.
     *
     * When `suppressReleaseError` evaluates to `true` (e.g. after a Mithril payload directory has
     * already been committed to the destination), residual outer-stage cleanup errors are absorbed

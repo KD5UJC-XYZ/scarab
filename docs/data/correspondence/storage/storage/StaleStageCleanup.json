@@ -2,7 +2,9 @@
  "glue": [
   {
    "definitions": [
+    "class storage.StaleStageCleanup.HeldDirectoryReplaced",
     "def storage.StaleStageCleanup.deleteChildDirectory",
+    "def storage.StaleStageCleanup.drainAndRemoveSecureDirectory",
     "def storage.StaleStageCleanup.holdStageLease",
     "def storage.StaleStageCleanup.leasedStage",
     "def storage.StaleStageCleanup.listChildDirectories",
