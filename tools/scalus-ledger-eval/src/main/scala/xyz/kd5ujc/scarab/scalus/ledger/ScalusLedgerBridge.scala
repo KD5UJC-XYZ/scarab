@@ -79,6 +79,11 @@ import xyz.kd5ujc.scarab.ledger.state.{
   * types for downstream evaluation cross-checks (`scalus-ledger-eval`).
   */
 object ScalusLedgerBridge:
+  /** The protocol version Scalus's decoders read at. 1.5.0's decoder of an output has it built in,
+    * and later ones ask for it.
+    */
+  private[ledger] given decodingVersion: ScalusProtocolVersion = ScalusProtocolVersion.conwayPV
+
   private def toLong(what: String, value: BigInt): Either[EvalProblem, Long] =
     Either.cond(
       value.isValidLong,

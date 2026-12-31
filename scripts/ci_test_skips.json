@@ -364,6 +364,14 @@
    "issue": 294
   },
   {
+   "module": "plutusScalus",
+   "suite": "xyz.kd5ujc.scarab.plutus.scalus.ScalusThreeWayEvaluationSuite",
+   "test": "Axis 1: a builtin refuses an empty list of another element type (scalus#589)",
+   "environment": [],
+   "data": "a Scalus other than 1.5.0, which lacks the fix of scalus3/scalus#590; the pinned snapshot (SCARAB_SCALUS_SNAPSHOT=1) has it",
+   "issue": 2056
+  },
+  {
    "module": "storage",
    "suite": "xyz.kd5ujc.scarab.storage.MemPackJoinSuite",
    "test": "the pinned preprod tables decode and canonically pack back",

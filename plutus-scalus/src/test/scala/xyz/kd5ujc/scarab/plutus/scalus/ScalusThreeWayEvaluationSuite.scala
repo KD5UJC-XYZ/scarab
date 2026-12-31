@@ -8,7 +8,14 @@ import io.circe.syntax.*
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import scalus.cardano.ledger.{CostModels, Language as ScalusLanguage, MajorProtocolVersion}
-import scalus.uplc.{DeBruijnedProgram, Program as ScalusProgram, ProgramFlatCodec, Term, UplcParser}
+import scalus.uplc.{
+  BuiltinSemanticsVariant,
+  DeBruijnedProgram,
+  Program as ScalusProgram,
+  ProgramFlatCodec,
+  Term,
+  UplcParser
+}
 import scalus.uplc.eval.{
   BudgetSpender,
   CountingBudgetSpender,
@@ -958,4 +965,71 @@ final class ScalusThreeWayEvaluationSuite extends FunSuite:
       diffVec.take(10).foreach(d => println(s"  leios diff: $d"))
       assertEquals(verdictMatches, 273, s"expected 273/273 verdict matches on snapshot")
       assertEquals(exactBudgetMatches, 273, s"expected 273/273 exact budget matches on snapshot")
+  }
+
+  // ---------------------------------------------------------------------------
+  // Axis 1: an empty list of another element type (scalus3/scalus#589)
+  // ---------------------------------------------------------------------------
+
+  test("Axis 1: a builtin refuses an empty list of another element type (scalus#589)") {
+    // by the version its jar states: any other artifact must have the fix, whatever else it has
+    val resolved = Option(classOf[BuiltinSemanticsVariant].getPackage.getImplementationVersion)
+    assume(
+      !resolved.contains("1.5.0"),
+      "Scalus 1.5.0 takes an empty list of any element type (scalus#589, fixed after it)"
+    )
+    val g1 = "(con (list bls12_381_G1_element) [])"
+    val g2 = "(con (list bls12_381_G2_element) [])"
+    val integers = "(con (list integer) [])"
+    val pairs = "(con (list (pair data data)) [])"
+    val data = "(con (list data) [])"
+    val units = "(con (list unit) [])"
+    def applied(builtin: String, arguments: String*): String =
+      arguments.foldLeft(s"(builtin $builtin)")((f, a) => s"[$f $a]")
+    def written(indices: String): String =
+      applied("writeBits", "(con bytestring #00)", indices, "(con bool True)")
+    val rightType = Vector(
+      applied("listData", data),
+      applied("mapData", pairs),
+      applied("constrData", "(con integer 0)", data),
+      written(integers),
+      applied("bls12_381_G1_multiScalarMul", integers, g1),
+      applied("bls12_381_G2_multiScalarMul", integers, g2)
+    )
+    val wrongType = Vector(
+      applied("listData", units),
+      applied("listData", pairs),
+      applied("mapData", units),
+      applied("mapData", data),
+      applied("constrData", "(con integer 0)", units),
+      written(units),
+      written(data),
+      applied("bls12_381_G1_multiScalarMul", units, g1),
+      applied("bls12_381_G1_multiScalarMul", integers, g2),
+      applied("bls12_381_G2_multiScalarMul", units, g2),
+      applied("bls12_381_G2_multiScalarMul", integers, g1)
+    )
+    def verdicts(body: String): (EvalResult, EvalResult) =
+      val request = EvalRequest(
+        PlutusLanguage.V3,
+        11,
+        UplcScripts.compile(s"(program 1.1.0 (lam ctx [(lam r (con unit ())) $body]))"),
+        Vector(PlutusData.unit),
+        PlutusBoundaryCorpus.costModel(PlutusLanguage.V3, 11),
+        PlutusBoundaryCorpus.budget
+      )
+      (ScarabEvaluator.pure.evaluate(request), ScalusEvaluator.pure.evaluate(request))
+    rightType.foreach { body =>
+      val (scarab, scalus) = verdicts(body)
+      assert(scarab.isSuccess && scalus.isSuccess, s"$body: scarab $scarab, scalus $scalus")
+      assertEquals(scalus.spent, scarab.spent, body)
+    }
+    wrongType.foreach { body =>
+      val (scarab, scalus) = verdicts(body)
+      Vector("scarab" -> scarab, "scalus" -> scalus).foreach { (name, result) =>
+        result match
+          case EvalResult.Failure(EvalFailure.Script(_), _, _) => ()
+          case other => fail(s"$body: $name gives $other, not a script failure")
+      }
+    }
   }

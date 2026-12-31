@@ -3,17 +3,17 @@
   "repository": "https://central.sonatype.com/repository/maven-snapshots",
   "organization": "org.scalus",
   "artifact": "scalus_3",
-  "version": "1.5.0+339-86b3bfa6-SNAPSHOT",
-  "commit": "86b3bfa6b24e6023f8a36747617dbd0df2be8caf",
-  "publishedAt": "2026-12-14T14:12:35Z",
-  "timestampedVersion": "1.5.0+339-86b3bfa6-20261214.141235-1",
+  "version": "1.5.0+411-75139a64-SNAPSHOT",
+  "commit": "75139a6489fe7b66574d6a95bf1faffc6cea8339",
+  "publishedAt": "2026-12-30T18:26:50Z",
+  "timestampedVersion": "1.5.0+411-75139a64-20261230.182650-1",
   "jar": {
-    "url": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus_3/1.5.0%2B339-86b3bfa6-SNAPSHOT/scalus_3-1.5.0%2B339-86b3bfa6-20261214.141235-1.jar",
-    "sha256": "77be6cf2fd4357243ea84eb7e7c24cd36c0bb658c6e9e5fd60ba8d29121e53ae"
+    "url": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus_3/1.5.0%2B411-75139a64-SNAPSHOT/scalus_3-1.5.0%2B411-75139a64-20261230.182650-1.jar",
+    "sha256": "2710f0a9075a7172b445d498b1155dc443f5b4af80a8dc99faf9d95cfcfeda9f"
   },
   "pom": {
-    "url": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus_3/1.5.0%2B339-86b3bfa6-SNAPSHOT/scalus_3-1.5.0%2B339-86b3bfa6-20261214.141235-1.pom",
-    "sha256": "965907e105e0db73a12867a02b4eeb27c534e538acb773ee89bcf5c309fbc116"
+    "url": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus_3/1.5.0%2B411-75139a64-SNAPSHOT/scalus_3-1.5.0%2B411-75139a64-20261230.182650-1.pom",
+    "sha256": "d76c0ae018db35e6da2595efba1faab28e618693dfd466699942d7d310381f8c"
   },
   "nativeCrypto": {
     "organization": "org.scalus",
@@ -24,10 +24,10 @@
   },
   "ledger": {
     "artifact": "scalus-cardano-ledger_3",
-    "timestampedVersion": "1.5.0+339-86b3bfa6-20261214.141254-1",
-    "jarUrl": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus-cardano-ledger_3/1.5.0%2B339-86b3bfa6-SNAPSHOT/scalus-cardano-ledger_3-1.5.0%2B339-86b3bfa6-20261214.141254-1.jar",
-    "jarSha256": "255cb9219d9e8857a22871ff63414f4eb015bd835fb2c42c2eca861bb903934b",
-    "pomUrl": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus-cardano-ledger_3/1.5.0%2B339-86b3bfa6-SNAPSHOT/scalus-cardano-ledger_3-1.5.0%2B339-86b3bfa6-20261214.141254-1.pom",
-    "pomSha256": "1bafe272cca2cb2ee0230def5c0fb975faf9e1d49943761063919a0218d86a0d"
+    "timestampedVersion": "1.5.0+411-75139a64-20261230.182713-1",
+    "jarUrl": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus-cardano-ledger_3/1.5.0%2B411-75139a64-SNAPSHOT/scalus-cardano-ledger_3-1.5.0%2B411-75139a64-20261230.182713-1.jar",
+    "jarSha256": "22b5be084c0f5a369a8b7373cb214bc0d46dae7bd91cae2813ff5fad73d84c85",
+    "pomUrl": "https://central.sonatype.com/repository/maven-snapshots/org/scalus/scalus-cardano-ledger_3/1.5.0%2B411-75139a64-SNAPSHOT/scalus-cardano-ledger_3-1.5.0%2B411-75139a64-20261230.182713-1.pom",
+    "pomSha256": "abd06b847d7711e502a69e9023d91efd557aed0f6333e8c49be9c18c34f0948b"
   }
 }
