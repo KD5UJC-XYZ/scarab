@@ -3,8 +3,10 @@
 or is listed in `ON_MAIN` with the reason it stays on `main`; a promotion runs all of
 them; a job on the resolved commit cannot write the caches a release build reads; and the resolution itself picks the
 right commit."""
+import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,6 +74,22 @@ def problems(name, workflow):
     return found
 
 
+def conformance_problems(workflow):
+    """Why a call without inputs may not run each scenario of the `reports` job's nightly run: one left out is not run,
+    and the job still passes."""
+    (step,) = [s for s in workflow["jobs"]["reports"]["steps"] if s.get("name") == "Write and check the reports"]
+    chosen = re.findall(r'^if \[ "\$(\w+)" = true \]; then scenarios\+=\(([\w-]+)\); fi$', step["run"], re.MULTILINE)
+    inputs, found = workflow["on"]["workflow_call"]["inputs"], []
+    if not chosen or len(chosen) != step["run"].count("scenarios+=") or '"${scenarios[@]}" \\\n' not in step["run"]:
+        found.append("the scenarios are not each chosen by a variable of their own")
+    for variable, scenario in chosen:
+        if step["env"].get(variable) != f"${{{{ github.event_name == 'schedule' || inputs.{scenario} }}}}":
+            found.append(f"{scenario} is not run by a schedule and by its input")
+    if inputs != {scenario: {"type": "boolean", "default": True} for _, scenario in chosen}:
+        found.append(f"a call's inputs {inputs} are not the scenarios, each on by default")
+    return found
+
+
 class ScheduledWorkflowsTest(unittest.TestCase):
     def test_each_tests_the_resolved_commit_or_is_listed(self):
         for name, workflow in workflows().items():
@@ -95,16 +113,34 @@ class ScheduledWorkflowsTest(unittest.TestCase):
             with self.subTest(f"{key} group"):
                 self.assertIn("github.run_id", group)
                 self.assertTrue("github.workflow" not in group or f"github.workflow == '{promotion['name']}'" in group)
-        self.assertEqual({key: spec["default"] for key, spec in
-                          found["conformance.yml"]["on"]["workflow_call"]["inputs"].items()},
-                         {"ledger-rules": True, "uplc-conformance": True, "cbor-decoding": True},
-                         "a scenario left out is not run, and the job still passes")
+        self.assertEqual(conformance_problems(found["conformance.yml"]), [])
         for name in nightly:
             call = found[name]["on"]["workflow_call"] or {}
             by_hand = (found[name]["on"]["workflow_dispatch"] or {}).get("inputs") or {}
             for key, spec in (call.get("inputs") or {}).items():
                 with self.subTest(f"{name} {key}"):
                     self.assertEqual(spec.get("default"), by_hand[key]["default"])
+
+    def test_a_scenario_that_a_promotion_leaves_out_is_found(self):
+        def changed(change):
+            workflow = workflows()["conformance.yml"]
+            (step,) = [s for s in workflow["jobs"]["reports"]["steps"] if s.get("name") == "Write and check the reports"]
+            change(workflow, step)
+            return conformance_problems(workflow)
+
+        def fourth(condition):
+            def change(_, step):
+                step["env"]["FOURTH"] = condition
+                step["run"] = 'if [ "$FOURTH" = true ]; then scenarios+=(fourth); fi\n' + step["run"]
+            return change
+        self.assertEqual(changed(lambda workflow, step: None), [])
+        for change in (
+                fourth("${{ github.event_name == 'schedule' }}"),
+                fourth("${{ github.event_name == 'schedule' || inputs.fourth }}"),
+                lambda _, step: step.update(run="scenarios+=(fourth)\n" + step["run"]),
+                lambda _, step: step.update(run=step["run"].replace('"${scenarios[@]}"', '"${scenarios[@]}" fourth')),
+                lambda workflow, _: workflow["on"]["workflow_call"]["inputs"]["ledger-rules"].update(default=False)):
+            self.assertNotEqual(changed(change), [])
 
     def test_the_lists_are_current(self):
         found = workflows()
@@ -131,6 +167,41 @@ class ScheduledWorkflowsTest(unittest.TestCase):
         saves = {"needs": ["a"], "steps": [{"uses": "actions/cache/save@x"}]}
         self.assertEqual(len(problems("w.yml", {"jobs": {**good["jobs"], "b": saves}})), 1)
         self.assertEqual(len(problems("w.yml", {"jobs": {"a": good["jobs"]["a"]}})), 1)
+
+
+class FuzzPlanTest(unittest.TestCase):
+    def plan(self, **inputs):
+        """(exit status, {output: value}) of the script that plans the fuzz jobs."""
+        step = workflows()["fuzz.yml"]["jobs"]["plan"]["steps"][0]
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.touch()
+            done = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, check=False, env={
+                "PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output), **inputs})
+            return done.returncode, dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+    def test_every_seed_is_in_one_job(self):
+        for first in (0, 7, 10**15, 10**18 - 1):
+            for seeds in (1, 3, 4, 5, 8, 9):
+                with self.subTest(first=first, seeds=seeds):
+                    status, out = self.plan(INPUT_FIRST_SEED=str(first), INPUT_SEEDS=str(seeds))
+                    runs = json.loads(out["runs"])
+                    self.assertEqual((status, out["cases"], out["seeds"]), (0, "60000", str(seeds)))
+                    self.assertLessEqual(len(runs), 4)
+                    self.assertTrue(all(isinstance(run["first"], str) for run in runs), "a number would be rounded")
+                    self.assertEqual([int(run["first"]) + i for run in runs for i in range(run["count"])],
+                                     list(range(first, first + seeds)))
+
+    def test_leading_zeros_are_dropped(self):
+        _, out = self.plan(INPUT_CASES="0100", INPUT_FIRST_SEED="0008", INPUT_SEEDS="01")
+        self.assertEqual((out["cases"], out["seeds"], json.loads(out["runs"])), ("100", "1", [{"first": "8", "count": 1}]))
+        self.assertEqual(json.loads(self.plan(INPUT_FIRST_SEED="000", INPUT_SEEDS="1")[1]["runs"])[0]["first"], "0")
+
+    def test_what_is_no_number_or_plans_nothing_is_refused(self):
+        for inputs in ({"INPUT_FIRST_SEED": "x"}, {"INPUT_FIRST_SEED": "-1"}, {"INPUT_FIRST_SEED": "1" * 19},
+                       {"INPUT_SEEDS": "0"}, {"INPUT_CASES": "1 2"}):
+            with self.subTest(inputs):
+                self.assertEqual(self.plan(**inputs), (1, {}))
 
 
 class ResolutionTest(unittest.TestCase):

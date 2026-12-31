@@ -58,15 +58,18 @@ jobs:
           seeds="${INPUT_SEEDS:-8}"
           first="${INPUT_FIRST_SEED:-}"
           if [ -z "$first" ]; then first=$(( ( $(date -u +%s) * 1000 ) / 86400 )); fi
-          for v in "$cases" "$seeds" "$first"; do
-            if ! [[ "$v" =~ ^(0|[1-9][0-9]{0,14})$ ]]; then echo "not a number: $v"; exit 1; fi
+          # without leading zeros, which the shell reads as octal; 18 digits, so that no sum below overflows
+          for name in cases seeds first; do
+            if ! [[ "${!name}" =~ ^0*([0-9]{1,18})$ ]]; then echo "$name is not a number of up to 18 digits: ${!name}"; exit 1; fi
+            printf -v "$name" '%s' "${BASH_REMATCH[1]}"
           done
           if [ "$seeds" -lt 1 ]; then echo "no seed to run"; exit 1; fi
           each=$(( (seeds + 3) / 4 ))
+          # a seed is text in the matrix: an expression's number holds 15 digits
           runs=""
           for (( seed = first; seed < first + seeds; seed += each )); do
             left=$(( first + seeds - seed ))
-            runs+="${runs:+,}{\"first\":$seed,\"count\":$(( left < each ? left : each ))}"
+            runs+="${runs:+,}{\"first\":\"$seed\",\"count\":$(( left < each ? left : each ))}"
           done
           {
             echo "cases=$cases"
