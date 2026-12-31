@@ -31,7 +31,7 @@ def execute(args):
         from release_proposal import load_proposal, released
         proposal = load_proposal(Path.cwd(), args.source)
         tip = github.get('/git/ref/heads/release/' + args.channel)['object']['sha']
-        require(released(Path.cwd(), tip, args.trusted_source)[0] == args.source, 'the release branch releases another commit')
+        require(released(Path.cwd(), tip, args.trusted_source, 'refs/remotes/origin/dev')[0] == args.source, 'the release branch releases another commit')
         require(proposal['receipt']['version'] == args.tag[1:], 'proposal and requested authoritative tag differ')
         baseline = proposal['receipt']['authority']
         if baseline['kind'] == 'bootstrap':

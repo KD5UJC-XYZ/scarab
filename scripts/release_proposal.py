@@ -103,13 +103,15 @@ def require_successor(repo, receipt, held):
             + (", ".join(lost) or "its source is older"))
 
 
-def released(repo, tip, main):
+def released(repo, tip, main, dev):
     """What the head of a release branch releases: `(commit, receipt, new)`, `new` being whether its last merge brought it.
 
     It is the commit of the proposal itself, not the merge that brought it. So the release is on the line of `dev` that the
     next stable release starts from, and whatever else the release branch holds is no part of it. That commit is either
     a promotion to `main` as it is, so that the promotion's tests ran on it, or, on the urgent route, the reviewed head of
-    a pull request whose merge left exactly its files, which `main` does not hold. The publication runs the full check of the commit in either case.
+    a pull request whose merge left exactly its files. That route is for a proposal made on top of the release branch, from
+    a source that neither `main` nor `dev` holds; any other one goes through a promotion. The publication runs the full
+    check of the commit in either case.
     """
     fragments.commit(repo, tip)
     data, receipt = proposal_at(repo, tip)
@@ -124,14 +126,17 @@ def released(repo, tip, main):
     for commit, loaded in proposal_commits(repo, tip, version, data):
         # the merge that brought it: the first state of the branch that holds it
         merge, *parents = next(row for row in map(str.split, line) if len(row) == 1 or not is_ancestor(repo, commit, row[1]))
-        # one that main holds, squashed or as it is, but took with later work, is not urgent: the tests ran on that later commit
-        if commit not in promoted and (exists(repo, main, f".release/proposals/{version}.json") or commit not in parents[1:] or fragments.git(repo, "diff", "--name-only", commit, merge)):
+        source = loaded["receipt"]["source"]
+        urgent = (commit in parents[1:] and is_ancestor(repo, parents[0], source)
+                  and not is_ancestor(repo, source, main) and not is_ancestor(repo, source, dev)
+                  and not fragments.git(repo, "diff", "--name-only", commit, merge))
+        if commit not in promoted and not urgent:
             continue
         if parents and exists(repo, parents[0], PROPOSAL):
             require_successor(repo, loaded["receipt"], proposal_at(repo, parents[0])[1])
         return commit, loaded["receipt"], merge == tip
     raise fragments.ReleaseError(f"the commit of the proposal of {version} was not promoted to main itself, nor is it the head "
-                                 "of a pull request whose merge left exactly its files")
+                                 "of an urgent pull request, made on top of the release branch, whose merge left exactly its files")
 
 
 def exists(repo, commit, path):

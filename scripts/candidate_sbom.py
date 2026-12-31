@@ -4,6 +4,7 @@
 import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+import uuid
 
 from assembly_inventory import PLUTUS_CRYPTO, PORTABLE
 from candidate_manifest import sha256
@@ -18,7 +19,9 @@ def properties(**values):
 
 
 def base(subject_name, subject_hash, subject_type='application'):
-    return {'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
+    # actions/attest takes a document for CycloneDX only with a serial number; this one is the same for the same subject
+    serial = uuid.uuid5(uuid.NAMESPACE_URL, f'https://github.com/KD5UJC-XYZ/scarab/sbom/{subject_name}/{subject_hash}')
+    return {'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'serialNumber': serial.urn, 'version': 1,
             'metadata': {'component': {'type': subject_type, 'name': subject_name,
                                        'bom-ref': 'subject', 'hashes': hashes(subject_hash)}},
             'components': [], 'dependencies': []}

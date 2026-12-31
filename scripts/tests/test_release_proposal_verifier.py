@@ -252,14 +252,15 @@ class PromotionTests(unittest.TestCase):
 
         def ask():
             return request_release.request(GitHub(), {"enabled": True},
-                                           lambda cut: verifier.released(self.repo, cut, main), 'release/alpha', tip)
+                                           lambda cut: verifier.released(self.repo, cut, main, dev), 'release/alpha', tip)
+
         def promote(commit):
             fx.git('checkout', '-q', '-B', 'main', main)
             fx.git('merge', '-q', '--no-ff', '-m', 'promote', commit)
             return fx.git('rev-parse', 'HEAD')
         # dev moved on past the proposal: only a promotion of the proposal's own commit makes it a release
         later = fx.commit({'docs/later.md': 'later\n'})
-        main, tip = self.main, merge(self.main, later)
+        dev, main, tip = later, self.main, merge(self.main, later)
         for promoted in (None, later):
             main = promoted and promote(promoted) or main
             with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
@@ -269,7 +270,13 @@ class PromotionTests(unittest.TestCase):
         self.assertIn('v0.2.0-alpha.0', ask())
         main, tip = self.main, merge(self.main, self.alpha)
         first = tip
+        for dev in (later, self.base0):  # its source is on dev and on main, or on main alone
+            with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+                ask()
+        dev = later
+        main = promote(self.alpha)
         self.assertIn('v0.2.0-alpha.0', ask())
+        main = self.main
         main = promote(later)  # main holds the proposal, but its tests ran on a later commit
         with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
             ask()
@@ -283,6 +290,7 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
             ask()
         main = self.main
+        main = promote(self.alpha)
         fx.git('checkout', '-q', '-B', 'given-up', first)
         tip = fx.commit({'.release/changelog/0.2.0-alpha.0.json': {'state': 'restored'}})
         with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
@@ -302,6 +310,15 @@ class PromotionTests(unittest.TestCase):
         fx.git('checkout', '-q', '-B', 'urgent', fix)
         proposed, _ = self.propose('0.2.0-alpha.1', 'alpha', fix)
         self.assertTrue(self.check('urgent', proposed, first))
+        fx.git('checkout', '-q', '-B', 'meanwhile', first)
+        fx.git('commit', '-q', '--allow-empty', '-m', 'the branch moved on')
+        tip = merge(fx.git('rev-parse', 'HEAD'), proposed)
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+            ask()
+        tip, dev = merge(first, proposed), fix  # dev holds what it was made from
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+            ask()
+        dev = later
         tip = urgent = merge(first, proposed)
         self.assertIn('v0.2.0-alpha.1', ask())
         # the next one from dev, joined with the branch as docs/release-publication.md says: dev lacks the urgent receipt

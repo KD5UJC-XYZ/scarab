@@ -8,7 +8,7 @@
 What is released is the commit of the newest reviewed proposal in the branch (`release_proposal.released`), and the version
 is that proposal's. It starts `release-publication.yml` on `main` with `operation=reserve`, which waits for the owner. It
 grants nothing: the publication checks the commit, the tag and the approval itself, and only its App can create the tag.
-It asks for nothing, and says why, when publication is not switched on by the reviewed policy, when the branch has moved on,
+It asks for nothing, and says why, when publication is not switched on by the reviewed policy, when a later merge brought another proposal,
 or when the tag of this proposal exists.
 
 A merge that brings no new proposal is an error, as the branch exists to release what is merged into it; so is a proposal
@@ -36,11 +36,14 @@ def request(github, policy: dict, released, branch: str, cut: str, dry_run: bool
     if policy.get("enabled") is not True:
         return f"no release asked for: publication is not switched on ({POLICY})"
     tip = github.get("/git/ref/heads/" + branch)["object"]["sha"]
-    if tip != cut:
-        return f"no release asked for: {branch} moved on to {tip}, whose own push asks"
     what = "What a release branch takes: docs/release-publication.md#what-to-merge-into-a-release-branch"
     try:
         source, receipt, new = released(cut)
+        if tip != cut:
+            # a later merge that brought no proposal leaves this one the branch's, and does not ask for it
+            latest, _, brought = released(tip)
+            if brought or latest != source:
+                return f"no release asked for: {branch} moved on to {tip}, which has a proposal of its own"
     except ValueError as error:
         raise PublicationError(f"nothing is released from {cut}: {error}. {what}") from error
     channel, tag = receipt["channel"], "v" + receipt["version"]
@@ -74,7 +77,7 @@ def main() -> None:
 
     def released(cut):
         import release_proposal
-        return release_proposal.released(root, cut, "HEAD")
+        return release_proposal.released(root, cut, "HEAD", "refs/remotes/origin/dev")
     said = request(github, load_json(root / POLICY), released, args.branch, args.cut, args.dry_run)
     print(said)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

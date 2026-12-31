@@ -108,6 +108,7 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         document = read_json(checked_file(root, bom['file']))
         component = document.get('metadata', {}).get('component', {})
         if (document.get('bomFormat') != 'CycloneDX' or document.get('specVersion') != '1.6'
+                or not str(document.get('serialNumber', '')).startswith('urn:uuid:')
                 or component.get('hashes') != [{'alg': 'SHA-256', 'content': expected['digest'][7:]}]
                 or not document.get('components') or not document.get('dependencies')):
             raise ValueError('SBOM actual subject or component inventory is missing/unbound')

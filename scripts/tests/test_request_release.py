@@ -36,7 +36,16 @@ class GitHub:
 class RequestTest(unittest.TestCase):
     def ask(self, github, branch="release/alpha", enabled=True, version="0.3.0-alpha.1", channel="alpha", new=True, **kwargs):
         return request_release.request(github, {"enabled": enabled},
-                                       lambda cut: (SOURCE, {"version": version, "channel": channel}, new), branch, CUT, **kwargs)
+                                       lambda cut: (SOURCE, {"version": version, "channel": channel}, new and cut == CUT),
+                                       branch, CUT, **kwargs)
+
+    def test_a_push_asks_unless_a_later_one_brought_another_proposal(self):
+        for later, asks in [((SOURCE, False), True), ((MAIN, True), False), ((MAIN, False), False)]:
+            with self.subTest(later):
+                github = GitHub(tip=OTHER)
+                held = {CUT: (SOURCE, {"version": "0.3.0-alpha.1", "channel": "alpha"}, True), OTHER: (later[0], {}, later[1])}
+                said = request_release.request(github, {"enabled": True}, held.__getitem__, "release/alpha", CUT)
+                self.assertEqual((bool(github.sent), "moved on" in said), (asks, not asks))
 
     def test_it_starts_the_reservation_on_main_with_the_inputs_the_workflow_takes(self):
         github = GitHub()
@@ -54,7 +63,6 @@ class RequestTest(unittest.TestCase):
 
     def test_it_asks_for_nothing_when_there_is_nothing_to_release(self):
         for github, kwargs, said in [(GitHub(), {"enabled": False}, "not switched on"),
-                                     (GitHub(tip=OTHER), {}, "moved on"),
                                      (GitHub(tags={"v0.3.0-alpha.1": SOURCE}), {}, "reserved for this proposal"),
                                      (GitHub(), {"dry_run": True}, "would ask")]:
             with self.subTest(said):

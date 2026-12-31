@@ -13,7 +13,7 @@ permissions:
   contents: read
   actions: write
 
-# Each push has a run of its own: an older one sees that the branch moved on and asks for nothing.
+# Each push has a run of its own: an older one asks for nothing once a later merge brought another proposal.
 concurrency:
   group: release-request-${{ github.run_id }}
 
