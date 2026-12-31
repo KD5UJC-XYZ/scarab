@@ -8,12 +8,15 @@ editing `CHANGELOG.md`, so that branches landing in parallel do not conflict.
 - Content: the entry as it will appear in the changelog, starting with a heading of the form
   `### Added|Changed|Fixed|Removed (<topic>, #<issue>)` and its bullets, in the style of
   [CHANGELOG.md](../CHANGELOG.md). A change with no issue leaves out the `#<issue>`.
+- The topic decides on which page of the release's changelog the section goes, so begin it with its subject:
+  `ledger: ...`, `mempool`, `peer selection: ...`. `python3 scripts/changelog_areas.py` says whether it has one; only a
+  subject that fits no word of [its register](../release/changelog-areas.json) is added there.
 - A fragment holds one or more such sections, each with at least one bullet, and nothing else (no front matter,
   no top-level title). It is a level 2 or higher deliverable ([CONTRIBUTING.md](../CONTRIBUTING.md#changelog-fragments));
   a level 1 change adds one only if a user could notice.
 - Stable release preparation renders the selected fragments into the release's per-area pages under
   `docs/changelog/<version>/` (each heading's topic maps to one standard area), links them from `CHANGELOG.md`,
-  and deletes only those exact, hash-matching inputs in the same reviewed PR. Alpha, beta and RC notes retain
+  and deletes only those exact, hash-matching inputs in the same reviewed PR. Alpha, beta and RC pages retain
   the fragments. Until stable consolidation, fragments are the unreleased changes.
 
 ## Consolidation tooling
@@ -25,7 +28,7 @@ publication/promotion contract; this tool does not publish or authenticate a rel
 
 Use `scripts/release_fragments.py preview` with explicit source, externally verified published
 stable baseline, version/date and a fresh scratch output directory. Review its exact selected
-paths/hashes and rendered changelog/notes. All prerelease previews retain fragments. Stable `apply` updates
+paths/hashes and the rendered pages. All prerelease previews retain fragments. Stable `apply` updates
 `CHANGELOG.md` and deletes only selected, hash-matching inputs in a reviewed preparation PR.
 New/deferred files remain; changed/missing inputs fail. Existing legacy Unreleased text is included
 once; repeated application cannot duplicate a version. Keep nested body headings (for example

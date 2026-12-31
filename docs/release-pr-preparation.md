@@ -170,8 +170,8 @@ choices, conventional commit identities, control-plane config hash, full fragmen
 bytes. `generatedFiles` binds the manifest/notes/stable cleanup; the two identical proposal records
 are excluded from their own hash map.
 
-Production notes are `.release/changelog/<version>.md`; prerelease notes are
-`.release/notes/<version>.md`. `scripts/release_proposal.py:load_proposal(repo, cut)` returns
+The notes are `docs/release-notes/<version>.md`, [written before the proposal](changelog-preparation.md#release-notes) and
+only recorded by it, by their hash; the changelog pages under `docs/changelog/<version>/` are generated. `scripts/release_proposal.py:load_proposal(repo, cut)` returns
 `receipt`, literal `notes` bytes and `fragmentPlan` only after regenerating the original plan,
 checking same-cut manifest/notes/files, source ancestry and exact final diff. It also requires the
 receipt's `authority` to equal [release-please-authority.json](../release-please-authority.json) at

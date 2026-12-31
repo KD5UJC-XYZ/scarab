@@ -10,13 +10,9 @@ patch and records a pending preparation. It never commits, stages Git files, cre
 checks a network release, or declares the v0.2 acceptance gates complete. Target `main` during the
 current transition; the future promotion policy does not take effect through this tool.
 
-The release design now renders a stable release's changelog as standard per-area pages and keeps release notes
-a curated summary ([full changelog pages and release notes](design/releases.md#full-changelog-pages-and-release-notes),
-2026-12-03). This tool still renders one version section and notes equal to it. The change, tracked under
-[#161](https://github.com/KD5UJC-XYZ/scarab/issues/161), reaches the collector (pages for every release, prerelease
-snapshots included, with the topic-to-area register), the proposal verifier (curated notes checked by their
-recorded hash) the pull request writer (which accepts the generated pages) and the publisher (its artifact links before the
-notes' closing link).
+A release's changelog is a directory of pages, `docs/changelog/<version>/`, one for each area, and an overview; its
+release notes are written by hand ([release design](design/releases.md#full-changelog-pages-and-release-notes)). The tool
+renders the pages, for prereleases too, and never touches the notes.
 
 ## Install and input authority
 
@@ -48,12 +44,36 @@ baseline are excluded; a changed fragment at the same path is a distinct input.
 
 New/changed malformed fragments fail with path and line: top-level topic sections must use Added,
 Changed, Fixed or Removed and contain a bullet. Nested body headings, paragraphs and fenced code are
-retained. Links should also work from the root changelog and GitHub release notes; absolute URLs
+retained. Links should also work from the changelog pages; absolute URLs
 pinned to the relevant source revision are appropriate for historical references. Three existing
 relative destinations were pinned without changing their labels or prose. The initial 25 legacy structural repairs add only headings/bullet markers or make Known gaps
 nested headings; they do not shorten the historical explanations. The existing legacy Unreleased
 sections in `CHANGELOG.md` are captured and moved exactly once; its introductory prose and previously
 published sections remain. Their historical claims still require human release review.
+
+## Which page a section goes to
+
+[`release/changelog-areas.json`](../release/changelog-areas.json) places each section by its heading's topic, with rules on
+the words of the topic and lists for what they do not cover; [`scripts/changelog_areas.py`](../scripts/changelog_areas.py)
+describes them and is the guard that every section has an area. A section stands whole on its page. The one change to its
+text is that a relative link, which only the legacy text of `CHANGELOG.md` has, is written from the page's directory; its
+target must exist. The register is read at the source commit, so a proposal keeps its pages when the register changes later.
+
+## Release notes
+
+Write `docs/release-notes/<version>.md` for the version that is to be proposed, prereleases included, and land it on the
+integration branch first: the proposal refuses to be made without it, naming the file. A preview gives the pages to write
+from. The notes hold the highlights, the security advisories fixed, what an operator sees or must do, and the known gaps;
+their last line is the link to the pages, which the refusal also prints:
+
+```
+[Full changelog](https://github.com/KD5UJC-XYZ/scarab/blob/v0.3.0/docs/changelog/0.3.0/README.md)
+```
+
+They are read on GitHub's release page: links are absolute, and the size is bounded
+([`scripts/release_notes.py`](../scripts/release_notes.py) has the rules). The proposal records their hash. To change them
+while a proposal is open, change the file on the integration branch and prepare the proposal again. The publisher puts the
+image, the JAR and the SBOMs between the text and its last line.
 
 ## Preview, review and stable application
 
@@ -79,27 +99,27 @@ Run these with approved actual commit identities, not the illustrative shell pla
   --version 0.2.0-rc.1 --date 2026-10-21 --output /tmp/scarab-rc-notes
 ```
 
-The exclusive new output directory contains `plan.json`, `notes.md` and a proposed `CHANGELOG.md`.
+The exclusive new output directory contains `plan.json`, the `pages/` and a proposed `CHANGELOG.md`.
 No tracked input changes. Alpha, beta and preprod/RC previews retain fragments and cannot be applied.
-Keep each prerelease note snapshot separately; no stable changelog section is inserted by a
+Each prerelease keeps its own pages; no stable changelog section is inserted by a
 prerelease preview. To prepare stable consolidation, regenerate with the approved stable version
 and a new output directory, review the
-selection and both rendered outputs, then apply that exact plan:
+selection and the rendered outputs, then apply that exact plan:
 
 ```sh
 /tmp/scarab-changelog/bin/python scripts/release_fragments.py apply /tmp/scarab-stable-notes/plan.json
 /tmp/scarab-changelog/bin/python scripts/release_fragments.py check .release/changelog/0.2.0.json
 ```
 
-Stable application re-derives the plan from immutable Git, verifies both reviewed output files and
+Stable application re-derives the plan from immutable Git, verifies the reviewed output files and
 current selected input hashes, updates the changelog, deletes only the exact selected inputs, and
-writes `.release/changelog/<version>.md` plus its JSON preparation receipt in the same patch. Newly
+writes the pages and the JSON receipt `.release/changelog/<version>.json` in the same patch. Newly
 arrived/deferred fragments remain. A changed/missing selected file or modified changelog/output
 refuses application. Review the complete patch in a PR. The tool does not grant release approval.
 
 The schemaVersion 1 receipt binds collector version/adapter, proposed version/date/channel, source,
-declared baseline, ordered input source/path/SHA-256 identities, legacy source/hash, output hashes and
-plan hash. State `pending-publication` means only that this patch was prepared. It is not a publication
+declared baseline, ordered input source/path/SHA-256 identities, legacy source/hash, the register's hash, each
+section's file, hash, area and category, output hashes and plan hash. State `pending-publication` means only that this patch was prepared. It is not a publication
 receipt. Repeating an identical application is a no-op; a different plan cannot reuse a reserved version.
 
 ## Pending publication and recovery
@@ -123,7 +143,7 @@ If an unpublished attempt is abandoned, prepare a reviewed restoration instead:
 ```
 
 Restoration requires unchanged prepared outputs and no reappeared selected inputs; it restores their
-original bytes and pre-preparation changelog and records `restored`. Receipt/notes stay retained and
+original bytes and pre-preparation changelog and records `restored`. The receipt and pages stay, and
 the version stays reserved. A preparation contained in the declared published baseline cannot be
 abandoned. No reserved tag may be moved/reused; this tool does not operate on tags.
 
@@ -144,8 +164,8 @@ Only 83 whole source blocks remained contiguous after stock collection: its pars
 headings, groups uncategorized prose, strips comments and normalizes paragraphs. The narrow adapter
 overrides the public `sections_from_fragment` hook so each source is one uncategorized block; Scriv's
 public `combine_fragments` and Markdown formatter still collect/render it. It does not monkey-patch
-Scriv or substitute a competing commit-log collector. Tests require the exact concatenation of every
-actual corpus block and protect comments, nested headings and code. Selection, transaction safety and
+Scriv or substitute a competing commit-log collector. The pages put one section in each block. Tests require every line of the
+actual corpus on exactly one page and protect comments, nested headings and code. Selection, transaction safety and
 publication boundaries are the repository-specific orchestration around Scriv.
 
 Reproduce the original stock/adapter trial without changing real inputs:

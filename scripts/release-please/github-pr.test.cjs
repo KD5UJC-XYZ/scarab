@@ -17,13 +17,16 @@ test('real Git lease rejects a concurrently changed PR head and refuses manual e
   git(repo, 'init', '-q');git(repo, 'config', 'user.name', 'Fixture');git(repo, 'config', 'user.email', 'fixture@example.invalid');
   fs.mkdirSync(path.join(repo, 'changes'));fs.writeFileSync(path.join(repo, 'changes/README.md'), 'Readme');
   fs.writeFileSync(path.join(repo, 'CHANGELOG.md'), '# Changelog\n\n## [Unreleased]\n\nFragments.\n\n## [0.1.0] - 2026-10-01\n\n### Added\n\n- History.\n');
+  fs.mkdirSync(path.join(repo, 'release'));fs.mkdirSync(path.join(repo, 'docs/release-notes'), {recursive: true});
+  fs.writeFileSync(path.join(repo, 'release/changelog-areas.json'), json({_comment: '', rules: [{words: '.', area: 'node'}], topics: {}, sections: [], legacy: []}));
+  fs.writeFileSync(path.join(repo, 'docs/release-notes/0.1.1.md'), `Highlights.\n\n[Full changelog](https://github.com/${REPOSITORY}/blob/v0.1.1/docs/changelog/0.1.1/README.md)\n`);
   fs.writeFileSync(path.join(repo, '.release-please-manifest.json'), json({'.': '0.1.0'}));
   fs.writeFileSync(path.join(repo, 'release-please-config.json'), fs.readFileSync(path.join(__dirname, '../../release-please-config.json')));
   git(repo, 'add', '.');git(repo, 'commit', '-qm', 'chore: baseline');const base = git(repo, 'rev-parse', 'HEAD');
   // The reviewed authority file lives in the source, so it names the baseline commit before it.
   const authority = {schemaVersion: 1, kind: 'bootstrap', source: base, version: '0.1.0', reason: 'Unpublished test fixture'};
   fs.writeFileSync(path.join(repo, 'release-please-authority.json'), json(authority));
-  fs.writeFileSync(path.join(repo, 'changes/1-fix.md'), '### Fixed\n\n- A fix.\n');git(repo, 'add', '.');git(repo, 'commit', '-qm', 'fix: repaired');
+  fs.writeFileSync(path.join(repo, 'changes/1-fix.md'), '### Fixed (node)\n\n- A fix.\n');git(repo, 'add', '.');git(repo, 'commit', '-qm', 'fix: repaired');
   const source = git(repo, 'rev-parse', 'HEAD');
   const request = {repo, source, authority,
     repository: REPOSITORY, target: TARGET, channel: 'prod', ordinal: null, date: '2026-10-21', expectedHead: null,
@@ -36,7 +39,7 @@ test('real Git lease rejects a concurrently changed PR head and refuses manual e
   const loader = path.join(__dirname, '../release_proposal.py');
   assert.equal(JSON.parse(execFileSync(python, [loader, '--repo', repo, '--cut', head], {encoding: 'utf8'})).version, '0.1.1');
   git(repo, 'checkout', '-q', head);
-  fs.appendFileSync(path.join(repo, '.release/changelog/0.1.1.md'), 'Unreviewed manual notes.\n');
+  fs.appendFileSync(path.join(repo, 'docs/changelog/0.1.1/node.md'), 'Unreviewed manual notes.\n');
   git(repo, 'add', '.');git(repo, 'commit', '--amend', '--no-edit', '-q');
   const altered = git(repo, 'rev-parse', 'HEAD');
   assert.throws(() => verifyGeneratedHead(repo, altered), /manual generated-file/);

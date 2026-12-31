@@ -25,13 +25,15 @@ function writerFixture(t) {
   const put = (file, content) => {fs.mkdirSync(path.dirname(path.join(repo, file)), {recursive: true});fs.writeFileSync(path.join(repo, file), content);};
   const save = message => {git(repo, 'add', '.');git(repo, 'commit', '-qm', message);return git(repo, 'rev-parse', 'HEAD');};
   put('changes/README.md', 'Readme');
+  put('release/changelog-areas.json', json({_comment: '', rules: [{words: '.', area: 'node'}], topics: {}, sections: [], legacy: []}));
+  put('docs/release-notes/0.1.1.md', `Highlights.\n\n[Full changelog](https://github.com/${REPOSITORY}/blob/v0.1.1/docs/changelog/0.1.1/README.md)\n`);
   put('CHANGELOG.md', '# Changelog\n\n## [Unreleased]\n\nFragments.\n\n## [0.1.0] - 2026-10-01\n\n### Added\n\n- History.\n');
   put('.release-please-manifest.json', json({'.': '0.1.0'}));
   put('release-please-config.json', fs.readFileSync(path.join(__dirname, '../../release-please-config.json'), 'utf8'));
   const base = save('chore: baseline');
   const authority = {schemaVersion: 1, kind: 'bootstrap', source: base, version: '0.1.0', reason: 'Unpublished test fixture'};
   put('release-please-authority.json', json(authority));
-  put('changes/1-fix.md', '### Fixed\n\n- A fix.\n');
+  put('changes/1-fix.md', '### Fixed (node)\n\n- A fix.\n');
   const source = save('fix: repaired');
   git(repo, 'push', '-q', remote, `${source}:refs/heads/main`);
   const request = {repo, source, authority, repository: REPOSITORY, target: TARGET, channel: 'prod', ordinal: null,
@@ -103,7 +105,7 @@ test('PR writer updates the existing pull request at the reviewed head, and a re
   const first = f.remoteHead();
   f.state.open = [openPullRequest(f, first)];
   // A fragment arrives while the proposal is open.
-  f.put('changes/2-arrival.md', '### Fixed\n\n- Arrived during review.\n');
+  f.put('changes/2-arrival.md', '### Fixed (node)\n\n- Arrived during review.\n');
   f.request.source = f.save('fix: arrive during review');
   f.state.mainSha = f.request.source;
   f.request.expectedHead = first;

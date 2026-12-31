@@ -31,7 +31,8 @@ function commitUpdates(request, title, updates) {
       requireThat(!paths.has(file), 'duplicate PR update'); paths.add(file);
       requireThat(file === 'CHANGELOG.md' || file === '.release-please-manifest.json' || file === PROPOSAL ||
         /^changes\/[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/.test(file) ||
-        /^\.release\/(notes|changelog|proposals)\/[0-9][A-Za-z0-9.-]*\.(md|json)$/.test(file), 'unapproved generated path');
+        /^\.release\/(changelog|proposals)\/[0-9][A-Za-z0-9.-]*\.json$/.test(file) ||
+        /^docs\/changelog\/[0-9][A-Za-z0-9.-]*\/[A-Za-z]+\.md$/.test(file), 'unapproved generated path');
       const content = update.updater.updateContent(blob(request.repo, request.source, file));
       if (content === null) command(request.repo, ['update-index', '--force-remove', '--', file], env);
       else {

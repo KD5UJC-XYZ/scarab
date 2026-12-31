@@ -15,6 +15,7 @@ import re
 import subprocess
 import tempfile
 
+import changelog_areas as areas
 from release_identity import VERSION, channel_for_version
 
 
@@ -223,8 +224,8 @@ def pending(repo, source, baseline, context):
             require(receipt["source"] != source, "receipt must reference an earlier source commit")
             ancestor(repo, receipt["source"], source)
             validate_receipt(repo, receipt, context)
-            notes_path = f".release/changelog/{receipt['version']}.md"
-            require(digest(blob(repo, source, notes_path)) == receipt["notesSha256"], "retained notes changed")
+            for page, expected in receipt["pages"].items():
+                require(digest(blob(repo, source, page)) == expected, f"retained changelog page changed: {page}")
             if path in published:
                 require(blob(repo, baseline, path) == blob(repo, source, path), "published-range receipt changed")
             elif receipt["state"] == "pending-publication":
@@ -234,6 +235,7 @@ def pending(repo, source, baseline, context):
 
 
 def build(repo, source, baseline, release_version, release_date, selected=None, _context=None):
+    """`(plan, pages, changelog)`: the frozen selection, the changelog pages by path, and CHANGELOG.md with the version."""
     commit(repo, source)
     commit(repo, baseline)
     ancestor(repo, baseline, source)
@@ -247,6 +249,8 @@ def build(repo, source, baseline, release_version, release_date, selected=None, 
     require(channel != "prod" or previous is None, "stable preparation already pending; publish or review restoration first")
     receipts = tree(repo, source, ".release/changelog")
     require(f".release/changelog/{release_version}.json" not in receipts, "version already reserved")
+    files = frozenset(git(repo, "ls-tree", "-r", "-z", "--name-only", source).decode("utf-8").split("\0"))
+    require(not any(name.startswith(areas.directory(release_version) + "/") for name in files), "version already reserved")
     available = [p for p in tree(repo, source, "changes") if eligible(p)]
     consumed = set()
     for path, old in context.records(baseline):
@@ -284,24 +288,36 @@ def build(repo, source, baseline, release_version, release_date, selected=None, 
         require(digest(legacy.encode()) == previous["legacySha256"], "pending legacy identity changed")
     require(inputs or legacy, "no unconsumed entries")
     require(not re.search(rf"(?m)^## \[{re.escape(release_version)}\]", history), "version already in changelog")
-    blocks = ([legacy] if legacy else []) + [text(blob(repo, i["source"], i["path"]), i["path"]) for i in inputs]
-    body = collect(blocks)
-    notes = f"## [{release_version}] - {release_date}\n\n{body}"
-    candidate = prefix + notes + "\n" + history
-    plan = {"schemaVersion": 1, "collector": "scriv-1.8.0/topics-v1", "source": source,
+    require(areas.REGISTER in files, f"no {areas.REGISTER} at the source")
+    areas_data = blob(repo, source, areas.REGISTER)
+    register = areas.Register(areas_data)
+    placed = [register.place(section, legacy=True) for section in (areas.sections("CHANGELOG.md", legacy) if legacy else [])]
+    for item in inputs:
+        content = text(blob(repo, item["source"], item["path"]), item["path"])
+        placed += [register.place(section) for section in areas.sections(item["path"], content)]
+    folders = frozenset(str(parent) for name in files for parent in Path(name).parents)
+    pages = {path: page.encode() for path, page in areas.render(
+        release_version, release_date, placed, lambda target: target in files or target in folders, collect).items()}
+    candidate = prefix + areas.index(release_version, release_date, placed) + "\n" + history
+    plan = {"schemaVersion": 1, "collector": "scriv-1.8.0/areas-v1", "source": source,
             "baseline": baseline, "version": release_version, "date": release_date,
             "channel": channel, "selected": chosen, "inputs": inputs,
             "legacySource": legacy_source, "legacySha256": digest(legacy.encode()),
-            "originalChangelogSha256": digest(original), "notesSha256": digest(notes.encode()),
+            "originalChangelogSha256": digest(original), "areasSha256": digest(areas_data),
+            "sections": [{"path": row.section.path, "sha256": areas.digest(row.section.text),
+                          "area": row.area, "category": row.category} for row in placed],
+            "pages": {path: digest(page) for path, page in pages.items()},
             "changelogSha256": digest(candidate.encode())}
-    return plan, notes.encode(), candidate.encode()
+    return plan, pages, candidate.encode()
 
 
 def prepare(repo, output, **kwargs):
-    plan, notes, changelog = build(repo, **kwargs)
+    plan, pages, changelog = build(repo, **kwargs)
     output.mkdir(parents=True, exist_ok=False)
     (output / "plan.json").write_bytes(json_bytes(plan))
-    (output / "notes.md").write_bytes(notes)
+    (output / "pages").mkdir()
+    for path, page in pages.items():
+        (output / "pages" / Path(path).name).write_bytes(page)
     (output / "CHANGELOG.md").write_bytes(changelog)
     return plan
 
@@ -401,7 +417,8 @@ def finish(repo, journal):
         if op["path"].startswith("changes/"):
             fragment_path(op["path"])
         allowed = op["path"] == "CHANGELOG.md" or bool(re.fullmatch(
-            r"(?:changes/[A-Za-z0-9][A-Za-z0-9_.-]*\.md|\.release/changelog/[0-9]+\.[0-9]+\.[0-9]+\.(?:json|md))", op["path"]))
+            r"(?:changes/[A-Za-z0-9][A-Za-z0-9_.-]*\.md|\.release/changelog/[0-9]+\.[0-9]+\.[0-9]+\.json|"
+            rf"docs/changelog/[0-9]+\.[0-9]+\.[0-9]+/(?:README|{'|'.join(areas.AREAS)})\.md)", op["path"]))
         require(allowed and op["path"] != "changes/README.md", "invalid transaction output path")
         require(all(value is None or re.fullmatch(r"[0-9a-f]{64}", value)
                     for value in (op["before"], op["after"])), "invalid transaction identity")
@@ -448,8 +465,7 @@ def verify_applied(repo, receipt):
     ancestor(repo, receipt["source"], git(repo, "rev-parse", "HEAD").decode().strip())
     validate_receipt(repo, receipt)
     require(receipt["state"] == "pending-publication", "receipt is not pending publication")
-    for path, expected in (("CHANGELOG.md", receipt["changelogSha256"]),
-                           (f".release/changelog/{receipt['version']}.md", receipt["notesSha256"])):
+    for path, expected in (("CHANGELOG.md", receipt["changelogSha256"]), *receipt["pages"].items()):
         require(identity(current(repo, path)) == expected, f"prepared output changed: {path}")
     for item in receipt["inputs"]:
         require(current(repo, item["path"]) is None, f"consumed fragment reappeared: {item['path']}")
@@ -475,10 +491,10 @@ def apply(repo, plan_path):
                     blob(repo, plan["baseline"], relative) == path.read_bytes()),
                     "another stable preparation remains pending")
         ancestor(repo, plan["source"], git(repo, "rev-parse", "HEAD").decode().strip())
-        expected, notes, changelog = build(repo, plan["source"], plan["baseline"], plan["version"],
+        expected, pages, changelog = build(repo, plan["source"], plan["baseline"], plan["version"],
                                            plan["date"], plan["selected"])
         require(expected == plan, "plan does not match frozen Git inputs")
-        require((plan_path.parent / "notes.md").read_bytes() == notes and
+        require(all((plan_path.parent / "pages" / Path(path).name).read_bytes() == page for path, page in pages.items()) and
                 (plan_path.parent / "CHANGELOG.md").read_bytes() == changelog, "reviewed output changed; regenerate")
         require(identity(current(repo, "CHANGELOG.md")) == plan["originalChangelogSha256"], "changelog changed since selection")
         for item in plan["inputs"]:
@@ -486,8 +502,8 @@ def apply(repo, plan_path):
         receipt = dict(plan, state="pending-publication", planSha256=digest(json_bytes(plan)))
         operations = [operation(repo, "CHANGELOG.md", changelog)]
         operations += [operation(repo, item["path"], None) for item in plan["inputs"]]
-        operations += [operation(repo, f".release/changelog/{plan['version']}.md", notes),
-                       operation(repo, receipt_path, json_bytes(receipt))]
+        operations += [operation(repo, path, page) for path, page in pages.items()]
+        operations.append(operation(repo, receipt_path, json_bytes(receipt)))
         transact(repo, operations)
         return "prepared for review; publication remains pending"
 
@@ -520,7 +536,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     commands = parser.add_subparsers(dest="command", required=True)
-    preview = commands.add_parser("preview", help="freeze release notes for any channel without touching tracked inputs")
+    preview = commands.add_parser("preview", help="render the changelog pages for any channel without touching tracked inputs")
     for name in ("source", "baseline", "version", "date"):
         preview.add_argument("--" + name, required=True)
     preview.add_argument("--select", action="append", dest="selected")
