@@ -289,8 +289,15 @@ belong to nightly CI, not to a change.
 version tags; `fuzz.yml` runs the longer fuzzing (rotating daily seeds); `cuddle-crosscheck.yml` runs the CDDL cross-check on every pull request, every push to `main` and nightly; `fuzz-gate.yml` runs the fixed-seed `fuzz 100000 1 4` gate on pull requests that change decoder or fuzz inputs, each seed a job of its own with the differential floors judged over their four logs together, and passes without fuzzing on any other. `.github/workflows/ci.yml` runs `check` (built once, its tests in parallel shards), the script tests, actionlint, a gitleaks
 scan of the checked-out commit's full history, including merge parents (unrelated fetched branches
 are scanned in their own runs; `.gitleaks.toml`; a new false positive is allowlisted there by path or
-commit, scoped to its rule, with a reason) and, on pull requests, a dependency review. A red
-nightly is fixed first, before new work lands: it is the cheapest point at which to find what the
+commit, scoped to its rule, with a reason) and, on pull requests, a dependency review.
+
+A schedule starts from `main`, whose workflow text it runs. The scheduled runs that test Scarab's code (E2E, fuzzing,
+faults, conformance, secret timing, the devnet Compose files, the weekly candidate) test the tip of `dev`, or `main`
+while `dev` has no commit that `main` lacks; `.github/workflows/nightly-source.yml` resolves that commit once per run
+and names it in a notice, since the run itself is recorded on `main`'s commit. The nightly cross-check
+stays on `main`: the merge queue runs it on every change that enters `dev`.
+
+A red nightly is fixed first, before new work lands: it is the cheapest point at which to find what the
 per-change gates did not cover. Run the E2E scenarios on a branch with `python3 scripts/dispatch_e2e.py --ref
 <branch>`, which waits until no E2E run is waiting before it dispatches: the workflow's concurrency group keeps one
 run going and one waiting, and a plain `gh workflow run` replaces, and so cancels, the waiting one. Add

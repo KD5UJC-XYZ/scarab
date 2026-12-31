@@ -39,6 +39,10 @@ on:
         description: 'cbor-decoding, both eras (skipped while its tool is absent)'
         type: boolean
         default: true
+      drift:
+        description: 'Also judge the published score, as the nightly run does (the way to repeat a red night)'
+        type: boolean
+        default: false
       publish:
         description: 'Publish the reports to KD5UJC-XYZ/scarab-conformance (main only)'
         type: boolean
@@ -53,8 +57,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    uses: ./.github/workflows/nightly-source.yml
+
   reports:
     name: write and check the reports
+    needs: [source]
+    cache-mode: read
     if: ${{ github.event_name == 'schedule' || inputs.ledger-rules || inputs.uplc-conformance || inputs.cbor-decoding }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -69,6 +78,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
 
       - name: Cache sbt launcher, boot, ivy and coursier
@@ -135,7 +145,7 @@ jobs:
 
       - name: Compare with the published reports and the corpora upstream
         id: drift
-        if: ${{ always() && github.event_name == 'schedule' }}
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.drift) }}
         env:
           GH_TOKEN: ${{ github.token }}
         # The verdict is the `drift` job's, so that this job, whose reports the next night reads, stays green.
@@ -164,7 +174,7 @@ jobs:
   drift:
     name: the published score is current
     needs: [reports]
-    if: ${{ always() && github.event_name == 'schedule' }}
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.drift) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -180,6 +190,8 @@ jobs:
 
   turbo:
     name: measure uplc-turbo
+    needs: [source]
+    cache-mode: read
     if: ${{ github.event_name == 'schedule' || inputs.uplc-turbo }}
     # A failure here is red on this job, with its reason in the job summary, but leaves the run green, so that a
     # red nightly run is the drift job's verdict or a failed reports job. Its own runner is the one whose CPU the
@@ -196,6 +208,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
 
       - name: Cache sbt launcher, boot, ivy and coursier
@@ -257,11 +270,11 @@ jobs:
 
   publish:
     name: publish to the reports repository
-    needs: [reports, turbo]
+    needs: [source, reports, turbo]
     # After both jobs, with what each gave: publish.py takes a uplc-turbo report of the reference CPU alone, a turbo
     # job that skipped, failed or did not run leaves latest/uplc-turbo as it is, and a run of uplc-turbo alone
     # publishes it alone. A failed reports job publishes nothing. A scheduled run has no inputs: it never publishes.
-    if: ${{ always() && inputs.publish && needs.reports.result != 'failure' && needs.reports.result != 'cancelled' && needs.turbo.result != 'cancelled' }}
+    if: ${{ always() && inputs.publish && needs.source.result == 'success' && needs.reports.result != 'failure' && needs.reports.result != 'cancelled' && needs.turbo.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The push goes through the reports repository's deploy key, not this repository's token, which stays read-only.
