@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.bls
 
+import cats.data.StateT
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 
@@ -47,39 +48,98 @@ trait BlsBackend:
   def mulMlResult(a: Ml, b: Ml): Result[Ml]
   def finalVerify(a: Ml, b: Ml): Result[Boolean]
 
-  /** The answer to a case, arguments first and from left to right; the first refusal ends it. */
+  /** The answer to a case, every node of its expression computed afresh. */
   final def answer(query: BlsQuery): BlsAnswer =
-    val result: Result[BlsAnswer] = query match
-      case BlsQuery.Compress(Group.G1, p) => compressed(g1, p)
-      case BlsQuery.Compress(Group.G2, p) => compressed(g2, p)
-      case BlsQuery.Equal(Group.G1, a, b) => equal(g1, a, b)
-      case BlsQuery.Equal(Group.G2, a, b) => equal(g2, a, b)
-      case BlsQuery.FinalVerify(a, b) =>
-        (miller(a), miller(b)).flatMapN(finalVerify).map(BlsAnswer.Verdict(_))
-    result.fold(
-      {
-        case refusal: BlsRefusal => BlsAnswer.Refused(refusal)
-        case fault: BlsFault     => BlsAnswer.Faulted(fault)
-      },
-      identity
+    answered(asked(query).runA(Made(shares = false)))
+
+  /** The answer to a case when equal expressions are one value, as a script's bound variable is:
+    * each is computed once, and every operation that takes it is given the same `P1`, `P2` or `Ml`.
+    * The last operation is asked twice with the same values. An operation that changes an operand
+    * so gives another answer, or a fault where the two askings differ, though [[answer]] may be
+    * right.
+    */
+  final def answerSharing(query: BlsQuery): BlsAnswer =
+    answered(
+      (asked(query), asked(query)).tupled
+        .runA(Made(shares = true))
+        .flatMap((first, again) =>
+          Either.cond(
+            first == again,
+            first,
+            BlsFault(s"$first, then $again when asked again with the same values")
+          )
+        )
     )
 
-  private def compressed[P](group: BlsGroup[P], p: PointExpr): Result[BlsAnswer] =
-    point(group, p).flatMap(group.compress).map(BlsAnswer.Point(_))
+  private def answered(result: Result[BlsAnswer]): BlsAnswer = result.fold(
+    {
+      case refusal: BlsRefusal => BlsAnswer.Refused(refusal)
+      case fault: BlsFault     => BlsAnswer.Faulted(fault)
+    },
+    identity
+  )
 
-  private def equal[P](group: BlsGroup[P], a: PointExpr, b: PointExpr): Result[BlsAnswer] =
-    (point(group, a), point(group, b)).flatMapN(group.equal).map(BlsAnswer.Verdict(_))
+  /** The values made so far, by the expressions they are of; none is kept unless they are shared.
+    */
+  private final case class Made(
+      shares: Boolean,
+      points1: Map[PointExpr, P1] = Map.empty,
+      points2: Map[PointExpr, P2] = Map.empty,
+      loops: Map[MillerExpr, Ml] = Map.empty
+  )
 
-  private def point[P](group: BlsGroup[P], expr: PointExpr): Result[P] = expr match
-    case PointExpr.Uncompress(bytes) => group.uncompress(bytes)
-    case PointExpr.Add(a, b)         => (point(group, a), point(group, b)).flatMapN(group.add)
-    case PointExpr.Neg(a)            => point(group, a).flatMap(group.neg)
-    case PointExpr.ScalarMul(k, a, bounded) =>
-      point(group, a).flatMap(group.scalarMul(k, _, bounded))
-    case PointExpr.MultiScalarMul(ks, ps) =>
-      ps.traverse(point(group, _)).flatMap(group.multiScalarMul(ks, _))
-    case PointExpr.HashToGroup(message, dst) => group.hashToGroup(message, dst)
+  /** A computation in the order of the reference's machine: arguments from left to right, and
+    * nothing after the first refusal or fault.
+    */
+  private type Eval[A] = StateT[Result, Made, A]
+  private def lift[A](result: => Result[A]): Eval[A] = StateT(made => result.map(made -> _))
 
-  private def miller(expr: MillerExpr): Result[Ml] = expr match
-    case MillerExpr.Loop(a, b) => (point(g1, a), point(g2, b)).flatMapN(millerLoop)
-    case MillerExpr.Mul(a, b)  => (miller(a), miller(b)).flatMapN(mulMlResult)
+  /** The value of an expression: the one made before, or `make`'s, kept by `keep`. */
+  private def once[A](find: Made => Option[A], keep: (Made, A) => Made)(make: Eval[A]): Eval[A] =
+    StateT.inspect[Result, Made, Option[A]](find).flatMap {
+      case Some(value) => StateT.pure(value)
+      case None =>
+        make
+          .flatTap(value => StateT.modify(made => if made.shares then keep(made, value) else made))
+    }
+
+  private def asked(query: BlsQuery): Eval[BlsAnswer] = query match
+    case BlsQuery.Compress(Group.G1, p) => point1(p).flatMap(p => compressed(g1, p))
+    case BlsQuery.Compress(Group.G2, p) => point2(p).flatMap(p => compressed(g2, p))
+    case BlsQuery.Equal(Group.G1, a, b) => taking(point1(a), point1(b))(verdict2(g1.equal))
+    case BlsQuery.Equal(Group.G2, a, b) => taking(point2(a), point2(b))(verdict2(g2.equal))
+    case BlsQuery.FinalVerify(a, b)     => taking(miller(a), miller(b))(verdict2(finalVerify))
+
+  private def compressed[P](group: BlsGroup[P], p: P): Eval[BlsAnswer] =
+    lift(group.compress(p).map(BlsAnswer.Point(_)))
+  private def verdict2[A](f: (A, A) => Result[Boolean]): (A, A) => Result[BlsAnswer] =
+    (a, b) => f(a, b).map(BlsAnswer.Verdict(_))
+
+  /** An operation of two arguments, the first computed before the second is begun. */
+  private def taking[A, B, C](a: Eval[A], b: => Eval[B])(f: (A, B) => Result[C]): Eval[C] =
+    a.flatMap(x => b.flatMap(y => lift(f(x, y))))
+
+  private def point1(expr: PointExpr): Eval[P1] =
+    once(_.points1.get(expr), (m, p) => m.copy(points1 = m.points1.updated(expr, p)))(
+      point(g1, point1, expr)
+    )
+  private def point2(expr: PointExpr): Eval[P2] =
+    once(_.points2.get(expr), (m, p) => m.copy(points2 = m.points2.updated(expr, p)))(
+      point(g2, point2, expr)
+    )
+
+  private def point[P](group: BlsGroup[P], self: PointExpr => Eval[P], expr: PointExpr): Eval[P] =
+    expr match
+      case PointExpr.Uncompress(bytes) => lift(group.uncompress(bytes))
+      case PointExpr.Add(a, b)         => taking(self(a), self(b))(group.add)
+      case PointExpr.Neg(a)            => self(a).flatMap(p => lift(group.neg(p)))
+      case PointExpr.ScalarMul(k, a, bounded) =>
+        self(a).flatMap(p => lift(group.scalarMul(k, p, bounded)))
+      case PointExpr.MultiScalarMul(ks, ps) =>
+        ps.traverse(self).flatMap(points => lift(group.multiScalarMul(ks, points)))
+      case PointExpr.HashToGroup(message, dst) => lift(group.hashToGroup(message, dst))
+
+  private def miller(expr: MillerExpr): Eval[Ml] =
+    once(_.loops.get(expr), (m, l) => m.copy(loops = m.loops.updated(expr, l)))(expr match
+      case MillerExpr.Loop(a, b) => taking(point1(a), point2(b))(millerLoop)
+      case MillerExpr.Mul(a, b)  => taking(miller(a), miller(b))(mulMlResult))
