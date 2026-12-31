@@ -1,0 +1,62 @@
+{
+  "blstCommit": "6d960cd05d6fe2b5bc9ba161edf0c1a131b87c4c",
+  "blstFlags": "-D__BLST_PORTABLE__",
+  "blstVersion": "0.3.15",
+  "cardanoCryptoClass": "2.5.0.0",
+  "cardanoCryptoClassUnit": "cardano-crypto-class-2.5.0.0-63ffc4ca4e10d359f988f4ed5f273442d13f59c290b3c60b0ab75bbaf2fdc1f1",
+  "oracleBaseImage": "sha256:b50784fa61a079153e78ad8b0216ea5d2c35d98f5255f6b920993011007123cb",
+  "plutusCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
+  "plutusCore": "1.70.0.0",
+  "sourceCommit": "6b5a4501eaee35c079a5fcbf53be14632e623927",
+  "oracleImage": "sha256:5ad743064e1e8c04356e30d4c6258cead109e886b4852a949eb721944ab0ca43",
+  "requests": 4446,
+  "queries": {
+    "compress": 2992,
+    "equal": 900,
+    "finalVerify": 554
+  },
+  "answers": {
+    "point": 2180,
+    "refused/BadEncoding": 419,
+    "refused/DstTooBig": 62,
+    "refused/PointNotInGroup": 245,
+    "refused/PointNotOnCurve": 130,
+    "refused/ScalarOutOfBounds": 98,
+    "verdict/False": 562,
+    "verdict/True": 750
+  },
+  "answersByQuery": {
+    "compress: point": 2180,
+    "compress: refused/BadEncoding": 393,
+    "compress: refused/DstTooBig": 37,
+    "compress: refused/PointNotInGroup": 204,
+    "compress: refused/PointNotOnCurve": 100,
+    "compress: refused/ScalarOutOfBounds": 78,
+    "equal: refused/BadEncoding": 11,
+    "equal: refused/DstTooBig": 11,
+    "equal: refused/PointNotInGroup": 13,
+    "equal: refused/PointNotOnCurve": 14,
+    "equal: refused/ScalarOutOfBounds": 8,
+    "equal: verdict/False": 437,
+    "equal: verdict/True": 406,
+    "finalVerify: refused/BadEncoding": 15,
+    "finalVerify: refused/DstTooBig": 14,
+    "finalVerify: refused/PointNotInGroup": 28,
+    "finalVerify: refused/PointNotOnCurve": 16,
+    "finalVerify: refused/ScalarOutOfBounds": 12,
+    "finalVerify: verdict/False": 125,
+    "finalVerify: verdict/True": 344
+  },
+  "sha256": {
+    "requests.jsonl": "36a8953b0237c4dccd4dd8f0f646876a315d3e0b218b2380bb9a65e1fed35cc5",
+    "answers.jsonl": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc"
+  },
+  "toolSha256": {
+    "scripts/oracle/plutus/bls/Main.hs": "f3071b6463d8f41455d8025c6678599e6057b0cfc8098201467c62c1d6f3209c",
+    "scripts/oracle/plutus/bls/record.pl": "1fc987fc6e820f9cac0d439f0816da21813f74fcf11b6032dc7fe409dc964b06",
+    "scripts/oracle/plutus/bls/Dockerfile": "599cf38c185e8d1a5c45d18007795f1940a27b5cf4bff308eedc92176e70b834",
+    "scripts/oracle/plutus/bls/run.py": "b38ef1ec679261df1aaa5a698f549ca3317961d7af64731958c67a7c0b267357"
+  },
+  "rawSha256": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc",
+  "dateUtc": "2026-12-31T18:29:13.271716+00:00"
+}

@@ -394,12 +394,3 @@ final class Bls12_381Suite extends ScalaCheckSuite:
     )
     assertEquals(Blst.pinned.get(name), Some(sha))
   }
-
-  // The reference links blst 0.3.15 (ADR 0020); jblst carries v0.3.17. ADR 0025 records the owner's
-  // review of the commits between them (no change in decompression, subgroup checks, hashing to the
-  // groups or the pairing). The reference's `blsMSM` sums by blst's Pippenger code, which
-  // `multiScalarMul` here does not call (it adds the products), so a defect of that code at 0.3.15
-  // would not be reproduced. Neither blst release is vendored, so this stays unverified.
-  test(
-    "multiScalarMul against blst 0.3.15's Pippenger sum: unverified, blst is not vendored".ignore
-  ) {}

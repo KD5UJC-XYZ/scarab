@@ -506,6 +506,15 @@ execution units and logs (the suite compares units and logs on successes only), 
 verdict from both. A fatal-injection case of `FollowerStallSuite` fails intermittently on either
 backend (it involves no script); it passed in these runs.
 
+### The BLS12-381 builtins, three ways (#2056)
+
+`BlsOracleSuite` (`uplc`) and `ScalusBlsThreeWaySuite` (`plutus-scalus`) hold the Scarab VM's BLS12-381 operations and
+Scalus's to the answers of the pinned Haskell modules on 4,446 generated cases: the resulting point, boolean or refusal of
+all 19 builtins ([corpus](../fixtures/reference/plutus-bls/README.md),
+[oracle](../scripts/oracle/plutus/bls/README.md)). All three run blst, at v0.3.17 (Scarab) and v0.3.15 (the other two), so
+3,296 of the named cases also carry the answer of plain integer arithmetic that uses no BLS library. A
+library that is to replace blst in the Scarab VM implements `BlsBackend` in the test tree and replays the same corpus.
+
 ## The own evaluator at plutus 1.71.0.0 (#1099, 2026-11-16)
 
 The own evaluator implements plutus 1.71.0.0 (`261766ad`) at every protocol version
