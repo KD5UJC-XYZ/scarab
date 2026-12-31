@@ -349,7 +349,7 @@ class PromotionGroupTests(unittest.TestCase):
     def test_a_commit_that_is_not_the_merge_of_main_and_the_snapshot_is_refused(self):
         self.refused("must merge", head=self.merge(self.base, tree=self.snapshot + "^{tree}"))
         self.refused("must merge", head=self.merge(self.base, self.git("rev-parse", "dev"), self.snapshot))
-        self.refused("another entry is ahead", head=self.merge(self.snapshot, self.snapshot))
+        self.refused("another entry is ahead", head=self.merge(self.git("rev-parse", "dev"), self.snapshot))
         self.refused("main has a change that dev lacks",
                      head=self.merge(self.base, self.snapshot, tree=self.base + "^{tree}"))
 
