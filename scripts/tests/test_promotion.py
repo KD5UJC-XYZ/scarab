@@ -173,6 +173,16 @@ class OpenPromotionTests(unittest.TestCase):
         api.promote(again=True)
         self.assertEqual(api.did, self.ALL[1:])
 
+    def test_a_nightly_that_cannot_be_read_does_not_stop_a_tested_promotion(self):
+        class Unread(GitHub):
+            def __call__(self, *args):
+                if "/workflows/faults.yml/" in args[0]:
+                    raise PolicyError("no answer")
+                return super().__call__(*args)
+        api = Unread(runs=[run()], branch=SHA)
+        self.assertEqual(api.promote(), "new")
+        self.assertIn("- faults: could not be read", api.pull["body"])
+
     def test_what_cannot_be_promoted_is_refused_before_anything_is_made(self):
         for kwargs, message in [(dict(base=OTHER), "not a commit of dev"), (dict(ahead=0), "already holds"),
                                 (dict(branch=OTHER), "not at its commit")]:

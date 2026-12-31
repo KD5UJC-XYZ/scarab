@@ -1040,6 +1040,8 @@ def evaluate(pr, repository, repository_id, mode):
     require(type(base.get("ref")) is str and bool(base["ref"]), "missing target branch")
     require(type(head.get("ref")) is str and bool(head["ref"]), "missing source branch")
     require(type(head.get("sha")) is str and COMMIT.fullmatch(head["sha"]), "missing full source commit")
+    # until then `dev` is not where reviewed work lands, and a promotion is spared the checks its parts had there
+    require(mode == "dev-only-main" or not promotion(pr), "a promotion of dev is possible after the cutover only")
     if mode == "dev-only-main" and base["ref"] == "main":
         require(promotion(pr), "main accepts only a promotion of dev: a pull request of this repository from "
                 "promote/<commit>, a branch at the commit of dev it names")
