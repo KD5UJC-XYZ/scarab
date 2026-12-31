@@ -150,7 +150,7 @@
   {"sha256": "916c9bb9f5b1d969f50b4b08c80d52eafc079ace0080e3ed1e29a74f33ea0a80", "heading": "### Fixed (B14)", "area": "ledger"},
   {"sha256": "7a4b16634326b8cfcc93ef2ab98ff0d028606f47e43c5b92f838209e3c959b04", "heading": "### Memory (K6)", "area": "node", "category": "Changed"},
   {"sha256": "1787622e124a09ba5de359ac693c6d9b410d60d8d092e53b30d9d5a4a507d5d3", "heading": "### Leios (roadmap N2, N3 groundwork)", "area": "leios", "category": "Added"},
-  {"sha256": "4ea6b85b5dedd68678bb6e00331f5bb6113d03d29e6d36cf4603be822b6b902a", "heading": "### Verification", "area": "tooling", "category": "Added"},
+  {"sha256": "cdfb3aac7eacf0496b28ff53ad9af036698182228057da3778ec4904b4845d64", "heading": "### Verification", "area": "tooling", "category": "Added"},
   {"sha256": "e71e648f19b9de0e45199fa3e36585fe501af1d1a43a0daac94a1f34ae7185f7", "heading": "### Network", "area": "network", "category": "Added"},
   {"sha256": "df9a00cbc6ccff9bd130f6c9764ecfcebdd8c7f3aecb26549649fa4c96681f60", "heading": "### Node-to-client", "area": "network", "category": "Added"},
   {"sha256": "4cafe3644e831cd8c40d7fec0cbc68c5c31125a19e24f83e2adce52b01b574db", "heading": "### Configuration", "area": "node", "category": "Added"},
