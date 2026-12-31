@@ -7,9 +7,11 @@
 
 GitHub reads "closes #N" and its other keywords in a pull request only when it targets the default branch, `main`; work
 lands on `dev` (docs/promotion-cutover.md). `.github/workflows/close-issues.yml` runs this on every push to `dev`. For
-each commit of the push it takes the pull request that was merged into `dev` as that commit, reads the keywords in its
-description, and closes the open issues of this repository they name, with a comment. Code, quotations of it and HTML
-comments are not read, so a template's example closes nothing. It closes nothing twice.
+each commit of the push it reads the keywords in its message and in the description of the pull request that was merged
+into `dev` as that commit, and closes the open issues of this repository they name, with a comment. Code and HTML
+comments are not read, so a template's example closes nothing; an indented line is taken for code unless it is a list's
+item. The comment is the record: a run that is repeated leaves an issue that was opened again alone. An issue that does
+not exist is reported; any other failed read or write fails the run, after the rest, so that it is repeated.
 
 Standard library and `gh`.
 """
@@ -26,13 +28,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pr_policy import COMMIT, REPOSITORY, PolicyError, require  # noqa: E402
 
 BRANCH = "dev"
-UNREAD = re.compile(r"<!--.*?(?:-->|\Z)|^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)|\Z)|(?P<ticks>`+)[^`].*?(?P=ticks)",
+UNREAD = re.compile(r"<!--.*?(?:-->|\Z)|^[ \t]*(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]*(?P=fence)|\Z)"
+                    r"|^(?: {4}|\t)(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[^\n]*|(?P<ticks>`+)[^`].*?(?P=ticks)",
                     re.DOTALL | re.MULTILINE)
 KEYWORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?[ \t]+"
 
 
 def named(body: str, repository: str) -> list[int]:
-    """The issues of `repository` that a description says it closes."""
+    """The issues of `repository` that a description or a commit message says it closes."""
     text = UNREAD.sub(" ", body.replace("\r\n", "\n"))
     here = re.escape(repository)
     found = re.findall(rf"{KEYWORD}(?:(?:{here})?#|https://github\.com/{here}/issues/)(\d+)\b", text, re.IGNORECASE)
@@ -45,32 +48,50 @@ def close(api, repository: str, before: str, after: str, dry_run: bool = False) 
     commits, page = [], 1
     while True:
         compared = json.loads(api(f"repos/{repository}/compare/{before}...{after}?per_page=100&page={page}"))
-        commits += [commit["sha"] for commit in compared["commits"]]
+        commits += [(commit["sha"], commit["commit"]["message"]) for commit in compared["commits"]]
         if len(commits) >= compared["total_commits"] or not compared["commits"]:
             break
         page += 1
     require(len(commits) == compared["total_commits"], "the commits of the push were not all read")
-    closed = []
-    for sha in commits:
+    closed, failed = [], []
+    for sha, message in commits:
+        sources = [(f"commit {sha}", message)]
         for pull in json.loads(api(f"repos/{repository}/commits/{sha}/pulls?per_page=100")):
-            if not pull.get("merged_at") or pull.get("merge_commit_sha") != sha or pull["base"]["ref"] != BRANCH:
-                continue
-            for number in named(pull.get("body") or "", repository):
+            if pull.get("merged_at") and pull.get("merge_commit_sha") == sha and pull["base"]["ref"] == BRANCH:
+                sources.insert(0, (f"#{pull['number']}", pull.get("body") or ""))
+        for source, text in sources:
+            for number in named(text, repository):
+                if number in closed:
+                    continue
                 try:
-                    issue = json.loads(api(f"repos/{repository}/issues/{number}"))
+                    if close_one(api, repository, number, source, sha, dry_run):
+                        closed.append(number)
                 except PolicyError as error:
-                    print(f"#{pull['number']} names #{number}, which cannot be read: {error}", file=sys.stderr)
-                    continue
-                if issue.get("state") != "open" or "pull_request" in issue:
-                    continue
-                print(f"{'would close' if dry_run else 'closing'} #{number}, named by #{pull['number']}")
-                closed.append(number)
-                if not dry_run:
-                    api("-X", "PATCH", f"repos/{repository}/issues/{number}", "-f", "state=closed", "-f",
-                        "state_reason=completed")
-                    api("-X", "POST", f"repos/{repository}/issues/{number}/comments", "-f",
-                        f"body=Closed by #{pull['number']}, merged into `{BRANCH}`.")
+                    if "HTTP 404" in str(error) or "HTTP 410" in str(error):
+                        print(f"{source} names #{number}, which does not exist", file=sys.stderr)
+                    else:
+                        failed.append(f"#{number}, named by {source}: {error}")
+    require(not failed, "; ".join(failed))
     return closed
+
+
+def close_one(api, repository: str, number: int, source: str, sha: str, dry_run: bool) -> bool:
+    """Close one issue, unless it is closed, is a pull request, or was closed for this commit before."""
+    at = f"repos/{repository}/issues/{number}"
+    issue = json.loads(api(at))
+    if issue.get("state") != "open" or "pull_request" in issue:
+        return False
+    record, page = f"<!-- close-issues {sha} -->", 1
+    while batch := json.loads(api(f"{at}/comments?per_page=100&page={page}")):
+        if any(record in (comment.get("body") or "") for comment in batch):
+            print(f"#{number} was closed for {sha} before and is open again: left alone")
+            return False
+        page += 1
+    print(f"{'would close' if dry_run else 'closing'} #{number}, named by {source}")
+    if not dry_run:
+        api("-X", "PATCH", at, "-f", "state=closed", "-f", "state_reason=completed")
+        api("-X", "POST", f"{at}/comments", "-f", f"body=Closed by {source}, merged into `{BRANCH}`.\n\n{record}")
+    return True
 
 
 def main() -> None:
