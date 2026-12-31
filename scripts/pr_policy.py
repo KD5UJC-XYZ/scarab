@@ -53,6 +53,17 @@ one may be reopened, so its entry may stay. A pull request
 that leaves the guard alone, and a promotion of `dev`, are not checked for this, so an entry that outlives its pull
 request never blocks other work. `--print-one-off-keys` prints the numbers the workflow asks the API for.
 
+The other checks of a pull request run its own workflows and scripts, so the policy holds the files that decide
+them to a pull request of their own (`check_control`): one that changes a control file (`CONTROL_PATHS`, with every
+module under `scripts/` that a control script of this checkout imports) is titled with the type `ci` and touches only
+control files, documentation and the rest of `scripts/` and `.github/`. Every other pull request's CI then runs the
+target branch's workflows and scripts. The guard registry may gain guards with the code they check: it is a control
+change only when the pull request's version (read from `--head-tree`) leaves out or changes one of the target's
+guards. A promotion of `dev` and a storage format change are not held to this; a bot's pull request is. And the
+storage format guard of this checkout judges the pull request's tree (`--head-tree`, its files written as data by
+`scripts/head_tree.py`, never run), so FMT-1 does not rest on the pull request's own run of the guard; not when the
+pull request changes the guard, which is then a storage format change, nor for a promotion of `dev`.
+
 A merge group (the merge queue's `merge_group` event) carries no pull request, so this program refuses it:
 `scripts/merge_group_policy.py` checks it, by the event's form (`check_merge_group`: the repository, the target
 branch, the queue's branch under `gh-readonly-queue/<target>/` and the full commits) and then by the checks above on
@@ -70,8 +81,11 @@ from pathlib import Path
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_storage_format import GUARD, approval_problems, outside_format_change, touches_freeze  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from check_storage_format import (  # noqa: E402
+    GUARD, FREEZE_PATHS, approval_problems, load_manifest, outside_format_change, pattern,
+    problems as format_problems, touches_freeze)
 import codex_review  # noqa: E402
 
 
@@ -784,6 +798,157 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
+def check_head_format(pr, files, tree, now):
+    """The storage format guard of the target branch (this checkout's), run over the pull request's tree: `tree`, its
+    files written as data by scripts/head_tree.py and never run. So a pull request that changes the persisted-format
+    surface without the manifest and its record is refused here whatever it does to its own CI (FMT-1). Whether it
+    ran: not for a promotion of `dev`, and not when the pull request changes the guard, which is then a storage
+    format change (`check_storage_format`) whose own guard CI runs, since this one cannot judge a surface the new
+    guard defines."""
+    if promotion(pr) or GUARD in files:
+        return False
+    require(tree is not None and tree.is_dir(), "the pull request's tree was not read, so the storage format guard "
+            "of the target branch could not judge it (FMT-1): run the check again")
+    try:
+        found = format_problems(tree, load_manifest(tree), now)
+    except (OSError, ValueError, RecursionError) as error:
+        raise PolicyError(f"the storage format guard of the target branch could not read the pull request's tree: "
+                          f"{type(error).__name__}: {error}") from error
+    require(not found, "the storage format guard of the target branch refuses the pull request's tree:\n"
+            + "\n".join(found))
+    return True
+
+
+# The control files: what decides which checks a pull request's CI runs and how they pass, how the pull request's
+# review is judged, and what agents are told. The workflows (every one, since a job may report a required check's
+# name), the guard registry and its runner, the change classifier, the JDK set-up, the test shards' planner, the
+# scripts' test runner and the sbt launcher; the checks of their own required jobs (the crypto guard and its Semgrep
+# rules, the fuzz gate's verdict, the CDDL cross-check); this policy, the merge queue's and the promotion's, and
+# the review script; and the agents' instructions. The storage format guard is not among them: FMT-1 holds it
+# (`FREEZE_PATHS`). Each guard's own rules and data are not either: they change with the code they check.
+CONTROL_PATHS = (
+    ".github/workflows/**", ".github/actions/**", ".github/actionlint.yaml",
+    "scripts/guards.py", "scripts/guards.json",
+    "scripts/ci_changes.py", "scripts/ci_jdk.py", "scripts/ci_test_shards.py", "scripts/script_tests.py",
+    "scripts/sbtw",
+    "scripts/check_crypto_guard.py", ".semgrep/**", "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py",
+    "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
+    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/promote_main.py", "scripts/codex_review.py",
+    "AGENTS.md", "CLAUDE.md",
+)
+CONTROL = tuple(pattern(glob) for glob in CONTROL_PATHS)
+GUARDS_REGISTRY = "scripts/guards.json"
+# What a control change may touch besides control files: documentation, and the rest of `scripts/` and `.github/`,
+# none of which is built into Scarab.
+CONTROL_COMPANIONS = re.compile(r"(?:scripts|\.github)/.*")
+CONTROL_TITLE = re.compile(r"ci(?:\([^\s():!]+\))?!?: \S[^\r\n]*")
+
+
+def named_control(path):
+    return path not in FREEZE_PATHS and any(p.fullmatch(path) for p in CONTROL)
+
+
+def imported_modules(root, path):
+    """The modules under `scripts/` that the Python file `path` of `root` imports, as paths of `root`: read with
+    `ast`, never run. A module is found as `scripts/<name>.py` or a package's `__init__.py`, and the target of a
+    relative import beside the file; anything else (the standard library, an installed package) is no path here."""
+    try:
+        tree = ast.parse((root / path).read_bytes(), filename=path)
+    except (OSError, SyntaxError, ValueError, RecursionError) as error:
+        raise PolicyError(f"the control file {path} of the target branch cannot be read: {type(error).__name__}") \
+            from error
+    named = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            named += [(Path("scripts"), alias.name.split(".")) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            parents = Path(path).parents
+            if node.level > len(parents):
+                continue
+            within = parents[node.level - 1] if node.level else Path("scripts")
+            module = node.module.split(".") if node.module else []
+            named += [(within, module)] if module else []
+            named += [(within, module + [alias.name]) for alias in node.names if alias.name != "*"]
+    found = set()
+    for within, parts in named:
+        for candidate in (within.joinpath(*parts).with_suffix(".py"), within.joinpath(*parts, "__init__.py")):
+            if candidate.parts[:1] == ("scripts",) and (root / candidate).is_file():
+                found.add(candidate.as_posix())
+    return found
+
+
+def control_files(root=ROOT):
+    """The control files of `root`, the target branch's checkout: the Python scripts `CONTROL_PATHS` names, with every
+    module under `scripts/` they import, down the chain (`imported_modules`). A path `CONTROL_PATHS` names is a
+    control file whether or not it exists."""
+    queue = sorted(p.relative_to(root).as_posix() for p in (root / "scripts").rglob("*.py")
+                   if named_control(p.relative_to(root).as_posix()))
+    seen = set()
+    while queue:
+        path = queue.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        queue.extend(sorted(imported_modules(root, path) - seen))
+    return frozenset(seen)
+
+
+def registry_entries(text):
+    """The guards of a registry's text (scripts/guards.json), each as canonical JSON; None when it is not one."""
+    try:
+        data = json.loads(text) if text is not None else None
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("guards"), list):
+        return None
+    return {json.dumps(entry, sort_keys=True) for entry in data["guards"]}
+
+
+def adds_guards_only(base_text, head_text):
+    """Whether the pull request's guard registry (`head_text`) holds every guard of the target branch's
+    (`base_text`) as it was: a guard added is a check more, and changes with the code it checks; a guard removed or
+    changed is a control change."""
+    base, head = registry_entries(base_text), registry_entries(head_text)
+    return base is not None and head is not None and base <= head
+
+
+def control_changes(files, head_registry, root=ROOT):
+    """The control files among the changed paths `files`: a path `CONTROL_PATHS` names or a module a control script of
+    the target branch imports (`control_files`), but the guard registry when the pull request only adds guards to it
+    (`head_registry`, its version of the registry, read as data)."""
+    imported = control_files(root)
+    changed = sorted(f for f in files if f not in FREEZE_PATHS and (named_control(f) or f in imported))
+    if GUARDS_REGISTRY in changed:
+        base = (root / GUARDS_REGISTRY).read_text(encoding="utf-8") if (root / GUARDS_REGISTRY).is_file() else None
+        if adds_guards_only(base, head_registry):
+            changed.remove(GUARDS_REGISTRY)
+    return changed
+
+
+def check_control(pr, files, storage, head_registry, root=ROOT):
+    """The control files the pull request changes (`control_changes`). A pull request that changes one is a pull
+    request of its own: its title's type is `ci`, and it touches nothing but control files, documentation
+    (`DOCUMENTATION`) and the rest of `scripts/` and `.github/`. So the checks of every other pull request are the
+    target branch's: none of its files can change what its CI runs. Empty for a promotion of `dev`, whose changes
+    each passed this check as their own pull request, and for a storage format change (`storage`), which FMT-1
+    holds to the paths the owner named. A bot's pull request is checked."""
+    if promotion(pr) or storage:
+        return []
+    changed = control_changes(files, head_registry, root)
+    if not changed:
+        return []
+    title = pr.get("title") if isinstance(pr.get("title"), str) else ""
+    require(CONTROL_TITLE.fullmatch(title) is not None,
+            "a pull request that changes a control file is titled with the type ci, for example \"ci(policy): ...\" "
+            "(CONTRIBUTING.md, \"Commits and pull requests\"); it changes " + ", ".join(changed))
+    outside = sorted(f for f in files if f not in changed and not DOCUMENTATION.fullmatch(f)
+                     and not CONTROL_COMPANIONS.fullmatch(f))
+    require(not outside, "a pull request that changes a control file (" + ", ".join(changed) + ") is a pull request "
+            "of its own: it touches only control files, documentation and the rest of scripts/ and .github/, and "
+            "these are outside them: " + ", ".join(outside) + " (CONTRIBUTING.md, \"Commits and pull requests\")")
+    return changed
+
+
 def check_body(pr, files=(), evidence=None, merge_base=None, series=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
     passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
@@ -881,6 +1046,8 @@ def main():
     parser.add_argument("--files-nul", type=Path, help="the pull request's changed paths, each ended by NUL")
     parser.add_argument("--head-guard", type=Path, help=f"the pull request's version of {GUARD}, read only when it changes")
     parser.add_argument("--one-off-states", type=Path, help="the states of the pull requests its ONE_OFF_PATHS names")
+    parser.add_argument("--head-tree", type=Path,
+                        help="the pull request's tree, its files written as data by scripts/head_tree.py")
     parser.add_argument("--comments", type=Path, help="the pull request's comments, one JSON object per line")
     parser.add_argument("--reviews", type=Path, help="the pull request's reviews, one JSON object per line")
     parser.add_argument("--merge-base", type=Path, help="a file holding the merge base of the pull request's base and head")
@@ -919,11 +1086,17 @@ def main():
     result = evaluate(pr, args.repository, args.repository_id, args.mode)
     files = changed_paths(args.files_nul.read_bytes()) if args.files_nul else []
     check_file_list(pr, files)
-    storage = check_storage_format(pr, files, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    storage = check_storage_format(pr, files, now)
     head_guard = (args.head_guard.read_text(encoding="utf-8")
                   if GUARD in files and args.head_guard is not None and args.head_guard.is_file() else None)
     states = one_off_states(args.one_off_states.read_text(encoding="utf-8")) if args.one_off_states else {}
     one_off = check_one_off(pr, files, head_guard, states)
+    registry = args.head_tree / GUARDS_REGISTRY if args.head_tree is not None else None
+    head_registry = (registry.read_text(encoding="utf-8", errors="replace")
+                     if GUARDS_REGISTRY in files and registry is not None and registry.is_file() else None)
+    control = check_control(pr, files, storage, head_registry)
+    head_format = check_head_format(pr, files, args.head_tree, now)
     merge_base = args.merge_base.read_text(encoding="utf-8").strip() if args.merge_base else None
     evidence = None if args.comments is None or args.reviews is None else (
         review_evidence(args.comments), review_evidence(args.reviews))
@@ -933,8 +1106,8 @@ def main():
         level = check_body(pr, files, evidence, merge_base, series)
     except PolicyError as error:
         raise PolicyError("; ".join([str(error)] + series_notes)) from error
-    print(json.dumps(dict(result, level=level, storageFormatChange=storage, oneOffPullRequests=one_off),
-                     sort_keys=True))
+    print(json.dumps(dict(result, level=level, storageFormatChange=storage, oneOffPullRequests=one_off,
+                          controlFiles=control, storageGuardOfTarget=head_format), sort_keys=True))
 
 
 if __name__ == "__main__":
