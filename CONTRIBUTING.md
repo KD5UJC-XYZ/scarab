@@ -294,8 +294,8 @@ commit, scoped to its rule, with a reason) and, on pull requests, a dependency r
 A schedule starts from `main`, whose workflow text it runs. The scheduled runs that test Scarab's code (E2E, fuzzing,
 faults, conformance, secret timing, the devnet Compose files, the weekly candidate) test the tip of `dev`, or `main`
 while `dev` has no commit that `main` lacks; `.github/workflows/nightly-source.yml` resolves that commit once per run
-and names it in a notice, since the run itself is recorded on `main`'s commit. Each writes its result on the commit it
-tested, as the commit status `nightly/<workflow>`; so does a run started by hand that tests all the nightly run does. The nightly cross-check
+and names it in a notice, since the run itself is recorded on `main`'s commit. A promotion of `dev` runs all but
+the weekly candidate on its own commit (`promotion-tests.yml`). The nightly cross-check
 stays on `main`: the merge queue runs it on every change that enters `dev`.
 
 A red nightly is fixed first, before new work lands: it is the cheapest point at which to find what the

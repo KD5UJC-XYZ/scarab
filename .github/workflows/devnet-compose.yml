@@ -19,6 +19,7 @@ on:
       - '.github/workflows/devnet-compose.yml'
   schedule:
     - cron: '47 3 * * *'
+  workflow_call:
   workflow_dispatch:
   push:
     tags: ['v*']
@@ -81,14 +82,3 @@ jobs:
           path: ${{ runner.temp }}/devnet-compose
           retention-days: 14
           if-no-files-found: warn
-
-  verdict:
-    needs: [source, devnets]
-    if: ${{ !cancelled() && needs.source.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    permissions:
-      statuses: write
-    uses: ./.github/workflows/nightly-verdict.yml
-    with:
-      name: devnet-compose
-      sha: ${{ needs.source.outputs.sha }}
-      passed: ${{ needs.devnets.result == 'success' }}

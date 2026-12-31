@@ -17,6 +17,17 @@ name: Conformance reports
 on:
   schedule:
     - cron: '17 8 * * *'
+  workflow_call:
+    inputs:
+      ledger-rules:
+        type: boolean
+        default: true
+      uplc-conformance:
+        type: boolean
+        default: true
+      cbor-decoding:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       ledger-rules:
@@ -53,7 +64,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.event_name == 'schedule' && 'conformance-nightly' || 'conformance-reports' }}
+  group: ${{ startsWith(github.ref_name, 'promote/') && format('conformance-{0}', github.ref_name) || github.event_name == 'schedule' && 'conformance-nightly' || 'conformance-reports' }}
   cancel-in-progress: false
 
 jobs:
@@ -356,14 +367,3 @@ jobs:
             --repo-url git@github.com:KD5UJC-XYZ/scarab-conformance.git \
             --identity 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' \
             "${runs[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-
-  verdict:
-    needs: [source, reports]
-    if: ${{ !cancelled() && needs.source.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.ledger-rules && inputs.uplc-conformance && inputs.cbor-decoding) }}
-    permissions:
-      statuses: write
-    uses: ./.github/workflows/nightly-verdict.yml
-    with:
-      name: conformance
-      sha: ${{ needs.source.outputs.sha }}
-      passed: ${{ needs.reports.result == 'success' }}
