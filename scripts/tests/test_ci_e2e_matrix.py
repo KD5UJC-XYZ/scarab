@@ -85,6 +85,14 @@ class OutputCase(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(written.strip().partition("=")[2]), m.matrix(m.SCENARIOS))
 
+    def test_the_run_without_a_selection_is_every_scenario_by_name(self):
+        # compared with the list itself, not with what `matrix` makes of it: a promotion rests on this run
+        code, written = self.run_main("--repeat", "", "--", "")
+        self.assertEqual(code, 0)
+        self.assertEqual([(j["job"], j["scenario"], j["args"]) for j in
+                          json.loads(written.strip().partition("=")[2])["include"]],
+                         [(s.name, s.name, s.args) for s in m.SCENARIOS])
+
     def test_a_repeat_is_written_as_copies(self):
         code, written = self.run_main("--repeat", "3", "ntc")
         self.assertEqual(code, 0)

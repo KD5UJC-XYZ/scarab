@@ -94,7 +94,7 @@ class RulesetTests(unittest.TestCase):
 
 
 def pull(url, **head):
-    return {"html_url": url, "head": {"ref": f"promote/{SHA}", "sha": SHA, "repo": {"full_name": REPO}, **head}}
+    return {"html_url": url, "number": 7, "head": {"ref": f"promote/{SHA}", "sha": SHA, "repo": {"full_name": REPO}, **head}}
 
 
 class GitHub:
@@ -106,6 +106,10 @@ class GitHub:
         self.opened = {}
 
     def __call__(self, *args):
+        if args[:2] == ("-X", "PATCH"):
+            assert args[3:] == ("-f", "state=closed")
+            self.did.append("closed " + args[2].removeprefix(f"repos/{REPO}/"))
+            return "{}"
         if args[:2] == ("-X", "POST"):
             fields = dict(a.split("=", 1) for a in args[3:] if a != "-f")
             self.did.append(args[2].removeprefix(f"repos/{REPO}/"))
@@ -209,8 +213,22 @@ class OpenPromotionTests(unittest.TestCase):
             made = GitHub(runs=[run()], branch=SHA)
             made.opened = head
             for api in (there, made):
-                with self.subTest(head), self.assertRaisesRegex(PolicyError, "is not at the tested commit"):
-                    api.promote()
+                with self.subTest(head):
+                    with self.assertRaisesRegex(PolicyError, "was not at the tested commit"):
+                        api.promote()
+                    self.assertEqual(api.did[-1], "closed pulls/7")
+
+    def test_a_branch_moved_during_the_tests_opens_nothing(self):
+        api = GitHub()
+        slept = api.sleep
+
+        def moved(seconds):
+            slept(seconds)
+            api.branch = OTHER
+        api.sleep = moved
+        with self.assertRaisesRegex(PolicyError, "not at its commit"):
+            api.promote()
+        self.assertEqual(api.did, self.ALL[:2])
 
     def test_a_run_that_does_not_end_opens_nothing(self):
         api = GitHub(ends=1000)

@@ -73,6 +73,15 @@ class PromotionEvidenceTest(unittest.TestCase):
     def test_every_page_of_runs_is_read(self):
         self.assertEqual(self.check(runs=[run(n) for n in range(5, 0, -1)], page=2, jobs={5: passed()}), 5)
 
+    def test_a_run_that_starts_between_two_pages_is_not_missed(self):
+        pages = ([3, 2], [2, 1])
+        for name, totals in (("the total grew", (3, 4)), ("a run came twice", (4, 4))):
+            def api(path, totals=totals):
+                at = int(path.rsplit("page=", 1)[1]) - 1
+                return json.dumps({"total_count": totals[at], "workflow_runs": [run(n) for n in pages[at]]})
+            with self.subTest(name), self.assertRaisesRegex(policy.PolicyError, "ask again"):
+                evidence.runs(api, "example/scarab", SHA)
+
     def test_the_newest_run_counts(self):
         failed = [job("e2e / run", "failure")]
         self.refused("did not all pass: e2e / run: failure", runs=[run(1), run(2)], jobs={1: passed(), 2: failed})

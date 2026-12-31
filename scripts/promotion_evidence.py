@@ -55,7 +55,7 @@ def opener(repository, commit):
 def runs(api, repository, commit):
     """The runs of the promotion's tests started by hand on `promote/<commit>` at `commit`."""
     branch = f"promote/{commit}"
-    found, page = [], 1
+    found, page, total = [], 1, None
     while True:
         listed = read(api, "the promotion's test runs",
                       f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
@@ -63,16 +63,20 @@ def runs(api, repository, commit):
         batch = listed.get("workflow_runs") if isinstance(listed, dict) else None
         require(isinstance(batch, list) and type(listed.get("total_count")) is int,
                 "a page of the promotion's test runs was not read whole")
+        # a run that starts between two pages moves the others on, and the newest would be missed
+        require(total in (None, listed["total_count"]), "a test run started while they were read: ask again")
+        total = listed["total_count"]
         found += batch
-        if len(found) >= listed["total_count"] or not batch:
+        if len(found) >= total or not batch:
             break
         page += 1
-    require(len(found) == listed["total_count"], "the promotion's test runs were not all read")
+    require(len(found) == total, "the promotion's test runs were not all read")
     require(all(isinstance(run, dict) and type(run.get("id")) is int and type(run.get("run_attempt")) is int
                 and all(isinstance(run.get(key), str) for key in ("head_branch", "head_sha", "event", "path", "status"))
                 and isinstance(run.get("head_repository"), dict)
                 and policy.REPOSITORY.fullmatch(str(run["head_repository"].get("full_name")))
                 for run in found), "a record of the promotion's test runs is incomplete")
+    require(len({run["id"] for run in found}) == len(found), "a test run was listed twice: ask again")
     return [run for run in found if run["head_branch"] == branch and run["head_sha"] == commit
             and run["event"] == "workflow_dispatch"
             and run["path"].split("@", 1)[0] == f".github/workflows/{WORKFLOW}"

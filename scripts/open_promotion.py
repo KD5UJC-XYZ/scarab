@@ -76,13 +76,15 @@ def nightlies(api, repository):
     return "\n".join(lines)
 
 
-def address(pull, repository, commit):
-    """The address of `pull`, which must be the promotion of the commit that was tested: its branch may have been deleted
-    and made again elsewhere during the tests."""
+def address(api, pull, repository, commit):
+    """The address of `pull`, which must be the promotion of the commit that was tested; one that is not is closed. Its
+    branch may have been deleted and made again elsewhere."""
     head = pull.get("head") or {}
-    require((head.get("ref"), head.get("sha"), (head.get("repo") or {}).get("full_name"))
-            == (f"promote/{commit}", commit, repository),
-            f"{pull.get('html_url')} is not at the tested commit {commit}: close it, and delete promote/{commit}")
+    if (head.get("ref"), head.get("sha"), (head.get("repo") or {}).get("full_name")) != (
+            f"promote/{commit}", commit, repository):
+        api("-X", "PATCH", f"repos/{repository}/pulls/{pull['number']}", "-f", "state=closed")
+        raise policy.PolicyError(f"{pull['html_url']} was not at the tested commit {commit} and is closed: "
+                                 f"delete promote/{commit} and start over")
     return pull["html_url"]
 
 
@@ -99,16 +101,17 @@ def promote(api, repository, commit=None, *, again=False, timeout=2 * 3600, slee
     pulls = evidence.read(api, "the open promotions", f"repos/{repository}/pulls?state=open&base=main"
                           f"&head={owner}:promote/{commit}&per_page=100")
     if pulls:
-        return address(pulls[0], repository, commit)
+        return address(api, pulls[0], repository, commit)
     body = (f"Promotes `dev` at {commit} to `main`: {ahead['ahead_by']} commits.\n\n"
             f"The promotion's tests passed on this commit: "
             f"https://github.com/{repository}/actions/runs/{run}\n\n"
             f"The latest nightly runs, for information:\n\n{nightlies(api, repository)}\n\n"
             "Review it by docs/playbooks/review-a-promotion-or-release.md.\n")
-    return address(evidence.read(api, "the new pull request", "-X", "POST", f"repos/{repository}/pulls",
-                                 "-f", "base=main", "-f", f"head=promote/{commit}", "-f",
-                                 f"title=chore: promote dev to main at {commit[:9]}", "-f", f"body={body}"),
-                   repository, commit)
+    snapshot(api, repository, commit)  # the tests took a while: the branch is there still, and at the commit
+    pull = evidence.read(api, "the new pull request", "-X", "POST", f"repos/{repository}/pulls",
+                         "-f", "base=main", "-f", f"head=promote/{commit}", "-f",
+                         f"title=chore: promote dev to main at {commit[:9]}", "-f", f"body={body}")
+    return address(api, pull, repository, commit)
 
 
 def main():

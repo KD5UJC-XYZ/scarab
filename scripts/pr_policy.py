@@ -908,11 +908,11 @@ def imported_modules(root, path):
 def control_closure(root=ROOT):
     """The control scripts of `root`, the target branch's checkout, and the top-level names of the modules they load.
     The scripts are the Python files `CONTROL_PATHS` names, with every module under `scripts/` they import, down the
-    chain (`imported_modules`); the names are those they import absolutely, whether found or not, and every module of
-    the standard library, which imports its own."""
+    chain (`imported_modules`); the names are those they import absolutely, whether found or not, the named scripts'
+    own, which any other script imports them by, and every module of the standard library, which imports its own."""
     queue = sorted(p.relative_to(root).as_posix() for p in (root / "scripts").rglob("*.py")
                    if named_control(p.relative_to(root).as_posix()))
-    seen, names = set(), set(SHADOWED)
+    seen, names = set(), SHADOWED | {Path(path).stem for path in queue if Path(path).parent == Path("scripts")}
     while queue:
         path = queue.pop()
         if path in seen:

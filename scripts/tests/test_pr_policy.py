@@ -1338,6 +1338,8 @@ class ControlTests(unittest.TestCase):
 
     def test_a_file_python_would_load_in_place_of_a_module_a_control_script_loads_is_a_control_file(self):
         for path in ["scripts/json.py", "json.py", "scripts/re/__init__.py", "venv/__init__.py", "scripts/enum.pyc",
+                     # named, not imported by a control script: the publisher imports it
+                     "scripts/publication_common/__init__.py", "scripts/publication_common.so",
                      "scripts/promotion_evidence.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
                      "scripts/codex_review.so", "scripts/__pycache__/promotion_evidence.cpython-312.pyc",
                      "__pycache__/x.pyc", "scripts/sitecustomize.py", "_sysconfigdata__linux_x86_64-linux-gnu.py",
