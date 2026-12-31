@@ -75,6 +75,20 @@ class GenesisHeaderRulesSuite extends FunSuite:
       }
     }
 
+  for (name, readCapture) <- Vector("every-era" -> (() => eras), "preprod" -> (() => preprod)) do
+    test(s"$name headers validate from the parent's own state and an anchor before the parent") {
+      val c = readCapture()
+      val check = rules(c)
+      val outcomes = (2 until c.blocks.size).map { i =>
+        // the parent is block i - 1, whose state is i; the anchor is the state before it
+        val tip = Some(ref(c.blocks(i - 2).header))
+        i -> check.validate(c.states(i - 1), tip, check.at(c.states(i)), c.blocks(i).header)
+      }
+      val refused = outcomes.collect { case (i, HeaderRules.Outcome.Invalid(error)) => i -> error }
+      assertEquals(refused.toVector, Vector.empty)
+      assert(outcomes.exists(_._2.isInstanceOf[HeaderRules.Outcome.Valid[?]]))
+    }
+
   test("GDD windows and production header-time forecasts share every captured era horizon") {
     Vector(eras, preprod).foreach { c =>
       val history = HeaderTimeRead.mirror(c.setup.byronHistory)

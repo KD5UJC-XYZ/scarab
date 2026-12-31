@@ -19,5 +19,13 @@
   "object node.read.ChainRead": null,
   "trait node.read.ChainRead": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.read.ChainRead#tipBlock"
+   ],
+   "reason": "the header state's tip as the node's block reference (StateMirror.anchorOf), which NodeHeaderRules.at names as the parent of the next header"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/ChainRead.scala"
 }

@@ -81,6 +81,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
       def era: Era = native.era
       def ledgerEpoch: BigInt = native.epoch
       def tipSlot: WithOrigin[SlotNo] = WithOrigin.Origin
+      def tipBlock: Option[BlockRef] = None
       // These queries read the ledger state only; the genesis state's stands in for the rest.
       def protocol: ProtocolState = setup.mirrorStart.protocol
       def afterVoting: Long = 0L

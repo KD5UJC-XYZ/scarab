@@ -38,6 +38,9 @@ trait ChainRead[S]:
     /** The slot of the last block applied to the state: the header state's tip. */
     def tipSlot: WithOrigin[SlotNo]
 
+    /** The last block applied to the state, none at the origin. */
+    def tipBlock: Option[BlockRef]
+
     /** The chain-dependent state of the protocol the chain runs, with what the node keeps beside
       * it.
       */
@@ -100,6 +103,7 @@ object ChainRead:
       def tipSlot: WithOrigin[SlotNo] = m.ext.headerState.tip match
         case WithOrigin.Origin  => WithOrigin.Origin
         case WithOrigin.At(tip) => WithOrigin.At(tip.slot)
+      def tipBlock: Option[BlockRef] = StateMirror.anchorOf(m.ext.headerState.tip)
       def protocol: ProtocolState = ProtocolState(depState(m), consensus.protocol)
       def afterVoting: Long = MirrorStep.afterVotingOf(m)
       def consensus: ConsensusExtras = m.extras match

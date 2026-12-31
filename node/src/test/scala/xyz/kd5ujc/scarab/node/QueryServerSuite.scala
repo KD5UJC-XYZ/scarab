@@ -305,6 +305,7 @@ object QueryServerSuite:
         def provenance: MirrorProvenance = s.mirror.provenance
         def ledgerEpoch: BigInt = s.mirror.ledgerEpoch
         def tipSlot: WithOrigin[SlotNo] = s.mirror.tipSlot
+        def tipBlock: Option[BlockRef] = s.mirror.tipBlock
         def protocol: ProtocolState = s.mirror.protocol
         def afterVoting: Long = s.mirror.afterVoting
         def consensus: ConsensusExtras = s.mirror.consensus
