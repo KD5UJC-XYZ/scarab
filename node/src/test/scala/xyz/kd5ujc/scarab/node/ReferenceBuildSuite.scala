@@ -158,7 +158,7 @@ class ReferenceBuildSuite extends FunSuite:
     )
     assertEquals(
       ReferenceBuild.Release12_0.describe,
-      "12.0 (pre-release, cardano-node 12.0.0)"
+      "12.0 (pre-release, cardano-node 12.0.1)"
     )
   }
 

@@ -1,0 +1,7 @@
+{
+ "schema": "scarab-reference-inventory-v1",
+ "build": "Release12_0",
+ "decisions": {
+  "IntersectMBO/cardano-node:cardano-node/cardano-node.cabal:file": {"decision": "not-applicable", "reason": "other", "why": "only the package version changes, from 12.0.0 to 12.0.1; no dependency bound does, nor cabal.project"}
+ }
+}
