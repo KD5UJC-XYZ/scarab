@@ -59,6 +59,8 @@ abstract class BlsOracleGate(directory: Path) extends munit.FunSuite:
 
   test("the reference gives the named cases the answers the mathematics gives") {
     val answers = answered.map((c, a) => c.id -> a).toMap
+    val known = BlsEdgeCases.all.count(_.intent.isDefined)
+    println(s"BLS12-381 oracle: $known of ${BlsEdgeCases.all.size} named cases have a known answer")
     val differ = BlsEdgeCases.all.flatMap(c =>
       c.intent.filterNot(answers.get(c.query.id).contains).map(i => s"${c.query.id}: $i")
     )

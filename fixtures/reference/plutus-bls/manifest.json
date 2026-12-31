@@ -1,0 +1,59 @@
+{
+  "plutusCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
+  "blstCommit": "6d960cd05d6fe2b5bc9ba161edf0c1a131b87c4c",
+  "blstVersion": "0.3.15",
+  "blstFlags": "-D__BLST_PORTABLE__",
+  "cardanoCryptoClass": "2.5.0.0",
+  "sourceCommit": "6454149dbe2cf3197ddd1c6ced601e30a289163e",
+  "oracleImage": "sha256:eb475c687beb4efca3586474acc6068a016a55d9c3ae0b4b6b8272b8ad052bb9",
+  "oracleBaseImage": "sha256:b50784fa61a079153e78ad8b0216ea5d2c35d98f5255f6b920993011007123cb",
+  "requests": 4172,
+  "queries": {
+    "compress": 2786,
+    "equal": 868,
+    "finalVerify": 518
+  },
+  "answers": {
+    "point": 2108,
+    "refused/BadEncoding": 285,
+    "refused/DstTooBig": 62,
+    "refused/PointNotInGroup": 245,
+    "refused/PointNotOnCurve": 130,
+    "refused/ScalarOutOfBounds": 98,
+    "verdict/False": 532,
+    "verdict/True": 712
+  },
+  "answersByQuery": {
+    "compress: point": 2108,
+    "compress: refused/BadEncoding": 259,
+    "compress: refused/DstTooBig": 37,
+    "compress: refused/PointNotInGroup": 204,
+    "compress: refused/PointNotOnCurve": 100,
+    "compress: refused/ScalarOutOfBounds": 78,
+    "equal: refused/BadEncoding": 11,
+    "equal: refused/DstTooBig": 11,
+    "equal: refused/PointNotInGroup": 13,
+    "equal: refused/PointNotOnCurve": 14,
+    "equal: refused/ScalarOutOfBounds": 8,
+    "equal: verdict/False": 417,
+    "equal: verdict/True": 394,
+    "finalVerify: refused/BadEncoding": 15,
+    "finalVerify: refused/DstTooBig": 14,
+    "finalVerify: refused/PointNotInGroup": 28,
+    "finalVerify: refused/PointNotOnCurve": 16,
+    "finalVerify: refused/ScalarOutOfBounds": 12,
+    "finalVerify: verdict/False": 115,
+    "finalVerify: verdict/True": 318
+  },
+  "sha256": {
+    "requests.jsonl": "27c0ca54a78af60a4f7b7143b7978b97569a7f44c2bca02998abcb550df2b87b",
+    "answers.jsonl": "af391e4b788a976385bd13d3e0b392186316dfbcbacb7bae1836c2be11d25ca9"
+  },
+  "toolSha256": {
+    "scripts/oracle/plutus/bls/Main.hs": "da61b3e6fee001581b4925bdfa64548b650bea71cabbca3cfdf7357ee9915343",
+    "scripts/oracle/plutus/bls/Dockerfile": "ad4f3c55f43414b3bc44ad1e62daa9ec146e6d39376adbadcaae3f2f3ff83d6b",
+    "scripts/oracle/plutus/bls/run.py": "c7f3493438fcceb9381e76091a85cd6b39dffd656ec665c0bd4360a7ae66529d"
+  },
+  "rawSha256": "af391e4b788a976385bd13d3e0b392186316dfbcbacb7bae1836c2be11d25ca9",
+  "dateUtc": "2026-12-31T02:15:13.383439+00:00"
+}

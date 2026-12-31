@@ -1909,12 +1909,29 @@
       "candidateRequired": false
     },
     {
+      "id": "bls-builtins-three-way",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "The 19 BLS12-381 builtins of the Scarab VM and of Scalus on 4,172 generated expressions: named edge cases and random ones, chained operations among them.",
+      "assertion": "The resulting point, boolean or refusal is the one the pinned Haskell modules (plutus 1.70.0.0 over blst 0.3.15) give, for both; fresh random cases give the same answer in both.",
+      "rationale": "Scarab sums a multiScalarMul from single products where the reference runs blst's own algorithm, and links another blst release; the recorded answers are the comparison. The reference, Scalus and Scarab all run blst, so the named cases are also held to answers computed without a BLS library where those are known. Miller-loop results are compared by finalVerify only.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/2056",
+      "resolution": "BlsOracleSuite and ScalusBlsThreeWaySuite replay every case, and check that libraries wrong in one operation are told apart.",
+      "evidence": [
+        "uplc/src/test/scala/xyz/kd5ujc/scarab/uplc/bls/BlsOracleSuite.scala",
+        "plutus-scalus/src/test/scala/xyz/kd5ujc/scarab/plutus/scalus/ScalusBlsThreeWaySuite.scala",
+        "fixtures/reference/plutus-bls/answers.jsonl"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "bls-hash-to-group-points",
       "classification": "native-parity",
       "status": "covered",
       "scope": "hashToGroup of G1 and G2 on the messages and tags of the hash vectors: empty, ASCII, high-bit, zero-containing and 255-byte tags.",
       "assertion": "The compressed points are those the pinned Haskell crypto module exported.",
-      "rationale": "The BLS12-381 builtins run on blst through the node's own layer; the exported points are the comparison. The group laws and the pairing are checked as laws, not against the reference.",
+      "rationale": "The BLS12-381 builtins run on blst through the node's own layer; the exported points are the comparison.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1099",
       "resolution": "Bls12_381Suite compares every vector.",

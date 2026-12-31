@@ -418,7 +418,8 @@
       ],
       "suites": [
         "ConstantSuite",
-        "Bls12_381Suite"
+        "Bls12_381Suite",
+        "BlsOracleSuite"
       ],
       "docs": [
         "docs/adr/0027-own-uplc-evaluator-as-a-correctness-backend.md"
@@ -696,6 +697,7 @@
         "ScalusNativeCryptoSuite",
         "ScalusNativeCryptoIsolationSuite",
         "ScalusCryptoParitySuite",
+        "ScalusBlsThreeWaySuite",
         "ScalusThreeWayEvaluationSuite",
         "ScalusDifferentialPropertySuite"
       ],

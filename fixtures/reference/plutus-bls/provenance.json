@@ -1,0 +1,13 @@
+{
+ "schemaVersion": 1,
+ "scope": "Resulting point, boolean or refusal of BLS12-381 expressions under the unmodified PlutusCore.Crypto.BLS12_381 modules; synthetic cases, not chain scripts; no budgets",
+ "plutusSourceCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
+ "measuredAt": "2026-12-31",
+ "network": "none",
+ "requests": 4172,
+ "imageId": "sha256:eb475c687beb4efca3586474acc6068a016a55d9c3ae0b4b6b8272b8ad052bb9",
+ "baseImageId": "sha256:b50784fa61a079153e78ad8b0216ea5d2c35d98f5255f6b920993011007123cb",
+ "harnessSha256": "da61b3e6fee001581b4925bdfa64548b650bea71cabbca3cfdf7357ee9915343",
+ "requestsSha256": "27c0ca54a78af60a4f7b7143b7978b97569a7f44c2bca02998abcb550df2b87b",
+ "answersSha256": "af391e4b788a976385bd13d3e0b392186316dfbcbacb7bae1836c2be11d25ca9"
+}
