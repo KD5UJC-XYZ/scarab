@@ -37,7 +37,8 @@ def validate(data, version):
     if "\r" in text or "\0" in text or "<!--" in text.removeprefix("<!-- SPDX-License-Identifier: Apache-2.0 -->"):
         raise NotesError(f"{name}: plain lines and no HTML comments")
     body, _, last = text.rstrip("\n").rpartition("\n")
-    if last != closing(version) or not body.strip():
+    body = re.sub(r"^<!--.*?-->\n*", "", body).rstrip()
+    if last != closing(version) or not body:
         raise NotesError(f"{name}: notes, and as their last line {closing(version)}")
 
     def relative(target):
@@ -46,7 +47,7 @@ def validate(data, version):
         rebased(body, "", ".", relative)
     except AreaError as error:
         raise NotesError(str(error)) from error
-    return re.sub(r"^<!--.*?-->\n+", "", body).rstrip()
+    return body
 
 
 def with_delivery(data, version, delivery):

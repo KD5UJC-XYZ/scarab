@@ -93,8 +93,8 @@ class ReleaseFragmentsTests(unittest.TestCase):
         project = Path(__file__).resolve().parents[2]
         paths = sorted((p for p in (project / "changes").glob("*.md") if p.name != "README.md"), key=lambda p: r.order("changes/" + p.name))
         blocks = [p.read_text().strip("\n") for p in paths]
-        self.assertGreater(len(blocks), 100)
-        self.assertEqual(r.collect(blocks), "\n\n".join(blocks) + "\n")
+        if blocks:  # a stable release's proposal has consumed them
+            self.assertEqual(r.collect(blocks), "\n\n".join(blocks) + "\n")
         self.assertEqual(r.collect(["### Fixed\n\n<!-- retain -->\n\n- x  \n\n```md\n### code heading\n```"]),
                          "### Fixed\n\n<!-- retain -->\n\n- x  \n\n```md\n### code heading\n```\n")
 
@@ -228,6 +228,25 @@ class ReleaseFragmentsTests(unittest.TestCase):
                 self.assertIn(b"Distinct entry", text)
                 self.assertIn(b"Later.", text)
 
+    def test_a_pending_release_keeps_its_areas_when_the_register_changes(self):
+        r.apply(self.repo, self.prepare())
+        register = json.loads((self.repo / r.areas.REGISTER).read_text())
+        (self.repo / r.areas.REGISTER).write_text(json.dumps(dict(register, rules=[], topics={"new": "leios"}, sections=[], legacy=[])))
+        self.write("11-later.md", "### Fixed (new)\n\n- Later.\n")
+        self.source = self.save()
+        _, pages, _ = self.build(release_version="0.2.1-rc.1")
+        self.assertIn("Later.", pages["docs/changelog/0.2.1-rc.1/leios.md"].decode())
+        self.assertIn("Distinct entry", pages["docs/changelog/0.2.1-rc.1/ledger.md"].decode())
+
+    def test_a_page_made_after_the_preview_is_not_replaced(self):
+        plan = self.prepare()
+        draft = self.repo / "docs/changelog/0.2.0/ledger.md"
+        draft.parent.mkdir(parents=True)
+        draft.write_text("A draft.\n")
+        with self.assertRaisesRegex(r.ReleaseError, "made since the selection"):
+            r.apply(self.repo, plan)
+        self.assertEqual(draft.read_text(), "A draft.\n")
+
     def test_stale_frozen_plan_cannot_bypass_another_pending_preparation(self):
         first, other = self.prepare(), self.prepare("0.2.1")
         r.apply(self.repo, first)
@@ -281,7 +300,8 @@ class ReleaseFragmentsTests(unittest.TestCase):
         self.assertIn("already prepared", r.apply(self.repo, plan))
 
     def test_recovery_refuses_unknown_changes_before_any_additional_write(self):
-        operations = [r.operation(self.repo, "CHANGELOG.md", b"new"), r.operation(self.repo, "changes/2-one.md", None)]
+        operations = [r.operation(self.repo, "CHANGELOG.md", b"new"), r.operation(self.repo, "changes/2-one.md", None),
+                      r.operation(self.repo, self.receipt(), b"receipt")]
         journal = {"schemaVersion": 1, "sourceHead": self.git("rev-parse", "HEAD"), "operations": operations}
         path = r.git_path(self.repo, "scarab-changelog-transaction.json")
         r.atomic(path, r.json_bytes(journal))
@@ -350,10 +370,13 @@ class ReleaseFragmentsTests(unittest.TestCase):
 
     def test_recovery_rejects_other_paths_duplicate_paths_schema_and_moved_head(self):
         original = r.operation(self.repo, "CHANGELOG.md", b"changed")
-        for operations in ([original, original], [dict(original, path="build.sbt")],
-                           [dict(original, path=".git/config")], [dict(original, extra=True)]):
-            journal = {"schemaVersion": 1, "sourceHead": self.source, "operations": operations}
-            with self.assertRaises(r.ReleaseError):
+        receipt = r.operation(self.repo, ".release/changelog/0.2.0.json", b"receipt")
+        for operations, message in (([original, original], "duplicate"), ([dict(original, path="build.sbt")], "output path"),
+                                    ([dict(original, path=".git/config")], "output path"), ([dict(original, extra=True)], "operation"),
+                                    ([dict(original, path="docs/changelog/0.1.0/node.md")], "output path"),
+                                    ([dict(receipt, path=".release/changelog/0.1.0.json")], "one release")):
+            journal = {"schemaVersion": 1, "sourceHead": self.source, "operations": [*operations, receipt]}
+            with self.subTest(message), self.assertRaisesRegex(r.ReleaseError, message):
                 r.finish(self.repo, journal)
             self.assertEqual((self.repo / "CHANGELOG.md").read_text(), CHANGELOG)
         self.write("99.md", "### Fixed\n\n- Head moves.\n")

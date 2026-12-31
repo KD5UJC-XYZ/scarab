@@ -113,13 +113,8 @@ def validate_fragment(data, path):
     bullet = False
     fence = None
     for number, line in enumerate(lines, 1):
-        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if marker:
-            if fence is None:
-                fence = marker[1][0]
-            elif marker[1][0] == fence:
-                fence = None
-        if fence is not None or marker:
+        before, fence = fence, areas.fence_after(fence, line)
+        if before is not None or fence is not None:
             require(section is not None, f"{path}:{number}: content before first heading")
             continue
         if re.match(r"^#{4,6} ", line):
@@ -290,11 +285,13 @@ def build(repo, source, baseline, release_version, release_date, selected=None, 
     require(not re.search(rf"(?m)^## \[{re.escape(release_version)}\]", history), "version already in changelog")
     require(areas.REGISTER in files, f"no {areas.REGISTER} at the source")
     areas_data = blob(repo, source, areas.REGISTER)
-    register = areas.Register(areas_data)
-    placed = [register.place(section, legacy=True) for section in (areas.sections("CHANGELOG.md", legacy) if legacy else [])]
+    # What a pending stable release holds keeps the areas it has there, whatever the register says since.
+    registers = {at: areas.Register(blob(repo, at, areas.REGISTER))
+                 for at in {source, legacy_source, *(item["source"] for item in inputs)}}
+    placed = [registers[legacy_source].place(section, legacy=True) for section in (areas.sections("CHANGELOG.md", legacy) if legacy else [])]
     for item in inputs:
         content = text(blob(repo, item["source"], item["path"]), item["path"])
-        placed += [register.place(section) for section in areas.sections(item["path"], content)]
+        placed += [registers[item["source"]].place(section) for section in areas.sections(item["path"], content)]
     folders = frozenset(str(parent) for name in files for parent in Path(name).parents)
     pages = {path: page.encode() for path, page in areas.render(
         release_version, release_date, placed, lambda target: target in files or target in folders, collect).items()}
@@ -412,13 +409,15 @@ def finish(repo, journal):
     require(0 < len(journal["operations"]) <= 10000, "invalid transaction size")
     paths = [op["path"] for op in journal["operations"]]
     require(len(set(paths)) == len(paths), "duplicate transaction paths")
+    versions = [match[1] for path in paths if (match := re.fullmatch(r"\.release/changelog/([0-9]+\.[0-9]+\.[0-9]+)\.json", path))]
+    require(len(versions) == 1, "a transaction holds one release's receipt")
+    pages = {f"{areas.directory(versions[0])}/{name}.md" for name in ("README", *areas.AREAS)}
     for op in journal["operations"]:
         require(set(op) == {"path", "before", "after", "payload"}, "unsupported transaction operation")
         if op["path"].startswith("changes/"):
             fragment_path(op["path"])
-        allowed = op["path"] == "CHANGELOG.md" or bool(re.fullmatch(
-            r"(?:changes/[A-Za-z0-9][A-Za-z0-9_.-]*\.md|\.release/changelog/[0-9]+\.[0-9]+\.[0-9]+\.json|"
-            rf"docs/changelog/[0-9]+\.[0-9]+\.[0-9]+/(?:README|{'|'.join(areas.AREAS)})\.md)", op["path"]))
+        allowed = op["path"] in {"CHANGELOG.md", f".release/changelog/{versions[0]}.json", *pages} or bool(
+            re.fullmatch(r"changes/[A-Za-z0-9][A-Za-z0-9_.-]*\.md", op["path"]))
         require(allowed and op["path"] != "changes/README.md", "invalid transaction output path")
         require(all(value is None or re.fullmatch(r"[0-9a-f]{64}", value)
                     for value in (op["before"], op["after"])), "invalid transaction identity")
@@ -499,6 +498,8 @@ def apply(repo, plan_path):
         require(identity(current(repo, "CHANGELOG.md")) == plan["originalChangelogSha256"], "changelog changed since selection")
         for item in plan["inputs"]:
             require(identity(current(repo, item["path"])) == item["sha256"], f"selected input changed or missing: {item['path']}")
+        folder = areas.directory(plan["version"])
+        require(not safe_file(repo, folder).exists(), f"{folder} was made since the selection")
         receipt = dict(plan, state="pending-publication", planSha256=digest(json_bytes(plan)))
         operations = [operation(repo, "CHANGELOG.md", changelog)]
         operations += [operation(repo, item["path"], None) for item in plan["inputs"]]

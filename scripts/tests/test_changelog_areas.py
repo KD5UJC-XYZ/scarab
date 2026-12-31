@@ -40,6 +40,17 @@ class RegisterTests(unittest.TestCase):
     def test_headings_in_code_begin_no_section(self):
         text = "### Fixed (a)\n\n- x\n\n```md\n### Added (b)\n```\n\n### Added (c)\n\n- y"
         self.assertEqual([row.heading for row in areas.sections("changes/a.md", text)], ["### Fixed (a)", "### Added (c)"])
+        longer = "### Fixed (a)\n\n- x\n\n````md\n```md\n### Added (b)\n```\n### Added (d)\n````\n\n### Added (c)\n\n- y"
+        self.assertEqual([row.heading for row in areas.sections("changes/a.md", longer)], ["### Fixed (a)", "### Added (c)"])
+
+    def test_the_name_of_an_area_begins_a_topic_that_is_always_placed(self):
+        found = areas.Register((ROOT / areas.REGISTER).read_bytes())
+        for area in areas.AREAS:
+            self.assertEqual(found.topic(f"{area}: something no rule knows"), area)
+
+    def test_a_topic_listed_twice_is_refused(self):
+        with self.assertRaisesRegex(areas.AreaError, "twice"):
+            areas.Register(b'{"_comment": "", "rules": [], "topics": {"x": "node", "x": "ledger"}, "sections": [], "legacy": []}')
 
 
 class CorpusTests(unittest.TestCase):
@@ -69,12 +80,12 @@ class CorpusTests(unittest.TestCase):
 class LinkTests(unittest.TestCase):
     def test_only_relative_links_outside_code_are_rewritten(self):
         text = ("[a](docs/a.md#x) [b](https://b.example/docs) `[c](docs/c.md)` [d](#d)\n```\n[e](docs/e.md)\n```\n[f\ng](docs) "
-                "![h](docs/h.png)")
+                "![h](docs/h.png) [i](docs/i.md \"I\")\n\n[j]: docs/j.md\n[k]: <docs/k.md> 'K'")
         seen = []
         out = areas.rebased(text, "CHANGELOG.md", "docs/changelog/1.0.0", lambda target: seen.append(target) or True)
         self.assertEqual(out, text.replace("(docs/a.md#x)", "(../../a.md#x)").replace("g](docs)", "g](../..)").replace(
-            "(docs/h.png)", "(../../h.png)"))
-        self.assertEqual(seen, ["docs/a.md", "docs", "docs/h.png"])
+            "(docs/h.png)", "(../../h.png)").replace("(docs/i.md", "(../../i.md").replace(": docs/j", ": ../../j").replace("<docs", "<../.."))
+        self.assertEqual(seen, ["docs/a.md", "docs", "docs/h.png", "docs/i.md", "docs/j.md", "docs/k.md"])
         with self.assertRaisesRegex(areas.AreaError, "does not exist"):
             areas.rebased("[a](gone.md)", "CHANGELOG.md", "docs/changelog/1.0.0", lambda _: False)
 
@@ -89,6 +100,8 @@ class NotesTests(unittest.TestCase):
 
     def test_what_is_refused(self):
         for data, message in ((None, "missing"), (self.notes(last=notes.closing("0.2.0")), "last line"), (self.notes(body=""), "last line"),
+                              (self.notes(body="<!-- SPDX-License-Identifier: Apache-2.0 -->"), "last line"),
+                              (self.notes(body="[a]: docs/a.md"), "relative"),
                               (self.notes(body="x" * notes.MAX_BYTES), "longer"), (self.notes(body="[a](docs/a.md)"), "relative"),
                               (self.notes(body="<!-- scarab-publication-v1:{} -->"), "HTML comments")):
             with self.subTest(message), self.assertRaisesRegex(notes.NotesError, message):

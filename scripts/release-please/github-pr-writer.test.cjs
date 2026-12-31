@@ -116,7 +116,7 @@ test('PR writer updates the existing pull request at the reviewed head, and a re
   const second = f.remoteHead();
   assert.notEqual(second, first);
   assert.equal(git(f.repo, 'rev-parse', `${second}^`), f.request.source);
-  assert.match(blob(f.repo, second, 'CHANGELOG.md'), /Arrived during review/);
+  assert.match(blob(f.repo, second, 'docs/changelog/0.1.1/node.md'), /Arrived during review/);
   // Repeating on the same source and head: release-please finds nothing to change and no API write happens.
   const [, updated] = f.calls.find(([kind]) => kind === 'update');
   f.state.open = [openPullRequest(f, second, {title: updated.title, body: updated.body})];

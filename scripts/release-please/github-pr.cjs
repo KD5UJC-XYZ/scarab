@@ -25,14 +25,19 @@ function commitUpdates(request, title, updates) {
     GIT_COMMITTER_EMAIL: 'release-preparation@users.noreply.github.com'};
   try {
     command(request.repo, ['read-tree', request.source], env);
+    const proposal = updates.find(update => update.path === PROPOSAL);
+    requireThat(proposal, 'missing preparation receipt');
+    const {version} = JSON.parse(proposal.updater.updateContent(blob(request.repo, request.source, PROPOSAL)));
+    requireThat(/^[0-9][A-Za-z0-9.-]*$/.test(version), 'malformed preparation version');
+    const own = new Set(['CHANGELOG.md', '.release-please-manifest.json', PROPOSAL, `.release/changelog/${version}.json`,
+      `.release/proposals/${version}.json`]);
+    const page = `docs/changelog/${version}/`;
     const paths = new Set();
     for (const update of updates) {
       const file = update.path;
       requireThat(!paths.has(file), 'duplicate PR update'); paths.add(file);
-      requireThat(file === 'CHANGELOG.md' || file === '.release-please-manifest.json' || file === PROPOSAL ||
-        /^changes\/[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/.test(file) ||
-        /^\.release\/(changelog|proposals)\/[0-9][A-Za-z0-9.-]*\.json$/.test(file) ||
-        /^docs\/changelog\/[0-9][A-Za-z0-9.-]*\/[A-Za-z]+\.md$/.test(file), 'unapproved generated path');
+      requireThat(own.has(file) || /^changes\/[A-Za-z0-9][A-Za-z0-9_.-]*\.md$/.test(file) ||
+        (file.startsWith(page) && /^[A-Za-z]+\.md$/.test(file.slice(page.length))), 'unapproved generated path');
       const content = update.updater.updateContent(blob(request.repo, request.source, file));
       if (content === null) command(request.repo, ['update-index', '--force-remove', '--', file], env);
       else {
@@ -41,7 +46,6 @@ function commitUpdates(request, title, updates) {
         command(request.repo, ['update-index', '--add', '--cacheinfo', '100644', hash, file], env);
       }
     }
-    requireThat(paths.has(PROPOSAL), 'missing preparation receipt');
     const tree = command(request.repo, ['write-tree'], env);
     return command(request.repo, ['commit-tree', tree, '-p', request.source], env, title + '\n');
   } finally {fs.rmSync(scratch, {recursive: true, force: true});}

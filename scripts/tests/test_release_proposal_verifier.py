@@ -141,11 +141,11 @@ class PromotionTests(unittest.TestCase):
         fx.git('checkout', '-q', '-B', 'dev', self.main)
         self.alpha, self.alpha_receipt = self.propose('0.2.0-alpha.0', 'alpha', self.main)
 
-    def propose(self, version, channel, source, extra=None):
+    def propose(self, version, channel, source, extra=None, selected=None):
         """Commit a generated proposal for `source` on the current branch."""
         fx = self.fixture
         notes_path = notes.path(version)
-        plan, pages, _ = fragments.build(self.repo, source, self.base0, version, '2026-10-21')
+        plan, pages, _ = fragments.build(self.repo, source, self.base0, version, '2026-10-21', selected)
         manifest = fragments.json_bytes({'.': version})
         history = fx.git('rev-list', '--first-parent', f'{self.base0}..{source}').split()
         receipt = {'schemaVersion': 1, 'state': 'proposed', 'repository': 'KD5UJC-XYZ/scarab', 'tool': 'release-please-17.11.2',
@@ -170,6 +170,12 @@ class PromotionTests(unittest.TestCase):
         edited = dict(receipt, **changes)
         version = receipt['version']
         return self.fixture.commit({'.release/proposal.json': edited, f'.release/proposals/{version}.json': edited}, 'edit')
+
+    def test_a_proposal_that_leaves_a_fragment_out_is_refused(self):
+        source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- Left out.\n'})
+        cut, _ = self.propose('0.2.0-alpha.1', 'alpha', source, selected=['changes/7-a.md'])
+        with self.assertRaisesRegex(ValueError, 'fragment plan differs'):
+            verifier.load_proposal(self.repo, cut)
 
     def test_the_fixture_is_a_valid_proposal(self):
         self.assertEqual(verifier.load_proposal(self.repo, self.alpha)['receipt']['version'], '0.2.0-alpha.0')

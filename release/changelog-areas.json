@@ -29,6 +29,7 @@
   "forged blocks are kept as the reference's chaindb keeps them": "storage",
   "g7-f1/f3/f5": "node",
   "genesis and ledger quantities out of range": "ledger",
+  "genesis start": "node",
   "http queries": "node",
   "http query server": "node",
   "i4": "plutus",

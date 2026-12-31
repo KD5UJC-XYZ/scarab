@@ -16,7 +16,7 @@ the register, places it (docs/design/releases.md#full-changelog-pages-and-releas
     python3 scripts/changelog_areas.py              # the guard: every section of the tree has an area
     python3 scripts/changelog_areas.py --list AREA  # what goes there
 
-A new fragment needs no entry when a topic says its subject in the register's words, as `ledger: ...` or `mempool: ...`.
+A new fragment never needs an entry: a topic that begins with the name of its area, as `ledger: ...`, is always placed.
 """
 from __future__ import annotations
 
@@ -36,7 +36,9 @@ AREAS = {"ledger": "Ledger", "plutus": "Plutus", "consensus": "Consensus", "netw
          "node": "Node", "forging": "Forging", "leios": "Leios", "tooling": "Tooling"}
 HEADING = re.compile(rf"### ({'|'.join(CATEGORIES)})(?: \((.*)\))?")
 ISSUES = re.compile(r"(?:^|[,;]|\band\b)?\s*(?:\bissues? )?#\d+")
-LINK = re.compile(r"(`+)(?:.+?)\1|(!?\[[^\]]*\]\()([^)\s]+)(\))", re.DOTALL)
+# Code, or what stands before a link's target (inline, with or without a title, or the definition of a reference) and it.
+LINK = re.compile(r"(`+)(?:.+?)\1|(\]\(\s*<?|^ {0,3}\[(?!\^)[^\]\n]+\]:\s*<?)([^)\s>]+)", re.DOTALL | re.MULTILINE)
+FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 ELSEWHERE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*:|#|/")
 
 
@@ -71,14 +73,30 @@ class Placed:
     category: str
 
 
+def fence_after(fence: str | None, line: str) -> str | None:
+    """The code block's opening mark that is open after `line`, `fence` being the one before it. A block ends at a line of
+    the same mark, as long or longer, with nothing after it."""
+    match = FENCE.match(line)
+    if match is None:
+        return fence
+    mark, rest = match.groups()
+    if fence is None:
+        return None if mark[0] == "`" and "`" in rest else mark
+    return None if mark[0] == fence[0] and len(mark) >= len(fence) and not rest.strip() else fence
+
+
 def fenced(lines: list[str]):
     """Each line, and whether it stands in a code block or delimits one."""
     fence = None
     for line in lines:
-        marker = re.match(r"\s*(`{3,}|~{3,})", line)
-        yield line, fence is not None or marker is not None
-        if marker:
-            fence = marker[1][0] if fence is None else None if marker[1][0] == fence else fence
+        before, fence = fence, fence_after(fence, line)
+        yield line, before is not None or fence is not None
+
+
+def unique(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise AreaError(f"{REGISTER}: the same key twice")
+    return dict(pairs)
 
 
 def sections(path: str, text: str) -> list[Section]:
@@ -96,7 +114,7 @@ def sections(path: str, text: str) -> list[Section]:
 class Register:
     def __init__(self, data: bytes):
         try:
-            value = json.loads(data)
+            value = json.loads(data, object_pairs_hook=unique)
             if set(value) != {"_comment", "rules", "topics", "sections", "legacy"}:
                 raise AreaError(f"{REGISTER}: unexpected fields")
             self.rules = [(re.compile(rule["words"]), rule["area"]) for rule in value["rules"]]
@@ -132,7 +150,7 @@ class Register:
         area = self.topic(section.topic) if section.topic else self.sections.get((section.path, section.heading))
         if area is None:
             raise AreaError(f"{section.path}: no area for `{section.heading}`: " + (
-                "begin its topic with a subject that the register knows, as `ledger: ...`, or add the topic to "
+                f"begin its topic with the area, as `ledger: ...` (the areas: {', '.join(AREAS)}), or add the topic to "
                 if section.topic else "say its topic, as `### Fixed (mempool, #12)`; an older one is listed in ") + REGISTER)
         return Placed(section, area, category)
 
@@ -146,7 +164,7 @@ def rebased(text: str, path: str, directory: str, exists) -> str:
         target = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
         if not exists(target):
             raise AreaError(f"{path}: a link to {target}, which does not exist")
-        return match[2] + posixpath.relpath(target, directory) + mark + anchor + match[4]
+        return match[2] + posixpath.relpath(target, directory) + mark + anchor
     out, prose = [], []
     for line, code in [*fenced(text.split("\n")), ("", True)]:
         if code:

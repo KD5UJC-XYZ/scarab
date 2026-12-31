@@ -165,7 +165,7 @@ def load_proposal(repo, cut):
     require(fragments.blob(repo, cut, f".release/proposals/{version}.json") == data, "versioned proposal receipt differs")
     require(json.loads(fragments.blob(repo, cut, MANIFEST)) == {".": version}, "proposal planning manifest differs")
     plan, pages, changelog = fragments.build(repo, source, receipt["authority"]["source"], version,
-                                           receipt["date"], receipt["fragmentPlan"]["selected"])
+                                             receipt["date"])  # every fragment there is, whatever the receipt selects
     require(plan == receipt["fragmentPlan"] and fragments.digest(fragments.json_bytes(plan)) == receipt["fragmentPlanSha256"],
             "proposal fragment plan differs from frozen original inputs")
     notes_path = release_notes.path(version)

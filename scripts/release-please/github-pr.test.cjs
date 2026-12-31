@@ -35,6 +35,9 @@ test('real Git lease rejects a concurrently changed PR head and refuses manual e
   const proposal = (await coordinator.manifest.buildPullRequests())[0];
   const head = commitUpdates(request, proposal.title.toString(), proposal.updates);
   assert.equal(verifyGeneratedHead(repo, head).version, '0.1.1');
+  const page = proposal.updates.find(update => update.path === 'docs/changelog/0.1.1/node.md');
+  for (const other of ['docs/changelog/0.1.0/node.md', '.release/proposals/0.1.0.json'])
+    assert.throws(() => commitUpdates(request, 'x', [...proposal.updates, {...page, path: other}]), /unapproved generated path/);
   const python = request.python;
   const loader = path.join(__dirname, '../release_proposal.py');
   assert.equal(JSON.parse(execFileSync(python, [loader, '--repo', repo, '--cut', head], {encoding: 'utf8'})).version, '0.1.1');
