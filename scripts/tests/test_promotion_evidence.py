@@ -76,11 +76,13 @@ class PromotionEvidenceTest(unittest.TestCase):
         self.refused("still running", runs=[run(1), run(2, status="in_progress", conclusion=None)])
 
     def test_a_run_that_was_run_again_does_not_count(self):
-        self.refused("only a first attempt counts", runs=[run(run_attempt=2)])
+        self.refused(f"only a first attempt counts.*--repository example/scarab --commit {SHA} --test-again",
+                     runs=[run(run_attempt=2)])
         self.refused("only a first attempt counts", runs=[run(1), run(2, run_attempt=2)])
 
     def test_an_incomplete_record_hides_nothing(self):
-        for change in ({"head_sha": None}, {"id": "2"}, {"path": None}, {"run_attempt": None}):
+        for change in ({"head_sha": None}, {"id": "2"}, {"path": None}, {"run_attempt": None},
+                       {"head_repository": None}, {"head_repository": {}}):
             with self.subTest(change):
                 self.refused("incomplete", runs=[run(1), run(2) | change])
 

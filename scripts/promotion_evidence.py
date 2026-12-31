@@ -47,6 +47,11 @@ def read(api, what, *args):
         raise policy.PolicyError(f"the API's answer for {what} is not JSON") from error
 
 
+def opener(repository, commit):
+    """The command that takes the promotion of exactly this commit up again."""
+    return f"python3 scripts/open_promotion.py --repository {repository} --commit {commit}"
+
+
 def runs(api, repository, commit):
     """The runs of the promotion's tests started by hand on `promote/<commit>` at `commit`."""
     branch = f"promote/{commit}"
@@ -58,11 +63,13 @@ def runs(api, repository, commit):
             "the promotion's test runs were not all read")
     require(all(isinstance(run, dict) and type(run.get("id")) is int and type(run.get("run_attempt")) is int
                 and all(isinstance(run.get(key), str) for key in ("head_branch", "head_sha", "event", "path", "status"))
+                and isinstance(run.get("head_repository"), dict)
+                and isinstance(run["head_repository"].get("full_name"), str)
                 for run in found), "a record of the promotion's test runs is incomplete")
     return [run for run in found if run["head_branch"] == branch and run["head_sha"] == commit
             and run["event"] == "workflow_dispatch"
             and run["path"].split("@", 1)[0] == f".github/workflows/{WORKFLOW}"
-            and (run.get("head_repository") or {}).get("full_name") == repository]
+            and run["head_repository"]["full_name"] == repository]
 
 
 def check_jobs(jobs):
@@ -89,10 +96,10 @@ def check_commit(api, repository, commit):
     check_on_dev(api, repository, commit)
     found = runs(api, repository, commit)
     require(found, f"the promotion's tests have not run on promote/{commit}: "
-            "scripts/open_promotion.py runs them and then opens the pull request")
+            f"this runs them and then opens the pull request: {opener(repository, commit)}")
     run = max(found, key=lambda run: run["id"])
     require(run["run_attempt"] == 1, f"run {run['id']} was run again, in part or whole: only a first attempt counts, so "
-            "start a new one with scripts/open_promotion.py --test-again")
+            f"start a new one: {opener(repository, commit)} --test-again")
     require(run["status"] == "completed", f"the promotion's tests are still running (run {run['id']})")
     jobs, page = [], 1
     while True:
