@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.consensus.{BlockRef, HeaderRules}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.{Block, Header, HeaderError, HeaderStructureProblem}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** Original signed blocks captured from cardano-node, using the exact full-block path as an
   * independent state progression and comparing the complete chain-dependent state after each
@@ -73,6 +74,50 @@ class GenesisHeaderRulesSuite extends FunSuite:
           case other =>
             fail(s"header $i (${c.blocks(i).era}, slot ${c.blocks(i).header.slot}): $other")
       }
+    }
+
+  for (name, readCapture, withoutForecast) <-
+      Vector(("every-era", () => eras, 1), ("preprod", () => preprod, 14))
+  do
+    test(s"$name headers validate from the parent's own state and an anchor before the parent") {
+      val c = readCapture()
+      val check = rules(c)
+      val later = (2 until c.blocks.size).flatMap { i =>
+        // the parent is block i - 1, whose state is i; the anchor is the state before it
+        val (anchor, parent, applied) = (c.states(i - 1), c.states(i), c.states(i + 1))
+        val (header, tip) = (c.blocks(i).header, ref(c.blocks(i - 2).header))
+        val outcome = check.validate(anchor, Some(tip), check.at(parent), header)
+        header match
+          // preprod's Byron blocks are sparse: some lie past the anchor's last slot + 1 + 2k
+          case h: Header.Byron if h.slot >= tip.slot + 1 + 2 * c.setup.byronHistory.k =>
+            val reason = HeaderRules.ForecastReason.Horizon(h.slot, tip.slot)
+            assertEquals(outcome, HeaderRules.Outcome.Later(reason), s"header $i")
+            Some(reason)
+          // a state of a Shelley ledger brings no forecast to an anchor still in Byron
+          case _: Header.Shelley if anchor.era == Era.Byron && parent.era != Era.Byron =>
+            val reason = HeaderRules.ForecastReason.ShelleyLedgerNotReady
+            assertEquals(outcome, HeaderRules.Outcome.Later(reason), s"header $i")
+            Some(reason)
+          case h: Header.Byron =>
+            outcome match
+              case HeaderRules.Outcome.Valid(NodeHeaderState.Byron(pbft, _, previous, blockNo)) =>
+                assertEquals(pbft, applied.consensus.byron.pbft, s"header $i")
+                assertEquals(
+                  previous.map(p => (p.hash, p.slot, p.boundary)),
+                  Some((h.hash, h.slot, h.boundary))
+                )
+                assertEquals(blockNo, Some(h.blockNo))
+              case other => fail(s"Byron header $i, slot ${h.slot}: $other")
+            None
+          case h: Header.Shelley =>
+            outcome match
+              case HeaderRules.Outcome.Valid(state: NodeHeaderState.Shelley) =>
+                assertEquals(state.state, applied.protocol, s"header $i")
+                assertEquals(state.previous, Some(ref(h)))
+              case other => fail(s"${h.era} header $i, slot ${h.slot}: $other")
+            None
+      }
+      assertEquals(later.size, withoutForecast)
     }
 
   test("GDD windows and production header-time forecasts share every captured era horizon") {

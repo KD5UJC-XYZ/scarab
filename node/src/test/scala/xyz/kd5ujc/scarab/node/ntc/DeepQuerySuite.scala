@@ -222,6 +222,7 @@ class DeepQuerySuite extends FailsOnUncaught:
           def provenance = baseRead.provenance(s.base)
           def ledgerEpoch: BigInt = baseRead.ledgerEpoch(s.base)
           def tipSlot = baseRead.tipSlot(s.base)
+          def tipBlock = baseRead.tipBlock(s.base)
           def protocol = baseRead.protocol(s.base)
           def afterVoting: Long = baseRead.afterVoting(s.base)
           def consensus = baseRead.consensus(s.base)

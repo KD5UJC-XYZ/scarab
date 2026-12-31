@@ -76,17 +76,21 @@ final class NodeHeaderRules[S](
   ): HeaderRules.TimeForecast =
     history.forecast(anchor, tip, header.slot, config, byron)
 
+  /** The header state names its own block: the header after it is checked against that block, not
+    * against the tip of the anchor, which is older once our chain has left the block
+    * (`untickedHeaderStateTip`, `HeaderValidation.hs:505-514`, ouroboros-consensus 82ecba32).
+    */
   def at(state: S): NodeHeaderState =
     if state.era == Era.Byron then
       val old = state.consensus.byron
-      NodeHeaderState.Byron(old.pbft, state.protocol, old.tip, None)
+      NodeHeaderState.Byron(old.pbft, state.protocol, old.tip, state.tipBlock.map(_.blockNo))
     else
       // the bound of the view at the tip of the ledger, as the reference's header state of an
       // applied block records the view (`ledgerViewOfTip`, `HeaderStateHistory.hs:250-262` at
       // 2416493b); a ledger that cannot be read leaves it unknown
       NodeHeaderState.Shelley(
         state.protocol,
-        None,
+        state.tipBlock,
         state.consensus.byron.firstShelleyEpoch,
         None,
         state.ledger(None) match

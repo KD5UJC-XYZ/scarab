@@ -2,10 +2,13 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.node.MirrorSteps.verdict
-import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
-import xyz.kd5ujc.scarab.ledger.{Header, HeaderVrf}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, ChainSelection, Compute, SelectView, VolatileChain}
+import xyz.kd5ujc.scarab.ledger.{GenesisInternalProblem, Header, HeaderVrf, PeerError}
+import cats.effect.{IO, Ref}
 import cats.effect.unsafe.implicits.global
-import cats.syntax.eq.*
+import cats.mtl.{Ask, Handle, Stateful, Tell}
+import cats.{Applicative, Functor}
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.ledger.{
@@ -96,6 +99,67 @@ class HeaderRulesSuite extends ScalaCheckSuite:
       rules.validate(state, tip, before(i), forged.headers(i)) ==
         Outcome.Valid(expected(i))
     }
+  }
+
+  property("the header state read from the parent's ledger state names the parent") {
+    // our chain had the parent when the peer's chain was found on it, and has since left it: the
+    // newest state of ours on the peer's chain is older than the parent
+    forAll(Gen.choose(1, forged.headers.size - 1), Gen.choose(0, 3)) { (i, lag) =>
+      val (state, tip) = anchor(i, lag)
+      rules.validate(state, tip, rules.at(forged.states(i - 1)), forged.headers(i)) match
+        case Outcome.Valid(next: NodeHeaderState.Shelley) =>
+          assertEquals(next.state, forged.states(i).protocol)
+          assertEquals(next.previous, Some(ref(forged.headers(i))))
+        case other => fail(s"block $i from $lag blocks before its parent: $other")
+    }
+  }
+
+  private given Tell[IO, GenesisInternalProblem] with
+    val functor: Functor[IO] = Functor[IO]
+    def tell(problem: GenesisInternalProblem): IO[Unit] =
+      IO.raiseError(new AssertionError(problem.message))
+
+  private def selectionOf(
+      chain: Ref[IO, VolatileChain[MirrorState]]
+  ): Ask[IO, ChainSelection.Local] =
+    new Ask[IO, ChainSelection.Local]:
+      val applicative = Applicative[IO]
+      def ask[E2 >: ChainSelection.Local]: IO[E2] = chain.get.map(c =>
+        ChainSelection.Local(
+          c.anchor.point,
+          SelectView(-1, 0, None, 0, None),
+          c.blocks.map((ref, _) =>
+            ChainSelection.LocalBlock(
+              ref.point,
+              forged.headers.find(_.point == ref.point).fold(fail(s"no header $ref"))(SelectView.of)
+            )
+          )
+        )
+      )
+
+  test("a gate started at our tip accepts the next header after our chain rolled that block back") {
+    val result = (for
+      chain <- Ref.of[IO, VolatileChain[MirrorState]](chainBefore(6))
+      given Stateful[IO, VolatileChain[MirrorState]] = RefStateful(chain)
+      given Ask[IO, ChainSelection.Local] = selectionOf(chain)
+      check = HeaderCheck.forNodeChain[IO, MirrorState](
+        rules,
+        Compute.inline[IO],
+        ForgedChain.geometry.k.toInt
+      )
+      gate <- check.start(chainBefore(6).tip)
+      // a switch to another fork starts with a rollback to the block before; the immutable tip stays
+      _ <- chain.update(_.rollback(forged.headers(4).point).fold(e => fail(e.message), identity))
+      accepted <- Handle
+        .allow[PeerError](
+          gate
+            .accept(Vector(SyncEvent.RollForward(forged.headers(6), ChainSync.Tip.Origin)))
+            .map(_.asRight[PeerError])
+        )
+        .rescue(e => IO.pure(e.asLeft[Unit]))
+      counts <- gate.counts
+    yield (accepted, counts)).unsafeRunSync()
+    assertEquals(result, (Right(()), HeaderGate.Counts(1, 0, 0)))
   }
 
   private def flip(bytes: Bytes, at: Int): Bytes =

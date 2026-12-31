@@ -53,6 +53,7 @@ class WalletPeerReferenceSuite extends FunSuite:
       def era: Era = Era.Conway
       def ledgerEpoch: BigInt = native.nes.epoch.toBigInt
       def tipSlot: WithOrigin[SlotNo] = WithOrigin.Origin
+      def tipBlock: Option[BlockRef] = None
       def protocol: ProtocolState = native.setup.mirrorStart.protocol
       def afterVoting: Long = 0L
       def consensus: ConsensusExtras = native.setup.mirrorStart.consensus
