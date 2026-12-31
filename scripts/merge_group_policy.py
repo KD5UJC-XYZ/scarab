@@ -19,7 +19,8 @@ no longer passes. Every read fails closed: an answer of the API or a commit that
    not the head's name: a head reworded with the same content passes, a head whose content changed after queuing
    fails. So the queue's squash merge method is required.
 4. Each pull request passes the policy of its own event, read anew: `pr_policy.evaluate`, the changed paths
-   (`check_file_list`), the storage format change, the one-off exceptions, the body with the posted review
+   (`check_file_list`), the storage format change, the one-off exceptions, the control files (`check_control`, with
+   the pull request's guard registry read from git), the body with the posted review
    (`check_body`, with the patch series of a rebase, `scripts/patch_series.py`) and the preflight waiver in GitHub's
    rendering of the body (`check_preflight_waiver.validate`).
 
@@ -211,7 +212,13 @@ def check_pull_request(api, git, repository, repository_id, mode, target, target
     files = policy.changed_paths(git.run("diff", "--name-only", "--no-renames", "-z", merge_base, head,
                                          text=False).stdout)
     policy.check_file_list(pr, files)
-    policy.check_storage_format(pr, files, now, queued=True)
+    storage = policy.check_storage_format(pr, files, now, queued=True)
+    # The head's guard registry, None when the pull request removes it; a registry there that cannot be read fails.
+    registry = (git.run("show", f"{head}:{policy.GUARDS_REGISTRY}").stdout
+                if policy.GUARDS_REGISTRY in files and git.run("ls-tree", "--name-only", head, "--",
+                                                               policy.GUARDS_REGISTRY).stdout.strip()
+                else None)
+    policy.check_control(pr, files, storage, registry)
     if policy.GUARD in files and not policy.promotion(pr):
         guard = git.run("show", f"{head}:{policy.GUARD}").stdout
         states = {}

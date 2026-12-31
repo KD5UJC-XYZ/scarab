@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import copy
 from io import StringIO
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import json
@@ -21,6 +22,8 @@ import pr_policy as policy
 
 
 BEFORE_CUTOFF, AFTER_CUTOFF = "2026-12-03T23:59:59Z", "2026-12-04T00:00:00Z"
+# The checkout, as the pull request's tree: its surface is its manifest's, so the target branch's guard passes on it.
+TREE = Path(__file__).resolve().parents[2]
 
 
 def pull_request(base="main", head="dev", source_id=42, created=BEFORE_CUTOFF):
@@ -629,7 +632,7 @@ class StampTests(unittest.TestCase):
             argv = [sys.executable, str(script), "--event", write("event.json", json.dumps(
                 {"repository": {"id": 42}, "pull_request": pr})), "--repository", "example/scarab",
                     "--repository-id", "42", "--files-nul", write("files.nul", "scripts/x.py\0"),
-                    "--merge-base", write("merge-base.txt", REVIEW_BASE + "\n")]
+                    "--merge-base", write("merge-base.txt", REVIEW_BASE + "\n"), "--head-tree", str(TREE)]
             def run(comments, reviews="", *extra):
                 return subprocess.run(argv + ["--comments", write("comments.jsonl", comments),
                                               "--reviews", write("reviews.jsonl", reviews), *extra],
@@ -756,7 +759,7 @@ class StorageFormatTests(unittest.TestCase):
             selected.write_text(json.dumps(event), encoding="utf-8")
             files.write_bytes(b"\0".join(f.encode() for f in (fmt.MANIFEST, path)) + b"\0")
             argv = ["pr_policy.py", "--event", str(selected), "--repository", "example/scarab", "--repository-id",
-                    "42", "--mode", "transition", "--files-nul", str(files)]
+                    "42", "--mode", "transition", "--files-nul", str(files), "--head-tree", str(TREE)]
             with mock.patch.object(sys, "argv", argv), mock.patch.dict("os.environ", {"GITHUB_EVENT_PATH": str(runner)}):
                 runner.write_text(json.dumps(event), encoding="utf-8")
                 with redirect_stdout(StringIO()) as output:
@@ -946,7 +949,7 @@ class FileListTests(unittest.TestCase):
                 files = Path(tmp) / "files.nul"
                 files.write_bytes(b"".join(f.encode() + b"\0" for f in paths))
                 argv = [sys.executable, str(script), "--event", str(event), "--repository", "example/scarab",
-                        "--repository-id", "42", "--files-nul", str(files)]
+                        "--repository-id", "42", "--files-nul", str(files), "--head-tree", str(TREE)]
                 return subprocess.run(argv, capture_output=True, text=True, env={})
             short = run(listed)
             self.assertNotEqual(short.returncode, 0)
@@ -1110,7 +1113,7 @@ class OneOffTests(unittest.TestCase):
             files = nul("files.nul", ["node/src/main/scala/A.scala"])
             argv = [sys.executable, str(script), "--event", event, "--repository", "example/scarab",
                     "--repository-id", "42", "--files-nul", files, "--head-guard", str(Path(tmp) / "absent.py"),
-                    "--one-off-states", write("none.jsonl", "")]
+                    "--head-tree", str(TREE), "--one-off-states", write("none.jsonl", "")]
             run = subprocess.run(argv, capture_output=True, text=True, env={})
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual(json.loads(run.stdout)["oneOffPullRequests"], [])
@@ -1205,6 +1208,317 @@ class OneOffTests(unittest.TestCase):
         ]:
             with self.subTest(source=source[-60:]), self.assertRaisesRegex(policy.PolicyError, message):
                 policy.one_off_keys(source)
+
+
+def registry_text(change=None):
+    """The guard registry of this checkout as JSON text, its guards passed through `change` first."""
+    registry = json.loads((TREE / policy.GUARDS_REGISTRY).read_text(encoding="utf-8"))
+    if change is not None:
+        registry["guards"] = change(registry["guards"])
+    return json.dumps(registry)
+
+
+def control_pull_request(title="ci(policy): the policy names the control files", user_type="User", head="feature"):
+    pr = pull_request(head=head)
+    pr["title"], pr["user"] = title, {"type": user_type}
+    return pr
+
+
+class ControlTests(unittest.TestCase):
+    """A pull request that changes a control file is a pull request of its own, titled `ci`; no other one changes a
+    control file its own CI runs."""
+
+    def check(self, files, pr=None, storage=False, registry=None):
+        return policy.check_control(control_pull_request() if pr is None else pr, files, storage, registry)
+
+    def test_every_named_path_is_in_the_tree_or_a_pattern_that_matches(self):
+        files = [p.relative_to(TREE).as_posix() for p in TREE.rglob("*")
+                 if p.is_file() and ".git" not in p.relative_to(TREE).parts[:1]
+                 and ".workspace" not in p.relative_to(TREE).parts[:1]]
+        # a file whose arrival would change a check, which the tree need not hold: an action of our own, and
+        # Semgrep's ignore file
+        may_be_absent = {".github/actions/**", ".semgrepignore", "**/.semgrepignore"}
+        for glob in policy.CONTROL_PATHS:
+            with self.subTest(glob=glob):
+                if glob in may_be_absent:
+                    continue
+                elif "*" not in glob:
+                    self.assertTrue((TREE / glob).is_file(), f"{glob} names no file: a typo protects nothing")
+                else:
+                    self.assertTrue(any(fmt.pattern(glob).fullmatch(f) for f in files), f"{glob} matches no file")
+
+    def test_the_control_files_are_the_named_scripts_and_the_modules_they_import(self):
+        found = policy.control_files(TREE)
+        for path in ["scripts/pr_policy.py", "scripts/guards.py", "scripts/ci_changes.py", "scripts/codex_review.py",
+                     # imported by scripts/promote_main.py, never named
+                     "scripts/publication_common.py",
+                     # the fuzz gate's oracle, named, not only imported by the JDK set-up
+                     "scripts/sodium_oracle.py"]:
+            with self.subTest(path=path):
+                self.assertIn(path, found)
+        self.assertNotIn("scripts/check_docs.py", found, "a guard's own rules change with the code it checks")
+        self.assertIn(fmt.GUARD, found, "the policy imports the storage format guard")
+        self.assertEqual(policy.control_changes([fmt.GUARD, fmt.MANIFEST, fmt.GUARD_TESTS], None, TREE), [],
+                         "FMT-1 holds the storage format guard, its tests and the manifest, not this check")
+
+    def test_imports_are_read_from_the_source_never_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path, text in {
+                "scripts/guards.py": "raise SystemExit(1)\nimport helper\nfrom pkg import mod\nimport json\n"
+                                     "import dotted.leaf\n",
+                "scripts/dotted/__init__.py": "import initialised\n",
+                "scripts/dotted/leaf.py": "",
+                "scripts/initialised.py": "",
+                "scripts/helper.py": "from deeper import thing\n",
+                "scripts/deeper.py": "thing = 1\n",
+                "scripts/pkg/__init__.py": "",
+                "scripts/pkg/mod.py": "from . import sibling\nfrom .. import top\nfrom ... import outside\n",
+                "scripts/pkg/sibling.py": "",
+                "scripts/top.py": "",
+                "scripts/unrelated.py": "",
+                "outside.py": "",
+            }.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+            self.assertEqual(policy.imported_modules(root, "scripts/guards.py"),
+                             {"scripts/helper.py", "scripts/pkg/__init__.py", "scripts/pkg/mod.py",
+                              "scripts/dotted/__init__.py", "scripts/dotted/leaf.py"},
+                             "a dotted import runs each package's __init__.py on its way")
+            self.assertEqual(policy.imported_modules(root, "scripts/pkg/mod.py"),
+                             {"scripts/pkg/sibling.py", "scripts/top.py"})
+            scripts, names = policy.control_closure(root)
+            self.assertEqual(scripts,
+                             {"scripts/guards.py", "scripts/helper.py", "scripts/deeper.py", "scripts/pkg/__init__.py",
+                              "scripts/pkg/mod.py", "scripts/pkg/sibling.py", "scripts/top.py",
+                              "scripts/dotted/__init__.py", "scripts/dotted/leaf.py", "scripts/initialised.py"})
+            self.assertLessEqual({"helper", "deeper", "pkg", "json", "re", "sitecustomize"}, names)
+            self.assertFalse({"sibling", "top", "outside", "unrelated", "mod"} & names,
+                             "a relative import is looked for beside its file, and a module not imported is no name")
+            (root / "scripts/helper.py").write_text("not python (", encoding="utf-8")
+            with self.assertRaisesRegex(policy.PolicyError, "scripts/helper.py of the target branch cannot be read"):
+                policy.control_files(root)
+
+    def test_each_kind_of_control_file_and_what_is_not_one(self):
+        for path in [".github/workflows/new.yml", ".github/actionlint.yaml", ".github/actions/setup/action.yml",
+                     "scripts/guards.py", "scripts/ci_changes.py", "scripts/ci_test_shards.py",
+                     "scripts/script_tests.py", "scripts/check_crypto_guard.py", ".semgrep/scarab-crypto.yaml",
+                     ".semgrepignore", "crypto/.semgrepignore", "scripts/security/requirements.txt",
+                     "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",
+                     "scripts/head_tree.py", "scripts/merge_group_policy.py", "scripts/codex_review.py", "AGENTS.md",
+                     "CLAUDE.md", "scripts/publication_common.py", ".github/workflows/a\nb.yml"]:
+            with self.subTest(path=path):
+                self.assertEqual(policy.control_changes([path], None, TREE), [path])
+        for path in ["scripts/check_docs.py", "scripts/ci_test_skips.json", "scripts/devnet.py", ".gitleaks.toml",
+                     "scripts/tests/test_pr_policy.py", ".github/pull_request_template.md",
+                     ".github/ISSUE_TEMPLATE/bug.yml", "docs/design-rules.md", "build.sbt",
+                     # they start the pull request's own build, and their pins change with the JDK image's and the build's
+                     "scripts/sbtw", "scripts/ci_jdk.py", "docker/jdk.Dockerfile", "scripts/scarab-jvm"]:
+            with self.subTest(path=path):
+                self.assertEqual(policy.control_changes([path], None, TREE), [])
+
+    def test_a_file_python_would_load_in_place_of_a_module_a_control_script_loads_is_a_control_file(self):
+        for path in ["scripts/json.py", "json.py", "scripts/re/__init__.py", "venv/__init__.py", "scripts/enum.pyc",
+                     "scripts/publication_common.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
+                     "scripts/codex_review.so", "scripts/__pycache__/publication_common.cpython-312.pyc",
+                     "__pycache__/x.pyc", "scripts/sitecustomize.py", "_sysconfigdata__linux_x86_64-linux-gnu.py",
+                     "scripts/_sysconfigdata__linux_x86_64-linux-gnu.py"]:
+            with self.subTest(path=path):
+                self.assertEqual(policy.control_changes([path], None, TREE), [path])
+        for path in ["scripts/release_notes.py", "scripts/tests/json.py", "node/json.py", "scripts/json.md",
+                     "scripts/a\nb.py", "docs/json/a.md"]:
+            with self.subTest(path=path):
+                self.assertEqual(policy.control_changes([path], None, TREE), [])
+        tracked = subprocess.run(["git", "-C", str(TREE), "ls-files", "-z"], capture_output=True, check=True).stdout
+        scripts = policy.control_files(TREE)
+        clashes = [path for path in os.fsdecode(tracked).split("\0")
+                   if path and policy.importable(path, policy.SHADOWED) and path not in scripts]
+        self.assertEqual(clashes, [], "no tracked file takes the name of a module of the standard library")
+
+    def test_the_pull_requests_workflows_run_python_isolated_where_the_working_directory_is_searched(self):
+        found = []
+        for path in sorted((TREE / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"(?m)^  (pull_request|merge_group):", text):
+                for line in re.findall(r"(?m)^.*\bpython3?(?: +-[A-Za-z]+)* +-[cm]\b.*$", text):
+                    found.append(path.name)
+                    self.assertRegex(line, r"\bpython3? +-I\b", f"{path.name}: {line.strip()}")
+        self.assertGreaterEqual(len(found), 3, "the test finds the steps it checks")
+        import script_tests
+        self.assertEqual(script_tests.environment(Path("env"))[0][1:3], ["-I", "-m"])
+
+    def test_what_scarab_ships_from_scripts_is_named_and_never_rides_with_a_control_change(self):
+        shipped = set(re.findall(r"\.\./(scripts/[\w.-]+)", "".join(
+            p.read_text(encoding="utf-8") for p in (TREE / "perSystem").glob("*.nix"))))
+        shipped |= set(re.findall(r"^LAUNCHER_SOURCE = '([^']+)'$",
+                                  (TREE / "scripts/candidate_oci.py").read_text(encoding="utf-8"), re.M))
+        self.assertEqual(shipped, set(policy.SHIPPED))
+        for path in policy.SHIPPED:
+            with self.subTest(path=path), self.assertRaisesRegex(
+                    policy.PolicyError, f"but what Scarab ships, and these are outside them: {re.escape(path)}"):
+                self.check([".github/workflows/ci.yml", path])
+
+    def test_a_pull_request_without_a_control_file_is_unaffected(self):
+        files = ["node/src/main/scala/A.scala", "scripts/devnet.py", "docs/a.md", "scripts/check_docs.py"]
+        self.assertEqual(self.check(files, control_pull_request("fix(node): repair")), [])
+
+    def test_a_control_change_is_its_own_pull_request_titled_ci(self):
+        files = [".github/workflows/ci.yml", "scripts/tests/test_x.py", "docs/a.md", "changes/2073-x.md",
+                 "scripts/devnet.py", ".github/ISSUE_TEMPLATE/bug.yml", "AGENTS.md"]
+        for title in ["ci: run the guards", "ci(policy)!: name the control files"]:
+            with self.subTest(title=title):
+                self.assertEqual(self.check(files, control_pull_request(title)),
+                                 [".github/workflows/ci.yml", "AGENTS.md"])
+        for title in ["fix(scripts): repair", "docs(agents): reword", "build(ci): pin", "cix: x"]:
+            with self.subTest(title=title), self.assertRaisesRegex(policy.PolicyError, "titled with the type ci"):
+                self.check(files, control_pull_request(title))
+        for product in ["node/src/main/scala/A.scala", "build.sbt", "fixtures/vrf/x.json", "project/plugins.sbt",
+                        "docker/jdk.Dockerfile", "docs/a\nb.md"]:
+            with self.subTest(product=product), self.assertRaisesRegex(
+                    policy.PolicyError, f"is a pull request of its own.*these are outside them: {re.escape(product)}"):
+                self.check(files + [product])
+
+    def test_the_guard_registry_may_gain_guards_with_the_code_they_check(self):
+        files = [policy.GUARDS_REGISTRY, "node/src/main/scala/A.scala"]
+        fix = control_pull_request("fix(node): repair")
+        added = registry_text(lambda guards: guards + [{"id": "new", "title": "new", "argv": ["scripts/new.py"]}])
+        self.assertEqual(self.check(files, fix, registry=added), [])
+        self.assertEqual(self.check(files, fix, registry=registry_text(lambda guards: guards[::-1])), [],
+                         "the order of the guards decides nothing")
+        for name, head in [("removed", registry_text(lambda guards: guards[:-1])),
+                           ("changed", registry_text(lambda guards: guards[:-1] + [dict(guards[-1], argv=["true"])])),
+                           ("not a registry", '{"guards": {}}'), ("not JSON", "{"), ("not read", None)]:
+            with self.subTest(name=name), self.assertRaisesRegex(policy.PolicyError, "titled with the type ci"):
+                self.check(files, fix, registry=head)
+
+    def test_a_promotion_and_a_storage_format_change_are_left_to_their_rules_and_a_bot_is_checked(self):
+        files = [".github/workflows/ci.yml", "node/src/main/scala/A.scala"]
+        self.assertEqual(self.check(files, control_pull_request("fix(node): repair", head="dev")), [])
+        self.assertEqual(self.check(files, control_pull_request("fix(node): repair"), storage=True), [])
+        with self.assertRaisesRegex(policy.PolicyError, "is a pull request of its own"):
+            self.check(files, control_pull_request(user_type="Bot"))
+
+    def test_the_command_line_reads_the_registry_from_the_tree_and_reports_the_control_files(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(policy, "format_problems", return_value=[]):
+            tree_dir = Path(tmp) / "tree"
+            (tree_dir / "scripts").mkdir(parents=True)
+            event, files = Path(tmp) / "event.json", Path(tmp) / "files.nul"
+            def run(title, paths, registry):
+                pr = dict(control_pull_request(title), changed_files=len(paths), draft=True,
+                          body=body_of(1, "None", "None"))
+                event.write_text(json.dumps({"repository": {"id": 42}, "pull_request": pr}), encoding="utf-8")
+                files.write_bytes(b"".join(p.encode() + b"\0" for p in paths))
+                (tree_dir / policy.GUARDS_REGISTRY).write_text(registry, encoding="utf-8")
+                argv = ["pr_policy.py", "--event", str(event), "--repository", "example/scarab", "--repository-id",
+                        "42", "--files-nul", str(files), "--head-tree", str(tree_dir)]
+                with mock.patch.object(sys, "argv", argv), redirect_stdout(StringIO()) as output:
+                    policy.main()
+                return json.loads(output.getvalue())
+            paths = [policy.GUARDS_REGISTRY, "node/src/main/scala/A.scala"]
+            added = registry_text(lambda guards: guards + [{"id": "new", "title": "new", "argv": ["scripts/new.py"]}])
+            self.assertEqual(run("fix(node): repair", paths, added)["controlFiles"], [])
+            with self.assertRaisesRegex(policy.PolicyError, "titled with the type ci"):
+                run("fix(node): repair", paths, registry_text(lambda guards: guards[1:]))
+            result = run("ci(guards): drop a guard", [policy.GUARDS_REGISTRY, "docs/a.md"],
+                         registry_text(lambda guards: guards[1:]))
+            self.assertEqual(result["controlFiles"], [policy.GUARDS_REGISTRY])
+            self.assertTrue(result["storageGuardOfTarget"])
+
+
+class HeadFormatTests(unittest.TestCase):
+    """The storage format guard of the default branch judges the pull request's tree, read as data."""
+
+    def copy(self, tmp):
+        """The files the guard reads, copied from this checkout: a tree whose surface is its manifest's."""
+        tree_dir = Path(tmp) / "tree"
+        for path in fmt.surface_paths(TREE) + [fmt.MANIFEST]:
+            (tree_dir / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(TREE / path, tree_dir / path)
+        return tree_dir
+
+    def check(self, tree_dir, files=("node/src/main/scala/A.scala",), head="feature"):
+        return policy.check_head_format(pull_request(head=head), list(files), tree_dir, datetime.now(timezone.utc))
+
+    def test_a_tree_whose_surface_is_its_manifests_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(self.check(self.copy(tmp)))
+
+    def test_a_persisted_code_change_without_the_manifest_is_refused_whatever_the_registry_says(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree_dir = self.copy(tmp)
+            (tree_dir / "scripts").mkdir(exist_ok=True)
+            (tree_dir / policy.GUARDS_REGISTRY).write_text('{"guards": []}', encoding="utf-8")
+            registry = tree_dir / fmt.REGISTRY
+            registry.write_text(registry.read_text(encoding="utf-8") + "\nobject Added:\n  val x = 1\n",
+                                encoding="utf-8")
+            with self.assertRaisesRegex(policy.PolicyError,
+                                        "(?s)storage format guard of the default branch refuses.*STORAGE FORMAT CHANGE"):
+                self.check(tree_dir)
+
+    def test_a_file_it_cannot_read_or_a_tree_not_read_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree_dir = self.copy(tmp)
+            (tree_dir / fmt.REGISTRY).write_bytes(b"\xff\xfe not text")
+            with self.assertRaisesRegex(policy.PolicyError, "storage format guard of the default branch"):
+                self.check(tree_dir)
+            for missing in [None, Path(tmp) / "absent"]:
+                with self.subTest(tree=missing), self.assertRaisesRegex(policy.PolicyError, "tree was not read"):
+                    self.check(missing)
+
+    def test_a_change_of_the_guard_and_a_promotion_are_not_judged_by_it(self):
+        self.assertFalse(self.check(None, files=[fmt.GUARD, fmt.MANIFEST]))
+        self.assertFalse(self.check(None, head="dev"))
+
+
+def tree_step():
+    import check_ci_parity
+    steps = check_ci_parity.read_yaml(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["metadata"]["steps"]
+    return steps, next(step for step in steps if step.get("name") == "Read the pull request's tree as data")
+
+
+class TreeStepTests(unittest.TestCase):
+    """The workflow fetches the head with its blobs and writes its files as data, outside the checkout."""
+
+    def test_the_step_writes_the_head_commits_files_and_the_policy_reads_them(self):
+        steps, step = tree_step()
+        self.assertEqual(step["env"]["HEAD_SHA"], "${{ github.event.pull_request.head.sha }}")
+        self.assertNotIn("${{", step["run"])
+        validate = next(s for s in steps if s.get("name") == "Validate event metadata")
+        self.assertIn('--head-tree "$RUNNER_TEMP/head-tree"', validate["run"])
+        self.assertLess(steps.index(step), steps.index(validate))
+        env = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+               "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com", "PATH": os.environ["PATH"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            work, remote = Path(tmp) / "work", Path(tmp) / "remote.git"
+            subprocess.run(["git", "init", "-q", str(work)], check=True, env=dict(env, GIT_CONFIG_GLOBAL=os.devnull))
+            (work / "a.scala").write_text("object A\n", encoding="utf-8")
+            (work / ".gitattributes").write_text("* text eol=crlf\n", encoding="utf-8")
+            for args in (["add", "-A"], ["commit", "-q", "-m", "head"]):
+                subprocess.run(["git", "-C", str(work), *args], check=True, capture_output=True,
+                               env=dict(env, GIT_CONFIG_GLOBAL=os.devnull))
+            head = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"], check=True, capture_output=True,
+                                  text=True, env=dict(env, GIT_CONFIG_GLOBAL=os.devnull)).stdout.strip()
+            subprocess.run(["git", "clone", "-q", "--bare", str(work), str(remote)], check=True, capture_output=True,
+                           env=dict(env, GIT_CONFIG_GLOBAL=os.devnull))
+            subprocess.run(["git", "-C", str(remote), "config", "uploadpack.allowAnySHA1InWant", "true"], check=True,
+                           env=dict(env, GIT_CONFIG_GLOBAL=os.devnull))
+            # GitHub, as the step names it, is the local repository
+            config = Path(tmp) / "gitconfig"
+            config.write_text(f'[url "file://{remote}"]\n\tinsteadOf = https://github.com/example/scarab.git\n'
+                              '[protocol "file"]\n\tallow = always\n', encoding="utf-8")
+            runner = Path(tmp) / "runner"
+            runner.mkdir()
+            run = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True,
+                                 cwd=TREE, env=dict(env, GIT_CONFIG_GLOBAL=str(config), RUNNER_TEMP=str(runner),
+                                                    GITHUB_REPOSITORY="example/scarab", GH_TOKEN="token",
+                                                    HEAD_SHA=head))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual((runner / "head-tree" / "a.scala").read_bytes(), b"object A\n")
+            self.assertEqual(sorted(p.name for p in (runner / "head-tree").iterdir()), [".gitattributes", "a.scala"])
+            bad = subprocess.run(["bash", "-e", "-c", step["run"]], capture_output=True, text=True, cwd=TREE,
+                                 env=dict(env, RUNNER_TEMP=str(Path(tmp) / "other"), HEAD_SHA="HEAD"))
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse((Path(tmp) / "other" / "head-tree").exists())
 
 
 GROUP_BASE, GROUP_HEAD = "b" * 40, "9" * 40

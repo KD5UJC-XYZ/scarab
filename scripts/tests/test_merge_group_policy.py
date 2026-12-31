@@ -30,7 +30,8 @@ class Queue:
     (Q9), as GitHub does, each built here by writing the expected files onto the parent, independently of the
     policy's `git merge-tree`. #9 also has a later head with other content, H9b, and a reworded one, H9r."""
 
-    def __init__(self, tmp):
+    def __init__(self, tmp, nine=None):
+        nine = nine or {"b.txt": "new\n"}
         self.work, self.remote = Path(tmp) / "work", Path(tmp) / "remote.git"
         self.work.mkdir()
         self.git("init", "-q", "-b", "main")
@@ -38,13 +39,13 @@ class Queue:
         self.git("checkout", "-q", "-b", "pr8")
         self.h8 = self.commit({"a.txt": "one, changed\n"})
         self.git("checkout", "-q", "-b", "pr9", self.base)
-        self.h9 = self.commit({"b.txt": "new\n"})
+        self.h9 = self.commit(nine)
         self.h9b = self.commit({"b.txt": "new, pushed after queuing\n"})
         self.git("checkout", "-q", self.h9)
         self.git("commit", "-q", "--amend", "-m", "reworded")
         self.h9r = self.git("rev-parse", "HEAD")
         self.q8 = self.squash(self.base, {"a.txt": "one, changed\n"})
-        self.q9 = self.squash(self.q8, {"b.txt": "new\n"})
+        self.q9 = self.squash(self.q8, nine)
         self.git("checkout", "-q", "main")
         self.git("update-ref", f"refs/heads/gh-readonly-queue/main/pr-9-{self.base}", self.q9)
         subprocess.run(["git", "clone", "-q", "--bare", str(self.work), str(self.remote)], check=True, env=ENV,
@@ -58,6 +59,7 @@ class Queue:
 
     def commit(self, files):
         for name, text in files.items():
+            (self.work / name).parent.mkdir(parents=True, exist_ok=True)
             (self.work / name).write_text(text, encoding="utf-8")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "change")
@@ -151,6 +153,42 @@ class MergeGroupPolicyTests(unittest.TestCase):
                 mock.call(pull_request(9, q.h9, q.base), ["b.txt"], NOW, queued=True),
                 mock.call(pull_request(8, q.h8, q.base), ["a.txt"], NOW, queued=True),
             ])
+
+    def test_the_control_check_receives_each_constituent_with_its_guard_registry(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                policy, "check_control", wraps=policy.check_control) as control:
+            q = Queue(tmp)
+            self.check(q, Api(q), tmp=tmp)
+            self.assertEqual(control.call_args_list, [
+                mock.call(pull_request(9, q.h9, q.base), ["b.txt"], False, None),
+                mock.call(pull_request(8, q.h8, q.base), ["a.txt"], False, None),
+            ])
+        registry = json.loads((Path(__file__).resolve().parents[2] / policy.GUARDS_REGISTRY).read_text())
+        for name, guards, refused in [("adds a guard", registry["guards"] + [{"id": "new", "title": "new",
+                                                                               "argv": ["scripts/new.py"]}], False),
+                                      ("drops a guard", registry["guards"][1:], True)]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                q = Queue(tmp, nine={policy.GUARDS_REGISTRY: json.dumps(dict(registry, guards=guards))})
+                if refused:
+                    with self.assertRaisesRegex(policy.PolicyError, "#9: .*titled with the type ci"):
+                        self.check(q, Api(q), tmp=tmp)
+                else:
+                    self.assertEqual(len(self.check(q, Api(q), tmp=tmp)["pullRequests"]), 2)
+        real = group_policy.Git.run
+
+        def unreadable(git, *args, check=True, **kwargs):
+            if args[:1] == ("show",) and args[1].endswith(":" + policy.GUARDS_REGISTRY):
+                if check:
+                    raise policy.PolicyError("git show failed: the blob was not fetched")
+                return subprocess.CompletedProcess(args, 128, "", "the blob was not fetched")
+            return real(git, *args, check=check, **kwargs)
+
+        # the target's own guards pass when read, so only the failed read refuses #9; a read that did not check its
+        # status would take the registry for removed and refuse #9 for its title instead
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(group_policy.Git, "run", unreadable):
+            q = Queue(tmp, nine={policy.GUARDS_REGISTRY: json.dumps(registry)})
+            with self.assertRaisesRegex(policy.PolicyError, "git show failed"):
+                self.check(q, Api(q), tmp=tmp)
 
     def test_evidence_deleted_after_queuing_fails_the_group(self):
         with tempfile.TemporaryDirectory() as tmp:

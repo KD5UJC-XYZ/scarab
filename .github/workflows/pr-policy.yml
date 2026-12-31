@@ -5,6 +5,9 @@ name: PR policy
 # the pull request's changed paths, for the path checks of scripts/pr_policy.py: the merge base from the
 # compare API, and the head and merge-base commits and trees (no file content) fetched into a bare repository outside
 # the checkout, whose names `git diff` lists; nothing of the pull request is checked out or run.
+# The pull request's tree is read as data too: its files written from git's objects outside the checkout, never
+# checked out, for the storage format guard of the default branch, which reads them (FMT-1), and for the control
+# files' check, which reads its guard registry.
 # When the pull request changes the storage format guard, its version of the guard is read as data, with the
 # states of the pull requests its one-off exceptions name (FMT-1). The pull request's comments and reviews are read
 # too, for the independent review stamp, and after a rebase the patch series of the reviewed and the current commits,
@@ -139,6 +142,25 @@ jobs:
               echo "::warning::the patch series were not read: no review carries over"
             fi
           fi
+      # The pull request's tree, as data: its head commit with the blobs, fetched with depth 1 into a bare repository
+      # in RUNNER_TEMP, and its plain files written from git's objects by scripts/head_tree.py, never checked out, so
+      # no attribute, filter or hook of the tree applies; a submodule is left out, a link refuses the tree, and nothing
+      # of it is run. The storage format guard of this checkout reads it, and the policy its guard registry. A read
+      # that fails fails the job.
+      - name: Read the pull request's tree as data
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          repo="$RUNNER_TEMP/head-tree.git"
+          git init -q --bare "$repo"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" git -C "$repo" fetch -q --no-tags --depth=1 \
+            "https://github.com/${GITHUB_REPOSITORY}.git" "$HEAD_SHA"
+          python3 scripts/head_tree.py --git-dir "$repo" --commit "$HEAD_SHA" --out "$RUNNER_TEMP/head-tree"
       - name: Check the preflight waiver in GitHub's rendered PR body
         if: github.event_name == 'pull_request_target'
         env:
@@ -159,7 +181,7 @@ jobs:
           python3 scripts/pr_policy.py --files-nul "$RUNNER_TEMP/files.nul" --head-guard "$RUNNER_TEMP/head-guard.py" \
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
             --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt" \
-            --patch-series "$RUNNER_TEMP/patch-series.jsonl"
+            --patch-series "$RUNNER_TEMP/patch-series.jsonl" --head-tree "$RUNNER_TEMP/head-tree"
       # Every pull request the group's commit holds passes the policy again, read anew from the API and git
       # (scripts/merge_group_policy.py); a read that fails fails the group.
       - name: Validate the merge group
