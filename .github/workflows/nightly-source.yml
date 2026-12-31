@@ -9,7 +9,8 @@ name: Nightly source
 # notice and summary. The workflow's own text is `main`'s: a change to it on `dev` takes effect with the promotion.
 #
 # - "Re-run failed jobs" keeps the commit. "Re-run all jobs" of a scheduled run is refused, as `dev` may have moved
-#   since and the run would turn green on another commit: start the workflow by hand on `dev` instead.
+#   since and the run would turn green on another commit: start the workflow by hand on the branch the
+#   notice names instead.
 # - Its jobs may read the caches of `main` but not write them (`cache-mode: read`): a release build reads those, and
 #   the code of `dev` is not promoted yet.
 #
@@ -43,7 +44,7 @@ jobs:
           branch=$GITHUB_REF_NAME
           if [ "$EVENT" = schedule ]; then
             if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
-              echo "::error::a scheduled run is not run again as a whole, since dev may have moved: re-run its failed jobs, or start the workflow by hand on dev"
+              echo "::error::a scheduled run is not run again as a whole, since dev may have moved: re-run its failed jobs, or start the workflow by hand on the branch the first attempt's notice names"
               exit 1
             fi
             dev=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)

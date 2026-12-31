@@ -247,10 +247,11 @@ on a runner of its own, whose CPU is the one that matters, and keeps an artifact
 (`conformance-turbo-<run>`); the other scenarios' job and artifact (`conformance-reports-<run>`) hold nothing of it.
 The turbo job may fail without failing the run (`continue-on-error`): the failure is red on that job and in its
 summary, so that a red nightly run is a stale score ([above](#when-the-published-score-goes-stale)) or a failed
-reports job. A scheduled run is not run again as a whole: to repeat one, start the workflow by hand on `dev` with
-`drift` ticked, which also judges the published score. Dispatched runs share one concurrency group and run one at a
-time: while one runs, the next dispatch waits, and a later one replaces it (GitHub cancels the waiting run), so
-dispatch another only once the one before it has started; the nightly run has a group of its own.
+reports job. A scheduled run is not run again as a whole: to repeat one, start the workflow by hand with `drift`
+ticked, which also judges the published score, on the branch its "Commit under test" notice names. Dispatched runs
+share one concurrency group and run one at a time: while one runs, the next dispatch waits, and a later one replaces
+it (GitHub cancels the waiting run), so dispatch another only once the one before it has started; the nightly run has
+a group of its own.
 When `publish` is ticked and the run is on `main`, a job of its own runs
 `publish.py --apply` on what both jobs kept, with Git reaching the reports repository over SSH through the deploy
 key in the secret `CONFORMANCE_REPO_DEPLOY_KEY` (`GIT_SSH_COMMAND`, checking GitHub's published host keys); this
