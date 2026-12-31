@@ -15,11 +15,12 @@ object WrongBls:
   /** A backend, and the builtin it has wrong. */
   final case class Wrong(operation: DefaultFun, backend: BlsBackend)
 
-  /** One group of the production operations, with what a mistake in it needs. */
+  /** One group of the production operations, with what a mistake in it needs; `unchecked` gives the
+    * point of an encoding on the curve, without the subgroup check.
+    */
   private final class Parts[P](
       val right: BlsGroup[P],
       val group: Group,
-      /** The point of an encoding on the curve, without the subgroup check. */
       val unchecked: Bytes => P
   ):
     val curve: BlsCurve.Curve = BlsCurve(group)
