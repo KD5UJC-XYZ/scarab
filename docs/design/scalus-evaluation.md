@@ -16,7 +16,8 @@ identified for potential upstream collaboration on `scalus-cardano-ledger`.
 - `plutus-scalus` depends downstream on `plutus` and `org.scalus:scalus_3` (Maven Central `1.5.0`
   by default, with an opt-in snapshot evaluation lane `SCARAB_SCALUS_SNAPSHOT=1` pinned via
   `project/scalus-snapshot.json` and `scripts/scalus_snapshot.py` to
-  `1.5.0+339-86b3bfa6-SNAPSHOT`, forbidden on release builds). It is wired into `node` behind the
+  `1.5.0+411-75139a64-SNAPSHOT`, forbidden on release builds; the measurements below that name
+  `1.5.0+339-86b3bfa6-SNAPSHOT` are of the pin before it). It is wired into `node` behind the
   opt-in `--plutus-vm scalus` flag (`--plutus-vm scarab` remains the default); `uplc`, `plutus`,
   and `ledger` stay free of `org.scalus`.
 - `scalus-ledger-eval` (in `tools/`) is an isolated evaluation-only module depending on `plutus-scalus`,
@@ -64,6 +65,11 @@ Key takeaways:
   `1.5.0+339-86b3bfa6-SNAPSHOT` resolves all of those (0 `Unsupported` on `uplc-generated`, 0
   pairwise diffs vs Scarab across all 1,064 NDC `uplc-conformance` vectors, and 273 / 273 exact
   verdict and budget parity on PV 12 Leios chain scripts).
+- **An empty list of another element type:** Scalus `1.5.0` and `1.5.0+339-86b3bfa6-SNAPSHOT` take one where the
+  reference fails the script, in `constrData`, `mapData`, `listData`, `writeBits` and the two `multiScalarMul`
+  ([scalus#589](https://github.com/scalus3/scalus/issues/589)). `1.5.0+411-75139a64-SNAPSHOT` has the fix and no
+  release has yet, so `--plutus-vm scalus` on the default `1.5.0` still differs from the reference there.
+  `ScalusThreeWayEvaluationSuite` tests it on the snapshot lane and skips the test on `1.5.0`.
 - **Flat conformance runs under each release's own default cost model.** An earlier revision built the
   Scalus machine from Scalus's defaults and reported 31 budget differences on `1.71` and `1.72`
   and 104 on `1.73`; they were the harness's, not Scalus's

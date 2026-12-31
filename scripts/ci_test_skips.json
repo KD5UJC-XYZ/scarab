@@ -421,6 +421,16 @@
    "environment": [],
    "data": "the source of blst 0.3.15, which is not vendored (ADR 0025); the test is `.ignore`d",
    "issue": 294
+  },
+  {
+   "module": "plutusScalus",
+   "suite": "xyz.kd5ujc.scarab.plutus.scalus.ScalusThreeWayEvaluationSuite",
+   "test": "Axis 1: a builtin refuses an empty list of another element type (scalus#589)",
+   "environment": [
+    "SCARAB_SCALUS_SNAPSHOT"
+   ],
+   "data": "a Scalus with the fix of scalus3/scalus#590, which no release has yet; the pinned snapshot has it",
+   "issue": 2056
   }
  ]
 }
