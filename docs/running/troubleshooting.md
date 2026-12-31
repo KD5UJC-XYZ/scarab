@@ -154,6 +154,25 @@ same reason; neither takes the option below. The ways on:
   under `12.0`'s rules. If the start is refused with `FirstImmutable`, the other build did not stop cleanly: start and stop
   it once more, which repairs its files, and try again. A configuration that names no Dijkstra genesis no longer opens the database after that.
 
+## The node stops at start: the Dijkstra genesis changed
+
+cardano-node 12.0.1 corrected `minPoolMargin` in the Dijkstra genesis of mainnet, preprod and Preview from 0.015 to 0, and
+the `DijkstraGenesisHash` of the configuration with it (`f1d98b8c…`, not `079b7833…`). `--network` under
+`--reference-build 12.0` has the corrected files. With `--config` and files of your own, take both from
+the network's page:
+
+- **One corrected, the other not:** the node exits with status 1 and logs an `error` with `kind` `ConfigError` and a
+  message that names `GenesisHashMismatch`, the file, the hash the configuration lists and the one the file has. A flat configuration without a hash is not checked;
+  one in cardano-config's format 5 has to have the hash and is refused without it.
+- **Neither corrected:** the node starts and says nothing, as cardano-node does. From protocol version 12 on it then
+  counts 1.5% for a pool whose margin is lower, so its rewards, and with them its ledger state, are not the network's.
+- **Both corrected, on a database made with the old genesis:** the node exits with status 1 and logs an `error` with
+  `kind` `NetworkMismatch`. A database is bound to the exact bytes of its genesis files, and the message, `the
+  database belongs to another network`, ends each of its two descriptions with the hash of the Dijkstra genesis: only
+  those differ. Nothing was changed. Sync a new database; no option adopts the new genesis into the old one.
+
+A database of the `11.1` or `11.2` build is not affected unless its configuration named the old file.
+
 ## The JVM does not take an option
 
 On the release image and the Nix apps the node's JVM starts through a launcher, which reads its settings from

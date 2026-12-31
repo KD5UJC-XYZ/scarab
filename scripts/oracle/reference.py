@@ -13,19 +13,21 @@ runs `db-analyser --store-ledger <slot> --analyse-from <previous slot>` once per
 epoch of blocks, one snapshot write), keeps only the newest snapshot and writes the projection. Everything is
 resumable: epochs already in the index are skipped.
 """
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import re
 import shutil
+import tempfile
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ledger
-from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NodeBuild, REFERENCE_IMAGE
+from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NoAnalyser, NodeBuild, REFERENCE_IMAGE, require_pinned
 
 OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
@@ -117,6 +119,25 @@ def require_whole(target, listed):
         if now < size:
             raise AnalyserError(f"db-analyser cut {name} from {size} to {now} bytes: the database is damaged there, "
                                 "let a node open it first")
+
+
+@contextlib.contextmanager
+def own_analyser(release, analyser, work):
+    """The file every container of the run gets as its analyser: a copy of `analyser` in a new directory in `work`,
+    checked to be the one of `release`, so that a file replaced during the run is not run. None when the image has the
+    analyser. Only a killed run leaves the directory, and no later one removes it: by its name alone it could be the user's."""
+    if release.program != GIVEN:
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="checked-analyser-", dir=work) as directory:
+        copy = pathlib.Path(directory) / "db-analyser"
+        try:
+            shutil.copyfile(analyser, copy)
+        except OSError as error:
+            raise NoAnalyser(f"--analyser {analyser}: {error}") from error
+        copy.chmod(0o755)
+        require_pinned(release, copy)
+        yield copy
 
 
 def docker_launch(config_dir, db, source, cpus, memory, name, network_none=False, full_ledger_validation=False,
@@ -326,7 +347,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
 
     def analyser_over(d, container):
         return Analyser(docker_launch(config_dir, d, immutable, cpus, memory, container, network_none,
-                                      full_ledger_validation, release, analyser), "/db", "/config/config.json", threshold)
+                                      full_ledger_validation, release, checked), "/db", "/config/config.json", threshold)
 
     def seed_chain():
         d = work / "seed"
@@ -379,13 +400,14 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
             shutil.rmtree(d, ignore_errors=True)
             shutil.rmtree(src, ignore_errors=True)
 
-    try:
-        with ThreadPoolExecutor(max_workers=jobs + 1) as pool:
-            futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
-            for f in futures:
-                f.result()
-    finally:  # however the run ends, no later one takes up rows of a source that changed
-        source.require_unchanged()
+    with own_analyser(release, analyser, work) as checked:
+        try:
+            with ThreadPoolExecutor(max_workers=jobs + 1) as pool:
+                futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
+                for f in futures:
+                    f.result()
+        finally:  # however the run ends, no later one takes up rows of a source that changed
+            source.require_unchanged()
     if failed:
         raise NotProjected(failed)
     return index.rows

@@ -1177,7 +1177,7 @@ class ReferenceImageTest(unittest.TestCase):
         self.assertEqual((default.archive_name, default.archive_url, default.archive_sha256, default.archive_size,
                           default.binary_hashes),
                          (pri.ARCHIVE_NAME, pri.ARCHIVE_URL, pri.ARCHIVE_SHA256, pri.ARCHIVE_SIZE, pri.BINARY_HASHES))
-        self.assertEqual(sorted(pri.RELEASES), ["11.1.3", "11.2.1", "11.2.4", "12.0.0"])
+        self.assertEqual(sorted(pri.RELEASES), ["11.1.3", "11.2.1", "11.2.4", "12.0.0", "12.0.1"])
         for version, release in pri.RELEASES.items():
             self.assertEqual(release.version, version)
             self.assertEqual(release.tag, f"cardano-reference-{version}:local")
@@ -1275,7 +1275,7 @@ class ReleaseVerificationTest(unittest.TestCase):
         import prepare_reference_image as pri
         from oracle.analyse import ANALYSERS
         pinned = {a.version: a.sha256 for a in ANALYSERS.values()}
-        supplied = {"11.2.4", "12.0.0"}
+        supplied = {"11.2.4", "12.0.1"}
         for version in sorted(supplied):
             self.assertEqual(pri.analyser_hashes(pri.RELEASES[version]), {"db-analyser": pinned[version]})
         for version in sorted(set(pri.RELEASES) - supplied):
@@ -1521,7 +1521,7 @@ class NodeImageTest(unittest.TestCase):
             testnet.chmod(0o755)
             script = (cluster.DIJKSTRA_GENESIS_SCRIPT.replace(cluster.OWN_NODE, str(node))
                       .replace("/opt/reference/bin/cardano-testnet", str(testnet)).replace("/tmp/env", str(env)))
-            for version, written in (("11.1.3", ""), ("11.2.4", ""), ("12.0.0", "{}\n"), ("12.1.0", "{}\n")):
+            for version, written in (("11.1.3", ""), ("11.2.4", ""), ("12.0.0", "{}\n"), ("12.0.1", "{}\n"), ("12.1.0", "{}\n")):
                 node.write_text(f"#!/bin/sh\necho 'cardano-node {version} - linux-x86_64 - ghc-9.6'\necho 'git rev 0'\n")
                 node.chmod(0o755)
                 ran = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True, check=True)

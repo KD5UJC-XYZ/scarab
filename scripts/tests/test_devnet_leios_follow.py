@@ -5,6 +5,7 @@ follower and the command line. No Docker.
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
+import itertools
 import json
 import os
 import pathlib
@@ -20,6 +21,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from devnet import cbor, cli, cluster, ntclocal, ntcquery  # noqa: E402
+from devnet.leios_traces import TRANSLATED  # noqa: E402
+from devnet.nodebuilds import NodeBuild, NodeRelease  # noqa: E402
 from devnet.scenarios import leios_elections as elections  # noqa: E402
 from devnet.scenarios import leios_follow as lf  # noqa: E402
 from devnet.scenarios import leios_traffic as lt  # noqa: E402
@@ -875,8 +878,11 @@ class CliTest(unittest.TestCase):
         self.assertNotIn("leios", command)
 
     def test_beside_a_release_the_follower_mirrors_that_releases_build(self):
-        release = lf.RELEASE_BUILDS["d9ee5c7aae585c611c1f16111da100955451b998"]
-        for own in (True, False):
+        self.assertEqual(lf.RELEASE_BUILDS, {r.revision: "12.0" for r in NodeRelease if r.build is NodeBuild.RELEASE_12_0})
+        for revision, own in itertools.product(lf.RELEASE_BUILDS, (True, False)):
+            self.assertEqual((lt.committee_delay(revision), lt.samples_adaptive_endorsements(revision), TRANSLATED[revision]),
+                             (3, False, True))
+            release = lf.RELEASE_BUILDS[revision]
             command = lf.follower_command("n", 2, 2, own_classes=own, release=release)
             self.assertEqual(command[command.index("--reference-build") + 1], "12.0")
         with patch.object(lf, "running_reference", lambda _: ("image", "644be6202a64dda12d2d622b90a712af0aeccc6d")), \

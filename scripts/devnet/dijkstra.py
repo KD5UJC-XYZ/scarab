@@ -38,7 +38,8 @@ LEIOS_NODE_REVISION = "644be6202a64dda12d2d622b90a712af0aeccc6d"
 IMAGE_CONFIG = "/app/config"
 # The `--reference-build` of the Scala node beside a release run with `--node-image`, by the git revision its
 # `cardano-node --version` reports; the image's own node is the Leios build's
-RELEASE_BUILDS = {"d9ee5c7aae585c611c1f16111da100955451b998": "12.0"}
+RELEASE_BUILDS = {"d9ee5c7aae585c611c1f16111da100955451b998": "12.0",
+                  "3d11801b2dbec354dfcd66943981f553a6b0093b": "12.0"}
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")
 SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "dijkstra")

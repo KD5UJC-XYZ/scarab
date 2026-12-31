@@ -104,44 +104,50 @@ its `query ledger-state` returned no JSON, so the blocks-made count and the ledg
 such a run shows is the block path: the pools' logs (`AddedToCurrentChain` of the Scala node's blocks, and no refusal)
 and the whole UTxO ([#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7692609447)).
 
-## The 12.0 build: cardano-node 12.0.0
+## The 12.0 build: cardano-node 12.0.1 and 12.0.0
 
-`--release 12.0.0` builds `cardano-reference-12.0.0:local` from the release that the `12.0` reference build
+`--release 12.0.1` builds `cardano-reference-12.0.1:local` from the release that the `12.0` reference build
 mirrors ([#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979)), as the
-[ADR 0001 amendment of 2026-12-25](adr/0001-haskell-node-as-reference.md#amendment-2026-12-25-a-120-build-is-planned-for-cardano-node-1200)
+[ADR 0001 amendment of 2026-12-30](adr/0001-haskell-node-as-reference.md#amendment-2026-12-30-the-120-line-moves-to-cardano-node-1201)
 says. No scenario or workflow uses this image by default. Upstream
 publishes the release as a pre-release.
 
-- [Official archive](https://github.com/IntersectMBO/cardano-node/releases/download/12.0.0/cardano-node-12.0.0-linux-amd64.tar.gz)
-- Size: 266462815 bytes
-- SHA-256: `09d1824f97604147b648f9d5f846e66c3b6bb063fd5d12c9dd3e26ef8ed28830`, also listed in the
-  [official checksum manifest](https://github.com/IntersectMBO/cardano-node/releases/download/12.0.0/cardano-node-12.0.0-sha256sums.txt)
-- Release source revision: `d9ee5c7aae585c611c1f16111da100955451b998`
-- Component versions: node 12.0.0, CLI 12.0.0.0, testnet 12.0.0 (its version output calls itself
+- [Official archive](https://github.com/IntersectMBO/cardano-node/releases/download/12.0.1/cardano-node-12.0.1-linux-amd64.tar.gz)
+- Size: 266467673 bytes
+- SHA-256: `8002969e54f19a620c94f31ae55d3d8d11a2de7c708500fdbb5dbd8d0ba2cce6`, also listed in the
+  [official checksum manifest](https://github.com/IntersectMBO/cardano-node/releases/download/12.0.1/cardano-node-12.0.1-sha256sums.txt)
+- Release source revision: `3d11801b2dbec354dfcd66943981f553a6b0093b`
+- Component versions: node 12.0.1, CLI 12.0.0.0, testnet 12.0.0 (its version output calls itself
   `cardano-node` and has a zero git stamp; it links API 12.0.0.0).
 - The pinned base image is the same as 11.1.3's, and the same checks apply.
-- The image's `db-analyser` is 11.1.3's here too. `--release 12.0.0 --analyser <directory>` writes the one of the
-  12.0.0 archive to `<directory>/db-analyser` and builds no image.
+- The image's `db-analyser` is 11.1.3's here too. `--release 12.0.1 --analyser <directory>` writes the one of the
+  12.0.1 archive to `<directory>/db-analyser` and builds no image.
 
 ```sh
-python3 scripts/prepare_reference_image.py --release 12.0.0 /absolute/path/cardano-node-12.0.0-linux-amd64.tar.gz
-python3 scripts/prepare_reference_image.py --release 12.0.0 --download --pull-base
+python3 scripts/prepare_reference_image.py --release 12.0.1 /absolute/path/cardano-node-12.0.1-linux-amd64.tar.gz
+python3 scripts/prepare_reference_image.py --release 12.0.1 --download --pull-base
 ```
 
 Its pools run as those of 11.2.4 do, with the 11.1.3 image's tools:
-`python3 scripts/devnet.py --name <yours> up --node-image cardano-reference-12.0.0:local`, and `soak`, `ntc` and
+`python3 scripts/devnet.py --name <yours> up --node-image cardano-reference-12.0.1:local`, and `soak`, `ntc` and
 `pool` with the same option, which chooses the reference nodes' image only: the build the Scala node runs as is
-`--reference-build` (`12.0` beside this image). cardano-node 12.0.0 always reads the Dijkstra genesis its configuration names, and
-the file that 11.1.3's `create-env` writes lacks a field of it, so with a pool of 12.0.0 the devnet takes that one
-file from the 12.0.0 image's own `create-env`. It also drops `ExperimentalProtocolsEnabled` from the configuration
-of every node: with that key an 11.x node and a 12.0.0 node refuse each other at the handshake. The chain is in
+`--reference-build` (`12.0` beside this image). cardano-node 12.0.1 always reads the Dijkstra genesis its configuration names, and
+the file that 11.1.3's `create-env` writes lacks a field of it, so with a pool of 12.0.1 the devnet takes that one
+file from the 12.0.1 image's own `create-env`. It also drops `ExperimentalProtocolsEnabled` from the configuration
+of every node: with that key an 11.x node and a 12.0.1 node refuse each other at the handshake. The chain is in
 Conway at the version the 11.1.3 genesis starts in.
 
 For Dijkstra and Leios, `python3 scripts/devnet.py --name <yours> leios-traffic --follow --node-image
-cardano-reference-12.0.0:local` runs the Leios cluster with the `cardano-node` and `cardano-cli` of 12.0.0. The
+cardano-reference-12.0.1:local` runs the Leios cluster with the `cardano-node` and `cardano-cli` of 12.0.1. The
 network's genesis files and configuration stay those of the pinned Leios testnet image, whose container the nodes run
 in, so that image must be present too. The scenario starts the Scala node with `--reference-build 12.0`, so it needs a
 node that runs that build.
+
+`--release 12.0.0` builds `cardano-reference-12.0.0:local` the same way from the release before it, which the build was
+pinned at until 2026-12-30: archive 266462815 bytes, SHA-256
+`09d1824f97604147b648f9d5f846e66c3b6bb063fd5d12c9dd3e26ef8ed28830`, source revision
+`d9ee5c7aae585c611c1f16111da100955451b998`. Its Haskell sources and dependencies are 12.0.1's, and the `db-analyser` of the two
+archives is the same file; the ledger state comparison needs 12.0.1 in pool 1, whose chain it reads.
 
 ## What the script verifies
 

@@ -263,3 +263,15 @@ describes is removed: every command that takes `--reference-build` takes `12.0`,
 endorser blocks that replaying a certifying block needs. What still differs from 12.0.0 is
 listed on [#1979](https://github.com/KD5UJC-XYZ/scarab/issues/1979). The build is `PreRelease`, as upstream publishes
 12.0.0 as a pre-release. The default stays `11.1`; moving it stays the owner's decision.
+
+## Amendment (2026-12-30): the 12.0 line moves to cardano-node 12.0.1
+
+cardano-node [12.0.1](https://github.com/IntersectMBO/cardano-node/releases/tag/12.0.1), tag `12.0.1` at `3d11801b`,
+was released on 2026-12-26, again as a pre-release, and the `12.0` build is pinned at it. Compared with 12.0.0
+(`d9ee5c7a`), it changes no Haskell source, no dependency bound and not `cabal.project`, so the other rows of the table of the
+[amendment of 2026-12-25](#amendment-2026-12-25-a-120-build-is-planned-for-cardano-node-1200) hold for it, and what
+Scarab's code, tests and documents say of 12.0.0's sources holds for 12.0.1's; those citations stay as they are. What
+it changes is the Dijkstra genesis of mainnet, preprod and Preview, whose `minPoolMargin` is 0 and no longer 0.015, with
+`DijkstraGenesisHash`; the files built into Scarab for `12.0` are the corrected ones. The build keeps its name and its
+`state` layout, so no snapshot changes. The one
+item of [the re-pin inventory](../data/reference-inventory/Release12_0-d9ee5c7a-3d11801b.json) is the package's version.
