@@ -126,7 +126,8 @@ def cost_model_values(raw_hex):
 
     Query.scala exposes original proposal field bytes; the reference state query exposes a
     decoded CostModels value. Validate the complete field and compare that value instead of
-    contrasting its reference re-encoding with original signed-transaction bytes.
+    contrasting its reference re-encoding with original signed-transaction bytes. Of a language named
+    twice the last entry counts, as in the reference before Conway (`CostModels.hs:306-316` of cardano-ledger `f649f975`).
     """
     raw = bytes.fromhex(raw_hex)
     if not raw or raw[0] >> 5 != 5:
@@ -155,8 +156,8 @@ def cost_model_values(raw_hex):
             parameters, pos = ntcquery.decode(raw, pos)
         except (ntcquery.Incomplete, IndexError, TypeError) as error:
             raise ValueError("malformed proposal cost-model entry") from error
-        if type(language) is not int or not 0 <= language <= 255 or str(language) in values:
-            raise ValueError("proposal cost-model languages must be distinct Word8 values")
+        if type(language) is not int or not 0 <= language <= 255:
+            raise ValueError("proposal cost-model languages must be Word8 values")
         if not isinstance(parameters, list) or any(type(n) is not int or not -(2 ** 63) <= n < 2 ** 63
                                                    for n in parameters):
             raise ValueError("proposal cost-model parameters must be complete Int64 vectors")

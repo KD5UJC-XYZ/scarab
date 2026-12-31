@@ -67,9 +67,12 @@ class ProposalCostModelTest(unittest.TestCase):
         self.assertEqual(eraview.cost_model_values('bfff'), {})
         self.assertEqual(eraview.cost_model_values('a0'), {})
 
-    def test_malformed_trailing_duplicate_and_wrong_typed_fields_are_rejected(self):
+    def test_of_a_language_named_twice_the_last_entry_counts(self):
+        self.assertEqual(eraview.cost_model_values('a2008101008102'), {'0': [2]})
+
+    def test_malformed_trailing_and_wrong_typed_fields_are_rejected(self):
         bad = [b'', b'\x80', b'\xa1', b'\xb8', b'\xbf\x00\x80',
-               eratx.enc(self.models) + b'\x00', b'\xa2\x00\x80\x00\x80',
+               eratx.enc(self.models) + b'\x00',
                eratx.enc({True: [1]}), eratx.enc({-1: [1]}), eratx.enc({256: [1]}),
                eratx.enc({0: True}), eratx.enc({0: [True]}), eratx.enc({0: [b'bytes']}),
                eratx.enc({0: [2 ** 63]}), eratx.enc({0: [-(2 ** 63) - 1]})]

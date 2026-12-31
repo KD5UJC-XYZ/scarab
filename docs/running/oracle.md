@@ -5,14 +5,15 @@ Part of [Running the node and the devnet scenarios](../running.md).
 
 ## Ledger state against the Haskell node (the oracle, roadmap K1)
 
-Following a chain shows that valid blocks are accepted. The oracle shows that the ledger state is the
-same: at the first block of every epoch the Scala node writes a digest of its state (`--dump-state`), the
+Following a chain shows that valid blocks are accepted. The oracle compares the ledger state too, in a
+projection (what that leaves out is listed below): at the first block of every epoch the Scala node
+writes a digest of its state (`--dump-state`), the
 reference image's `db-analyser` stores the Haskell ledger state after the same block, and
 `scripts/oracle_compare.py` decodes that snapshot (`scripts/oracle/`) into the same projection and
 compares. The projection is the one the devnet comparison uses (`Projection.node`): UTxO, fees,
 deposits, treasury, reserves, accounts, pools and their parameters, DReps, the three stake snapshots,
 the reward update, the pool distribution, protocol parameters, block counts, the Praos nonces and
-opcert counters and, from Conway, the whole governance state (proposals and votes, committee, constitution,
+opcert counters and, from Conway, the governance state (proposals and votes, committee, constitution,
 ratification state, DRep distribution, committee hot keys, donations).
 
 A map with more than 64 entries is reduced to its entry count and the sum, modulo 2^256, of the

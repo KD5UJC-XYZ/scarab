@@ -238,6 +238,8 @@ def table_entries(buf):
             return offsets, pos
         offsets.append(pos)
         pos, klen = _head(buf, pos, 2)
+        if klen != 34:
+            raise ValueError(f"tables: a key of {klen} bytes, not of a transaction id and a Word16")
         pos += klen
         pos, vlen = _head(buf, pos, 2)
         pos += vlen

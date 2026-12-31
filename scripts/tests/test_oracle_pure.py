@@ -156,6 +156,16 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("buckets", found[0][1])
 
+    def test_proposals_reduced_to_a_digest_are_compared_as_one(self):
+        proposals = {f"{i:056x}": {"0": "01"} for i in range(65)}
+        other = {**proposals, f"{0:056x}": {"0": "02"}}
+        reference = {"era": "babbage", "ppup": {"current": digest.digest_of(proposals.items()), "future": {}}}
+        with tempfile.TemporaryDirectory() as root:
+            scala = pathlib.Path(root) / "scala.json"
+            for theirs, differences in ((proposals, 0), (other, 1)):
+                scala.write_text(json.dumps({"ppup": {"current": digest.digest_of(theirs.items()), "future": {}}}))
+                self.assertEqual(len(compare.compare_files(reference, scala)), differences)
+
     def test_a_digest_is_compared_with_an_unreduced_object(self):
         plain = {"a": 1, "b": 2}
         self.assertEqual(compare.diff({"m": digest.digest_of(plain.items())}, {"m": plain}), [])
@@ -309,7 +319,10 @@ class LeaderKeyTest(unittest.TestCase):
         snapshot.projection(with_utxo=False)
         pools = snapshot.state[1][5][0]
         pool = next(iter(pools))
-        pools[pool] = [*pools[pool], [b"key"]]
+        three = pools[pool]
+        pools[pool] = [*three, []]
+        snapshot.projection(with_utxo=False)
+        pools[pool] = [*three, [b"key"]]
         with self.assertRaisesRegex(ValueError, "a pool's BLS key: no era before Dijkstra has it"):
             snapshot.projection(with_utxo=False)
 
@@ -1004,8 +1017,11 @@ class WholeFilesTest(unittest.TestCase):
                 mempack.table_entries(raw)
 
     def test_keys_and_values_have_to_be_byte_strings(self):
-        self.assertEqual(len(mempack.table_entries(b"\x81\xa1\x41k\x41v")[0]), 1)
-        for raw in (b"\x81\xa1\x61k\x41v", b"\x81\xa1\x41k\x61v", b"\x81\xa1\x5fk\x41v"):
+        key = b"\x58\x22" + bytes(34)
+        self.assertEqual(len(mempack.table_entries(b"\x81\xa1" + key + b"\x41v")[0]), 1)
+        with self.assertRaisesRegex(ValueError, "a key of 35 bytes"):
+            mempack.table_entries(b"\x81\xa1\x58\x23" + bytes(35) + b"\x41v")
+        for raw in (b"\x81\xa1\x61k\x41v", b"\x81\xa1" + key + b"\x61v", b"\x81\xa1\x5fk\x41v"):
             with self.subTest(raw.hex()), self.assertRaisesRegex(ValueError, "major type 2 expected"):
                 mempack.table_entries(raw)
 
@@ -1104,7 +1120,11 @@ class CompareDirsTest(unittest.TestCase):
                 for use in (lambda: compare.compare_dirs(root, root, root / "results.json"), lambda: reference.Index(root)):
                     with self.subTest(version), self.assertRaisesRegex(ledger.OldProjection, "regenerate them"):
                         use()
-            (root / "index.jsonl").write_text(json.dumps({**row, "projection": ledger.PROJECTION}) + "\n")
+            now = json.dumps({**row, "projection": ledger.PROJECTION}) + "\n"
+            (root / "index.jsonl").write_text(json.dumps(row) + "\n" + now)
+            with self.assertRaises(ledger.OldProjection):
+                reference.Index(root)
+            (root / "index.jsonl").write_text(now)
             self.assertEqual(list(reference.Index(root).rows), [1])
 
     def test_complete_rejects_missing_or_wrong_block_even_when_projection_matches(self):

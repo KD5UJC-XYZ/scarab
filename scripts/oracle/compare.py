@@ -90,7 +90,7 @@ def compare_files(reference, scala_path):
     for said in ("era", "notProjected"):  # of the reading, not of the state
         ref.pop(said, None)
     for side in (ref, scala):  # cost models by their values: Scala keeps the bytes that were signed
-        if "ppup" in side:
+        if "ppup" in side and not any(map(is_digest, side["ppup"].values())):
             side["ppup"] = eraview.proposal_values(side["ppup"])[0]
     return diff(ref, scala, scala_only(reference["era"]))
 

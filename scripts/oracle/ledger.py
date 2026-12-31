@@ -251,9 +251,9 @@ class Layout(enum.Enum):
         stake of each pool that has a delegator, and the sum of the active stake, or 1 when there is none
         (`SnapShots.hs:689-704` and `Stake.hs:157-160` of `48bf9494`)."""
         if self is not Layout.NODE_12_0:
-            keyed = self is Layout.NODE_11_2 and any(len(v) == 4 for v in nes[5][0].values())
+            keyed = self is Layout.NODE_11_2 and any(len(v) == 4 and v[3] for v in nes[5][0].values())
             for v in nes[5][0].values():
-                fields(v, 4 if keyed and len(v) == 4 else 3, "a pool of the leaders' distribution")
+                fields(v, 4 if self is Layout.NODE_11_2 and len(v) == 4 else 3, "a pool of the leaders' distribution")
             return ({"total": nes[5][1], "pools": {p.hex(): v[1] for p, v in nes[5][0].items()}},
                     {BLS_KEY} if keyed else set())
         return {"total": sum(coin for coin, _ in set_[0].values()) or 1,

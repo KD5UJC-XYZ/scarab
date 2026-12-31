@@ -147,10 +147,9 @@ class Index:
         self.lock = threading.Lock()
         self.rows = {}
         if self.file.exists():
-            for line in self.file.read_text().splitlines():
-                r = json.loads(line)
-                self.rows[r["epoch"]] = r
-            ledger.require_current(self.rows.values(), self.file)
+            kept = [json.loads(line) for line in self.file.read_text().splitlines()]
+            ledger.require_current(kept, self.file)
+            self.rows = {r["epoch"]: r for r in kept}
 
     def add(self, row):
         with self.lock:
