@@ -39,6 +39,10 @@ on:
         description: 'cbor-decoding, both eras (skipped while its tool is absent)'
         type: boolean
         default: true
+      drift:
+        description: 'Also judge the published score, as the nightly run does (the way to repeat a red night)'
+        type: boolean
+        default: false
       publish:
         description: 'Publish the reports to KD5UJC-XYZ/scarab-conformance (main only)'
         type: boolean
@@ -141,7 +145,7 @@ jobs:
 
       - name: Compare with the published reports and the corpora upstream
         id: drift
-        if: ${{ always() && github.event_name == 'schedule' }}
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.drift) }}
         env:
           GH_TOKEN: ${{ github.token }}
         # The verdict is the `drift` job's, so that this job, whose reports the next night reads, stays green.
@@ -170,7 +174,7 @@ jobs:
   drift:
     name: the published score is current
     needs: [reports]
-    if: ${{ always() && github.event_name == 'schedule' }}
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.drift) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

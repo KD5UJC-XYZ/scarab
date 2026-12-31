@@ -61,8 +61,7 @@ def problems(name, workflow):
             used = True
             if ref != RESOLVED or "source" not in needs(job):
                 found.append(f"{name}: job {key} does not check out the resolved commit")
-        caches = any(str(step.get("uses", "")).startswith("actions/cache") for step in job.get("steps", []))
-        if ("uses" in job or caches) and job.get("cache-mode") != "read":
+        if refs and job.get("cache-mode") != "read":
             found.append(f"{name}: job {key} may write a cache")
     if not used:
         found.append(f"{name}: no job uses the resolved commit")
@@ -88,11 +87,12 @@ class ScheduledWorkflowsTest(unittest.TestCase):
 
     def test_a_job_on_another_commit_is_found(self):
         checkout = {"uses": "actions/checkout@x", "with": {"ref": RESOLVED}}
-        good = {"jobs": {"source": {"uses": SOURCE}, "a": {"needs": ["source"], "steps": [checkout]}}}
+        good = {"jobs": {"source": {"uses": SOURCE}, "a": {"needs": ["source"], "cache-mode": "read", "steps": [checkout]}}}
         self.assertEqual(problems("w.yml", good), [])
-        for bad in ({"needs": ["source"], "steps": [{"uses": "actions/checkout@x"}]}, {"steps": [checkout]},
+        for bad in ({"needs": ["source"], "cache-mode": "read", "steps": [{"uses": "actions/checkout@x"}]},
+                    {"cache-mode": "read", "steps": [checkout]},
                     {"needs": ["source"], "steps": []},
-                    {"needs": ["source"], "steps": [checkout, {"uses": "actions/cache@x"}]}):
+                    {"needs": ["source"], "steps": [checkout]}):
             with self.subTest(bad):
                 self.assertEqual(len(problems("w.yml", {"jobs": {**good["jobs"], "a": bad}})), 1)
         self.assertEqual(len(problems("w.yml", {"jobs": {"a": good["jobs"]["a"]}})), 1)

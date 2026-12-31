@@ -376,14 +376,15 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn(scenario, reports)
         self.assertIn("scripts/conformance/drift.py", reports)
         drift = workflow().split("\n  drift:\n", 1)[1].split("\n  turbo:\n", 1)[0]
-        self.assertIn("if: ${{ always() && github.event_name == 'schedule' }}", drift)
+        self.assertIn("if: ${{ always() && (github.event_name == 'schedule' || inputs.drift) }}", drift)
         self.assertIn('if [ "$DRIFT" != false ]; then', drift, "a check that did not run is not a pass")
         self.assertNotIn("continue-on-error", drift)
 
     def test_publication_takes_what_each_job_gave_and_never_an_any_cpu_run(self):
         publish_job = workflow().split("\n  publish:\n", 1)[1]
-        self.assertIn("needs: [reports, turbo]", publish_job)
-        self.assertIn("if: ${{ always() && inputs.publish && needs.reports.result != 'failure'", publish_job)
+        self.assertIn("needs: [source, reports, turbo]", publish_job)
+        self.assertIn("if: ${{ always() && inputs.publish && needs.source.result == 'success' && "
+                      "needs.reports.result != 'failure'", publish_job)
         self.assertIn("if: ${{ needs.turbo.result == 'success' }}", publish_job)
         self.assertIn('if [ "$ANY_CPU" = true ]; then', publish_job)
         self.assertIn('"${runs[@]}" | tee -a "$GITHUB_STEP_SUMMARY"', publish_job)
