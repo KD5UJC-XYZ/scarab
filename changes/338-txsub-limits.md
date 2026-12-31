@@ -8,6 +8,14 @@
   for more ids than the unacknowledged window of ten still ends the connection, as it does in the reference.
 - **A transaction a peer sends twice in one reply is taken once.** Both copies went to the mempool; the reference's
   default (`TxSubmissionLogicV1`) inbound side keys a reply by transaction id and takes the last copy, keeping the peer.
+- **A peer that delivers a transaction of exactly `maxTxSize` = 65,536 in a form with its validity flag is no longer
+  disconnected.** One transaction of a reply was held to 65,536 bytes, and a longer one ended the whole connection with
+  `tx-submission-2 decode: string limit exceeded`, again on every reconnection for as long as the peer held the
+  transaction. The ledger's size does not count the validity flag, so a transaction of 65,536 bytes to the ledger is
+  65,537 bytes on the wire, as a definite list, in the forms that hold the flag (Alonzo to Conway, and Dijkstra's
+  four-part form; Dijkstra's three-part form has no flag and is not longer). The bound is now 65,540 bytes. It remains a
+  bound of Scarab's own: the reference's codec bounds a transaction only by the 2,500,000 bytes of the reply that
+  carries it.
 
 ### Changed (TxSubmission2, #338)
 - **A peer's request that breaks the protocol is refused for the reference's reason, presented as the reference does.** The
