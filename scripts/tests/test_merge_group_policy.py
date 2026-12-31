@@ -265,5 +265,97 @@ class MergeGroupPolicyTests(unittest.TestCase):
         self.assertEqual(step["run"], 'python3 scripts/merge_group_policy.py --git-dir "$RUNNER_TEMP/merge-group.git"')
 
 
+class PromotionGroupTests(unittest.TestCase):
+    """main: B; dev: B, D1, D2; the queue of main merges D1, as GitHub does, into one commit with parents B and D1."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.base = self.commit("a.txt", "one")
+        self.git("checkout", "-q", "-b", "dev")
+        self.snapshot = self.commit("a.txt", "two")
+        self.commit("a.txt", "three")
+        self.merged = self.merge(self.base, self.snapshot)
+        self.evidence = mock.patch.object(group_policy.promotion_evidence, "check_commit", return_value=7)
+        self.asked = self.evidence.start()
+        self.addCleanup(self.evidence.stop)
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.work), *args], check=True, capture_output=True, text=True,
+                              env=ENV).stdout.strip()
+
+    def commit(self, name, text):
+        (self.work / name).write_text(text, encoding="utf-8")
+        self.git("add", name)
+        self.git("commit", "-q", "-m", text)
+        return self.git("rev-parse", "HEAD")
+
+    def merge(self, *parents, tree=None):
+        args = [arg for parent in parents for arg in ("-p", parent)]
+        return self.git("commit-tree", tree or parents[-1] + "^{tree}", *args, "-m", "promotion")
+
+    def check(self, head=None, ref=None, source=None, entries=None, mode="dev-only-main"):
+        head = head or self.merged
+        self.git("update-ref", f"refs/heads/gh-readonly-queue/main/pr-8-{self.base}", head)
+        remote = self.tmp / "remote.git"
+        if not remote.exists():
+            self.git("clone", "-q", "--bare", str(self.work), str(remote))
+            for key in ("uploadpack.allowAnySHA1InWant", "uploadpack.allowFilter"):
+                subprocess.run(["git", "-C", str(remote), "config", key, "true"], check=True, env=ENV)
+        else:
+            self.git("push", "-q", "--force", str(remote), "refs/heads/*:refs/heads/*")
+        source = source or self.snapshot
+        pr = pull_request(8, source, self.base)
+        pr["head"]["ref"] = ref or f"promote/{source}"
+        pr["body"] = ""
+
+        def api(*args):
+            path = next((a for a in args if a.startswith("repos/") or a == "graphql"), None)
+            if path == "graphql":
+                nodes = [{"position": p, "headCommit": {"oid": h}, "pullRequest": {"number": n}}
+                         for p, h, n in entries or [(1, head, 8)]]
+                return json.dumps({"data": {"repository": {"mergeQueue": {"entries": {
+                    "totalCount": len(nodes), "nodes": nodes, "pageInfo": {"hasNextPage": False}}}}}})
+            return json.dumps(pr) if path == "repos/example/scarab/pulls/8" else ""
+        group = {"repository": {"id": 42}, "merge_group": {
+            "base_ref": "refs/heads/main", "base_sha": self.base, "head_sha": head,
+            "head_ref": f"refs/heads/gh-readonly-queue/main/pr-8-{self.base}"}}
+        store = tempfile.mkdtemp(dir=self.tmp)
+        git = group_policy.Git(Path(store) / "group.git", f"file://{remote}", dict(ENV))
+        return group_policy.check(group, "example/scarab", 42, mode, api, git, NOW)
+
+    def refused(self, message, **kwargs):
+        with self.assertRaisesRegex(policy.PolicyError, message):
+            self.check(**kwargs)
+
+    def test_a_snapshot_with_its_evidence_passes(self):
+        self.assertEqual([p["number"] for p in self.check()["pullRequests"]], [8])
+        self.assertEqual(self.asked.call_args.args[1:], ("example/scarab", self.snapshot))
+
+    def test_a_snapshot_without_its_evidence_is_refused_in_the_queue(self):
+        self.asked.side_effect = policy.PolicyError("the promotion's tests have not run")
+        self.refused("#8: the promotion's tests have not run")
+
+    def test_another_pull_request_on_the_same_commit_is_refused(self):
+        for ref in ("feature", "dev", f"promote/{self.base}"):
+            with self.subTest(ref):
+                self.refused("does not merge its promote/", ref=ref)
+        self.refused("does not merge its promote/", source=self.base)
+
+    def test_a_commit_that_is_not_the_merge_of_main_and_the_snapshot_is_refused(self):
+        self.refused("must merge", head=self.merge(self.base, tree=self.snapshot + "^{tree}"))
+        self.refused("must merge", head=self.merge(self.base, self.git("rev-parse", "dev"), self.snapshot))
+        self.refused("another entry is ahead", head=self.merge(self.snapshot, self.snapshot))
+        self.refused("main has a change that dev lacks",
+                     head=self.merge(self.base, self.snapshot, tree=self.base + "^{tree}"))
+
+    def test_before_the_cutover_main_squashes_as_before(self):
+        self.refused("the queue must squash", mode="transition")
+
+
 if __name__ == "__main__":
     unittest.main()

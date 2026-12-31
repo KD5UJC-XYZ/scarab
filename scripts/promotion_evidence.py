@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Whether a commit may be promoted to `main`: it is on `dev`, and the promotion's tests passed on it.
+
+    promotion_evidence.py --event EVENT.json      the pull request event of a promotion; any other pull request passes
+    promotion_evidence.py --commit SHA            the same question for a commit
+
+A promotion comes from `promote/<commit>`, an unmoving snapshot of `dev` (`pr_policy.promotion`). Its evidence is the
+newest run of `.github/workflows/promotion-tests.yml` started by hand on that branch at that commit, as GitHub recorded
+the run: a run on another branch, by another event or of another commit does not count, and an older run that passed does
+not outweigh a newer one that did not. Every job of it is read, each at its latest attempt, and must have succeeded: a
+run's own conclusion can turn green when only some of its failed jobs were run again. Only `MAY_SKIP` may be skipped, and
+each test of `TESTS` must have a job that ran.
+
+Every read fails closed. Read-only `gh api` calls; pure standard library.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import os
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pr_policy as policy  # noqa: E402
+from pr_policy import require  # noqa: E402
+
+WORKFLOW = "promotion-tests.yml"
+# the jobs of promotion-tests.yml, each a nightly test (scripts/tests/test_promotion_evidence.py)
+TESTS = frozenset({"e2e", "fuzz", "faults", "conformance", "secret-timing", "devnet-compose"})
+# what conformance.yml does for its nightly run or a publication alone
+MAY_SKIP = frozenset({"conformance / the published score is current", "conformance / measure uplc-turbo",
+                      "conformance / publish to the reports repository"})
+SOURCE = " / source / "
+
+
+def read(api, what, *args):
+    answer = api(*args)
+    try:
+        return json.loads(answer)
+    except ValueError as error:
+        raise policy.PolicyError(f"the API's answer for {what} is not JSON") from error
+
+
+def newest_run(api, repository, commit):
+    """The newest run of the promotion's tests on `promote/<commit>` at `commit`."""
+    branch = f"promote/{commit}"
+    listed = read(api, "the promotion's test runs",
+                  f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
+                  f"?event=workflow_dispatch&branch={branch}&head_sha={commit}&per_page=100")
+    runs = listed.get("workflow_runs") if isinstance(listed, dict) else None
+    require(isinstance(runs, list) and listed.get("total_count") == len(runs),
+            "the promotion's test runs were not all read")
+    mine = [run for run in runs if isinstance(run, dict) and type(run.get("id")) is int
+            and run.get("head_branch") == branch and run.get("head_sha") == commit
+            and run.get("event") == "workflow_dispatch"
+            and str(run.get("path", "")).split("@", 1)[0] == f".github/workflows/{WORKFLOW}"
+            and (run.get("head_repository") or {}).get("full_name") == repository]
+    require(mine, f"the promotion's tests have not run on {branch}: "
+            f"gh workflow run {WORKFLOW} --ref {branch}, then run this check again")
+    return max(mine, key=lambda run: run["id"])
+
+
+def check_jobs(jobs):
+    """Every job succeeded, only MAY_SKIP was skipped, and each test of TESTS ran."""
+    bad = [f"{job.get('name')}: {job.get('conclusion') or job.get('status')}" for job in jobs
+           if job.get("conclusion") != "success"
+           and not (job.get("conclusion") == "skipped" and job.get("name") in MAY_SKIP)]
+    require(not bad, "the promotion's tests did not all pass: " + "; ".join(sorted(bad)))
+    ran = {str(job["name"]).split(" / ", 1)[0] for job in jobs
+           if job.get("conclusion") == "success" and SOURCE not in str(job["name"])}
+    require(ran == TESTS, f"the promotion's run held other tests than {sorted(TESTS)}: {sorted(ran)}")
+
+
+def check_commit(api, repository, commit):
+    """The id of the run that shows `commit` may be promoted; `PolicyError` with the reason otherwise."""
+    require(isinstance(commit, str) and policy.COMMIT.fullmatch(commit), "missing full source commit")
+    compared = read(api, "the comparison with dev", f"repos/{repository}/compare/{commit}...dev?per_page=1")
+    require(((compared.get("merge_base_commit") or {}) if isinstance(compared, dict) else {}).get("sha") == commit,
+            f"{commit[:9]} is not a commit of dev")
+    run = newest_run(api, repository, commit)
+    require(run.get("status") == "completed", f"the promotion's tests are still running (run {run['id']})")
+    jobs, page = [], 1
+    while True:
+        answer = read(api, "the jobs of the promotion's tests",
+                      f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100&page={page}")
+        batch = answer.get("jobs") if isinstance(answer, dict) else None
+        require(isinstance(batch, list) and all(isinstance(job, dict) and isinstance(job.get("name"), str)
+                                                for job in batch) and type(answer.get("total_count")) is int,
+                "a page of the promotion's jobs was not read whole")
+        jobs += batch
+        if len(jobs) >= answer["total_count"] or not batch:
+            break
+        page += 1
+    require(len(jobs) == answer["total_count"], "the jobs of the promotion's tests were not all read")
+    check_jobs(jobs)
+    require(run.get("conclusion") == "success", f"the promotion's test run {run['id']} ended {run.get('conclusion')}")
+    return run["id"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY"))
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--event", type=Path)
+    what.add_argument("--commit")
+    args = parser.parse_args()
+    require(args.repository is not None and policy.REPOSITORY.fullmatch(args.repository), "invalid repository identity")
+    commit = args.commit
+    if args.event is not None:
+        pr = json.loads(args.event.read_text(encoding="utf-8")).get("pull_request") or {}
+        if not policy.promotion(pr):
+            print("not a promotion: nothing to check")
+            return
+        commit = pr["head"]["sha"]
+    from merge_group_policy import gh
+    print(f"{commit} may be promoted: run {check_commit(gh, args.repository, commit)}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except policy.PolicyError as error:
+        policy.report_failure(error)
