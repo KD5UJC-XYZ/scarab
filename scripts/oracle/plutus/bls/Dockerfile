@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
-# Reuses the complete crypto build of the parent oracle; only the harness changes.
-FROM scarab-plutus175-oracle:local
+# Reuses the complete crypto build of the parent oracle; only the harness changes. The parent is named by its digest,
+# which has no default, so the record of the image it was built from cannot differ from the one used.
+ARG BASE_DIGEST
+FROM scarab-plutus175-oracle@${BASE_DIGEST}
+ARG BASE_DIGEST
 LABEL xyz.kd5ujc.scarab.kind=oracle
 COPY scripts/oracle/plutus/bls/Main.hs /source/scarab-oracle/Main.hs
+COPY scripts/oracle/plutus/bls/record.pl /source/scarab-oracle/record.pl
 RUN sed -i "s/base, aeson/base, cardano-crypto-class, aeson/" /source/scarab-oracle/scarab-plutus-oracle.cabal
-RUN test "$(git rev-parse HEAD)" = "507cab8cf6192e5143f12be5b2d3005a2928dc6d" \
- && test "$(git -C /tmp/blst rev-parse HEAD)" = "6d960cd05d6fe2b5bc9ba161edf0c1a131b87c4c" \
- && git -C /tmp/blst diff --exit-code \
+RUN git -C /tmp/blst diff --exit-code \
  && git diff --exit-code -- plutus-core plutus-ledger-api plutus-tx \
  && cabal build scarab-plutus-oracle --offline --jobs=2 \
- && cp "$(cabal list-bin scarab-plutus-oracle)" /usr/local/bin/scarab-plutus-oracle
+ && cp "$(cabal list-bin scarab-plutus-oracle)" /usr/local/bin/scarab-plutus-oracle \
+ && scarab-plutus-oracle --self-test \
+ && perl scarab-oracle/record.pl "${BASE_DIGEST}" > /usr/local/share/scarab-oracle.json

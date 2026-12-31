@@ -4,3 +4,4 @@
 !scripts/oracle/plutus/
 !scripts/oracle/plutus/bls/
 !scripts/oracle/plutus/bls/Main.hs
+!scripts/oracle/plutus/bls/record.pl

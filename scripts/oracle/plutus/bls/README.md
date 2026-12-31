@@ -2,13 +2,14 @@
 
 The other Plutus oracles return a script's verdict and budget. This one returns what a BLS12-381 expression gives:
 the compressed point, the boolean, or the reason of the refusal. It calls the unmodified modules
-`PlutusCore.Crypto.BLS12_381.{G1,G2,Pairing}` that the builtins call; the Dockerfile checks the pinned commits and that
-`plutus-core`, `plutus-ledger-api`, `plutus-tx` and the blst checkout are unchanged. It derives from the
+`PlutusCore.Crypto.BLS12_381.{G1,G2,Pairing}` that the builtins call; the Dockerfile checks that `plutus-core`,
+`plutus-ledger-api`, `plutus-tx` and the blst checkout are unchanged. It derives from the
 [parent oracle's](../README.md) image, `scarab-plutus175-oracle:local`, and compiles only the harness.
 
 Pins: Plutus 1.70.0.0 (`507cab8cf6192e5143f12be5b2d3005a2928dc6d`), `cardano-crypto-class` 2.5.0.0, blst 0.3.15
 (`6d960cd05d6fe2b5bc9ba161edf0c1a131b87c4c`) built with `-D__BLST_PORTABLE__`, which picks its ADX code or its plain code by the CPU
-it runs on.
+it runs on. The build ends with `record.pl`, which takes these from Cabal's plan, the package store and the checkouts, fails if
+one is not the pinned one, and writes them with the parent image's digest into the image (`/usr/local/share/scarab-oracle.json`).
 
 ## Requests and answers
 
@@ -37,18 +38,27 @@ answer. The answer is `{"id":…,"answer":…}` with `{"point":hex}`, `{"verdict
 | `ScalarOutOfBounds` | `BuiltinEvaluationFailure` with exactly the operation's "Scalar exceeds 512-byte bound" log line; it has no constructor of its own |
 
 Anything else (a malformed request, another result, an exception) is `{"id":…,"toolError":text}`, with a null id when the
-line has none. A request is read to its end before anything is computed.
+line has none. A request is read to its end before anything is computed. Each point and each Miller loop's result is evaluated
+before the next argument, so an exception in one is a tool error even if a later argument is refused. The oracle's
+`--self-test`, which the image's build runs, checks that with every operation made to raise an exception.
 
 ## Build and run (Docker only, from the repository root)
 
 ```sh
-docker build -f scripts/oracle/plutus/bls/Dockerfile -t scarab-plutus-bls-oracle:local .
+docker build -f scripts/oracle/plutus/bls/Dockerfile -t scarab-plutus-bls-oracle:local \
+  --build-arg BASE_DIGEST="$(docker image inspect --format '{{.Id}}' scarab-plutus175-oracle:local)" .
 python3 -I scripts/oracle/plutus/bls/run.py --evidence <a directory outside the checkout>
 ```
 
 `run.py` reads `requests.jsonl` in `fixtures/reference/plutus-bls` (or `--fixtures <directory>`) and writes `answers.jsonl`,
-`manifest.json` and `provenance.json` there. It fails, and writes none of them, on a tool error, on a missing or reordered
-line, on an answer its query cannot have, and on an image built from another `Main.hs`.
+`manifest.json` and `provenance.json` there. It resolves the image's tag once, runs that id, and takes the versions and the
+parent image from the record inside it. It fails, and writes none of the three, on:
+
+- a tool error, or a missing or reordered line;
+- an answer its query cannot have: a point of the group's length for `compress`, a boolean for the other two, or a refusal that
+  some node of the query can give (`uncompress` the three of the encoding, `hash` `DstTooBig`, `mulBounded` and `msm`
+  `ScalarOutOfBounds`). It does not judge whether that node's own argument earns the refusal;
+- an image built from another `Main.hs` or `record.pl`.
 
 ## What it does and does not show
 
