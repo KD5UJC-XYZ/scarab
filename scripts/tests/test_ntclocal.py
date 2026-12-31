@@ -481,8 +481,20 @@ class DijkstraSubmissionTest(unittest.TestCase):
         with mock.patch.object(ntc.time, "monotonic", lambda: now[0]), \
                 mock.patch.object(ntc.time, "sleep", lambda s: now.__setitem__(0, now[0] + s)):
             _, _, result = self.sent(holds=holds)
-        self.assertEqual(set(limits), {90.0})  # every query ends by the one deadline
+        self.assertLessEqual(max(limits), 90.001)  # every query ends by the one deadline
+        self.assertLessEqual(now[0], 90.01)  # and so does the wait
         self.assertEqual(result["h"]["unanswered"], ["s"])
+        self.assertEqual(len(ntc.dijkstra_failures(result)), 2)
+
+    def test_an_output_rolled_back_before_the_other_ledger_has_it_is_not_held(self):
+        from unittest import mock
+        from devnet.scenarios import ntc
+        now = [0.0]
+        with mock.patch.object(ntc.time, "monotonic", lambda: now[0]), \
+                mock.patch.object(ntc.time, "sleep", lambda s: now.__setitem__(0, now[0] + s)):
+            # the reference has the outputs in the first round alone, the Scala node from the second
+            _, _, result = self.sent(holds=lambda node, output, left: (node == "h") == (now[0] < 1))
+        self.assertEqual([row["heldBy"] for row in result.values()], [["s"], ["s"]])
         self.assertEqual(len(ntc.dijkstra_failures(result)), 2)
 
     def test_a_payment_missing_not_accepted_or_not_on_both_ledgers_fails(self):

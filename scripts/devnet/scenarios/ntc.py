@@ -514,8 +514,8 @@ ACCEPTED = b"\x81\x01"  # `MsgAcceptTx`, as the reference writes it
 def dijkstra_submission(openers, txs, holds, seconds=90):
     """A payment that Dijkstra's and Conway's decoders both read, sent under Dijkstra's index to each node, one of its
     own to each (`txs`), so that neither node has met the transaction before. Each has to answer it with `MsgAcceptTx`
-    on a connection of `openers`, and within `seconds` both ledgers have to hold its output under the id of its body
-    (`holds(node, output, timeout)`). `openers`, `txs` and the result go by node, "h" and "s"."""
+    on a connection of `openers`, and in one round of queries within `seconds` both ledgers have to hold both outputs,
+    under the ids of the bodies (`holds(node, output, timeout)`). `openers`, `txs` and the result go by node, "h" and "s"."""
     result = {}
     for which, opener in openers.items():
         row = result[which] = {"txid": tx_id_of(txs[which]), "accepted": False, "heldBy": []}
@@ -527,20 +527,20 @@ def dijkstra_submission(openers, txs, holds, seconds=90):
         except (RuntimeError, EOFError, OSError, AssertionError) as error:
             row["error"] = repr(error)
     deadline = time.monotonic() + seconds
-    waiting = [(row, node) for row in result.values() if row["accepted"] for node in "hs"]
-    while waiting and time.monotonic() < deadline:
-        for row, node in list(waiting):
-            left = deadline - time.monotonic()
-            if left <= 0:
-                break
-            try:
-                if holds(node, f"{row['txid']}#0", left):
-                    row["heldBy"] = sorted([*row["heldBy"], node])
-                    waiting.remove((row, node))
-            except subprocess.TimeoutExpired:
-                row["unanswered"] = sorted({*row.get("unanswered", []), node})
-        if waiting:
-            time.sleep(1)
+    accepted = [row for row in result.values() if row["accepted"]]
+    # every round asks both ledgers for both outputs again: a block may be rolled back between two rounds
+    while accepted and time.monotonic() < deadline:
+        for row in accepted:
+            row["heldBy"] = []
+            for node in "hs":
+                try:
+                    if holds(node, f"{row['txid']}#0", max(deadline - time.monotonic(), 0.001)):
+                        row["heldBy"].append(node)
+                except subprocess.TimeoutExpired:
+                    row["unanswered"] = sorted({*row.get("unanswered", []), node})
+        if all(row["heldBy"] == ["h", "s"] for row in accepted):
+            break
+        time.sleep(max(min(1, deadline - time.monotonic()), 0))
     return result
 
 
