@@ -8,5 +8,5 @@
   or, where the ledger forecasts a Shelley-based era, for its era. The node refused it for want of a Byron ledger. On a
   chain that starts in Shelley the slot of such a header is still read with the wrong length of a Byron epoch, so the
   answer can differ there.
-- A header of the era the node's ledger forecasts, after a block of a later era, waits for the ledger to advance. The node
-  judged it with the later era's state.
+- A header of the era the node's ledger forecasts, after a block of a later era, waits for the ledger to advance once its
+  number, slot, parent and checkpoint are right. The node judged it with the later era's state.

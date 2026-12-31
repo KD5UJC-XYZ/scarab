@@ -18,8 +18,9 @@ object HeaderEnvelope:
   enum Parent:
     case ByronMain, ByronBoundary
 
-    /** A header of a Shelley-based era. After it both advance, whatever comes next: a chain does
-      * not go back to Byron, and a Byron header there is refused for its era.
+    /** A header of a Shelley-based era. After it both advance, whatever comes next. A chain does
+      * not go back to Byron: a Byron header that passes this check is refused for its era, or gets
+      * no verdict while the ledger still forecasts Byron.
       */
     case ShelleyBased
 
