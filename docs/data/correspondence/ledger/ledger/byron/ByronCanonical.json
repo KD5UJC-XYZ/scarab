@@ -1,0 +1,43 @@
+{
+ "entries": {
+  "def ledger.byron.ByronCanonical.transaction": {
+   "class": "Mirror",
+   "digest": "637ade73efd85575",
+   "evidence": [
+    "ByronBlockPaymentReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/Tx.hs",
+     "lines": [
+      102,
+      108
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Tx"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/Tx.hs",
+     "lines": [
+      164,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxIn"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.byron.ByronCanonical"
+   ],
+   "reason": "the namespace of the Byron encoders"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronCanonical.scala"
+}

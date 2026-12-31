@@ -272,7 +272,8 @@ class ByronAddressStrictSuite extends FunSuite:
       Cbor
         .decode(raw)
         .fold(e => fail(e.toString), identity)
-        .pipe(ByronAddress.attributesLength(_, DecodeField.ByronTxAttributes))
+        .pipe(ByronAddress.attributeFields(_, DecodeField.ByronTxAttributes))
+        .map(_.map(_._2.size).sum)
     assertEquals(
       length(attributes(uint(1) -> bstr(onePathByte), uint(9) -> bstr(onePathByte))),
       Right(2)

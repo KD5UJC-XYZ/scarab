@@ -2369,6 +2369,23 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/node/cardanoconfig/ResolveSuite.scala"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "byron-block-payment-outputs",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "One Byron payment in 47 encodings, each with at most one CBOR head longer than canonical: the outputs the released updateUTxO leaves, and the hash under which a later payment finds them.",
+      "assertion": "Every accepted encoding leaves exactly the reference's outputs, ids and addresses included; the two the reference does not read are refused. The hash of the bytes received finds the outputs only where those bytes are canonical.",
+      "rationale": "Scarab merges several of the reference's rules in one, so the released ledger's outputs are the comparison. Refusals of the rule's other checks are not compared here.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/966",
+      "resolution": "ByronBlockPaymentReferenceSuite replays every case.",
+      "evidence": [
+        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/byron/ByronBlockPaymentReferenceSuite.scala",
+        "fixtures/reference/byron-block-payment/cases.jsonl",
+        "scripts/oracle/byron-block-payment/Main.hs"
+      ],
+      "candidateRequired": false
     }
   ]
 }

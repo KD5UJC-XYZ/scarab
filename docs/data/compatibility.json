@@ -618,15 +618,19 @@
           "ByronMainnetSuite",
           "ByronPreprodSuite",
           "ByronSoftwareRegistrationReferenceSuite",
+          "ByronBlockPaymentReferenceSuite",
           "ByronBodyKeysSuite",
           "ByronStoredKeysSuite"
         ],
         "paths": [
           "fixtures/reference/byron-software-registration/cases.jsonl",
-          "scripts/oracle/byron-update-state/registration_cases.py"
+          "scripts/oracle/byron-update-state/registration_cases.py",
+          "fixtures/reference/byron-block-payment/cases.jsonl",
+          "scripts/oracle/byron-block-payment/Main.hs"
         ],
         "issues": [
           748,
+          966,
           1219
         ]
       },

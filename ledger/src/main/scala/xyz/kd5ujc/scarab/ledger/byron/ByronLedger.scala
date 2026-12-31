@@ -462,12 +462,17 @@ object ByronLedger:
         ByronError.UnknownAttributes(ByronError.AttributeOwner.Transaction)
       )
       _ <- outputRules(config, destinations)
-      created = indexed.zipWithIndex.map((o, ix) => TxIn(tx.id, ix) -> o)
+      // `txOutputUTxO` (`UTxO/UTxO.hs:176-188`, cardano-ledger f649f975): under the hash of the
+      // transaction encoded again, at the addresses encoded again (`toCompactAddress`,
+      // `Common/Compact.hs:56-58`), whatever bytes the block holds
+      rewritten = tx.outputs.zip(destinations).map((o, a) => o.copy(address = a.canonical))
+      createdId = Blake2b.hash256.hash(ByronCanonical.transaction(tx.copy(outputs = rewritten)))
+      created = rewritten.take(IndexedOutputs).zipWithIndex.map((o, ix) => TxIn(createdId, ix) -> o)
       remaining = utxo -- inputSet
       _ <- Either.cond(
         created.forall((i, _) => !remaining.contains(i)),
         (),
-        ByronError.OverlappingOutputs(tx.id)
+        ByronError.OverlappingOutputs(createdId)
       )
     yield remaining ++ created
 

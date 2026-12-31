@@ -9,5 +9,24 @@
   "enum ledger.byron.ByronWitness": null,
   "object ledger.byron.ByronTx": null
  },
+ "entries": {
+  "def ledger.byron.ByronTx#attributesLength": {
+   "class": "Mirror",
+   "digest": "a0342cc00118a927",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Attributes.hs",
+     "lines": [
+      140,
+      142
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "unknownAttributesLength"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronTx.scala"
 }

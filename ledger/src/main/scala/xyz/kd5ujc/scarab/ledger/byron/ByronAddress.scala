@@ -43,10 +43,13 @@ object ByronCbor:
   /** A definite CBOR byte string around `content`, its length written minimally. */
   def bytes(content: Bytes): Bytes = head(2, content.size) ++ content
 
+  /** The minimal head of a definite list of `n` items. */
+  def arrayHead(n: Int): Bytes = head(4, n)
+
   /** The minimal head of a definite map of `n` entries. */
   def mapHead(n: Int): Bytes = head(5, n)
 
-  def concat(parts: Bytes*): Bytes = parts.foldLeft(Bytes.empty)(_ ++ _)
+  def concat(parts: Bytes*): Bytes = Bytes.wrap(Array.concat(parts.map(_.toArray)*))
 
   def of(bytes: Int*): Bytes = Bytes.fromArray(bytes.map(_.toByte).toArray)
 
@@ -153,7 +156,7 @@ object ByronAddress:
     * `Decoder.hs`): a definite map whose keys are `Word8` and strictly ascending (a repeated or
     * descending key is a canonicity violation) and whose values are definite byte strings.
     */
-  private def attributeFields(
+  private[byron] def attributeFields(
       n: Node,
       what: DecodeSite
   ): Either[LedgerDecodeError, Vector[(BigInt, Bytes)]] =
@@ -170,7 +173,7 @@ object ByronAddress:
     * magic are read only in their canonical encodings, which `serialize` writes again, and the
     * other attributes are kept as bytes.
     */
-  private def canonicalAttributes(fields: Vector[(BigInt, Bytes)]): Bytes =
+  private[byron] def canonicalAttributes(fields: Vector[(BigInt, Bytes)]): Bytes =
     ByronCbor.concat(
       ByronCbor.mapHead(fields.size) +:
         fields.flatMap((k, v) => Vector(ByronCbor.uint(k), ByronCbor.bytes(v)))*
@@ -179,10 +182,6 @@ object ByronAddress:
   /** The total length of the values of attributes the ledger does not interpret. */
   private def unknownLength(fields: Vector[(BigInt, Bytes)], known: Set[Int]): Int =
     fields.filterNot((k, _) => known.contains(k.toInt)).map(_._2.size).sum
-
-  /** Length of the attribute values of a transaction (none of its attributes is interpreted). */
-  def attributesLength(n: Node, what: DecodeSite): Either[LedgerDecodeError, Int] =
-    attributeFields(n, what).map(unknownLength(_, Set.empty))
 
   /** The Byron `Address` as the reference reads it at `byronProtVer` (`decodeFullDecoder`, version
     * 1: definite lengths only; cardano-ledger f649f975, `Cardano.Chain.Common.Address`,
