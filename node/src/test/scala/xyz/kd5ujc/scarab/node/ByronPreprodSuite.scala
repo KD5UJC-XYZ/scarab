@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, ShelleyEntry}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -235,7 +235,14 @@ class ByronPreprodSuite extends CatsEffectSuite:
       shelley <- List(header, last)
     do
       val rules = setup.byronRules.map(_.copy(configuredShelleyEpoch = Some(first)))
-      val entry = NodeRules.entry(byronState, shelley, setup.praos, setup.globals, rules)
+      val entry = ShelleyEntry.of(
+        byronState.firstShelleyEpoch,
+        byronState.ledger,
+        shelley,
+        setup.praos,
+        setup.globals,
+        rules
+      )
       assert(
         entry.left.exists(_.isInstanceOf[BlockFailure.ShelleyBeforeTransition]),
         s"first $first, slot ${shelley.slot}: $entry"

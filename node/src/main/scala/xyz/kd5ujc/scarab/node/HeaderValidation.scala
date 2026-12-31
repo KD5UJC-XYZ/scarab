@@ -62,9 +62,6 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
     *   the header the checked one extends, the tip of `prev` (none at the chain's origin)
     * @param parentEra
     *   that header's era, or the one the chain starts in
-    * @param forecastLimit
-    *   for an anchor still in Byron only, whose `ledger` is the one translated into Shelley: the
-    *   exclusive bound of its forecast, which replaces the anchor's own
     */
   private[node] def prepareShelley[E <: EraTag](
       anchor: S,
@@ -75,7 +72,6 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       prev: ProtocolState,
       parentEra: Era,
       h: Header.Shelley,
-      forecastLimit: Option[BigInt] = None,
       genericEnvelope: Either[HeaderError, Unit] = Right(())
   ): HeaderRules.Prepared[ShelleyValidated] =
     val firstShelley = anchor.consensus.byron.firstShelleyEpoch
@@ -95,7 +91,6 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
           parent,
           prev,
           h,
-          forecastLimit,
           genericEnvelope
         )
       )
@@ -108,7 +103,7 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
             prev,
             parentEra,
             h,
-            forecastLimit,
+            forecastLimit = None,
             genericEnvelope,
             cfg,
             glob
@@ -203,9 +198,6 @@ private[node] final class Praos2Headers private ():
     *   the anchor's tip, from which the ledger view is forecast
     * @param parent
     *   the header `h` extends, the tip of the chain-dependent state `prev`
-    * @param forecastLimit
-    *   the exclusive bound of a forecast from a Byron anchor's translated ledger, which replaces
-    *   the anchor's own
     */
   def prepare[E <: EraTag](
       cfg: PraosConfig,
@@ -216,7 +208,6 @@ private[node] final class Praos2Headers private ():
       parent: Option[BlockRef],
       prev: ProtocolState,
       h: Header.Shelley,
-      forecastLimit: Option[BigInt],
       genericEnvelope: Either[HeaderError, Unit]
   ): Option[Prepared[ShelleyValidated]] =
     Option.when(h.era == Era.Dijkstra) {
@@ -227,7 +218,7 @@ private[node] final class Praos2Headers private ():
         case Right(Praos2Headers.Forecast.Leios(view)) =>
           check(cfg, view, parent, prev, h, epoch, tipSlot, genericEnvelope)
         case Right(Praos2Headers.Forecast.WithoutLeios(viewEra, end)) =>
-          wrongEra(globals, ledger, tip, h, epoch, viewEra, end, forecastLimit, genericEnvelope)
+          wrongEra(globals, ledger, tip, h, epoch, viewEra, end, genericEnvelope)
     }
 
   /** The ledger view forecast from the anchor for `slot`, as the hard-fork combinator forecasts it
@@ -309,7 +300,7 @@ private[node] final class Praos2Headers private ():
     forecast(cfg, globals, ledger, afterVoting, tip, slot).flatMap {
       case Praos2Headers.Forecast.Leios(view) => Right(Some(view))
       case Praos2Headers.Forecast.WithoutLeios(_, end) =>
-        inRange(globals, tip, slot, end, None).flatMap(within =>
+        inRange(globals, tip, slot, end).flatMap(within =>
           Either.cond(within, None, Praos2Headers.Unforecast.Horizon)
         )
     }
@@ -351,7 +342,7 @@ private[node] final class Praos2Headers private ():
       forecast(cfg, globals, ledger, afterVoting, tip, slot) match
         case Left(u) => unforecast(u)
         case Right(Praos2Headers.Forecast.WithoutLeios(viewEra, end)) =>
-          inRange(globals, tip, slot, end, None).fold(
+          inRange(globals, tip, slot, end).fold(
             unforecast,
             within =>
               if !within then refused(Invalidity.OutsideHorizon)
@@ -532,15 +523,13 @@ private[node] final class Praos2Headers private ():
     yield (forSlot, at.fold[WithOrigin[SlotNo]](WithOrigin.Origin)(WithOrigin.At(_)))
 
   /** Whether the view of another era than Dijkstra reaches `slot` from the anchor: the anchor's own
-    * range, or across its known end `crossEraForecastBound` ([[DijkstraCrossing.forecastBound]]),
-    * or `forecastLimit` where a Byron anchor's translated ledger replaces the anchor's own.
+    * range, or across its known end `crossEraForecastBound` ([[DijkstraCrossing.forecastBound]]).
     */
   private[node] def inRange(
       globals: Globals,
       tip: Option[BlockRef],
       slot: BigInt,
-      end: Option[BigInt],
-      forecastLimit: Option[BigInt]
+      end: Option[BigInt]
   ): Either[Praos2Headers.Unforecast, Boolean] =
     val window = globals.stabilityWindow
     for
@@ -550,10 +539,8 @@ private[node] final class Praos2Headers private ():
         vocab(SlotNo.fromBigInt(globals.geometry.firstSlot(first)))
       )
       successor = tip.fold(BigInt(0))(_.slot + 1)
-      maxFor = forecastLimit.getOrElse(
-        transition.fold(successor + window)(t =>
-          DijkstraCrossing.forecastBound(anchorTip, t, window, window).toBigInt
-        )
+      maxFor = transition.fold(successor + window)(t =>
+        DijkstraCrossing.forecastBound(anchorTip, t, window, window).toBigInt
       )
     yield anchorTip == WithOrigin.At(forSlot) || forSlot.toBigInt < maxFor
 
@@ -570,10 +557,9 @@ private[node] final class Praos2Headers private ():
       epoch: BigInt,
       viewEra: Era,
       end: Option[BigInt],
-      forecastLimit: Option[BigInt],
       genericEnvelope: Either[HeaderError, Unit]
   ): Prepared[Nothing] =
-    inRange(globals, tip, h.slot, end, forecastLimit).fold(
+    inRange(globals, tip, h.slot, end).fold(
       unknown(_, h, tip.fold(BigInt(-1))(_.slot)),
       within =>
         if !within then

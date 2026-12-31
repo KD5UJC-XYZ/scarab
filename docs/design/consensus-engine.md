@@ -343,7 +343,7 @@ epoch nonce, and the two others neutral (`Cardano/CanHardFork.hs:381-419`).
 
 Where the node has no forecast it can also end the session as too sparse, so the rows matter for a peer in both
 directions. Dijkstra headers of the Leios and 12.0 builds already take the right bound (`Praos2Headers.fromByron`), and keep
-their path and diagnostics. The failures of a block's own entry into Shelley (`NodeRules.entry`) stay as they are.
+their path and diagnostics. The failures of a block's own entry into Shelley (`ShelleyEntry.of`) stay as they are.
 
 Two further corrections:
 
@@ -386,6 +386,11 @@ changes the decoder's input.
 
 **Stays in `node`**: `NodeHeaderState` and `NodeHeaderRules`, which choose the rule and read the node's state, and
 `Praos2Headers.fromByron`, the crossing of the Leios and 12.0 builds, until stage 3.
+
+**As built (the move).** `ByronHeaderRules.prepare` takes the ledger, its tip, the header, the verdict of the envelope of every
+era and the chain-dependent state after the header's parent (`Parent`), and answers with the state after the header (`Next`). Of the
+first Shelley epoch `Next` tells what this ledger knows. Both name no block: the parent and the new tip stay the caller's.
+The rules of a build with Praos2 are not asked, as `node` checks every Dijkstra header of such a build before it calls here.
 
 **In the engine**, cases are added and none changes:
 

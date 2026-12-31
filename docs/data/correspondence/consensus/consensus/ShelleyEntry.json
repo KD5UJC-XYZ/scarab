@@ -1,0 +1,35 @@
+{
+ "entries": {
+  "def consensus.ShelleyEntry.of": {
+   "class": "Gap",
+   "digest": "1408c231fee6fcac",
+   "note": "Whether a Shelley-based block is the chain's first after Byron, and the first Shelley epoch: the end of the Byron era as the combinator finds it when it extends the state to the block's slot. A block before that end is refused here with an error of this node, where the reference leaves the state in Byron and refuses the header for its era. The first Shelley slot is a BigInt product, where the reference's Word64 one wraps near slot 2^64",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/State.hs",
+     "lines": [
+      219,
+      329
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "extendToSlot"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.ShelleyEntry#configuration",
+    "def consensus.ShelleyEntry#constants",
+    "enum consensus.ShelleyEntry",
+    "object consensus.ShelleyEntry"
+   ],
+   "reason": "the block's place against the Byron prefix, with the configuration resolved for the first Shelley epoch: the reference reads both from its era history"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/ShelleyEntry.scala"
+}

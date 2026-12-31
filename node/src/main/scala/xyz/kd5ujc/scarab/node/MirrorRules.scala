@@ -13,7 +13,8 @@ import xyz.kd5ujc.scarab.consensus.{
   Compute,
   ConsensusExtras,
   EpochStats,
-  PraosConfig
+  PraosConfig,
+  ShelleyEntry
 }
 import xyz.kd5ujc.scarab.consensus.state.{
   EraHistory,
@@ -703,16 +704,27 @@ object MirrorRules:
       entered: Boolean
   )
 
+  /** The entry into Shelley that the block of `header` makes on `state`. */
+  private def entryOf(
+      state: MirrorState,
+      header: Header.Shelley,
+      config: PraosConfig,
+      globals: LedgerGlobals,
+      byron: Option[ByronRules.Config]
+  ): Either[BlockFailure, ShelleyEntry] =
+    val chain = state.consensus.byron
+    ShelleyEntry.of(chain.firstShelleyEpoch, chain.ledger, header, config, globals, byron)
+
   /** The state a block is applied to: the mirror's, or, for the first block of Shelley, the one the
     * reference's translation builds from the final Byron UTxO.
     */
   private def before(
       state: MirrorState,
-      entry: NodeRules.Entry,
+      entry: ShelleyEntry,
       handOver: Option[FromByron]
   ): Either[BlockFailure, Pre] =
     entry match
-      case NodeRules.Entry.Entering(first, ledger, _, globals) =>
+      case ShelleyEntry.Entering(first, ledger, _, globals) =>
         for
           context <- handOver.toRight(
             BlockFailure.Handover(xyz.kd5ujc.scarab.ledger.HandoverProblem.MissingShelleyContext)
@@ -731,7 +743,7 @@ object MirrorRules:
           PlutusStats.zero,
           entered = true
         )
-      case NodeRules.Entry.Within(_, _) =>
+      case ShelleyEntry.Within(_, _) =>
         MirrorStep
           .nesOf(state)
           .toRight(
@@ -802,8 +814,7 @@ object MirrorRules:
       // `Ledger/Extended.hs:297-311`, ouroboros-consensus 2416493b); a release build's keeps the
       // refusal of its era's path (`BlockFailure.NotYet`)
       case h: Header.Shelley if runsDijkstra(globals, h) =>
-        NodeRules
-          .entry(state.consensus.byron, h, config, globals, byron)
+        entryOf(state, h, config, globals, byron)
           .flatMap(entry => before(state, entry, handOver).map(entry -> _))
           .fold(
             Ready.refused,
@@ -840,7 +851,7 @@ object MirrorRules:
                   .pure[F]
               case h: Header.Shelley =>
                 val ready = for
-                  entry <- NodeRules.entry(state.consensus.byron, h, config, globals, byron)
+                  entry <- entryOf(state, h, config, globals, byron)
                   pre <- before(state, entry, handOver)
                 yield shelley(
                   state,
