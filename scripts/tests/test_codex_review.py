@@ -705,6 +705,11 @@ class RunTests(unittest.TestCase):
                                           "--pr-base", "base", "--cd", str(self.work), "--codex", str(self.fake)]), 0)
         self.assertEqual(review.stamp_of(self.out.read_text())["scope"], "full")
 
+    def test_a_head_that_its_base_holds_already_is_no_full_review(self):
+        # what a release's pull request from dev would get from the default base
+        self.assertEqual(self.run_review("--pr-base", "HEAD"), 1)
+        self.assertFalse(self.home.exists())
+
     def test_an_unknown_scope_is_refused_before_codex_runs(self):
         self.assertEqual(self.run_review("--base", "no-such-commit"), 1)
         self.assertFalse(self.home.exists())

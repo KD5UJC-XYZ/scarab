@@ -11,6 +11,7 @@ import close_issues
 from pr_policy import PolicyError
 
 REPO = "example/scarab"
+MERGED = "2026-12-31T00:00:00Z"
 BEFORE, ONE, TWO = "a" * 40, "b" * 40, "c" * 40
 
 
@@ -22,7 +23,11 @@ class Api:
     def __init__(self, pulls, closed=(), total=None, messages=None):
         self.pulls, self.closed, self.total, self.did = pulls, set(closed), total, []
         self.messages, self.comments, self.events, self.edited = messages or {}, {}, {}, None
-        self.clock, self.broken = 0, False
+        self.clock, self.broken, self.dates = 0, False, {}
+
+    def reopen(self, number):
+        self.closed.discard(number)
+        self.events.setdefault(number, []).append({"event": "reopened", "created_at": self.now()})
 
     def now(self):
         self.clock += 1
@@ -46,7 +51,8 @@ class Api:
         path, = args
         if "/compare/" in path:
             page = int(path.rsplit("page=", 1)[1])
-            commits = [{"sha": sha, "commit": {"message": self.messages.get(sha, "")}} for sha in self.pulls][page - 1:page]
+            commits = [{"sha": sha, "commit": {"message": self.messages.get(sha, ""),
+                                                 "committer": {"date": self.dates.get(sha, MERGED)}}} for sha in self.pulls][page - 1:page]
             return json.dumps({"total_commits": self.total or len(self.pulls), "commits": commits})
         if "/commits/" in path:
             return json.dumps(self.pulls[path.split("/commits/")[1].split("/")[0]])
@@ -76,6 +82,7 @@ class NamedTest(unittest.TestCase):
     def test_code_and_comments_are_not_read(self):
         for body in ("`closes #5`", "``a ` closes #5``", "```\ncloses #5\n```", "~~~\r\ncloses #5\r\n~~~",
                      "  ~~~\ncloses #5\n  ~~~", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
+                     "<code>closes #5</code>", "<PRE class='x'>\ncloses #5\n</PRE>", "~~~\n~~~example\ncloses #5\n~~~",
                      "<!-- closes #5 -->", "<!-- closes #5"):
             with self.subTest(body):
                 self.assertEqual(close_issues.named(body + "\n\ncloses #6" * (body[-1] != "5"), REPO),
@@ -112,9 +119,16 @@ class CloseTest(unittest.TestCase):
     def test_a_repeated_run_leaves_an_issue_opened_again_alone(self):
         api = Api({ONE: [pull(1, ONE, "closes #5")], TWO: [pull(2, TWO, "closes #5")]})
         self.assertEqual(self.close(api), [5])
-        api.closed.clear()
+        api.reopen(5)
         self.assertEqual(self.close(api), [], "whichever commit of the push names it")
-        self.assertEqual(close_issues.close(api, REPO, TWO, "d" * 40), [5], "a later push closes it again")
+        api.dates = {ONE: "2026-12-31T00:01:00Z"}
+        self.assertEqual(close_issues.close(api, REPO, TWO, "d" * 40), [5], "a later merge closes it again")
+
+    def test_an_issue_somebody_else_closed_and_opened_again_is_left_alone(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5")]}, closed=[5])
+        self.assertEqual(self.close(api), [])
+        api.reopen(5)
+        self.assertEqual((self.close(api), api.did), ([], []))
 
     def test_a_closing_that_failed_after_its_record_is_finished(self):
         api = Api({ONE: [pull(1, ONE, "closes #5")]})

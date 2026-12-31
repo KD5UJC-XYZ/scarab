@@ -61,6 +61,10 @@ PASSED = frozenset({"SUCCESS", "SKIPPED", "NEUTRAL"})
 MAX_FILE_BYTES = 8 * 1024 * 1024
 COMMITTER = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
              for what, value in (("NAME", "scarab-sync[bot]"), ("EMAIL", "scarab-sync[bot]@users.noreply.github.com"))}
+# what the render is made from and makes: when the target changed one of these since, the refresh's checks say nothing
+# about the two together, and no queue tests them, as this App's merge passes it by
+RENDERED_FROM = SYNC_FILES | {"docs/data/roadmap.json", "scripts/render_roadmap.py"}
+COMPARED_FILES = 300  # GitHub lists at most this many files of a comparison
 MERGEABLE_ATTEMPTS = 6
 MERGEABLE_WAIT_SECONDS = 10.0
 
@@ -150,13 +154,28 @@ def view(number: str, run: Run, sleep: Sleep) -> dict:
     return pr
 
 
+def current(head: str, target: str, run: Run) -> Verdict:
+    """Whether `target`, as it is now, renders the roadmap as it did where the refresh was checked."""
+    listed = json.loads(run(["api", f"repos/{REPOSITORY}/compare/{head}...{target}?per_page=1"])).get("files")
+    if not isinstance(listed, list) or len(listed) >= COMPARED_FILES:
+        return Verdict(False, f"what changed on {target} since was not read whole")
+    changed = sorted(RENDERED_FROM & {name for f in listed for name in (f.get("filename"), f.get("previous_filename"))})
+    if changed:
+        return Verdict(False, f"{target} changed since: {', '.join(changed)}; the next refresh starts from it")
+    return Verdict(True, "current")
+
+
 def merge(slug: str, target: str, dry_run: bool, run: Run = gh, sleep: Sleep = time.sleep) -> str:
-    listed = json.loads(run(["pr", "list", "--repo", REPOSITORY, "--head", BRANCH, "--state", "open", "--json", "number"]))
+    listed = json.loads(run(["pr", "list", "--repo", REPOSITORY, "--head", BRANCH, "--state", "open", "--json",
+                             "number,isCrossRepository"]))
+    listed = [found for found in listed if not found["isCrossRepository"]]  # a fork may name its branch the same
     if not listed:
         return "roadmap sync: no open sync pull request"
     number = str(listed[0]["number"])
     pr = view(number, run, sleep)
     decided = verdict(pr, slug, target)
+    if decided.merge and not (fresh := current(pr["headRefOid"], target, run)).merge:
+        decided = fresh
     if not decided.merge:
         return f"roadmap sync: #{number} left open: {decided.reason}"
     if dry_run:

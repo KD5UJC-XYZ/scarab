@@ -61,9 +61,11 @@ class MergeCase(unittest.TestCase):
         def run(args):
             calls.append(list(args))
             if args[:2] == ["pr", "list"]:
-                return json.dumps([{"number": 77}])
+                return json.dumps([{"number": 76, "isCrossRepository": True}, {"number": 77, "isCrossRepository": False}])
             if args[:2] == ["pr", "view"]:
                 return json.dumps(pr())
+            if args[0] == "api":
+                return '{"files": [{"filename": "docs/other.md"}]}'
             return ""
         self.assertIn("merged #77", rs.merge("scarab-sync", "dev", False, run, no_sleep))
         self.assertEqual(calls[-1], ["pr", "merge", "77", "--repo", rs.REPOSITORY, "--squash", "--admin",
@@ -79,9 +81,11 @@ class MergeCase(unittest.TestCase):
         def run(args):
             calls.append(list(args))
             if args[:2] == ["pr", "list"]:
-                return json.dumps([{"number": 77}])
+                return json.dumps([{"number": 76, "isCrossRepository": True}, {"number": 77, "isCrossRepository": False}])
             if args[:2] == ["pr", "view"]:
                 return json.dumps(pr(mergeable=next(answers)))
+            if args[0] == "api":
+                return '{"files": []}'
             return ""
         self.assertIn("merged #77", rs.merge("scarab-sync", "dev", False, run, slept.append))
         self.assertEqual(sum(c[:2] == ["pr", "view"] for c in calls), 3)
@@ -93,12 +97,33 @@ class MergeCase(unittest.TestCase):
         def run(args):
             calls.append(list(args))
             if args[:2] == ["pr", "list"]:
-                return json.dumps([{"number": 77}])
+                return json.dumps([{"number": 76, "isCrossRepository": True}, {"number": 77, "isCrossRepository": False}])
             return json.dumps(pr(mergeable="UNKNOWN"))
         self.assertIn("left open: GitHub reports it UNKNOWN", rs.merge("scarab-sync", "dev", False, run, slept.append))
         self.assertEqual(sum(c[:2] == ["pr", "view"] for c in calls), rs.MERGEABLE_ATTEMPTS)
         self.assertEqual(len(slept), rs.MERGEABLE_ATTEMPTS - 1)
         self.assertFalse(any(c[:2] == ["pr", "merge"] for c in calls))
+
+    def test_a_target_that_changed_what_is_rendered_leaves_it_open(self):
+        for files, reason in [([{"filename": "docs/data/roadmap.json"}], "dev changed since: docs/data/roadmap.json"),
+                              ([{"filename": "scripts/x.py", "previous_filename": "scripts/render_roadmap.py"}],
+                               "scripts/render_roadmap.py"),
+                              ([{"filename": f"f{n}"} for n in range(rs.COMPARED_FILES)], "not read whole"),
+                              (None, "not read whole")]:
+            calls = []
+
+            def run(args, files=files, calls=calls):
+                calls.append(list(args))
+                if args[:2] == ["pr", "list"]:
+                    return json.dumps([{"number": 77, "isCrossRepository": False}])
+                return json.dumps(pr() if args[0] == "pr" else {"files": files})
+            with self.subTest(reason=reason):
+                self.assertIn(reason, rs.merge("scarab-sync", "dev", False, run, no_sleep))
+                self.assertFalse(any(c[:2] == ["pr", "merge"] for c in calls))
+
+    def test_a_fork_s_branch_of_the_same_name_is_not_taken_for_it(self):
+        self.assertIn("no open", rs.merge("scarab-sync", "dev", False,
+                                          lambda args: '[{"number": 76, "isCrossRepository": true}]', no_sleep))
 
     def test_no_open_pull_request_is_nothing_to_do(self):
         self.assertIn("no open", rs.merge("scarab-sync", "dev", False, lambda args: "[]", no_sleep))

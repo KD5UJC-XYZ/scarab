@@ -1323,6 +1323,8 @@ class ControlTests(unittest.TestCase):
     def test_each_kind_of_control_file_and_what_is_not_one(self):
         for path in [".github/workflows/new.yml", ".github/actionlint.yaml", ".github/actions/setup/action.yml",
                      "scripts/guards.py", "scripts/ci_changes.py", "scripts/ci_test_shards.py",
+                     # the commit the guards compare a change with
+                     "scripts/change_base.py",
                      "scripts/script_tests.py", "scripts/check_crypto_guard.py", ".semgrep/scarab-crypto.yaml",
                      ".semgrepignore", "crypto/.semgrepignore", "scripts/security/requirements.txt",
                      "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",

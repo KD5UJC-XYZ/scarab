@@ -237,7 +237,9 @@ jobs:
           COMMIT: ${{ steps.commit.outputs.commit }}
         run: |
           branch=bot/roadmap-sync
-          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          # of this repository's branch, not of one that a fork named the same
+          number=$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
           # One from before work landed on the target of now is pointed at it first: the push below then runs its checks
           # against the right branch, which a change of the base alone does not.
           if [ -n "$number" ] && [ "$(gh pr view "$number" --json baseRefName --jq .baseRefName)" != "$TARGET" ]; then
@@ -249,6 +251,7 @@ jobs:
           if [ -z "$number" ]; then
             gh pr create --head "$branch" --base "$TARGET" --title "docs(roadmap): refresh the issue-state snapshot" \
               --body "The nightly [triage workflow]($RUN_URL) refreshed \`docs/data/issue-states.json\` from the issues and rendered \`docs/roadmap.md\` again (\`python3 scripts/render_roadmap.py --refresh-states --all\`). Generated files only. The next run merges it once every check has passed (\`scripts/roadmap_sync.py\`), or replaces it with a newer refresh."
-            number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
+            number=$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
+              --jq '[.[] | select(.isCrossRepository | not)][0].number')
           fi
           echo "roadmap sync: proposed in #$number." >> "$GITHUB_STEP_SUMMARY"

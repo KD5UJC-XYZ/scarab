@@ -396,20 +396,20 @@ def merge_state(offline: bool) -> Callable[[str, str | None], str | None]:
     def merged(head: str, branch: str | None) -> str | None:
         key = (head, branch)
         if key not in known:
-            in_main = any(quiet_git("merge-base", "--is-ancestor", head, target, cwd=ROOT).returncode == 0
-                          for target in change_base.present(ROOT))
+            holding = [target for target in change_base.present(ROOT)
+                       if quiet_git("merge-base", "--is-ancestor", head, target, cwd=ROOT).returncode == 0]
             if branch is None:
                 by_request = False  # a detached checkout belongs to no pull request
             else:
                 by_request = None if offline or not repo else merged_pull_request(repo, head, branch)
             if by_request:
                 known[key] = PULL_REQUEST
-            elif in_main:
-                known[key] = IN_MAIN
-            elif offline or by_request is False:
-                known[key] = UNMERGED
+            elif offline:
+                known[key] = IN_MAIN if holding else UNMERGED
             else:
-                known[key] = None
+                # this checkout's copy of a branch may be from before the branch was aligned anew: GitHub's counts
+                held = [still_holds(repo, target.removeprefix("origin/"), head) if repo else None for target in holding]
+                known[key] = (IN_MAIN if True in held else None if None in held or by_request is None else UNMERGED)
         return known[key]
     return merged
 

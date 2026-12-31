@@ -119,6 +119,34 @@ class MergedPullRequestTest(unittest.TestCase):
             self.assertIsNone(cleanup.merged_pull_request("org/repo", "abc", "b"))
 
 
+class MergeStateTest(unittest.TestCase):
+    """A head that this checkout's copy of a branch holds."""
+
+    def state(self, held, by_request=False, offline=False, ancestor=True):
+        asked = []
+
+        def still_holds(repo, target, head):
+            asked.append(target)
+            return held.get(target)
+        with (mock.patch.object(cleanup, "github_repo", return_value="org/repo"),
+              mock.patch.object(cleanup, "merged_pull_request", return_value=by_request),
+              mock.patch.object(cleanup.change_base, "present", return_value=["origin/main", "origin/dev"]),
+              mock.patch.object(cleanup, "quiet_git", return_value=mock.Mock(returncode=0 if ancestor else 1)),
+              mock.patch.object(cleanup, "still_holds", side_effect=still_holds)):
+            return cleanup.merge_state(offline)("abc", "b"), asked
+
+    def test_github_s_branch_counts_not_this_checkout_s_copy(self):
+        self.assertEqual(self.state({"main": False, "dev": True}), (cleanup.IN_MAIN, ["main", "dev"]))
+        self.assertEqual(self.state({"main": False, "dev": False})[0], cleanup.UNMERGED, "dev was aligned anew")
+        self.assertIsNone(self.state({"main": False, "dev": None})[0], "GitHub did not say")
+        self.assertIsNone(self.state({"main": False, "dev": False}, by_request=None)[0])
+
+    def test_offline_and_a_merged_pull_request_ask_nothing_more(self):
+        self.assertEqual(self.state({}, offline=True), (cleanup.IN_MAIN, []))
+        self.assertEqual(self.state({}, offline=True, ancestor=False), (cleanup.UNMERGED, []))
+        self.assertEqual(self.state({}, by_request=True), (cleanup.PULL_REQUEST, []))
+
+
 class ContainerTest(unittest.TestCase):
     LABELS = dict(pair.split("=", 1) for pair in container_labels("devnet", "soak-1")[1::2])
     STOPPED = Container(id="1", name="soak-1-ref", running=False, labels=LABELS, mounts=(), finished=10 * DAY)

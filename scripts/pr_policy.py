@@ -835,7 +835,7 @@ def check_head_format(pr, files, tree, now):
 # definition, and their pins change with the JDK image's and the build's (#2073).
 CONTROL_PATHS = (
     ".github/workflows/**", ".github/actions/**", ".github/actionlint.yaml",
-    "scripts/guards.py", "scripts/guards.json",
+    "scripts/guards.py", "scripts/guards.json", "scripts/change_base.py",
     "scripts/ci_changes.py", "scripts/ci_test_shards.py", "scripts/script_tests.py",
     "scripts/check_crypto_guard.py", ".semgrep/**", ".semgrepignore", "**/.semgrepignore", "scripts/security/**",
     "scripts/check_differential_fuzz.py", "scripts/sodium_oracle.py", "scripts/cddl_crosscheck.py",

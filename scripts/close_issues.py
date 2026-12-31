@@ -10,9 +10,9 @@ lands on `dev` (docs/promotion-cutover.md). `.github/workflows/close-issues.yml`
 each commit of the push it reads the keywords in its message and in the description of the pull request that was merged
 into `dev` as that commit, and closes the open issues of this repository they name, with a comment. Code and HTML
 comments are not read, so a template's example closes nothing; a line indented by four is taken for code. A description
-edited after its merge is not read either, as a repeated run would act on what nobody merged. The comment comes first
-and is the push's record: a repeated run finishes a closing that failed after it, and leaves an issue that was opened
-again alone. An issue that does not exist is reported; any other failed read or write fails the run, after the rest, so
+edited after its merge is not read either, as a repeated run would act on what nobody merged. An issue that was opened
+again after the merge is left alone, whoever closed it before, so a repeated run undoes nobody's decision; it finishes a
+closing that failed after its comment. An issue that does not exist is reported; any other failed read or write fails the run, after the rest, so
 that it is repeated.
 
 Standard library and `gh`.
@@ -30,9 +30,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pr_policy import COMMIT, REPOSITORY, PolicyError, require  # noqa: E402
 
 BRANCH = "dev"
-UNREAD = re.compile(r"<!--.*?(?:-->|\Z)|^[ \t]*(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]*(?P=fence)|\Z)"
+UNREAD = re.compile(r"<!--.*?(?:-->|\Z)|^[ \t]*(?P<fence>`{3,}|~{3,}).*?(?:^[ \t]*(?P=fence)[`~]*[ \t]*$|\Z)"
+                    r"|<(?P<tag>code|pre)\b.*?(?:</(?P=tag)\s*>|\Z)"
                     r"|^(?: {4}|\t)[^\n]*|(?P<ticks>`+)[^`].*?(?P=ticks)",
-                    re.DOTALL | re.MULTILINE)
+                    re.DOTALL | re.MULTILINE | re.IGNORECASE)
 KEYWORD = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?[ \t]+"
 
 
@@ -50,13 +51,14 @@ def close(api, repository: str, before: str, after: str, dry_run: bool = False) 
     commits, page = [], 1
     while True:
         compared = json.loads(api(f"repos/{repository}/compare/{before}...{after}?per_page=100&page={page}"))
-        commits += [(commit["sha"], commit["commit"]["message"]) for commit in compared["commits"]]
+        commits += [(commit["sha"], commit["commit"]["message"], commit["commit"]["committer"]["date"])
+                    for commit in compared["commits"]]
         if len(commits) >= compared["total_commits"] or not compared["commits"]:
             break
         page += 1
     require(len(commits) == compared["total_commits"], "the commits of the push were not all read")
     closed, failed = [], []
-    for sha, message in commits:
+    for sha, message, merged in commits:
         sources = [(f"commit {sha}", message)]
         for pull in json.loads(api(f"repos/{repository}/commits/{sha}/pulls?per_page=100")):
             if pull.get("merged_at") and pull.get("merge_commit_sha") == sha and pull["base"]["ref"] == BRANCH:
@@ -69,7 +71,7 @@ def close(api, repository: str, before: str, after: str, dry_run: bool = False) 
                 if number in closed:
                     continue
                 try:
-                    if close_one(api, repository, number, source, after, dry_run):
+                    if close_one(api, repository, number, source, after, merged, dry_run):
                         closed.append(number)
                 except PolicyError as error:
                     if "HTTP 404" in str(error) or "HTTP 410" in str(error):
@@ -97,17 +99,17 @@ def pages(api, path: str):
         page += 1
 
 
-def close_one(api, repository: str, number: int, source: str, push: str, dry_run: bool) -> bool:
-    """Close one issue, unless it is closed, is a pull request, or was closed for this push before."""
+def close_one(api, repository: str, number: int, source: str, push: str, merged: str, dry_run: bool) -> bool:
+    """Close one issue, unless it is closed, is a pull request, or was opened again after the merge."""
     at = f"repos/{repository}/issues/{number}"
     issue = json.loads(api(at))
     if issue.get("state") != "open" or "pull_request" in issue:
         return False
-    record = f"<!-- close-issues {push} -->"
-    made = [comment["created_at"] for comment in pages(api, f"{at}/comments") if record in (comment.get("body") or "")]
-    if made and any(event["event"] == "closed" and event["created_at"] >= made[0] for event in pages(api, f"{at}/events")):
-        print(f"#{number} was closed for this push before and is open again: left alone")
+    if any(event["event"] == "reopened" and event["created_at"] >= merged for event in pages(api, f"{at}/events")):
+        print(f"#{number} was opened again after the merge: left alone")
         return False
+    record = f"<!-- close-issues {push} -->"
+    made = any(record in (comment.get("body") or "") for comment in pages(api, f"{at}/comments"))
     print(f"{'would close' if dry_run else 'closing'} #{number}, named by {source}")
     if not dry_run:
         if not made:
