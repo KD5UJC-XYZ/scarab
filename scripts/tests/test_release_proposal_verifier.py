@@ -215,6 +215,15 @@ class PromotionTests(unittest.TestCase):
         cut = merge('release/alpha', earlier, main)
         self.assertEqual(verifier.load_proposal(self.repo, cut)['receipt']['version'], '0.2.0-alpha.0')
 
+    def test_a_proposal_behind_a_change_and_its_revert_is_refused(self):
+        fx = self.fixture
+        fx.git('checkout', '-q', '-B', 'behind', self.main)
+        change = fx.commit({'docs/first.md': 'landed first\n'})
+        fx.git('revert', '--no-edit', change)
+        fx.git('cherry-pick', self.alpha)
+        with self.assertRaisesRegex(ValueError, 'does not follow its source'):
+            self.check('gh-readonly-queue/dev/pr-7-' + self.main, fx.git('rev-parse', 'HEAD'))
+
     def test_what_a_release_branch_releases(self):
         """The request that a push to a release branch makes, with the real verifier."""
         fx, sent = self.fixture, []
@@ -259,6 +268,10 @@ class PromotionTests(unittest.TestCase):
         main, tip = self.main, merge(self.main, self.alpha)
         first = tip
         self.assertIn('v0.2.0-alpha.0', ask())
+        main = promote(later)  # main holds the proposal, but its tests ran on a later commit
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+            ask()
+        main = self.main
         fx.git('checkout', '-q', '-B', 'given-up', first)
         tip = fx.commit({'.release/changelog/0.2.0-alpha.0.json': {'state': 'restored'}})
         with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):

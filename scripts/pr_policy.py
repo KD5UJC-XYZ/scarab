@@ -859,7 +859,8 @@ CONTROL_PATHS = (
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
     "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/release_source.py",
     "scripts/codex_review.py", "scripts/publication_common.py", "scripts/open_promotion.py",
-    "release/publication-policy.json",
+    "release/publication-policy.json", "scripts/release_proposal.py", "scripts/check_build_identity.py",
+    "scripts/request_release.py", "scripts/release-please/**",
     "AGENTS.md", "CLAUDE.md",
 )
 # A path is matched whole, a line break in it included.

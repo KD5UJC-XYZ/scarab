@@ -103,6 +103,10 @@ The pull request policy does not judge a release that brings only commits of `ma
 part of it passed the policy before ([scripts/release_source.py](../scripts/release_source.py)). An urgent fix is judged
 like any pull request, and so is a release whose head holds anything else.
 
+The join takes the content of `dev`, so an urgent fix that never reached it is gone. The check of the changelog
+fragments shows that `dev` names the fix, not that it has it: the join's description names, for each urgent change since
+the last release, the pull request that brought it into `dev`, and the reviewer opens each before approving the release.
+
 The next proposal on `dev` needs a version that the urgent one did not take (`next_version`), and after an urgent stable
 release its baseline stays the last stable release that `dev` holds.
 

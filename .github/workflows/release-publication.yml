@@ -206,7 +206,13 @@ jobs:
           FRESH_ARTIFACT_DIGEST: ${{ needs.candidate.outputs.artifact-digest }}
           FRESH_MANIFEST_SHA256: ${{ needs.candidate.outputs.manifest-sha256 }}
         run: python3 scripts/publication_job.py select-candidate
+  # From here each job names the results it needs. A job that was meant to be skipped (the candidate, when a retained one
+  # is given; the publication, when it is done already) would otherwise skip everything after it, and the run would end
+  # green with nothing published.
   stage:
+    if: >-
+      !cancelled() && needs.preflight.result == 'success' && needs.exact-cut-controls.result == 'success' &&
+      needs.select-candidate.result == 'success'
     outputs:
       status: ${{ steps.stage.outputs.status }}
     needs: [preflight, exact-cut-controls, select-candidate]
@@ -318,7 +324,9 @@ jobs:
           BUNDLES
           "$RUNNER_TEMP/notes/bin/python" scripts/publication_job.py stage
   verify-staged:
-    if: needs.stage.outputs.status == 'draft-staged' || needs.stage.outputs.status == 'verified'
+    if: >-
+      !cancelled() && needs.stage.result == 'success' &&
+      (needs.stage.outputs.status == 'draft-staged' || needs.stage.outputs.status == 'verified')
     needs: [preflight, select-candidate, stage]
     # what preflight chose holds for its own attempt: a partial rerun, which keeps old outputs, asks the owner
     environment: ${{ needs.preflight.outputs.attempt == github.run_attempt && needs.preflight.outputs.environment || format('release-{0}', inputs.channel) }}
@@ -385,7 +393,7 @@ jobs:
           path: ${{ runner.temp }}/verify-staged-result/verification*
           if-no-files-found: error
   publish:
-    if: needs.verify-staged.result == 'success'
+    if: ${{ !cancelled() && needs.verify-staged.result == 'success' }}
     needs: [preflight, select-candidate, verify-staged]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -513,7 +521,7 @@ jobs:
           path: ${{ runner.temp }}/verify-public-result/verification*
           if-no-files-found: error
   finalize:
-    if: needs.verify-public.result == 'success'
+    if: ${{ !cancelled() && needs.verify-public.result == 'success' }}
     needs: [preflight, select-candidate, verify-public]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

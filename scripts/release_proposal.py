@@ -50,8 +50,8 @@ def is_ancestor(repo, older, newer):
 
 
 def proposal_commits(repo, commits, version, data):
-    """`(commit, proposal)` of each non-merge commit in `commits` that added this receipt and is that very proposal; one
-    at least. There can be two: the commit of a proposal's branch, and the squashed one that landed."""
+    """`(commit, proposal)` of each non-merge commit in `commits` that added this receipt and is that very proposal, made
+    right after its source, so that no commit between the two is missing from its version and notes; one at least. There can be two: the commit of a proposal's branch, and the squashed one that landed."""
     path = f".release/proposals/{version}.json"
     adders = fragments.git(repo, "log", "--full-history", "--no-merges", "--no-renames", "--diff-filter=A", "--format=%H",
                            commits, "--", path).decode().split()
@@ -62,6 +62,8 @@ def proposal_commits(repo, commits, version, data):
         try:
             loaded = load_proposal(repo, adder)
             require(loaded["receipt"]["version"] == version, "added file is not that proposal's receipt")
+            require(fragments.git(repo, "show", "-s", "--format=%P", adder).decode().split() == [loaded["receipt"]["source"]],
+                    f"the proposal {adder} does not follow its source {loaded['receipt']['source']} directly")
             found.append((adder, loaded))
         except ValueError as error:
             failures.append(str(error))
@@ -103,7 +105,7 @@ def released(repo, tip, main):
     It is the commit of the proposal itself, not the merge that brought it. So the release is on the line of `dev` that the
     next stable release starts from, and whatever else the release branch holds is no part of it. That commit is either
     a promotion to `main` as it is, so that the promotion's tests ran on it, or, on the urgent route, the reviewed head of
-    a pull request whose merge left exactly its files. The publication runs the full check of the commit in either case.
+    a pull request whose merge left exactly its files, which `main` does not hold. The publication runs the full check of the commit in either case.
     """
     fragments.commit(repo, tip)
     data, receipt = proposal_at(repo, tip)
@@ -118,7 +120,8 @@ def released(repo, tip, main):
     for commit, loaded in proposal_commits(repo, tip, version, data):
         # the merge that brought it: the first state of the branch that holds it
         merge, *parents = next(row for row in map(str.split, line) if len(row) == 1 or not is_ancestor(repo, commit, row[1]))
-        if commit not in promoted and (commit not in parents[1:] or fragments.git(repo, "diff", "--name-only", commit, merge)):
+        # one that main holds, but took with later work, is not urgent: the tests ran on that later commit
+        if commit not in promoted and (is_ancestor(repo, commit, main) or commit not in parents[1:] or fragments.git(repo, "diff", "--name-only", commit, merge)):
             continue
         if parents and exists(repo, parents[0], PROPOSAL):
             require_successor(repo, loaded["receipt"], proposal_at(repo, parents[0])[1])

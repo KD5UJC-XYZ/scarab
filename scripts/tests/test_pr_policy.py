@@ -1326,6 +1326,9 @@ class ControlTests(unittest.TestCase):
 
     def test_each_kind_of_control_file_and_what_is_not_one(self):
         for path in [".github/workflows/new.yml", ".github/actionlint.yaml", ".github/actions/setup/action.yml",
+                     # what the required check of a release proposal runs
+                     "scripts/release_proposal.py", "scripts/release-please/recheck.cjs",
+                     "scripts/release-please/package-lock.json", "scripts/check_build_identity.py",
                      "scripts/guards.py", "scripts/ci_changes.py", "scripts/ci_test_shards.py",
                      # the commit the guards compare a change with
                      "scripts/change_base.py",
@@ -1354,7 +1357,7 @@ class ControlTests(unittest.TestCase):
                      "scripts/_sysconfigdata__linux_x86_64-linux-gnu.py"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [path])
-        for path in ["scripts/release_notes.py", "scripts/tests/json.py", "node/json.py", "scripts/json.md",
+        for path in ["scripts/no_module_here.py", "scripts/tests/json.py", "node/json.py", "scripts/json.md",
                      "scripts/a\nb.py", "docs/json/a.md"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [])
