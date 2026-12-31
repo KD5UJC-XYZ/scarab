@@ -135,7 +135,8 @@ object IngressLimits:
     /** Once the writer has taken the last message's last fragment, while its write may still wait
       * for the peer: the job waits for an empty `Wanton`, from which `processSingleWanton` removes
       * a fragment before it is written (`Network/Mux.hs:382-386` and
-      * `Network/Mux/Egress.hs:299-315`, ouroboros-network f4bf3dd0).
+      * `Network/Mux/Egress.hs:299-315`, ouroboros-network f4bf3dd0; for cardano-node 12.0.0
+      * `Network/Mux.hs:411-415` and `Network/Mux/Egress.hs:292-325`, e1d9cb90).
       */
     case Taken
 
@@ -159,8 +160,10 @@ object IngressLimits:
   def nodeToNode(build: ReferenceBuild, parameters: Parameters = Parameters()): Ingress =
     build match
       case ReferenceBuild.Release11_1 => Ingress.symmetric(release11_1(parameters))
-      case ReferenceBuild.Leios | ReferenceBuild.Release12_0 =>
+      case ReferenceBuild.Leios =>
         Ingress(leios(parameters), Accounting.Framed, IdleInitiator.Refused)
+      case ReferenceBuild.Release12_0 =>
+        Ingress(leios(parameters), Accounting.Framed, IdleInitiator.Refused, RunEnd.Taken)
       case ReferenceBuild.Release11_2 =>
         Ingress(directional(parameters), Accounting.Framed, IdleInitiator.Refused, RunEnd.Taken)
 

@@ -407,7 +407,7 @@ class MuxEgressSuite extends FailsOnUncaught:
     )
   }
 
-  test("a run ends once its last fragment is taken under 11.2, and once it is written elsewhere") {
+  test("a run ends once its last fragment is taken under 11.2 and 12.0, else once it is written") {
     // whether the run has ended while the write of its last message is held, and once it is not
     def ended(build: ReferenceBuild, role: Mux.Role): IO[(Boolean, Boolean)] =
       for
@@ -442,8 +442,8 @@ class MuxEgressSuite extends FailsOnUncaught:
     // an initiator starts eagerly and a responder on demand: their runs end alike
     (ReferenceBuild.values.toVector, Mux.Role.values.toVector).tupled.traverse_((build, role) =>
       val taken = build match
-        case ReferenceBuild.Release11_2                                                     => true
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios | ReferenceBuild.Release12_0 => false
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Release12_0 => true
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Leios       => false
       ended(build, role).map(assertEquals(_, (taken, true), s"${build.name} $role"))
     )
   }
