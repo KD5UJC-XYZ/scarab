@@ -37,7 +37,7 @@ AREAS = {"ledger": "Ledger", "plutus": "Plutus", "consensus": "Consensus", "netw
 HEADING = re.compile(rf"### ({'|'.join(CATEGORIES)})(?: \((.*)\))?")
 ISSUES = re.compile(r"(?:^|[,;]|\band\b)?\s*(?:\bissues? )?#\d+")
 # Code, or what stands before a link's target (inline, with or without a title, or the definition of a reference) and it.
-LINK = re.compile(r"(`+)(?:.+?)\1|(\]\(\s*<?|^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*<?)([^)\s>]+)", re.DOTALL | re.MULTILINE)
+LINK = re.compile(r"(`+)(?:.+?)\1|(\]\(\s*<?|^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*\n?[ \t]*<?)([^)\s>]+)", re.DOTALL | re.MULTILINE)
 FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 ELSEWHERE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*:|#|/")
 

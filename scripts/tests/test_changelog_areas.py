@@ -86,6 +86,7 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(out, text.replace("(docs/a.md#x)", "(../../a.md#x)").replace("g](docs)", "g](../..)").replace(
             "(docs/h.png)", "(../../h.png)").replace("(docs/i.md", "(../../i.md").replace(": docs/j", ": ../../j").replace("<docs", "<../.."))
         self.assertEqual(seen, ["docs/a.md", "docs", "docs/h.png", "docs/i.md", "docs/j.md", "docs/k.md"])
+        self.assertEqual(areas.rebased("[a]:\n  docs/a.md", "CHANGELOG.md", "docs/changelog/1.0.0", lambda _: True), "[a]:\n  ../../a.md")
         wrapped = "- See\n  [the guide]:\n\n  1. One.\n\n[the guide]: https://b.example/docs"
         self.assertEqual(areas.rebased(wrapped, "CHANGELOG.md", "docs/changelog/1.0.0", lambda _: False), wrapped)
         with self.assertRaisesRegex(areas.AreaError, "does not exist"):
