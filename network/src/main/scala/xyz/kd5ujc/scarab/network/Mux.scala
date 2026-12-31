@@ -46,9 +46,9 @@ trait MuxChannel[F[_]]:
     */
   def flush: F[Unit]
 
-  /** Finish this protocol and direction: once its last bytes are written, or once the writer has
-    * taken them, as the connection's build has it ([[IngressLimits.RunEnd]]). Where initiators
-    * queue between runs (11.1) and the writer does not batch, the wait is the caller's `ordinary`.
+  /** Finish this protocol and direction. What the end waits for of its last bytes is the
+    * connection's ([[IngressLimits.RunEnd]]); `ordinary` is the caller's own wait, for a connection
+    * that leaves it to the caller.
     */
   def drain(ordinary: => F[Unit])(using
       @scala.annotation.unused raise: Raise[F, NetworkError]
