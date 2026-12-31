@@ -74,22 +74,24 @@ trait BlsBackend:
     )
 
   /** A fault if a value that was made and used is no longer the value of its expression. Points are
-    * compared by their encodings and by their sums with the fresh point on either side, since a
+    * compared by their encodings and by their sums with another point on either side, since a
     * library may keep the bytes a point was read from, or its affine form for the second operand of
-    * a sum, beside its own form of it. Miller results are compared by `finalVerify`.
+    * a sum, beside its own form of it. The other point is a third one, since the sum of two equal
+    * points is a doubling and may read neither. Miller results are compared by `finalVerify`.
     */
   private def unchanged(made: Made): Result[Unit] =
     def same(what: String, equal: Result[Boolean]): Result[Unit] =
       equal.flatMap(Either.cond(_, (), BlsFault(s"$what was changed by an operation that took it")))
     def point[P](group: BlsGroup[P], used: P, afresh: Eval[P]): Result[Boolean] =
+      def seen(p: P, other: P): Result[Vector[Bytes]] =
+        Vector(Right(p), group.add(p, other), group.add(other, p))
+          .traverse(_.flatMap(group.compress))
       for
         expected <- afresh.runA(Made(shares = false))
-        a <- group.compress(used)
-        b <- group.compress(expected)
-        first <- group.add(used, expected).flatMap(group.compress)
-        second <- group.add(expected, used).flatMap(group.compress)
-        twice <- group.add(expected, expected).flatMap(group.compress)
-      yield a == b && first == twice && second == twice
+        other <- group.hashToGroup(Another, Bytes.empty)
+        a <- seen(used, other)
+        b <- seen(expected, other)
+      yield a == b
     for
       _ <- made.points1.toVector.traverse_((e, p) => same("a G1 point", point(g1, p, point1(e))))
       _ <- made.points2.toVector.traverse_((e, p) => same("a G2 point", point(g2, p, point2(e))))
@@ -100,6 +102,9 @@ trait BlsBackend:
         )
       )
     yield ()
+
+  /** The message whose hash is the other point of [[unchanged]]; no case hashes it. */
+  private val Another: Bytes = Bytes.wrap("another point".getBytes("US-ASCII"))
 
   private def answered(result: Result[BlsAnswer]): BlsAnswer = result.fold(
     {

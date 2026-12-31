@@ -53,7 +53,8 @@ object MutatingBls:
     private def made(p: Result[P]): Result[Cell[P]] = p.map(Cell(_))
 
     /** What `compress` and the first operand of `add` read. A library that keeps the affine form of
-      * a point beside this one reads that for the second operand, so these two miss a change to it.
+      * a point beside this one reads that for the second operand, and only when the two differ, so
+      * these and a doubling miss a change to it.
       */
     private def jacobian(p: Cell[P]): P =
       if spoils == Spoils.LongSumAffine(group) then p.initial else p.value
@@ -68,7 +69,9 @@ object MutatingBls:
       spoil(Spoils.Compressed(group), p, right.neg(p.value))
       bytes
     def add(a: Cell[P], b: Cell[P]): Result[Cell[P]] =
-      val sum = right.add(jacobian(a), b.value)
+      val sum = right.equal(jacobian(a), jacobian(b)).flatMap { doubling =>
+        right.add(jacobian(a), if doubling then jacobian(b) else b.value)
+      }
       spoil(Spoils.AddFirst(group), a, sum)
       spoil(Spoils.AddSecond(group), b, sum)
       made(sum)
