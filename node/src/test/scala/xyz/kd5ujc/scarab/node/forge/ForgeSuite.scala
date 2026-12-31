@@ -990,7 +990,7 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
     }
   }
 
-  test("a boundary block in the slot is extended in that slot, as the reference does") {
+  test("the forger builds on a boundary block in its slot, and the chain refuses the slot") {
     val p = pool(kesStart = 50, seed = 8)
     withHandle {
       for

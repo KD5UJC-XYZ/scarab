@@ -186,7 +186,8 @@ Stage 1 differs from the proposal in these points. The last two came from the re
 - **A limit of this build's reader is no verdict**, as in `ledger-engine`.
 - **An old anchor cannot take a chain back an era.** An anchor can still reach the header's slot when the parent, judged
   from a later one, is already an era further. The reference takes a ledger view never to be behind the state
-  (`State/Types.hs:74-83`), so there is no verdict.
+  (`State/Types.hs:74-83`), so there is no verdict. A header the envelope refuses stays refused there, as the reference
+  checks that first.
 - **Chains are joined only where their states agree**, not only their blocks.
 
 ## 3. What changes in `node` and `consensus` first
@@ -212,7 +213,7 @@ As built: the move alters no behaviour, and `node` calls the code at its new pla
 | From `node` | To `consensus` |
 |---|---|
 | The part of `ShelleyHeaderForecast` for the eras before Dijkstra: forecast, envelope limits and protocol rules of a Shelley-based header, its delayed check kept | `ShelleyHeaderRules` |
-| `NodeHeaderRules.envelope`, with the checkpoints and the Byron genesis hash it closes over as parameters | `HeaderEnvelope` |
+| `NodeHeaderRules.envelope`, with the checkpoints it closes over as a parameter | `HeaderEnvelope` |
 | The six members of `EraRead` that these rules read: era, epoch, next epoch's parameters at a slot, pool distributions, the definite update's version, genesis delegations | the trait `LedgerForecast[E]`, which `EraRead` extends |
 | Their implementations for a `NewEpochState`, with the conversions `EraRead.leaderPools` and `EraRead.genDelegsAt` | `MirrorForecast`, a trait that `MirrorEraRead` extends; `LeaderPools` and the forger call its conversions |
 

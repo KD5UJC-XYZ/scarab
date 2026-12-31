@@ -74,6 +74,21 @@ class K1OfflineMainSuite extends CatsEffectSuite:
         .link(Some(previous), None, genesisTaggedBoundary.copy(genesisTag = false))
         .isRight
     )
+    // only a Byron main block shares the slot of the boundary block before it
+    val boundary = BlockRef(1, hash, 0, boundary = true)
+    val main = genesisTaggedBoundary.copy(
+      boundary = false,
+      epoch = BigInt(0),
+      slotInEpoch = BigInt(1),
+      blockNo = BigInt(1),
+      genesisTag = false
+    )
+    assert(K1OfflineMain.link(Some(boundary), None, main).isRight)
+    assert(K1OfflineMain.link(Some(boundary), None, next) match {
+      case Left(K1OfflineMain.Error.Link(ReplayInputs.Error.SlotOrder(_, _))) => true
+      case _                                                                  => false
+    })
+    assert(K1OfflineMain.link(Some(boundary), None, next.copy(slot = 2)).isRight)
   }
 
   test("observer totals must equal applied state counters including a nonzero initial baseline") {

@@ -159,7 +159,7 @@ object K1OfflineMain extends IOApp:
         val expectedBlockNo =
           if header.isBoundary && !prev.boundary then prev.blockNo else prev.blockNo + 1
         val slotOk =
-          if prev.boundary && !header.isBoundary then header.slot >= prev.slot
+          if prev.boundary && header.isByronMain then header.slot >= prev.slot
           else header.slot > prev.slot
         for
           _ <- Either.cond(
