@@ -828,8 +828,8 @@ def check_head_format(pr, files, tree, now):
 # name), the guard registry and its runner, the change classifier, the test shards' planner and the scripts' test
 # runner; the checks of their own required jobs and what they read (the crypto guard, the Semgrep rules, ignore
 # file and pinned Semgrep, the fuzz gate's verdict and its oracle, the CDDL cross-check and its tool's image); this policy, the merge
-# queue's and the promotion's, and the review script; the parameters a promotion and a publication are checked
-# against, which change with those workflows; and the agents' instructions. The storage format guard is not
+# queue's and the promotion's, and the review script; the parameters a publication is checked against,
+# which change with its workflow; and the agents' instructions. The storage format guard is not
 # among them: FMT-1 holds it (`FREEZE_PATHS`). Each guard's own rules and data are not either: they change with the
 # code they check. Nor are the JDK set-up and the sbt launcher: the jobs they start run the pull request's own build
 # definition, and their pins change with the JDK image's and the build's (#2073).
@@ -841,8 +841,8 @@ CONTROL_PATHS = (
     "scripts/check_differential_fuzz.py", "scripts/sodium_oracle.py", "scripts/cddl_crosscheck.py",
     "docker/cuddle.Dockerfile",
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
-    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/promote_main.py", "scripts/codex_review.py",
-    "release/promotion-policy.json", "release/publication-policy.json",
+    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/codex_review.py",
+    "release/publication-policy.json",
     "AGENTS.md", "CLAUDE.md",
 )
 # A path is matched whole, a line break in it included.

@@ -1256,8 +1256,8 @@ class ControlTests(unittest.TestCase):
     def test_the_control_files_are_the_named_scripts_and_the_modules_they_import(self):
         found = policy.control_files(TREE)
         for path in ["scripts/pr_policy.py", "scripts/guards.py", "scripts/ci_changes.py", "scripts/codex_review.py",
-                     # imported by scripts/promote_main.py, never named
-                     "scripts/publication_common.py",
+                     # imported by scripts/merge_group_policy.py, never named
+                     "scripts/promotion_evidence.py",
                      # the fuzz gate's oracle, named, not only imported by the JDK set-up
                      "scripts/sodium_oracle.py"]:
             with self.subTest(path=path):
@@ -1267,8 +1267,8 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(policy.control_changes([fmt.GUARD, fmt.MANIFEST, fmt.GUARD_TESTS], None, TREE), [],
                          "FMT-1 holds the storage format guard, its tests and the manifest, not this check")
 
-    def test_the_promotion_and_publication_parameters_change_with_their_workflows_only(self):
-        for path in ["release/promotion-policy.json", "release/publication-policy.json"]:
+    def test_the_publication_parameters_change_with_their_workflow_only(self):
+        for path in ["release/publication-policy.json"]:
             with self.subTest(path=path):
                 files = [path, ".github/workflows/release-publication.yml", "scripts/promotion_rules.py"]
                 self.assertEqual(self.check(files), sorted(files))
@@ -1323,7 +1323,7 @@ class ControlTests(unittest.TestCase):
                      ".semgrepignore", "crypto/.semgrepignore", "scripts/security/requirements.txt",
                      "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",
                      "scripts/head_tree.py", "scripts/merge_group_policy.py", "scripts/codex_review.py", "AGENTS.md",
-                     "CLAUDE.md", "scripts/publication_common.py", ".github/workflows/a\nb.yml"]:
+                     "CLAUDE.md", "scripts/promotion_evidence.py", ".github/workflows/a\nb.yml"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [path])
         for path in ["scripts/check_docs.py", "scripts/ci_test_skips.json", "scripts/devnet.py", ".gitleaks.toml",
@@ -1336,8 +1336,8 @@ class ControlTests(unittest.TestCase):
 
     def test_a_file_python_would_load_in_place_of_a_module_a_control_script_loads_is_a_control_file(self):
         for path in ["scripts/json.py", "json.py", "scripts/re/__init__.py", "venv/__init__.py", "scripts/enum.pyc",
-                     "scripts/publication_common.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
-                     "scripts/codex_review.so", "scripts/__pycache__/publication_common.cpython-312.pyc",
+                     "scripts/promotion_evidence.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
+                     "scripts/codex_review.so", "scripts/__pycache__/promotion_evidence.cpython-312.pyc",
                      "__pycache__/x.pyc", "scripts/sitecustomize.py", "_sysconfigdata__linux_x86_64-linux-gnu.py",
                      "scripts/_sysconfigdata__linux_x86_64-linux-gnu.py"]:
             with self.subTest(path=path):
@@ -1410,7 +1410,7 @@ class ControlTests(unittest.TestCase):
 
     def test_a_promotion_and_a_storage_format_change_are_left_to_their_rules_and_a_bot_is_checked(self):
         files = [".github/workflows/ci.yml", "node/src/main/scala/A.scala"]
-        self.assertEqual(self.check(files, control_pull_request("fix(node): repair", head="dev")), [])
+        self.assertEqual(self.check(files, control_pull_request("fix(node): repair", head=PROMOTION)), [])
         self.assertEqual(self.check(files, control_pull_request("fix(node): repair"), storage=True), [])
         with self.assertRaisesRegex(policy.PolicyError, "is a pull request of its own"):
             self.check(files, control_pull_request(user_type="Bot"))
@@ -1484,7 +1484,7 @@ class HeadFormatTests(unittest.TestCase):
 
     def test_a_change_of_the_guard_and_a_promotion_are_not_judged_by_it(self):
         self.assertFalse(self.check(None, files=[fmt.GUARD, fmt.MANIFEST]))
-        self.assertFalse(self.check(None, head="dev"))
+        self.assertFalse(self.check(None, head=PROMOTION))
 
 
 def tree_step():
