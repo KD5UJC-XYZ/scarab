@@ -66,9 +66,9 @@ Review the range: `git log --first-parent <base>..<head>` and `git diff <base>..
    [FMT-1](../design-rules.md#fmt-1) record for a persisted-format change.
 3. **The head is green:** every check that `CHECKS` in `scripts/promotion_rules.py` requires passed at the head; a
    check CI runs only by hand is not expected. For **PR title and promotion source**, open the newest `PR policy` run
-   of this pull request itself and see that its step "Read the evidence of a promotion" names this head: a pull
-   request into another branch with the same head leaves a green check of the same name. The latest **Promotion tests** run
-   (`promotion-tests.yml`) dispatched on `promote/<this head>` at this head passed, read job by job: only conformance's
+   of this pull request itself: it succeeded, and its step "Read the evidence of a promotion" says
+   `<this head> may be promoted`. A pull request into another branch with the same head leaves a green check of the
+   same name, so the check alone is not enough. The latest **Promotion tests** run (`promotion-tests.yml`) dispatched on `promote/<this head>` at this head passed, read job by job: only conformance's
    `drift`, `uplc-turbo` and `publish` jobs are skipped there. A run on another branch does not count, though its commit
    may be the same; without such a run the verdict is **not verified**. Note the latest nightly runs beside it.
 4. **Changelog fragments:** each pull request that needed one ([changes/README.md](../../changes/README.md)) added

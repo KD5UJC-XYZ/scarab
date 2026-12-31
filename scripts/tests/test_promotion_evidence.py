@@ -82,7 +82,7 @@ class PromotionEvidenceTest(unittest.TestCase):
 
     def test_an_incomplete_record_hides_nothing(self):
         for change in ({"head_sha": None}, {"id": "2"}, {"path": None}, {"run_attempt": None},
-                       {"head_repository": None}, {"head_repository": {}}):
+                       {"head_repository": None}, {"head_repository": {}}, {"head_repository": {"full_name": ""}}):
             with self.subTest(change):
                 self.refused("incomplete", runs=[run(1), run(2) | change])
 
