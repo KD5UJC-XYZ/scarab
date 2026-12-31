@@ -1,0 +1,59 @@
+{
+ "entries": {
+  "def consensus.ByronForecast.at": {
+   "class": "Gap",
+   "digest": "c1f6a0d3c6c247bb",
+   "evidence": [
+    "GenesisHeaderRulesSuite"
+   ],
+   "note": "The era of the view of a slot and the forecast's exclusive bound, from a ledger still in Byron: Byron's before a known end or with none known, Shelley's from the end on. One function where the reference composes the combinator's forecast with each era's; the views themselves are made where they are used. The bounds are BigInt sums and the first Shelley slot a BigInt product, where the reference's Word64 ones wrap near slot 2^64; a wrapped product also changes the era",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      499,
+      562
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "oneForecast"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Ledger.hs",
+     "lines": [
+      297,
+      320
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "ledgerViewForecastAt"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/CanHardFork.hs",
+     "lines": [
+      421,
+      470
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "crossEraForecastByronToShelleyWrapper"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.ByronForecast#bound",
+    "def consensus.ByronForecast#epoch",
+    "def consensus.ByronForecast#era",
+    "enum consensus.ByronForecast",
+    "object consensus.ByronForecast"
+   ],
+   "reason": "what a Byron ledger forecasts for a slot, as a value: the reference has it in the forecast's result and its error"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/ByronForecast.scala"
+}

@@ -82,7 +82,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
           )
         )
       ),
-      None,
+      Era.Dijkstra,
       None,
       None,
       bound

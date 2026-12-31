@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
 import java.time.Instant
-import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronForecast, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.leios.{AcquiredFrom, LeiosAcquisition}
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Header}
 import xyz.kd5ujc.scarab.ledger.rules.Globals
@@ -87,8 +87,8 @@ private[node] object W49FreshBytes:
             for
               byron <- setup.byronRules
               ledger <- state.consensus.byron.ledger
-              (era, bound, _, _) = rules.byronRange(config, byron, ledger, slot)
-              if era == Era.Shelley && slot < bound
+              forecast = ByronForecast.at(config.geometry, byron, ledger, slot)
+              if forecast.era == Era.Shelley && slot < forecast.bound
               shelley <- setup.handOver
             yield shelley.protocolParams.maxBlockBodySize
           case Some(xyz.kd5ujc.scarab.node.read.InEra.Of(_, ledger)) =>

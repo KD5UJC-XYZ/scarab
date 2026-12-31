@@ -13,6 +13,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * ouroboros-consensus 82ecba32.
   */
 class HeaderEnvelopeSuite extends FunSuite:
+  import HeaderEnvelope.Parent
+
   private def hash(byte: Int): Bytes = Bytes(Vector.fill(32)(byte.toByte))
   private val genesis = hash(1)
   private val parent = BlockRef(20, hash(2), 7)
@@ -38,32 +40,35 @@ class HeaderEnvelopeSuite extends FunSuite:
 
   private def check(
       previous: Option[BlockRef],
-      previousBoundary: Boolean,
+      parent: Parent,
       header: Header
   ): Either[HeaderError, Unit] =
-    HeaderEnvelope.check(HeaderCheckpoints.empty)(previous, header, previousBoundary)
+    HeaderEnvelope.check(HeaderCheckpoints.empty)(previous, header, parent)
 
   private def refused(problem: HeaderStructureProblem): Either[HeaderError, Unit] =
     Left(HeaderError.Structure(problem))
 
-  /** The next header by number and slot, and whether its parent is a boundary block; with it, the
-    * number and the least slot the reference expects.
+  /** The next header by number and slot, and what its parent is; with it, the number and the least
+    * slot the reference expects.
     */
-  private val table: Vector[(String, Boolean, (Int, BigInt) => Header, BigInt, Int)] =
+  private val table: Vector[(String, Parent, (Int, BigInt) => Header, BigInt, Int)] =
     val main = byron(boundary = false, _, _, parent.hash)
     val boundary = byron(boundary = true, _, _, parent.hash)
     Vector(
-      ("main after main", false, main, 8, 21),
-      ("boundary after main", false, boundary, 7, 21),
-      ("main after boundary", true, main, 8, 20),
-      ("boundary after boundary", true, boundary, 8, 21),
-      ("Shelley after main", false, shelley, 8, 21),
-      ("Shelley after boundary", true, shelley, 8, 21)
+      ("main after main", Parent.ByronMain, main, 8, 21),
+      ("boundary after main", Parent.ByronMain, boundary, 7, 21),
+      ("main after boundary", Parent.ByronBoundary, main, 8, 20),
+      ("boundary after boundary", Parent.ByronBoundary, boundary, 8, 21),
+      ("Shelley after main", Parent.ByronMain, shelley, 8, 21),
+      ("Shelley after boundary", Parent.ByronBoundary, shelley, 8, 21),
+      ("Shelley after Shelley", Parent.ShelleyBased, shelley, 8, 21),
+      ("main after Shelley", Parent.ShelleyBased, main, 8, 21),
+      ("boundary after Shelley", Parent.ShelleyBased, boundary, 8, 21)
     )
 
-  table.foreach { (name, previousBoundary, header, number, slot) =>
+  table.foreach { (name, kind, header, number, slot) =>
     test(s"$name: number $number, from slot $slot") {
-      val at = (s: Int, n: BigInt) => check(Some(parent), previousBoundary, header(s, n))
+      val at = (s: Int, n: BigInt) => check(Some(parent), kind, header(s, n))
       assertEquals(at(slot, number), Right(()))
       assertEquals(at(slot + 9, number), Right(()))
       assertEquals(
@@ -77,9 +82,9 @@ class HeaderEnvelopeSuite extends FunSuite:
   }
 
   test("a Byron chain starts with a boundary block: a main header names a block, never genesis") {
-    assertEquals(check(None, false, byron(boundary = true, 0, 0, genesis)), Right(()))
+    assertEquals(check(None, Parent.ByronMain, byron(boundary = true, 0, 0, genesis)), Right(()))
     assertEquals(
-      check(None, false, byron(boundary = false, 0, 0, genesis)),
+      check(None, Parent.ByronMain, byron(boundary = false, 0, 0, genesis)),
       refused(HeaderStructureProblem.PreviousHash(Some(genesis), None))
     )
   }

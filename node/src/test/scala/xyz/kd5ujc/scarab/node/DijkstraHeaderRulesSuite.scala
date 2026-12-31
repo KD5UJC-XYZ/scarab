@@ -7,7 +7,6 @@ import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{
   BlockRef,
-  ByronTip,
   ChainSelection,
   DijkstraCrossing,
   ForkTrigger,
@@ -191,7 +190,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
     // the epoch nonce of epoch 1, which Praos2's tick made from the translated Praos state
     assertNotEquals(state.praos.epochNonce, crossing.protocol.view.epochNonce)
     (end: NodeHeaderState) match {
-      case NodeHeaderState.Shelley(_, previous, _, _, _, _) =>
+      case NodeHeaderState.Shelley(_, _, previous, _, _, _) =>
         assertEquals(previous, Some(ref(dijkstraHeaders.last)))
       case other => fail(s"not a Shelley header state: $other")
     }
@@ -227,10 +226,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   ): NodeHeaderState =
     r.at(erasSetup.mirrorStart) match
       case b: NodeHeaderState.Byron =>
-        b.copy(
-          previous = Some(ByronTip(lastConway.hash, slot / 50, slot, false)),
-          previousBlockNo = Some(lastConway.blockNo)
-        )
+        b.copy(previous = Some(BlockRef(slot, lastConway.hash, lastConway.blockNo)))
       case other => fail(s"not a Byron header state: $other")
 
   /** The capture's rules with the Shelley boundary `shelley` (configured, which also fixes the
