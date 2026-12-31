@@ -7,7 +7,7 @@ module Main (main) where
 
 import Control.Exception (Exception, SomeException (..), displayException, evaluate, throw, try)
 import Control.Monad (unless, (>=>))
-import Data.Aeson (Object, Value (..), eitherDecode, encode, object, parseJSON, withArray, withObject, withText, (.:), (.=))
+import Data.Aeson (Value (..), eitherDecode, encode, object, parseJSON, withArray, withObject, withText, (.:), (.=))
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
@@ -318,18 +318,18 @@ selfTest = do
       ]
     -- The operations that end a case, whose results nothing follows.
     lasts =
-      [ ("compress G1", respond reference {lG1 = group1 {gCompress = const raising}}, Compress G1 good)
-      , ("compress G2", respond reference {lG2 = group2 {gCompress = const raising}}, Compress G2 good)
-      , ("equal G1", respond reference {lG1 = group1 {gEqual = \_ _ -> raising}}, Equal G1 good good)
-      , ("equal G2", respond reference {lG2 = group2 {gEqual = \_ _ -> raising}}, Equal G2 good good)
-      , ("finalVerify", respond reference {lFinalVerify = \_ _ -> raising}, FinalVerify loop loop)
+      [ ("compress G1", respond reference {lG1 = group1 {gCompress = const raising}}, Compress G1 good, isPoint 48)
+      , ("compress G2", respond reference {lG2 = group2 {gCompress = const raising}}, Compress G2 good, isPoint 96)
+      , ("equal G1", respond reference {lG1 = group1 {gEqual = \_ _ -> raising}}, Equal G1 good good, isTrue)
+      , ("equal G2", respond reference {lG2 = group2 {gEqual = \_ _ -> raising}}, Equal G2 good good, isTrue)
+      , ("finalVerify", respond reference {lFinalVerify = \_ _ -> raising}, FinalVerify loop loop, isTrue)
       ]
-    checkLast (name, faulty, q) = do
+    checkLast (name, faulty, q, expected) = do
       seen <- run faulty q
       sound <- run (respond reference) q
       pure $
         [name <> ": the exception was not seen: " <> BL.unpack seen | seen /= raisedLine]
-          <> [name <> ": no answer without the exception" | not (isAnswer sound)]
+          <> [name <> ": another answer without the exception: " <> BL.unpack sound | not (expected sound)]
     check (name, faulty, places) = concat <$> traverse (checkPlace name faulty) places
     checkPlace :: String -> (Text -> Query -> Value) -> (String, Query, Query) -> IO [String]
     checkPlace name faulty (place, before, after) = do
@@ -341,7 +341,17 @@ selfTest = do
           <> [name <> " in " <> place <> ": no refusal without the exception" | not (isRefusal sound)]
           <> [name <> " in " <> place <> ": evaluated after a refusal" | not (isRefusal unreached)]
     run respondWith q = settle (String "self-test") (respondWith "self-test" q)
-    isAnswer line = either (const False) (KeyMap.member "answer") (eitherDecode line :: Either String Object)
+    -- The whole line that the recorder accepts: a boolean, and a point of the group's length.
+    isTrue line = lineValue line == Right (answered (object ["verdict" .= True]))
+    isPoint size line = case lineValue line of
+      Right value@(Object o)
+        | Just (Object inner) <- KeyMap.lookup "answer" o
+        , Just (String hex) <- KeyMap.lookup "point" inner
+        , Right encoded <- Hex.decode (Text.encodeUtf8 hex) ->
+            BS.length encoded == size && value == answered (object ["point" .= Text.toLower hex])
+      _ -> False
+    answered result = object ["id" .= ident, "answer" .= result]
+    lineValue line = eitherDecode line :: Either String Value
     isRefusal line = line `elem` [encode (object ["id" .= ident, "answer" .= object ["refused" .= show r]]) | r <- [BadEncoding, ScalarOutOfBounds]]
     raisedLine = encode (toolError (String ident) (displayException Raised))
     ident = "self-test" :: Text

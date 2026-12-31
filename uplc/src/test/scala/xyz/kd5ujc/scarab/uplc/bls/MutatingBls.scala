@@ -34,6 +34,7 @@ object MutatingBls:
     case SumFirst(group: Group)
     case LongSumFirst(group: Group)
     case LongSumNative(group: Group)
+    case LongSumAffine(group: Group)
     case SumLast(group: Group)
     case LoopG1
     case LoopG2
@@ -51,17 +52,23 @@ object MutatingBls:
       if at == spoils then other.foreach(cell.write)
     private def made(p: Result[P]): Result[Cell[P]] = p.map(Cell(_))
 
+    /** What `compress` and the first operand of `add` read. A library that keeps the affine form of
+      * a point beside this one reads that for the second operand, so these two miss a change to it.
+      */
+    private def jacobian(p: Cell[P]): P =
+      if spoils == Spoils.LongSumAffine(group) then p.initial else p.value
+
     def uncompress(bytes: Bytes): Result[Cell[P]] = made(right.uncompress(bytes))
     def hashToGroup(message: Bytes, dst: Bytes): Result[Cell[P]] =
       made(right.hashToGroup(message, dst))
     def compress(p: Cell[P]): Result[Bytes] =
       // a library that keeps the bytes of a point does not see that its own form of it has changed
       val bytes =
-        right.compress(if spoils == Spoils.LongSumNative(group) then p.initial else p.value)
+        right.compress(if spoils == Spoils.LongSumNative(group) then p.initial else jacobian(p))
       spoil(Spoils.Compressed(group), p, right.neg(p.value))
       bytes
     def add(a: Cell[P], b: Cell[P]): Result[Cell[P]] =
-      val sum = right.add(a.value, b.value)
+      val sum = right.add(jacobian(a), b.value)
       spoil(Spoils.AddFirst(group), a, sum)
       spoil(Spoils.AddSecond(group), b, sum)
       made(sum)
@@ -92,6 +99,7 @@ object MutatingBls:
         ps.headOption.foreach { p =>
           spoil(Spoils.LongSumFirst(group), p, sum)
           spoil(Spoils.LongSumNative(group), p, sum)
+          spoil(Spoils.LongSumAffine(group), p, sum)
         }
       made(sum)
 
@@ -161,5 +169,7 @@ object MutatingBls:
     of(Bls12_381_G1_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G1)),
     of(Bls12_381_G2_multiScalarMul, "a long sum's first point", Spoils.LongSumFirst(Group.G2)),
     of(Bls12_381_G1_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G1)),
-    of(Bls12_381_G2_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G2))
+    of(Bls12_381_G2_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "a point's affine form", Spoils.LongSumAffine(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "a point's affine form", Spoils.LongSumAffine(Group.G2))
   )

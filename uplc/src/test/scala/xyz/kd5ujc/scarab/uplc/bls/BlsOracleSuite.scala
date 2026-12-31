@@ -129,7 +129,7 @@ abstract class BlsOracleGate(directory: Path) extends munit.FunSuite:
     assertEquals(WrongBls.all.map(_.backend.name).distinct.size, 166)
     assertEquals(Builtins -- WrongBls.all.map(_.operation), Set.empty[DefaultFun])
     assertEquals(MutatingBls.all.map(_.backend.name).distinct.size, 24)
-    assertEquals(MutatingBls.silent.map(_.backend.name).distinct.size, 6)
+    assertEquals(MutatingBls.silent.map(_.backend.name).distinct.size, 8)
     // an uncompressed or hashed point has no operand that is a point
     assertEquals(
       Builtins -- MutatingBls.all.map(_.operation),

@@ -74,9 +74,9 @@ trait BlsBackend:
     )
 
   /** A fault if a value that was made and used is no longer the value of its expression. Points are
-    * compared by their encodings and by their sums with the fresh point, since a library may keep
-    * the bytes a point was read from beside its own form of it, and Miller results by
-    * `finalVerify`.
+    * compared by their encodings and by their sums with the fresh point on either side, since a
+    * library may keep the bytes a point was read from, or its affine form for the second operand of
+    * a sum, beside its own form of it. Miller results are compared by `finalVerify`.
     */
   private def unchanged(made: Made): Result[Unit] =
     def same(what: String, equal: Result[Boolean]): Result[Unit] =
@@ -86,9 +86,10 @@ trait BlsBackend:
         expected <- afresh.runA(Made(shares = false))
         a <- group.compress(used)
         b <- group.compress(expected)
-        sum <- group.add(used, expected).flatMap(group.compress)
+        first <- group.add(used, expected).flatMap(group.compress)
+        second <- group.add(expected, used).flatMap(group.compress)
         twice <- group.add(expected, expected).flatMap(group.compress)
-      yield a == b && sum == twice
+      yield a == b && first == twice && second == twice
     for
       _ <- made.points1.toVector.traverse_((e, p) => same("a G1 point", point(g1, p, point1(e))))
       _ <- made.points2.toVector.traverse_((e, p) => same("a G2 point", point(g2, p, point2(e))))
