@@ -541,12 +541,14 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           case Right(Right(l)) => pool(l, tip).add(dijkstra(tx), env, Source.Remote)
           case other           => fail(s"no ledger: $other")
       val codec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Leios))
+      // the reply of a peer that carries the transaction
+      def replyOf(tx: Bytes): Bytes =
+        val size = Bytes.fromArray(java.nio.ByteBuffer.allocate(4).putInt(tx.size).array())
+        hex("82039f82") ++ Bytes(Vector(Era.Dijkstra.index.toByte)) ++ hex("d8185a") ++ size ++
+          tx ++ hex("ff")
       // the transaction as a peer's reply carries it
       def relayed(tx: Bytes): Bytes =
-        val size = Bytes.fromArray(java.nio.ByteBuffer.allocate(4).putInt(tx.size).array())
-        val reply =
-          hex("82039f82") ++ Bytes(Vector(Era.Dijkstra.index.toByte)) ++ hex("d8185a") ++ size ++
-            tx ++ hex("ff")
+        val reply = replyOf(tx)
         codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, reply) match
           case DecodeResult.Decoded(
                 TxSubmission2Engine.Message.ReplyTxs(
@@ -569,10 +571,21 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(read, largest)
       assert(at(limit, read).isRight, s"${at(limit, read).left.map(_.toString.take(400))}")
       assertEquals(refusals(at(limit - 1, read)), tooLarge(limit, limit - 1))
-      // a byte more is read too, and is the ledger's to refuse, for its size alone
+      // a byte more is read too, and the mempool refuses it with `MaxTxSizeUTxO` alone
       val over = relayed(flagged(witnessedBy(646, 52)))
       assertEquals(over.size, 65538)
       assertEquals(refusals(at(limit, over)), tooLarge(limit + 1, limit))
+      // The largest again, its list header written in five bytes where one would do: of the same
+      // size to the ledger, which counts one byte for the list, and four bytes longer on the wire.
+      // The mempool admits it; the codec's bound, `TxSubmission2.MaxOriginalBytes`, refuses it.
+      val wide = hex("9a00000004") ++ largest.drop(1)
+      assertEquals(wide.size, 65541)
+      assert(at(limit, wide).isRight, s"${at(limit, wide).left.map(_.toString.take(400))}")
+      assertEquals(refusals(at(limit - 1, wide)), tooLarge(limit, limit - 1))
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyOf(wide)),
+        DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+      )
     }
   }
 
