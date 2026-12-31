@@ -41,8 +41,11 @@ The required check **PR title and promotion source** (`pr-policy.yml`) runs trus
   share the commit. So the queue's own commit is checked (`scripts/merge_group_policy.py`): a merge of `main` and the
   snapshot, with exactly the snapshot's content, whose entry in the queue is the promotion. The evidence is read again.
 
-The queue's workflow and the tests are the snapshot's own, so they are as good as the review that let them into `dev`:
-that review and the owner's approval of the promotion are what they rest on. Before the cutover a promotion is refused,
+The queue's workflow and the tests are the snapshot's own, so they are as good as the review that let them into `dev`.
+That the snapshot is `dev`'s is shown by the promotion's own run of the check, which executes the default branch's code.
+A green check on the commit is not that run by itself: a pull request into another branch leaves one of the same name.
+So the owner approves only when the promotion's own run passed
+([the review's third check](playbooks/review-a-promotion-or-release.md#2-checks-for-a-promotion)). Before the cutover a promotion is refused,
 as `dev` is not yet where reviewed work lands.
 
 A failed check does not run again by itself when a test run ends: run it again on the pull request.
