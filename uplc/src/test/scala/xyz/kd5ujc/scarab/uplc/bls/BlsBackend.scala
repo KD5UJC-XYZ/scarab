@@ -75,7 +75,8 @@ trait BlsBackend:
 
   /** A fault if a value that was made and used is no longer the value of its expression. Points are
     * compared by their encodings and by their sums with the fresh point, since a library may keep
-    * the bytes a point was read from beside its own form of it, and Miller results by `finalVerify`.
+    * the bytes a point was read from beside its own form of it, and Miller results by
+    * `finalVerify`.
     */
   private def unchanged(made: Made): Result[Unit] =
     def same(what: String, equal: Result[Boolean]): Result[Unit] =

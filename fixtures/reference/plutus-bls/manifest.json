@@ -7,8 +7,8 @@
   "oracleBaseImage": "sha256:b50784fa61a079153e78ad8b0216ea5d2c35d98f5255f6b920993011007123cb",
   "plutusCommit": "507cab8cf6192e5143f12be5b2d3005a2928dc6d",
   "plutusCore": "1.70.0.0",
-  "sourceCommit": "72390ee5b4654c33968a381eae153912a44c6aee",
-  "oracleImage": "sha256:00a29c776b91d83d18691e22ee8d5c9cf9b2cee076a8d62c644b1d9d4a879c10",
+  "sourceCommit": "db0d8d8b302ef57ccf82c39eed29f98e6e8c7179",
+  "oracleImage": "sha256:c9ec8bba43beef8fc7eea68741b5148394fe3e907b3240a5d3f57c5515d9c570",
   "requests": 4446,
   "queries": {
     "compress": 2992,
@@ -52,11 +52,11 @@
     "answers.jsonl": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc"
   },
   "toolSha256": {
-    "scripts/oracle/plutus/bls/Main.hs": "0cda31a650007ac605bfac64bcd6168c36dc32c8882c1de58afe828e3a9e7df5",
+    "scripts/oracle/plutus/bls/Main.hs": "d350ca2bd5131834533f62f4f47ca6ea10453d25f623227f63bdc4dea797f190",
     "scripts/oracle/plutus/bls/record.pl": "1fc987fc6e820f9cac0d439f0816da21813f74fcf11b6032dc7fe409dc964b06",
-    "scripts/oracle/plutus/bls/Dockerfile": "90ff481528d0fd6285d1787bc1aaa002506bd20b642aa434eb01483ed68ce025",
+    "scripts/oracle/plutus/bls/Dockerfile": "599cf38c185e8d1a5c45d18007795f1940a27b5cf4bff308eedc92176e70b834",
     "scripts/oracle/plutus/bls/run.py": "b38ef1ec679261df1aaa5a698f549ca3317961d7af64731958c67a7c0b267357"
   },
   "rawSha256": "266741ff4b0db4a171467bb492bed2253dae03f056220bc01c24860cd7382dcc",
-  "dateUtc": "2026-12-31T03:58:13.338326+00:00"
+  "dateUtc": "2026-12-31T04:23:17.171417+00:00"
 }
