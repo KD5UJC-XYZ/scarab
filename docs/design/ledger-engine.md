@@ -377,7 +377,7 @@ No format changes: the session holds `ByronLedgerState` as it is.
 
 ### 9.2 Dijkstra
 
-**Status: accepted for implementation 2026-12-31, not implemented.** Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
+**Status: reviewed 2026-12-31, not implemented.** Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
 ouroboros-consensus ee9649b0. Those of 12.0 are ea09ca5b and, for the ledger, one revision per package
 ([ADR 0001](../adr/0001-haskell-node-as-reference.md)): the Dijkstra package is at 89d02d31, the core package is not. Paths under `Dijkstra/` are of
 `eras/dijkstra/impl/src/Cardano/Ledger`. Much of the port in `ledger` cites 9df9f98c; what this section relies on is read again at the build's own pin.
