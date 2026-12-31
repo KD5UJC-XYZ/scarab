@@ -33,7 +33,6 @@ OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
 
 EXTENSIONS = ("chunk", "primary", "secondary")  # the files of one chunk of an ImmutableDB
-CHECKED = "checked-analyser-"  # begins the name of the directory of a run's own db-analyser
 INPUT = "/input"  # where a db-analyser container has the source's ImmutableDB, read-only
 
 
@@ -126,11 +125,11 @@ def require_whole(target, listed):
 def own_analyser(release, analyser, work):
     """The file every container of the run gets as its analyser: a copy of `analyser` in a new directory in `work`,
     checked to be the one of `release`, so that a file replaced during the run is not run. None when the image has the
-    analyser."""
+    analyser. Only a killed run leaves the directory, and no later one removes it: by its name alone it could be the user's."""
     if release.program != GIVEN:
         yield None
         return
-    with tempfile.TemporaryDirectory(prefix=CHECKED, dir=work) as directory:
+    with tempfile.TemporaryDirectory(prefix="checked-analyser-", dir=work) as directory:
         copy = pathlib.Path(directory) / "db-analyser"
         try:
             shutil.copyfile(analyser, copy)
@@ -308,7 +307,7 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         "analyser": release.version, "live": live, "fullLedgerValidation": full_ledger_validation, "threshold": threshold,
         "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
     source.claim(index.rows)
-    for left in [d for d in work.iterdir() if re.fullmatch(rf"seeds?|seg\d+|{CHECKED}\w+", d.name)]:
+    for left in [d for d in work.iterdir() if re.fullmatch(r"seeds?|seg\d+", d.name)]:
         shutil.rmtree(left)  # an interrupted run's
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]

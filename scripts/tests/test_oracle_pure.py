@@ -548,7 +548,7 @@ class ReferenceRunTest(unittest.TestCase):
         self.assertEqual(ran, [b"the pinned one"] * 3)
 
     def checked_copies(self):
-        return list((self.root / "work").glob(f"{reference.CHECKED}*"))
+        return list((self.root / "work").glob("checked-analyser-*"))
 
     def test_an_analyser_replaced_or_gone_before_the_run_is_refused(self):
         release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
@@ -561,18 +561,15 @@ class ReferenceRunTest(unittest.TestCase):
 
     def test_an_analyser_in_the_working_directory_is_left_there(self):
         release, given = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
-        (self.root / "work").mkdir()
-        file = given.rename(self.root / "work" / "db-analyser")
-        self.assertEqual(len(self.run_reference(release, analyser=file)), 3)
-        self.assertEqual(file.read_bytes(), b"the pinned one")
-
-    def test_the_copy_of_an_interrupted_run_is_removed_also_when_nothing_is_left_to_do(self):
-        release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
-        self.run_reference(release, analyser=file)
-        (self.root / "work" / f"{reference.CHECKED}ab_12xyz").mkdir()
-        self.launched.clear()
-        self.run_reference(release, analyser=file)
-        self.assertEqual((self.launched, self.checked_copies()), ([], []))
+        for name in ("db-analyser", "checked-analyser-backup/db-analyser"):
+            file = self.root / "work" / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(given, file)
+            for run in ("a fresh run", "one with nothing left to do"):
+                with self.subTest(name, run=run):
+                    self.assertEqual(len(self.run_reference(release, analyser=file)), 3)
+                    self.assertEqual(file.read_bytes(), b"the pinned one")
+            shutil.rmtree(self.root / "out")
 
     def test_an_analyser_that_cannot_be_started_ends_the_run(self):
         from unittest import mock
