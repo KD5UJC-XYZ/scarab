@@ -7,7 +7,8 @@ under which the Leios build keeps its endorser-block store, `LeiosStorage.follow
 (`--local-socket`). It reads the genesis directory `start_nodes` writes, whose `config.json` is the cluster's own,
 `LeiosMinOfferLead` included. Its container joins the reference container's network namespace
 (`cluster.scala_container`), so it reaches reference node `--follow-node` at `127.0.0.1:<port>` of `ports.json`,
-starting while the chain is still in Conway and crossing into Dijkstra live.
+started at once in the `CLOCK_LEAD` seconds before the network's clock; a forging one that is not ready by then
+makes the run incomplete (`late_start`).
 
 The end of the run is ordered so that the whole chain the Scala node selected lies in the reference nodes'
 ImmutableDBs, which `leios_traffic` reads after the nodes stop: once every reference node is past the block the load
@@ -37,6 +38,7 @@ A reference node ends its connection with a peer that asks it for an endorser bl
 does not hold. Each such refusal of a request of the follower's is read from the nodes' logs (`refused_requests`)
 and judged (`refused_verdict`): one for what nothing offered the follower on that connection fails the run.
 """
+import calendar
 import json
 import os
 import re
@@ -50,7 +52,7 @@ from ..cbor import Tag, enc
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
 from ..follower import STANDALONE_TOKEN_ENV, given_classes
 from ..dijkstra import RELEASE_BUILDS, running_reference, socket as reference_socket
-from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log, ref
+from ..util import ENTRY, MAGIC, REPO, SINGLE_FOLLOWER, docker, event_time, read_final_log, read_log, ref
 from cleanup import LABEL
 
 # the Leios build's alias, which follows it across re-pins; another build's classes (`given_classes`) may predate the
@@ -592,6 +594,12 @@ def require_classes(args, store_check=True):
             raise SystemExit(f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build")
 
 
+# the network's clock starts this long after its genesis is made: time for the nodes and the follower to start
+CLOCK_LEAD = 60
+# how long after the clock's start a line the follower logged before it may still reach the follower's log
+LOG_DELAY = 10
+
+
 def start(args, voter=None, forges=False, *, trust_node=False):
     """Start the follower; returns its `devnet.py follow` process, which `args.launches` keeps with the launch token
     of its container, so that the run stops and removes that one only. Its output goes to its own log in the run
@@ -604,6 +612,34 @@ def start(args, voter=None, forges=False, *, trust_node=False):
                                env={**os.environ, STANDALONE_TOKEN_ENV: token})
     args.launches.append((token, process))
     return process
+
+
+def genesis_start(root):
+    """When the network's clock starts, in seconds of the Unix epoch, from the Shelley genesis of the run."""
+    shelley = json.loads((root / "genesis" / "shelley-genesis.json").read_text())
+    return calendar.timegm(time.strptime(shelley["systemStart"], "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def late_start(root, process, kinds, deadline):
+    """Why a forging follower started too late to be judged, or None: its `started` line is not from before the
+    network's clock, or has not come `LOG_DELAY` past the clock's start. A reference node drops a peer still at genesis
+    once its own chain is more than k blocks long, so a follower that starts later can miss slot 3k/f, where the
+    forecast from genesis ends, by the time it has connected again. What a follower that was in time does after this
+    is the follower's own; so is a failure before it, and the end of the run's time: the run's next check of each
+    reports it."""
+    start = genesis_start(root)
+    late = "the follower was not ready when the network's clock started: too late to be judged"
+    while True:
+        over = time.time() >= start + LOG_DELAY
+        events, _ = read_log(SINGLE_FOLLOWER.log(root))
+        started = next((e for e in events if e.get("event") == "started"), None)
+        if started is not None:
+            return None if event_time(started) < start else late
+        if problem(root, process, kinds) or time.monotonic() > deadline:
+            return None
+        if over:
+            return late
+        time.sleep(0.5)
 
 
 def problem(root, process, kinds):

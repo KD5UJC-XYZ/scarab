@@ -94,7 +94,7 @@ import tempfile
 import time
 from .. import cborspan
 from ..cluster import claim_run_dir
-from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan,
+from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, START_LEAD, blake2b_256, dijkstra_plan,
                         header_hashed_bytes, make_network, running_reference, socket, split_chunk, start_nodes,
                         start_reference, tip, tx_spent, verify_reference_image)
 from ..load import submission_outcomes, submit_all_script
@@ -1249,7 +1249,8 @@ def _drive(args, root, started):
     make_network(args, spec_dijkstra=f"{ENV}-spec/dijkstra.json",
                  config_extra={"LeiosMinOfferLead": args.min_offer_lead,
                                **egress_poll_interval(args),
-                               **announcement_age_limits(spec)})
+                               **announcement_age_limits(spec)},
+                 lead=leios_follow.CLOCK_LEAD if getattr(args, "follow", False) else START_LEAD)
     for n in range(1, args.pools + 1):
         in_ref(args.name, bls_keygen_command(n))
     forging = getattr(args, "follow_forge", None)
@@ -1300,10 +1301,12 @@ def _drive(args, root, started):
     wait_for = waits.wait_for
 
     if following:
-        # from the cluster's first answer, so the follower crosses from Conway into Dijkstra live
-        first = wait_for(f"node {args.follow_node}'s first answer", lambda t: t, poll=0.5)
+        # in the lead of the network's clock, so that it has the chain's first blocks
         follower = leios_follow.start(args, voter, forges=forging is not None)
-        log({"followerStarted": {"node": args.follow_node, "port": ports[args.follow_node], "referenceTip": first}})
+        log({"followerStarted": {"node": args.follow_node, "port": ports[args.follow_node]}})
+        late = leios_follow.late_start(root, follower, severities, deadline) if forging is not None else None
+        if late:
+            raise OutOfTime(late)
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)
     log({"dijkstra": entered})
     pparams = _json(args.name, f"{CLI} query protocol-parameters {net}")

@@ -884,6 +884,33 @@ class CliTest(unittest.TestCase):
             started = lf.start(SimpleNamespace(name="n", follow_node=1, scala_cpus=2, launches=[]))
         self.assertEqual(started[started.index("--reference-build") + 1], "leios")
 
+    def test_a_forging_follower_not_running_when_the_networks_clock_starts_is_too_late(self):
+        def started(at):
+            return {"event": "started", "at": f"1970-01-01T00:{at}Z"}
+        error, kinds = {"event": "blockNoVerdict"}, {"blockNoVerdict": "Error", "noLedgerView": "Error"}
+        running, ended = SimpleNamespace(poll=lambda: None), SimpleNamespace(poll=lambda: 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "genesis").mkdir()
+            (root / "genesis" / "shelley-genesis.json").write_text('{"systemStart": "1970-01-01T00:01:40Z"}')
+            for name, process, logs, now, late in (
+                    ("in time", running, [[], [started("00:48.194249")]], 49, False),
+                    ("in time, its line read after the clock's start", running, [[], [started("01:39.900")]], 109, False),
+                    ("in time, then an error", running, [[started("00:48.100"), {"event": "noLedgerView"}]], 130, False),
+                    ("started after the clock", running, [[started("01:40.500")]], 101, True),
+                    ("not started", running, [[]], 110, True),
+                    ("an error before it started", running, [[error]], 130, False),
+                    ("the follower ended", ended, [[]], 130, False),
+                    ("the run's time ended", running, [[]], 41, False)):
+                reads, last = iter(logs), logs[-1]
+                with self.subTest(name), patch.object(lf.time, "sleep"), \
+                        patch.object(lf.time, "time", return_value=now), \
+                        patch.object(lf.time, "monotonic", return_value=now), \
+                        patch.object(lf, "problem", lambda r, p, k: lf.failing(last, k) or p.poll()), \
+                        patch.object(lf, "read_log", lambda _: (next(reads), [])):
+                    self.assertEqual(lf.late_start(root, process, kinds, 40 if now == 41 else 999) is not None, late)
+                    self.assertEqual(list(reads), [])
+
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):
         command = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"))
         self.assertEqual(command[-4:], ["--listen", "127.0.0.1:3101", "--voter-keys", "/run/voter"])
