@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.uplc.bls
 import java.math.BigInteger
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop, Test}
-import org.bouncycastle.crypto.bls.{BLS12_381G2, BLS12_381G2HashToCurve, BLS12_381Serialization}
 import supranational.blst.{P1, P1_Affine, P2, P2_Affine, PT}
 import xyz.kd5ujc.scarab.codec.Bytes
 
@@ -190,39 +189,4 @@ class PointsSuite extends ScalaCheckSuite:
     assertEquals(encoded.hashCode, point.hashCode)
     assertEquals(right(Bls12_381.G1.equal(encoded, point)), true)
     assertEquals(right(Bls12_381.G1.add(encoded, encoded)), right(Bls12_381.G1.add(point, point)))
-  }
-
-  private val anyBytes: Gen[Array[Byte]] =
-    Gen
-      .frequency(3 -> Gen.choose(0, 40), 1 -> Gen.choose(41, 255))
-      .flatMap(n => Gen.listOfN(n, Gen.choose(-128, 127).map(_.toByte)).map(_.toArray))
-
-  property("G2 hashToGroup is Bouncy Castle's whole hash to the curve, for any message and tag") {
-    Prop.forAll(anyBytes, anyBytes) { (message, dst) =>
-      val previous = BLS12_381Serialization.compressG2(
-        new BLS12_381G2HashToCurve(dst).hashToCurve(message)
-      )
-      assertEquals(
-        Bls12_381.G2.hashToGroup(Bytes.wrap(message), Bytes.wrap(dst)).map(_.compressed),
-        Right(Bytes.wrap(previous))
-      )
-    }
-  }
-
-  property("clearing the cofactor by psi is multiplying by h_eff; the Jacobian sums are affine") {
-    Prop.forAll(anyBytes) { message =>
-      val suite = new BLS12_381G2HashToCurve(Array[Byte](1, 2, 3))
-      val u = suite.hashToField(message)
-      val q = suite.mapToCurveAndIso3(u(0))
-      val cleared = G2Cofactor.affine(G2Cofactor.clear(G2Cofactor.of(q)))
-      assertEquals(cleared, q.multiply(BLS12_381G2.H_EFF))
-      // the Jacobian sum, double and sum with the inverse are Bouncy Castle's affine ones
-      val r = suite.mapToCurveAndIso3(u(1))
-      assertEquals(G2Cofactor.affine(G2Cofactor.add(G2Cofactor.of(q), G2Cofactor.of(r))), q.add(r))
-      assertEquals(G2Cofactor.affine(G2Cofactor.double(G2Cofactor.of(q))), q.doublePoint())
-      assertEquals(
-        G2Cofactor.affine(G2Cofactor.add(G2Cofactor.of(q), G2Cofactor.of(q.negate()))),
-        q.add(q.negate())
-      )
-    }
   }

@@ -247,8 +247,10 @@ enum LibraryDefect:
     */
   case UnexpectedInput(error: xyz.kd5ujc.scarab.crypto.witness.WitnessInputError)
 
-  /** Bouncy Castle hashed to a point that jblst finds outside the group. */
-  case HashedOutsideGroup(group: xyz.kd5ujc.scarab.uplc.bls.Group)
+  /** The libblst in use lacks a function that `hashToGroup` calls, which the start-up check refuses
+    * ([[xyz.kd5ujc.scarab.crypto.bls.Blst.verify]]).
+    */
+  case MissingFunction(missing: xyz.kd5ujc.scarab.crypto.bls.MissingBlstFunction)
 
   /** A Miller-loop result made from bytes alone ([[xyz.kd5ujc.scarab.uplc.bls.MlResult.fromRaw]],
     * for tests) reached the pairing code, which needs the library's own value.

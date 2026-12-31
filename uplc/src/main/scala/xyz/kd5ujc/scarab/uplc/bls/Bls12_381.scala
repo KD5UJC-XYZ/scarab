@@ -3,17 +3,10 @@ package xyz.kd5ujc.scarab.uplc.bls
 
 import cats.syntax.either.*
 import java.math.BigInteger
-import org.bouncycastle.crypto.bls.{BLS12_381G1, BLS12_381G2HashToCurve, BLS12_381Serialization}
-import org.bouncycastle.crypto.digests.SHA256Digest
-import org.bouncycastle.crypto.hash2curve.HashToField
-import org.bouncycastle.crypto.hash2curve.impl.{
-  BLS12_381G1CurveProcessor,
-  BLS12_381G1MapToCurve,
-  XmdMessageExpansion
-}
-import org.bouncycastle.math.ec.ECCurve
+import org.bouncycastle.crypto.bls.BLS12_381G1
 import supranational.blst.{P1, P1_Affine, P2, P2_Affine, PT}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.bls.{HashToCurve, MissingBlstFunction}
 
 /** A group of BLS12-381 with a builtin type. */
 enum Group:
@@ -66,23 +59,24 @@ enum BlsFailure:
 
 /** A failure the reference cannot have: a defect of this implementation. */
 enum BlsDefect:
-  /** jblst or Bouncy Castle threw, or hashed to a point outside the group. */
+  /** jblst or blst's hash to the curve threw. */
   case Thrown(cause: Throwable)
-  case NotInGroup(group: Group)
+
+  /** The libblst in use lacks a function that hashing to a group calls. */
+  case MissingFunction(missing: MissingBlstFunction)
 
   /** A placeholder from [[MlResult.fromRaw]] reached the pairing code. */
   case DetachedMlResult
 
-/** The BLS12-381 operations of the builtins, over jblst (blst v0.3.17, ADR 0025) for the group,
-  * pairing and decompression arithmetic and Bouncy Castle for hashing to the groups. The reference
-  * calls blst through cardano-crypto-class (`PlutusCore/Crypto/BLS12_381/G1.hs`, `G2.hs`,
-  * `Pairing.hs`).
+/** The BLS12-381 operations of the builtins, over blst v0.3.17 (ADR 0025): through jblst, except
+  * that [[HashToCurve]] calls the library's hashes itself. The reference calls blst through
+  * cardano-crypto-class (`PlutusCore/Crypto/BLS12_381/G1.hs`, `G2.hs`, `Pairing.hs`).
   *
   * jblst's points are mutable handles whose `add`, `neg`, `mult` and `mul` change the receiver. An
   * element keeps its point, as the reference keeps blst's ([[G1Element]]), so an operation takes
   * its arguments' points as they are and gives its result's without compressing either; it changes
   * only a copy (`dup`) it makes, or a [[MlResult]]'s duplicate, and lets none escape, so the
-  * functions are pure. An exception from either library is a [[BlsDefect]].
+  * functions are pure. An exception from the library is a [[BlsDefect]].
   */
 object Bls12_381:
   type Result[A] = Either[BlsFailure | BlsDefect, A]
@@ -103,6 +97,9 @@ object Bls12_381:
 
   private def guarded[A](body: => A): Either[BlsDefect, A] =
     Either.catchNonFatal(body).leftMap(BlsDefect.Thrown(_))
+
+  private def hashed[A](point: => Either[MissingBlstFunction, A]): Either[BlsDefect, A] =
+    guarded(point).flatMap(_.leftMap(BlsDefect.MissingFunction(_)))
 
   /** blst multiplies by the scalar itself (`blsMult`); on a point of the group of order `r` that is
     * multiplying by the scalar modulo `r`, which jblst takes only as a non-negative integer.
@@ -215,34 +212,12 @@ object Bls12_381:
           )
         )
 
-    /** `hashToGroup` (`G1.hs:175-181`, plutus 1.70.0.0): blst's `hash_to_g1` (RFC 9380 suite
-      * `BLS12381G1_XMD:SHA-256_SSWU_RO_`) with `dst` as the domain separation tag. jblst takes the
-      * tag as a Java string, which cannot carry every byte string, so this is Bouncy Castle's
-      * implementation of the same suite; its result is checked to be in the group.
+    /** `hashToGroup` (`G1.hs:175-181`, plutus 1.70.0.0): blst's `blst_hash_to_g1` (RFC 9380 suite
+      * `BLS12381G1_XMD:SHA-256_SSWU_RO_`) with `dst` as the domain separation tag.
       */
     def hashToGroup(message: Bytes, dst: Bytes): Result[G1Element] =
       if dst.size > MaxDstLength then Left(BlsFailure.DstTooBig(Group.G1, dst.size))
-      else
-        guarded {
-          val curve: ECCurve = BLS12_381G1.createCurve()
-          val field = new HashToField(
-            dst.toArray,
-            curve,
-            new XmdMessageExpansion(new SHA256Digest(), 128),
-            64
-          )
-          val u = field.process(message.toArray, 2)
-          val map = new BLS12_381G1MapToCurve(curve)
-          val processor = new BLS12_381G1CurveProcessor()
-          val q = processor.clearCofactor(processor.add(map.process(u(0)(0)), map.process(u(1)(0))))
-          new P1_Affine(BLS12_381Serialization.compressG1(q))
-        }.flatMap(affine =>
-          guarded(
-            Option.when(affine.in_group())(
-              G1Element.of(Bytes.wrap(affine.compress()), affine.to_jacobian())
-            )
-          ).flatMap(_.toRight(BlsDefect.NotInGroup(Group.G1)))
-        )
+      else hashed(HashToCurve.g1(message, dst)).map(element)
 
   object G2:
     val CompressedSize: Int = 96
@@ -322,25 +297,12 @@ object Bls12_381:
           )
         )
 
-    /** `hashToGroup` (`G2.hs:135-139`, plutus 1.70.0.0): blst's `hash_to_g2` (suite
-      * `BLS12381G2_XMD:SHA-256_SSWU_RO_`) through Bouncy Castle's hashing to the field and mapping
-      * to the curve, as [[G1.hashToGroup]], and [[G2Cofactor]]'s clearing of the cofactor.
+    /** `hashToGroup` (`G2.hs:135-139`, plutus 1.70.0.0): blst's `blst_hash_to_g2` (suite
+      * `BLS12381G2_XMD:SHA-256_SSWU_RO_`), as [[G1.hashToGroup]].
       */
     def hashToGroup(message: Bytes, dst: Bytes): Result[G2Element] =
       if dst.size > MaxDstLength then Left(BlsFailure.DstTooBig(Group.G2, dst.size))
-      else
-        guarded {
-          val suite = new BLS12_381G2HashToCurve(dst.toArray)
-          val u = suite.hashToField(message.toArray)
-          val q = G2Cofactor.hashed(suite.mapToCurveAndIso3(u(0)), suite.mapToCurveAndIso3(u(1)))
-          new P2_Affine(BLS12_381Serialization.compressG2(q))
-        }.flatMap(affine =>
-          guarded(
-            Option.when(affine.in_group())(
-              G2Element.of(Bytes.wrap(affine.compress()), affine.to_jacobian())
-            )
-          ).flatMap(_.toRight(BlsDefect.NotInGroup(Group.G2)))
-        )
+      else hashed(HashToCurve.g2(message, dst)).map(element)
 
   object Pairing:
     private def target(m: MlResult): Either[BlsDefect, PT] =

@@ -52,7 +52,7 @@ bundled native BLS12-381 library is a portable build that picks ADX/BMI2 multipl
 scoped to the selected VM:
 
 - The Leios BLS keys (`MinSig`) and the BLS12-381 builtins of the default `--plutus-vm scarab`
-  evaluator (hash-to-group aside, which takes Bouncy Castle's hash-to-curve) use blst v0.3.17 from
+  evaluator use blst v0.3.17 from
   `tech.pegasys:jblst`, whose Linux/amd64 library is a portable build ([ADR 0025](adr/0025-jblst.md));
   the library of the earlier blst-java executed `mulx` unconditionally and killed the JVM with SIGILL on a
   CPU without it. At start `follow` checks the library and `/proc/cpuinfo` and logs a `blst` event

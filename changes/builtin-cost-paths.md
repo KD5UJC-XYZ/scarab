@@ -8,8 +8,6 @@
   the JDK's fast path.
 - **BLS12-381 G1 and G2 elements keep their points between operations**, as the reference keeps blst's, so `add`, `neg`,
   `scalarMul` and `equal` no longer decompress their operands and compress their results.
-  `bls12_381_G2_hashToGroup` clears the cofactor by the endomorphism of RFC 9380 appendix G.3, about three times as
-  fast as before.
 - **`verifyEcdsaSecp256k1Signature` and `verifySchnorrSecp256k1Signature`** compute over Bouncy Castle's fixed-width
   secp256k1 arithmetic.
 - **`BuiltinTimeMain`** (`tools`) times a loop of each of these builtins to a transaction's budget against a loop of

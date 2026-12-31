@@ -332,7 +332,7 @@ final class Bls12_381Suite extends ScalaCheckSuite:
     }
   }
 
-  property("hashToGroup through Bouncy Castle is jblst's hash_to on the tags both take") {
+  property("hashToGroup is jblst's hash_to on the tags a Java string carries") {
     Prop.forAll(message, asciiTag) { (m, dst) =>
       val tag = new String(dst, StandardCharsets.ISO_8859_1)
       val ours1 = Bls12_381.G1.hashToGroup(Bytes.wrap(m), Bytes.wrap(dst)).map(_.compressed.hex)

@@ -9806,6 +9806,161 @@
        "18, 4"
       ]
      ]
+    },
+    {
+     "id": "perf-85.t9",
+     "header": [
+      "What spends the budget",
+      "One transaction before, ms",
+      "After, ms",
+      "A block, one after the other, before, ms",
+      "After, ms",
+      "Allocated by the transaction, before and after, MiB"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "`bls12_381_G2_hashToGroup`, 1 byte",
+       "672 (627–963)",
+       "14 (13–20)",
+       "1,312 (1,255–1,896)",
+       "28 (26–37)",
+       "690, under 1"
+      ],
+      [
+       "the same, a tag of 255 bytes",
+       "685 (631–973)",
+       "14 (13–21)",
+       "1,362 (1,289–1,577)",
+       "28 (26–42)",
+       "690, under 1"
+      ],
+      [
+       "`bls12_381_G2_hashToGroup`, 65,536 bytes",
+       "561 (539–725)",
+       "15 (13–23)",
+       "1,105 (1,078–1,590)",
+       "28 (26–46)",
+       "579, under 1"
+      ],
+      [
+       "`bls12_381_G1_hashToGroup`, 1 byte",
+       "180 (171–206)",
+       "16 (13–22)",
+       "358 (344–448)",
+       "31 (28–41)",
+       "114, under 1"
+      ],
+      [
+       "the same, a tag of 255 bytes",
+       "207 (171–321)",
+       "17 (14–23)",
+       "391 (342–639)",
+       "32 (27–43)",
+       "115, under 1"
+      ],
+      [
+       "`bls12_381_G1_hashToGroup`, 65,536 bytes",
+       "157 (150–275)",
+       "16 (14–19)",
+       "325 (299–544)",
+       "31 (29–38)",
+       "87, under 1"
+      ],
+      [
+       "V2 `modInteger`, 1,537 by 2 words (unchanged code)",
+       "394 (373–456)",
+       "415 (405–454)",
+       "952 (937–1,223)",
+       "1,047 (1,018–1,111)",
+       "149, 149"
+      ],
+      [
+       "V2 `remainderInteger`, 1,537 by 2 words (unchanged code)",
+       "409 (378–479)",
+       "421 (407–443)",
+       "970 (944–1,133)",
+       "1,048 (1,016–1,104)",
+       "150, 150"
+      ],
+      [
+       "`sha2_256`, 32 bytes (the baseline, unchanged code)",
+       "20 (14–28)",
+       "18 (14–26)",
+       "32 (29–58)",
+       "31 (29–51)",
+       "31, 30"
+      ]
+     ]
+    },
+    {
+     "id": "perf-85.t10",
+     "header": [
+      "What is validated",
+      "Before, ms",
+      "Too slow / cut off",
+      "After, ms",
+      "Too slow / cut off"
+     ],
+     "separator": "|---|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "a transaction of 12 reference scripts and `bls12_381_G2_hashToGroup`, alone",
+       "989 (904–1,213)",
+       "11 / 0 of 30",
+       "300 (258–377)",
+       "0 / 0 of 30"
+      ],
+      [
+       "the same, beside blocks",
+       "964 (830–1,070)",
+       "4 / 0 of 15",
+       "310 (268–333)",
+       "0 / 0 of 15"
+      ],
+      [
+       "a transaction of `bls12_381_G2_hashToGroup`, alone",
+       "694 (665–794)",
+       "0 / 0 of 15",
+       "31 (21–37)",
+       "0 / 0 of 15"
+      ],
+      [
+       "the same, beside blocks",
+       "781 (640–926)",
+       "0 / 0 of 15",
+       "26 (19–53)",
+       "0 / 0 of 15"
+      ],
+      [
+       "a block of 60 list scripts and `bls12_381_G2_hashToGroup`, one after the other",
+       "2,820 (2,553–3,134)",
+       "–",
+       "1,380 (1,256–1,904)",
+       "–"
+      ],
+      [
+       "the same block on the workers",
+       "1,659 (1,453–1,975)",
+       "–",
+       "897 (799–1,019)",
+       "–"
+      ],
+      [
+       "a block of 60 list scripts and V2 `modInteger`, 1,537 by 2 words, one after the other",
+       "2,149 (2,053–2,322)",
+       "–",
+       "2,139 (2,045–2,338)",
+       "–"
+      ],
+      [
+       "the same block on the workers",
+       "1,262 (1,209–1,376)",
+       "–",
+       "1,222 (1,158–1,336)",
+       "–"
+      ]
+     ]
     }
    ],
    "listings": []

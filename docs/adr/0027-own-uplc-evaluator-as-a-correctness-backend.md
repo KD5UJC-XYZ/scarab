@@ -24,8 +24,9 @@ correctness checking. ~~Scalus stays the default and the fast path.~~ ([amended 
 - **No Scalus in `uplc`~~, enforced~~.** ~~The sbt task `checkUplcClasspath`, part of `check`, fails when an
   artifact of the `org.scalus` organisation (this includes `scalus-crypto-jni`) is on the module's compile or
   test class path, and `NoScalusSuite` checks the class path of the test JVM itself.~~ ([amended 2026-11-15](#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator)) Cryptography comes from
-  Bouncy Castle, the `crypto` module and jblst ([ADR 0025](0025-jblst.md)); hash-to-group takes Bouncy Castle's
-  hash-to-curve, because jblst passes the domain separation tag as a `String` and cannot carry every byte.
+  Bouncy Castle, the `crypto` module and jblst ([ADR 0025](0025-jblst.md)); ~~hash-to-group takes Bouncy Castle's
+  hash-to-curve, because jblst passes the domain separation tag as a `String` and cannot carry every byte.~~
+  ([ADR 0025, amendment of 2026-12-30](0025-jblst.md#amendment-2026-12-30-hashing-to-the-groups-calls-blst-with-the-tags-bytes))
 - **~~It shares no implementation with the Scalus backend.~~** ~~`ReferenceCosting`, `ReferenceBudget`,
   `FlatScan` and the other Scalus-typed code stay as they are and are not retyped to be shared.~~ ([amended 2026-11-15](#amendment-2026-11-15-the-own-evaluator-is-the-only-evaluator)) ~~The two
   evaluators are independent, so a disagreement between them points at a defect in one.~~ ([amended 2026-11-12](#amendment-2026-11-12-what-the-backends-share-forging-protocol-12-and-the-aim))

@@ -88,8 +88,8 @@ object Lifted:
     case f: BlsFailure => failed(EvaluationFailure.Bls(f))
     case BlsDefect.Thrown(cause) =>
       failed(EvaluationFailure.Defect(function, LibraryDefect.Thrown(cause)))
-    case BlsDefect.NotInGroup(group) =>
-      failed(EvaluationFailure.Defect(function, LibraryDefect.HashedOutsideGroup(group)))
+    case BlsDefect.MissingFunction(missing) =>
+      failed(EvaluationFailure.Defect(function, LibraryDefect.MissingFunction(missing)))
     case BlsDefect.DetachedMlResult =>
       failed(EvaluationFailure.Defect(function, LibraryDefect.DetachedMlResult))
 

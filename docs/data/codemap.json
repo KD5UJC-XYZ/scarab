@@ -84,7 +84,7 @@
     {
       "module": "crypto",
       "path": "crypto/bls",
-      "responsibility": "BLS12-381 min-sig keys, signatures and the Leios committee certificate; the start-up check of the jblst native library",
+      "responsibility": "BLS12-381 min-sig keys, signatures and the Leios committee certificate; blst's hashes to the groups under a tag of any bytes; the start-up check of the jblst native library",
       "entryPoints": [
         "MinSig",
         "Committee",
@@ -93,6 +93,7 @@
         "Seat",
         "BlsError",
         "Blst",
+        "HashToCurve",
         "BlstReport",
         "BlstProblem",
         "CpuSupport"
@@ -100,7 +101,8 @@
       "suites": [
         "MinSigVectorSuite",
         "LeiosCertificateSuite",
-        "BlstSuite"
+        "BlstSuite",
+        "HashToCurveSuite"
       ],
       "docs": [
         "docs/leios.md",
@@ -406,7 +408,7 @@
     {
       "module": "uplc",
       "path": "uplc/bls",
-      "responsibility": "BLS12-381 constants of the own evaluator (G1 and G2 points as their compressed bytes, Miller-loop results with jblst's value) and the pure facade over jblst and Bouncy Castle that the builtins compute with",
+      "responsibility": "BLS12-381 constants of the own evaluator (G1 and G2 elements that keep blst's point or their compressed bytes and make the other on demand, Miller-loop results with jblst's value) and the pure facade over blst that the builtins compute with",
       "entryPoints": [
         "G1Element",
         "G2Element",

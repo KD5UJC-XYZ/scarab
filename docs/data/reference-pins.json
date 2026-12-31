@@ -804,7 +804,7 @@
    "version": "0.3.17",
    "revision": "54e6e55674722fc2797ebb4bbb71b26d881eb4b8",
    "urlPattern": "https://github.com/supranational/blst/releases/tag/v{version}",
-   "role": "The libblst inside jblst 0.3.18 (Leios BLS keys), pinned by sha-256 in Blst.",
+   "role": "The libblst inside jblst 0.3.18 (Leios BLS keys and the BLS12-381 builtins), pinned by sha-256 in Blst.",
    "dependents": [
     "crypto/src/main/scala/xyz/kd5ujc/scarab/crypto/bls/Blst.scala",
     "docs/adr/0025-jblst.md"

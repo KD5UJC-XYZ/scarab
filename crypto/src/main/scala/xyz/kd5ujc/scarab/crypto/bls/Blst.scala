@@ -9,6 +9,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.util.Using
 import supranational.blst.{blstJNI, P1, P2, PT}
+import xyz.kd5ujc.scarab.codec.Bytes
 
 /** CPU features of x86-64 that the upstream libblst assumes without asking. */
 enum CpuFeature:
@@ -81,7 +82,22 @@ final case class BlstReport(platform: Platform, cpu: CpuSupport, build: LibraryB
 
 /** What blst has to compute right (a known answer) at start-up. */
 enum KnownAnswer:
-  case G1Uncompress, G2Uncompress, Pairing
+  case G1Uncompress, G2Uncompress, Pairing, G1Hash, G2Hash
+
+/** How a known answer was not computed. */
+enum KnownAnswerFailure:
+  case WrongResult
+
+  /** The library exports no function of a name [[HashToCurve]] calls. */
+  case MissingFunction(missing: MissingBlstFunction)
+
+  /** The library did not load, lacks a native method of `blstJNI`, or refused the input. */
+  case Threw(cause: Throwable)
+
+  def message: String = this match
+    case WrongResult              => "wrong result"
+    case MissingFunction(missing) => s"the library exports no function ${missing.name}"
+    case Threw(cause)             => cause.getClass.getSimpleName
 
 /** Why the node refuses to start with the BLS12-381 library it would use. */
 enum BlstProblem:
@@ -90,8 +106,8 @@ enum BlstProblem:
     */
   case LibraryNeedsMissingCpuFeatures(missing: Set[CpuFeature], build: LibraryBuild)
 
-  /** The library loads but computes a wrong answer, or does not load. */
-  case Unusable(answer: KnownAnswer, failure: String)
+  /** The library loads but computes a wrong answer or lacks a function, or does not load. */
+  case Unusable(answer: KnownAnswer, failure: KnownAnswerFailure)
 
   def message: String = this match
     case LibraryNeedsMissingCpuFeatures(missing, build) =>
@@ -101,7 +117,7 @@ enum BlstProblem:
       s"the BLS12-381 library in use is not the pinned jblst build ($build) and $cpu; " +
         "load the library jblst ships (docs/adr/0025-jblst.md)"
     case Unusable(answer, failure) =>
-      s"the BLS12-381 library fails its known answer $answer: $failure"
+      s"the BLS12-381 library fails its known answer $answer: ${failure.message}"
 
 /** The check that the JVM is going to use the libblst jblst ships (ADR 0025). jblst's `blstJNI`
   * looks up `<os>/<arch>/libblst.so` as a resource of its own package, copies it to a temporary
@@ -161,20 +177,33 @@ object Blst:
       Left(BlstProblem.LibraryNeedsMissingCpuFeatures(cpu.missing, build))
     case ok => Right(ok)
 
-  /** Known answers for G1/G2 decompression and pairing bilinearity. Computing them can cause SIGILL
-    * on a library the processor cannot run, so this runs after [[admissible]]; it also shows that
-    * blstJNI and the native library match.
+  /** Known answers for G1/G2 decompression, pairing bilinearity and hashing to G1 and G2 under the
+    * tag `90`, a byte that jblst's Java string would not carry. Computing them can cause SIGILL on
+    * a library the processor cannot run, so this runs after [[admissible]]; it also shows that
+    * blstJNI and the native library match, and that the library exports the functions
+    * [[HashToCurve]] calls.
     */
-  def knownAnswers[F[_]: Sync]: F[Option[(KnownAnswer, String)]] = Sync[F].blocking {
-    def attempt(answer: KnownAnswer)(check: => Boolean): Option[(KnownAnswer, String)] =
+  private def knownAnswers[F[_]: Sync](
+      hashG1: (Bytes, Bytes) => Either[MissingBlstFunction, P1],
+      hashG2: (Bytes, Bytes) => Either[MissingBlstFunction, P2]
+  ): F[Option[(KnownAnswer, KnownAnswerFailure)]] = Sync[F].blocking {
+    def computed(answer: KnownAnswer)(
+        check: => Either[MissingBlstFunction, Boolean]
+    ): Option[(KnownAnswer, KnownAnswerFailure)] =
       // an UnsatisfiedLinkError (a native method the library lacks) is a LinkageError, which
       // NonFatal does not match
-      val checked: Either[Throwable, Boolean] =
+      val checked: Either[Throwable, Either[MissingBlstFunction, Boolean]] =
         Either.catchOnly[LinkageError](Either.catchNonFatal(check)).fold(Left(_), identity)
-      checked.fold(
-        e => Some(answer -> e.getClass.getSimpleName),
-        ok => Option.unless(ok)(answer -> "wrong result")
-      )
+      checked
+        .fold(
+          e => Some(KnownAnswerFailure.Threw(e)),
+          _.fold(
+            missing => Some(KnownAnswerFailure.MissingFunction(missing)),
+            ok => Option.unless(ok)(KnownAnswerFailure.WrongResult)
+          )
+        )
+        .map(answer -> _)
+    def attempt(answer: KnownAnswer)(check: => Boolean) = computed(answer)(Right(check))
     val g1 = hex(KnownAnswers.g1)
     val g2 = hex(KnownAnswers.g2)
     attempt(KnownAnswer.G1Uncompress)(new P1(g1).compress().sameElements(g1))
@@ -185,6 +214,14 @@ object Blst:
         val b = new PT(new P2(g2).dbl().to_affine(), new P1(g1).to_affine())
         PT.finalverify(a, b)
       })
+      .orElse(computed(KnownAnswer.G1Hash) {
+        hashG1(KnownAnswers.hashMessage, KnownAnswers.hashTag)
+          .map(_.compress().sameElements(hex(KnownAnswers.g1Hash)))
+      })
+      .orElse(computed(KnownAnswer.G2Hash) {
+        hashG2(KnownAnswers.hashMessage, KnownAnswers.hashTag)
+          .map(_.compress().sameElements(hex(KnownAnswers.g2Hash)))
+      })
   }
 
   private def hex(s: String): Array[Byte] =
@@ -192,6 +229,13 @@ object Blst:
 
   /** The start-up check: the report on success, otherwise the problem raised. */
   def verify[F[_]: Sync](using Raise[F, BlstProblem]): F[BlstReport] =
+    verifyWith(HashToCurve.g1, HashToCurve.g2)
+
+  /** [[verify]] with the two hashes given, which the tests replace. */
+  private[bls] def verifyWith[F[_]: Sync](
+      hashG1: (Bytes, Bytes) => Either[MissingBlstFunction, P1],
+      hashG2: (Bytes, Bytes) => Either[MissingBlstFunction, P2]
+  )(using Raise[F, BlstProblem]): F[BlstReport] =
     for
       cpuSupport <- cpu[F]
       libraryBuild <- build[F]
@@ -199,7 +243,7 @@ object Blst:
         Raise[F, BlstProblem].raise,
         _.pure[F]
       )
-      wrong <- knownAnswers[F]
+      wrong <- knownAnswers[F](hashG1, hashG2)
       _ <- wrong.traverse_((answer, failure) =>
         Raise[F, BlstProblem].raise(BlstProblem.Unusable(answer, failure))
       )
@@ -213,3 +257,13 @@ object Blst:
       "97f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb"
     val g2 =
       "93e02b6052719f607dacd3a088274f65596bd0d09920b61ab5da61bbdc7f5049334cf11213945d57e5ac7d055d042b7e024aa2b2f08f0a91260805272dc51051c6e47ad4fa403b02b4510b647ae3d1770bac0326a805bbefd48056c8c121bdb8"
+
+    /** The points the reference's crypto module gives for this message and tag
+      * (`fixtures/reference/plutus-boundaries/hash-vectors.jsonl`).
+      */
+    val hashMessage: Bytes = Bytes.wrap(Array[Byte](0x3f))
+    val hashTag: Bytes = Bytes.wrap(Array[Byte](0x90.toByte))
+    val g1Hash =
+      "b35ffb9cff40045da92d89f5f0227351b62c8d37037e8469ad925ce5f9ae291fe205a106683e0fc6af59e72ad1caecb9"
+    val g2Hash =
+      "ae595116abcb38c626713d756045cd7fb9e7a695b1d5fad4e023bbe12bd6ea3ab9d9e1fc0b06ecc7a6fc56cb1a5cfa1f1162e00ce1b462344cd6ac25dd6fa6bb515666bba7726eaf24cd4752691df3b56752f93d270e91635bd2e042cafa0ee5"
