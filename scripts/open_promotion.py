@@ -69,11 +69,10 @@ def nightlies(api, repository):
         try:
             found = evidence.read(api, f"the nightly runs of {name}", f"repos/{repository}/actions/workflows/"
                                   f"{name}.yml/runs?event=schedule&status=completed&per_page=1")["workflow_runs"]
-        except policy.PolicyError:
+            lines += [f"- {name}: {run['conclusion']}, {run['created_at'][:10]}, {run['html_url']}" for run in found
+                      ] or [f"- {name}: no nightly run"]
+        except (policy.PolicyError, KeyError, TypeError):  # information only: an odd answer stops no tested promotion
             lines.append(f"- {name}: could not be read")
-            continue
-        lines += [f"- {name}: {run['conclusion']}, {run['created_at'][:10]}, {run['html_url']}" for run in found
-                  ] or [f"- {name}: no nightly run"]
     return "\n".join(lines)
 
 
@@ -83,7 +82,7 @@ def promote(api, repository, commit=None, *, again=False, timeout=2 * 3600, slee
     evidence.check_on_dev(api, repository, commit)
     ahead = evidence.read(api, "the comparison with main", f"repos/{repository}/compare/main...{commit}?per_page=1")
     require(ahead["ahead_by"] > 0, f"main already holds {commit[:9]}")
-    print(f"to take this up again: python3 scripts/open_promotion.py --commit {commit}", file=sys.stderr)
+    print(f"to take this up again: {evidence.opener(repository, commit)}", file=sys.stderr)
     snapshot(api, repository, commit)
     run = tested(api, repository, commit, again, timeout, sleep, clock)
     owner = repository.split("/", 1)[0]
