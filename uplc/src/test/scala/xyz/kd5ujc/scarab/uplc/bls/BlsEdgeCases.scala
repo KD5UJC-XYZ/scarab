@@ -345,13 +345,44 @@ object BlsEdgeCases:
         msm(s"high-scalars/$n", (0 until n).map(i => of(high(i), i + 2))*)
       )
       // hashed points are the shortest to write; their sum is for the reference to say
-      val large = (Vector(255, 256, 512, 1024) :+ (group match
-        case Group.G1 => 1537
-        case Group.G2 => 769)).map { n =>
-        val ks = (0 until n).toVector.map(i => if i % 4 == 3 then wide(i) else high(i))
-        val ps =
-          (0 until n).toVector.map(i => HashToGroup(bytes(2)(b => i >> (8 * b)), Bytes.empty))
-        open(s"$prefix/msm/size/$n-hashed", Compress(group, MultiScalarMul(ks, ps)))
+      def hashedPoint(i: Int): PointExpr = HashToGroup(bytes(2)(b => i >> (8 * b)), Bytes.empty)
+      def spread(i: Int): BigInt = if i % 4 == 3 then wide(i) else high(i)
+      // blst makes the points affine in strides of this many, after infinities and zeros are dropped
+      val stride = group match
+        case Group.G1 => 1536
+        case Group.G2 => 768
+      val large = Vector(255, 256, 512, 1024, stride, stride + 1).map(n =>
+        open(
+          s"$prefix/msm/size/$n-hashed",
+          Compress(
+            group,
+            MultiScalarMul(
+              (0 until n).toVector.map(spread),
+              (0 until n).toVector.map(hashedPoint)
+            )
+          )
+        )
+      ) :+ {
+        // every 65th term is dropped, for one of three reasons
+        val terms = Iterator
+          .from(0)
+          .map(i =>
+            if i % 65 != 64 then (true, spread(i), hashedPoint(i))
+            else
+              i / 65 % 3 match
+                case 0 => (false, BigInt(5), infinity)
+                case 1 => (false, BigInt(0), hashedPoint(i))
+                case _ => (false, R, hashedPoint(i))
+          )
+          .scanLeft((0, Vector.empty[(BigInt, PointExpr)])) { case ((live, all), (lives, k, p)) =>
+            (if lives then live + 1 else live, all :+ (k, p))
+          }
+          .collectFirst { case (live, all) if live == stride => all }
+          .getOrElse(Vector.empty)
+        open(
+          s"$prefix/msm/filtered/${terms.size}-to-$stride-hashed",
+          Compress(group, MultiScalarMul(terms.map(_._1), terms.map(_._2)))
+        )
       }
       val degenerate = Vector(2, 16, 31, 32, 64).flatMap { n =>
         val k = high(3)
@@ -663,17 +694,13 @@ object BlsEdgeCases:
           curve.generator.fold(Bytes.empty)((x, y) => curve.raw(x, 0x80) ++ curve.raw(y, 0)),
         "uncompressed-infinity" -> bytes(2 * curve.size)(i => if i == 0 then 0x40 else 0),
         "twice-the-encoding" -> (encoded(3) ++ encoded(3))
-      ).map((n, b) => uncompresses(s"form/$n", b, Left(BadEncoding))) ++ Vector(
-        "infinity-with-a-last-byte" -> (curve.size - 1),
-        "infinity-with-a-second-byte" -> 1,
-        "infinity-with-a-middle-byte" -> curve.size / 2,
-        "infinity-with-byte-47" -> 47
-      ).map((n, at) =>
-        uncompresses(
-          s"form/$n",
-          bytes(curve.size)(i => if i == 0 then 0xc0 else if i == at then 1 else 0),
-          Left(BadEncoding)
-        )
+      ).map((n, b) => uncompresses(s"form/$n", b, Left(BadEncoding))) ++ (1 until curve.size).map(
+        at =>
+          uncompresses(
+            s"form/infinity-with-byte-$at",
+            bytes(curve.size)(i => if i == 0 then 0xc0 else if i == at then 1 else 0),
+            Left(BadEncoding)
+          )
       )
       val reviewed = BlsReviewPoints(group).flatMap((n, b) =>
         Vector(b, Bytes(b.value.updated(0, (b.value(0) ^ 0x20).toByte))).zipWithIndex.map((e, i) =>
@@ -778,8 +805,52 @@ object BlsEdgeCases:
         )
       )
 
+    /** Operands that an operation has taken and that are used again: a library that changes one
+      * gives another answer when the uses are given one value ([[BlsBackend.answerSharing]]).
+      */
+    private val reuse = Vector("decoded" -> at(12), "computed" -> Add(at(7), at(5))).flatMap {
+      (n, a) =>
+        val b = at(5)
+        val c = ScalarMul(3, at(3), bounded = false)
+        def sum(id: String, p: PointExpr, k: BigInt): BlsEdgeCase = gives(s"reuse/$id/$n", p, k)
+        def equals(id: String, p: PointExpr, q: PointExpr, verdict: Boolean): BlsEdgeCase =
+          same(s"reuse/$id/$n", p, q, verdict)
+        val msm = MultiScalarMul(Vector(2, 3, 4), Vector(a, b, c))
+        Vector(
+          sum("add-first-then-add", Add(Add(a, b), a), 29),
+          sum("add-second-then-add", Add(Add(b, a), a), 29),
+          equals("add-first-then-equal", Add(a, b), a, false),
+          equals("add-second-then-equal", Add(b, a), a, false),
+          sum("add-itself-then-add", Add(Add(a, a), a), 36),
+          sum("add-infinity-then-add", Add(Add(infinity, a), Add(a, infinity)), 24),
+          equals("neg-then-equal", Neg(a), a, false),
+          sum("neg-then-add", Add(Neg(a), a), 0),
+          sum("neg-twice", Add(Neg(Neg(a)), Neg(a)), 0),
+          equals("mul-then-equal", ScalarMul(3, a, bounded = true), a, false),
+          sum("mul-then-add", Add(ScalarMul(3, a, bounded = true), a), 48),
+          sum("mul-unbounded-then-add", Add(ScalarMul(R - 1, a, bounded = false), a), 0),
+          sum("mul-by-zero-then-add", Add(ScalarMul(0, a, bounded = true), a), 12),
+          sum(
+            "mul-by-one-then-mul",
+            Add(ScalarMul(1, a, true), ScalarMul(wide(1), a, true)),
+            wide(1) * 12 + 12
+          ),
+          sum("msm-first-then-add", Add(msm, a), 87),
+          sum("msm-second-then-add", Add(msm, b), 80),
+          sum("msm-last-then-add", Add(msm, c), 84),
+          sum("msm-then-msm", Add(msm, MultiScalarMul(Vector(5, 6, 7), Vector(c, a, b))), 75 + 152),
+          sum("msm-one-point-twice", Add(MultiScalarMul(Vector(2, 3), Vector(a, a)), a), 72),
+          sum("msm-of-one-then-add", Add(MultiScalarMul(Vector(2), Vector(a)), a), 36),
+          sum("compress-again", a, 12),
+          equals("equal-again", a, Add(at(9), at(3)), true),
+          equals("equal-again-second", Add(at(9), at(3)), a, true),
+          equals("equal-again-false", a, b, false),
+          equals("equal-itself", a, a, true)
+        )
+    }
+
     val all: Vector[BlsEdgeCase] =
-      compress ++ neg ++ add ++ equal ++ scalarMul ++ msms ++ uncompress ++ hash ++ refusals
+      compress ++ reuse ++ neg ++ add ++ equal ++ scalarMul ++ msms ++ uncompress ++ hash ++ refusals
 
   private def pairings: Vector[BlsEdgeCase] =
     val a = operands(Group.G1)
@@ -950,7 +1021,36 @@ object BlsEdgeCases:
         Refused(first)
       )
     )
-    withInfinity ++ bilinear ++ inverse ++ routed ++ products ++ signatures ++ refused.flatten
+    val reuse = Vector(
+      "decoded" -> (a.at(12), b.at(12)),
+      "computed" -> (Add(a.at(7), a.at(5)), Add(b.at(7), b.at(5)))
+    ).flatMap { case (n, (x, y)) =>
+      def again(id: String, l: MillerExpr, r: MillerExpr, verdict: Boolean): BlsEdgeCase =
+        verify(s"reuse/$id/$n", l, r, verdict)
+      val t = Loop(x, y)
+      val u = Loop(a.at(3), b.at(5))
+      Vector(
+        again("loop-g1-then-loop", Mul(Loop(x, q), Loop(x, q2(3))), Loop(x, q2(4)), true),
+        again("loop-g2-then-loop", Mul(Loop(p, y), Loop(p1(3), y)), Loop(p1(4), y), true),
+        again("loop-g1-then-add", Loop(x, q), Loop(Add(x, p), q), false),
+        again("loop-g1-then-neg", Mul(Loop(x, q), Loop(Neg(x), q)), one, true),
+        again("loop-g2-then-neg", Mul(Loop(p, y), Loop(p, Neg(y))), one, true),
+        again("loop-g1-then-mul", Loop(x, q), Loop(ScalarMul(R + 1, x, true), q), true),
+        again("loop-g2-then-msm", Loop(p, y), Loop(p, MultiScalarMul(Vector(1), Vector(y))), true),
+        again("square-then-verify", Mul(t, t), t, false),
+        again("square-then-mul", Mul(Mul(t, t), t), Loop(p1(432), q), true),
+        again("mul-first-then-verify", Mul(t, u), t, false),
+        again("mul-second-then-verify", Mul(u, t), t, false),
+        again("mul-first-then-mul", Mul(Mul(t, u), t), Loop(p1(303), q), true),
+        again("mul-second-then-mul", Mul(Mul(u, t), t), Loop(p1(303), q), true),
+        again("mul-by-one-then-mul", Mul(Mul(t, one), Mul(one, t)), Loop(p1(288), q), true),
+        again("verify-again", t, Loop(p1(144), q), true),
+        again("verify-again-second", Loop(p1(144), q), t, true),
+        again("verify-again-false", t, u, false),
+        again("verify-itself", t, t, true)
+      )
+    }
+    withInfinity ++ reuse ++ bilinear ++ inverse ++ routed ++ products ++ signatures ++ refused.flatten
 
   lazy val all: Vector[BlsEdgeCase] =
     OfGroup(Group.G1).all ++ OfGroup(Group.G2).all ++ pairings

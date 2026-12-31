@@ -39,7 +39,9 @@ object BlsCurve:
   /** An affine point, or none for the point at infinity. */
   type Point = Option[(Element, Element)]
 
-  /** One of the two curves `y^2 = x^3 + b`, with the generator of its group of order [[R]]. */
+  /** One of the two curves `y^2 = x^3 + b`, with the standard generator of its group of order
+    * [[R]], whose `y` is the lesser in both.
+    */
   final class Curve(val group: Group, b: Element, val cofactor: BigInt, generatorHex: String):
     /** The bytes of a compressed point. */
     val size: Int = group match
@@ -107,8 +109,7 @@ object BlsCurve:
     val generator: Point =
       val x = BigInt(generatorHex, 16)
       val low = BigInt(1) << 384
-      if extended then lift(Element(x.mod(low), x / low), sign = false)
-      else lift(Element(x, 0), sign = true)
+      lift(if extended then Element(x.mod(low), x / low) else Element(x, 0), sign = false)
 
     private lazy val powers: Vector[Point] =
       Vector.iterate(generator, R.bitLength)(a => add(a, a))
