@@ -6,7 +6,6 @@
   "def ledger.byron.ByronAddress#isRedeem": null,
   "def ledger.byron.ByronAddress#network": null,
   "def ledger.byron.ByronAddress#rootFor": null,
-  "def ledger.byron.ByronAddress.attributesLength": null,
   "def ledger.byron.ByronAddress.decode": null,
   "def ledger.byron.ByronAddress.make": null,
   "def ledger.byron.ByronAddress.redeem": null,
@@ -50,6 +49,48 @@
     }
    ]
   },
+  "def ledger.byron.ByronAddress.attributeFields": {
+   "class": "Mirror",
+   "digest": "538f9b58fbeff1ee",
+   "evidence": [
+    "ByronBlockPaymentReferenceSuite"
+   ],
+   "note": "the map's entries only; the attributes the reference parsed with it are read by the caller",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Attributes.hs",
+     "lines": [
+      213,
+      238
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decCBORAttributes"
+    }
+   ]
+  },
+  "def ledger.byron.ByronAddress.canonicalAttributes": {
+   "class": "Mirror",
+   "digest": "ffd4f0527aee001f",
+   "evidence": [
+    "ByronBlockPaymentReferenceSuite"
+   ],
+   "note": "one ascending map of every attribute as read, where the reference puts the attributes it parsed back among the unparsed ones",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Attributes.hs",
+     "lines": [
+      192,
+      211
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "encCBORAttributes"
+    }
+   ]
+  },
   "given ledger.byron.ByronAddress.given_Ordering_ByronAddress": {
    "class": "Mirror",
    "digest": "4a90a69f3e16a9c9",
@@ -71,5 +112,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.byron.ByronCbor.arrayHead"
+   ],
+   "reason": "the CBOR head writer's case for a list, as the baselined ones beside it; the reference's is the cborg library's"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronAddress.scala"
 }

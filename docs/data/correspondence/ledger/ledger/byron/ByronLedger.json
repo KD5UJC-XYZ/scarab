@@ -32,10 +32,12 @@
  },
  "entries": {
   "def ledger.byron.ByronLedger.applyTx": {
-   "class": "Gap",
-   "digest": "465b654b1a437b16",
-   "note": "the outputs a transaction creates are keyed by the hash of its bytes as received; the reference's txId is serializeCborHash of the transaction encoded again. The rule's other checks are not mapped here: the counterpart named is where the difference is",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/966",
+   "class": "Mirror",
+   "digest": "b1d5039095d55172",
+   "evidence": [
+    "ByronBlockPaymentReferenceSuite"
+   ],
+   "note": "the outputs a transaction creates are compared: under the hash of the transaction encoded again, at addresses encoded again. The rule merges updateUTxOTxWitness, validateTxAux and validateTx; its checks and their order are read from the source, not replayed",
    "structure": "differs",
    "upstream": [
     {
@@ -47,6 +49,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "txOutputUTxO"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/Validation.hs",
+     "lines": [
+      373,
+      397
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "updateUTxOTxWitness"
     }
    ]
   }

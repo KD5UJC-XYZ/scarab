@@ -20,7 +20,10 @@ enum ByronError:
   case Update(error: UpdateError)
   case TxTooLarge(max: BigInt, actual: BigInt)
   case MissingInput(input: TxIn)
-  case OverlappingOutputs(id: Bytes)
+
+  /** `UTxOOverlappingUnion` (`UTxO/UTxO.hs:84-86`, cardano-ledger f649f975), which names nothing.
+    */
+  case OverlappingOutputs
   case WitnessCount(inputs: Int, witnesses: Int)
   case WrongSignature(input: TxIn)
   case WrongKey(input: TxIn)
@@ -41,7 +44,7 @@ enum ByronError:
     case Update(e)                   => s"update: ${e.message}"
     case TxTooLarge(m, a)            => s"transaction of $a bytes exceeds $m"
     case MissingInput(i)             => s"input ${i.id.hex.take(16)}#${i.index} is not in the UTxO"
-    case OverlappingOutputs(id)      => s"outputs of ${id.hex.take(16)} overlap existing entries"
+    case OverlappingOutputs          => "the outputs overlap existing entries"
     case WitnessCount(i, w)          => s"$i inputs but $w witnesses"
     case WrongSignature(i) => s"witness signature of ${i.id.hex.take(16)}#${i.index} rejected"
     case WrongKey(i) => s"witness key does not match the address of ${i.id.hex.take(16)}#${i.index}"
@@ -352,12 +355,14 @@ object ByronLedger:
 
   // ---------------------------------------------------------------- transactions
 
-  /** Every output's address, decoded as the reference decodes it with the transaction, before any
-    * rule is checked (`TxOut`'s `decCBOR`, cardano-ledger f649f975,
+  /** Every output's address with its value, decoded as the reference decodes it with the
+    * transaction, before any rule is checked (`TxOut`'s `decCBOR`, cardano-ledger f649f975,
     * `Cardano/Chain/UTxO/Tx.hs:216-219`; `Cardano/Chain/Common/Address.hs:172-176`).
     */
-  private def outputAddresses(tx: ByronTx): Either[ByronError, Vector[ByronAddress]] =
-    tx.outputs.traverse(out => ByronAddress.decode(out.address).leftMap(ByronError.Decode(_)))
+  private def destinations(tx: ByronTx): Either[ByronError, Vector[(ByronAddress, BigInt)]] =
+    tx.outputs.traverse(out =>
+      ByronAddress.decode(out.address).bimap(ByronError.Decode(_), _ -> out.value)
+    )
 
   /** `validateTxOutNM` of every output in turn: its unknown attributes, then its network magic
     * (`Cardano/Chain/UTxO/Validation.hs:253-255,280-295`).
@@ -382,7 +387,7 @@ object ByronLedger:
     }
 
   private[scarab] def outputs(config: Config, tx: ByronTx): Either[ByronError, Unit] =
-    outputAddresses(tx).flatMap(outputRules(config, _))
+    destinations(tx).flatMap(paid => outputRules(config, paid.map(_._1)))
 
   /** The outputs of a transaction that `txOutputUTxO` indexes: it zips them with
     * `[0 ..] :: [Word16]` (cardano-ledger f649f975, `Cardano/Chain/UTxO/UTxO.hs:176-185`), so the
@@ -399,7 +404,7 @@ object ByronLedger:
     * then `updateUTxOTx` (`Validation.hs:365-370`): the checks of `validateTx`
     * (`Validation.hs:247-258`), the unknown transaction attributes and each output's attributes and
     * network magic, and the union of the remaining UTxO with the outputs. The output addresses are
-    * decoded first, as the reference decodes them with the transaction ([[outputAddresses]]).
+    * decoded first, as the reference decodes them with the transaction ([[destinations]]).
     */
   def applyTx(
       config: Config,
@@ -410,7 +415,7 @@ object ByronLedger:
     val tx = aux.tx
     val inputSet = tx.inputs.toSet
     for
-      destinations <- outputAddresses(tx)
+      paid <- destinations(tx)
       resolved <- tx.inputs.traverse(i =>
         utxo.get(i).toRight(ByronError.MissingInput(i)).map(i -> _)
       )
@@ -461,13 +466,20 @@ object ByronLedger:
         (),
         ByronError.UnknownAttributes(ByronError.AttributeOwner.Transaction)
       )
-      _ <- outputRules(config, destinations)
-      created = indexed.zipWithIndex.map((o, ix) => TxIn(tx.id, ix) -> o)
+      _ <- outputRules(config, paid.map(_._1))
+      // `txOutputUTxO` (`UTxO/UTxO.hs:176-188`, cardano-ledger f649f975): under the hash of the
+      // transaction encoded again, at the addresses encoded again (`toCompactAddress`,
+      // `Common/Compact.hs:56-58`), whatever bytes the block holds
+      outputs = paid.map(ByronCanonical.output(_, _))
+      createdId = Blake2b.hash256.hash(
+        ByronCanonical.transaction(tx.inputs, outputs, tx.attributes)
+      )
+      created = outputs.take(IndexedOutputs).zipWithIndex.map((o, ix) => TxIn(createdId, ix) -> o)
       remaining = utxo -- inputSet
       _ <- Either.cond(
         created.forall((i, _) => !remaining.contains(i)),
         (),
-        ByronError.OverlappingOutputs(tx.id)
+        ByronError.OverlappingOutputs
       )
     yield remaining ++ created
 

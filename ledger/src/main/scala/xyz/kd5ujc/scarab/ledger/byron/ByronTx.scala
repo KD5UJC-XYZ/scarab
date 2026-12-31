@@ -10,14 +10,22 @@ import xyz.kd5ujc.scarab.ledger.{CborRead, TxIn}
 /** A Byron transaction output: the original address encoding and the lovelace value. */
 final case class ByronOut(address: Bytes, value: BigInt)
 
-/** A Byron transaction: `[inputs, outputs, attributes]`, its id the Blake2b-256 of the encoding. */
+/** A Byron transaction: `[inputs, outputs, attributes]`.
+  * @param id
+  *   the Blake2b-256 of `raw`, the bytes received, which its witnesses sign (`recoverSigData`,
+  *   `UTxO/TxWitness.hs:136-140`, cardano-ledger f649f975). The outputs it creates are under
+  *   another hash where those bytes are not canonical ([[ByronCanonical.transaction]])
+  * @param attributes
+  *   the attributes by key, ascending, none of which the ledger interprets
+  */
 final case class ByronTx(
     raw: Bytes,
     id: Bytes,
     inputs: Vector[TxIn],
     outputs: Vector[ByronOut],
-    attributesLength: Int
-)
+    attributes: Vector[(BigInt, Bytes)]
+):
+  def attributesLength: Int = attributes.map(_._2.size).sum
 
 /** How an input is authorised: a verification key (64-byte extended key) or a redeem key (32). */
 enum ByronWitness:
@@ -92,7 +100,7 @@ object ByronTx:
         (),
         LedgerDecodeError.EmptyInputsOrOutputs
       )
-      attrs <- ByronAddress.attributesLength(xs(2), DecodeField.ByronTxAttributes)
+      attrs <- ByronAddress.attributeFields(xs(2), DecodeField.ByronTxAttributes)
     yield ByronTx(n.original, Blake2b.hash256.hash(n.original), inputs, outputs, attrs)
 
   // `UTxO/TxWitness.hs:118-128`, cardano-ledger f649f975: a `VerificationKey` (0) is read with

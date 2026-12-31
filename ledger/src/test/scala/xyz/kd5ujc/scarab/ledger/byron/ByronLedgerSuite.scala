@@ -199,7 +199,11 @@ class ByronLedgerSuite extends ScalaCheckSuite:
   test("unknown attribute refusals distinguish transaction and address payloads") {
     val good = spendAlice(Seq(bobAddr -> 1000000, aliceAddr -> 50000000))
     assertEquals(
-      apply(good.copy(tx = good.tx.copy(attributesLength = 128))),
+      apply(
+        good.copy(tx =
+          good.tx.copy(attributes = Vector(BigInt(0) -> Bytes.fromArray(new Array[Byte](128))))
+        )
+      ),
       Left(ByronError.UnknownAttributes(ByronError.AttributeOwner.Transaction))
     )
     val attrs = Cb.map(Cb.uint(3) -> Cb.bytes(Bytes.fromArray(Array.fill(128)(0.toByte))))
@@ -585,7 +589,7 @@ class ByronLedgerSuite extends ScalaCheckSuite:
   )
   private val txAttributes = Fault(
     "unknown transaction attributes",
-    _.tx(_.copy(attributesLength = 128)),
+    _.tx(_.copy(attributes = Vector(BigInt(0) -> Bytes.fromArray(new Array[Byte](128))))),
     ByronError.UnknownAttributes(ByronError.AttributeOwner.Transaction)
   )
   private val addressAttributes = Fault(

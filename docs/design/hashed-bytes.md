@@ -35,8 +35,10 @@ does not yet.
 - **A Byron transaction's id**, which keys the outputs it creates, is the hash of the transaction encoded
   again (`txOutputUTxO`, cardano-ledger f649f975 `eras/byron/ledger/impl/src/Cardano/Chain/UTxO/UTxO.hs:176-188`,
   the encoding at `UTxO/Tx.hs:102-108`), while its witnesses sign the hash of the bytes received
-  (`recoverSigData`, `UTxO/TxWitness.hs:136-140`). Scarab hashes the bytes received for both: not yet
-  mirrored, tracked in [#966](https://github.com/KD5UJC-XYZ/scarab/issues/966).
+  (`recoverSigData`, `UTxO/TxWitness.hs:136-140`). The address stored with each output is encoded again too
+  (`toCompactAddress`, `Common/Compact.hs:56-58`). Scarab does the same in `ByronLedger.applyTx` with
+  `ByronCanonical.transaction`; `ByronTx.id` stays the hash of the bytes received, which the witnesses sign
+  ([#966](https://github.com/KD5UJC-XYZ/scarab/issues/966)).
 
 ## Three questions about bytes at a boundary
 
