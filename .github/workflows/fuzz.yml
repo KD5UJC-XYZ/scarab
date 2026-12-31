@@ -7,6 +7,7 @@ name: Fuzz
 on:
   schedule:
     - cron: '47 2 * * *'
+  workflow_call:
   workflow_dispatch:
     inputs:
       cases:
@@ -26,7 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: fuzz
+  # A promotion's run (promotion-tests.yml) has a group of its own: a group keeps one waiting run and cancels others.
+  group: fuzz${{ startsWith(github.ref_name, 'promote/') && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -157,14 +159,3 @@ jobs:
           CASES: ${{ needs.plan.outputs.cases }}
           SEEDS: ${{ needs.plan.outputs.seeds }}
         run: python3 scripts/check_differential_fuzz.py "$RUNNER_TEMP"/logs/fuzz-*.log --cases "$CASES" --seeds "$SEEDS"
-
-  verdict:
-    needs: [source, plan, fuzz, floors]
-    if: ${{ !cancelled() && needs.source.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.cases == '60000' && inputs.first-seed == '' && inputs.seeds == '8') }}
-    permissions:
-      statuses: write
-    uses: ./.github/workflows/nightly-verdict.yml
-    with:
-      name: fuzz
-      sha: ${{ needs.source.outputs.sha }}
-      passed: ${{ needs.plan.result == 'success' && needs.fuzz.result == 'success' && needs.floors.result == 'success' }}

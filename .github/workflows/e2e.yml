@@ -9,6 +9,7 @@ run-name: "${{ inputs.repeat > 1 && format('E2E devnet: {0} x{1}', inputs.scenar
 on:
   schedule:
     - cron: '17 3 * * *'
+  workflow_call:
   workflow_dispatch:
     inputs:
       scenarios:
@@ -28,7 +29,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e
+  # A promotion's run (promotion-tests.yml) has a group of its own: a group keeps one waiting run and cancels others.
+  group: e2e${{ startsWith(github.ref_name, 'promote/') && format('-{0}', github.ref_name) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -154,14 +156,3 @@ jobs:
           python3 scripts/devnet.py --name "scarab-ci-${{ matrix.job }}" down > /dev/null 2>&1 || true
           docker ps -aq | xargs -r docker rm -f > /dev/null 2>&1 || true
           rm -rf "$SCARAB_DATA_DIR"
-
-  verdict:
-    needs: [source, plan, devnet]
-    if: ${{ !cancelled() && needs.source.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.scenarios == '') }}
-    permissions:
-      statuses: write
-    uses: ./.github/workflows/nightly-verdict.yml
-    with:
-      name: e2e
-      sha: ${{ needs.source.outputs.sha }}
-      passed: ${{ needs.plan.result == 'success' && needs.devnet.result == 'success' }}
