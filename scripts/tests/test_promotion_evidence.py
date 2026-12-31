@@ -40,7 +40,8 @@ class Api:
         if "/compare/" in path:
             return json.dumps({"merge_base_commit": {"sha": self.base}})
         if "/workflows/" in path:
-            return json.dumps({"total_count": len(self.runs), "workflow_runs": self.runs})
+            at = (int(path.rsplit("page=", 1)[1]) - 1) * self.page
+            return json.dumps({"total_count": len(self.runs), "workflow_runs": self.runs[at:at + self.page]})
         jobs = self.jobs[int(path.split("/runs/")[1].split("/")[0])]
         assert "/attempts/1/jobs?" in path
         at = (int(path.rsplit("page=", 1)[1]) - 1) * self.page
@@ -68,6 +69,9 @@ class PromotionEvidenceTest(unittest.TestCase):
                        {"path": ".github/workflows/e2e.yml"}, {"head_repository": {"full_name": "fork/scarab"}}):
             with self.subTest(change):
                 self.refused("have not run", runs=[run(**change)])
+
+    def test_every_page_of_runs_is_read(self):
+        self.assertEqual(self.check(runs=[run(n) for n in range(5, 0, -1)], page=2, jobs={5: passed()}), 5)
 
     def test_the_newest_run_counts(self):
         failed = [job("e2e / run", "failure")]

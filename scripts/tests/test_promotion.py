@@ -93,12 +93,17 @@ class RulesetTests(unittest.TestCase):
                 rules.owner_audit(actual, 200, REPO)
 
 
+def pull(url, **head):
+    return {"html_url": url, "head": {"ref": f"promote/{SHA}", "sha": SHA, "repo": {"full_name": REPO}, **head}}
+
+
 class GitHub:
     """dev at SHA, `ahead` commits before main; a dispatched run ends after `ends` more looks with `jobs`."""
 
     def __init__(self, runs=(), jobs=None, branch=None, pulls=(), ahead=3, base=SHA, ends=2):
         self.runs, self.jobs, self.branch, self.pulls = list(runs), jobs or {}, branch, list(pulls)
         self.ahead, self.base, self.ends, self.did, self.slept = ahead, base, ends, [], 0
+        self.opened = {}
 
     def __call__(self, *args):
         if args[:2] == ("-X", "POST"):
@@ -111,7 +116,7 @@ class GitHub:
                 self.runs.append(run(len(self.runs) + 1, status="in_progress", conclusion=None))
             else:
                 self.pull = fields
-                return json.dumps({"html_url": "new"})
+                return json.dumps(pull("new", **self.opened))
             return ""
         path, = args
         if path.endswith("/git/ref/heads/dev"):
@@ -158,7 +163,7 @@ class OpenPromotionTests(unittest.TestCase):
         api = GitHub(runs=[run()], branch=SHA)
         api.promote()
         self.assertEqual(api.did, ["pulls"])
-        api = GitHub(runs=[run()], branch=SHA, pulls=[{"html_url": "there"}])
+        api = GitHub(runs=[run()], branch=SHA, pulls=[pull("there")])
         self.assertEqual((api.promote(), api.did), ("there", []))
         api = GitHub(runs=[run(status="in_progress", conclusion=None)], branch=SHA)
         api.promote()
@@ -197,6 +202,15 @@ class OpenPromotionTests(unittest.TestCase):
             with self.subTest(message), self.assertRaisesRegex(PolicyError, message):
                 api.promote()
             self.assertEqual(api.did, [])
+
+    def test_a_pull_request_at_another_commit_than_the_tested_one_is_not_presented(self):
+        for head in ({"sha": OTHER}, {"ref": f"promote/{OTHER}"}, {"repo": {"full_name": "fork/scarab"}}, {"repo": None}):
+            there = GitHub(runs=[run()], branch=SHA, pulls=[pull("there", **head)])
+            made = GitHub(runs=[run()], branch=SHA)
+            made.opened = head
+            for api in (there, made):
+                with self.subTest(head), self.assertRaisesRegex(PolicyError, "is not at the tested commit"):
+                    api.promote()
 
     def test_a_run_that_does_not_end_opens_nothing(self):
         api = GitHub(ends=1000)

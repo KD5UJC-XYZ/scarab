@@ -55,12 +55,19 @@ def opener(repository, commit):
 def runs(api, repository, commit):
     """The runs of the promotion's tests started by hand on `promote/<commit>` at `commit`."""
     branch = f"promote/{commit}"
-    listed = read(api, "the promotion's test runs",
-                  f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
-                  f"?event=workflow_dispatch&branch={branch}&head_sha={commit}&per_page=100")
-    found = listed.get("workflow_runs") if isinstance(listed, dict) else None
-    require(isinstance(found, list) and listed.get("total_count") == len(found),
-            "the promotion's test runs were not all read")
+    found, page = [], 1
+    while True:
+        listed = read(api, "the promotion's test runs",
+                      f"repos/{repository}/actions/workflows/{WORKFLOW}/runs"
+                      f"?event=workflow_dispatch&branch={branch}&head_sha={commit}&per_page=100&page={page}")
+        batch = listed.get("workflow_runs") if isinstance(listed, dict) else None
+        require(isinstance(batch, list) and type(listed.get("total_count")) is int,
+                "a page of the promotion's test runs was not read whole")
+        found += batch
+        if len(found) >= listed["total_count"] or not batch:
+            break
+        page += 1
+    require(len(found) == listed["total_count"], "the promotion's test runs were not all read")
     require(all(isinstance(run, dict) and type(run.get("id")) is int and type(run.get("run_attempt")) is int
                 and all(isinstance(run.get(key), str) for key in ("head_branch", "head_sha", "event", "path", "status"))
                 and isinstance(run.get("head_repository"), dict)

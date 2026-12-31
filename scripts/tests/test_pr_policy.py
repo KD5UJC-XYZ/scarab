@@ -1258,6 +1258,8 @@ class ControlTests(unittest.TestCase):
         for path in ["scripts/pr_policy.py", "scripts/guards.py", "scripts/ci_changes.py", "scripts/codex_review.py",
                      # imported by scripts/merge_group_policy.py, never named
                      "scripts/promotion_evidence.py",
+                     # what the publisher reads GitHub and the retained audit with
+                     "scripts/publication_common.py",
                      # the fuzz gate's oracle, named, not only imported by the JDK set-up
                      "scripts/sodium_oracle.py"]:
             with self.subTest(path=path):

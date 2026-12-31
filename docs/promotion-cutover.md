@@ -72,7 +72,9 @@ python3 scripts/promotion_rules.py --release-app-id "$RELEASE_APP_ID"
 Creation is apart from immutability because a bypass on one combined ruleset would let the App rewrite a release's tag.
 The required checks are `CHECKS` in `scripts/promotion_rules.py`: jobs that report on every pull request and every merge
 group (`scripts/tests/test_required_checks.py`). A name no job reports would leave merges waiting for ever, and so
-does a workflow that the repository's Actions policy refuses to start on `merge_group`.
+does a workflow that the repository's Actions policy refuses to start. That policy must let
+`.github/workflows/pr-policy.yml` start on both of its events, `pull_request_target` and `merge_group`: by default GitHub
+refuses the first in a public repository.
 
 The release publisher reads the rulesets before it writes anything. GitHub may hide bypass actors from the App, so the
 owner's own reading of them is kept as a reviewed audit in the publication policy, made with `--snapshot` and
