@@ -16,3 +16,16 @@ cmp /tmp/byron-block-payment.jsonl fixtures/reference/byron-block-payment/cases.
 longer, signs those bytes, reads the result as a block body's transaction is read (`ATxAux`), and runs the released `updateUTxO`
 on it. The [fixture](../../../fixtures/reference/byron-block-payment/README.md) lists the fields and the scope. No network, node
 or key is needed.
+
+## Whether a chain has such a payment
+
+`scan.sh` streams the Byron chunks of a public network from Mithril's per-file archives through `scan.c`, which counts the
+payments whose transaction is not in the canonical encoding. It needs a network connection, `gcc`, `curl`, `zstd` and GNU tar.
+Run on 2026-12-31:
+
+| Command | Main blocks | Payments | Not canonical |
+|---|---|---|---|
+| `scan.sh release-mainnet 0 207` | 4,490,510 | 2,400,911 | 0 |
+| `scan.sh release-preprod 0 3` | 45 | 0 | 0 |
+
+`scan -f` reads one `[transaction, witnesses]` instead. Of the fixture's 47 it finds only `canonical` canonical.

@@ -7,8 +7,8 @@
 -- One payment, with two inputs, two outputs and two attributes, is written once for each of its
 -- CBOR heads with that head one size longer, and signed over those bytes. Each is read as a block
 -- body's transaction and run through `updateUTxO` (cardano-ledger f649f975); an accepted one's
--- outputs are listed, and then spent twice: under the hash of the bytes received, and under that of
--- the canonical ones. The keys and payments are made here from fixed seeds.
+-- outputs are listed where they are not the canonical payment's, and its first one is then spent by
+-- two payments: one names it by the hash of the bytes received, one by that of the canonical ones. The keys and payments are made here from fixed seeds.
 module Main (main) where
 
 import Cardano.Chain.Block (BlockValidationMode (..))
@@ -138,13 +138,15 @@ utxoJson u =
     | (TxInUtxo i ix, TxOut a v) <- Utxo.toList u
     ]
 
--- | The payment spent by its owner under the hash `i`.
-spend :: UTxO -> BS.ByteString -> T.Text
-spend utxo i = case judge utxo (signed (enc tx) [bob]) of
-  Unread -> error "the spending payment is read"
-  Refused e -> T.takeWhile (/= ' ') (T.drop (T.length "UTxOValidationUTxOError (") e)
-  Accepted _ -> "Accepted"
+-- | A payment of the first output by its owner, under the hash `i`, and its verdict.
+spend :: UTxO -> BS.ByteString -> Value
+spend utxo i = object ["tx" .= hex bytes, "verdict" .= verdict]
   where
+    bytes = signed (enc tx) [bob]
+    verdict = case judge utxo bytes of
+      Unread -> error "the spending payment is read"
+      Refused e -> T.takeWhile (/= ' ') (T.drop (T.length "UTxOValidationUTxOError (") e)
+      Accepted _ -> "Accepted"
     tx = UnsafeTx (TxInUtxo (unsafeHashFromBytes i) 0 :| []) (TxOut (address alice) (coin 800000) :| []) (attributes () [])
 
 -- | The outputs after the canonical payment.

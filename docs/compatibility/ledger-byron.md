@@ -37,9 +37,9 @@ encoded again and at addresses encoded again, whatever bytes the block holds, wh
 bytes received (#966; `txOutputUTxO`, `Cardano/Chain/UTxO/UTxO.hs:176-188`, cardano-ledger f649f975). Before,
 Scarab used the bytes received for both. `ByronBlockPaymentReferenceSuite` requires the outputs of the released
 `updateUTxO` for the 47 encodings of `fixtures/reference/byron-block-payment` (oracle
-`scripts/oracle/byron-block-payment`). No public chain has such a payment: a scan of immutable chunks 0 to 207
-of mainnet and 0 to 3 of preprod, from Mithril's per-file archives, found the bodies of all 2,400,911 payments
-in mainnet's 4,490,510 Byron main blocks canonical, and no payment in preprod's 45. An existing database of
+`scripts/oracle/byron-block-payment`). Neither mainnet nor preprod has such a payment: `scripts/oracle/byron-block-payment/scan.sh`, over the immutable
+chunks 0 to 207 of mainnet and 0 to 3 of preprod in Mithril's per-file archives, found all 2,400,911 payments
+of mainnet's 4,490,510 Byron main blocks canonical, and no payment in preprod's 45. An existing database of
 either network therefore holds the same outputs as before.
 
 Dated evidence (2026-11-19): every verification key in the body of a fetched main block (a

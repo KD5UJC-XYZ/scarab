@@ -47,11 +47,11 @@
   },
   "harness": {
     "main": "scripts/oracle/byron-block-payment/Main.hs",
-    "mainSha256": "d809ea645a39aaec1ba252b6c2a592b400674dfc7f095cd20f2df2b93fafd3ae"
+    "mainSha256": "0910f01a4d79460a2d79ebbda86afb4df92f769bd8d523c13719b25b984cee52"
   },
   "cases": {
     "file": "cases.jsonl",
-    "sha256": "5c25e23a52c0c0859d228f379bee327b83367eccc990d6ccdd02929df9a9ab04",
+    "sha256": "88440d8816a1744ebfc96dd7082552700fc86d37d22ee886be859a4daa1f7477",
     "count": 48,
     "note": "the first line holds the outputs before and after the payment, the other 47 a case each"
   }

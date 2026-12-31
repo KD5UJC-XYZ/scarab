@@ -20,7 +20,10 @@ enum ByronError:
   case Update(error: UpdateError)
   case TxTooLarge(max: BigInt, actual: BigInt)
   case MissingInput(input: TxIn)
-  case OverlappingOutputs(id: Bytes)
+
+  /** `UTxOOverlappingUnion` (`UTxO/UTxO.hs:84-86`, cardano-ledger f649f975), which names nothing.
+    */
+  case OverlappingOutputs
   case WitnessCount(inputs: Int, witnesses: Int)
   case WrongSignature(input: TxIn)
   case WrongKey(input: TxIn)
@@ -41,7 +44,7 @@ enum ByronError:
     case Update(e)                   => s"update: ${e.message}"
     case TxTooLarge(m, a)            => s"transaction of $a bytes exceeds $m"
     case MissingInput(i)             => s"input ${i.id.hex.take(16)}#${i.index} is not in the UTxO"
-    case OverlappingOutputs(id)      => s"outputs of ${id.hex.take(16)} overlap existing entries"
+    case OverlappingOutputs          => "the outputs overlap existing entries"
     case WitnessCount(i, w)          => s"$i inputs but $w witnesses"
     case WrongSignature(i) => s"witness signature of ${i.id.hex.take(16)}#${i.index} rejected"
     case WrongKey(i) => s"witness key does not match the address of ${i.id.hex.take(16)}#${i.index}"
@@ -465,14 +468,15 @@ object ByronLedger:
       // `txOutputUTxO` (`UTxO/UTxO.hs:176-188`, cardano-ledger f649f975): under the hash of the
       // transaction encoded again, at the addresses encoded again (`toCompactAddress`,
       // `Common/Compact.hs:56-58`), whatever bytes the block holds
-      rewritten = tx.outputs.zip(destinations).map((o, a) => o.copy(address = a.canonical))
-      createdId = Blake2b.hash256.hash(ByronCanonical.transaction(tx.copy(outputs = rewritten)))
-      created = rewritten.take(IndexedOutputs).zipWithIndex.map((o, ix) => TxIn(createdId, ix) -> o)
+      createdId = Blake2b.hash256.hash(ByronCanonical.transaction(tx, destinations))
+      created = indexed.zip(destinations).zipWithIndex.map { case ((o, a), ix) =>
+        TxIn(createdId, ix) -> o.copy(address = a.canonical)
+      }
       remaining = utxo -- inputSet
       _ <- Either.cond(
         created.forall((i, _) => !remaining.contains(i)),
         (),
-        ByronError.OverlappingOutputs(createdId)
+        ByronError.OverlappingOutputs
       )
     yield remaining ++ created
 

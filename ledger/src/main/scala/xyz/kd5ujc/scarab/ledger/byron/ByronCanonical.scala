@@ -11,11 +11,13 @@ import ByronCbor.{bytes, concat, uint}
   * and whose maps are definite below version 2.
   */
 private[byron] object ByronCanonical:
-  /** `Tx` (`UTxO/Tx.hs:102-108`, cardano-ledger f649f975), at the addresses `tx` has. */
-  def transaction(tx: ByronTx): Bytes =
+  /** `Tx` (`UTxO/Tx.hs:102-108`, cardano-ledger f649f975), paying to `destinations`, the addresses
+    * of its outputs in their order.
+    */
+  def transaction(tx: ByronTx, destinations: Vector[ByronAddress]): Bytes =
     array(
       list(tx.inputs.map(input)),
-      list(tx.outputs.map(output)),
+      list(tx.outputs.zip(destinations).map((o, a) => output(a, o.value))),
       ByronAddress.canonicalAttributes(tx.attributes)
     )
 
@@ -24,7 +26,9 @@ private[byron] object ByronCanonical:
   private def input(in: TxIn): Bytes =
     array(uint(0), ByronCbor.of(0xd8, 0x18) ++ bytes(array(bytes(in.id), uint(in.index))))
 
-  private def output(out: ByronOut): Bytes = array(out.address, uint(out.value))
+  /** `TxOut` (`UTxO/Tx.hs:204-206`, cardano-ledger f649f975). */
+  private def output(destination: ByronAddress, value: BigInt): Bytes =
+    array(destination.canonical, uint(value))
 
   private def array(items: Bytes*): Bytes = concat(ByronCbor.arrayHead(items.size) +: items*)
 

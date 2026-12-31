@@ -15,24 +15,41 @@ import xyz.kd5ujc.scarab.ledger.{CborRead, TxIn}
   * size longer, signed over those bytes, and what the released `updateUTxO` does with it.
   */
 class ByronBlockPaymentReferenceSuite extends FunSuite:
+  private given Decoder[Bytes] = Decoder.decodeString.emap(Bytes.fromHex(_).left.map(_.toString))
+
   private enum Verdict:
     case Accepted, Unread, UTxOMissingInput
 
   private given Decoder[Verdict] =
     Decoder.decodeString.emap(s => Verdict.values.find(_.toString == s).toRight(s))
 
+  /** The outputs after an accepted payment, as the row has them. */
+  private enum Outputs:
+    case AsCanonical
+    case Other
+
+  private given Decoder[Outputs] = Decoder.instance(c =>
+    Right(if c.value.asString.contains("canonical") then Outputs.AsCanonical else Outputs.Other)
+  )
+
+  /** A payment of the first output, and what the reference answers on it. */
+  private final case class Spend(tx: Bytes, verdict: Verdict)
+
+  private given Decoder[Spend] = Decoder.forProduct2("tx", "verdict")(Spend.apply)
+
   private final case class Row(
       name: String,
       tx: Bytes,
       verdict: Verdict,
-      byReceived: Option[Verdict],
-      byCanonical: Option[Verdict]
+      utxo: Option[Outputs],
+      byReceived: Option[Spend],
+      byCanonical: Option[Spend]
   )
 
-  private given Decoder[Bytes] = Decoder.decodeString.emap(Bytes.fromHex(_).left.map(_.toString))
-
   private given Decoder[Row] =
-    Decoder.forProduct5("name", "tx", "verdict", "spentByReceived", "spentByCanonical")(Row.apply)
+    Decoder.forProduct6("name", "tx", "verdict", "utxo", "spentByReceived", "spentByCanonical")(
+      Row.apply
+    )
 
   private given Decoder[(TxIn, ByronOut)] =
     Decoder.forProduct4[(TxIn, ByronOut), Bytes, BigInt, Bytes, BigInt](
@@ -70,30 +87,50 @@ class ByronBlockPaymentReferenceSuite extends FunSuite:
     txFeePolicy = TxFeePolicy(BigInt("1000000000000"), BigInt("43946000000"))
   )
 
+  private def payment(raw: Bytes) =
+    ByronTransport
+      .mempoolPayload(ByronCbor.of(0x82, 0x00) ++ raw)
+      .flatMap(_ => CborRead.decode(raw))
+      .flatMap(ByronTx.decodeAux)
+
+  private def aux(raw: Bytes): ByronTxAux =
+    payment(raw).fold(e => fail(e.toString), identity)
+
   test("a payment's outputs are the reference's, whatever form the block has it in") {
     assertEquals(rows.size, 47)
     assertEquals(rows.count(_.verdict == Verdict.Accepted), 45)
     rows.foreach { row =>
-      val read = ByronTransport
-        .mempoolPayload(ByronCbor.of(0x82, 0x00) ++ row.tx)
-        .flatMap(_ => CborRead.decode(row.tx))
-        .flatMap(ByronTx.decodeAux)
       row.verdict match
-        case Verdict.Unread => assert(read.isLeft, row.name)
+        case Verdict.Unread => assert(payment(row.tx).isLeft, row.name)
         case Verdict.Accepted =>
-          val aux = read.fold(e => fail(s"${row.name}: $e"), identity)
-          val after = ByronLedger.applyTx(config, params, around.funds, aux)
+          assertEquals(row.utxo, Some(Outputs.AsCanonical), row.name)
+          val after = ByronLedger.applyTx(config, params, around.funds, aux(row.tx))
           assertEquals(after, Right(around.after), row.name)
-          // which the hash of the bytes received finds only where they are canonical
-          assertEquals(
-            row.byReceived,
-            Some(
-              if around.after.contains(TxIn(aux.tx.id, 0)) then Verdict.Accepted
-              else Verdict.UTxOMissingInput
-            ),
-            row.name
-          )
-          assertEquals(row.byCanonical, Some(Verdict.Accepted), row.name)
         case Verdict.UTxOMissingInput => fail(row.name)
+    }
+  }
+
+  test("a later payment finds the outputs under the canonical hash alone") {
+    val spends = rows.flatMap(row => (row.byReceived ++ row.byCanonical).map(row.name -> _))
+    assertEquals(spends.map(_._2.verdict).count(_ == Verdict.UTxOMissingInput), 44)
+    assertEquals(spends.size, 90)
+    spends.foreach { (name, spend) =>
+      val verdict = ByronLedger.applyTx(config, params, around.after, aux(spend.tx)) match
+        case Right(_)                         => Verdict.Accepted
+        case Left(ByronError.MissingInput(_)) => Verdict.UTxOMissingInput
+        case other                            => fail(s"$name: $other")
+      assertEquals(verdict, spend.verdict, name)
+    }
+  }
+
+  test("outputs under a key that is there already are refused, and nothing is named") {
+    val taken = TxIn(aux(rows.head.tx).tx.id, 0)
+    rows.filter(_.verdict == Verdict.Accepted).foreach { row =>
+      val utxo = around.funds + (taken -> ByronOut(around.funds.head._2.address, 1))
+      assertEquals(
+        ByronLedger.applyTx(config, params, utxo, aux(row.tx)),
+        Left(ByronError.OverlappingOutputs),
+        row.name
+      )
     }
   }

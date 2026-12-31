@@ -2,7 +2,7 @@
  "entries": {
   "def ledger.byron.ByronCanonical.transaction": {
    "class": "Mirror",
-   "digest": "637ade73efd85575",
+   "digest": "a301e44c738809f5",
    "evidence": [
     "ByronBlockPaymentReferenceSuite"
    ],

@@ -14,12 +14,12 @@ case:
 |---|---|
 | `name` | `canonical`, or `head N`: the N-th CBOR head of the transaction is written one size longer |
 | `tx` | `[transaction, witnesses]`, the witnesses signed over the transaction's bytes as they are here |
-| `verdict` | `Accepted`, or `Unread` where the decoder refuses the bytes (2 cases: the lengths inside an address that must be canonical) |
+| `verdict` | `Accepted`, or `Unread` where the decoder refuses the bytes (2 cases: the type at the end of each address, a `Word8` that must be in its shortest form) |
 | `utxo` | `canonical`: the outputs after the payment are those of `after`. It is so in all 45 accepted cases |
-| `spentByReceived`, `spentByCanonical` | What a second payment of the first output gets, that names it by the hash of the bytes received or of the canonical ones |
+| `spentByReceived`, `spentByCanonical` | A second payment, of the first output, that names it by the hash of the bytes received or of the canonical ones: its bytes (`tx`) and its `verdict` |
 
 The payment has two inputs, two outputs, one of them at an address with an attribute the ledger does not interpret, and two
 transaction attributes. `ByronBlockPaymentReferenceSuite` replays every case.
 
-Scope: one head changed at a time, and the transaction rule alone. Longer heads of the witnesses are not here, as no hash of a
+Scope: one head changed at a time, and the transaction rule alone. The contents of an attribute are not changed. Longer heads of the witnesses are not here, as no hash of a
 transaction covers them.
