@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Scans the immutable chunks FIRST to LAST of a public network for Byron payments that are not in the
 # canonical encoding (scan.c), one line a chunk and then the sums. The chunks come
-# from Mithril's per-file archives; each is held in the directory WORK while it is read, which
-# keeps the scanner and the digests and is the caller's to remove. Each is compared with the digest Mithril's aggregator
+# from Mithril's per-file archives; each is held in the empty directory WORK while it is read,
+# which keeps the scanner and the digests and is the caller's to remove. Each is compared with the digest Mithril's aggregator
 # publishes for the file. The exit status is 1 if a chunk is missing, fails or has another digest.
 # Needs gcc, curl, jq, zstd and GNU tar.
 #
@@ -13,6 +13,7 @@ set -euo pipefail
 network=$1 first=$2 last=$3
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(cd "$4" && pwd)
+[ -z "$(ls -A "$work")" ] || { echo "$4 is not empty" >&2; exit 2; }
 gcc -O2 -Wall -Wextra -Werror -o "$work/scan" "$here/scan.c"
 curl -sSf --retry 5 "https://aggregator.$network.api.mithril.network/aggregator/artifact/cardano-database/digests" |
   jq -r '.[] | select(.immutable_file_name | endswith(".chunk")) | "\(.immutable_file_name) \(.digest)"' > "$work/digests"

@@ -218,8 +218,8 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 the first stage, not the end.
 
 - **Byron**, built 2026-12-31: all four payloads of its mempool, and a block's payments ([section 9.1](#91-byron)).
-- **Dijkstra**, proposed 2026-12-29, not implemented. The rules and the readers are in `ledger`, and the node's pool runs them for the Leios build. The engine
-  takes them for that build, and for 12.0 once the node follows its rules. Forms no reader has yet stay without a
+- **Dijkstra**, proposed 2026-12-29, not implemented. The rules and the readers are in `ledger`, and the node's pool runs them for the Leios and
+  12.0 builds, for which the engine takes them too. Forms no reader has yet stay without a
   verdict, never a refusal. The format still changes upstream, so this era follows the node's pin.
 
 Each era lands beside the same era of

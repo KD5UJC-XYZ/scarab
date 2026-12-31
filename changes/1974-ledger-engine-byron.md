@@ -6,6 +6,6 @@
 
 ### Fixed (Byron ledger)
 
-- Byron's version and slot sums wrap or stop where the reference's machine words do
+- Byron's version steps, and the slots of its delegation, updates and end, wrap or stop where the reference's machine words do
   ([#1974](https://github.com/KD5UJC-XYZ/scarab/issues/1974)): the script version after 65,535 and the software version after 2^32 − 1 are 0,
   an activation slot stops at the greatest slot, and the slot from which an update can start Shelley wraps. No public network is near these values.

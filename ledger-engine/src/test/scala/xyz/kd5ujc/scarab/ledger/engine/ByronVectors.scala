@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 import cats.syntax.all.*
 import io.circe.{Decoder, HCursor, Json, parser}
 import java.nio.file.{Files, Path}
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{ByronDelegation, ByronGenesis, CborRead, TxIn}
 import xyz.kd5ujc.scarab.ledger.byron.{
   AppVersion,
@@ -13,13 +13,13 @@ import xyz.kd5ujc.scarab.ledger.byron.{
   ByronLedgerState,
   ByronOut,
   ByronParams,
-  ByronParamsUpdate,
-  ByronTestKit,
   ByronVersion,
   DelegationState,
   ProtocolProposal,
   ScheduledDelegation,
+  SoftforkRule,
   SoftwareProposal,
+  TxFeePolicy,
   UpdateState
 }
 
@@ -79,11 +79,76 @@ object ByronVectors:
   ): Either[xyz.kd5ujc.scarab.ledger.LedgerDecodeError, A] =
     CborRead.decode(raw).flatMap(decode)
 
-  // the encoding of an update that sets every parameter
-  private given Decoder[ByronParams] =
-    Decoder[Bytes].emap(
-      record(_)(ByronParamsUpdate.decode).bimap(_.toString, _.apply(ByronTestKit.params))
-    )
+  private def list(n: Node): Option[Vector[Node]] = n.value match
+    case Value.Arr(xs) => Some(xs)
+    case _             => None
+
+  private def whole(n: Node): Option[BigInt] = n.value match
+    case Value.UInt(v)                         => Some(v)
+    case Value.Tag(number, big) if number == 2 => string(big).map(raw => BigInt(1, raw.toArray))
+    case _                                     => None
+
+  private def string(n: Node): Option[Bytes] = n.value match
+    case Value.ByteString(raw) => Some(raw)
+    case _                     => None
+
+  private def read(raw: Bytes): Option[Node] = CborRead.decode(raw).toOption
+
+  /** The list in the byte string under tag 24. */
+  private def nested(n: Node): Option[Vector[Node]] = n.value match
+    case Value.Tag(number, inner) if number == 24 => string(inner).flatMap(read).flatMap(list)
+    case _                                        => None
+
+  /** The parameters in the encoding of an update that sets every one, field by field in the order
+    * the oracle's `parametersJson` gives them: not by the update's own reader, which these check.
+    */
+  private def parameters(encoded: Node): Option[ByronParams] =
+    for
+      fields <- list(encoded).filter(_.size == 14)
+      set <- fields.traverse(list(_).collect { case Vector(x) => x })
+      n = (i: Int) => set.lift(i).flatMap(whole)
+      softfork <- list(set(11)).flatMap(_.traverse(whole))
+      fee <- list(set(12)).flatMap(_.lift(1)).flatMap(nested).flatMap(_.traverse(whole))
+      rule <- softfork match
+        case Vector(init, min, decrement) => Some(SoftforkRule(init, min, decrement))
+        case _                            => None
+      policy <- fee match
+        case Vector(summand, multiplier) => Some(TxFeePolicy(summand, multiplier))
+        case _                           => None
+      params <- (n(0), n(1), n(2), n(3), n(4), n(5), n(6), n(7), n(8), n(9), n(10), n(13)).mapN(
+        (script, slot, block, header, tx, proposal, mpc, heavy, vote, propose, ttl, unlock) =>
+          ByronParams(
+            scriptVersion = script,
+            slotDurationMs = slot,
+            maxBlockSize = block,
+            maxHeaderSize = header,
+            maxTxSize = tx,
+            maxProposalSize = proposal,
+            mpcThd = mpc,
+            heavyDelThd = heavy,
+            updateVoteThd = vote,
+            updateProposalThd = propose,
+            updateProposalTtl = ttl,
+            softforkRule = rule,
+            txFeePolicy = policy,
+            unlockStakeEpoch = unlock
+          )
+      )
+    yield params
+
+  private given Decoder[ByronParams] = Decoder[Bytes].emap(raw =>
+    read(raw).flatMap(parameters).toRight(s"not the parameters: ${raw.hex}")
+  )
+
+  /** The id of the first output that the block payment `[transaction, witnesses]` spends. */
+  def firstSpent(payment: Bytes): Option[Bytes] =
+    for
+      aux <- read(payment).flatMap(list)
+      tx <- aux.headOption.flatMap(list)
+      input <- tx.headOption.flatMap(list).flatMap(_.headOption).flatMap(list)
+      reference <- input.lift(1).flatMap(nested)
+      id <- reference.headOption.flatMap(string)
+    yield id
 
   private given Decoder[ByronVersion] =
     Decoder[(BigInt, BigInt, BigInt)].emap(ByronVersion.from(_, _, _).leftMap(_.message))

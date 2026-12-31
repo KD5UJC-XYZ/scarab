@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.ledger.byron.{
   ByronVote,
   DelegationError,
   DelegationRules,
+  TxFeePolicy,
   UpdateError,
   UpdateState
 }
@@ -180,17 +181,21 @@ object ByronEngine:
 
   /** A payment's failure, unless it is none of the reference's `updateUTxO`: its own addresses were
     * read with it, so one that does not decode there is a stored output's, and the others are of a
-    * block.
+    * block. A fee's fixed part out of range is the state's fault: the reference reads no such
+    * parameter (`Common/TxSizeLinear.hs:70-80`, cardano-ledger f649f975).
     */
   private def refusedPayment(id: Bytes, error: ByronError): Either[NoVerdict, ByronVerdict] =
     error match
       case ByronError.TxTooLarge(_, _) | ByronError.MissingInput(_) |
           ByronError.OverlappingOutputs | ByronError.WrongSignature(_) | ByronError.WrongKey(_) |
-          ByronError.FeeTooSmall(_, _) | ByronError.FeeCalculation(_) |
-          ByronError.LovelaceOutOfRange(_) | ByronError.NetworkMagicMismatch(_, _) |
+          ByronError.FeeTooSmall(_, _) | ByronError.FeeCalculation(
+            TxFeePolicy.Error.Overflow(_) | TxFeePolicy.Error.SizeTooLarge(_)
+          ) | ByronError.LovelaceOutOfRange(_) | ByronError.NetworkMagicMismatch(_, _) |
           ByronError.UnknownAttributes(_) =>
         Right(ByronVerdict.Refused(id, ByronFailure.Payment(error)))
-      case ByronError.Decode(_) | ByronError.WitnessCount(_, _) |
+      case ByronError.FeeCalculation(
+            TxFeePolicy.Error.SummandOutOfRange(_) | TxFeePolicy.Error.SizeTooSmall(_)
+          ) | ByronError.Decode(_) | ByronError.WitnessCount(_, _) |
           ByronError.ProtocolMagicMismatch(_, _) | ByronError.HeaderTooLarge(_, _) |
           ByronError.BlockTooLarge(_, _) | ByronError.ProofMismatch(_) | ByronError.Delegation(_) |
           ByronError.Update(_) | ByronError.MissingDelegatedSignature =>

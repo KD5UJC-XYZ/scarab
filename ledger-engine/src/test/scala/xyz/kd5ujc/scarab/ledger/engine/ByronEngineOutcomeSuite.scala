@@ -12,7 +12,8 @@ import xyz.kd5ujc.scarab.ledger.byron.{
   ByronLedgerState,
   ByronOut,
   ByronPayload,
-  ByronSig
+  ByronSig,
+  TxFeePolicy
 }
 import xyz.kd5ujc.scarab.ledger.state.SlotNo
 
@@ -103,6 +104,34 @@ class ByronEngineOutcomeSuite extends FunSuite:
     ByronEngine.submit(ok(ByronSession.at(broken, slotNo(slot), context)), raw) match
       case Left(NoVerdict.Defect(RuleDefect.InByron(ByronError.Decode(_)))) => ()
       case other                                                            => fail(other.toString)
+  }
+
+  test(
+    "a fee no parameters of the reference have is no verdict, and one that overflows a refusal"
+  ) {
+    val (slot, raw) = payload("payment")
+    val nano = BigInt(10).pow(9)
+    def verdict(fixed: BigInt) =
+      val params = genesis.update.adoptedParams.copy(txFeePolicy = TxFeePolicy(fixed * nano, nano))
+      val state = genesis.copy(update = genesis.update.copy(adoptedParams = params))
+      ByronEngine.submit(ok(ByronSession.at(state, slotNo(slot), context)), raw)
+    verdict(ByronLedger.MaxLovelace + 1) match
+      case Left(
+            NoVerdict.Defect(
+              RuleDefect.InByron(ByronError.FeeCalculation(TxFeePolicy.Error.SummandOutOfRange(_)))
+            )
+          ) =>
+        ()
+      case other => fail(other.toString)
+    verdict(ByronLedger.MaxLovelace) match
+      case Right(
+            ByronVerdict.Refused(
+              _,
+              ByronFailure.Payment(ByronError.FeeCalculation(TxFeePolicy.Error.Overflow(_)))
+            )
+          ) =>
+        ()
+      case other => fail(other.toString)
   }
 
   test("a count the bytes cannot hold is malformed, as the reference refuses its head") {

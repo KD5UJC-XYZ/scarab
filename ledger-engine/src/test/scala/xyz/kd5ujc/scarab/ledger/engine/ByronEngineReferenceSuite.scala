@@ -158,10 +158,8 @@ class ByronEngineReferenceSuite extends FunSuite:
       (ByronEngine.inBlock(start, c.tx), c.spend) match
         case (Right(ByronVerdict.Accepted(next, id)), Some(spend)) =>
           assertEquals(next.state, genesis.copy(utxo = payments.after), c.name)
-          assert(
-            spend.hex.contains(s"5820${id.hex}"),
-            s"${c.name}: not the id of the bytes received"
-          )
+          // the id of the bytes received, which the later payment names
+          assertEquals(ByronVectors.firstSpent(spend), Some(id), c.name)
         case (Right(ByronVerdict.Malformed(_)), None) => ()
         case (verdict, _)                             => fail(s"${c.name}: $verdict")
     }
