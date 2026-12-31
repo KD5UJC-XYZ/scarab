@@ -133,6 +133,10 @@ never overwrites it; it is not committed. The example shows ntfy webhooks, which
 driver's metrics reach Prometheus through the agent's textfile directory (`TEXTFILE_DIR`). The alert table, the
 thresholds and their reasons are in [docs/running/monitoring.md](../../docs/running/monitoring.md).
 
+The absence alerts test against the inventory, [`server/prometheus/rules/inventory.yml`](server/prometheus/rules/inventory.yml):
+the nodes and hosts this deployment expects to report, which a reviewed change edits when one is added or taken out of
+service ([docs/running/monitoring.md](../../docs/running/monitoring.md), "The inventory").
+
 ## What the agent can reach
 
 The agent observes its host with the host's own authority. Its process runs as root in a container that has the
@@ -269,7 +273,9 @@ which cancels the restart policy for the container's next exit). That reload is 
 place needs `docker compose restart alertmanager`. A dashboard needs nothing: Grafana reads its directory.
 
 These files name the deployment's own hosts, so they belong in a repository of the operator's, not this one; keep
-them versioned there with a check that compares them with what is on the server.
+them versioned there with a check that compares them with what is on the server. The inventory
+(`prometheus/rules/inventory.yml`) is the exception: it is tracked, as the absence alerts of this project's deployment
+depend on it, and a deploy ships it like any rule file; another deployment replaces its entries in its own checkout.
 
 ## Runs
 
@@ -285,7 +291,9 @@ docker run --name scarab-<run> --label scarab.metrics.port=12798 ... \
 A long-lived node also declares its role with `--label scarab.role=<role>`; the agent turns it into the series
 label `role`. A producer uses `scarab.role=pool`, which the forging and KES-period alerts select. Any node with a role
 is watched by `PoolNodeMetricsMissing`, which fires when its series stop arriving (the container is gone or lost its
-labels), the case `PoolNodeDown` cannot see. Short runs leave the label off.
+labels), the case `PoolNodeDown` cannot see: for as long as the node is in the inventory, and for 7 days if it is
+not. A node with a role that the inventory does not list fires `NodeNotInInventory`: add a long-lived node's entry
+there (host, container, role) when it starts. Short runs leave the label off.
 
 The port is not published. The agent runs on Docker's default bridge, like the runs, and reaches the
 port on the container's bridge address. The "Node metrics" row of the dashboard reads these series.

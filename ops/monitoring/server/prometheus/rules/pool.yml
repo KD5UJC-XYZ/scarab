@@ -7,7 +7,8 @@
 # the label `scarab.role` (`pool` for a producer). The forging, leadership and KES-period rules select
 # `role="pool"`, so a node that does not forge never fires them; the node-health rules apply to every node.
 # The rotation driver's series (scarab_kes_rotation_*) come from the host's node exporter textfile collector
-# and carry `host` only; the driver runs only beside a producer.
+# and carry `host` only; the driver runs only beside a producer. The `monitoring` group tests the nodes and hosts
+# against the inventory of rules/inventory.yml.
 groups:
   - name: pool-kes
     rules:
@@ -185,28 +186,64 @@ groups:
           description: >-
             The stall watchdog (--stall-minutes) fired and has not cleared for 10 minutes; consider --stall-exit-after
             so a supervisor restarts it.
+  # Absence is tested against the inventory (rules/inventory.yml): a listed node or host fires for as long as it is
+  # listed and silent. For one that is not listed, absence is still inferred from the last 7 days of `up`, which ends
+  # 7 days after its last sample; NodeNotInInventory and HostNotInInventory say while it reports that it should be
+  # listed.
   - name: monitoring
     rules:
       - alert: PoolNodeMetricsMissing
         expr: >-
-          count by (host, container) (last_over_time(up{job="scarab", role!=""}[7d]))
-          unless count by (host, container) (up{job="scarab", role!=""})
+          (scarab_inventory_node unless on (host, container, role) up{job="scarab"})
+          or (
+            count by (host, container) (last_over_time(up{job="scarab", role!=""}[7d]))
+            unless on (host, container) up{job="scarab", role!=""}
+            unless on (host, container) scarab_inventory_node
+          )
         for: 5m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.container }}: no metrics from this node"
           description: >-
-            A node with a `scarab.role` label reported in the last 7 days and has no series now, so PoolNodeDown
-            (`up == 0`) cannot fire: the container is gone, lost its labels, or the agent stopped scraping it. Fires
-            for 7 days after a node is removed on purpose; silence it then.
+            The node has no `up` series, so PoolNodeDown (`up == 0`) cannot fire: the container is gone, lost its
+            labels, or the agent stopped scraping it. A node of the inventory (rules/inventory.yml) fires until it
+            reports again with its listed host, container and role, or its entry is removed. A node not listed
+            fires only if it had a `scarab.role` label in the last 7 days, and stops 7 days after its last sample.
       - alert: HostMetricsMissing
         expr: >-
-          count by (host) (last_over_time(up{job="integrations/unix"}[7d]))
-          unless count by (host) (up{job="integrations/unix"})
+          (scarab_inventory_host unless on (host) up{job="integrations/unix"})
+          or (
+            count by (host) (last_over_time(up{job="integrations/unix"}[7d]))
+            unless on (host) up{job="integrations/unix"}
+            unless on (host) scarab_inventory_host
+          )
         for: 5m
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.host }}: the agent has pushed nothing"
           description: >-
-            The host's agent reported in the last 7 days and has pushed no host metrics since: the host is down,
-            off the network, or its agent stopped. Every alert of its nodes is blind until it returns.
+            The host's agent pushes no host metrics: the host is down, off the network, or its agent stopped. Every
+            alert of its nodes is blind until it returns. A host of the inventory (rules/inventory.yml) fires until
+            it reports again or its entry is removed; a host not listed stops 7 days after its last sample.
+      - alert: NodeNotInInventory
+        expr: >-
+          count by (host, container, role) (up{job="scarab", role!=""})
+          unless on (host, container) scarab_inventory_node
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.container }}: a node with a role that the inventory does not list"
+          description: >-
+            The node has a `scarab.role` label and rules/inventory.yml has no entry for its host and container: if it
+            stops reporting, PoolNodeMetricsMissing fires for 7 days only. List it, or take the label off a short run.
+      - alert: HostNotInInventory
+        expr: >-
+          count by (host) (up{job="integrations/unix"})
+          unless on (host) scarab_inventory_host
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.host }}: a host whose agent reports that the inventory does not list"
+          description: >-
+            rules/inventory.yml has no entry for the host: if its agent stops, HostMetricsMissing fires for 7 days
+            only. List it.

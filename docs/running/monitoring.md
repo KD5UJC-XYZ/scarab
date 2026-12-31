@@ -81,18 +81,33 @@ them in the file (`promtool test rules` covers them: `ops/monitoring/server/prom
 | `PoolBehindPeers` | peers' tip slot minus ours > 120, 10 m | warning | Not synced: a block forged now is on a stale chain. 120 slots is about six blocks at Preprod's density. |
 | `PoolNoHotPeers` | `peerSelection_Hot_int == 0`, 5 m | critical | The node follows no one. |
 | `PoolFollowerStalled` | `scarab_follower_stalled == 1`, 10 m | critical | The stall watchdog fired and did not clear. |
-| `PoolNodeMetricsMissing` | a node with a `role` reported in 7 d and has no `up` series now, 5 m | critical | Its series vanished (container gone, labels lost, scrape stopped), which `PoolNodeDown` cannot see. |
-| `HostMetricsMissing` | a host's agent reported in 7 d and pushes nothing now, 5 m | critical | The host is down or off the network; its node alerts are blind. |
+| `PoolNodeMetricsMissing` | a node of the inventory has no `up` series with its listed host, container and role; or a node not listed, with a `role`, reported in 7 d and has none now; 5 m | critical | Its series vanished (container gone, labels lost, scrape stopped), which `PoolNodeDown` cannot see. A listed node fires until it reports again or its entry is removed. |
+| `HostMetricsMissing` | a host of the inventory pushes no host metrics; or a host not listed reported in 7 d and pushes nothing now; 5 m | critical | The host is down or off the network; its node alerts are blind. A listed host fires until it reports again or its entry is removed. |
+| `NodeNotInInventory` | a node with a `role` reports and the inventory has no entry for its host and container, 1 h | warning | Its absence would fire for 7 days only: list it. |
+| `HostNotInInventory` | a host's agent reports and the inventory does not list the host, 1 h | warning | Likewise for the host. |
+
+**The inventory.** `ops/monitoring/server/prometheus/rules/inventory.yml` lists the nodes and hosts the deployment
+expects to report, each a recorded series of value 1: `scarab_inventory_node{host, container, role}` for a node, with
+the labels its `up` series carries (the agent's host name, the container's name and its `scarab.role`), and
+`scarab_inventory_host{host}` for a host whose agent pushes host metrics. The absence rules test against it, so a
+listed node or host that sends nothing fires for as long as it is listed, however long that is. For a node or host
+that is not listed, absence is inferred from the last 7 days of `up`, so its alert stops by itself 7 days after the
+last sample; `NodeNotInInventory` or `HostNotInInventory` says while it reports that it should be listed. Adding a long-lived node is adding its entry; taking one out of
+service is removing it, in a reviewed change, then deploying (`deploy.sh server`, which reloads the rules). The file
+is the project's own deployment's: another deployment replaces the entries in its checkout.
 
 Notifications: the stack's Prometheus sends alerts to its Alertmanager, as Loki's ruler does for log rules of the
 operator's, and the Alertmanager groups them by `host`, routes on `severity` (`critical` and `warning` to their
 receivers, `info` to the dashboard only), sends resolved notices, and holds back a node's other alerts while
-`PoolNodeDown`, `PoolNodeMetricsMissing` or `HostMetricsMissing` explains them. The receivers are the operator's: the
+`PoolNodeDown` or `PoolNodeMetricsMissing` of the same node, or `HostMetricsMissing` of its host, explains them (the
+rotation driver's alerts, which carry the host only, are held back by the host's). The receivers are the operator's: the
 server's own `alertmanager.yml`, which `deploy.sh` starts from the committed
 `ops/monitoring/server/alertmanager/alertmanager.example.yml` (it sends nothing and shows ntfy webhooks), so no address
 or credential is in the repository. Through ntfy, a notification lists at most 10 alerts, and the example's templates
 keep its rendered title and message under ntfy's default limit of 4096 bytes (the example says how and why).
 `amtool check-config` in the `prom/alertmanager` image checks it.
+
 Checks: `promtool check rules` and `promtool test rules` in the `prom/prometheus` image, and
-`python3 -m unittest scripts/tests/test_dashboards.py` (the generated JSON is the committed JSON, and every metric a
-panel or a rule reads exists in the catalogue or is written by the driver).
+`python3 -m unittest scripts/tests/test_dashboards.py` (the generated JSON is the committed JSON, every metric a
+panel or a rule reads exists in the catalogue, is written by the driver or recorded by the inventory, and the
+inventory's entries have the labels its rules match on).

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests of the Grafana dashboard generator and the pool alert rules (`ops/monitoring`): the generated JSON is the
 committed JSON, ids are unique, every panel has a query, and every metric a panel or a rule reads is one the node
-exports (`Catalogue.scala`), the rotation driver writes (`rotate_kes.py`), or a standard exporter does.
+exports (`Catalogue.scala`), the rotation driver writes (`rotate_kes.py`), the inventory records
+(`rules/inventory.yml`), or a standard exporter does. The inventory's entries have the form its rules read.
 
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
@@ -9,11 +10,13 @@ import importlib.util
 import json
 import pathlib
 import re
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GRAFANA = ROOT / "ops" / "monitoring" / "server" / "grafana"
 RULES = ROOT / "ops" / "monitoring" / "server" / "prometheus" / "rules" / "pool.yml"
+INVENTORY = RULES.with_name("inventory.yml")
 CATALOGUE = ROOT / "node" / "src" / "main" / "scala" / "xyz" / "kd5ujc" / "scarab" / "node" / "metrics" / "Catalogue.scala"
 
 spec = importlib.util.spec_from_file_location("build_dashboards", GRAFANA / "build_dashboards.py")
@@ -22,6 +25,8 @@ spec.loader.exec_module(bd)
 spec = importlib.util.spec_from_file_location("rotate_kes", ROOT / "scripts" / "pool" / "rotate_kes.py")
 rk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rk)
+sys.path.insert(0, str(ROOT / "scripts"))
+from check_ci_parity import read_yaml  # noqa: E402
 
 NODE_METRIC = re.compile(r"\b((?:cardano_node_metrics|scarab)_[A-Za-z0-9_]+)")
 STANDARD = {"up", "process_start_time_seconds", "ALERTS"}
@@ -144,7 +149,7 @@ class RulesTest(unittest.TestCase):
     code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
 
     def test_rules_read_only_known_metrics(self):
-        known = known_metrics()
+        known = known_metrics() | set(INVENTORY_LABELS)
         for metric in NODE_METRIC.findall(self.code):
             self.assertIn(metric, known)
 
@@ -154,6 +159,38 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"labels: \{severity: (?:info|warning|critical)\}", self.text)), len(alerts))
         for forbidden in ("receiver", "webhook", "http://", "https://", "@"):
             self.assertNotIn(forbidden, self.code)
+
+
+# what each series of the inventory carries: the labels on which the absence rules of pool.yml match it
+INVENTORY_LABELS = {"scarab_inventory_node": ["container", "host", "role"], "scarab_inventory_host": ["host"]}
+
+
+class InventoryTest(unittest.TestCase):
+    """rules/inventory.yml: every entry is a recorded series of value 1 with exactly the labels the absence rules
+    match on, each set, and no entry twice; pool.yml reads both series."""
+
+    groups = read_yaml(INVENTORY.read_text())["groups"]
+
+    def test_each_entry_is_a_recorded_series_with_the_labels_the_rules_match(self):
+        entries = [rule for group in self.groups for rule in group["rules"]]
+        self.assertTrue(entries, "the inventory lists nothing")
+        for rule in entries:
+            with self.subTest(rule):
+                self.assertEqual(sorted(rule), ["expr", "labels", "record"])
+                self.assertIn(rule["record"], INVENTORY_LABELS)
+                self.assertEqual(rule["expr"], "vector(1)")
+                self.assertEqual(sorted(rule["labels"]), INVENTORY_LABELS[rule["record"]])
+                for name, value in rule["labels"].items():
+                    self.assertRegex(value, r"^[A-Za-z0-9][A-Za-z0-9._-]*$", f"{name} is empty or not a plain name")
+        keys = [(rule["record"], tuple(sorted(rule["labels"].items()))) for rule in entries]
+        self.assertEqual(len(keys), len(set(keys)), "an entry is listed twice")
+
+    def test_the_absence_rules_read_the_inventory(self):
+        code = RulesTest.code
+        for record in INVENTORY_LABELS:
+            self.assertIn(record, code)
+        self.assertIn("scarab_inventory_node unless on (host, container, role) up{job=\"scarab\"}", code)
+        self.assertIn("scarab_inventory_host unless on (host) up{job=\"integrations/unix\"}", code)
 
 
 if __name__ == "__main__":

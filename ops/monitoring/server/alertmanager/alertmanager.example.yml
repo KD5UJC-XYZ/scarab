@@ -50,10 +50,11 @@ route:
       receiver: discard
 
 inhibit_rules:
-  # a node that does not answer or is missing explains its own forging, KES and peer alerts
+  # a node that does not answer or is missing explains its own forging, KES and peer alerts, not those of the other
+  # nodes of its host: a node of the inventory fires PoolNodeMetricsMissing for as long as it is gone
   - source_matchers: ['alertname=~"PoolNodeDown|PoolNodeMetricsMissing"']
     target_matchers: ['alertname=~"Pool.*"', 'alertname!~"PoolNodeDown|PoolNodeMetricsMissing"']
-    equal: [host]
+    equal: [host, container]
   # a silent host explains every alert of its nodes and of its rotation driver
   - source_matchers: ['alertname="HostMetricsMissing"']
     target_matchers: ['alertname!="HostMetricsMissing"']
