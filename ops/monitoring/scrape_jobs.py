@@ -11,14 +11,19 @@ committed one) and of the server's scrape.d/ files. The reader is the repository
 (scripts/check_ci_parity.py: block collections, quoted and plain scalars, one-line flow collections of scalars); a
 document outside that subset, or a scrape config that is not a mapping with a string job_name, is not guessed at.
 
+It also refuses a job of the server's scrape.d/ that has the name of one in the checkout's prometheus.yml (as the
+repository adds a job, such as `alertmanager`): Prometheus refuses a configuration with a job name twice, and the
+deploy would restart it into that refusal.
+
 Exit 0: nothing would be lost (or the server has no prometheus.yml). 3: the server's prometheus.yml has jobs that
-neither the repository nor scrape.d/ holds, named on stderr. 4: a document could not be read: fail closed.
+neither the repository nor scrape.d/ holds, named on stderr. 4: a document could not be read: fail closed. 5: a job
+of scrape.d/ has the name of one in the checkout's prometheus.yml, named on stderr.
 """
 import pathlib
 import subprocess
 import sys
 
-LOST, UNREADABLE = 3, 4
+LOST, UNREADABLE, CLASH = 3, 4, 5
 
 
 class Unreadable(Exception):
@@ -70,6 +75,13 @@ def main(checkout: pathlib.Path, live: pathlib.Path) -> int:
     fragments = set()
     for fragment in sorted((live / "scrape.d").glob("*.yml")):
         fragments |= names(fragment.read_text(), f"the server's scrape.d/{fragment.name}")
+    clash = fragments & names((checkout / "server" / "prometheus" / "prometheus.yml").read_text(),
+                              "the checkout's prometheus.yml")
+    if clash:
+        print("deploy.sh: prometheus/scrape.d/ on the server has scrape jobs whose names the repository's "
+              f"prometheus.yml now uses: {', '.join(sorted(clash))}. Prometheus refuses a job name twice: remove or "
+              "rename them in scrape.d/ and deploy again; DEPLOY_DROP_JOBS=1 skips this check.", file=sys.stderr)
+        return CLASH
     lost = names(server_config.read_text(), "the server's prometheus.yml") - repository - fragments
     if lost:
         print("deploy.sh: the server's prometheus.yml has scrape jobs that no version of the repository's has and "

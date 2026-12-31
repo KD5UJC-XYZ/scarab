@@ -202,6 +202,16 @@ class DeployServerTest(unittest.TestCase):
                                  "prometheus/scrape.d/other.yml":
                                      "scrape_configs:\n  - job_name: other # formerly job_name: private\n"}, 3, "private")
 
+    def test_a_scrape_job_of_the_operators_that_the_repository_now_names_stops_the_deploy(self):
+        """A job of scrape.d/ under a name the repository's prometheus.yml has taken (#2072 added `alertmanager`):
+        Prometheus would refuse the configuration the deploy restarts it with."""
+        repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
+        clash = "scrape_configs:\n  - job_name: alertmanager\n    static_configs:\n      - targets: ['192.0.2.3:9093']\n"
+        self.assert_refused({"prometheus/prometheus.yml": repository, "prometheus/scrape.d/old.yml": clash}, 5,
+                            "alertmanager")
+        done = self.run_deploy(DEPLOY_DROP_JOBS="1")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
     def test_a_document_the_check_cannot_read_stops_the_deploy(self):
         """Fail closed: a server file outside the reader's YAML subset is not guessed at."""
         repository = (SERVER / "prometheus" / "prometheus.yml").read_text()
