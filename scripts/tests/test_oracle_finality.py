@@ -128,6 +128,10 @@ class FollowerChainTest(unittest.TestCase):
             FollowerChain.from_events(numbered([started(), connected(), extended(ebb, "Byron"),
                                                 extended(first, "Shelley")]), 50)
         self.assertIs(e.exception.cause, Cause.DISCONTINUOUS)
+        with self.assertRaises(ChainRebuildError) as e:  # after a boundary block no number is repeated
+            FollowerChain.from_events(numbered([started(), connected(), extended(ebb, "Byron"),
+                                                extended(blk(50, 2, 0), "Byron")]), 50)
+        self.assertIs(e.exception.cause, Cause.DISCONTINUOUS)
         with self.assertRaises(ChainRebuildError) as e:
             chain_of([started(), connected(), extended(ebb, "Shelley"), extended(first, "Shelley")])
         self.assertIs(e.exception.cause, Cause.DISCONTINUOUS)
