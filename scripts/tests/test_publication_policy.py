@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from publication_common import GitHub, PublicationError, decode_json, safe_path
-from publication_policy import environment_snapshot, named_environment_snapshot
+from publication_policy import approved_already, environment_snapshot, named_environment_snapshot
 
 
 class PublicationPolicyTests(unittest.TestCase):
@@ -20,7 +20,10 @@ class PublicationPolicyTests(unittest.TestCase):
                                                 "reviewers": [{"type": "User", "id": 42}],
                                                 "branches": [{"type": "branch", "name": "main"},
                                                              {"type": "tag", "name": "v*"}]}
-                                        for channel in ["alpha", "beta", "preprod", "prod"]}}
+                                        for channel in ["alpha", "beta", "preprod", "prod"]},
+                       "publishEnvironments": {channel: {"name": f"release-{channel}-publish",
+                                                         "branches": [{"type": "tag", "name": "v*"}]}
+                                               for channel in ["alpha", "beta", "preprod", "prod"]}}
         self.environment = {"id": 27, "name": "release-preprod", "can_admins_bypass": False,
                             "protection_rules": [{"type": "required_reviewers", "prevent_self_review": True,
                                                   "reviewers": [{"type": "User", "reviewer": {"id": 42}}]}],
@@ -67,6 +70,45 @@ class PublicationPolicyTests(unittest.TestCase):
         self.assertEqual(first["environmentId"], 27)
         self.assertTrue(self.requests)
         self.assertTrue(all(method == "GET" for method, _ in self.requests), "preflight must never create policy")
+
+    def test_publishing_asks_nobody_and_runs_from_a_release_tag_alone(self):
+        self.environment.update(name="release-preprod-publish", protection_rules=[])
+        self.branches = [{"type": "tag", "name": "v*"}]
+        result = environment_snapshot(self.client, "preprod", self.policy, True)
+        self.assertEqual((result["environment"], result["reviewers"]), ("release-preprod-publish", []))
+        self.branches = [{"type": "tag", "name": "v*"}, {"type": "branch", "name": "main"}]
+        with self.assertRaisesRegex(PublicationError, "branch/tag"):
+            environment_snapshot(self.client, "preprod", self.policy, True)
+        for table, branches in (("environments", [{"type": "tag", "name": "v*"}]),
+                                ("publishEnvironments", [{"type": "branch", "name": "main"}])):
+            changed = deepcopy(self.policy)
+            changed[table]["preprod"]["branches"] = branches
+            with self.subTest(table), self.assertRaisesRegex(PublicationError, "release tags"):
+                environment_snapshot(self.client, "preprod", changed, table != "environments")
+
+    def test_a_snapshot_is_the_same_after_it_was_written_and_read(self):
+        snapshot = environment_snapshot(self.client, "preprod", self.policy)
+        self.assertEqual(json.loads(json.dumps(snapshot)), snapshot)
+
+    def test_only_a_run_that_the_app_started_was_approved(self):
+        policy = dict(self.policy, releaseAppLogin="scarab-release[bot]")
+        run = {"RELEASE_OPERATION": "publish", "GITHUB_ACTOR": "scarab-release[bot]",
+               "GITHUB_TRIGGERING_ACTOR": "scarab-release[bot]"}
+        self.assertTrue(approved_already(policy, run))
+        for change in ({"GITHUB_ACTOR": "someone"}, {"GITHUB_TRIGGERING_ACTOR": "someone"}, {"RELEASE_OPERATION": "reserve"},
+                       {"GITHUB_ACTOR": "github-actions[bot]", "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]"}):
+            with self.subTest(change):
+                self.assertFalse(approved_already(policy, run | change))
+        self.assertFalse(approved_already(self.policy, run))
+        self.assertFalse(approved_already(dict(policy, releaseAppLogin=None), {"RELEASE_OPERATION": "publish"}))
+        with self.assertRaisesRegex(PublicationError, "login"):
+            approved_already(dict(policy, releaseAppLogin="someone"), run)
+
+    def test_an_approval_without_a_reviewer_is_refused(self):
+        self.environment["protection_rules"] = []
+        self.policy["environments"]["preprod"]["reviewers"] = []
+        with self.assertRaisesRegex(PublicationError, "review is absent"):
+            self.snapshot()
 
     def test_missing_environment_is_refused_without_creation(self):
         self.status = 404

@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_fragments as fragments
 import release_notes as notes
 import release_proposal as verifier
+import request_release
 
 AUTHORITY = {"schemaVersion": 1, "kind": "bootstrap", "source": "1" * 40, "version": "0.1.0",
              "reason": "Unpublished test fixture"}
@@ -193,6 +194,125 @@ class PromotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'selected cut contains changes outside'):
             verifier.load_proposal(self.repo, merged)
 
+    def test_a_proposal_goes_from_the_queue_of_dev_through_main_into_a_release_cut(self):
+        fx = self.fixture
+
+        def merge(branch, start, head):
+            fx.git('checkout', '-q', '-B', branch, start)
+            fx.git('merge', '-q', '--no-ff', '-m', 'merge', head)
+            return fx.git('rev-parse', 'HEAD')
+        self.assertTrue(self.check('gh-readonly-queue/dev/pr-7-' + self.main, self.alpha))
+        # behind another change the queue refuses it, or no later promotion could pass
+        fx.git('checkout', '-q', '-B', 'behind', self.main)
+        fx.commit({'docs/first.md': 'landed first\n'})
+        fx.git('cherry-pick', self.alpha)
+        with self.assertRaisesRegex(ValueError, 'changes outside the reviewed proposal'):
+            self.check('gh-readonly-queue/dev/pr-7-' + self.main, fx.git('rev-parse', 'HEAD'))
+        main = merge('main', self.main, self.alpha)
+        self.assertTrue(self.check('gh-readonly-queue/main/pr-8-' + self.main, main))
+        # the release branch already holds a merge of its own, which main never gets
+        earlier = merge('release/alpha', self.base0, self.main)
+        cut = merge('release/alpha', earlier, main)
+        self.assertEqual(verifier.load_proposal(self.repo, cut)['receipt']['version'], '0.2.0-alpha.0')
+
+    def test_what_a_release_branch_releases(self):
+        """The request that a push to a release branch makes, with the real verifier."""
+        fx, sent = self.fixture, []
+
+        class GitHub:
+            tags = {}
+
+            def get(self, path):
+                return {"object": {"sha": tip}}
+
+            def optional(self, path):
+                return {"object": {"sha": self.tags[path]}} if path in self.tags else None
+
+            def repo_path(self, suffix):
+                return suffix
+
+            def request(self, method, path, payload):
+                sent.append(payload["inputs"])
+
+        def merge(start, head):
+            fx.git('checkout', '-q', '-B', 'release/alpha', start)
+            fx.git('merge', '-q', '--no-ff', '-m', 'merge', head)
+            return fx.git('rev-parse', 'HEAD')
+
+        def ask():
+            return request_release.request(GitHub(), {"enabled": True},
+                                           lambda cut: verifier.released(self.repo, cut, main), 'release/alpha', tip)
+        def promote(commit):
+            fx.git('checkout', '-q', '-B', 'main', main)
+            fx.git('merge', '-q', '--no-ff', '-m', 'promote', commit)
+            return fx.git('rev-parse', 'HEAD')
+        # dev moved on past the proposal: only a promotion of the proposal's own commit makes it a release
+        later = fx.commit({'docs/later.md': 'later\n'})
+        main, tip = self.main, merge(self.main, later)
+        for promoted in (None, later):
+            main = promoted and promote(promoted) or main
+            with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+                ask()
+        main = self.main
+        main = promote(self.alpha)
+        self.assertIn('v0.2.0-alpha.0', ask())
+        main, tip = self.main, merge(self.main, self.alpha)
+        first = tip
+        self.assertIn('v0.2.0-alpha.0', ask())
+        fx.git('checkout', '-q', '-B', 'given-up', first)
+        tip = fx.commit({'.release/changelog/0.2.0-alpha.0.json': {'state': 'restored'}})
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
+            ask()
+        kept, tip, main = main, first, tip
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
+            ask()
+        main = kept
+        # urgent: a fix alone on the release branch releases nothing, a fix with a proposal made from it does
+        GitHub.tags = {'/git/ref/tags/v0.2.0-alpha.0': self.alpha}
+        self.assertIn('reserved for this proposal already', ask())
+        fx.git('checkout', '-q', '-B', 'urgent', first)
+        fix = fx.commit({'changes/9-fix.md': '### Fixed (node, #9)\n\n- Urgent.\n'})
+        tip = merge(first, fix)
+        with self.assertRaisesRegex(ValueError, 'brought no new proposal'):
+            ask()
+        fx.git('checkout', '-q', '-B', 'urgent', fix)
+        proposed, _ = self.propose('0.2.0-alpha.1', 'alpha', fix)
+        self.assertTrue(self.check('urgent', proposed, first))
+        tip = urgent = merge(first, proposed)
+        self.assertIn('v0.2.0-alpha.1', ask())
+        # the next one from dev, joined with the branch as docs/release-publication.md says: dev lacks the urgent receipt
+
+        def join(version, files):
+            fx.git('checkout', '-q', '-B', 'dev', later)
+            proposal, _ = self.propose(version, 'alpha', fx.commit(files))
+            fx.git('checkout', '-q', '-B', 'joined', proposal)
+            fx.git('merge', '-q', '-s', 'ours', '--no-commit', urgent)
+            fx.git('checkout', urgent, '--', '.release/proposals')
+            fx.git('commit', '-qm', 'join')
+            return proposal, fx.git('rev-parse', 'HEAD')
+        more = {'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'}
+        main = self.main
+        for files in ({**more, 'changes/9-fix.md': '### Fixed (node, #9)\n\n- Before.\n'}, more):
+            without, joined = join('0.2.0-alpha.2', files)
+            with self.assertRaisesRegex(ValueError, 'made without what .* changes/9-fix.md'):
+                self.check('joined', joined, urgent)
+        main, tip = promote(without), merge(urgent, joined)
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*changes/9-fix.md'):
+            ask()
+        main = self.main
+        proposal, joined = join('0.2.0-alpha.2', {**more, 'changes/9-fix.md': '### Fixed (node, #9)\n\n- Urgent.\n'})
+        self.assertEqual(self.check('joined', joined, urgent), [proposal])
+        main = promote(proposal)
+        tip = merge(urgent, joined)
+        self.assertIn('v0.2.0-alpha.2', ask())
+        # a merge that brings the branch nothing new asks for nothing, though the proposal came inside a snapshot
+        fx.git('checkout', '-q', '-B', 'plain', tip)
+        tip = merge(tip, fx.commit({'docs/plain.md': 'x\n'}))
+        with self.assertRaisesRegex(ValueError, 'brought no new proposal'):
+            ask()
+        self.assertEqual([(row['tag'], row['source']) for row in sent], [
+            ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.1', proposed), ('v0.2.0-alpha.2', proposal)])
+
     def test_two_proposals_travel_in_one_promotion(self):
         source = self.fixture.commit({'changes/8-b.md': '### Fixed (node, #8)\n\n- More.\n'})
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
@@ -260,7 +380,7 @@ class PromotionTests(unittest.TestCase):
         beta, _ = self.propose('0.2.0-beta.0', 'beta', source)
         self.assertTrue(self.check('dev', beta, base=self.alpha))
         cut = self.fixture.commit({'.release/proposal.json': self.alpha_receipt})
-        with self.assertRaisesRegex(ValueError, 'not the highest'):
+        with self.assertRaisesRegex(ValueError, 'not the newest'):
             self.check('dev', cut, base=beta)
 
     def test_moving_a_receipt_out_of_the_protected_paths_is_seen(self):

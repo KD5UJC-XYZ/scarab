@@ -268,12 +268,8 @@ jobs:
           python3 scripts/ci_test_shards.py verify --plan "$RUNNER_TEMP/scala-test-plan/test-plan.json" \
             --reports "$RUNNER_TEMP/scala-test-reports"
 
-  # Paused on pull requests and pushes, and left out of the required summary below, until releases start from main;
-  # docs/design/releases.md#release-checks-paused-until-releases-start-from-main says how to restore it.
-
   build-identity:
     name: frozen release identity controls
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -304,21 +300,23 @@ jobs:
 
   scala:
     name: scalafmt, compile and test
-    needs: [scala-build, scala-shards, scala-tests]
+    needs: [scala-build, scala-shards, scala-tests, build-identity]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require the Scala build, every test shard, and Scala tests and native guards
+      - name: Require the Scala build, every test shard, Scala tests and native guards, and the release identity controls
         env:
           BUILD_RESULT: ${{ needs.scala-build.result }}
           SHARDS_RESULT: ${{ needs.scala-shards.result }}
           SCALA_RESULT: ${{ needs.scala-tests.result }}
+          IDENTITY_RESULT: ${{ needs.build-identity.result }}
         shell: bash
         run: |
           test "$BUILD_RESULT" = success
           test "$SHARDS_RESULT" = success
           test "$SCALA_RESULT" = success
+          test "$IDENTITY_RESULT" = success
 
   scripts:
     name: scripts (compile, unit tests, help)

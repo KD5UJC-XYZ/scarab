@@ -14,9 +14,10 @@ before the preparation: [the playbook](playbooks/refresh-the-official-network-fi
 ## One proposal path
 
 [The workflow](../.github/workflows/release-pr-preparation.yml) runs an unprivileged
-`release proposal controls` job for every PR to the six planned protected targets and every push to
-main; for now it runs only by hand
-([paused until releases start from main](design/releases.md#release-checks-paused-until-releases-start-from-main)).
+`release proposal controls` job for every PR to the six planned protected targets, every merge group and every push
+to main.
+A proposal is valid only as the next commit after the source it was made from. So nothing may land on the target between
+the two: the queue refuses a proposal that would land behind another change, and it is then prepared again.
 Manual runs can generate a preview or, after separate protected approval, create/update one
 preparation PR. Both paths execute the same coordinator and pinned release-please **17.11.2** library.
 Node **24.22.1**, the npm dependency lock, and the existing hash-pinned Scriv environment are explicit.

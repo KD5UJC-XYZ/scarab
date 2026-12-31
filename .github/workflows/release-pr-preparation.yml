@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Release PR preparation (no publication)
 
-# Runs by hand only for now: its pull request and push triggers are paused until releases start from main, and
-# restored by removing the comment marks below (docs/design/releases.md#release-checks-paused-until-releases-start-from-main).
 on:
-  # pull_request:
-  #   branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
-  # push:
-  #   branches: [main]
+  pull_request:
+    branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
+  # The queue's commit is checked too: a proposal is valid only as the next commit after the source it was made from, and
+  # one that landed on dev behind another change would stop every later promotion (scripts/release_proposal.py).
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       source:
@@ -49,7 +51,7 @@ permissions:
   contents: read
   actions: read
 
-# Manual coordinator runs share one group, which serializes them. With the triggers above, a pull request's control
+# Manual coordinator runs share one group, which serializes them. A pull request's control
 # runs share a group of their own and each other run has one to itself, so a control run never replaces a waiting
 # coordinator run, a run of another pull request or a run on main (scripts/check_ci_parity.py).
 concurrency:
@@ -78,17 +80,20 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/release-python"
           "$RUNNER_TEMP/release-python/bin/pip" install --require-hashes -r scripts/release/requirements.txt
       - name: Verify proposal branch rule, authority file and same-cut receipt
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
-          PROPOSAL_HEAD: ${{ github.event.pull_request.head.sha }}
-          PROPOSAL_BASE: ${{ github.event.pull_request.base.sha }}
-          PROPOSAL_BRANCH: ${{ github.head_ref }}
-          SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          PROPOSAL_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PROPOSAL_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          PROPOSAL_BRANCH: ${{ github.head_ref || github.ref_name }}
+          SAME_REPOSITORY: ${{ github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           args=()
           if [ "$SAME_REPOSITORY" = true ]; then args+=(--same-repo); fi
           "$RUNNER_TEMP/release-python/bin/python" scripts/release_proposal.py --repo "$PWD" --cut "$PROPOSAL_HEAD" \
-            --branch="$PROPOSAL_BRANCH" --base "$PROPOSAL_BASE" "${args[@]}"
+            --branch="$PROPOSAL_BRANCH" --base "$PROPOSAL_BASE" "${args[@]}" > "$RUNNER_TEMP/verified.json"
+          cat "$RUNNER_TEMP/verified.json"
+          jq -r '.proposalsVerified[]' "$RUNNER_TEMP/verified.json" |
+            xargs --no-run-if-empty node scripts/release-please/recheck.cjs --python "$RUNNER_TEMP/release-python/bin/python"
       - name: Actual release-please lifecycle and Git lease controls
         env:
           SCARAB_RELEASE_PYTHON: ${{ runner.temp }}/release-python/bin/python

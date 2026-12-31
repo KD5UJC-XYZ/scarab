@@ -100,6 +100,19 @@ test('actual release-please updates one open PR for arrivals, then proposes a se
   assert.match(blob(f.repo, second.scm.state.open.headSha, 'docs/changelog/0.2.1/node.md'), /A second release/);
 });
 
+test('a recheck repeats a proposal, and refuses a version below what its commits ask for', async t => {
+  const {recheck} = require('./recheck.cjs');
+  const f = fixture(t);const first = await propose(f.request);
+  const head = first.scm.state.open.headSha;
+  git(f.repo, 'tag', 'v0.2.0', head);
+  assert.equal(await recheck(f.repo, head, f.request.python), '0.2.0');
+  const receipt = {...first.receipt, nextVersion: '0.1.9', overrideReason: 'too low', version: '0.1.9'};
+  git(f.repo, 'checkout', '-q', head);f.put(PROPOSAL, json(receipt));
+  await assert.rejects(recheck(f.repo, f.save('chore: a forged receipt'), f.request.python), /cannot lower/);
+  f.put(PROPOSAL, json({...first.receipt, version: '0.3.0'}));
+  await assert.rejects(recheck(f.repo, f.save('chore: another forged receipt'), f.request.python), /version is not what/);
+});
+
 test('actual conventional-commit strategy enforces pre-1.0 policy and all four channel suffixes', async t => {
   for (const [message, version] of [['fix: repaired', '0.1.1'], ['feat: compatible feature', '0.2.0'], ['feat!: incompatible', '0.2.0']]) {
     for (const [channel, suffix] of [['alpha', '-alpha.0'], ['beta', '-beta.0'], ['preprod', '-rc.0'], ['prod', '']]) {

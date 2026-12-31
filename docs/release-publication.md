@@ -1,7 +1,8 @@
 # Release publication and independent verification
 
 This is an implementation for review, not an activated publisher. The checked-in
-[policy](../release/publication-policy.json) is disabled. No environment, App,
+[policy](../release/publication-policy.json) is disabled, and until it is enabled a merge into a release branch asks for
+no release. No environment, App,
 registry package, official tag or release is created by installing these files.
 [#75](https://github.com/KD5UJC-XYZ/scarab/issues/75) remains open for operator setup
 and actual publication acceptance. See the [release design](design/releases.md),
@@ -22,10 +23,13 @@ aliases; OIDC is used for artifact attestations.
 Declare all four planned channel policies: `release-alpha`, `release-beta`,
 `release-preprod`, and `release-prod`. Provision and protect only the channels being
 activated; others may remain uncreated. The selected environment must exist before
-its workflow can proceed. Each activated environment must have
+its workflow can proceed. Each channel has two: `release-<channel>` (`environments` in the policy), where the owner
+approves the reservation of the tag, and `release-<channel>-publish` (`publishEnvironments`), where the run that the
+release App then starts goes on without a second approval. A publishing run that anyone else starts or repeats, as for a
+retry, uses `release-<channel>` and asks at each of its jobs. The App's login is `releaseAppLogin` in the policy. Both hold the release App's key. Each `release-<channel>` must have
 the owner as required reviewer ([review model](design/releases.md#review-model)), prevent self-review, observably disable administrator
-bypass, and use the exact reviewed custom branch/tag restrictions. Permit trusted
-`main` for reservation and the appropriate release tags for each channel. The policy
+bypass, and deploy from the branch `main` and `v*` tags alone. Each `release-<channel>-publish` has no reviewer, disables administrator
+bypass, and deploys from `v*` tags alone. Install the tag rulesets first: they let only the App create such a tag. The policy
 records reviewer IDs and typed branch/tag patterns. GET preflight must succeed
 **before** a job names the environment; otherwise no credential-bearing job starts.
 After approval the job repeats the policy and retained audit checks before minting
@@ -58,14 +62,54 @@ receipt bytes, their reviewed SHA256/source, and a genuine canonical attestation
 
 ## Coordinator sequence
 
-An agent dispatches [release-publication.yml](../.github/workflows/release-publication.yml) under the repository's
-bot account ([review model](design/releases.md#review-model); the owner approves each protected run)
-on trusted `main` with `operation=reserve`, the approved exact cut, tag, channel
+A merge into a `release/*` branch starts the release. [release-request.yml](../.github/workflows/release-request.yml)
+reads the version from the merged commit's reviewed proposal ([scripts/request_release.py](../scripts/request_release.py))
+and dispatches [release-publication.yml](../.github/workflows/release-publication.yml)
+on trusted `main`, where it waits for the owner's one approval ([review model](design/releases.md#review-model)). It asks
+for nothing when that version is released already, and fails when the commit holds no valid proposal or anything besides
+it. An agent can start the same run by hand under the repository's bot account. It runs with `operation=reserve`, the approved exact cut, tag, channel
 and current control-plane SHA. The protected App reserves a deterministic lightweight
 tag and explicitly dispatches the same workflow **at that tag**. It never relies on
 an implicitly triggered event from `GITHUB_TOKEN`. Tags are the version authority:
 `alpha.N`, `beta.N`, `rc.N`, and unsuffixed versions correspond to alpha, beta,
 preprod, and prod.
+
+### What to merge into a release branch
+
+What is released is the commit of the reviewed proposal that the merge brings, not the merge itself. So a stable release
+stays on the line of `dev`, where the next proposal looks for its baseline, and nothing else that the release branch holds
+is part of a release (`scripts/release_proposal.py`, `released`).
+
+- **As a rule:** the snapshot of `dev` whose newest commit is the proposal, after its promotion to `main`
+  (`scripts/open_promotion.py --commit <the proposal's commit>`): the promotion's tests then ran on what is released. If a
+  later snapshot was promoted first, make a new proposal.
+- **Urgent:** a branch from the release branch itself, with the fix and then a proposal made from the fix
+  (`run.cjs` of the [preparation](release-pr-preparation.md#local-preview) writes it), in one pull request. Nothing may have
+  been merged into the release branch meanwhile. The same fix goes into `dev` in another, with the very same changelog
+  fragment: a later proposal without that file is refused on this branch. `main` must hold the same workflow files as the
+  proposal, or the publication refuses it.
+
+An urgent release leaves its proposal on the release branch alone, where it conflicts with the next one from `dev`. Join
+the two first, and open the pull request from the result:
+
+```sh
+git switch -c join-release promote/<commit>
+git merge -s ours --no-commit origin/release/<channel>
+git checkout origin/release/<channel> -- .release/proposals
+git commit
+```
+
+The next proposal on `dev` needs a version that the urgent one did not take (`next_version`), and after an urgent stable
+release its baseline stays the last stable release that `dev` holds.
+
+A merge without a new proposal releases nothing: the request's run fails and says why.
+
+### When a publication did not finish
+
+Start the workflow again at the tag, with `operation=publish` and the retained candidate's four inputs, or with none of
+them to build it again. It asks the owner at each job. "Re-run all jobs" does the same; "Re-run failed jobs" is refused, as
+the environment it checks was chosen for another attempt. If the tag was reserved and its publication never started, the
+same start is the way on: the release request says so and does not start one.
 
 The state sequence is `draft → draft-staged → verified → published → aliased`:
 
@@ -132,7 +176,7 @@ or overwrite an asset to repair an incomplete attempt.
 ## Production approval
 
 Every channel, `prod` included, is gated by its protected `release-<channel>` environment:
-a reviewer approves the run, and publication then proceeds only after the candidate,
+a reviewer approves the run once, before the tag exists, and publication then proceeds only after the candidate,
 receipt and ruleset verification above succeed. The workflow does not require a
 produced-block observation for `prod`, and no self-hosted runner is part of the
 pipeline. The adopted preprod block remains a v0.2 milestone decision for the

@@ -20,7 +20,7 @@ class PublicationCoordinatorTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.source, self.tip, self.tag_object = "a" * 40, "a" * 40, "a" * 40
-        self.tag_exists = True
+        self.tag_exists, self.proposals = True, {}
         self.release, self.assets, self.requests = None, {}, []
         self.notes = "Reviewed source notes."
         owner = self
@@ -45,6 +45,9 @@ class PublicationCoordinatorTests(unittest.TestCase):
                 elif "/compare/" in route:
                     self.reply(200, {"status": "identical" if owner.tip == owner.source else
                                     "ahead" if owner.tip == "b" * 40 else "diverged"})
+                elif "/contents/.release/proposal.json" in route:
+                    ref = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)["ref"][0]
+                    self.reply(200, {"sha": owner.proposals.get(ref, "one")})
                 elif "/releases/tags/" in route:
                     self.reply(200 if owner.release else 404, owner.release or {})
                 elif route.endswith("/releases"):
@@ -127,19 +130,31 @@ class PublicationCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.assets[record["name"]]["digest"], "sha256:" + record["sha256"])
 
     def test_wrong_server_tag_or_first_branch_tip_fails_before_staging(self):
-        for attribute in ["tip", "tag_object"]:
-            setattr(self, attribute, "b" * 40)
+        for attribute, value in [("tip", "f" * 40), ("tag_object", "b" * 40)]:
+            setattr(self, attribute, value)
             with self.subTest(attribute=attribute), self.assertRaises(PublicationError):
                 self.publication.ensure_draft(self.notes)
             setattr(self, attribute, self.source)
         self.assertEqual(self.writes(), [])
+
+    def test_a_tag_is_reserved_for_the_branch_s_own_proposal_and_stays_good_when_the_next_one_comes(self):
+        self.tip, self.proposals, self.tag_exists = "b" * 40, {"b" * 40: "another"}, False
+        reserve = lambda: reserve_tag(self.github, "v1.2.3-beta.1", self.source, "beta")
+        with self.assertRaisesRegex(PublicationError, "moved on to another proposal"):
+            reserve()
+        self.assertEqual(self.writes(), [])
+        self.proposals = {}
+        reserve()
+        self.proposals = {self.tip: "another"}
+        reserve()
+        self.publication.ensure_draft(self.notes)
 
     def test_retry_ancestry_requires_an_existing_same_input_attempt(self):
         self.publication.ensure_draft(self.notes)
         self.tip = "b" * 40
         self.assertEqual(self.publication.ensure_draft(self.notes)["id"], 9)
         self.tip = "f" * 40
-        with self.assertRaisesRegex(PublicationError, "no longer retained"):
+        with self.assertRaisesRegex(PublicationError, "not in its channel's release branch"):
             self.publication.ensure_draft(self.notes)
 
     def test_changed_candidate_or_notes_cannot_reuse_existing_release(self):

@@ -46,10 +46,10 @@ class CiGateTests(unittest.TestCase):
         self.assertIn(name, promotion_rules.CHECKS)
         self.assertEqual(len(re.findall(r"^    name: " + re.escape(name) + r"$",
                                         self.workflow, re.MULTILINE)), 1)
-        self.assertIn("    needs: [scala-build, scala-shards, scala-tests]\n", gate)
+        self.assertIn("    needs: [scala-build, scala-shards, scala-tests, build-identity]\n", gate)
         self.assertIn("    if: ${{ always() }}\n", gate)
         for variable, job in (("BUILD_RESULT", "scala-build"), ("SHARDS_RESULT", "scala-shards"),
-                              ("SCALA_RESULT", "scala-tests")):
+                              ("SCALA_RESULT", "scala-tests"), ("IDENTITY_RESULT", "build-identity")):
             self.assertIn(f"{variable}: ${{{{ needs.{job}.result }}}}", gate)
         build = self.job("scala-build")
         self.assertNotRegex(build, r"(?m)^    if:")
@@ -59,7 +59,8 @@ class CiGateTests(unittest.TestCase):
             self.assertNotIn("continue-on-error", self.job(name))
 
     def test_actual_gate_scripts_refuse_failure_cancellation_skip_and_missing_results(self):
-        self.assert_requires_exactly_success("scala", ("BUILD_RESULT", "SHARDS_RESULT", "SCALA_RESULT"))
+        self.assert_requires_exactly_success("scala", ("BUILD_RESULT", "SHARDS_RESULT", "SCALA_RESULT",
+                                                      "IDENTITY_RESULT"))
         self.assert_requires_exactly_success("scala-tests", ("BUILD_RESULT", "SHARDS_RESULT"))
 
     def test_classification_guard_requires_success_and_a_boolean_output(self):
@@ -141,16 +142,10 @@ class CiGateTests(unittest.TestCase):
         self.assertIn("Compile / fullClasspath := (Compile / fullClasspath).dependsOn(verifyScalusSnapshot).value", self.build)
         self.assertIn("Test / fullClasspath := (Test / fullClasspath).dependsOn(verifyScalusSnapshot).value", self.build)
 
-    def test_identity_controls_are_paused_to_manual_runs_until_releases_start_from_main(self):
-        # docs/design/releases.md, "Release checks paused until releases start from main", says how to restore them.
+    def test_identity_controls_always_run_with_their_own_budget_and_cache(self):
         identity = self.job("build-identity")
-        self.assertIn("    if: github.event_name == 'workflow_dispatch'\n", identity)
-        self.assertNotIn("build-identity", self.job("scala"))
-        self.assertRegex(self.workflow, r"(?m)^  workflow_dispatch:$")
+        self.assertNotRegex(identity, r"(?m)^    if:")
         self.assertNotIn("continue-on-error", identity)
-
-    def test_identity_controls_keep_their_own_budget_and_cache(self):
-        identity = self.job("build-identity")
         self.assertIn("timeout-minutes: 20", identity)
         self.assertIn("python3 -O scripts/check_build_identity.py\n", identity)
         self.assertNotIn("--case", identity)

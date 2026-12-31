@@ -10,7 +10,7 @@ import publication_authority
 from publication_candidate import checked_candidate, records, release_checksums
 from publication_common import GitHub, canonical, digest, file_digest, load_json, require
 from publication_coordinator import Publication, reserve_tag
-from publication_policy import environment_snapshot
+from publication_policy import approved_already, environment_snapshot
 from published_receipt import authenticate_receipt
 from publication_registry import copy as registry_copy
 
@@ -21,15 +21,17 @@ def execute(args):
     require(args.repository == 'KD5UJC-XYZ/scarab', 'publisher is scoped to the Scarab repository')
     publication_authority.control_plane(github, args.source, args.trusted_source)
     publication_authority.rules(github, policy, load_json(args.ruleset_audit) if args.ruleset_audit else None)
-    snapshot = environment_snapshot(github, args.channel, policy)
+    snapshot = environment_snapshot(github, args.channel, policy, approved_already(policy, os.environ))
     require(snapshot == load_json(args.environment_snapshot), 'environment policy changed after protected approval')
     require(policy['imageRepository'] == args.image_repository, 'image repository differs from reviewed policy')
     if args.operation == 'reserve':
         require(os.environ.get('GITHUB_REF') == 'refs/heads/main'
                 and os.environ.get('GITHUB_SHA') == args.trusted_source, 'reservation must run from trusted main')
         # Exact-cut notes and their reviewed planning baseline must be authenticated before tag creation.
-        from release_proposal import load_proposal
+        from release_proposal import load_proposal, released
         proposal = load_proposal(Path.cwd(), args.source)
+        tip = github.get('/git/ref/heads/release/' + args.channel)['object']['sha']
+        require(released(Path.cwd(), tip, args.trusted_source)[0] == args.source, 'the release branch releases another commit')
         require(proposal['receipt']['version'] == args.tag[1:], 'proposal and requested authoritative tag differ')
         baseline = proposal['receipt']['authority']
         if baseline['kind'] == 'bootstrap':
@@ -70,7 +72,7 @@ def execute(args):
             from publication_coordinator import state_from_release
             current = state_from_release(existing)['status']
             if current != 'draft':
-                publication.check_source(retry=True)
+                publication.check_source()
                 output_status(current)
                 return
         release = publication.ensure_draft(notes)
