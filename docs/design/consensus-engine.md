@@ -352,9 +352,9 @@ Two further corrections:
   needs to know that the parent is of a later era: a boundary block then takes the next number, not the parent's
   (`HardFork/Combinator/Block.hs:248-268`). If the anchor's view is Byron's and the envelope holds, there is no PBFT state of
   the parent to go on from, and no verdict: the anchor is behind the parent. The anchor's own PBFT state is never used for it.
-- **The Byron epoch's length where a chain starts in Shelley.** The node then decodes a peer's Byron header with epochs of
-  one slot (`ByronSpan.Absent`), where the reference takes the length from the Byron genesis, so the slot and with it the
-  answer can differ. The length of the genesis goes to the decoder.
+- **The Byron epoch's length where a chain starts in Shelley.** The node then decoded a peer's Byron header with epochs of
+  one slot, where the reference takes the length from the Byron genesis, so the slot and with it the
+  answer could differ. The length of the genesis goes to the decoder.
 - **The Shelley view is made from the anchor each time.** The node keeps the translated Shelley ledger and the learned end in
   the header state and falls back on them while the anchor is in Byron. The reference keeps nothing and forecasts from the
   present intersection, which moves back when our chain switches forks; a Byron ledger there may not know the end yet, and
@@ -373,8 +373,8 @@ kind of the parent (`HeaderEnvelope.Parent`), so a boundary block after a Shelle
 case names the parent by one `BlockRef`; its Shelley case names the parent's era, and under a forecast of an earlier era a header
 that passes the envelopes gets no verdict, as in the engine, from a Shelley anchor too. The other homes of the envelope's rule do not change: the engine gives a
 Shelley parent always, and the chain of recent blocks, the imports and the finality oracle hold blocks already judged, whose
-order they check alone. The length of the Byron epoch for a chain that starts in Shelley is not corrected here: it changes
-the decoder's input, and is a pull request of its own.
+order they check alone. The length of the Byron epoch for a chain that starts in Shelley was corrected after them, on its own, as it
+changes the decoder's input.
 
 **The move.** No behaviour changes after the corrections, and `node` calls the code at its new place:
 
