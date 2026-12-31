@@ -24,12 +24,12 @@ Declare all four planned channel policies: `release-alpha`, `release-beta`,
 `release-preprod`, and `release-prod`. Provision and protect only the channels being
 activated; others may remain uncreated. The selected environment must exist before
 its workflow can proceed. Each channel has two: `release-<channel>` (`environments` in the policy), where the owner
-approves the reservation of the tag, and `release-<channel>-publish` (`publishEnvironments`), where everything after runs
-without a second approval. Both hold the release App's key. Each `release-<channel>` must have
+approves the reservation of the tag, and `release-<channel>-publish` (`publishEnvironments`), where the run that the
+release App then starts goes on without a second approval. A publishing run that anyone else starts or repeats, as for a
+retry, uses `release-<channel>` and asks at each of its jobs. The App's login is `releaseAppLogin` in the policy. Both hold the release App's key. Each `release-<channel>` must have
 the owner as required reviewer ([review model](design/releases.md#review-model)), prevent self-review, observably disable administrator
-bypass, and deploy from the branch `main` alone. Each `release-<channel>-publish` has no reviewer, disables administrator
-bypass, and deploys from `v*` tags alone: only the release App creates one, in the approved job, and none ever moves, so
-a run there is of an approved cut. The policy
+bypass, and deploy from the branch `main` and `v*` tags alone. Each `release-<channel>-publish` has no reviewer, disables administrator
+bypass, and deploys from `v*` tags alone. Install the tag rulesets first: they let only the App create such a tag. The policy
 records reviewer IDs and typed branch/tag patterns. GET preflight must succeed
 **before** a job names the environment; otherwise no credential-bearing job starts.
 After approval the job repeats the policy and retained audit checks before minting
@@ -73,6 +73,19 @@ tag and explicitly dispatches the same workflow **at that tag**. It never relies
 an implicitly triggered event from `GITHUB_TOKEN`. Tags are the version authority:
 `alpha.N`, `beta.N`, `rc.N`, and unsuffixed versions correspond to alpha, beta,
 preprod, and prod.
+
+### What to merge into a release branch
+
+A release holds exactly a reviewed proposal and the source it was made from, so the pull request brings a head that ends
+with the proposal's commit:
+
+- **As a rule:** the snapshot of `dev` whose newest commit is the proposal (`promote/<its commit>`), after its promotion
+  to `main`. If `dev` has moved on since, still that commit and not a later one.
+- **Urgent:** a branch from the release branch itself, with the fix and then a proposal made from the fix
+  (`run.cjs` of the [preparation](release-pr-preparation.md#local-preview) writes it), in one pull request. The same fix
+  goes into `dev` in another. `main` must hold the same workflow files as the cut, or the publication refuses it.
+
+Anything else that is merged there is kept and releases nothing: the request's run fails and says why.
 
 The state sequence is `draft → draft-staged → verified → published → aliased`:
 

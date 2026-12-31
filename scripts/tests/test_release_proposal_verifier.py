@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_fragments as fragments
 import release_proposal as verifier
+import request_release
 
 AUTHORITY = {"schemaVersion": 1, "kind": "bootstrap", "source": "1" * 40, "version": "0.1.0",
              "reason": "Unpublished test fixture"}
@@ -202,6 +203,54 @@ class PromotionTests(unittest.TestCase):
         earlier = merge('release/alpha', self.base0, self.main)
         cut = merge('release/alpha', earlier, main)
         self.assertEqual(verifier.load_proposal(self.repo, cut)['receipt']['version'], '0.2.0-alpha.0')
+
+    def test_what_a_release_branch_releases(self):
+        """The request that a push to a release branch makes, with the real verifier."""
+        fx, sent = self.fixture, []
+
+        class GitHub:
+            tags = {}
+
+            def get(self, path):
+                return {"object": {"sha": tip}}
+
+            def optional(self, path):
+                return {"object": {"sha": self.tags[path]}} if path in self.tags else None
+
+            def repo_path(self, suffix):
+                return suffix
+
+            def request(self, method, path, payload):
+                sent.append(payload["inputs"])
+
+        def merge(start, head):
+            fx.git('checkout', '-q', '-B', 'release/alpha', start)
+            fx.git('merge', '-q', '--no-ff', '-m', 'merge', head)
+            return fx.git('rev-parse', 'HEAD')
+
+        def ask():
+            return request_release.request(GitHub(), {"enabled": True},
+                                           lambda cut: verifier.load_proposal(self.repo, cut)['receipt'], 'release/alpha', tip)
+        # dev moved on past the proposal: its newest commit releases nothing, the proposal's own commit does
+        later = fx.commit({'docs/later.md': 'later\n'})
+        tip = merge(self.main, later)
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*outside the reviewed proposal'):
+            ask()
+        tip = first = merge(self.main, self.alpha)
+        self.assertIn('v0.2.0-alpha.0', ask())
+        # urgent: a fix alone on the release branch releases nothing, a fix with a proposal made from it does
+        GitHub.tags = {'/git/ref/tags/v0.2.0-alpha.0': first}
+        fx.git('checkout', '-q', '-B', 'urgent', first)
+        fix = fx.commit({'changes/9-fix.md': '### Fixed (#9)\n\n- Urgent.\n'})
+        tip = merge(first, fix)
+        with self.assertRaisesRegex(ValueError, 'nothing is released'):
+            ask()
+        fx.git('checkout', '-q', '-B', 'urgent', fix)
+        proposed, _ = self.propose('0.2.0-alpha.1', 'alpha', fix)
+        self.assertTrue(self.check('urgent', proposed, first))
+        tip = merge(first, proposed)
+        self.assertIn('v0.2.0-alpha.1', ask())
+        self.assertEqual([(row['tag'], row['source']) for row in sent], [('v0.2.0-alpha.0', first), ('v0.2.0-alpha.1', tip)])
 
     def test_two_proposals_travel_in_one_promotion(self):
         source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})

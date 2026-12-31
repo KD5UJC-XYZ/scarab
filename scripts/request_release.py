@@ -7,9 +7,12 @@
 `.github/workflows/release-request.yml` runs this on every push to such a branch. It reads the version from the cut's
 reviewed proposal (`release_proposal.py`), and starts `release-publication.yml` on `main` with `operation=reserve`, which
 waits for the owner. It grants nothing: the publication checks the cut, the tag and the approval itself, and only its
-App can create the tag. It asks for nothing, and says why, when publication is not switched on by the reviewed policy or
-the proposed version is released already, as after a merge that brings no new proposal. A cut without a valid proposal,
-or with one for another channel, is an error: the branch exists to release what is merged into it.
+App can create the tag. It asks for nothing, and says why, when publication is not switched on by the reviewed policy,
+when the branch has moved on, or when this very cut is released already.
+
+A cut without a valid proposal of its own is an error, as the branch exists to release what is merged into it: a merge
+that brings a fix and no new proposal, a proposal with anything beside it, or one for another channel
+(docs/release-publication.md#what-to-merge-into-a-release-branch).
 """
 from __future__ import annotations
 
@@ -35,12 +38,18 @@ def request(github, policy: dict, proposal, branch: str, cut: str, dry_run: bool
     tip = github.get("/git/ref/heads/" + branch)["object"]["sha"]
     if tip != cut:
         return f"no release asked for: {branch} moved on to {tip}, whose own push asks"
-    receipt = proposal(cut)
+    try:
+        receipt = proposal(cut)
+    except ValueError as error:
+        raise PublicationError(f"nothing is released from {cut}: {error}. What a release branch takes: "
+                               "docs/release-publication.md#what-to-merge-into-a-release-branch") from error
     channel, tag = receipt["channel"], "v" + receipt["version"]
     require(branch == PREFIX + channel, f"the proposal of {tag} is for {PREFIX}{channel}, not {branch}")
     existing = github.optional("/git/ref/tags/" + tag)
     if existing:
-        return f"no release asked for: {tag} exists already, at {existing['object']['sha']}"
+        at = existing["object"]["sha"]
+        require(at == cut, f"{tag} is released already, from {at}: a new release needs a proposal of a new version")
+        return f"no release asked for: {tag} is released already, from this cut"
     trusted = github.get("/git/ref/heads/main")["object"]["sha"]
     if not dry_run:
         github.request("POST", github.repo_path(f"/actions/workflows/{WORKFLOW}/dispatches"), payload={

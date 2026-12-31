@@ -17,20 +17,28 @@ MAIN_ONLY = [{"type": "branch", "name": "main"}]
 RELEASE_TAGS_ONLY = [{"type": "tag", "name": "v*"}]
 
 
-def environment_snapshot(github, channel, policy, operation):
-    """A release asks its owner once, before its tag exists: `reserve` runs from `main` in `release-<channel>`, whose
-    reviewer approves the cut. Everything after runs at the tag in `release-<channel>-publish`, which asks nobody and
-    which only a `v*` tag may use: the release App alone creates one, in the approved job, and it never moves."""
+def approved_already(policy, environment):
+    """Whether the owner approved this run before it began: it publishes, and the release App both started it and, if it
+    was run again, did that too. The App starts one only in the job that the owner approved, for the cut and the inputs
+    approved there. Whoever may write can start or repeat a run at any release tag; such a run asks the owner."""
+    app = policy.get("releaseAppLogin")
+    require(app is None or isinstance(app, str) and re.fullmatch(r"[A-Za-z0-9-]+\[bot\]", app), "malformed release App login")
+    return (app is not None and environment.get("RELEASE_OPERATION") == "publish"
+            and environment.get("GITHUB_ACTOR") == environment.get("GITHUB_TRIGGERING_ACTOR") == app)
+
+
+def environment_snapshot(github, channel, policy, approved=False):
+    """The environment of a release run's jobs: `release-<channel>`, whose reviewer is asked, or for a run that is
+    `approved_already` `release-<channel>-publish`, which asks nobody and which only a `v*` tag may use."""
     require(channel in CHANNELS, "publication channel mismatch")
-    reserving = operation == "reserve"
-    table = "environments" if reserving else "publishEnvironments"
+    table, suffix, branches = (("publishEnvironments", "-publish", RELEASE_TAGS_ONLY) if approved else
+                               ("environments", "", MAIN_ONLY + RELEASE_TAGS_ONLY))
     require(set(policy.get(table, {})) == CHANNELS, "all four environment policies must be explicit")
     expected = policy[table][channel]
-    require(expected.get("name") == "release-" + channel + ("" if reserving else "-publish"),
-            "unexpected protected environment name")
-    require(expected.get("branches") == (MAIN_ONLY if reserving else RELEASE_TAGS_ONLY),
-            "a release is approved on main alone and published from a release tag alone")
-    return inspect_environment(github, expected, policy, reviewed=reserving)
+    require(expected.get("name") == "release-" + channel + suffix, "unexpected protected environment name")
+    require(expected.get("branches") == branches,
+            "a release environment deploys from main and release tags, a publishing one from release tags alone")
+    return inspect_environment(github, expected, policy, reviewed=not approved)
 
 
 def named_environment_snapshot(github, name, expected_ref, policy):
@@ -86,7 +94,6 @@ def main():
     purpose = parser.add_mutually_exclusive_group(required=True)
     purpose.add_argument("--channel", choices=sorted(CHANNELS))
     purpose.add_argument("--environment")
-    parser.add_argument("--operation", choices=["reserve", "publish"], help="with --channel: the run's operation")
     parser.add_argument("--expected-ref")
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--previous", type=Path)
@@ -99,8 +106,7 @@ def main():
                 "workflow invocation ref differs from the approved automation ref")
         snapshot = named_environment_snapshot(github, args.environment, args.expected_ref, policy)
     else:
-        require(args.operation is not None, "--channel needs --operation")
-        snapshot = environment_snapshot(github, args.channel, policy, args.operation)
+        snapshot = environment_snapshot(github, args.channel, policy, approved_already(policy, os.environ))
     if args.previous:
         require(snapshot == load_json(args.previous), "environment policy changed after approval/preflight")
     args.output.write_bytes(canonical(snapshot) + b"\n")

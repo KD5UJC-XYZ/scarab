@@ -17,7 +17,7 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 class GitHub:
     def __init__(self, tip=CUT, tags=()):
         self.refs = {"/git/ref/heads/release/alpha": tip, "/git/ref/heads/main": MAIN,
-                     **{"/git/ref/tags/" + tag: OTHER for tag in tags}}
+                     **{"/git/ref/tags/" + tag: at for tag, at in dict(tags).items()}}
         self.sent = []
 
     def optional(self, path):
@@ -55,7 +55,7 @@ class RequestTest(unittest.TestCase):
     def test_it_asks_for_nothing_when_there_is_nothing_to_release(self):
         for github, kwargs, said in [(GitHub(), {"enabled": False}, "not switched on"),
                                      (GitHub(tip=OTHER), {}, "moved on"),
-                                     (GitHub(tags=["v0.3.0-alpha.1"]), {}, "exists already"),
+                                     (GitHub(tags={"v0.3.0-alpha.1": CUT}), {}, "from this cut"),
                                      (GitHub(), {"dry_run": True}, "would ask")]:
             with self.subTest(said):
                 self.assertIn(said, self.ask(github, **kwargs))
@@ -65,6 +65,8 @@ class RequestTest(unittest.TestCase):
         github = GitHub()
         with self.assertRaisesRegex(PublicationError, "not release/alpha"):
             self.ask(github, version="0.3.0-beta.1", channel="beta")
+        with self.assertRaisesRegex(PublicationError, "needs a proposal of a new version"):
+            self.ask(GitHub(tags={"v0.3.0-alpha.1": OTHER}))
         with self.assertRaisesRegex(PublicationError, "start from a release"):
             self.ask(github, branch="main")
         self.assertEqual(github.sent, [])

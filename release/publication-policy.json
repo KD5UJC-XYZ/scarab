@@ -3,6 +3,7 @@
   "enabled": false,
   "repository": "KD5UJC-XYZ/scarab",
   "releaseAppId": null,
+  "releaseAppLogin": null,
   "syncAppId": null,
   "rulesetAudit": null,
   "imageRepository": "ghcr.io/kd5ujc-xyz/scarab",

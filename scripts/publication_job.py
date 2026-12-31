@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 from publication_common import GitHub, canonical, load_json, require
-from publication_policy import environment_snapshot
+from publication_policy import approved_already, environment_snapshot
 
 
 def main():
@@ -25,7 +25,7 @@ def main():
         audit = temporary / 'preflight/ruleset-audit.json'
         publication_authority.control_plane(github, os.environ['RELEASE_SOURCE'], os.environ['TRUSTED_SOURCE'])
         publication_authority.rules(github, policy, load_json(audit) if audit.exists() else None)
-        require(environment_snapshot(github, os.environ['RELEASE_CHANNEL'], policy, os.environ['RELEASE_OPERATION']) ==
+        require(environment_snapshot(github, os.environ['RELEASE_CHANNEL'], policy, approved_already(policy, os.environ)) ==
                 load_json(temporary / 'preflight/environment.json'), 'environment changed after approval')
         from publication_candidate import checked_candidate
         from publication_coordinator import Publication
@@ -73,7 +73,7 @@ def main():
     if args.operation == 'preflight':
         policy = load_json('release/publication-policy.json')
         github = GitHub(os.environ['GITHUB_REPOSITORY'], os.environ.get('GH_TOKEN'))
-        snapshot = environment_snapshot(github, os.environ['RELEASE_CHANNEL'], policy, os.environ['RELEASE_OPERATION'])
+        snapshot = environment_snapshot(github, os.environ['RELEASE_CHANNEL'], policy, approved_already(policy, os.environ))
         (temporary / 'preflight').mkdir(exist_ok=False)
         (temporary / 'preflight/environment.json').write_bytes(canonical(snapshot) + b'\n')
         audit = os.environ.get('RULESET_AUDIT', '')
